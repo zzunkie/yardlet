@@ -225,6 +225,7 @@ final class GeneralSettings {
     private let updater: WindowsUpdater?
     private let log: QAEventLog
     private let tasks: CatalogSettingRows
+    private let terminal: CatalogSettingRows
     private var appPlaces: [String: FrameworkElement] = [:]
     private let checkButton = Button()
     private var updateLine = TextBlock()
@@ -234,6 +235,7 @@ final class GeneralSettings {
         self.updater = updater
         self.log = log
         tasks = CatalogSettingRows(Self.taskSettings(in: context()), log: log, context: context)
+        terminal = CatalogSettingRows(Self.terminalSettings(in: context()), log: log, context: context)
         trayToggle.isOn = MenuBarPreference.isShown()
         trayToggle.toggled.addHandler { [weak self] _, _ in
             guard let self, self.trayToggle.isOn != MenuBarPreference.isShown() else { return }
@@ -269,9 +271,17 @@ final class GeneralSettings {
         view.children.append(app.view)
         view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.tasks.title))
         view.children.append(tasks.view)
+        view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.terminal.title))
+        view.children.append(terminal.view)
     }
 
-    var places: [String: FrameworkElement] { appPlaces.merging(tasks.places) { first, _ in first } }
+    var places: [String: FrameworkElement] {
+        [tasks.places, terminal.places].reduce(appPlaces) { $0.merging($1) { first, _ in first } }
+    }
+
+    static func terminalSettings(in context: YardletSettingsContext) -> [YardletSetting] {
+        YardletSettingCatalog.rows(in: .general, context: context).filter { $0.generalGroup == .terminal }
+    }
 
     static func taskSettings(in context: YardletSettingsContext) -> [YardletSetting] {
         YardletSettingCatalog.rows(in: .general, context: context)
@@ -284,6 +294,7 @@ final class GeneralSettings {
         let countsActive = ActiveCountPreference.isOn()
         if activeCountToggle.isOn != countsActive { activeCountToggle.isOn = countsActive }
         tasks.refresh()
+        terminal.refresh()
         if !isChecking, updater?.downloaded != nil { updateLine.text = Self.updateText(updater) }
     }
 

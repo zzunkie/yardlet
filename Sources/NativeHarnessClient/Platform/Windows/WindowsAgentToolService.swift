@@ -13,6 +13,8 @@ final class WindowsAgentToolService {
     private let directory: URL
     private let endpoint: String
     private var listener: WindowsNamedPipeListener?
+    private var sharesTerminal = TerminalSharingPreference.isOn()
+    private var preferenceChanges: (any NSObjectProtocol)?
 
     nonisolated static var executableURL: URL? {
         guard let app = Bundle.main.executableURL else { return nil }
@@ -31,7 +33,6 @@ final class WindowsAgentToolService {
         environment.isEnabled = { false }
         broker = AgentToolBroker(environment: environment,
                                  tools: BrowserAgentTools(usesMacEditingCommands: false, tabs: tabs))
-        broker.sharesTerminal = { false }
         broker.codeModeSetting = { .off }
         broker.showsWidgets = false
         connectors = ConnectorCenter(environment: Self.connectorEnvironment())
@@ -47,6 +48,18 @@ final class WindowsAgentToolService {
             broker?.toolsMayHaveChanged()
         }
         broker.startEndpoint = { [unowned self] in try startListener() }
+        preferenceChanges = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: UserDefaults.yardlet, queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor in self?.terminalSharingMayHaveChanged() }
+        }
+    }
+
+    private func terminalSharingMayHaveChanged() {
+        let shares = TerminalSharingPreference.isOn()
+        guard shares != sharesTerminal else { return }
+        sharesTerminal = shares
+        broker.toolsMayHaveChanged()
     }
 
     func attach(to model: AppModel) {

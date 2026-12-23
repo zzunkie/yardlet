@@ -1018,6 +1018,7 @@
 "Right" = "Right";
 "A shell in the task's folder in the side panel." = "A shell in the task's folder in the side panel.";
 "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message." = "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message.";
+"Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message." = "Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message.";
 "Attach Selection to Message" = "Attach Selection to Message";
 "Paste" = "Paste";
 "Terminal (%@):" = "Terminal (%@):";

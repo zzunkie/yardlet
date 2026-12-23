@@ -705,10 +705,10 @@ as the Claude app's `read_terminal` ("Runs nothing") and the Codex app's `read_t
 starts no tab and runs nothing: running commands stays with the harness (Claude Code's Bash, Codex's command
 execution). The tool is listed only while Settings › General › "Share the terminal with agents" is on (the default,
 `TerminalSharingPreference`), for every task that has the session tools. Turning the setting off or on changes the
-list of every running task through `tools/watch` (`MacAgentToolService` observes the setting); a call made while it is
+list of every running task through `tools/watch` (`MacAgentToolService` and `WindowsAgentToolService` observe the setting); a call made while it is
 off is refused and reads nothing. Like the vault tool it is not in the fallback list built into the server
-(`builtInTools`). The same setting adds Attach Selection to Message to the terminal's right-click menu and gives it ⌘⇧L
-(the Claude app's "Attach selection as context" key), which add the selection to the task's message as a fenced block
+(`builtInTools`). The same setting adds Attach Selection to Message to the terminal's right-click menu and gives it ⌘⇧L,
+Ctrl+Shift+L on Windows (the Claude app's "Attach selection as context" key), which add the selection to the task's message as a fenced block
 under the tab's name (`TerminalSelectionText`). Shared or not, the menu has Copy, Paste, Select All and Clear, and ⌘K
 clears the screen and scrollback while the terminal has the keyboard, as Terminal's does (`NativeTerminalView`).
 

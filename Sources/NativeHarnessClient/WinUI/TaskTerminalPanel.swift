@@ -100,6 +100,14 @@ final class TaskTerminalPanel {
         if opens { focus() } else { onLeave() }
     }
 
+    func run(_ command: String) {
+        guard let workspace, let target else { return }
+        workspace.handOffToTerminal(command, in: target.folder, launch: .userLoginShell(), taskID: target.id)
+        guard workspace.panels.showsTerminal else { return toggle() }
+        read()
+        focus()
+    }
+
     func focus() {
         guard isShown else { return }
         if drawing.hasStarted, let grid = drawing.shown.flatMap({ grids[$0] }) {

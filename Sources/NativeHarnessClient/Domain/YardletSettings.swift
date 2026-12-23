@@ -350,9 +350,15 @@ extension YardletSetting {
         asksEveryTime: true,
         keywords: "browser control, web, browser tools")
 
+#if os(Windows)
+    private static let shareTerminalDetail = "Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message."
+#else
+    private static let shareTerminalDetail = "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message."
+#endif
+
     static let shareTerminal = YardletSetting(
         id: "share_terminal", section: .general, generalGroup: .terminal, symbol: "terminal", title: L10n.string("Share the terminal with agents"),
-        detail: L10n.string("Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message."),
+        detail: L10n.string(shareTerminalDetail),
         values: .onOff, storage: .flag(key: TerminalSharingPreference.key, defaultValue: true), asksEveryTime: true,
         keywords: "terminal, shell, agents read the terminal")
 
@@ -803,7 +809,7 @@ enum YardletSettingCatalog {
     static let withoutEffectHere = Set([
         YardletSetting.mailbox, .calendar,
         .sendShortcut, .agentCodeMode, .autoFixFailingCI, .showTaskServers,
-        .shareTerminal, .terminalLocation,
+        .terminalLocation,
         .codeFontSize,
         .personalAgentMessages, .notificationSound,
         .agentBrowserTools, .searchSuggestions, .pageSuggestions, .muteAgentTabs

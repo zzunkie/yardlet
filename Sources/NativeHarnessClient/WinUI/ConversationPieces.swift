@@ -28,7 +28,7 @@ final class ConversationPieces {
     }
 
     func message(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool,
-                 harness: HarnessKind) -> ConversationAgentMessage {
+                 harness: HarnessKind, runInTerminal: (@MainActor (String) -> Void)? = nil) -> ConversationAgentMessage {
         let id = unused("message:" + item.id)
         let label = ConversationAgentMessage.label(item, isCommentary: isCommentary)
         let message: ConversationAgentMessage
@@ -36,7 +36,8 @@ final class ConversationPieces {
             message = kept
             message.show(text, isStreaming: isStreaming)
         } else {
-            message = ConversationAgentMessage(text, label: label, isStreaming: isStreaming, harness: harness)
+            message = ConversationAgentMessage(text, label: label, isStreaming: isStreaming, harness: harness,
+                                               runInTerminal: runInTerminal)
         }
         used[id] = Piece(source: label, element: message.view, texts: message.texts, message: message)
         return message
@@ -73,12 +74,13 @@ final class ConversationAgentMessage {
         return words.joined(separator: " · ")
     }
 
-    init(_ text: String, label: String, isStreaming: Bool, harness: HarnessKind) {
+    init(_ text: String, label: String, isStreaming: Bool, harness: HarnessKind,
+         runInTerminal: (@MainActor (String) -> Void)?) {
         let dialect = TranscriptMarkdownDialect(messagesOf: harness)
         let shown = Shown(text)
         self.shown = shown
         texts = FindableTexts()
-        markdown = GrowingMarkdown(text, dialect: dialect, texts: texts)
+        markdown = GrowingMarkdown(text, dialect: dialect, texts: texts, run: runInTerminal)
         copy = ConversationStyle.copyButton(L10n.string("Copy response")) { dialect.copyText(shown.text) }
         copy.visibility = isStreaming ? .collapsed : .visible
         let body = StackPanel()

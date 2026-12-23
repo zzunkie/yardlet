@@ -9,9 +9,10 @@ final class GrowingMarkdown {
     private let place: MarkdownView.Place
     private var shown: [(block: TranscriptMarkdownBlock, element: UIElement?)] = []
 
-    init(_ markdown: String, dialect: TranscriptMarkdownDialect, texts: FindableTexts) {
+    init(_ markdown: String, dialect: TranscriptMarkdownDialect, texts: FindableTexts,
+         run: (@MainActor (String) -> Void)? = nil) {
         self.dialect = dialect
-        place = MarkdownView.Place(texts: texts)
+        place = MarkdownView.Place(texts: texts, run: run)
         view.spacing = WindowsTheme.proseBlockSpacing
         show(markdown)
     }
@@ -35,8 +36,9 @@ enum MarkdownView {
     fileprivate struct Place {
         var texts: FindableTexts?
         var path: [Int] = []
+        var run: (@MainActor (String) -> Void)?
 
-        func inside(_ index: Int) -> Place { Place(texts: texts, path: path + [index]) }
+        func inside(_ index: Int) -> Place { Place(texts: texts, path: path + [index], run: run) }
 
         @MainActor
         func mark(_ block: TextBlock, _ text: String, byLine: Bool = false) {
@@ -45,8 +47,8 @@ enum MarkdownView {
     }
 
     static func element(_ markdown: String, dialect: TranscriptMarkdownDialect = .standard,
-                        texts: FindableTexts? = nil) -> StackPanel {
-        stack(TranscriptMarkdownDocument(markdown, dialect: dialect).blocks, tone: .primary, at: Place(texts: texts))
+                        texts: FindableTexts? = nil, run: (@MainActor (String) -> Void)? = nil) -> StackPanel {
+        stack(TranscriptMarkdownDocument(markdown, dialect: dialect).blocks, tone: .primary, at: Place(texts: texts, run: run))
     }
 
     private static func stack(_ blocks: [TranscriptMarkdownBlock], tone: ConversationStyle.Tone,
@@ -300,8 +302,15 @@ enum MarkdownView {
             header.columnDefinitions.append(column)
         }
         header.children.append(title)
-        try? Grid.setColumn(copy, 1)
-        header.children.append(copy)
+        let actions = StackPanel()
+        actions.orientation = .horizontal
+        actions.spacing = 6
+        if let run = place.run, let command = TerminalCodeBlockCommand.command(language: language, code: code) {
+            actions.children.append(ConversationStyle.runInTerminalButton { run(command) })
+        }
+        actions.children.append(copy)
+        try? Grid.setColumn(actions, 1)
+        header.children.append(actions)
 
         let window = TranscriptCodeWindow(code)
         let body = highlighted(window.text, language: language)

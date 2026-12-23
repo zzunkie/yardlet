@@ -1013,6 +1013,7 @@
 "Right" = "오른쪽";
 "A shell in the task's folder in the side panel." = "사이드 패널에서 작업 폴더의 셸을 엽니다.";
 "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message." = "에이전트가 작업의 터미널 탭을 읽을 수 있고 입력은 하지 않습니다. ⌘⇧L로 터미널에서 고른 부분을 메시지에 붙입니다.";
+"Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message." = "에이전트가 작업의 터미널 탭을 읽을 수 있고 입력은 하지 않습니다. Ctrl+Shift+L로 터미널에서 고른 부분을 메시지에 붙입니다.";
 "Attach Selection to Message" = "선택 영역을 메시지에 붙이기";
 "Paste" = "붙여 넣기";
 "Terminal (%@):" = "터미널(%@):";

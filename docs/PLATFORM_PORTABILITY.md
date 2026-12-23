@@ -435,8 +435,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   input method composes there. While the terminal has the keyboard, Ctrl with a letter and the function keys go to the
   shell instead of the window, except Ctrl+J. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Ctrl+C copies while
   something is selected, Shift+Page Up and Page Down scroll, Ctrl+click opens a link, and Attach Selection to Message
-  (Ctrl+Shift+L) puts the selection in the message box. Not there yet: `read_terminal` for agents, Run in Terminal on a
-  code block, the terminal's settings, its place beside the conversation, and a host's terminals.
+  (Ctrl+Shift+L) puts the selection in the message box. Agents read the task's tabs with `read_terminal` while Settings › General ›
+  "Share the terminal with agents" is on. A code block marked as PowerShell offers Run in terminal; one marked for a
+  Unix shell offers it only when each line is a plain call of a common tool, as an unmarked one does on the Mac
+  (`TerminalCodeBlockCommand`). Not there yet: Run in terminal on a command a harness ran, the terminal's place beside
+  the conversation, and a host's terminals.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,
@@ -886,8 +889,8 @@ keep the engine in Swift, which needs a layer that carries the engine's state an
 **What the Windows app does not have yet:** a signature: the installer and what it installs are unsigned. Settings has no
 switch for checking for updates, and Appearance has no color preset or code font size, as the Mac's has. Connectors: a Windows task gets Yardlet's MCP server
 (`yardlet-mcp.exe` beside the app, reached over a named pipe, docs/AGENT_BROWSER_TOOLS.md, "Local connection (IPC)")
-with its session, schedule, task suggestion and connector tools, but no terminal, browser, vault, code mode or widget tools,
-since the Windows app has no browser host, vault or widget card yet and does not share its terminal with agents. Its connectors keep their credentials sealed with
+with its session, schedule, task suggestion and connector tools, and `read_terminal`, but no browser, vault, code mode or widget tools,
+since the Windows app has no browser host, vault or widget card yet. Its connectors keep their credentials sealed with
 DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage"), and Settings › Connectors lists,
 adds, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). A Windows layer for the rest of what `Platform/Portable/` stands in for:
 credential storage for the vault, and which Claude Code processes hold a conversation (`ClaudeConversationCatalog.runningSessionIDs`

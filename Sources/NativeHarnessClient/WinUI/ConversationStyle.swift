@@ -209,6 +209,15 @@ enum ConversationStyle {
         return button
     }
 
+    static func runInTerminalButton(_ action: @escaping @MainActor () -> Void) -> Button {
+        let title = L10n.string("Run in terminal")
+        let button = plainButton(row([icon(Glyph.terminal, size: 12),
+                                      text(title, size: captionSize, tone: .secondary, selectable: false, wraps: false)],
+                                     spacing: 5), name: title, action: action)
+        button.padding = Thickness(left: 2, top: 1, right: 4, bottom: 1)
+        return button
+    }
+
     private final class CopyFeedback {
         var shown = 0
     }
@@ -245,6 +254,7 @@ enum ConversationStyle {
         static let chevronDown = "\u{E70D}"
         static let chevronLeft = "\u{E76B}"
         static let copy = "\u{E8C8}"
+        static let terminal = "\u{E756}"
         static let check = "\u{E73E}"
         static let warning = "\u{E7BA}"
         static let shield = "\u{EA18}"

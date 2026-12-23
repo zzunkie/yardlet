@@ -5,6 +5,18 @@ import XCTest
 
 @MainActor
 final class WindowsTerminalScreenTests: XCTestCase {
+    func testACodeBlockRunsWhenPowerShellReadsIt() {
+        func command(_ language: String?, _ code: String) -> String? {
+            TerminalCodeBlockCommand.command(language: language, code: code)
+        }
+        XCTAssertEqual(command("powershell", "Get-ChildItem | Select-Object -First 3\n"), "Get-ChildItem | Select-Object -First 3")
+        XCTAssertEqual(command("bash", "npm install\nnpm test\n"), "npm install\nnpm test")
+        XCTAssertEqual(command("console", "$ git status\nOn branch main"), "git status")
+        XCTAssertNil(command("bash", "export NAME=1 && ./run"))
+        XCTAssertNil(command("console", "$ cat a | grep b"))
+        XCTAssertNil(command("swift", "print(1)"))
+    }
+
     func testARowKeepsWideCharactersOnTheirOwnColumns() {
         let screen = Self.screen("ab  한글 c")
         let row = Self.row(0, of: screen)

@@ -1013,6 +1013,7 @@
 "Right" = "右侧";
 "A shell in the task's folder in the side panel." = "侧边面板中位于任务文件夹内的 Shell。";
 "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message." = "代理可以读取任务的终端标签页，但无法在其中输入。按 ⌘⇧L 可将终端所选内容附加到消息中。";
+"Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message." = "代理可以读取任务的终端标签页，但无法在其中输入。按 Ctrl+Shift+L 可将终端所选内容附加到消息中。";
 "Attach Selection to Message" = "将所选内容附加到消息";
 "Paste" = "粘贴";
 "Terminal (%@):" = "终端（%@）：";

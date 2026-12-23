@@ -1,9 +1,18 @@
 import Foundation
 
 enum TerminalCodeBlockCommand {
-    static let shellLanguages: Set<String> = ["sh", "bash", "zsh", "shell", "shellscript", "terminal"]
+    private static let unixShells: Set<String> = ["sh", "bash", "zsh", "shell", "shellscript", "terminal"]
+    private static let words: Set<String> = ["", "text", "plaintext", "txt"]
     static let sessionLanguages: Set<String> = ["console", "shell-session"]
-    static let plainLanguages: Set<String> = ["", "text", "plaintext", "txt"]
+#if os(Windows)
+    static let shellLanguages: Set<String> = ["powershell", "pwsh", "ps1"]
+    static let plainLanguages = words.union(unixShells)
+    private static let sessionsAreForThisShell = false
+#else
+    static let shellLanguages = unixShells
+    static let plainLanguages = words
+    private static let sessionsAreForThisShell = true
+#endif
 
     static let commonTools: Set<String> = [
         "aws", "brew", "bun", "bunx", "cargo", "cd", "chmod", "claude", "cp", "curl", "deno", "docker", "gcloud",
@@ -21,7 +30,7 @@ enum TerminalCodeBlockCommand {
             guard shellLanguages.contains(language) || sessionLanguages.contains(language)
                     || plainLanguages.contains(language) else { return nil }
             let commands = promptedCommands(lines)
-            if plainLanguages.contains(language), !commands.allSatisfy(readsAsCommand) { return nil }
+            if plainLanguages.contains(language) || !sessionsAreForThisShell, !commands.allSatisfy(readsAsCommand) { return nil }
             command = commands.isEmpty ? nil : commands.joined(separator: "\n")
         } else if shellLanguages.contains(language) {
             command = lines.joined(separator: "\n")

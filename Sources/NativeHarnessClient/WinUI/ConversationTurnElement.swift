@@ -21,6 +21,7 @@ struct ConversationTurnContext {
     var suggestions: TaskSuggestionActions? = nil
     var agents: ConversationAgentActions? = nil
     var loadMoreItems: (@MainActor (String) -> Void)? = nil
+    var runInTerminal: (@MainActor (String) -> Void)? = nil
 }
 
 private extension ConversationTurnContext {
@@ -189,7 +190,7 @@ final class ConversationTurnElement {
 
     private func put(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool) {
         let message = pieces.message(item, text: text, isCommentary: isCommentary, isStreaming: isStreaming,
-                                     harness: context.harness)
+                                     harness: context.harness, runInTerminal: context.runInTerminal)
         findable[item.id] = message.texts
         put(message.view)
     }
@@ -230,7 +231,8 @@ final class ConversationTurnElement {
             show(subagent, of: item)
         case let .proposedPlan(text, _):
             put("item:" + item.id, from: item) {
-                MarkdownView.element(text, dialect: TranscriptMarkdownDialect(messagesOf: context.harness))
+                MarkdownView.element(text, dialect: TranscriptMarkdownDialect(messagesOf: context.harness),
+                                     run: context.runInTerminal)
             }
         default:
             put("item:" + item.id, from: item) { ConversationWorkLines.line(for: item, context: lineContext) }

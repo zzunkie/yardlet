@@ -1013,6 +1013,7 @@
 "Right" = "右";
 "A shell in the task's folder in the side panel." = "サイドパネル内にあるタスクフォルダのシェルです。";
 "Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message." = "エージェントはタスクのターミナルタブを読み取れますが、入力はできません。⌘⇧L でターミナルの選択範囲をメッセージに添付できます。";
+"Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message." = "エージェントはタスクのターミナルタブを読み取れますが、入力はできません。Ctrl+Shift+L でターミナルの選択範囲をメッセージに添付できます。";
 "Attach Selection to Message" = "選択範囲をメッセージに添付";
 "Paste" = "ペースト";
 "Terminal (%@):" = "ターミナル (%@):";
