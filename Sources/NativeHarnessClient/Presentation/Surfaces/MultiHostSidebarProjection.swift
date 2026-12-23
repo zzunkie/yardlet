@@ -127,10 +127,15 @@ enum MultiHostSidebarProjection {
             }
         }
 
-        func searchRows(matching query: String) -> [TaskRow] {
+        func searchRows(
+            matching query: String,
+            localConversationMatches: (SessionRecord.ID, String) -> Bool = { _, _ in false }
+        ) -> [TaskRow] {
             guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
             return sections.flatMap { section in
-                TaskNavigationProjection.filteredSessions(section.sessions, query: query)
+                TaskNavigationProjection.filteredSessions(section.sessions, query: query) { id, words in
+                    section.host == .local && localConversationMatches(id, words)
+                }
                     .sorted { $0.updatedAt > $1.updatedAt }
                     .map { row($0, in: section) }
             }

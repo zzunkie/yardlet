@@ -67,6 +67,9 @@ final class TaskSidebar {
     private let disclosure: SidebarDisclosureStore
     private let hosts: SidebarHostSource?
     private var query: String?
+    private var searching: Task<Void, Never>?
+    private static let searchPause = Swift.Duration.milliseconds(120)
+    private let conversationSearch: ConversationSearchMemo?
     private(set) var chosen: SidebarPlace?
     private var generation = 0
     private let agents: SidebarAgents?
@@ -111,6 +114,7 @@ final class TaskSidebar {
         self.actions = actions
         self.hosts = hosts
         self.agents = agents
+        conversationSearch = source.conversationSearch()
         disclosure = source.managesProjects ? SidebarDisclosureStore() : SidebarDisclosureStore(defaults: nil)
         local = SidebarTaskBody(actions: actions, disclosure: disclosure, managesProjects: source.managesProjects)
         collapsedHosts = hosts == nil ? [:]
@@ -372,9 +376,12 @@ final class TaskSidebar {
             guard let self else { return }
             let words = self.search.text.trimmingCharacters(in: .whitespacesAndNewlines)
             let query = words.isEmpty ? nil : words
-            guard query != self.query else { return }
-            self.query = query
-            self.follow()
+            self.searching?.cancel()
+            guard query != nil else { return self.find(nil) }
+            self.searching = Task { [weak self] in
+                try? await Task.sleep(for: Self.searchPause)
+                if !Task.isCancelled { self?.find(query) }
+            }
         }
         row.children.append(search)
         let magnifier = SidebarStyle.glyph("\u{E721}", size: 12, color: WindowsTheme.secondaryText)
@@ -386,6 +393,13 @@ final class TaskSidebar {
         try? Grid.setColumn(groupingButton.view, 1)
         row.children.append(groupingButton.view)
         return row
+    }
+
+    private func find(_ query: String?) {
+        guard query != self.query else { return }
+        self.query = query
+        if query == nil { conversationSearch?.clear() }
+        follow()
     }
 
     static func showMore(in button: Button) {
@@ -488,13 +502,12 @@ final class TaskSidebar {
         let details = lists.details
         let shellBusy = lists.shellBusy
         let listed = groups.flatMap(\.sessions) + allChats
-        let noConversation: (SessionRecord.ID, String) -> Bool = { _, _ in false }
         let visibleGroups = query.map {
             TaskNavigationProjection.filteredGroups(in: groups, query: $0, projectNames: lists.projectNames,
-                                                    conversationMatches: noConversation)
+                                                    conversationMatches: conversationMatches)
         } ?? groups
         let visibleChats = query.map {
-            TaskNavigationProjection.filteredSessions(allChats, query: $0, conversationMatches: noConversation)
+            TaskNavigationProjection.filteredSessions(allChats, query: $0, conversationMatches: conversationMatches)
         } ?? allChats
         let waiting = Set(listed.lazy.filter {
             TaskAttentionProjection.waitingRequest(of: $0, detail: details[$0.id]) != nil
@@ -513,7 +526,7 @@ final class TaskSidebar {
             let active = TaskAttentionProjection.activityList(in: listed, details: details, shellBusy: shellBusy,
                                                               kept: activityPlaces)
             let shown = query.map {
-                TaskNavigationProjection.filteredSessions(active, query: $0, conversationMatches: noConversation)
+                TaskNavigationProjection.filteredSessions(active, query: $0, conversationMatches: conversationMatches)
             } ?? active
             drawing.activity = SidebarActivityList.Drawing(shown, in: groups, places: source.placeNames(),
                                                            details: details, shellBusy: shellBusy)
@@ -528,6 +541,10 @@ final class TaskSidebar {
             }
         }
         return drawing
+    }
+
+    private func conversationMatches(_ id: SessionRecord.ID, _ query: String) -> Bool {
+        conversationSearch?.matches(id, query: query) == true
     }
 
     private func readHosts(_ remotes: [MultiHostSidebarProjection.RemoteHost], into drawing: inout Drawing,
@@ -573,7 +590,7 @@ final class TaskSidebar {
         }
         if let query {
             var found: [(key: String, host: String?, id: UUID, state: SidebarTaskRow.State)] = []
-            for row in multi.searchRows(matching: query) {
+            for row in multi.searchRows(matching: query, localConversationMatches: conversationMatches) {
                 let hostID = row.key.host.remoteID
                 let key = hostID.map { Self.remoteKey($0, row.session.id) } ?? SidebarRowKey.task(row.session.id)
                 found.append((key: key, host: hostID, id: row.session.id, state: state(row, hostID: hostID)))

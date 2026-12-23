@@ -80,6 +80,10 @@ enum TaskSource {
         }
     }
 
+    func conversationSearch() -> ConversationSearchMemo? {
+        if case let .local(model) = self { model.conversationSearch() } else { nil }
+    }
+
     var capabilities: DesktopHostCapabilities {
         switch self {
         case .local: .local

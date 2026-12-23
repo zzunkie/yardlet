@@ -119,6 +119,9 @@ final class MultiHostSidebarTests: XCTestCase {
         XCTAssertEqual(layout.searchRows(matching: "log").map(\.session.title).prefix(3),
                        ["Fix login", "Fix logout", "Fix login on phone"])
         XCTAssertTrue(layout.searchRows(matching: "  ").isEmpty)
+        let inside = layout.searchRows(matching: "said in the conversation") { _, _ in true }
+        XCTAssertFalse(inside.isEmpty)
+        XCTAssertTrue(inside.allSatisfy { $0.key.host == .local }, "only this computer's conversations are read")
     }
 
     func testSidebarCacheRoundTripsListsAndSkipsUnreadableOnes() async throws {
