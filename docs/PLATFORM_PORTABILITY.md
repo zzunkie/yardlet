@@ -548,9 +548,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Closing or hiding the main window, or ending the Windows session, writes drafts, task workspaces, splits, pending
   state files, kept agent runs and preferences to disk, as the Mac app does when it quits. Closing the window to quit,
   or ending the Windows session, first records the work in progress for the next launch to continue, with an update as
-  the reason when one is downloaded and waiting to install. Without a Windows layer for
-  memory pressure, the memory saver releases idle runtimes by how long they have gone unseen and how many are loaded,
-  never by pressure.
+  the reason when one is downloaded and waiting to install. Memory pressure is how much physical memory Windows says is
+  left (`Platform/Portable/WindowsMemory.swift`, `GlobalMemoryStatusEx`), at Chromium's limits: a warning below 1000 MB
+  and critical below 400 MB. The memory saver looks once a minute, and Windows' own low memory notice is not used, since
+  it comes only when a few tens of megabytes are left.
 - **Notification area.** As the Mac app keeps running in its menu bar, the Windows app keeps an icon in the
   taskbar's notification area (`Platform/Windows/WindowsTrayIcon.swift`): `Shell_NotifyIconW` on a hidden window of
   its own (class `YardletTrayWindow`), with the tooltip Yardlet and the Mac menu bar's mark: the light parts of the

@@ -13,15 +13,22 @@ enum MacConditionReader {
            available < NewTaskHomeNotice.lowDiskBytes {
             notices.append(.lowDisk(availableBytes: available))
         }
+        if memoryPressure() >= .warning { notices.append(.memoryPressure) }
         return notices
     }
 
-    static func memoryPressure() -> MacLoad.MemoryPressure { .normal }
+    static func memoryPressure() -> MacLoad.MemoryPressure {
+#if os(Windows)
+        WindowsMemory.pressure()
+#else
+        .normal
+#endif
+    }
 
     static func load() -> MacLoad {
         let info = ProcessInfo.processInfo
         return MacLoad(cores: info.activeProcessorCount, physicalMemory: info.physicalMemory, loadAverage: 0,
-                       memoryPressure: .normal, thermalState: .nominal)
+                       memoryPressure: memoryPressure(), thermalState: .nominal)
     }
 }
 
