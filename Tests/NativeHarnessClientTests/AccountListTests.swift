@@ -402,6 +402,31 @@ import YardletRemote
                        [fiveHour, "GPT-5.3-Codex-Spark \(fiveHour)"])
     }
 
+    func testRemovingAnAccountSaysWhatHappensToItsTasks() throws {
+        let fixture = try makeFixture()
+        func words(_ kind: AccountRemoval, tasks: Int) -> AccountConfirmation {
+            .removal(kind, of: fixture.b, tasks: tasks, store: fixture.store)
+        }
+        XCTAssertEqual(words(.fromList, tasks: 0).message, L10n.string("The login and its folder stay."))
+        XCTAssertTrue(words(.fromList, tasks: 3).message.contains("3"))
+        XCTAssertEqual(words(.fromList, tasks: 3).action, L10n.string("Remove from List"))
+        XCTAssertEqual(words(.signOutAndDelete, tasks: 0).action, L10n.string("Sign Out and Delete"))
+        XCTAssertEqual(words(.signOutAndDelete, tasks: 2).action, L10n.string("Remove from List"),
+            "An account whose folder tasks still use only leaves the list")
+        XCTAssertEqual(AccountConfirmation.performed(.signOutAndDelete, tasks: 2), .fromList)
+        XCTAssertEqual(AccountConfirmation.performed(.signOutAndDelete, tasks: 0), .signOutAndDelete)
+        XCTAssertEqual(AccountConfirmation.performed(.fromList, tasks: 0), .fromList)
+    }
+
+    func testSigningOutSaysWhetherASignInFollows() {
+        let account = AccountConfirmation.signOut(of: .claudeCode, signsInAfter: false)
+        XCTAssertEqual(account.title, L10n.string("Sign out?"))
+        XCTAssertEqual(AccountConfirmation.signOut(of: .claudeCode, signsInAfter: true).title,
+            L10n.string("Sign in with another account?"))
+        XCTAssertEqual(AccountConfirmation.signOut(of: .openCode, signsInAfter: false).title,
+            L10n.string("Disconnect provider?"))
+    }
+
     func testSortingByTheLimitLeftKeepsTiesAndPutsUncheckedLast() {
         func choice(_ id: String, left: Double?) -> AccountChoice {
             let connection = ProviderConnection(id: id, name: id, harness: .claudeCode, providerID: nil,

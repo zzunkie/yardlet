@@ -38,6 +38,23 @@ enum AccountHarnessScope {
         return inUse.isEmpty ? available : inUse
     }
 
+    @MainActor
+    static func available(store: ProviderConnectionStore, runtimeSelections: RuntimeSelectionStore) -> [HarnessKind] {
+        let catalog = HarnessCatalog.builtIns.map(\.id)
+        return available(
+            catalog: catalog,
+            installed: Set(catalog.filter { runtimeSelections.knownURL(for: $0) != nil }),
+            savedAccounts: Set(store.connections.map(\.harness)),
+            signedInDefaults: Set(store.defaultSnapshots.values.filter { $0.state == .signedIn }.map(\.harness))
+        )
+    }
+
+    @MainActor
+    static func inUse(available: [HarnessKind], usage: Usage, store: ProviderConnectionStore) -> [HarnessKind] {
+        inUse(available: available, withTasks: usage.withTasks, withSubagents: usage.withSubagents,
+              savedAccounts: Set(store.connections.map(\.harness)), chosenForNewTask: usage.chosenForNewTask)
+    }
+
     static func harnesses(for filter: Filter, available: [HarnessKind], inUse: [HarnessKind]) -> [HarnessKind] {
         switch filter {
         case .inUse: inUse

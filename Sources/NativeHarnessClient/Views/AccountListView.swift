@@ -236,19 +236,11 @@ struct AccountList: View {
     }
 
     private var availableHarnesses: [HarnessKind] {
-        let catalog = HarnessCatalog.builtIns.map(\.id)
-        return AccountHarnessScope.available(
-            catalog: catalog,
-            installed: Set(catalog.filter { runtimeSelections.knownURL(for: $0) != nil }),
-            savedAccounts: Set(store.connections.map(\.harness)),
-            signedInDefaults: Set(store.defaultSnapshots.values.filter { $0.state == .signedIn }.map(\.harness))
-        )
+        AccountHarnessScope.available(store: store, runtimeSelections: runtimeSelections)
     }
     private var harnessesInUse: [HarnessKind] {
         guard let harnessUsage else { return availableHarnesses }
-        return AccountHarnessScope.inUse(available: availableHarnesses, withTasks: harnessUsage.withTasks,
-            withSubagents: harnessUsage.withSubagents, savedAccounts: Set(store.connections.map(\.harness)),
-            chosenForNewTask: harnessUsage.chosenForNewTask)
+        return AccountHarnessScope.inUse(available: availableHarnesses, usage: harnessUsage, store: store)
     }
     private var filterHarnesses: [HarnessKind] {
         guard let chosen = harnessFilter.wrappedValue, !availableHarnesses.contains(chosen) else { return availableHarnesses }
@@ -644,11 +636,6 @@ private extension View {
     func accountDetailLine() -> some View {
         frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
     }
-}
-
-enum AccountRemoval: Hashable {
-    case fromList
-    case signOutAndDelete
 }
 
 struct AccountTitleLine: View {

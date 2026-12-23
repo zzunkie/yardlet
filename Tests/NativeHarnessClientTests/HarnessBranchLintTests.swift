@@ -34,7 +34,7 @@ final class HarnessBranchLintTests: XCTestCase {
         "Views/Remote/RemoteTaskActionAlerts.swift": 2,
         "Views/Schedules/ScheduledTaskEditor.swift": 2,
         "Views/SessionRail/SessionRailHost.swift": 1,
-        "WinUI/HarnessSignIn.swift": 3,
+        "WinUI/HarnessSignIn.swift": 2,
         "WinUI/ImportConversationPane.swift": 3,
         "WinUI/MainWindow.swift": 1,
         "WinUI/NewTaskPane.swift": 2,

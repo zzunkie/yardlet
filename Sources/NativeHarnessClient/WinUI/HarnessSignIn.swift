@@ -13,10 +13,10 @@ final class HarnessSignIn {
         case notSignedIn(String?)
     }
 
-    private(set) var phases: [HarnessKind: Phase] = [:]
+    private(set) var phases: [String: Phase] = [:]
     @ObservationIgnored private let model: AppModel
-    @ObservationIgnored private var running: Set<HarnessKind> = []
-    @ObservationIgnored private var codex: CodexBrowserSignIn?
+    @ObservationIgnored private var running: Set<String> = []
+    @ObservationIgnored private var browsers: [String: CodexBrowserSignIn] = [:]
     @ObservationIgnored private let log = QAEventLog.shared
 
     init(model: AppModel) {
@@ -28,6 +28,12 @@ final class HarnessSignIn {
         return connections.choices(for: [harness]).first { $0.connection?.id == connections.selection[harness] }
     }
 
+    private func target(_ harness: HarnessKind) -> AccountChoice {
+        account(harness) ?? model.connections.choice(for: harness, connection: nil)
+    }
+
+    func phase(_ harness: HarnessKind) -> Phase? { phases[target(harness).id] }
+
     func needsSignIn(_ harness: HarnessKind) -> Bool {
         guard let choice = account(harness) else { return false }
         return choice.snapshot?.state == .signedOut && AccountListProjection.offersConnect(choice, mode: .newTask(harness))
@@ -38,78 +44,96 @@ final class HarnessSignIn {
         await model.connections.check(choice, runtimeSelections: model.runtimeSelections)
     }
 
-    func start(_ harness: HarnessKind) {
-        guard running.insert(harness).inserted else { return }
-        Task {
-            await run(harness)
-            running.remove(harness)
+    func start(_ harness: HarnessKind) { start(target(harness)) }
+
+    func start(_ choice: AccountChoice, email: String? = nil) {
+        perform(for: choice) { await $0.run(choice, email: email) }
+    }
+
+    func signOut(_ choice: AccountChoice, signsInAfter: Bool = false) {
+        perform(for: choice) {
+            guard await $0.runSignOut(choice), signsInAfter else { return }
+            await $0.run(choice, email: nil)
         }
     }
 
-    func signOut(_ harness: HarnessKind) {
-        guard running.insert(harness).inserted else { return }
+    func cancel(_ harness: HarnessKind) { cancel(target(harness)) }
+
+    func cancel(_ choice: AccountChoice) {
+        guard let browser = browsers[choice.id] else { return }
+        Task { await browser.cancel() }
+    }
+
+    private func perform(for choice: AccountChoice, _ work: @escaping @MainActor (HarnessSignIn) async -> Void) {
+        guard running.insert(choice.id).inserted else { return }
         Task {
-            await runSignOut(harness)
-            running.remove(harness)
+            await work(self)
+            running.remove(choice.id)
         }
     }
 
-    private func runSignOut(_ harness: HarnessKind) async {
+    private func broker(for choice: AccountChoice) -> HarnessAccountBroker {
+        choice.connection.map { HarnessAccountBroker(connection: $0) }
+            ?? HarnessAccountBroker(codexEnvironmentManager: model.codexEnvironmentManager)
+    }
+
+    private func isSignedIn(_ choice: AccountChoice) -> Bool {
+        model.connections.snapshot(for: choice.harness, connection: choice.connection)?.state == .signedIn
+    }
+
+    private func recheck(_ choice: AccountChoice) async {
+        await model.connections.check(choice, policy: .restart, rechecksSubscription: true,
+                                      runtimeSelections: model.runtimeSelections)
+    }
+
+    private func runSignOut(_ choice: AccountChoice) async -> Bool {
+        let harness = choice.harness
         guard let executable = model.runtimeSelections.selectedURL(for: harness),
-              let command = await HarnessAccountBroker(codexEnvironmentManager: model.codexEnvironmentManager)
-                .logoutCommand(for: harness, executableURL: executable) else { return }
+              let command = await broker(for: choice).logoutCommand(for: harness, executableURL: executable) else { return false }
         log.write("sign-out: \(harness.rawValue)")
         guard let console = try? WindowsSignInConsole.open(command) else {
             log.write("sign-out window failed")
-            return
+            return false
         }
         while !console.hasEnded { try? await Task.sleep(for: .seconds(1)) }
-        phases[harness] = nil
-        if let choice = account(harness) {
-            await model.connections.check(choice, policy: .restart, rechecksSubscription: true,
-                                          runtimeSelections: model.runtimeSelections)
-        }
+        phases[choice.id] = nil
+        await recheck(choice)
         log.write("sign-out ended: \(harness.rawValue)")
+        return !isSignedIn(choice)
     }
 
-    func cancel(_ harness: HarnessKind) {
-        guard harness == .codex, let codex else { return }
-        Task { await codex.cancel() }
-    }
-
-    private func run(_ harness: HarnessKind) async {
+    private func run(_ choice: AccountChoice, email: String?) async {
+        let harness = choice.harness, id = choice.id
         guard let executable = model.runtimeSelections.selectedURL(for: harness) else {
-            phases[harness] = .notSignedIn(L10n.format("%@ is not available in Yardlet.", harness.displayName))
+            phases[id] = .notSignedIn(L10n.format("%@ is not available in Yardlet.", harness.displayName))
             return
         }
         log.write("sign-in: \(harness.rawValue)")
-        let connection = account(harness)?.connection
-        if harness == .codex, connection == nil {
-            let signIn = CodexBrowserSignIn(executableURL: executable, environmentManager: model.codexEnvironmentManager)
-            codex = signIn
-            phases[harness] = .browser
+        if harness == .codex {
+            let manager = choice.connection.map { $0.codexEnvironmentManager() } ?? model.codexEnvironmentManager
+            let signIn = CodexBrowserSignIn(executableURL: executable, environmentManager: manager)
+            browsers[id] = signIn
+            phases[id] = .browser
             let outcome = await signIn.run { url in
                 await MainActor.run { _ = WindowsBrowser.open(url) }
             }
-            codex = nil
+            browsers[id] = nil
             switch outcome {
             case .signedIn:
-                return await finish(harness)
+                return await finish(choice)
             case .cancelled:
-                phases[harness] = nil
+                phases[id] = nil
                 return
             case let .failed(reason):
                 log.write("sign-in failed: \(reason ?? "")")
-                phases[harness] = .notSignedIn(reason)
+                phases[id] = .notSignedIn(reason)
                 return
             case let .unavailable(reason):
                 log.write("browser sign-in unavailable: \(reason ?? "")")
             }
         }
-        let broker = connection.map { HarnessAccountBroker(connection: $0) }
-            ?? HarnessAccountBroker(codexEnvironmentManager: model.codexEnvironmentManager)
-        guard let command = await broker.loginCommand(for: harness, executableURL: executable) else {
-            phases[harness] = .notSignedIn(nil)
+        guard let command = await broker(for: choice).loginCommand(for: harness, executableURL: executable, email: email) else {
+            phases[id] = .notSignedIn(nil)
             return
         }
         let console: WindowsSignInConsole
@@ -117,33 +141,29 @@ final class HarnessSignIn {
             console = try WindowsSignInConsole.open(command)
         } catch {
             log.write("sign-in window failed: \(error.localizedDescription)")
-            phases[harness] = .notSignedIn(L10n.format("The sign-in window could not open: %@", error.localizedDescription))
+            phases[id] = .notSignedIn(L10n.format("The sign-in window could not open: %@", error.localizedDescription))
             return
         }
-        phases[harness] = .console
+        phases[id] = .console
         log.write("sign-in window opened")
         let staysOpen = [HarnessKind.pi, .antigravityCLI].contains(harness)
         while true {
             try? await Task.sleep(for: .seconds(2))
             let ended = console.hasEnded
             guard ended || staysOpen else { continue }
-            if let choice = account(harness) {
-                await model.connections.check(choice, policy: .restart, rechecksSubscription: true, runtimeSelections: model.runtimeSelections)
-            }
-            if account(harness)?.snapshot?.state == .signedIn { return await finish(harness) }
+            await recheck(choice)
+            if isSignedIn(choice) { return await finish(choice) }
             if ended {
-                phases[harness] = .notSignedIn(nil)
+                phases[id] = .notSignedIn(nil)
                 return
             }
         }
     }
 
-    private func finish(_ harness: HarnessKind) async {
-        if let choice = account(harness), choice.snapshot?.state != .signedIn {
-            await model.connections.check(choice, policy: .restart, rechecksSubscription: true, runtimeSelections: model.runtimeSelections)
-        }
-        phases[harness] = .signedIn
-        log.write("signed in: \(harness.rawValue)")
+    private func finish(_ choice: AccountChoice) async {
+        if !isSignedIn(choice) { await recheck(choice) }
+        phases[choice.id] = .signedIn
+        log.write("signed in: \(choice.harness.rawValue)")
     }
 }
 
@@ -204,7 +224,7 @@ final class SignInRow {
             return
         }
         let (phase, needsSignIn) = withObservationTracking {
-            (signIn.phases[harness], signIn.needsSignIn(harness))
+            (signIn.phase(harness), signIn.needsSignIn(harness))
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }

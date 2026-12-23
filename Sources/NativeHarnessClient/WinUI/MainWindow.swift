@@ -718,7 +718,9 @@ final class MainWindow {
     }
 
     private func makeSettings() -> SettingsPane {
-        let pane = SettingsPane(model: model, directory: directory, signIn: signIn, updater: updater, log: log)
+        let pane = SettingsPane(model: model, directory: directory, signIn: signIn, updater: updater, log: log) { [weak self] in
+            self?.newTask?.chosenHarness
+        }
         pane.onOpenHost = { [weak self] hostID in self?.openHost(hostID) }
         pane.onRemoveHost = { [weak self] hostID in self?.forgetHost(hostID) }
         pane.onTrayPreferenceChange = { [weak self] in self?.onTrayPreferenceChange() }

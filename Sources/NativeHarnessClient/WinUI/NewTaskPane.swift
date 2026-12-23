@@ -77,7 +77,7 @@ final class NewTaskPane {
 
     private var draft: NewTaskDraft { model.composerDrafts.home }
 
-    private var chosenHarness: HarnessKind? {
+    var chosenHarness: HarnessKind? {
         draft.harness.flatMap { harnesses.contains($0) ? $0 : nil }
     }
 

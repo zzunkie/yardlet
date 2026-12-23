@@ -38,12 +38,12 @@ final class SettingsPane {
     }
 
     init(model: AppModel, directory: RemoteHostDirectory, signIn: HarnessSignIn, updater: WindowsUpdater?,
-         log: QAEventLog) {
+         log: QAEventLog, chosenHarness: @escaping @MainActor () -> HarnessKind?) {
         self.log = log
         let context = { @MainActor in model.settingsContext }
         self.context = context
         general = GeneralSettings(updater: updater, log: log, context: context)
-        accounts = HarnessAccountSettings(model: model, signIn: signIn)
+        accounts = HarnessAccountSettings(model: model, signIn: signIn, log: log, chosenHarness: chosenHarness)
         connectors = model.connectorCenter.map { ConnectorSettings(center: $0) }
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
@@ -82,7 +82,8 @@ final class SettingsPane {
     private var places: [String: FrameworkElement] {
         var places: [String: FrameworkElement] = [WindowsSettingsSearch.connectToMac: connect.view]
         if let yardletAccount { places[WindowsSettingsSearch.yardletAccount] = yardletAccount.view }
-        for more in [general.places, appearance.places, instructions?.places, connectors?.places, remote?.places] {
+        for more in [general.places, appearance.places, instructions?.places, connectors?.places, remote?.places,
+                     accounts.places] {
             places.merge(more ?? [:]) { first, _ in first }
         }
         return places
@@ -137,7 +138,6 @@ final class SettingsPane {
         general.show()
         remote?.show()
         yardletAccount?.show()
-        accounts.show()
     }
 
     func show(_ section: SettingsSection, force: Bool = false) {
@@ -326,10 +326,16 @@ final class SettingsGroup {
     }
 
     @discardableResult
-    func append(_ content: UIElement) -> Border {
+    func append(_ content: UIElement, padding: Double = 12, separatorInset: Double = 0) -> Border {
         let row = Border()
-        row.padding = Thickness(left: 0, top: 12, right: 0, bottom: 12)
-        if rows.children.size > 0 {
+        row.padding = Thickness(left: 0, top: padding, right: 0, bottom: padding)
+        if rows.children.size > 0, separatorInset > 0 {
+            let separator = Border()
+            separator.height = 1
+            separator.background = WindowsTheme.separator.brush
+            separator.margin = Thickness(left: separatorInset, top: 0, right: 0, bottom: 0)
+            rows.children.append(separator)
+        } else if rows.children.size > 0 {
             row.borderBrush = WindowsTheme.separator.brush
             row.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
         }

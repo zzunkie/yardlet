@@ -279,12 +279,12 @@ struct ConnectionCenterContent: View {
             showsConnectionDetails = harness.map { runtimeSelections.selectedURL(for: $0) == nil } ?? false
             if harness == .pi { piProviderID = HarnessAccountBroker.piConfiguredProvider(homePath: nil) ?? "" }
         }
-        .alert(disconnectConfirmationTitle, isPresented: Binding(
+        .alert(signOutConfirmation?.title ?? "", isPresented: Binding(
             get: { pendingLogout != nil },
             set: { if !$0 { pendingLogout = nil } }
         )) {
             Button(L10n.string("Cancel"), role: .cancel) { pendingLogout = nil }
-            Button(disconnectConfirmationAction, role: .destructive) {
+            Button(signOutConfirmation?.action ?? "", role: .destructive) {
                 guard let pending = pendingLogout else { return }
                 pendingLogout = nil
                 Task { await model.logout(
@@ -294,7 +294,7 @@ struct ConnectionCenterContent: View {
                 ) }
             }
         } message: {
-            Text(disconnectConfirmationMessage)
+            Text(signOutConfirmation?.message ?? "")
         }
         .sheet(item: $movingRemoval) { request in
             AccountRemovalSheet(request: request,
@@ -316,20 +316,19 @@ struct ConnectionCenterContent: View {
                 onKeep: { shareRequest = nil; finishSharing(request, links: false) },
                 onCancel: { shareRequest = nil })
         }
-        .alert(removalTitle, isPresented: Binding(
+        .alert(removalConfirmation?.title ?? "", isPresented: Binding(
             get: { pendingRemoval != nil },
             set: { if !$0 { pendingRemoval = nil } }
         )) {
             Button(L10n.string("Cancel"), role: .cancel) { pendingRemoval = nil }
             if let pending = pendingRemoval {
-                if pending.kind == .signOutAndDelete, tasksUsing(pending.connection) == 0 {
-                    Button(L10n.string("Sign Out and Delete"), role: .destructive) { remove(pending.connection, .signOutAndDelete) }
-                } else {
-                    Button(L10n.string("Remove from List"), role: .destructive) { remove(pending.connection, .fromList) }
+                Button(removalConfirmation?.action ?? "", role: .destructive) {
+                    remove(pending.connection,
+                           AccountConfirmation.performed(pending.kind, tasks: tasksUsing(pending.connection)))
                 }
             }
         } message: {
-            Text(removalMessage)
+            Text(removalConfirmation?.message ?? "")
         }
         .alert(L10n.string("Accounts"), isPresented: Binding(
             get: { accountNote != nil },
@@ -422,28 +421,9 @@ struct ConnectionCenterContent: View {
         }, tasks: tasks, title: connections.displayName(of: connection))
     }
 
-    private var removalTitle: String {
-        guard let pending = pendingRemoval else { return "" }
-        return L10n.format(pending.kind == .fromList ? "Remove %@ from the List?" : "Sign Out of %@ and Delete It?", connections.displayName(of: pending.connection))
-    }
-
-    private var removalMessage: String {
-        guard let pending = pendingRemoval else { return "" }
-        let connection = pending.connection
-        let tasks = tasksUsing(connection)
-        switch pending.kind {
-        case .fromList:
-            return tasks == 0 ? L10n.string("The login and its folder stay.")
-                : L10n.format("The login and its folder stay. The %lld tasks on this account go on in that folder as before.",
-                              Int64(tasks))
-        case .signOutAndDelete:
-            guard tasks == 0 else {
-                return L10n.format("%lld tasks on this account use its folder, so deleting it would stop them. Remove the account from the list instead; the folder stays.",
-                                   Int64(tasks))
-            }
-            return L10n.string(connections.keepsConversationsInDefaultFolder(connection)
-                ? "The folder Yardlet made for this account goes to the Trash. Conversations and settings stay in the default folder."
-                : "The folder Yardlet made for this account goes to the Trash, with the conversations kept only there.")
+    private var removalConfirmation: AccountConfirmation? {
+        pendingRemoval.map {
+            AccountConfirmation.removal($0.kind, of: $0.connection, tasks: tasksUsing($0.connection), store: connections)
         }
     }
 
@@ -1065,29 +1045,8 @@ struct ConnectionCenterContent: View {
         return snapshot.state == .signedIn ? accountLabel(snapshot) : nil
     }
 
-    private var disconnectConfirmationTitle: String {
-        guard let pendingLogout else { return L10n.string("Sign out?") }
-        if pendingLogout.signsInAfter { return L10n.string("Sign in with another account?") }
-        return AccountConnectionPresentation.usesProviderLanguage(pendingLogout.descriptor.id)
-            ? L10n.string("Disconnect provider?")
-            : L10n.string("Sign out?")
-    }
-
-    private var disconnectConfirmationAction: String {
-        guard let pendingLogout else { return L10n.string("Sign out") }
-        return AccountConnectionPresentation.disconnectAction(for: pendingLogout.descriptor.id)
-    }
-
-    private var disconnectConfirmationMessage: String {
-        guard let pendingLogout else {
-            return L10n.string("The selected CLI will remove its own stored account credentials.")
-        }
-        if pendingLogout.signsInAfter {
-            return L10n.string("The selected CLI will remove its own stored account credentials, then open its sign-in.")
-        }
-        return AccountConnectionPresentation.usesProviderLanguage(pendingLogout.descriptor.id)
-            ? L10n.string("The selected CLI will remove its own stored provider credentials.")
-            : L10n.string("The selected CLI will remove its own stored account credentials.")
+    private var signOutConfirmation: AccountConfirmation? {
+        pendingLogout.map { AccountConfirmation.signOut(of: $0.descriptor.id, signsInAfter: $0.signsInAfter) }
     }
 
     private func usageRow(
