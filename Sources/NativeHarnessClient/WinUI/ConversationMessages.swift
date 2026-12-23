@@ -6,7 +6,8 @@ import WinUI
 enum ConversationMessages {
 
     static func sent(_ item: ConversationItem, text: String, images: [TranscriptImageAttachment],
-                     edit: (@MainActor () -> Void)? = nil, texts: FindableTexts? = nil) -> UIElement {
+                     edit: (@MainActor () -> Void)? = nil, more: [UIElement] = [],
+                     texts: FindableTexts? = nil) -> UIElement {
         if let notice = item.backgroundTaskNotice {
             let line = ConversationStyle.row([
                 ConversationStyle.icon(ConversationStyle.Glyph.gear, size: 12),
@@ -38,7 +39,7 @@ enum ConversationMessages {
             return stack
         }
         return bubble(text, images: images, attachments: item.promptAttachments, clip: .sentMessage, label: nil,
-                      accessibleName: L10n.string("You"), edit: edit, texts: texts)
+                      accessibleName: L10n.string("You"), edit: edit, more: more, texts: texts)
     }
 
     static func scheduled(_ message: ConversationScheduledTaskMessage, texts: FindableTexts? = nil) -> UIElement {
@@ -60,7 +61,8 @@ enum ConversationMessages {
     private static func bubble(_ text: String, images: [TranscriptImageAttachment],
                                attachments: CodexPromptAttachments? = nil, clip: ConversationMessageClip,
                                label: UIElement?, accessibleName: String,
-                               edit: (@MainActor () -> Void)? = nil, texts: FindableTexts? = nil) -> UIElement {
+                               edit: (@MainActor () -> Void)? = nil, more: [UIElement] = [],
+                               texts: FindableTexts? = nil) -> UIElement {
         let column = StackPanel()
         column.spacing = 6
         column.horizontalAlignment = .right
@@ -93,12 +95,10 @@ enum ConversationMessages {
         var actions: [UIElement] = []
         if !text.isEmpty { actions.append(ConversationStyle.copyButton(L10n.string("Copy message")) { text }) }
         if let edit {
-            actions.append(ConversationStyle.plainButton(ConversationStyle.row([
-                ConversationStyle.icon(ConversationStyle.Glyph.edit, size: 12),
-                ConversationStyle.text(L10n.string("Edit message"), size: ConversationStyle.captionSize, tone: .secondary,
-                                       selectable: false, wraps: false)
-            ], spacing: 5), name: L10n.string("Edit message"), action: edit))
+            actions.append(ConversationStyle.actionButton(L10n.string("Edit message"), glyph: ConversationStyle.Glyph.edit,
+                                                          action: edit))
         }
+        actions += more
         if !actions.isEmpty {
             let row = ConversationStyle.row(actions, spacing: 12)
             row.horizontalAlignment = .right

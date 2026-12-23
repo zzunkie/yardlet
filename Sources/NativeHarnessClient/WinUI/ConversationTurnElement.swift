@@ -13,6 +13,8 @@ struct ConversationTurnContext {
     let signIn: HarnessSignIn?
     var restoreRequest: (@MainActor (CodexComposerDraft) -> Void)? = nil
     var editMessage: (@MainActor (ConversationTurn) -> Void)? = nil
+    var fork: (@MainActor (ConversationTurn) -> Void)? = nil
+    var restoreFiles: (@MainActor () -> Void)? = nil
     var answerQuestion: (@MainActor (String, String) -> Void)? = nil
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? = nil
     var showHarnessSettings: (@MainActor () -> Void)? = nil
@@ -191,6 +193,7 @@ final class ConversationTurnElement {
     private func put(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool) {
         let message = pieces.message(item, text: text, isCommentary: isCommentary, isStreaming: isStreaming,
                                      harness: context.harness, links: context.links)
+        if !isCommentary { message.offer(buttons(on: item), make: views(of:)) }
         findable[item.id] = message.texts
         put(message.view)
     }
@@ -213,9 +216,9 @@ final class ConversationTurnElement {
         case let .outcome(outcome):
             put(outcomeCard(outcome, isTurnOutcome: false))
         case let .userMessage(text, images):
-            let edit = offersEdit ? editMessage : nil
-            put(item, from: SentSource(item: item, offersEdit: edit != nil)) { texts in
-                ConversationMessages.sent(item, text: text, images: images, edit: edit, texts: texts)
+            let edit = offersEdit ? editMessage : nil, buttons = self.buttons(on: item)
+            put(item, from: SentSource(item: item, offersEdit: edit != nil, buttons: buttons)) { texts in
+                ConversationMessages.sent(item, text: text, images: images, edit: edit, more: views(of: buttons), texts: texts)
             }
         case let .compaction(compaction):
             put("item:" + item.id, from: item) { ConversationNotices.compaction(compaction) }
@@ -464,6 +467,38 @@ final class ConversationTurnElement {
         }
     }
 
+    private func buttons(on item: ConversationItem) -> ConversationMessageButtons {
+        let place = turn.place(of: item)
+        return ConversationMessageButtons(
+            copiesFullResponse: place.copiesFullResponse,
+            forks: place.endsTurn && turn.actions.canFork && context.fork != nil,
+            restoresFiles: place.isRequest && turn.actions.restoreFiles != nil && context.restoreFiles != nil)
+    }
+
+    private func views(of buttons: ConversationMessageButtons) -> [UIElement] {
+        var views: [UIElement] = []
+        if buttons.copiesFullResponse {
+            let dialect = TranscriptMarkdownDialect(messagesOf: context.harness)
+            views.append(ConversationStyle.copyButton(L10n.string("Copy full response")) { [weak self] in
+                self?.turn.fullResponseText.map { dialect.copyText($0) }
+            })
+        }
+        if buttons.forks {
+            views.append(ConversationStyle.actionButton(L10n.string("Fork from here"),
+                                                        glyph: ConversationStyle.Glyph.branch) { [weak self] in
+                guard let self else { return }
+                self.context.fork?(self.turn)
+            })
+        }
+        if buttons.restoresFiles {
+            views.append(ConversationStyle.actionButton(L10n.string("Restore files…"),
+                                                        glyph: ConversationStyle.Glyph.undo) { [weak self] in
+                self?.context.restoreFiles?()
+            })
+        }
+        return views
+    }
+
     private func planCard(_ plan: ConversationPlan) -> UIElement {
         let stack = StackPanel()
         stack.spacing = 6
@@ -494,6 +529,7 @@ final class ConversationTurnElement {
     private struct SentSource: Equatable {
         let item: ConversationItem
         let offersEdit: Bool
+        let buttons: ConversationMessageButtons
     }
 
     private struct GroupSource: Equatable {

@@ -1,0 +1,177 @@
+import Foundation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+final class FileRestoreDialog {
+    private static let width: Double = 440
+    private let model: AppModel
+    private let session: SessionRecord
+    private let log: QAEventLog
+    private let dialog = ContentDialog()
+    private let picker = ComboBox()
+    private let previewButton = Button()
+    private let details = StackPanel()
+    private let restoreButton = Button()
+    private let problem = ConversationStyle.text("", size: ConversationStyle.calloutSize)
+    private var points: [ClaudeConversationPoint] = []
+    private var preview: FileRewindPreview?
+    private var result: HarnessFileRewindResult?
+    private var error: String?
+    private var isBusy = true
+    private var choices = 0
+
+    init(model: AppModel, session: SessionRecord, log: QAEventLog) {
+        self.model = model
+        self.session = session
+        self.log = log
+    }
+
+    func show(in owner: FrameworkElement) {
+        let content = StackPanel()
+        content.spacing = 12
+        content.width = Self.width
+        picker.header = L10n.string("Conversation checkpoint")
+        picker.horizontalAlignment = .stretch
+        picker.selectionChanged.addHandler { [weak self] _, _ in self?.chosen() }
+        previewButton.content = L10n.string("Preview file changes")
+        previewButton.click.addHandler { [weak self] _, _ in self?.loadPreview() }
+        details.spacing = 6
+        let scroller = ScrollViewer()
+        scroller.maxHeight = 240
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.content = details
+        restoreButton.content = L10n.string("Restore these files")
+        restoreButton.click.addHandler { [weak self] _, _ in self?.restore() }
+        problem.foreground = ConversationStyle.red.solid.brush
+        for element in [picker, previewButton, scroller, restoreButton, problem] as [UIElement] { content.children.append(element) }
+
+        dialog.title = L10n.string("Restore files")
+        dialog.content = content
+        dialog.closeButtonText = L10n.string("Close")
+        dialog.xamlRoot = owner.xamlRoot
+        dialog.requestedTheme = owner.actualTheme
+        dialog.closing.addHandler { [weak self] _, args in
+            if self?.isRestoring == true { args?.cancel = true }
+        }
+        draw()
+        log.write("restore files: shown")
+        Task { await loadPoints() }
+        Task {
+            _ = try? await dialog.showAsync()?.get()
+            log.write("restore files: closed")
+        }
+    }
+
+    private var isRestoring = false
+
+    private func loadPoints() async {
+        do {
+            points = try await model.loadClaudeFilePoints(in: session).reversed()
+        } catch {
+            self.error = error.localizedDescription
+        }
+        log.write("restore files: \(points.count) checkpoints")
+        isBusy = false
+        for point in points { picker.items.append(point.title) }
+        if !points.isEmpty { picker.selectedIndex = 0 }
+        draw()
+    }
+
+    private func chosen() {
+        choices += 1
+        preview = nil
+        result = nil
+        error = nil
+        draw()
+    }
+
+    private func loadPreview() {
+        let index = Int(picker.selectedIndex)
+        guard !isBusy, points.indices.contains(index) else { return }
+        let point = points[index], choice = choices
+        isBusy = true
+        error = nil
+        result = nil
+        draw()
+        Task {
+            defer {
+                isBusy = false
+                draw()
+            }
+            do {
+                let next = try await model.previewClaudeFiles(pointID: point.id, in: session)
+                guard choice == choices else { return }
+                preview = next
+                log.write("restore files: \(next.result.filesChanged?.count ?? 0) would change")
+            } catch {
+                if choice == choices { self.error = error.localizedDescription }
+            }
+        }
+    }
+
+    private func restore() {
+        guard !isBusy, let preview else { return }
+        isBusy = true
+        isRestoring = true
+        error = nil
+        draw()
+        Task {
+            defer {
+                isBusy = false
+                isRestoring = false
+                draw()
+            }
+            do {
+                result = try await model.restoreClaudeFiles(preview)
+                log.write("restore files: restored")
+            } catch {
+                self.error = error.localizedDescription
+                self.preview = nil
+            }
+        }
+    }
+
+    private func draw() {
+        let hasPoints = !points.isEmpty
+        picker.visibility = hasPoints ? .visible : .collapsed
+        picker.isEnabled = !isBusy
+        previewButton.visibility = picker.visibility
+        previewButton.isEnabled = !isBusy
+        details.children.clear()
+        if !hasPoints, !isBusy, error == nil {
+            details.children.append(Self.words(L10n.string("No saved conversation checkpoints are available.")))
+        }
+        if isBusy { details.children.append(ConversationStyle.spinner(size: 16)) }
+        if let shown = result ?? preview?.result { describe(shown) }
+        let canRestore = result == nil && preview?.result.canRewind == true && preview?.result.filesChanged != nil
+        restoreButton.visibility = canRestore ? .visible : .collapsed
+        restoreButton.isEnabled = !isBusy
+        problem.text = error ?? ""
+        problem.visibility = error == nil ? .collapsed : .visible
+    }
+
+    private func describe(_ shown: HarnessFileRewindResult) {
+        if result?.isRestored == true {
+            details.children.append(ConversationStyle.text(L10n.string("Files restored."), size: ConversationStyle.calloutSize))
+        }
+        if let error = shown.error { details.children.append(Self.words(error)) }
+        if let files = shown.filesChanged {
+            if files.isEmpty { details.children.append(Self.words(L10n.string("No file changes."))) }
+            for file in files {
+                let line = Self.words(file)
+                line.fontFamily = ConversationStyle.codeFont()
+                line.textWrapping = .wrapWholeWords
+                line.maxLines = 2
+                details.children.append(line)
+            }
+        }
+        for line in [shown.changedLines, shown.skippedLinksText].compactMap(\.self) { details.children.append(Self.words(line)) }
+        if shown.inFlight == true { details.children.append(Self.words(L10n.string("File restore is still running."))) }
+    }
+
+    private static func words(_ text: String) -> TextBlock {
+        ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary)
+    }
+}

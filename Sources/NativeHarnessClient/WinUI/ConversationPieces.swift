@@ -58,11 +58,18 @@ final class ConversationPieces {
     }
 }
 
+struct ConversationMessageButtons: Equatable {
+    var copiesFullResponse = false
+    var forks = false
+    var restoresFiles = false
+}
+
 @MainActor
 final class ConversationAgentMessage {
     let view = Grid()
     let texts: FindableTexts
-    private let copy: Button
+    private let actions: StackPanel
+    private var buttons = ConversationMessageButtons()
     private let markdown: GrowingMarkdown
     private let shown: Shown
 
@@ -79,8 +86,10 @@ final class ConversationAgentMessage {
         self.shown = shown
         texts = FindableTexts()
         markdown = GrowingMarkdown(text, dialect: dialect, texts: texts, links: links)
-        copy = ConversationStyle.copyButton(L10n.string("Copy response")) { dialect.copyText(shown.text) }
-        copy.visibility = isStreaming ? .collapsed : .visible
+        actions = ConversationStyle.row([ConversationStyle.copyButton(L10n.string("Copy response")) {
+            dialect.copyText(shown.text)
+        }], spacing: 12)
+        actions.visibility = isStreaming ? .collapsed : .visible
         let body = StackPanel()
         body.spacing = 4
         if !label.isEmpty {
@@ -90,18 +99,25 @@ final class ConversationAgentMessage {
         let stack = StackPanel()
         stack.spacing = 8
         stack.children.append(body)
-        stack.children.append(copy)
+        stack.children.append(actions)
         view.background = ConversationStyle.clear.brush
         view.children.append(stack)
-        ConversationStyle.revealOnHover(copy, in: view)
+        ConversationStyle.revealOnHover(actions, in: view)
         try? AutomationProperties.setName(view, harness.displayName)
     }
 
     func show(_ text: String, isStreaming: Bool) {
-        copy.visibility = isStreaming ? .collapsed : .visible
+        actions.visibility = isStreaming ? .collapsed : .visible
         guard text != shown.text else { return }
         shown.text = text
         markdown.show(text)
+    }
+
+    func offer(_ buttons: ConversationMessageButtons, make: (ConversationMessageButtons) -> [UIElement]) {
+        guard buttons != self.buttons else { return }
+        self.buttons = buttons
+        while actions.children.size > 1 { actions.children.removeAtEnd() }
+        for button in make(buttons) { actions.children.append(button) }
     }
 
     private final class Shown {

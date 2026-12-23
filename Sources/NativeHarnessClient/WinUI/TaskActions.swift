@@ -378,6 +378,14 @@ final class TaskActions {
         }
     }
 
+    func fork(_ id: UUID) {
+        guard let session = session(id) else { return }
+        switch source {
+        case .local: Task { await branch(id) }
+        case let .remote(model): model.fork(session.id.uuidString, turnID: nil)
+        }
+    }
+
     func branch(_ id: UUID, at point: BranchPoint = .latest) async {
         guard let model, let session = session(id), let child = await model.branch(session, at: point) else { return }
         log.write("branched: \(session.title)")

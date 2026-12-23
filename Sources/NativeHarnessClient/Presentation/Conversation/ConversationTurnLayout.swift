@@ -147,6 +147,19 @@ extension ConversationTurn {
         return nil
     }
 
+    struct MessagePlace: Equatable {
+        let isRequest: Bool
+        let endsTurn: Bool
+        let copiesFullResponse: Bool
+    }
+
+    func place(of item: ConversationItem) -> MessagePlace {
+        let answer = answers.last?.id, isRequest = item.id == prompt.first(where: \.isPersonMessage)?.id
+        let isAnswer = if case .answer = item.kind { true } else { false }
+        return MessagePlace(isRequest: isRequest, endsTurn: answer.map { $0 == item.id } ?? isRequest,
+                            copiesFullResponse: isAnswer && item.id == fullResponseAnswerID)
+    }
+
     var fullResponseText: String? {
         ConversationTurnLayout.answerText(work + answers, limit: .max)
     }

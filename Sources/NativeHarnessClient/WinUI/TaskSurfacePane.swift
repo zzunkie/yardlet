@@ -115,6 +115,7 @@ final class TaskSurfacePane {
         timeline.retry = { [weak self] turnID in self?.retry(turnID) }
         timeline.restoreRequest = { [weak self] draft in self?.restoreRequest(draft) }
         timeline.editMessage = { [weak self] turn in self?.editMessage(turn) }
+        timeline.restoreFiles = { [weak self] in self?.restoreFiles() }
         timeline.answerQuestion = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: false) }
         timeline.answerQuestionWhileWorking = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: true) }
         timeline.signIn = signIn
@@ -152,11 +153,12 @@ final class TaskSurfacePane {
     private func draw() {
         reads += 1
         let read = reads
-        let (session, presentation, error, loading, hasTasks, notices) = withObservationTracking {
+        let (session, presentation, error, loading, hasTasks, notices, forks) = withObservationTracking {
             let session = session
             return (session, session.map(conversations.presentation(of:)), session.flatMap { model.errorBySessionID[$0.id] },
                     session.map { model.isReadingSavedConversation($0.id) } ?? false,
-                    !model.store.sessions.isEmpty, session.flatMap { model.providerNotices(for: $0) })
+                    !model.store.sessions.isEmpty, session.flatMap { model.providerNotices(for: $0) },
+                    session.map { model.canBranch($0) } ?? false)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, read == self.reads else { return }
@@ -184,6 +186,10 @@ final class TaskSurfacePane {
         }
         let placeholder = session != nil ? (error ?? (loading ? L10n.string("Loading…") : nil)) : hasTasks ? L10n.string("Choose a task") : L10n.string("No tasks")
         timeline.workspaceURL = session?.workspaceURL
+        if forks != (timeline.fork != nil) {
+            let fork: @MainActor (ConversationTurn) -> Void = { [weak self] turn in self?.fork(turn) }
+            timeline.fork = forks ? fork : nil
+        }
         timeline.notices = notices
         timeline.show(presentation, conversationID: session?.id.uuidString, placeholder: placeholder)
         if let latest = presentation?.turns.last.flatMap({ Self.latestText(of: $0) }) {
@@ -438,6 +444,17 @@ final class TaskSurfacePane {
         log.write("edit request")
         model.composerDrafts.tasks.draft(for: session.id).restore(draft)
         model.composerDrafts.persistNow()
+    }
+
+    private func fork(_ turn: ConversationTurn) {
+        guard let session = session, let actions = window.actions() else { return }
+        let isOwnTurn = model.codexPresentationBySessionID[session.id]?.thread?.turns.contains { $0.id == turn.id } == true
+        Task { await actions.branch(session.id, at: isOwnTurn ? .turn(turn.id) : .latest) }
+    }
+
+    private func restoreFiles() {
+        guard let session = session else { return }
+        FileRestoreDialog(model: model, session: session, log: log).show(in: view)
     }
 
     private func editMessage(_ turn: ConversationTurn) {

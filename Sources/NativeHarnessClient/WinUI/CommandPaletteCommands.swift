@@ -148,6 +148,10 @@ struct CommandPaletteCommands {
                 actions.markUnread(id)
             })
         }
+        if source.canFork(session) {
+            items.append(item("fork", L10n.string("Fork task"), "arrow.triangle.branch",
+                              subtitle: L10n.string("Create a new task from this conversation.")) { actions.fork(id) })
+        }
         if source.originalConversation(of: session).canOpen {
             items.append(item("original", L10n.string("Open original conversation"), "arrow.uturn.backward") {
                 actions.openOriginal(id)

@@ -35,6 +35,8 @@ final class ConversationTimeline {
     var workspaceURL: URL?
     var restoreRequest: (@MainActor (CodexComposerDraft) -> Void)?
     var editMessage: (@MainActor (ConversationTurn) -> Void)? { didSet { actionsChanged = true } }
+    var fork: (@MainActor (ConversationTurn) -> Void)? { didSet { actionsChanged = true } }
+    var restoreFiles: (@MainActor () -> Void)?
     var answerQuestion: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var showHarnessSettings: (@MainActor () -> Void)?
@@ -319,6 +321,7 @@ final class ConversationTimeline {
                     ?? CodexQuestionCard(questions: questions, answers: answers, onAnswer: onAnswer)
             },
             retry: retry, signIn: signIn, restoreRequest: restoreRequest, editMessage: editMessage,
+            fork: fork, restoreFiles: restoreFiles,
             answerQuestion: answerQuestion, answerQuestionWhileWorking: answerQuestionWhileWorking,
             showHarnessSettings: showHarnessSettings
         )

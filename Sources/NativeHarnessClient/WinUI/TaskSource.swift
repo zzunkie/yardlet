@@ -115,6 +115,13 @@ enum TaskSource {
         }
     }
 
+    func canFork(_ session: SessionRecord) -> Bool {
+        switch self {
+        case let .local(model): model.canBranch(session)
+        case let .remote(model): model.taskControls
+        }
+    }
+
     func resumeTitle(of session: SessionRecord) -> String? {
         guard managesTasks, session.status != .running, session.status != .waitingForApproval else { return nil }
         let (isAttached, hasConversation) = switch self {

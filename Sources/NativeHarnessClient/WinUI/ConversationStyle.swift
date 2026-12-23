@@ -210,8 +210,11 @@ enum ConversationStyle {
     }
 
     static func runInTerminalButton(_ action: @escaping @MainActor () -> Void) -> Button {
-        let title = L10n.string("Run in terminal")
-        let button = plainButton(row([icon(Glyph.terminal, size: 12),
+        actionButton(L10n.string("Run in terminal"), glyph: Glyph.terminal, action: action)
+    }
+
+    static func actionButton(_ title: String, glyph: String, action: @escaping @MainActor () -> Void) -> Button {
+        let button = plainButton(row([icon(glyph, size: 12),
                                       text(title, size: captionSize, tone: .secondary, selectable: false, wraps: false)],
                                      spacing: 5), name: title, action: action)
         button.padding = Thickness(left: 2, top: 1, right: 4, bottom: 1)
@@ -271,6 +274,8 @@ enum ConversationStyle {
         static let circle = "\u{EA3A}"
         static let circleFill = "\u{EA3B}"
         static let edit = "\u{E70F}"
+        static let branch = "\u{F291}"
+        static let undo = "\u{E7A7}"
         static let compact = "\u{E73F}"
         static let gauge = "\u{EC4A}"
         static let info = "\u{E946}"

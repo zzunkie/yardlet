@@ -353,18 +353,12 @@ struct ConversationTurnView: View, Equatable {
     }
 
     private func messageActions(for item: ConversationItem) -> [ConversationMessageAction] {
-        let answerID = turn.answers.last?.id
-        let isAnswer = item.id == answerID, isRequest = item.id == requestItemID
-        let copiesAll: Bool = if case .answer = item.kind { item.id == turn.fullResponseAnswerID } else { false }
-        guard isAnswer || isRequest || copiesAll else { return [] }
+        let place = turn.place(of: item)
+        guard place.endsTurn || place.isRequest || place.copiesFullResponse else { return [] }
         let items = ConversationTurnAction.items(for: turn.actions, handlers: handlers)
-            .filter { $0.isOnAnswer ? isAnswer || (isRequest && answerID == nil) : isRequest }
-        return ((copiesAll ? [.copyFullResponse] : []) + items)
+            .filter { $0.isOnAnswer ? place.endsTurn : place.isRequest }
+        return ((place.copiesFullResponse ? [.copyFullResponse] : []) + items)
             .map { $0.messageAction(turn: turn, handlers: handlers, harness: context.harness) }
-    }
-
-    private var requestItemID: String? {
-        turn.prompt.first(where: \.isPersonMessage)?.id
     }
 
     private var header: some View {
