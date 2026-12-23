@@ -7,6 +7,7 @@ final class WindowsAgentToolService {
     static let shared = WindowsAgentToolService()
 
     let broker: AgentToolBroker
+    private let tabs: BrowserAgentTabs
     let connectors: ConnectorCenter
     var confirmsSignIn: (@MainActor (ConnectorSignInConfirmation) async -> Bool)?
     var bringsForward: @MainActor () -> Void = {}
@@ -27,12 +28,13 @@ final class WindowsAgentToolService {
         Task.detached(priority: .utility) { Self.removeDirectoriesOfEndedRuns(in: temporary) }
         directory = temporary.appending(path: "\(Self.directoryPrefix)\(GetCurrentProcessId())", directoryHint: .isDirectory)
         endpoint = WindowsNamedPipe.endpoint(prefix: Self.directoryPrefix)
-        let tabs = BrowserAgentTabs { nil }
+        tabs = BrowserAgentTabs { AppBrowser.isAvailable ? AppBrowser.shared.client : nil }
         var environment = AgentToolBroker.Environment(executableURL: Self.executableURL, endpoint: endpoint,
                                                       privateDirectory: directory)
-        environment.isEnabled = { false }
-        broker = AgentToolBroker(environment: environment,
-                                 tools: BrowserAgentTools(usesMacEditingCommands: false, tabs: tabs))
+        environment.isEnabled = { AppBrowser.isAvailable && AgentToolPreference.isEnabled() }
+        let tools = BrowserAgentTools(usesMacEditingCommands: false, tabs: tabs)
+        tools.marksPicture = WindowsScreenshotMarks.marked
+        broker = AgentToolBroker(environment: environment, tools: tools)
         broker.codeModeSetting = { .off }
         broker.showsWidgets = false
         connectors = ConnectorCenter(environment: Self.connectorEnvironment())
@@ -64,6 +66,15 @@ final class WindowsAgentToolService {
 
     func attach(to model: AppModel) {
         model.agentTools = broker
+        tabs.prepareSession = { [weak model] in _ = model?.taskWorkspaces.state(for: $0) }
+        broker.handoffs = model
+        if AppBrowser.isAvailable {
+            model.followBrowserWaits(of: AppBrowser.shared.client)
+            model.scheduledTasks.browserProfiles = AppBrowser.shared.profiles
+            AppBrowser.shared.profiles.parentOf = { [weak model] id in
+                model?.store.sessions.first { $0.id == id }?.startedFromTaskID ?? model?.sessionTools.runs[id]?.hostTaskID
+            }
+        }
         broker.suggestions = model
         broker.sessions = model
         broker.schedules = model

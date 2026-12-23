@@ -5,6 +5,16 @@ final class WebPageSiteChoices {
     private struct Choices: Codable, Equatable {
         var popups: Set<String> = []
         var apps: [String: Set<String>] = [:]
+        var permissions: [String: [String: Bool]] = [:]
+
+        init() {}
+
+        init(from decoder: any Decoder) throws {
+            let values = try decoder.container(keyedBy: CodingKeys.self)
+            popups = try values.decodeIfPresent(Set<String>.self, forKey: .popups) ?? []
+            apps = try values.decodeIfPresent([String: Set<String>].self, forKey: .apps) ?? [:]
+            permissions = try values.decodeIfPresent([String: [String: Bool]].self, forKey: .permissions) ?? [:]
+        }
     }
 
     private let file: URL
@@ -44,6 +54,16 @@ final class WebPageSiteChoices {
     func allowApp(scheme: String, from origin: String, profile: BrowserTabProfile?) {
         guard let origin = Self.origin(of: origin) else { return }
         change(profile) { $0.apps[origin, default: []].insert(scheme.lowercased()) }
+    }
+
+    func permission(_ name: String, of address: String, profile: BrowserTabProfile?) -> Bool? {
+        guard let origin = Self.origin(of: address) else { return nil }
+        return choices(of: profile).permissions[origin]?[name]
+    }
+
+    func setPermission(_ name: String, allowed: Bool, of address: String, profile: BrowserTabProfile?) {
+        guard let origin = Self.origin(of: address) else { return }
+        change(profile) { $0.permissions[origin, default: [:]][name] = allowed }
     }
 
     func forget(profile: String) {

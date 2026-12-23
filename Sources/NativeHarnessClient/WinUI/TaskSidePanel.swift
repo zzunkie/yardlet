@@ -271,6 +271,7 @@ final class TaskSidePanel {
         }
     }
 
+    var windowHandle: @MainActor () -> UInt64 = { 0 }
     private var placedTarget: Target?
 
     private func place(_ mode: Mode?) {
@@ -313,7 +314,10 @@ final class TaskSidePanel {
         separator.visibility = .visible
         slot.visibility = .visible
         fit()
-        if case let .browser(panel) = content { panel.start() }
+        if case let .browser(panel) = content {
+            panel.windowHandle = windowHandle
+            panel.start()
+        }
     }
 
     private var preferences: TaskWorkspacePreferences {

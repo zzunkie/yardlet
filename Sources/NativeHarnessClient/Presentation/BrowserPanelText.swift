@@ -37,6 +37,19 @@ enum BrowserTabAddress {
 }
 
 enum BrowserPanelText {
+    static func agentCue(_ action: BrowserAgentCue.Action) -> String {
+        switch action {
+        case .click: L10n.string("Clicking…")
+        case .type: L10n.string("Typing…")
+        case .key: L10n.string("Pressing a key…")
+        case .scroll: L10n.string("Scrolling…")
+        case .navigate: L10n.string("Opening a page…")
+        case .select: L10n.string("Choosing an option…")
+        case .upload: L10n.string("Choosing a file…")
+        case .fill: L10n.string("Filling in…")
+        }
+    }
+
     static let statusTextLength = 2048
 
     static func status(_ text: String?, carriesFilledValue: (String) -> Bool) -> String? {

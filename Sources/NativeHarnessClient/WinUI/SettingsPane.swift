@@ -25,6 +25,7 @@ final class SettingsPane {
     private let cliUpdates: CLIUpdateSettings
     private let usage: TokenUsageSettings
     private let connectors: ConnectorSettings?
+    private let browser: CatalogSettingRows?
     private let instructions: YardletInstructionsSettings?
     private let remote: RemoteSettingsPane?
     private let yardletAccount: YardletAccountSettings?
@@ -54,6 +55,8 @@ final class SettingsPane {
         cliUpdates = CLIUpdateSettings(model: model, log: log, context: context)
         usage = TokenUsageSettings(model: model, log: log, context: context)
         connectors = model.connectorCenter.map { ConnectorSettings(center: $0) }
+        browser = AppBrowser.isAvailable
+            ? CatalogSettingRows(YardletSettingCatalog.rows(in: .browser, context: context()), log: log, context: context) : nil
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
         remote = service.map { RemoteSettingsPane(service: $0) }
@@ -90,14 +93,16 @@ final class SettingsPane {
 
     static func sections(model: AppModel) -> [SettingsSection] {
         [.general, .appearance] + (model.yardletInstructions == nil ? [] : [.instructions])
-            + (model.connectorCenter == nil ? [] : [.connectors]) + (model.remoteControl == nil ? [] : [.remote])
+            + (model.connectorCenter == nil ? [] : [.connectors]) + (AppBrowser.isAvailable ? [.browser] : [])
+            + (model.remoteControl == nil ? [] : [.remote])
             + [.accounts, .usage, .harnesses, .cliUpdates]
     }
 
     private var places: [String: FrameworkElement] {
         var places: [String: FrameworkElement] = [WindowsSettingsSearch.connectToMac: connect.view]
         if let yardletAccount { places[WindowsSettingsSearch.yardletAccount] = yardletAccount.view }
-        for more in [general.places, appearance.places, instructions?.places, connectors?.places, remote?.places,
+        for more in [general.places, appearance.places, instructions?.places, connectors?.places,
+                     browser?.places, remote?.places,
                      accounts.places, usage.places, cliUpdates.places] {
             places.merge(more ?? [:]) { first, _ in first }
         }
@@ -166,6 +171,7 @@ final class SettingsPane {
     func show() {
         show(section, force: true)
         general.show()
+        browser?.refresh()
         remote?.show()
         yardletAccount?.show()
     }
@@ -198,6 +204,8 @@ final class SettingsPane {
             panel.children.append(usage.view)
         case .connectors:
             if let connectors { panel.children.append(connectors.view) }
+        case .browser:
+            if let browser { panel.children.append(browser.view) }
         case .instructions:
             if let instructions { panel.children.append(instructions.view) }
         case .remote:

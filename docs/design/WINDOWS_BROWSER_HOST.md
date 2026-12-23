@@ -1,8 +1,7 @@
 # Windows browser host (WebView2)
 
-How the Windows app runs the browser. The host and the panel for people are built; agents have no browser on Windows
-yet ([PLATFORM_PORTABILITY](../PLATFORM_PORTABILITY.md), "The Windows app"). It rests on the
-product decision (CEF on macOS, WebView2 on Windows). How the browser works on macOS is in
+How the Windows app runs the browser, for people and for agents ([PLATFORM_PORTABILITY](../PLATFORM_PORTABILITY.md),
+"The Windows app"; [AGENT_BROWSER_TOOLS](../AGENT_BROWSER_TOOLS.md)). It rests on the product decision (CEF on macOS, WebView2 on Windows). How the browser works on macOS is in
 [BROWSER_HOST](../BROWSER_HOST.md); where this document describes the macOS side, that document is right.
 
 ## 1. Principles
@@ -26,11 +25,12 @@ product decision (CEF on macOS, WebView2 on Windows). How the browser works on m
 | `WebPage.swift` | One tab: turns the control's events into the protocol's and carries out its commands |
 | `WebPageParking.swift` | The window that holds the pages no panel shows |
 | `WebPageRules.swift` | The names, codes and rules the page uses, as plain functions |
-| `WebPageSiteChoices.swift` | Which sites may open windows and other apps, by profile |
+| `WebPageSiteChoices.swift` | What each site may do, by profile: open windows and other apps, and use the location, camera and the like |
 | `BrowserPanel.swift` | The panel beside a conversation: shows the tab the task's workspace names, and turns its events into the bars, covers and rows around the page |
 | `BrowserTabStrip.swift`, `BrowserAddressField.swift`, `BrowserStartPageView.swift`, `BrowserPanelParts.swift` | The panel's tabs, address field with its suggestions, start page, and its bars, dialog, find and download rows |
 | `BrowserPanelCommand.swift`, `WebPageKeys.swift` | Which keys are the browser's, and how they are taken before the page |
-| `QABrowserCheck.swift` | Opens real pages and checks what comes back (`Windows/scripts/check-browser.ps1`) |
+| `BrowserAgentParts.swift` | What the panel shows while an agent works in a page: the cover with "Take control", and the agent's pointer |
+| `QABrowserCheck.swift`, `QABrowserAgentCheck.swift` | Open real pages, use them as a person and as an agent would, and check what comes back (`Windows/scripts/check-browser.ps1`) |
 
 **Pages no panel shows** still have to run: an agent uses them, and a video goes on. A control that is in no window, or
 collapsed, tells its page that it is hidden, and frames stop. So such a page sits in a second window of the app that is
@@ -45,6 +45,10 @@ transparent under them.
 **Keys.** WebView2's window takes the keyboard while a page has it, and WinUI hears none of those keys. It is a window
 of the app's own thread, though, so the message loop (`XamlApplication.keyDown`) sees each key first: the browser's
 shortcuts are carried out, then the window's, and the rest goes to the page.
+
+**While an agent works in a page**, a cover lies over it, and the message loop takes the keys meant for the page, except
+Ctrl+C. A click on the cover or a key names the way to take the page back. A file chooser an agent's click opened waits in a bar:
+the agent answers it, or the person chooses.
 
 **Zoom.** A page is laid out at the size of the panel, not at the interface's zoom: the panel undoes that zoom around
 the page. Ctrl+wheel and the zoom keys set the site's own zoom through DevTools, since WinUI's control has no zoom.
@@ -67,6 +71,8 @@ the page. Ctrl+wheel and the zoom keys set the site's own zoom through DevTools,
 | `requestClose` | DevTools' `Page.close`, which runs the page's `beforeunload` first; the page is closed at `WindowCloseRequested` |
 | `openBlockedPopup` | A page of its own with the address that was held back |
 | `popupPermission`, `allowExternalApp` | Written to `SiteChoices.json` in the browser's folder |
+| `drivenByAgent` | DevTools' `Page.setInterceptFileChooserDialog`, so that a chooser an agent opens is told instead of shown; a kept Allow asks again |
+| `fileDialogResult` | DevTools' `DOM.setFileInputFiles` on the field the chooser is for |
 | `prepareDemotion`, `discard` | Refused: the memory saver is not built on Windows yet |
 | `close`, `shutdown` | The control is closed. At shutdown every page and the parking window close, and the runtime ends its processes |
 | `mouse`, `wheel`, `key`, `composition`, `edit`, `drag`, `contextMenuResult`, `accessibility` | Not used: the control takes the input itself |
@@ -83,14 +89,16 @@ the page. Ctrl+wheel and the zoom keys set the site's own zoom through DevTools,
 | `externalApp` | `LaunchingExternalUriScheme`, cancelled; the client asks and opens the app. WebView2 says nothing about an address no app has: that navigation only ends, and the client is told then, so it can answer that no app opens it |
 | `popupOpened`, `blockedPopup` | `NewWindowRequested`: with a click or key of the person's or for an allowed site, a new page becomes the window, keeping `window.opener`; without, it is held back |
 | `javaScriptDialog` | `ScriptDialogOpening`, with the default dialogs turned off |
-| `permissionPrompt` | `PermissionRequested`. Allow and Block are kept in the profile; closing the question is not |
+| `permissionPrompt` | `PermissionRequested`. Allow and Block are kept in `SiteChoices.json`, not in WebView2's profile, so a tab an agent drives can ask again; an Allow given there is not kept |
+| `fileDialog` | DevTools' `Page.fileChooserOpened`, in a tab an agent drives. The field's `accept`, `multiple` and `webkitdirectory` say what it takes |
 | `download` | `DownloadStarting`, with WebView2's own list turned off, and the operation's events |
 | `title`, `favicon`, `statusText`, `audible` | `DocumentTitleChanged`, `FaviconChanged`, `StatusBarTextChanged`, `IsDocumentPlayingAudioChanged` |
 | `pageCrashed`, `responsiveness`, `terminated` | `ProcessFailed` for the page's process, for one that does not answer, and for the browser's |
 | `devTools` | A receiver for each DevTools event the client reads |
 | `frame`, `popup`, `cursor`, `contextMenu`, `compositionBounds` | Do not occur: the control draws the page |
 
-A file chooser is WebView2's own, which is Windows' dialog.
+In a tab the person uses, a file chooser is WebView2's own, which is Windows' dialog. So is one an agent opens from a
+frame of another site or with `showOpenFilePicker`, which DevTools does not hold back on the page's own connection.
 
 ## 4. Profiles and folders
 
@@ -119,5 +127,5 @@ A file chooser is WebView2's own, which is Windows' dialog.
 ## 7. Not built yet
 
 - In the panel: viewport sizes, picking an element, a window of its own and choosing a profile.
-- The agent's browser tools, with a file chooser the agent's click opened, and the memory saver.
+- The memory saver.
 - Removing the folder of a named profile that was deleted, and turning passkeys off for one.

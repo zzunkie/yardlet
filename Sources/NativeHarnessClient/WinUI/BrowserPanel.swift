@@ -14,6 +14,8 @@ final class BrowserPanel {
         var isUnresponsive = false
         var permission: BrowserPermissionPrompt?
         var app: BrowserExternalAppQuestion?
+        var chooser: BrowserFileDialog?
+        var handoff: BrowserHandoff?
         var notice: String?
     }
 
@@ -36,6 +38,8 @@ final class BrowserPanel {
     private let page = Grid()
     private let stage = Grid()
     private let cover = Border()
+    private let hold = BrowserAgentHold()
+    private let pointer = BrowserAgentPointer()
     private let bubble = Border()
     private let bubbleText = ComposerParts.label("", size: 11.5)
     private let dialogCard = BrowserDialogCard()
@@ -61,6 +65,8 @@ final class BrowserPanel {
     private var drawnCover: Cover?
     private var drawnDownloads: [BrowserDownload] = []
     private var drawnDialog: BrowserJavaScriptDialog?
+    private var presentedChooser: Int?
+    var windowHandle: @MainActor () -> UInt64 = { 0 }
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
 
@@ -189,6 +195,16 @@ final class BrowserPanel {
             self.handle(event)
             self.draw()
         }
+        tab.onHandoffChange = { [weak self] in self?.draw() }
+        tab.onHoldChange = { [weak self, weak tab] in
+            guard let self, let tab, self.tab === tab else { return }
+            self.hold.show(tab.isAgentHolding)
+        }
+        tab.onAgentCue = { [weak self, weak tab] cue in
+            guard let self, let tab, self.tab === tab else { return }
+            self.point(cue, on: tab)
+        }
+        hold.show(tab.isAgentHolding)
         client.attachPanel(to: tab, occluded: isCovered)
         AppBrowser.shared.host?.show(tab.id, in: stage) { [weak self, weak tab] use in
             guard let self, let tab, self.tab === tab else { return }
@@ -205,10 +221,15 @@ final class BrowserPanel {
             client.setPanelKeyboard(false, on: tab)
             tab.panel = nil
             tab.eventHandler = nil
+            tab.onHandoffChange = nil
+            tab.onHoldChange = nil
+            tab.onAgentCue = nil
         }
         client.detachPanel(from: tab, occluded: isCovered)
         AppBrowser.shared.host?.park(tab.id, from: stage)
         self.tab = nil
+        hold.show(false)
+        pointer.hide()
         hasPageKeyboard = false
         statusText = nil
         downloads = []
@@ -223,6 +244,27 @@ final class BrowserPanel {
             if isFocused { WebPageKeys.panel = self }
             client.setPanelKeyboard(isFocused, on: tab)
         }
+    }
+
+    private func point(_ cue: BrowserAgentCue?, on tab: BrowserTab) {
+        guard let cue else { return pointer.yield() }
+        guard drawnCover == nil else { return }
+        let scale = Double(tab.zoomPercent) / 100 / InterfaceScale.shared.value
+        pointer.show(cue.action, at: cue.x.flatMap { x in cue.y.map { (x * scale, $0 * scale) } })
+    }
+
+    private func answerHandoff(_ answer: BrowserHandoff.Answer) {
+        guard let tab, let handoff = tab.handoff else { return }
+        tab.answerHandoff(answer)
+        WindowsAgentToolService.shared.broker.handoffs?.handoffEnded(notice: BrowserAgentTools.handoffNotice(handoff.id))
+    }
+
+    func holdsKey(_ press: TerminalKeys.Press) -> Bool {
+        guard let tab, tab.isAgentHolding, !BrowserPanelCommand.isModifier(press), !BrowserPanelCommand.isCopy(press) else {
+            return false
+        }
+        hold.answer()
+        return true
     }
 
     func typed() {
@@ -554,6 +596,8 @@ extension BrowserPanel {
         bubble.cornerRadius = CornerRadius(topLeft: 0, topRight: 5, bottomRight: 0, bottomLeft: 0)
         bubble.isHitTestVisible = false
         bubble.visibility = .collapsed
+        page.children.append(pointer.view)
+        page.children.append(hold.view)
         page.children.append(bubble)
         page.children.append(dialogCard.view)
         address.list.margin = Thickness(left: 100, top: 0, right: 10, bottom: 0)
@@ -629,6 +673,11 @@ extension BrowserPanel {
         findRow.search = { [weak self] text, matchCase in self?.find(text, matchCase: matchCase) }
         findRow.step = { [weak self] backward in self?.findAgain(backward: backward) }
         findRow.close = { [weak self] in self?.closeFind() }
+        hold.takeControl = { [weak self] in
+            guard let self, let tab = self.tab, tab.isAgentHolding else { return }
+            tab.takeControl()
+            self.focusPage()
+        }
         dialogCard.answer = { [weak self] accept, text in self?.answerDialog(accept, text) }
         view.gotFocus.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -731,6 +780,7 @@ extension BrowserPanel {
         if let status { bubbleText.text = status }
         drawDownloads()
         drawDialog()
+        if tab?.fileDialog != nil, tab?.fileDialogByAgent == false { chooseFile() }
     }
 
     private func drawPopups() {
@@ -751,7 +801,8 @@ extension BrowserPanel {
 
     private func drawBars() {
         let next = Bars(isUnresponsive: tab?.unresponsive != nil, permission: tab?.permissionPrompt,
-                        app: tab?.externalAppQuestion, notice: notice)
+                        app: tab?.externalAppQuestion, chooser: tab?.fileDialogByAgent == true ? tab?.fileDialog : nil,
+                        handoff: tab?.handoff.flatMap { $0.answer == nil ? $0 : nil }, notice: notice)
         guard next != drawnBars else { return }
         drawnBars = next
         barStack.children.clear()
@@ -777,12 +828,50 @@ extension BrowserPanel {
             ]))
         }
         if let question = next.app { barStack.children.append(appBar(question)) }
+        if next.chooser != nil {
+            barStack.children.append(BrowserPanelParts.bar(
+                "\u{E8A5}", title: L10n.string("The page asks for a file"),
+                L10n.string("The agent's action opened it. The agent can answer it, or you can choose."), actions: [
+                    ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.answerFileChooser(nil) },
+                    ConversationStyle.grayButton(L10n.string("Choose File…")) { [weak self] in self?.chooseFile() }
+                ]))
+        }
+        if let handoff = next.handoff {
+            barStack.children.append(BrowserPanelParts.bar(
+                "\u{E7C9}", title: L10n.string("The agent handed this tab to you"), handoff.reason, actions: [
+                    ConversationStyle.grayButton(L10n.string("Decline")) { [weak self] in self?.answerHandoff(.declined) },
+                    ConversationStyle.prominentButton(L10n.string("I'm done")) { [weak self] in self?.answerHandoff(.done) }
+                ]))
+        }
         if let notice = next.notice {
             barStack.children.append(BrowserPanelParts.bar("\u{E946}", notice, actions: [
                 BrowserPanelParts.closeButton { [weak self] in self?.closeNotice() }
             ]))
         }
-        log.write("browser bars: \([next.isUnresponsive ? "unresponsive" : nil, next.permission.map { _ in "permission" }, next.app.map { _ in "app" }, next.notice.map { _ in "notice" }].compactMap { $0 })")
+        log.write("browser bars: \([next.isUnresponsive ? "unresponsive" : nil, next.permission.map { _ in "permission" }, next.app.map { _ in "app" }, next.chooser.map { _ in "file" }, next.handoff.map { _ in "handoff" }, next.notice.map { _ in "notice" }].compactMap { $0 })")
+    }
+
+    private func chooseFile() {
+        guard let tab, let dialog = tab.fileDialog, presentedChooser != dialog.id, !isCovered else { return }
+        presentedChooser = dialog.id
+        Task { [weak self] in
+            guard let self else { return }
+            let title = L10n.string("The page asks for a file"), window = self.windowHandle()
+            let chosen = switch dialog.mode {
+            case .openFolder: WindowsFolderPicker.chooseFolder(window: window, title: title).map { [$0] }
+            case .openMultiple: WindowsFolderPicker.chooseItems(window: window, title: title, folders: false)
+            default: WindowsFolderPicker.chooseFile(window: window, title: title).map { [$0] }
+            }
+            self.presentedChooser = nil
+            guard self.tab?.fileDialog?.id == dialog.id else { return }
+            self.answerFileChooser(chosen?.map { $0.path(percentEncoded: false) })
+        }
+    }
+
+    private func answerFileChooser(_ paths: [String]?) {
+        guard let tab, let dialog = tab.fileDialog else { return }
+        tab.send(.fileDialogResult(tab: tab.id, dialog: dialog.id, paths: paths))
+        draw()
     }
 
     private func appBar(_ question: BrowserExternalAppQuestion) -> UIElement {

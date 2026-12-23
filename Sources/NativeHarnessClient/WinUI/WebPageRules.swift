@@ -103,6 +103,27 @@ enum WebPageRules {
         return (id, method, params ?? "{}", value["sessionId"]?.stringValue)
     }
 
+    static func fileChooserNode(_ params: String) -> Int64? {
+        (try? JSONDecoder().decode(JSONValue.self, from: Data(params.utf8)))?["backendNodeId"]?.integerValue
+    }
+
+    static func fileChooser(_ id: Int, node: String) -> BrowserFileDialog {
+        let words = (try? JSONDecoder().decode(JSONValue.self, from: Data(node.utf8)))?["node"]?["attributes"]?.arrayValue?
+            .compactMap(\.stringValue) ?? []
+        var attributes: [String: String] = [:]
+        for index in stride(from: 0, to: words.count - 1, by: 2) { attributes[words[index].lowercased()] = words[index + 1] }
+        let mode: BrowserFileDialog.Mode = attributes["webkitdirectory"] != nil ? .openFolder
+            : attributes["multiple"] != nil ? .openMultiple : .open
+        let extensions = (attributes["accept"] ?? "").split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.hasPrefix(".") }.map { String($0.dropFirst()) }
+        return BrowserFileDialog(id: id, mode: mode, title: "", defaultPath: "", extensions: extensions)
+    }
+
+    static func fileInput(_ node: Int64, paths: [String]) -> String {
+        let request: JSONValue = .object(["backendNodeId": .integer(node), "files": .array(paths.map { .string($0) })])
+        return (try? JSONEncoder().encode(request)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
+
     static func devToolsAnswer(_ id: Int64, result: String) -> String {
         "{\"id\":\(id),\"result\":\(result.isEmpty ? "{}" : result)}"
     }
@@ -152,7 +173,8 @@ extension BrowserHostCommand {
              .focus(let tab, _), .visibility(let tab, _), .print(let tab), .javaScriptDialogResult(let tab, _, _, _),
              .permissionResult(let tab, _, _), .cancelDownload(let tab, _), .refuseDownloads(let tab, _),
              .devTools(let tab, _), .showDevTools(let tab, _, _), .prepareDemotion(let tab, _, _), .discard(let tab, _),
-             .requestClose(let tab), .allowExternalApp(let tab, _, _):
+             .requestClose(let tab), .allowExternalApp(let tab, _, _), .drivenByAgent(let tab, _),
+             .fileDialogResult(let tab, _, _):
             tab
         default:
             nil

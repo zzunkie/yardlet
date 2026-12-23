@@ -52,8 +52,34 @@ enum BrowserAgentWorkspaceFile {
     }
 
     static func privateCopy(of path: String, roots: [URL], in folder: URL) throws -> String {
+        let (input, name) = try openToRead(path, roots: roots)
+        let place = folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        let copy = place.appending(path: name)
+        do { try StateFile.write(Data(), to: copy, isPrivate: true) } catch {
+            throw BrowserAgentToolError("Yardlet could not prepare \(name) for the upload.")
+        }
+        let output = try FileHandle(forWritingTo: copy)
+        defer { try? output.close() }
+        while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
+            try output.write(contentsOf: chunk)
+        }
+        return copy.path(percentEncoded: false)
+    }
+
+    private static func openToRead(_ path: String, roots: [URL]) throws -> (input: FileHandle, name: String) {
         #if os(Windows)
-        throw BrowserAgentToolError("Yardlet cannot hand \(path) to the page on this platform yet.")
+        for root in roots.map({ $0.standardizedFileURL.resolvingSymlinksInPath() }) {
+            guard let relative = PathRules.current.relativePath(of: URL(filePath: path), in: root) else { continue }
+            let parts = relative.split(separator: "/").map(String.init)
+            guard let name = parts.last else { throw BrowserAgentToolError("\(path) is not a file.") }
+            guard let file = ScopedFiles(root: root).openRegularFile(parts) else {
+                throw BrowserAgentToolError("\(path) changed while it was being read; try again.")
+            }
+            return (file.handle, name)
+        }
+        throw BrowserAgentToolError("\(path) is outside this task's project folders.", outsideFolders(retry: .withChanges))
         #else
         guard let real = canonicalPath(path),
               roots.compactMap({ canonicalPath($0.path(percentEncoded: false)) })
@@ -78,19 +104,7 @@ enum BrowserAgentWorkspaceFile {
         guard fstat(source, &status) == 0, status.st_mode & S_IFMT == S_IFREG else {
             throw BrowserAgentToolError("\(path) is not a file.")
         }
-        let place = folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
-        let copy = place.appending(path: name)
-        do { try StateFile.write(Data(), to: copy, isPrivate: true) } catch {
-            throw BrowserAgentToolError("Yardlet could not prepare \(name) for the upload.")
-        }
-        let output = try FileHandle(forWritingTo: copy)
-        defer { try? output.close() }
-        while let chunk = try input.read(upToCount: 1 << 20), !chunk.isEmpty {
-            try output.write(contentsOf: chunk)
-        }
-        return copy.path(percentEncoded: false)
+        return (input, name)
         #endif
     }
 

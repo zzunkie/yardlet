@@ -62,19 +62,6 @@ final class BrowserAgentCursorOverlay {
 
     var isShown: Bool { !layer.isHidden }
 
-    static func text(for action: BrowserAgentCue.Action) -> String {
-        switch action {
-        case .click: L10n.string("Clicking…")
-        case .type: L10n.string("Typing…")
-        case .key: L10n.string("Pressing a key…")
-        case .scroll: L10n.string("Scrolling…")
-        case .navigate: L10n.string("Opening a page…")
-        case .select: L10n.string("Choosing an option…")
-        case .upload: L10n.string("Choosing a file…")
-        case .fill: L10n.string("Filling in…")
-        }
-    }
-
     func show(_ action: BrowserAgentCue.Action, at point: CGPoint?, in bounds: CGRect, appearance: NSAppearance,
               scale: CGFloat) {
         hiding?.cancel()
@@ -108,7 +95,7 @@ final class BrowserAgentCursorOverlay {
             spot = target
             if action == .click { pulse(at: target, still: still, delay: still || from == target ? 0 : 0.28) }
         }
-        place(Self.text(for: action), near: spot, in: bounds, still: still || wasHidden)
+        place(BrowserPanelText.agentCue(action), near: spot, in: bounds, still: still || wasHidden)
         if wasHidden, !still { fadeIn() }
         CATransaction.commit()
         hiding = Task { [weak self, lingers] in

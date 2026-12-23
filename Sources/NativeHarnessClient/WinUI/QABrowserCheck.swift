@@ -65,6 +65,7 @@ final class QABrowserCheck {
             await refuses(tab)
             await separatesProfiles()
             await closes(tab)
+            await QABrowserAgentCheck(client: client, folder: folder) { [weak self] in self?.report($0, $1, $2) }.run()
             await recovers(tab)
             await startsAgain()
         } catch {

@@ -29,9 +29,16 @@ final class WindowsSettingsTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(YardletSettingCatalog.setting("share_terminal")).value(in: context), YardletSetting.on)
     }
 
+    func testTheBrowserPageHasTheSettingsWindowsFollows() {
+        let context = YardletSettingsContext(defaults: defaults)
+        XCTAssertEqual(YardletSettingCatalog.rows(in: .browser, context: context).map(\.id), [
+            "agent_browser_tools", "search_suggestions", "page_suggestions", "mute_agent_tabs"
+        ])
+    }
+
     func testASettingWithoutEffectOnWindowsHasNoValueAnywhere() throws {
         let context = YardletSettingsContext(defaults: defaults, hasConnectors: true, hasUsage: true)
-        for id in ["mailbox", "send_shortcut", "agent_code_mode", "terminal_location", "agent_browser_tools"] {
+        for id in ["mailbox", "send_shortcut", "agent_code_mode", "terminal_location", "memory_saver"] {
             let setting = try XCTUnwrap(YardletSettingCatalog.setting(id), id)
             XCTAssertFalse(setting.isShown(in: context), id)
             XCTAssertNil(setting.value(in: context), id)

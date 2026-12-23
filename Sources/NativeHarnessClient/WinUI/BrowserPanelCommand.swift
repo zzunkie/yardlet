@@ -15,6 +15,14 @@ enum BrowserPanelCommand: Equatable {
         press.control && !press.shift && !press.alt && press.key == letter("B")
     }
 
+    static func isModifier(_ press: TerminalKeys.Press) -> Bool {
+        [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN, VK_CAPITAL].contains(press.key)
+    }
+
+    static func isCopy(_ press: TerminalKeys.Press) -> Bool {
+        press.control && !press.shift && !press.alt && (press.key == letter("C") || press.key == VK_INSERT)
+    }
+
     private static func letter(_ letter: Unicode.Scalar) -> Int32 { Int32(letter.value) }
 
     private static func control(_ press: TerminalKeys.Press) -> Self? {

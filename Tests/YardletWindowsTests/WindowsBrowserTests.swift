@@ -144,6 +144,76 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertNil(BrowserPanelCommand.of(press(0x30), inPage: false))
     }
 
+    func testMarksAreDrawnOnAScreenshot() throws {
+        let white = try XCTUnwrap(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAMgAAAB4CAIAAAA48Cq8AAAA6ElEQVR42u3SMQ0AAAzDsPIn3XKYtM+GECWFB5EAY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWGAsjIWxwFgYC2OBsTAWxgJjYSyMBcbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsMBbGwlhgLIyFscBYGAtjgbEwFsYCY2EsjAXGwlgYC4yFsTAWGAtjYSwwFsbCWBgLjIWxMBYYC2NhLDAWxsJYYCyMhbHAWBgLY4GxMBbGAmNhLIwFxsJYGAuMhbEwFhgLY2EsuBgnfDcpeVW71QAAAABJRU5ErkJggg=="))
+        let marks = [BrowserAgentMark(label: "e1", box: BrowserAgentBox(x: 10, y: 30, width: 40, height: 20)),
+                     BrowserAgentMark(label: "e12", box: BrowserAgentBox(x: 80, y: 2, width: 90, height: 40)),
+                     BrowserAgentMark(label: "e3", box: BrowserAgentBox(x: 400, y: 400, width: 10, height: 10))]
+        for format in ["png", "jpeg"] {
+            let drawn = try XCTUnwrap(WindowsScreenshotMarks.draw(white, format: format, marks: marks, cssWidth: 100))
+            XCTAssertEqual(Array(drawn.prefix(3)), format == "png" ? [0x89, 0x50, 0x4E] : [0xFF, 0xD8, 0xFF])
+            XCTAssertGreaterThan(drawn.count, white.count)
+            let again = try XCTUnwrap(GDIPlus.shared?.picture(drawn))
+            defer { GDIPlus.shared?.dispose(again) }
+            XCTAssertEqual(GDIPlus.shared?.size(of: again).width, 200)
+            if let folder = ProcessInfo.processInfo.environment["YARDLET_TEST_PICTURES"] {
+                try drawn.write(to: URL(filePath: folder).appending(path: "marks.\(format)"))
+            }
+        }
+        XCTAssertNil(WindowsScreenshotMarks.draw(Data([1, 2, 3]), format: "png", marks: marks, cssWidth: 100))
+    }
+
+    func testWhatAnAgentsTabNeedsReachesThePage() {
+        XCTAssertEqual(BrowserHostCommand.drivenByAgent(tab: 5, isDriven: true).page, 5)
+        XCTAssertEqual(BrowserHostCommand.fileDialogResult(tab: 5, dialog: 1, paths: nil).page, 5)
+    }
+
+    func testAFileFieldTellsWhatItTakes() throws {
+        XCTAssertEqual(WebPageRules.fileChooserNode(#"{"frameId":"A","mode":"selectSingle","backendNodeId":12}"#), 12)
+        func field(_ attributes: String) -> BrowserFileDialog {
+            WebPageRules.fileChooser(3, node: #"{"node":{"attributes":["type","file"\#(attributes)]}}"#)
+        }
+        XCTAssertEqual(field(""), BrowserFileDialog(id: 3, mode: .open, title: "", defaultPath: "", extensions: []))
+        XCTAssertEqual(field(#","multiple","","accept",".png, image/*,.jpg""#).mode, .openMultiple)
+        XCTAssertEqual(field(#","multiple","","accept",".png, image/*,.jpg""#).extensions, ["png", "jpg"])
+        XCTAssertEqual(field(#","webkitdirectory","","multiple","""#).mode, .openFolder)
+        XCTAssertEqual(WebPageRules.fileChooser(3, node: "").mode, .open)
+    }
+
+    func testAnAgentsFileIsCopiedFromTheTasksFolder() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Yardlet-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let task = folder.appending(path: "task", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: task.appending(path: "docs"), withIntermediateDirectories: true)
+        try Data("글".utf8).write(to: task.appending(path: "docs/note.txt"))
+        try Data("other".utf8).write(to: folder.appending(path: "outside.txt"))
+        let path = try BrowserAgentWorkspaceFile.resolve("docs\\note.txt", roots: [task], mode: .open)
+        let copy = try BrowserAgentWorkspaceFile.privateCopy(of: path, roots: [task], in: folder.appending(path: "uploads"))
+        XCTAssertEqual(try String(contentsOf: URL(filePath: copy), encoding: .utf8), "글")
+        XCTAssertNotEqual(copy, path)
+        let outside = folder.appending(path: "outside.txt").path(percentEncoded: false)
+        XCTAssertThrowsError(try BrowserAgentWorkspaceFile.resolve(outside, roots: [task], mode: .open))
+        XCTAssertThrowsError(try BrowserAgentWorkspaceFile.privateCopy(of: outside, roots: [task], in: folder))
+    }
+
+    func testAPermissionIsKeptForItsSite() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "SiteChoices.json")
+        try Data(#"{"Default":{"popups":["https://example.com"]}}"#.utf8).write(to: file)
+        let choices = WebPageSiteChoices(file: file)
+        XCTAssertTrue(choices.allowsPopups(from: "https://example.com", profile: nil))
+        XCTAssertNil(choices.permission("camera", of: "https://example.com", profile: nil))
+        choices.setPermission("camera", allowed: true, of: "https://example.com/a", profile: nil)
+        choices.setPermission("geolocation", allowed: false, of: "https://example.com", profile: nil)
+        StateFileWriter.shared.flush()
+        let read = WebPageSiteChoices(file: file)
+        XCTAssertEqual(read.permission("camera", of: "https://example.com", profile: nil), true)
+        XCTAssertEqual(read.permission("geolocation", of: "https://example.com", profile: nil), false)
+        XCTAssertNil(read.permission("camera", of: "https://other.example", profile: nil))
+    }
+
     func testAnotherAppIsNamedAsWindowsNamesIt() {
         let apps = WindowsExternalApps()
         XCTAssertNotNil(apps.appName(for: URL(string: "https://example.com")!))

@@ -198,6 +198,7 @@ final class TaskSurfacePane {
     private func connectTerminal() {
         sidePanel.terminal = terminal
         terminal.windowHandle = window.handle
+        sidePanel.windowHandle = window.handle
         terminal.onLeave = { [weak self] in self?.composer.focus() }
         sidePanel.onLeave = { [weak self] in self?.composer.focus() }
         timeline.links = ConversationLinks(runInTerminal: { [weak self] in self?.terminal.run($0) },

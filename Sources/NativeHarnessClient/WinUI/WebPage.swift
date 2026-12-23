@@ -48,7 +48,10 @@ final class WebPage {
     private var toldLoading: (loading: Bool, back: Bool, forward: Bool)?
 
     private var dialog: (id: Int, args: CoreWebView2ScriptDialogOpeningEventArgs, deferral: Deferral?)?
-    private var permissions: [(prompt: BrowserPermissionPrompt, args: CoreWebView2PermissionRequestedEventArgs, deferral: Deferral?)] = []
+    private var permissions: [(prompt: BrowserPermissionPrompt, args: CoreWebView2PermissionRequestedEventArgs, deferral: Deferral?,
+                               isAgents: Bool)] = []
+    private var isDrivenByAgent = false
+    private var chooser: (id: Int, node: Int64, session: String?)?
     private var downloads: [Int: CoreWebView2DownloadOperation] = [:]
     private var downloadsTold: [Int: ContinuousClock.Instant] = [:]
     private var blockedPopups: [BrowserTabID: String] = [:]
@@ -184,6 +187,8 @@ final class WebPage {
             owner?.choices.allowApp(scheme: scheme, from: origin, profile: profile)
         case .cancelDownload(_, let download): try? downloads[download]?.cancel()
         case .refuseDownloads(_, let isRefused): refusesDownloads = isRefused
+        case .drivenByAgent(_, let isDriven): setDrivenByAgent(isDriven, core)
+        case .fileDialogResult(_, let id, let paths): answerFileChooser(id, paths, core)
         case .prepareDemotion, .discard: tell(.discardRefused(tab: tab, reason: "unsupported"))
         case .requestClose: requestClose(core)
         default: break
@@ -450,7 +455,6 @@ extension WebPage {
         let asked = permissions
         permissions = []
         for (index, permission) in asked.enumerated() {
-            permission.args.savesInProfile = false
             permission.args.state = .deny
             try? permission.deferral?.complete()
             if index == 0 { tell(.permissionPromptDismissed(tab: tab, prompt: permission.prompt.id)) }
@@ -484,16 +488,24 @@ extension WebPage {
     private func permissionRequested(_ args: CoreWebView2PermissionRequestedEventArgs) {
         guard let owner, let name = WebPageRules.permission(args.permissionKind) else { return }
         args.handled = true
+        args.savesInProfile = false
+        let kept = owner.choices.permission(name, of: args.uri, profile: profile)
+        if let kept, !kept || !isDrivenByAgent {
+            args.state = kept ? .allow : .deny
+            return
+        }
         let prompt = BrowserPermissionPrompt(id: owner.nextID(), origin: args.uri, permissions: [name])
-        permissions.append((prompt, args, try? args.getDeferral()))
+        permissions.append((prompt, args, try? args.getDeferral(), isDrivenByAgent))
         if permissions.count == 1 { tell(.permissionPrompt(tab: tab, prompt: prompt)) }
     }
 
     private func answerPermission(_ id: Int, _ result: BrowserPermissionResult) {
         guard let asked = permissions.first, asked.prompt.id == id else { return }
         permissions.removeFirst()
-        asked.args.savesInProfile = result != .dismiss
         asked.args.state = result == .allow ? .allow : .deny
+        if result == .block || result == .allow && !asked.isAgents, let name = asked.prompt.permissions.first {
+            owner?.choices.setPermission(name, allowed: result == .allow, of: asked.prompt.origin, profile: profile)
+        }
         try? asked.deferral?.complete()
         guard let next = permissions.first?.prompt else { return }
         Task { [weak self] in
@@ -592,6 +604,9 @@ extension WebPage {
                 guard let self, let args else { return }
                 self.tell(.devTools(tab: self.tab, message: WebPageRules.devToolsEvent(
                     name, params: args.parameterObjectAsJson, session: args.sessionId)))
+                if name == "Page.fileChooserOpened" {
+                    self.fileChooserOpened(args.parameterObjectAsJson, session: args.sessionId)
+                }
             }
             receivers.append(receiver)
         }
@@ -616,6 +631,47 @@ extension WebPage {
         } catch {
             answered(WebPageRules.devToolsFailure(request.id, message: "\(error)"))
         }
+    }
+
+    private func setDrivenByAgent(_ isDriven: Bool, _ core: CoreWebView2) {
+        guard isDriven != isDrivenByAgent else { return }
+        isDrivenByAgent = isDriven
+        let calls = [
+            try? core.callDevToolsProtocolMethodAsync("Page.enable", "{}"),
+            try? core.callDevToolsProtocolMethodAsync("Page.setInterceptFileChooserDialog", "{\"enabled\":\(isDriven)}")
+        ]
+        Task { for call in calls { _ = try? await call?.get() } }
+    }
+
+    private func fileChooserOpened(_ params: String, session: String) {
+        guard let core, let node = WebPageRules.fileChooserNode(params) else { return }
+        let session = session.isEmpty ? nil : session
+        let request = "{\"backendNodeId\":\(node)}"
+        let answer = if let session {
+            try? core.callDevToolsProtocolMethodForSessionAsync(session, "DOM.describeNode", request)
+        } else {
+            try? core.callDevToolsProtocolMethodAsync("DOM.describeNode", request)
+        }
+        Task { [weak self] in
+            let described = (try? await answer?.get()) ?? ""
+            guard let self, !self.isClosed, let owner = self.owner else { return }
+            let dialog = WebPageRules.fileChooser(owner.nextID(), node: described)
+            self.chooser = (dialog.id, node, session)
+            self.tell(.fileDialog(tab: self.tab, dialog: dialog))
+        }
+    }
+
+    private func answerFileChooser(_ id: Int, _ paths: [String]?, _ core: CoreWebView2) {
+        guard let chooser, chooser.id == id else { return }
+        self.chooser = nil
+        guard let paths, !paths.isEmpty else { return }
+        let request = WebPageRules.fileInput(chooser.node, paths: paths.map { PathRules.current.nativePath($0) })
+        let answer = if let session = chooser.session {
+            try? core.callDevToolsProtocolMethodForSessionAsync(session, "DOM.setFileInputFiles", request)
+        } else {
+            try? core.callDevToolsProtocolMethodAsync("DOM.setFileInputFiles", request)
+        }
+        Task { _ = try? await answer?.get() }
     }
 
     private func answered(_ message: String) {
