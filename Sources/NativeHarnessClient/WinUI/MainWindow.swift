@@ -93,6 +93,7 @@ final class MainWindow {
         newTask.onStarted = { [weak self] in self?.showSelectedTask() }
         newTask.onOpenTask = { [weak self] id in self?.show(.task(id)) }
         newTask.onOpenSchedule = { [weak self] id in self?.showSchedule(id) }
+        newTask.onOpenEvent = { [weak self] event in self?.showEvent(event) }
         newTask.onOpenUsage = { [weak self] in
             self?.showSettings()
             self?.settings?.show(.usage)
@@ -808,6 +809,12 @@ final class MainWindow {
         if !isOn, isShowingCalendar { showHome() }
     }
 
+    private func showEvent(_ event: CalendarEvent) {
+        (calendar ?? makeCalendar()).window.reveal(event)
+        sidebar?.choose(.calendar)
+        show(.calendar)
+    }
+
     private func makeCalendar() -> CalendarPane {
         let pane = CalendarPane(center: model.calendar, doors: .init(
             schedules: { [model] in model.scheduledTasks.schedules },
@@ -1094,6 +1101,7 @@ final class MainWindow {
         model.mailbox.setVisible(false, window: windowID)
         if isShowingCalendar { calendar?.hide() }
         panes.setPaused(true)
+        newTask?.isInTray = true
         saveWindowState()
     }
 
@@ -1141,6 +1149,7 @@ final class MainWindow {
         if isShowingMail { model.mailbox.setVisible(true, window: windowID) }
         if isShowingCalendar { calendar?.show() }
         panes.setPaused(!showsTasks)
+        newTask?.isInTray = false
     }
 
     private func followPairedHosts() {

@@ -372,7 +372,7 @@ final class WindowsMailboxTests: XCTestCase {
         let mail = (1...DeskLines.mail + 2).map { thread("m\($0)", senders: [MailAddress(address: "jun@example.org")]) }
         let desk = activity.desk { _ in nil }
         let rows = try XCTUnwrap(DeskReading(desk, of: activity, layout: .two, mail: mail).sections[.today]).rows
-        XCTAssertEqual(rows.first, .mail(mail.count))
+        XCTAssertEqual(rows.first, .mail(mail.count, isFirst: true))
         XCTAssertEqual(rows.dropFirst().map(\.id), mail.prefix(DeskLines.mail).map { "mail \(first.id.uuidString)/\($0.id.threadID)" })
         XCTAssertNil(DeskReading(desk, of: activity, layout: .two).sections[.today])
     }

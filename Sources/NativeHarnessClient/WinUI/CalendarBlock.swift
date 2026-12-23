@@ -11,6 +11,12 @@ final class CalendarBlock {
         case recurring
     }
 
+    enum Ink: Equatable {
+        case quiet
+        case plain
+        case failed
+    }
+
     struct State: Equatable {
         var kind: Kind
         var title: String
@@ -21,6 +27,9 @@ final class CalendarBlock {
         var isSelected = false
         var awaitsAnswer = false
         var isLow = false
+        var isPast = false
+        var ink = Ink.quiet
+        var lines: Int32?
         var isDark: Bool
     }
 
@@ -31,6 +40,7 @@ final class CalendarBlock {
     private let stripes = WinUI.Rectangle()
     private let bar = WinUI.Rectangle()
     private let words = StackPanel()
+    private let mark: FontIcon
     private let title: TextBlock
     private let time = ComposerParts.label("", size: 11, weight: 400)
     private var drawn: State?
@@ -38,6 +48,8 @@ final class CalendarBlock {
     init(kind: Kind) {
         self.kind = kind
         let isRun = kind == .run || kind == .recurring
+        mark = ComposerParts.glyph(kind == .run ? CalendarParts.Glyph.clock : CalendarParts.Glyph.recurring,
+                                   size: kind == .run ? 9 : 10)
         title = ComposerParts.label("", size: kind == .event ? 12 : kind == .allDay ? 11.5 : kind == .run ? 10.5 : 11,
                                     color: isRun ? WindowsTheme.secondaryText : WindowsTheme.text, weight: isRun ? 500 : 600)
         ComposerParts.styleFlat(view, pointerOver: ComposerParts.clear, pressed: ComposerParts.clear)
@@ -67,8 +79,7 @@ final class CalendarBlock {
         if isRun {
             words.orientation = .horizontal
             words.spacing = kind == .run ? 3 : 4
-            words.children.append(ComposerParts.glyph(kind == .run ? CalendarParts.Glyph.clock : CalendarParts.Glyph.recurring,
-                                                      size: kind == .run ? 9 : 10))
+            words.children.append(mark)
         }
         words.children.append(title)
         if kind == .event {
@@ -87,7 +98,8 @@ final class CalendarBlock {
         guard state != drawn else { return }
         drawn = state
         title.text = state.title
-        title.maxLines = state.time == nil ? 1 : 2
+        title.maxLines = state.lines ?? (state.time == nil ? 1 : 2)
+        view.opacity = state.isPast ? 0.62 : 1
         time.text = state.time ?? ""
         time.visibility = state.time == nil ? .collapsed : .visible
         let top: Double = kind == .allDay || kind == .recurring ? 0 : kind == .run ? (state.isLow ? 1 : 2) : (state.isLow ? 0 : 3)
@@ -103,10 +115,14 @@ final class CalendarBlock {
     private func paint(_ state: State) {
         let color = state.color, isDark = state.isDark
         func share(_ light: Double, _ dark: Double) -> SolidColorBrush { CalendarParts.brush(color, isDark ? dark : light) }
-        bar.fill = CalendarParts.brush(color, 1)
+        bar.fill = CalendarParts.brush(color, state.isPast ? 0.5 : 1)
         var dashes: [Double] = []
         switch kind {
         case .run, .recurring:
+            let words = state.ink == .failed ? SidebarStyle.red
+                : state.ink == .plain ? WindowsTheme.text : WindowsTheme.secondaryText
+            mark.foreground = words.brush
+            title.foreground = words.brush
             let ink = ThemeRGB(red: isDark ? 255 : 0, green: isDark ? 255 : 0, blue: isDark ? 255 : 0)
             plate.fill = WindowsTheme.subtleFill.brush
             plate.stroke = WindowsTheme.separator.brush
@@ -119,8 +135,8 @@ final class CalendarBlock {
             if !state.isSelected { dashes = [3.2, 1.6] }
             stripes.fill = CalendarParts.stripes(color, isDark ? 0.24 : 0.16, spacing: 8)
         case .event:
-            plate.fill = state.isSelected ? share(0.32, 0.40) : share(0.17, 0.26)
-            plate.stroke = CalendarParts.brush(color, state.isSelected ? 0.65 : 0.30)
+            plate.fill = state.isSelected ? share(0.32, 0.40) : state.isPast ? share(0.10, 0.14) : share(0.17, 0.26)
+            plate.stroke = CalendarParts.brush(color, state.isSelected ? 0.65 : state.isPast ? 0.18 : 0.30)
             plate.strokeThickness = 0.5
         case .allDay:
             plate.fill = state.isSelected ? share(0.32, 0.40) : share(0.18, 0.26)

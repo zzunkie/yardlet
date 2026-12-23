@@ -921,7 +921,7 @@ struct DeskTodayZone: View {
             titleText(CalendarText.title(event), isPast: isPast)
             Spacer(minLength: 6)
             ViewThatFits(in: .horizontal) {
-                noteText(Self.note(event, now: now))
+                noteText(event.deskNote(now: now))
                 if event.awaitsAnswer, !isPast { noteText(L10n.string("Not replied")) }
             }
         }
@@ -987,20 +987,4 @@ struct DeskTodayZone: View {
             }
         }
     }
-
-    static func note(_ event: CalendarEvent, now: Date) -> String {
-        let when: String? = if event.end <= now {
-            L10n.string("Event ended")
-        } else if event.isAllDay {
-            nil
-        } else if event.start <= now {
-            L10n.string("Event under way")
-        } else {
-            soon.localizedString(for: event.start, relativeTo: now)
-        }
-        guard event.awaitsAnswer, event.end > now else { return when ?? "" }
-        return [L10n.string("Not replied"), when].compactMap { $0 }.joined(separator: " · ")
-    }
-
-    private static let soon = RelativeDateTimeFormatter()
 }

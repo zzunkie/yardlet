@@ -11,6 +11,7 @@ final class NewTaskPane {
     var onStarted: (() -> Void)?
     var onOpenTask: ((SessionRecord.ID) -> Void)?
     var onOpenSchedule: ((UUID) -> Void)?
+    var onOpenEvent: ((CalendarEvent) -> Void)?
     var onImportConversation: (() -> Void)?
     var onImportFromOtherApps: (() -> Void)?
     var onOpenUsage: (() -> Void)?
@@ -49,6 +50,14 @@ final class NewTaskPane {
     private var folderGit: (folder: URL?, state: NewTaskFolderGitState) = (nil, .none)
     private var conditions: [NewTaskHomeNotice] = []
     private var usageCheckedAt = Date.distantPast
+    private let calendarViewer = UUID()
+    private var readDay: DateInterval?
+    var isInTray = false {
+        didSet {
+            guard isInTray != oldValue, ticking != nil else { return }
+            if isInTray { readToday(nil) } else { follow() }
+        }
+    }
     private var replyTaskID: SessionRecord.ID?
     private var answeredTaskID: SessionRecord.ID?
     private var shownTitle: [String]?
@@ -107,6 +116,12 @@ final class NewTaskPane {
         home.onAction = { [weak self] action in self?.perform(action) }
         home.onRedraw = { [weak self] in self?.redrawLists() }
         view.children.append(home.view)
+        view.actualThemeChanged.addHandler { [weak self] _, _ in
+            Task { @MainActor in
+                guard let self, self.ticking != nil else { return }
+                self.redrawLists()
+            }
+        }
 
         hero.children.append(heroTitle.view)
         let composer = card.view
@@ -224,7 +239,14 @@ final class NewTaskPane {
         ticking?.cancel()
         ticking = nil
         home.hide()
+        readToday(nil)
         if replyTaskID != nil { placeReply(nil) }
+    }
+
+    private func readToday(_ day: DateInterval?) {
+        guard day != readDay else { return }
+        readDay = day
+        if let day { model.calendar.show(day, for: calendarViewer) } else { model.calendar.stopShowing(for: calendarViewer) }
     }
 
     private func tick() {
@@ -276,7 +298,7 @@ final class NewTaskPane {
     private func follow() {
         followGeneration += 1
         let current = followGeneration
-        let (recent, heading, controls, text, carried, (reading, sessions)) = withObservationTracking {
+        let (recent, heading, controls, text, carried, (reading, sessions, day)) = withObservationTracking {
             (recentShown(), titleShown(), controlsShown(), draft.text, draft.attachments, homeShown())
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -289,6 +311,7 @@ final class NewTaskPane {
             if card.field.text != text { card.field.text = text }
         }
         home.show(reading)
+        readToday(isInTray ? nil : day)
         readFolderGit(draft.startsChat ? nil : draft.workspaceURL)
         if let id = replyTaskID, !sessions.contains(where: { $0.id == id }) {
             Task { @MainActor [weak self] in self?.showReply(nil, markingRead: false) }
@@ -315,7 +338,7 @@ final class NewTaskPane {
         }
     }
 
-    private func homeShown() -> (NewTaskHomeFrame.Reading, [SessionRecord]) {
+    private func homeShown() -> (NewTaskHomeFrame.Reading, [SessionRecord], DateInterval?) {
         let model = model
         var activity = model.newTaskHomeActivity()
         activity.notices = {
@@ -330,9 +353,14 @@ final class NewTaskPane {
             projectID: draft.startsChat ? nil : selectedProjectID, startsChat: draft.startsChat,
             isInRepository: worktreeChoice != nil, startsInNewWorktree: worktreeChoice == true)
         let mail = model.mailbox.isEnabled ? DeskProjection.unreadMail(model.mailbox.threads) : []
+        let day = model.calendar.isEnabled ? DeskProjection.today(of: activity.now) : nil
+        let calendar = day.map { day in
+            DeskCalendar(events: model.calendar.events(in: day), colors: CalendarParts.colors(of: model.calendar),
+                         accent: CalendarParts.color(nil), isDark: view.actualTheme == .dark)
+        }
         let reading = home.read(activity, hasProjects: !visibleProjects.isEmpty, place: place, replyTaskID: replyTaskID,
-                                conditions: conditions, mail: mail)
-        return (reading, activity.sessions)
+                                conditions: conditions, mail: mail, calendar: calendar)
+        return (reading, activity.sessions, reading.desk == nil ? nil : day)
     }
 
     private var selectedProjectID: UUID? {
@@ -437,8 +465,8 @@ final class NewTaskPane {
             onOpenSchedule?(id)
         case .useNewWorktree:
             startInNewWorktree(true)
-        case .openEvent:
-            break
+        case let .openEvent(event):
+            onOpenEvent?(event)
         }
     }
 

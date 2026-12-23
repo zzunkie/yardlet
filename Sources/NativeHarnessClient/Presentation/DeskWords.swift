@@ -99,6 +99,22 @@ extension DeskScheduledRun.Kind {
     }
 }
 
+extension CalendarEvent {
+    func deskNote(now: Date) -> String {
+        let when: String? = if end <= now {
+            L10n.string("Event ended")
+        } else if isAllDay {
+            nil
+        } else if start <= now {
+            L10n.string("Event under way")
+        } else {
+            RelativeTime.ahead(start, of: now)
+        }
+        guard awaitsAnswer, end > now else { return when ?? "" }
+        return [L10n.string("Not replied"), when].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
 extension Desk {
     var summary: String {
         var parts = [waiting.isEmpty ? L10n.string("Nothing waiting") : L10n.format("%lld waiting", waiting.count)]

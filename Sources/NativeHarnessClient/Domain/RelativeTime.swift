@@ -45,4 +45,15 @@ enum RelativeTime {
                                                 capitalizationContext: .middleOfSentence).format(now)
         #endif
     }
+
+    static func ahead(_ date: Date, of now: Date, locale: Locale = .current) -> String {
+        #if canImport(Darwin)
+        let formatter = RelativeDateTimeFormatter()
+        formatter.locale = locale
+        return formatter.localizedString(for: date, relativeTo: now)
+        #else
+        return Date.AnchoredRelativeFormatStyle(anchor: date, presentation: .numeric, unitsStyle: .wide, locale: locale)
+            .format(now)
+        #endif
+    }
 }
