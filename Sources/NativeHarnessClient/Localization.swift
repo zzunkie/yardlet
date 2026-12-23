@@ -181,7 +181,13 @@ enum L10n {
         return keys
     }()
 
-    static var shownLocalization: String? { activeBundle.preferredLocalizations.first }
+    static var shownLocalization: String? {
+        #if os(Windows)
+        windowsLocalization.chosen
+        #else
+        activeBundle.preferredLocalizations.first
+        #endif
+    }
 
     static func localization(preferring languages: [String]) -> String? {
         Bundle.preferredLocalizations(from: activeBundle.localizations, forPreferences: languages).first
