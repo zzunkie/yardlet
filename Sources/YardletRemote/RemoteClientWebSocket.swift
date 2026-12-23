@@ -168,7 +168,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
         }
     }
 }
-#elseif !os(Linux)
+#elseif !os(Linux) && !os(Windows)
 
 typealias RemoteClientWebSocket = URLSessionWebSocketTask
 

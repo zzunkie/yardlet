@@ -120,7 +120,18 @@ builds: its random bytes fall back to `SystemRandomNumberGenerator`, its free-sp
 WebSocket frame over in the pieces libcurl reads it in, each as a message of its own (`WebSocketURLProtocol` drops
 `curl_ws_meta`'s `bytesleft`), so the remote's sockets join a piece that does not read (a Noise frame that does not
 decrypt, a relay message that is not JSON) to the next one before reading it again, up to the frame's limit
-(`RemoteFramePieces`); with Apple's Foundation a frame that does not read is refused at once.
+(`RemoteFramePieces`); with Apple's Foundation, and on Windows with the socket below, a frame that does not read is
+refused at once.
+
+The remote's own connections (the relay, and a host it dials) do not use Foundation's WebSocket on Linux or Windows.
+Windows' is `RemoteWinHTTPWebSocket.swift`, on WinHTTP's asynchronous WebSocket calls loaded from `winhttp.dll` (Swift's
+WinSDK module has no `winhttp.h`). Foundation's kept a whole Windows process awake for as long as one was open: a quiet
+`URLSessionWebSocketTask` in a program of its own took 77% of a core and 26,000 control calls a second, and none once it
+ended, so Yardlet did that whenever the phone remote was on. The WinHTTP one takes nothing while it is quiet
+(`WindowsWebSocketTests`). It uses no proxy, follows no redirect and keeps no cookies. WinHTTP calls back on its own
+threads, where the socket only copies what it was told onto its queue; each open handle holds the socket until WinHTTP
+says that handle is closing, which is also when the buffers it was given may go. The Hermes and Dots sockets still use
+Foundation's.
 
 **Where it is built.** On Linux in the `swift:6.4-bookworm` image, in GitHub Actions:
 `.github/workflows/linux-engine.yml` makes the build in that image, pinned by digest, for the same pull requests and
@@ -728,11 +739,7 @@ executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
 one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
 host's schedules, archived tasks, activity view, tabs or splits, and its composer has no @ mentions, slash command list or connectors in "+". The
-task composer has its connectors in "+" but no @ mentions or slash command list. Until Foundation
-there hands frames over whole (swiftlang/swift-corelibs-foundation#5255), its relay socket cannot tell a frame that
-does not decrypt from a piece of one: a paired device that sends such a frame holds the frames after it, other phones'
-too, until the bytes reach the limit (4 + 65,535 bytes) and are dropped, and a phone whose frame was dropped is out of
-step with its cipher's nonce and has to connect again.
+task composer has its connectors in "+" but no @ mentions or slash command list.
 
 ## Installing and updating the Windows app
 

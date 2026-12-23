@@ -1,7 +1,7 @@
 import Foundation
 
 public struct RemoteFramePieces: Sendable {
-    #if canImport(Darwin)
+    #if canImport(Darwin) || os(Windows)
     public static let platformSplitsFrames = false
     #else
     public static let platformSplitsFrames = true
