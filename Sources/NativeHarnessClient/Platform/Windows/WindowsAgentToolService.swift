@@ -117,7 +117,7 @@ final class WindowsAgentToolService {
     }
 
     private static func connectorEnvironment() -> ConnectorCenter.Environment {
-        let info = Bundle.main.infoDictionary
+        let signIns = WindowsBuiltInSignIns.read()
         var environment = ConnectorCenter.Environment(
             repository: connectorList(),
             credentials: connectorCredentials(),
@@ -126,11 +126,11 @@ final class WindowsAgentToolService {
                 confirmation: { await WindowsAgentToolService.shared.confirmsSignIn?($0) ?? false },
                 bringForward: { WindowsAgentToolService.shared.bringsForward() }),
             sha256: WindowsOAuthUserAgent.sha256,
-            clientVersion: info?["CFBundleShortVersionString"] as? String ?? "0"
+            clientVersion: PrivateFeedbackContext.installedVersion ?? "0"
         )
-        environment.googleBuiltInApp = GoogleOAuth.BuiltInApp.from(info: info)
-        environment.microsoftBuiltInApp = MicrosoftOAuth.BuiltInApp.from(info: info)
-        environment.gitHubClientID = GitHubDeviceSignIn.clientID(from: info)
+        environment.googleBuiltInApp = GoogleOAuth.BuiltInApp.from(info: signIns)
+        environment.microsoftBuiltInApp = MicrosoftOAuth.BuiltInApp.from(info: signIns)
+        environment.gitHubClientID = GitHubDeviceSignIn.clientID(from: signIns)
         environment.es256 = AppStoreConnectSigner()
         environment.copyToClipboard = { ConversationStyle.copy($0) }
         environment.registries = .live

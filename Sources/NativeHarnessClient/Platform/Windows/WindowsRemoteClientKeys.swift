@@ -68,7 +68,7 @@ extension RemoteHostDirectory {
         let caches = root.appending(path: "Cache", directoryHint: .isDirectory).appending(path: "remote", directoryHint: .isDirectory)
         let hello = RemoteHandshakeHello(
             name: ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows", platform: "windows",
-            appVersion: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev")
+            appVersion: PrivateFeedbackContext.installedVersion ?? "dev")
         return RemoteHostDirectory(store: .file(file), keys: WindowsRemoteClientKeys.live(), hello: hello,
                                    cacheRoot: caches)
     }

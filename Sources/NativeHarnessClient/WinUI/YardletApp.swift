@@ -62,6 +62,8 @@ final class YardletApp: XamlApplication {
     override func launched() {
         let console = WindowsConsole.makeHidden()
         let (window, updater, tray, closeToTray, links, activeCounter, workActivity) = MainActor.assumeIsolated {
+            let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
+            PrivateFeedbackContext.installedVersion = updater?.currentVersion
             let attention = WindowsApplicationAttention()
             let model = AppModel.live(applicationAttention: attention,
                                       browserClient: { AppBrowser.isAvailable ? AppBrowser.shared.client : nil })
@@ -71,8 +73,6 @@ final class YardletApp: XamlApplication {
             model.remoteControl = remote
             Task { await remote.start() }
             let directory = RemoteHostDirectory.live()
-            let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
-            PrivateFeedbackContext.installedVersion = updater?.currentVersion
             model.launchAtLogin = .live()
             if let updater {
                 model.settingsUpdateChecks = YardletSettingSwitch(get: { [weak updater] in updater?.checksAutomatically == true },

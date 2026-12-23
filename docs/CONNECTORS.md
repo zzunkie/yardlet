@@ -1137,7 +1137,9 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 
 - **App:** the client ID of a GitHub OAuth app (Redirect URI `http://127.0.0.1/callback`, **Enable Device Flow** on) is
   in `YardletGitHubOAuthClientID` of `Packaging/Info.plist`. A client ID is a public value and the device flow needs no
-  secret, so the build holds no secrets. To build with your own app, change this value.
+  secret, so the build holds no secrets. To build with your own app, change this value. A Windows app has no Info.plist:
+  `Windows/scripts/place-sign-ins.ps1` writes this ID, and Google's and Microsoft's when the build has them, into
+  `YardletSignIns.json` beside the executable (`WindowsBuiltInSignIns`).
 - **Flow (`GitHubDeviceSignIn`):** `POST github.com/login/device/code` (`client_id`, `scope=repo read:org workflow`,
   `Accept: application/json`) → the code (shaped like `WDJB-MJHT`) goes on the clipboard and shows in the connector row,
   and `github.com/login/device` opens in the default browser → `POST github.com/login/oauth/access_token`

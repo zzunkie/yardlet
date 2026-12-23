@@ -63,6 +63,7 @@ extension RemoteControlService {
             audit: RemoteAuditLog(fileURL: folder.appending(path: "audit.log")),
             identityStore: WindowsRemoteIdentityStore.live(),
             accountToken: WindowsRemoteSecret.accountToken(),
-            openInBrowser: { WindowsBrowser.open($0) })
+            openInBrowser: { WindowsBrowser.open($0) },
+            appVersion: PrivateFeedbackContext.installedVersion ?? "dev")
     }
 }
