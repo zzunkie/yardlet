@@ -114,9 +114,11 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
 
         func seconds(_ count: Int) -> TimeInterval {
             let line = String(repeating: "<a ", count: count) + "**값(x)**과"
-            let start = Date()
-            _ = TranscriptCJKEmphasis.prepare(line)
-            return Date().timeIntervalSince(start)
+            return (0..<5).map { _ in
+                let start = Date()
+                _ = TranscriptCJKEmphasis.prepare(line)
+                return Date().timeIntervalSince(start)
+            }.min() ?? 0
         }
         _ = seconds(1_000)
         let short = seconds(8_000), long = seconds(32_000)
