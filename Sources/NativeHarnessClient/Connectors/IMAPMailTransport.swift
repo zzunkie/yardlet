@@ -483,8 +483,10 @@ actor IMAPMailSession {
             guard let raw = try await client.fetch(uids: [ref.uid], items: "BODY.PEEK[]").first?.sections[""] else { throw Self.gone }
             let part = MIMEMessage.parse(raw)
             let recipients = ["To", "Cc", "Bcc"].flatMap { MailAddressList.parse(part.header($0) ?? "").map(\.address) }
-            try await self.smtp().send(message: Self.withoutBcc(raw), from: self.address, recipients: recipients)
-            return (raw, part.header("Message-ID")?.trimmingCharacters(in: .whitespaces))
+            let messageID = Self.messageID(for: self.address)
+            let outgoing = Self.replacingMessageID(in: raw, with: messageID)
+            try await self.smtp().send(message: Self.withoutBcc(outgoing), from: self.address, recipients: recipients)
+            return (outgoing, messageID)
         }
         do {
             try await run { client in
@@ -497,14 +499,12 @@ actor IMAPMailSession {
         }
     }
 
-    private func fileSent(_ client: IMAPClient, _ raw: Data, messageID: String?) async throws {
+    private func fileSent(_ client: IMAPClient, _ raw: Data, messageID: String) async throws {
         if await Self.isGmail(client), settings.smtpHost.caseInsensitiveCompare(Self.gmailSMTP) == .orderedSame { return }
         do {
             guard let sent = try await folder(client, .sent) else { return }
-            if let messageID {
-                let selection = try await select(client, sent, fresh: true)
-                if try await recent(client, selection, messageID: messageID) != nil { return }
-            }
+            let selection = try await select(client, sent, fresh: true)
+            if try await recent(client, selection, messageID: messageID) != nil { return }
             _ = try await client.append(sent, message: raw, flags: ["\\Seen"], date: now())
         } catch let failure as MailSocketFailure {
             throw failure
@@ -550,24 +550,87 @@ actor IMAPMailSession {
         }
     }
 
-    static func withoutBcc(_ raw: Data) -> Data {
-        var kept: [Data] = []
-        var inHeader = true
+    static func replacingMessageID(in raw: Data, with messageID: String) -> Data {
+        var output = Data()
+        output.reserveCapacity(raw.count + messageID.utf8.count + 16)
+        var index = raw.startIndex
+        let end = raw.endIndex
         var skipping = false
-        for line in raw.split(separator: UInt8(ascii: "\n"), omittingEmptySubsequences: false) {
-            if inHeader {
-                if line.isEmpty || line.elementsEqual([13]) {
-                    inHeader = false
-                } else if line.first == UInt8(ascii: " ") || line.first == UInt8(ascii: "\t") {
-                    if skipping { continue }
-                } else {
-                    skipping = String(decoding: line.prefix(4), as: UTF8.self).lowercased() == "bcc:"
-                    if skipping { continue }
+        var inserted = false
+        var usesCRLF = false
+        while index < end {
+            let lineBreak = raw[index...].firstIndex(of: 0x0A)
+            let lineEnd = lineBreak ?? end
+            let next = lineBreak.map { raw.index(after: $0) } ?? end
+            let line = raw[index..<lineEnd]
+            let isCRLF = line.last == 0x0D
+            if isCRLF { usesCRLF = true }
+            if line.isEmpty || line.elementsEqual([0x0D]) {
+                if !inserted {
+                    output.append(contentsOf: "Message-ID: \(messageID)\(isCRLF || usesCRLF ? "\r\n" : "\n")".utf8)
+                    inserted = true
                 }
+                output.append(raw[index..<end])
+                return output
             }
-            kept.append(Data(line))
+            if line.first == 0x20 || line.first == 0x09 {
+                if !skipping { output.append(raw[index..<next]) }
+            } else if headerName(line) == "message-id" {
+                skipping = true
+                if !inserted {
+                    let ending = lineBreak == nil ? (isCRLF ? "\r" : "") : (isCRLF ? "\r\n" : "\n")
+                    output.append(contentsOf: "Message-ID: \(messageID)\(ending)".utf8)
+                    inserted = true
+                }
+            } else {
+                skipping = false
+                output.append(raw[index..<next])
+            }
+            index = next
         }
-        return Data(kept.joined(separator: [UInt8(ascii: "\n")]))
+        if !inserted {
+            if !output.isEmpty, output.last != 0x0A {
+                output.append(contentsOf: (usesCRLF ? "\r\n" : "\n").utf8)
+            }
+            output.append(contentsOf: "Message-ID: \(messageID)\(usesCRLF ? "\r\n" : "\n")".utf8)
+        }
+        return output
+    }
+
+    static func withoutBcc(_ raw: Data) -> Data {
+        var output = Data()
+        output.reserveCapacity(raw.count)
+        var index = raw.startIndex
+        let end = raw.endIndex
+        var skipping = false
+        while index < end {
+            let lineBreak = raw[index...].firstIndex(of: 0x0A)
+            let lineEnd = lineBreak ?? end
+            let next = lineBreak.map { raw.index(after: $0) } ?? end
+            let line = raw[index..<lineEnd]
+            if line.isEmpty || line.elementsEqual([0x0D]) {
+                output.append(raw[index..<end])
+                return output
+            }
+            if line.first == 0x20 || line.first == 0x09 {
+                if !skipping { output.append(raw[index..<next]) }
+            } else if headerName(line) == "bcc" {
+                skipping = true
+            } else {
+                skipping = false
+                output.append(raw[index..<next])
+            }
+            index = next
+        }
+        return output
+    }
+
+    private static func headerName(_ line: Data.SubSequence) -> String? {
+        guard let colon = line.firstIndex(of: 0x3A) else { return nil }
+        var name = line[..<colon]
+        while let last = name.last, last == 0x20 || last == 0x09 { name = name.dropLast() }
+        guard !name.isEmpty, name.allSatisfy({ (0x21...0x7E).contains($0) }) else { return nil }
+        return String(decoding: name, as: UTF8.self).lowercased()
     }
 
     static func messageID(for address: String) -> String {
