@@ -1321,13 +1321,8 @@ struct BrowserHostPane: View {
             Divider()
             Menu(L10n.string("Viewport")) {
                 Picker(L10n.string("Viewport"), selection: viewportSelection) {
-                    Text(viewportTitle(L10n.string("Responsive"), id: "responsive")).tag("responsive")
-                    ForEach(Self.viewportPresets, id: \.preset.id) { item in
-                        Text(viewportTitle(item.title, id: item.preset.id)).tag(item.preset.id)
-                    }
-                    if let emulation = controller.emulation, emulation.preset == nil {
-                        Text(viewportTitle(L10n.format("Custom (%@)", Self.size(emulation.width, emulation.height)), id: "custom"))
-                            .tag("custom")
+                    ForEach(BrowserViewportChoice.all(for: controller.emulation)) { choice in
+                        Text(choice.title).tag(choice.id)
                     }
                 }
                 .pickerStyle(.inline)
@@ -1349,29 +1344,12 @@ struct BrowserHostPane: View {
         }
     }
 
-    private static let viewportPresets: [(title: String, preset: BrowserViewportEmulation.Preset)] = [
-        (size(1280, 800), BrowserViewportEmulation.laptop),
-        (size(1024, 768), BrowserViewportEmulation.computer),
-        (L10n.format("Mobile (%@)", size(375, 812)), BrowserViewportEmulation.mobile),
-        (L10n.format("Tablet (%@)", size(768, 1024)), BrowserViewportEmulation.tablet)
-    ]
-
-    private static func size(_ width: Int, _ height: Int) -> String {
-        L10n.format("%@ × %@", String(width), String(height))
-    }
-
-    private func viewportTitle(_ title: String, id: String) -> String {
-        guard controller.emulation?.owner == .agent, viewportSelection.wrappedValue == id else { return title }
-        return L10n.format("%@ · Set by the agent", title)
-    }
-
     private var viewportSelection: Binding<String> {
         Binding {
-            guard let emulation = controller.emulation else { return "responsive" }
-            return emulation.preset?.id ?? "custom"
+            BrowserViewportChoice.current(in: controller.emulation)
         } set: { id in
-            guard id != "custom" else { return }
-            controller.setViewport(Self.viewportPresets.first { $0.preset.id == id }?.preset)
+            guard id != BrowserViewportChoice.custom else { return }
+            controller.setViewport(BrowserViewportChoice.all(for: nil).first { $0.id == id }?.preset)
         }
     }
 

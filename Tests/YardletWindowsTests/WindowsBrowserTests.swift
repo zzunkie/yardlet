@@ -93,6 +93,34 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(WebPageZoom.site(of: "file:///C:/a.html"), "file")
     }
 
+    func testAPageOfAChosenSizeFitsThePanel() {
+        let free = WebPageStage(emulation: nil, width: 500, height: 700, interfaceScale: 1)
+        XCTAssertNil(free.size)
+        XCTAssertEqual([free.left, free.right, free.bottom, free.scale], [0, 0, 0, 1])
+        let phone = WebPageStage(emulation: BrowserViewportEmulation(BrowserViewportEmulation.mobile, owner: .person),
+                                 width: 500, height: 900, interfaceScale: 1)
+        XCTAssertEqual(phone.size?.width, 375)
+        XCTAssertEqual([phone.left, phone.right, phone.bottom, phone.scale], [63, 62, 88, 1])
+        let laptop = WebPageStage(emulation: BrowserViewportEmulation(BrowserViewportEmulation.laptop, owner: .agent),
+                                  width: 512, height: 700, interfaceScale: 1.25)
+        XCTAssertEqual([laptop.left, laptop.right, laptop.bottom], [0, 512 - 1280, 700 - 800])
+        XCTAssertEqual(laptop.scale, 0.4, accuracy: 0.001)
+        XCTAssertEqual(laptop.point(x: 100, y: 50, zoomPercent: 200).x, 40, accuracy: 0.001)
+        XCTAssertEqual(free.point(x: 100, y: 50, zoomPercent: 200).y, 100)
+    }
+
+    func testTheViewportMenuNamesTheChosenSize() {
+        XCTAssertEqual(BrowserViewportChoice.all(for: nil).map(\.id),
+                       ["responsive", "1280x800", "1024x768", "mobile", "tablet"])
+        XCTAssertEqual(BrowserViewportChoice.current(in: nil), BrowserViewportChoice.responsive)
+        let own = BrowserViewportEmulation(width: 600, height: 400, owner: .person)
+        XCTAssertEqual(BrowserViewportChoice.current(in: own), BrowserViewportChoice.custom)
+        XCTAssertEqual(BrowserViewportChoice.all(for: own).last?.title, L10n.format("Custom (%@)", "600 × 400"))
+        let agents = BrowserViewportEmulation(BrowserViewportEmulation.tablet, owner: .agent)
+        XCTAssertEqual(BrowserViewportChoice.all(for: agents).last?.title,
+                       L10n.format("%@ · Set by the agent", L10n.format("Tablet (%@)", "768 × 1024")))
+    }
+
     func testWhatASiteMayDoIsKeptByProfile() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

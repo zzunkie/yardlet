@@ -54,6 +54,11 @@ the agent answers it, or the person chooses.
 **Zoom.** A page is laid out at the size of the panel, not at the interface's zoom: the panel undoes that zoom around
 the page. Ctrl+wheel and the zoom keys set the site's own zoom through DevTools, since WinUI's control has no zoom.
 
+**Viewport.** A page given a size of its own, by the person in the panel's menu or by an agent, is laid out at that size:
+the control takes the size, and the panel shrinks it to fit and centers it (`WebPageStage`). DevTools gives the page the size,
+touch and a phone's name as on the Mac. The site's zoom waits until the page fills the panel again, since both use the same
+DevTools setting.
+
 ## 3. Protocol mapping
 
 ### Commands
@@ -131,6 +136,6 @@ frame of another site or with `showOpenFilePicker`, which DevTools does not hold
 
 ## 7. Not built yet
 
-- In the panel: viewport sizes, picking an element and a window of its own.
+- In the panel: picking an element and a window of its own.
 - The memory saver.
 - Turning passkeys off for a named profile, and bringing sign-ins from another browser into one.

@@ -68,6 +68,7 @@ final class BrowserPanel {
     private var presentedChooser: Int?
     private let profile = Border()
     private var drawnProfile: String?
+    private var drawnStage: WebPageStage?
     var windowHandle: @MainActor () -> UInt64 = { 0 }
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
@@ -152,8 +153,10 @@ final class BrowserPanel {
     }
 
     private var viewport: BrowserViewport {
-        guard stage.actualWidth > 0, stage.actualHeight > 0 else { return .offscreenDefault }
-        return BrowserViewport(width: stage.actualWidth, height: stage.actualHeight, scale: 1)
+        guard page.actualWidth > 0, page.actualHeight > 0 else { return .offscreenDefault }
+        let scale = InterfaceScale.shared.value
+        return BrowserViewport(width: (page.actualWidth * scale).rounded(.up),
+                               height: (page.actualHeight * scale).rounded(.up), scale: 1)
     }
 
     private func open() {
@@ -199,6 +202,8 @@ final class BrowserPanel {
             self.draw()
         }
         tab.onHandoffChange = { [weak self] in self?.draw() }
+        tab.onEmulationChange = { [weak self] in self?.fitStage() }
+        fitStage()
         tab.onHoldChange = { [weak self, weak tab] in
             guard let self, let tab, self.tab === tab else { return }
             self.hold.show(tab.isAgentHolding)
@@ -225,12 +230,14 @@ final class BrowserPanel {
             tab.panel = nil
             tab.eventHandler = nil
             tab.onHandoffChange = nil
+            tab.onEmulationChange = nil
             tab.onHoldChange = nil
             tab.onAgentCue = nil
         }
         client.detachPanel(from: tab, occluded: isCovered)
         AppBrowser.shared.host?.park(tab.id, from: stage)
         self.tab = nil
+        fitStage()
         hold.show(false)
         pointer.hide()
         hasPageKeyboard = false
@@ -252,8 +259,10 @@ final class BrowserPanel {
     private func point(_ cue: BrowserAgentCue?, on tab: BrowserTab) {
         guard let cue else { return pointer.yield() }
         guard drawnCover == nil else { return }
-        let scale = Double(tab.zoomPercent) / 100 / InterfaceScale.shared.value
-        pointer.show(cue.action, at: cue.x.flatMap { x in cue.y.map { (x * scale, $0 * scale) } })
+        let stage = stageFit
+        pointer.show(cue.action, at: cue.x.flatMap { x in
+            cue.y.map { stage.point(x: x, y: $0, zoomPercent: tab.zoomPercent) }
+        })
     }
 
     private func answerHandoff(_ answer: BrowserHandoff.Answer) {
@@ -713,6 +722,7 @@ extension BrowserPanel {
         add("Actual Size", "Ctrl+0", enabled: isOpen) { [weak self] in self?.perform(.zoom(.reset)) }
         menu.items.append(MenuFlyoutSeparator())
         add("Open Developer Tools", "F12", enabled: isOpen) { [weak self] in self?.perform(.devTools) }
+        menu.items.append(viewportMenu(isOpen: isOpen))
         if let profiles, !profiles.isPillShown(for: session) {
             let choices = MenuFlyoutSubItem()
             choices.text = L10n.string("Profile")
@@ -724,6 +734,27 @@ extension BrowserPanel {
             self?.openOutside(self?.key)
         }
         return menu
+    }
+
+    private func viewportMenu(isOpen: Bool) -> MenuFlyoutSubItem {
+        let menu = MenuFlyoutSubItem()
+        menu.text = L10n.string("Viewport")
+        menu.isEnabled = isOpen
+        let current = BrowserViewportChoice.current(in: tab?.emulation)
+        for choice in BrowserViewportChoice.all(for: tab?.emulation) {
+            let item = RadioMenuFlyoutItem()
+            item.text = choice.title
+            item.groupName = "browser viewport"
+            item.isChecked = choice.id == current
+            item.click.addHandler { [weak self] _, _ in self?.choose(choice) }
+            menu.items.append(item)
+        }
+        return menu
+    }
+
+    private func choose(_ choice: BrowserViewportChoice) {
+        guard let tab, choice.id != BrowserViewportChoice.custom else { return }
+        Task { try? await tab.emulate(choice.preset.map { BrowserViewportEmulation($0, owner: .person) }) }
     }
 
     private func popupMenu() -> MenuFlyout {
@@ -750,7 +781,7 @@ extension BrowserPanel {
         guard !isStopped else { return }
         scaleReads += 1
         let read = scaleReads
-        let scale = withObservationTracking {
+        _ = withObservationTracking {
             InterfaceScale.shared.value
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -758,17 +789,32 @@ extension BrowserPanel {
                 self.followScale()
             }
         }
-        let transform = ScaleTransform()
-        transform.scaleX = 1 / scale
-        transform.scaleY = 1 / scale
-        stage.renderTransform = scale == 1 ? nil : transform
         fitStage()
     }
 
+    private var stageFit: WebPageStage {
+        WebPageStage(emulation: tab?.emulation, width: page.actualWidth, height: page.actualHeight,
+                     interfaceScale: InterfaceScale.shared.value)
+    }
+
     private func fitStage() {
-        let scale = 1 / InterfaceScale.shared.value
-        stage.margin = Thickness(left: 0, top: 0, right: ScaledLength.margin(page.actualWidth, at: scale),
-                                 bottom: ScaledLength.margin(page.actualHeight, at: scale))
+        let fit = stageFit
+        guard fit != drawnStage else { return }
+        if fit.size?.width != drawnStage?.size?.width || fit.size?.height != drawnStage?.size?.height {
+            log.write(fit.size.map { "browser: page of \(Int($0.width)) x \(Int($0.height)) at \(Int((fit.scale * 100).rounded()))%" }
+                ?? "browser: page as large as the panel")
+        }
+        drawnStage = fit
+        stage.width = fit.size?.width ?? .nan
+        stage.height = fit.size?.height ?? .nan
+        stage.horizontalAlignment = fit.size == nil ? .stretch : .left
+        stage.verticalAlignment = fit.size == nil ? .stretch : .top
+        stage.margin = Thickness(left: fit.left, top: 0, right: fit.right, bottom: fit.bottom)
+        page.background = fit.size == nil ? nil : WindowsTheme.subtleFill.brush
+        let transform = ScaleTransform()
+        transform.scaleX = fit.scale
+        transform.scaleY = fit.scale
+        stage.renderTransform = fit.scale == 1 ? nil : transform
     }
 
     private func draw() {

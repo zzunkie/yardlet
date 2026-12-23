@@ -174,6 +174,42 @@ enum WebPageZoom {
     }
 }
 
+struct WebPageStage: Equatable {
+    var size: (width: Double, height: Double)?
+    var left = 0.0
+    var right = 0.0
+    var bottom = 0.0
+    var scale = 1.0
+
+    init(emulation: BrowserViewportEmulation?, width: Double, height: Double, interfaceScale: Double) {
+        scale = 1 / interfaceScale
+        guard let emulation else {
+            right = ScaledLength.margin(width, at: scale)
+            bottom = ScaledLength.margin(height, at: scale)
+            return
+        }
+        let pageWidth = Double(emulation.width), pageHeight = Double(emulation.height)
+        let frame = BrowserViewportEmulation.pageFrame(
+            for: CGSize(width: pageWidth, height: pageHeight),
+            in: CGSize(width: width * interfaceScale, height: height * interfaceScale))
+        size = (pageWidth, pageHeight)
+        scale = Double(frame.scale) / interfaceScale
+        left = Double(frame.origin.x) / interfaceScale
+        right = width - left - pageWidth
+        bottom = height - pageHeight
+    }
+
+    func point(x: Double, y: Double, zoomPercent: Int) -> (x: Double, y: Double) {
+        let zoom = size == nil ? Double(zoomPercent) / 100 : 1
+        return (left + x * zoom * scale, y * zoom * scale)
+    }
+
+    static func == (one: WebPageStage, other: WebPageStage) -> Bool {
+        one.size?.width == other.size?.width && one.size?.height == other.size?.height && one.left == other.left
+            && one.right == other.right && one.bottom == other.bottom && one.scale == other.scale
+    }
+}
+
 extension BrowserHostCommand {
     var page: BrowserTabID? {
         switch self {
