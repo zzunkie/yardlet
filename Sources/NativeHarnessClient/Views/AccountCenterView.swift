@@ -185,7 +185,7 @@ struct ConnectionCenterContent: View {
     var continuesAtUsageLimit: Binding<Bool>?
     var movesTasksToAccountWithRoom: Binding<Bool>?
     @State private var pendingLogout: PendingSignOut?
-    @State private var shareRequest: AccountHomeShareSheet.Request?
+    @State private var shareRequest: AccountHomeSharing?
     @State private var pendingRemoval: (connection: ProviderConnection, kind: AccountRemoval)?
     @State private var movingRemoval: AccountRemovalSheet.Request?
     @State private var accountNote: String?
@@ -381,23 +381,21 @@ struct ConnectionCenterContent: View {
     }
 
     private func addFound(_ found: DiscoveredAccountHome) {
-        if let plan = connections.sharingPlan(for: found.connection), plan.hasChanges || !plan.sharesConversations {
-            shareRequest = AccountHomeShareSheet.Request(connection: found.connection, found: found, plan: plan)
+        if let sharing = connections.sharingChoice(for: found) {
+            shareRequest = sharing
         } else {
-            finishSharing(AccountHomeShareSheet.Request(connection: found.connection, found: found,
-                plan: ClaudeAccountHome.Plan()), links: false)
+            finishSharing(AccountHomeSharing(connection: found.connection, found: found, plan: ClaudeAccountHome.Plan()),
+                          links: false)
         }
     }
 
     private func share(_ connection: ProviderConnection) {
-        guard let plan = connections.sharingPlan(for: connection) else { return }
-        shareRequest = AccountHomeShareSheet.Request(connection: connection, found: nil, plan: plan)
+        if let sharing = connections.sharing(of: connection) { shareRequest = sharing }
     }
 
-    private func finishSharing(_ request: AccountHomeShareSheet.Request, links: Bool) {
+    private func finishSharing(_ request: AccountHomeSharing, links: Bool) {
         do {
-            if let found = request.found { try connections.add(found) }
-            if links { try connections.share(request.connection, plan: request.plan) }
+            try connections.finish(request, links: links)
         } catch {
             accountNote = error.localizedDescription
         }

@@ -31,11 +31,21 @@ struct AccountConfirmation: Equatable {
             }
             return AccountConfirmation(
                 title: title,
-                message: L10n.string(store.keepsConversationsInDefaultFolder(connection)
-                    ? "The folder Yardlet made for this account goes to the Trash. Conversations and settings stay in the default folder."
-                    : "The folder Yardlet made for this account goes to the Trash, with the conversations kept only there."),
+                message: deletion(keepsConversations: store.keepsConversationsInDefaultFolder(connection)),
                 action: L10n.string("Sign Out and Delete"))
         }
+    }
+
+    private static func deletion(keepsConversations: Bool) -> String {
+        #if os(Windows)
+        L10n.string(keepsConversations
+            ? "The folder Yardlet made for this account goes to the Recycle Bin. Conversations stay in the default folder."
+            : "The folder Yardlet made for this account goes to the Recycle Bin, with the conversations kept only there.")
+        #else
+        L10n.string(keepsConversations
+            ? "The folder Yardlet made for this account goes to the Trash. Conversations and settings stay in the default folder."
+            : "The folder Yardlet made for this account goes to the Trash, with the conversations kept only there.")
+        #endif
     }
 
     static func performed(_ kind: AccountRemoval, tasks: Int) -> AccountRemoval {

@@ -19,6 +19,7 @@ struct DiscoveredAccountHome: Identifiable, Equatable, Sendable {
     var id: String { connection.harness.rawValue + ":" + path }
     var harness: HarnessKind { connection.harness }
     var path: String { connection.homePath ?? "" }
+    var keepsOwnHistory: Bool { harness == .claudeCode && !sharesConversations }
 
     var title: String {
         guard let email else { return ProjectSidebarPresentation.abbreviatedPath(for: URL(filePath: path)) }

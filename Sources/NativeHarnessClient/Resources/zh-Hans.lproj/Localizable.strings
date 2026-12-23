@@ -3294,6 +3294,10 @@
 "%lld tasks on this account use its folder, so deleting it would stop them. Remove the account from the list instead; the folder stays." = "此账户下有 %lld 个任务正在使用该文件夹，删除它会导致这些任务停止。请改为从列表中移除账户，文件夹将会保留。";
 "The folder Yardlet made for this account goes to the Trash. Conversations and settings stay in the default folder." = "Yardlet 为此账户创建的文件夹将移到废纸篓。对话和设置仍保留在默认文件夹中。";
 "The folder Yardlet made for this account goes to the Trash, with the conversations kept only there." = "Yardlet 为此账户创建的文件夹将移到废纸篓，其中单独保存的对话也会一并移入。";
+"The folder Yardlet made for this account goes to the Recycle Bin. Conversations stay in the default folder." = "Yardlet 为此账户创建的文件夹会移到回收站。对话保留在默认文件夹中。";
+"The folder Yardlet made for this account goes to the Recycle Bin, with the conversations kept only there." = "Yardlet 为此账户创建的文件夹会移到回收站，仅保存在其中的对话也会一并移走。";
+"Files this PC cannot link" = "这台电脑无法链接的文件";
+"Windows links single files only when Developer Mode is on. Until then this account has its own settings files, such as settings.json and CLAUDE.md." = "在 Windows 上，只有打开开发者模式才能链接单个文件。在此之前，此账户使用自己的设置文件，例如 settings.json 和 CLAUDE.md。";
 "%@ could not sign out, so nothing was deleted." = "%@ 无法退出登录，因此未删除任何内容。";
 "%lld tasks use this account. The login and its folder stay." = "有 %lld 个任务正在使用此账户。登录状态及其文件夹将保留。";
 "%lld tasks use this account, %lld of them archived. The login and its folder stay." = "有 %lld 个任务正在使用此账户，其中 %lld 个已归档。登录状态及其文件夹将保留。";

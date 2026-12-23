@@ -3433,6 +3433,10 @@
 "%lld tasks on this account use its folder, so deleting it would stop them. Remove the account from the list instead; the folder stays." = "%lld tasks on this account use its folder, so deleting it would stop them. Remove the account from the list instead; the folder stays.";
 "The folder Yardlet made for this account goes to the Trash. Conversations and settings stay in the default folder." = "The folder Yardlet made for this account goes to the Trash. Conversations and settings stay in the default folder.";
 "The folder Yardlet made for this account goes to the Trash, with the conversations kept only there." = "The folder Yardlet made for this account goes to the Trash, with the conversations kept only there.";
+"The folder Yardlet made for this account goes to the Recycle Bin. Conversations stay in the default folder." = "The folder Yardlet made for this account goes to the Recycle Bin. Conversations stay in the default folder.";
+"The folder Yardlet made for this account goes to the Recycle Bin, with the conversations kept only there." = "The folder Yardlet made for this account goes to the Recycle Bin, with the conversations kept only there.";
+"Files this PC cannot link" = "Files this PC cannot link";
+"Windows links single files only when Developer Mode is on. Until then this account has its own settings files, such as settings.json and CLAUDE.md." = "Windows links single files only when Developer Mode is on. Until then this account has its own settings files, such as settings.json and CLAUDE.md.";
 "%@ could not sign out, so nothing was deleted." = "%@ could not sign out, so nothing was deleted.";
 "%lld tasks use this account. The login and its folder stay." = "%lld tasks use this account. The login and its folder stay.";
 "%lld tasks use this account, %lld of them archived. The login and its folder stay." = "%lld tasks use this account, %lld of them archived. The login and its folder stay.";

@@ -672,6 +672,16 @@ the account.
   conversations it stays, and the sheet only describes how to merge them (quit Claude Code everywhere, move the folders
   inside into the default folder's `projects`, then share again).
 
+#### Links and deletion on Windows
+
+Windows needs a permission for symbolic links that an ordinary account has only while Developer Mode is on, so
+`FileLinks` (`Platform/Windows/WindowsFileLinks.swift`) links folders with junctions, which need none. A single file,
+such as `settings.json` or `CLAUDE.md`, has no junction: it becomes a symbolic link where Windows allows one, and is
+otherwise left out of the links (`ClaudeAccountHome.Plan.unlinkable`). The account then has its own file, the add dialog
+and the sharing dialog say so, and in a folder Yardlet made a missing file is linked by the next account check once
+Developer Mode is on. Signing out and deleting removes the links first, then moves the folder to the Recycle Bin
+(`Platform/Windows/WindowsTrash.swift`).
+
 ### Finding sign-ins that are not saved
 
 When Settings › Harness Accounts or either import sheet opens, Yardlet looks only in the places below

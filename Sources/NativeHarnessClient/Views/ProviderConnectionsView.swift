@@ -3,17 +3,13 @@ import SwiftUI
 
 struct PiConnectionProviderPicker: View {
     @Binding var selection: String
-    private let providers = ["anthropic", "openai-codex", "github-copilot", "openai", "google", "openrouter"]
     var body: some View {
         Picker(L10n.string("Model provider"), selection: $selection) {
             Text(L10n.string("Choose provider")).tag("")
-            Text("Anthropic").tag("anthropic")
-            Text("OpenAI / ChatGPT").tag("openai-codex")
-            Text("GitHub Copilot").tag("github-copilot")
-            Text("OpenAI API").tag("openai")
-            Text("Google Gemini").tag("google")
-            Text("OpenRouter").tag("openrouter")
-            if !selection.isEmpty && !providers.contains(selection) { Text(selection).tag(selection) }
+            ForEach(AccountAddition.piProviders, id: \.id) { Text($0.title).tag($0.id) }
+            if !selection.isEmpty && !AccountAddition.piProviders.contains(where: { $0.id == selection }) {
+                Text(selection).tag(selection)
+            }
         }
     }
 }
@@ -180,7 +176,7 @@ struct AddProviderConnectionView: View {
                 Spacer()
                 Button(L10n.string(home == nil ? "Continue to sign in" : "Use this account")) { add() }
                     .parityProminentButton()
-                    .disabled(isAdding || runtimeSelections.knownURL(for: harness) == nil || (harness == .pi && provider.isEmpty && home == nil))
+                    .disabled(isAdding || !addition.canAdd(runtimeSelections: runtimeSelections))
                     .keyboardShortcut(MacShortcut.confirmDialog.binding)
             }
             Spacer(minLength: 0)
@@ -188,15 +184,15 @@ struct AddProviderConnectionView: View {
             .onChange(of: harness) { _, _ in home = nil; provider = "" }
     }
 
+    private var addition: AccountAddition {
+        AccountAddition(harness: harness, name: name, providerID: provider, home: home)
+    }
+
     private var harnessChoices: some View {
-        let available = HarnessCatalog.builtIns.filter {
-            HarnessConnectionCapabilities.capabilities(for: $0.id).supportsSeparateHome
-                && runtimeSelections.knownURL(for: $0.id) != nil
-        }
-        return ControlRowLayout(spacing: ParitySpace.s4, rowSpacing: ParitySpace.s8) {
-            ForEach(available) { option in
-                AccountHarnessButton(title: option.displayName, harnessIcon: option.id,
-                                     option: option.id, selection: $harness)
+        ControlRowLayout(spacing: ParitySpace.s4, rowSpacing: ParitySpace.s8) {
+            ForEach(AccountAddition.harnesses(runtimeSelections: runtimeSelections), id: \.self) { option in
+                AccountHarnessButton(title: option.displayName, harnessIcon: option,
+                                     option: option, selection: $harness)
             }
         }
         .accessibilityElement(children: .contain)
@@ -214,18 +210,13 @@ struct AddProviderConnectionView: View {
                 return
             }
             let isNew = home == nil
-            let root = try home ?? store.makeAccountHome(for: harness)
-            let label = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            let connection = try store.add(name: label.isEmpty ? harness.displayName : label,
-                harness: harness, home: root, providerID: harness == .pi && !provider.isEmpty ? provider : nil)
+            let connection = try addition.save(to: store)
             if isNew { onLogin(harness, connection) } else {
                 isAdding = true
                 let harness = connection.harness
                 Task {
                     defer { isAdding = false }
-                    await store.inspectRegistrations(for: harness, runtimeSelections: runtimeSelections)
-                    guard store.connections.contains(connection) else { return }
-                    store.selection[harness] = store.startConnection(connection)?.id
+                    guard await AccountAddition.select(connection, in: store, runtimeSelections: runtimeSelections) else { return }
                     onCancel()
                     await store.check(defaultsOf: [], savedOf: [harness], connectionIDs: [connection.id],
                                       runtimeSelections: runtimeSelections)

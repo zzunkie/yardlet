@@ -3294,6 +3294,10 @@
 "%lld tasks on this account use its folder, so deleting it would stop them. Remove the account from the list instead; the folder stays." = "このアカウントの %lld 件のタスクがこのフォルダを使用しているため、削除するとタスクが停止します。代わりにリストからアカウントを削除してください（フォルダは残ります）。";
 "The folder Yardlet made for this account goes to the Trash. Conversations and settings stay in the default folder." = "Yardlet がこのアカウント用に作成したフォルダはゴミ箱に入ります。会話と設定はデフォルトフォルダに残ります。";
 "The folder Yardlet made for this account goes to the Trash, with the conversations kept only there." = "Yardlet がこのアカウント用に作成したフォルダは、そこにのみ保存されている会話とともにゴミ箱に入ります。";
+"The folder Yardlet made for this account goes to the Recycle Bin. Conversations stay in the default folder." = "Yardletがこのアカウント用に作成したフォルダをごみ箱に移動します。会話はデフォルトのフォルダに残ります。";
+"The folder Yardlet made for this account goes to the Recycle Bin, with the conversations kept only there." = "Yardletがこのアカウント用に作成したフォルダを、そこにだけある会話と一緒にごみ箱に移動します。";
+"Files this PC cannot link" = "このPCではリンクできないファイル";
+"Windows links single files only when Developer Mode is on. Until then this account has its own settings files, such as settings.json and CLAUDE.md." = "Windowsで個々のファイルをリンクするには、開発者モードをオンにする必要があります。それまで、このアカウントはsettings.jsonやCLAUDE.mdなどの設定ファイルを別に使います。";
 "%@ could not sign out, so nothing was deleted." = "%@ からサインアウトできなかったため、何も削除されませんでした。";
 "%lld tasks use this account. The login and its folder stay." = "%lld 件のタスクがこのアカウントを使用しています。ログインとフォルダはそのまま残ります。";
 "%lld tasks use this account, %lld of them archived. The login and its folder stay." = "%1$lld 件のタスク（うち %2$lld 件はアーカイブ済み）がこのアカウントを使用しています。ログインとフォルダはそのまま残ります。";

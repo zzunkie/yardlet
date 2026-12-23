@@ -16,6 +16,7 @@ enum ClaudeAccountHome {
 
     struct Plan: Equatable, Sendable {
         var links: [String] = []
+        var unlinkable: [String] = []
         var emptyFolders: [String] = []
         var kept: [String] = []
         var linkedElsewhere: [String] = []
@@ -29,10 +30,12 @@ enum ClaudeAccountHome {
         let fileManager = FileManager.default
         let names = (try? fileManager.contentsOfDirectory(atPath: primary.path(percentEncoded: false))) ?? []
         var plan = Plan()
+        let linksFiles = FileLinks.linksFiles
         for name in names.sorted() where !isAccountEntry(name) {
             let path = home.appending(path: name).path(percentEncoded: false)
             switch entry(at: path) {
-            case .missing: plan.links.append(name)
+            case .missing where linksFiles || isFolder(primary.appending(path: name)): plan.links.append(name)
+            case .missing: plan.unlinkable.append(name)
             case .emptyFolder: plan.emptyFolders.append(name)
             case .content: plan.kept.append(name)
             case .link(let destination):
@@ -55,12 +58,11 @@ enum ClaudeAccountHome {
         for name in plan.emptyFolders + plan.links {
             let path = home.appending(path: name).path(percentEncoded: false)
             switch entry(at: path) {
-            case .emptyFolder: guard rmdir(path) == 0 else { continue }
+            case .emptyFolder: guard FileLinks.removeEmptyFolder(at: path) else { continue }
             case .missing: break
             default: continue
             }
-            try FileManager.default.createSymbolicLink(atPath: path,
-                withDestinationPath: primary.appending(path: name).path(percentEncoded: false))
+            try FileLinks.make(at: path, to: primary.appending(path: name).path(percentEncoded: false))
         }
     }
 
@@ -79,18 +81,10 @@ enum ClaudeAccountHome {
         guard case .content = entry(at: path) else { return }
         for name in try fileManager.contentsOfDirectory(atPath: path) {
             let entryPath = home.appending(path: name).path(percentEncoded: false)
-            if case .link = entry(at: entryPath), !removeLink(at: entryPath) {
+            if case .link = entry(at: entryPath), !FileLinks.remove(at: entryPath) {
                 throw CocoaError(.fileWriteUnknown, userInfo: [NSFilePathErrorKey: entryPath])
             }
         }
-    }
-
-    private static func removeLink(at path: String) -> Bool {
-        #if os(Windows)
-        false
-        #else
-        unlink(path) == 0
-        #endif
     }
 
     private enum Entry: Equatable {
@@ -99,16 +93,20 @@ enum ClaudeAccountHome {
     }
 
     private static func entry(at path: String) -> Entry {
+        if let destination = FileLinks.destination(at: path) { return .link(destination) }
         let fileManager = FileManager.default
         guard let attributes = try? fileManager.attributesOfItem(atPath: path) else { return .missing }
-        if attributes[.type] as? FileAttributeType == .typeSymbolicLink {
-            return .link((try? fileManager.destinationOfSymbolicLink(atPath: path)) ?? "")
-        }
         if attributes[.type] as? FileAttributeType == .typeDirectory,
            (try? fileManager.contentsOfDirectory(atPath: path))?.isEmpty == true {
             return .emptyFolder
         }
         return .content
+    }
+
+    private static func isFolder(_ url: URL) -> Bool {
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: url.path(percentEncoded: false), isDirectory: &isDirectory)
+            && isDirectory.boolValue
     }
 
     private static func isSame(_ destination: String, in home: URL, _ url: URL) -> Bool {

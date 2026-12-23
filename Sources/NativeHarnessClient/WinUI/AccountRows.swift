@@ -32,6 +32,8 @@ struct AccountRowState: Equatable {
     var renews: Bool
     var showsRenewal: Bool
     var loginActions: [DefaultLoginAction]
+    var shares: Bool
+    var deletes: Bool
 
     var isExcluded: Bool { assignment == false && choice.snapshot?.state == .signedIn }
 
@@ -85,7 +87,8 @@ enum AccountRowAction: Equatable {
     case cancelSignIn
     case assign(Bool)
     case login(DefaultLoginAction)
-    case remove
+    case share
+    case remove(AccountRemoval)
 }
 
 @MainActor
@@ -287,6 +290,7 @@ final class AccountEntryView {
             item.click.addHandler { _, _ in perform(.assign(!assignment), choice) }
             menu.items.append(item)
         }
+        if state.shares { add(L10n.string("Share With the Default Folder…"), .share) }
         if !state.isSigningIn {
             if state.renews { add(L10n.string("Sign In Again…"), .renew) }
             if state.loginActions.contains(.signInWithAnotherAccount) {
@@ -299,7 +303,8 @@ final class AccountEntryView {
             add(L10n.string(AccountConnectionPresentation.usesProviderLanguage(choice.harness)
                 ? "Disconnect Provider…" : "Sign Out…"), .login(.signOut))
         }
-        if choice.connection != nil { add(L10n.string("Remove from List…"), .remove) }
+        if choice.connection != nil { add(L10n.string("Remove from List…"), .remove(.fromList)) }
+        if state.deletes, !state.isSigningIn { add(L10n.string("Sign Out and Delete…"), .remove(.signOutAndDelete)) }
         guard menu.items.size > 0 else { return nil }
         follow(menu)
         return menu
@@ -411,7 +416,7 @@ final class AccountEntryView {
         return run
     }
 
-    private static func title(_ title: String, organization: String?, weight: UInt16) -> TextBlock {
+    static func title(_ title: String, organization: String?, weight: UInt16) -> TextBlock {
         let block = SidebarStyle.label("", size: SettingsStyle.controlFontSize, color: WindowsTheme.text)
         block.fontWeight = UWP.FontWeight(weight: weight)
         block.inlines.append(run(title, WindowsTheme.text))
@@ -419,7 +424,7 @@ final class AccountEntryView {
         return block
     }
 
-    private static func detail(_ words: String) -> TextBlock {
+    static func detail(_ words: String) -> TextBlock {
         let block = SettingsGroup.text(words)
         block.fontSize = AccountListStyle.detailSize
         block.textTrimming = .characterEllipsis
@@ -427,7 +432,7 @@ final class AccountEntryView {
         return block
     }
 
-    private static func note(_ words: String, color: ThemeColor = WindowsTheme.secondaryText) -> TextBlock {
+    static func note(_ words: String, color: ThemeColor = WindowsTheme.secondaryText) -> TextBlock {
         let block = SettingsGroup.text(words)
         block.fontSize = AccountListStyle.noteSize
         block.foreground = color.brush

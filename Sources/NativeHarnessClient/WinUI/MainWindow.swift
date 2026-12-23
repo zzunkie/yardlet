@@ -718,7 +718,8 @@ final class MainWindow {
     }
 
     private func makeSettings() -> SettingsPane {
-        let pane = SettingsPane(model: model, directory: directory, signIn: signIn, updater: updater, log: log) { [weak self] in
+        let pane = SettingsPane(model: model, directory: directory, signIn: signIn, updater: updater, log: log,
+                                windowHandle: { [weak self] in self?.windowHandle ?? 0 }) { [weak self] in
             self?.newTask?.chosenHarness
         }
         pane.onOpenHost = { [weak self] hostID in self?.openHost(hostID) }

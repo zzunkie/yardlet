@@ -372,12 +372,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   is read again once the window closes, or while it is open for a CLI that stays open after signing in (Antigravity,
   Pi). Whether the Antigravity CLI is signed in is read from Credential Manager, where its keyring library
   (go-keyring, as on the Mac) keeps the generic credential `gemini:antigravity`; only whether it exists is asked.
-  Settings › Harness Accounts (`WinUI/HarnessAccountSettings.swift`) lists each found harness's accounts as the
-  Mac's account list reads them (`AccountListProjection`'s manage mode): the account, its plan and status, and a bar
-  for each limit the harness reports with when it resets. The account New task uses offers Sign in through the same
-  sign-in, and a harness's own login offers Sign out, which asks first and runs the harness's sign-out command
-  (`HarnessAccountBroker.logoutCommand`) in a console window as signing in does; a duplicate sign-in offers Remove from
-  List.
+  Settings › Harness Accounts (`WinUI/HarnessAccountSettings.swift`, `WinUI/AccountRows.swift`) is the Mac's account
+  list (`AccountListProjection`'s manage mode): search, the harness filters, accounts grouped by login with their
+  limits, and each row's menu. **Add account** and the accounts found on the PC (`WinUI/AddAccountDialog.swift`) work as
+  the Mac's do, over the same `AccountAddition` and `AccountHomeSharing`. Signing out asks first and runs the harness's
+  sign-out command (`HarnessAccountBroker.logoutCommand`) in a console window as signing in does. How a Claude folder is
+  linked and deleted on Windows is in PROVIDER_CONNECTIONS.md ("Links and deletion on Windows").
 - **Notifications.** The engine decides when to notify by the Mac's rules (`AppModel+SystemNotifications.swift`): a
   task that waits for an approval, finished a turn the person asked for, or failed, while it is not the task the main
   window shows. `Platform/Windows/WindowsNotifications.swift` posts them as the Windows App SDK's app notifications:

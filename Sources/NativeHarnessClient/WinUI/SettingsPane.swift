@@ -38,12 +38,13 @@ final class SettingsPane {
     }
 
     init(model: AppModel, directory: RemoteHostDirectory, signIn: HarnessSignIn, updater: WindowsUpdater?,
-         log: QAEventLog, chosenHarness: @escaping @MainActor () -> HarnessKind?) {
+         log: QAEventLog, windowHandle: @escaping @MainActor () -> UInt64, chosenHarness: @escaping @MainActor () -> HarnessKind?) {
         self.log = log
         let context = { @MainActor in model.settingsContext }
         self.context = context
         general = GeneralSettings(updater: updater, log: log, context: context)
-        accounts = HarnessAccountSettings(model: model, signIn: signIn, log: log, chosenHarness: chosenHarness)
+        accounts = HarnessAccountSettings(model: model, signIn: signIn, log: log, chosenHarness: chosenHarness,
+                                          windowHandle: windowHandle)
         connectors = model.connectorCenter.map { ConnectorSettings(center: $0) }
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl

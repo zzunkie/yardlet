@@ -50,10 +50,11 @@ let posixLayers = ["Platform/POSIX"]
 let otherPlatformLayers = ["Platform/Portable"]
 let portableFilesWindowsReplaces = ["Platform/Portable/PortableProcesses.swift", "Platform/Portable/PortableRemoteHost.swift",
                                     "Platform/Portable/PortableNotifications.swift", "Platform/Portable/PortableAccounts.swift",
-                                    "Platform/Portable/PortableScopedFiles.swift",
+                                    "Platform/Portable/PortableScopedFiles.swift", "Platform/Portable/PortableFileLinks.swift",
+                                    "Platform/Portable/PortableTrash.swift",
                                     "Platform/Portable/PortableWorkspaceFileReplacement.swift"]
 let portableFilesLinuxReplaces = ["Platform/Portable/PortableProcesses.swift", "Platform/Portable/PortableRemoteHost.swift",
-                                  "Platform/Portable/PortableScopedFiles.swift",
+                                  "Platform/Portable/PortableScopedFiles.swift", "Platform/Portable/PortableFileLinks.swift",
                                   "Platform/Portable/PortableWorkspaceFileReplacement.swift"]
 
 let mobileCore = !(linuxHost || windowsApp)

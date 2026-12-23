@@ -204,11 +204,7 @@ struct AccountList: View {
 
     private var found: [DiscoveredAccountHome] {
         guard mode == .manage else { return [] }
-        let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return store.discoveredHomes.filter {
-            manageHarnesses.contains($0.harness)
-                && (query.isEmpty || ($0.title + " " + $0.subtitle).localizedCaseInsensitiveContains(query))
-        }
+        return store.foundAccounts(harnesses: manageHarnesses, search: search)
     }
 
     private func check(choices: [AccountChoice], policy: AccountCheckPolicy) async {
@@ -374,8 +370,7 @@ struct AccountListSection: View {
     }
 
     private func sharing(_ choice: AccountChoice) -> (() -> Void)? {
-        guard let onShare, let connection = choice.connection, choice.harness == .claudeCode,
-              !store.sharesConversationsWithDefaultLogin(choice) else { return nil }
+        guard let onShare, let connection = choice.connection, store.canOfferSharing(choice) else { return nil }
         return { onShare(connection) }
     }
 }
@@ -707,7 +702,7 @@ struct DiscoveredAccountsSection: View {
                                              : AccountIdentityProjection.organizationTitle(home.organization, of: home.email))
                         Text(home.subtitle).font(.system(size: 11)).foregroundStyle(.secondary)
                             .lineLimit(1).truncationMode(.middle)
-                        if home.harness == .claudeCode, !home.sharesConversations {
+                        if home.keepsOwnHistory {
                             Text(L10n.string("Keeps its own conversation history"))
                                 .font(.system(size: 10.5)).foregroundStyle(.secondary).lineLimit(1)
                         }
