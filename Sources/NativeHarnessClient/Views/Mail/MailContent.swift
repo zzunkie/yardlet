@@ -28,7 +28,7 @@ struct MailContent: View {
             } else if let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
                 MailThreadView(thread: thread, account: account,
                                role: window.searchResults == nil ? center.folder(window.mailbox)?.role ?? .inbox : .inbox,
-                               actions: actions, apply: { window.apply($0, in: center) })
+                               failure: window.failure?.message, actions: actions, apply: { window.apply($0, in: center) })
                     .id(thread.summary.id)
             } else if window.isOpening {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -63,6 +63,7 @@ struct MailThreadView: View {
     let thread: MailThread
     let account: MailAccount
     var role: MailFolderRole = .inbox
+    var failure: String?
     let actions: MailActions
     let apply: (MailThreadChange) -> Void
     @State private var expanded: Set<String> = []
@@ -75,6 +76,14 @@ struct MailThreadView: View {
             bar
             Rectangle().fill(ParityTheme.separator).frame(height: 1)
             if role.isSetAside { setAsideNote }
+            if let failure {
+                Text(failure)
+                    .font(.system(size: 12 * scale))
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 6)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(MailText.subject(thread.summary.subject))
@@ -265,7 +274,7 @@ struct MailMessageView: View {
                             .font(.system(size: 12 * scale).monospacedDigit()).foregroundStyle(.secondary)
                     }
                     .lineLimit(1)
-                    Text(recipients).font(.system(size: 12 * scale)).foregroundStyle(.secondary).lineLimit(2)
+                    Text(MailText.recipients(of: message, me: me)).font(.system(size: 12 * scale)).foregroundStyle(.secondary).lineLimit(2)
                 }
                 .contentShape(Rectangle())
                 .onTapGesture { fold?() }
@@ -325,7 +334,7 @@ struct MailMessageView: View {
     @ViewBuilder private func body(of message: MailMessage) -> some View {
         if let html = message.html, !html.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                if !showsRemoteContent, MailHTMLBody.hasRemoteContent(html) {
+                if !showsRemoteContent, MailHTMLDocument.hasRemoteContent(html) {
                     HStack(spacing: 8) {
                         Image(systemName: "photo").foregroundStyle(.secondary)
                         Text(L10n.string("Images in this message are not loaded, so its sender cannot tell it was read."))
@@ -348,13 +357,6 @@ struct MailMessageView: View {
                 .textSelection(.enabled)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-    }
-
-    private var recipients: String {
-        let names = { (addresses: [MailAddress]) in addresses.map { MailText.name($0, me: me) }.joined(separator: ", ") }
-        let to = L10n.format("Mail to %@", names(message.to))
-        guard !message.cc.isEmpty else { return to }
-        return to + "  " + L10n.format("Mail cc %@", names(message.cc))
     }
 }
 
@@ -389,30 +391,13 @@ struct MailSenderInitial: View {
     static let size: CGFloat = 28
 
     var body: some View {
-        let letter = address.displayName.trimmingCharacters(in: .punctuationCharacters.union(.whitespaces)).first
-            .map { String($0).uppercased() } ?? "?"
-        Text(letter)
+        let tint = MailSenderMark.tint(of: address)
+        Text(MailSenderMark.letter(of: address))
             .font(.system(size: max(10, size * 0.46), weight: .semibold))
             .foregroundStyle(.white)
             .frame(width: size, height: size)
-            .background(Self.tint(for: address.address), in: Circle())
+            .background(Color(red: tint.red, green: tint.green, blue: tint.blue), in: Circle())
             .accessibilityHidden(true)
-    }
-
-    private static let tints: [Color] = [
-        Color(red: 0.145, green: 0.388, blue: 0.922),
-        Color(red: 0.059, green: 0.463, blue: 0.431),
-        Color(red: 0.486, green: 0.227, blue: 0.929),
-        Color(red: 0.706, green: 0.325, blue: 0.035),
-        Color(red: 0.745, green: 0.094, blue: 0.365),
-        Color(red: 0.263, green: 0.220, blue: 0.792),
-        Color(red: 0.082, green: 0.502, blue: 0.239),
-        Color(red: 0.012, green: 0.412, blue: 0.631),
-    ]
-
-    static func tint(for address: String) -> Color {
-        let sum = address.lowercased().unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }
-        return tints[sum % tints.count]
     }
 }
 

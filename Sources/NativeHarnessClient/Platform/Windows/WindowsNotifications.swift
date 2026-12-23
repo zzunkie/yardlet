@@ -1,7 +1,7 @@
 import Crypto
 import Foundation
-import WinAppSDK
-@preconcurrency import WindowsFoundation
+@_spi(WinRTInternal) import WinAppSDK
+@_spi(WinRTInternal) @preconcurrency import WindowsFoundation
 import WinSDK
 import WinUIApplication
 
@@ -96,15 +96,22 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
             return
         }
         guard !QABackground.isOn else { return QAEventLog.shared.write("notification held for a check: \(title)") }
-        let notification = AppNotification(Self.payload(title: title, body: body, launch: launch, allowOnce: allowOnce,
-                                                        sound: NotificationSound.current()))
-        notification.tag = Self.tag(identifier)
+        let payload = Self.payload(title: title, body: body, launch: launch, allowOnce: allowOnce,
+                                   sound: NotificationSound.current())
         do {
+            let notification = try Self.notification(payload)
+            notification.tag = Self.tag(identifier)
             try AppNotificationManager.default.show(notification)
             QAEventLog.shared.write("notification shown: \(title)")
         } catch {
             QAEventLog.shared.write("notification not shown: \(error)")
         }
+    }
+
+    private static func notification(_ payload: String) throws -> AppNotification {
+        let made: __ABI_Microsoft_Windows_AppNotifications.IAppNotificationFactory =
+            try RoGetActivationFactory("Microsoft.Windows.AppNotifications.AppNotification")
+        return AppNotification(fromAbi: try made.CreateInstance(payload))
     }
 
     static func payload(title: String, body: String, launch: String?, allowOnce: String?, sound: String) -> String {
@@ -119,9 +126,18 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
     }
 
     private static func escaped(_ text: String) -> String {
-        text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+        String(String.UnicodeScalarView(text.unicodeScalars.filter(isAllowed)))
+            .replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
             .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
             .replacingOccurrences(of: "'", with: "&apos;")
+    }
+
+    private static func isAllowed(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x9, 0xA, 0xD: true
+        case 0..<0x20, 0xFFFE, 0xFFFF: false
+        default: true
+        }
     }
 
     private static func tag(_ identifier: String) -> String {

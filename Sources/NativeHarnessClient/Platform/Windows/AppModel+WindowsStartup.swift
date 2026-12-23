@@ -11,6 +11,7 @@ extension AppModel {
         startHarnessMemorySaver()
         followClaudeContextLimit()
         resourceMonitor.start()
+        if QABackground.readsMail { startMailbox() }
         startRoutingEvaluationLoop()
         Task {
             await newestRuntimes.value

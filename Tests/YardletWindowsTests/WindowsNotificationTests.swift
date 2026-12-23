@@ -26,6 +26,16 @@ final class WindowsNotificationTests: XCTestCase {
         XCTAssertTrue(payload("SMS").contains("<text>a &lt; b</text>"))
     }
 
+    func testCharactersThatNoXMLHoldsAreLeftOut() {
+        let payload = LocalSystemNotificationCenter.payload(
+            title: "Invoice\u{0} \u{1}12\u{1F}", body: "one\ttwo\n\u{FFFE}\u{FFFF}세 번째 🙂", launch: "mail\u{8}=1",
+            allowOnce: "task\u{B}", sound: NotificationSound.standard)
+        XCTAssertTrue(payload.contains("<text>Invoice 12</text><text>one\ttwo\n세 번째 🙂</text>"))
+        XCTAssertTrue(payload.hasPrefix("<toast launch=\"mail=1\">"))
+        let refused: [Unicode.Scalar] = ["\u{0}", "\u{1}", "\u{8}", "\u{B}", "\u{1F}", "\u{FFFE}", "\u{FFFF}"]
+        XCTAssertFalse(payload.unicodeScalars.contains { refused.contains($0) })
+    }
+
     func testOnlyWindowsSoundsAreOffered() {
         XCTAssertEqual(NotificationSound.offered("Mail"), "Mail")
         XCTAssertEqual(NotificationSound.offered("none"), "none")

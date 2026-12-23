@@ -3941,6 +3941,8 @@
 "Attach files…" = "Attach files…";
 "Discard message" = "Discard message";
 "Close and keep as draft" = "Close and keep as draft";
+"This message has not been sent yet. Check it and send it again." = "This message has not been sent yet. Check it and send it again.";
+"This message may already have been sent. Check your sent mail before you send it again." = "This message may already have been sent. Check your sent mail before you send it again.";
 "From" = "From";
 "Sending…" = "Sending…";
 "The original's files go with it." = "The original's files go with it.";

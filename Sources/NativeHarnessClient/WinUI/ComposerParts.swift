@@ -67,7 +67,8 @@ enum ComposerParts {
     }
 
     static func styleFlat(_ button: Button, rest: SolidColorBrush? = nil, pointerOver: SolidColorBrush? = nil,
-                          pressed: SolidColorBrush? = nil, disabled: SolidColorBrush? = nil, radius: Double = 6) {
+                          pressed: SolidColorBrush? = nil, disabled: SolidColorBrush? = nil,
+                          border: SolidColorBrush? = nil, radius: Double = 6) {
         let resources = button.resources
         func set(_ key: String, _ value: Any) { _ = resources?.insert(key, value) }
         let rest = rest ?? clear
@@ -75,12 +76,31 @@ enum ComposerParts {
         set("ButtonBackgroundPointerOver", pointerOver ?? WindowsTheme.hoverFill.brush)
         set("ButtonBackgroundPressed", pressed ?? WindowsTheme.selectedFill.brush)
         set("ButtonBackgroundDisabled", disabled ?? rest)
-        for state in ["", "PointerOver", "Pressed", "Disabled"] { set("ButtonBorderBrush\(state)", clear) }
+        for state in ["", "PointerOver"] { set("ButtonBorderBrush\(state)", border ?? clear) }
+        for state in ["Pressed", "Disabled"] { set("ButtonBorderBrush\(state)", clear) }
         button.background = rest
-        button.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        let line: Double = border == nil ? 0 : 1
+        if let border { button.borderBrush = border }
+        button.borderThickness = Thickness(left: line, top: line, right: line, bottom: line)
         button.cornerRadius = corners(radius)
         button.minWidth = 0
         button.minHeight = 0
+    }
+
+    static func styleBare(_ field: TextBox) {
+        let resources = field.resources
+        func set(_ key: String, _ value: Any) { _ = resources?.insert(key, value) }
+        for state in ["", "PointerOver", "Focused", "Disabled"] {
+            set("TextControlBackground\(state)", clear)
+            set("TextControlBorderBrush\(state)", clear)
+            set("TextControlForeground\(state)", WindowsTheme.text.brush)
+            set("TextControlPlaceholderForeground\(state)", WindowsTheme.tertiaryText.brush)
+        }
+        field.background = clear
+        field.borderBrush = clear
+        field.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        field.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        field.foreground = WindowsTheme.text.brush
     }
 
     struct ControlLabel {
@@ -90,10 +110,10 @@ enum ComposerParts {
     }
 
     static func control(title: String, detail: String? = nil, glyph code: String? = nil, chevron: Bool = false,
-                        tint: ThemeColor = WindowsTheme.secondaryText, name: String? = nil,
+                        tint: ThemeColor = WindowsTheme.secondaryText, border: SolidColorBrush? = nil, name: String? = nil,
                         onLabel: ((ControlLabel) -> Void)? = nil) -> Button {
         let button = Button()
-        styleFlat(button)
+        styleFlat(button, border: border)
         button.height = controlHeight
         button.padding = Thickness(left: 7, top: 0, right: 7, bottom: 0)
         button.verticalAlignment = .center
@@ -383,23 +403,11 @@ final class ComposerCard {
     }
 
     private func styleField(_ metrics: Metrics) {
-        let resources = field.resources
-        func set(_ key: String, _ value: Any) { _ = resources?.insert(key, value) }
-        for state in ["", "PointerOver", "Focused", "Disabled"] {
-            set("TextControlBackground\(state)", ComposerParts.clear)
-            set("TextControlBorderBrush\(state)", ComposerParts.clear)
-            set("TextControlForeground\(state)", WindowsTheme.text.brush)
-            set("TextControlPlaceholderForeground\(state)", WindowsTheme.tertiaryText.brush)
-        }
-        field.background = ComposerParts.clear
-        field.borderBrush = ComposerParts.clear
-        field.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        field.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        ComposerParts.styleBare(field)
         field.margin = metrics.text
         field.minHeight = metrics.minTextHeight
         field.maxHeight = Double(metrics.lineLimit) * ConversationStyle.lineHeight(metrics.fontSize)
         field.fontSize = metrics.fontSize
-        field.foreground = WindowsTheme.text.brush
         field.placeholderForeground = WindowsTheme.tertiaryText.brush
         field.isSpellCheckEnabled = false
     }

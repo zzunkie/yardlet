@@ -1,0 +1,249 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class MailMessageBlock {
+    struct State: Equatable {
+        var message: MailMessage
+        var me: String
+        var isOpen: Bool
+        var canFold: Bool
+    }
+
+    struct Doors {
+        var toggle: @MainActor () -> Void
+        var sendDraft: @MainActor () -> Void
+        var editDraft: @MainActor () -> Void
+        var discardDraft: @MainActor () -> Void
+        var page: MailBodyPage.Doors
+    }
+
+    private static let avatarSize: Double = 30
+    private static let inset = avatarSize + 10
+    private static let narrowName: Double = 160
+
+    let view = Border()
+    private let doors: Doors
+    private let header = Button()
+    private let content = StackPanel()
+    private var page: MailBodyPage?
+    private var pictureStrip: Grid?
+    private var draftRow: Grid?
+    private var draftButtons: [Button] = []
+    private var pair: (row: Grid, first: TextBlock)?
+    private var drawn: State?
+
+    init(doors: Doors) {
+        self.doors = doors
+        view.borderBrush = WindowsTheme.separator.brush
+        view.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        ComposerParts.styleFlat(header, radius: 8)
+        header.horizontalAlignment = .stretch
+        header.horizontalContentAlignment = .stretch
+        header.margin = Thickness(left: -8, top: 0, right: -8, bottom: 0)
+        header.click.addHandler { [doors] _, _ in doors.toggle() }
+        content.spacing = 12
+    }
+
+    func show(_ state: State) {
+        var state = state
+        state.message.isUnread = false
+        guard state != drawn else { return }
+        let isNewBody = !state.isOpen || drawn?.isOpen != true || drawn?.message.html != state.message.html
+            || drawn?.message.text != state.message.text
+        let keepsKeyboard = drawn?.isOpen == !state.isOpen && header.focusState != .unfocused
+        defer { if keepsKeyboard { focusHeader() } }
+        drawn = state
+        showHeader(state)
+        content.children.clear()
+        if isNewBody { close() }
+        draftRow?.children.clear()
+        draftRow = nil
+        view.child = nil
+        content.children.append(header)
+        if state.isOpen { fill(state.message) }
+        guard state.message.isDraft else {
+            content.margin = Thickness(left: 0, top: state.isOpen ? 10 : 4, right: 0, bottom: state.isOpen ? 16 : 4)
+            view.child = content
+            return
+        }
+        content.margin = Thickness(left: 16, top: 10, right: 14, bottom: 14)
+        view.child = draftCard()
+    }
+
+    private func focusHeader() {
+        try? view.updateLayout()
+        _ = try? header.focus(.programmatic)
+    }
+
+    func close() {
+        page?.close()
+        page = nil
+    }
+
+    func enableDraft(_ isEnabled: Bool) {
+        for button in draftButtons where button.isEnabled != isEnabled { ConnectorSetupParts.enable(button, isEnabled) }
+    }
+
+    private func draftCard() -> Border {
+        let bar = Border()
+        bar.width = 3
+        bar.horizontalAlignment = .left
+        bar.background = ConversationStyle.orange.solid.brush
+        let row = Grid()
+        row.children.append(bar)
+        row.children.append(content)
+        draftRow = row
+        let card = Border()
+        card.background = WindowsTheme.elevated.brush
+        card.borderBrush = WindowsTheme.separator.brush
+        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        card.cornerRadius = ConversationStyle.corners(10)
+        card.margin = Thickness(left: 0, top: 12, right: 0, bottom: 12)
+        card.child = row
+        return card
+    }
+
+    private func showHeader(_ state: State) {
+        let message = state.message, canPress = !state.isOpen || state.canFold
+        header.isHitTestVisible = canPress
+        header.isTabStop = canPress
+        header.padding = Thickness(left: 8, top: 6, right: 8, bottom: 6)
+        header.content = state.isOpen ? openHeader(message, me: state.me) : foldedHeader(message, me: state.me)
+        let name = MailText.name(message.from, me: state.me)
+        let rest = state.isOpen ? [MailText.messageTime(message.date), MailText.recipients(of: message, me: state.me)]
+            : [message.snippet, MailText.listTime(message.date), L10n.string("Collapsed")]
+        try? AutomationProperties.setName(header, ([name] + rest).joined(separator: ", "))
+    }
+
+    private func openHeader(_ message: MailMessage, me: String) -> Grid {
+        let top = Grid()
+        top.columnSpacing = 6
+        SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        let address = message.from.name == nil ? nil : ComposerParts.label(message.from.address, size: 12, weight: 400)
+        let parts: [FrameworkElement] = [
+            sharing(ComposerParts.label(MailText.name(message.from, me: me), size: 13.5, color: WindowsTheme.text, weight: 600),
+                    address, spacing: 6),
+            ComposerParts.label(message.isDraft ? L10n.string("Draft") : "", size: 12, color: ComposerParts.orange, weight: 600),
+            ComposerParts.label(MailText.messageTime(message.date), size: 12, weight: 400)
+        ]
+        for (column, part) in parts.enumerated() {
+            try? Grid.setColumn(part, Int32(column))
+            top.children.append(part)
+        }
+        let recipients = ComposerParts.label(MailText.recipients(of: message, me: me), size: 12, weight: 400)
+        recipients.textWrapping = .wrap
+        recipients.maxLines = 2
+        let words = ConnectorSetupParts.column(spacing: 2, [top, recipients])
+        return beside(message.from, words)
+    }
+
+    private func foldedHeader(_ message: MailMessage, me: String) -> Grid {
+        let line = Grid()
+        line.columnSpacing = 10
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
+        let parts: [FrameworkElement] = [
+            sharing(ComposerParts.label(MailText.name(message.from, me: me), size: 13, color: WindowsTheme.text, weight: 600),
+                    ComposerParts.label(message.snippet, size: 13, weight: 400), spacing: 10),
+            ComposerParts.label(MailText.listTime(message.date), size: 12, weight: 400)
+        ]
+        for (column, part) in parts.enumerated() {
+            try? Grid.setColumn(part, Int32(column))
+            line.children.append(part)
+        }
+        line.verticalAlignment = .center
+        return beside(message.from, line)
+    }
+
+    private func sharing(_ first: TextBlock, _ second: TextBlock?, spacing: Double) -> Grid {
+        let row = Grid()
+        guard let second else {
+            pair = nil
+            row.children.append(first)
+            return row
+        }
+        row.columnSpacing = spacing
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
+        first.maxWidth = Self.narrowName
+        try? Grid.setColumn(second, 1)
+        row.children.append(first)
+        row.children.append(second)
+        pair = (row, first)
+        row.sizeChanged.addHandler { [weak self] _, _ in self?.sharePair() }
+        return row
+    }
+
+    private func sharePair() {
+        guard let pair, pair.row.actualWidth > 0 else { return }
+        let half = (pair.row.actualWidth / 2).rounded(.down)
+        if pair.first.maxWidth != half { pair.first.maxWidth = half }
+    }
+
+    private func beside(_ sender: MailAddress, _ words: FrameworkElement) -> Grid {
+        let row = Grid()
+        row.columnSpacing = 10
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
+        row.children.append(MailParts.sender(sender, size: Self.avatarSize))
+        try? Grid.setColumn(words, 1)
+        row.children.append(words)
+        return row
+    }
+
+    private func fill(_ message: MailMessage) {
+        draftButtons = []
+        var parts: [FrameworkElement] = [body(of: message)]
+        if !message.attachments.isEmpty {
+            parts.append(ConnectorSetupParts.column(spacing: 4, message.attachments.map {
+                MailParts.attachment($0.name, size: $0.size)
+            }))
+        }
+        if message.isDraft {
+            draftButtons = [
+                ConversationStyle.prominentButton(L10n.string("Send")) { [doors] in doors.sendDraft() },
+                ConversationStyle.grayButton(L10n.string("Mail edit draft")) { [doors] in doors.editDraft() },
+                ConversationStyle.grayButton(L10n.string("Mail discard draft")) { [doors] in doors.discardDraft() }
+            ]
+            parts.append(ConnectorSetupParts.line(spacing: 8, draftButtons))
+        }
+        for part in parts {
+            part.margin = Thickness(left: Self.inset, top: 0, right: 0, bottom: 0)
+            content.children.append(part)
+        }
+    }
+
+    private func body(of message: MailMessage) -> FrameworkElement {
+        guard let html = message.html, !html.isEmpty else {
+            let words = ConversationStyle.text(message.text, size: 13.5)
+            words.lineHeight = ConversationStyle.lineHeight(13.5) + 4
+            return words
+        }
+        let page = page ?? MailBodyPage(html: html, text: message.text, doors: doors.page)
+        self.page = page
+        (page.view.parent as? StackPanel)?.children.clear()
+        let body = ConnectorSetupParts.column(spacing: 8)
+        if !page.showsRemoteContent, MailHTMLDocument.hasRemoteContent(html) {
+            let strip = Grid()
+            strip.columnSpacing = 8
+            SidebarStyle.columns(strip, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+            let words = ComposerParts.label(
+                L10n.string("Images in this message are not loaded, so its sender cannot tell it was read."), size: 12, weight: 400)
+            words.textWrapping = .wrap
+            words.maxLines = 0
+            let show = ConnectorSetupParts.link(L10n.string("Show images")) { [weak self] in
+                self?.page?.showImages()
+                self?.pictureStrip?.visibility = .collapsed
+            }
+            show.fontSize = 12
+            let parts: [FrameworkElement] = [ConversationStyle.icon(ConversationStyle.Glyph.picture), words, show]
+            for (column, part) in parts.enumerated() {
+                try? Grid.setColumn(part, Int32(column))
+                strip.children.append(part)
+            }
+            body.children.append(strip)
+            pictureStrip = strip
+        }
+        body.children.append(page.view)
+        return body
+    }
+}

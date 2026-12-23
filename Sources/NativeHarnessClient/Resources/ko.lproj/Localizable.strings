@@ -3790,6 +3790,8 @@
 "Attach files…" = "파일 첨부…";
 "Discard message" = "메일 지우기";
 "Close and keep as draft" = "닫고 임시보관함에 두기";
+"This message has not been sent yet. Check it and send it again." = "이 메일은 아직 보내지 않았습니다. 확인한 뒤 다시 보내세요.";
+"This message may already have been sent. Check your sent mail before you send it again." = "이 메일은 이미 보내졌을 수 있습니다. 다시 보내기 전에 보낸 메일함을 확인하세요.";
 "From" = "보내는 사람";
 "Sending…" = "보내는 중…";
 "The original's files go with it." = "원문의 첨부 파일도 함께 보냅니다.";

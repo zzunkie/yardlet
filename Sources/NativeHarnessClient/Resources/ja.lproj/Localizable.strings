@@ -3790,6 +3790,8 @@
 "Attach files…" = "ファイルを添付…";
 "Discard message" = "メッセージを破棄";
 "Close and keep as draft" = "閉じて下書きとして保存";
+"This message has not been sent yet. Check it and send it again." = "このメールはまだ送信されていません。内容を確認して、もう一度送信してください。";
+"This message may already have been sent. Check your sent mail before you send it again." = "このメールはすでに送信されている可能性があります。もう一度送信する前に送信済みメールを確認してください。";
 "From" = "差出人";
 "Sending…" = "送信中…";
 "The original's files go with it." = "元のメールの添付ファイルも一緒に送信されます。";

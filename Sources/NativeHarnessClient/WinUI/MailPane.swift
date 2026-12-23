@@ -1,0 +1,225 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+
+@MainActor
+final class MailPane {
+    struct Doors {
+        var askAgent: @MainActor (MailThread) -> Void
+        var openLink: @MainActor (URL) -> Void
+        var openConnectors: (@MainActor () -> Void)?
+        var googleAccounts: @MainActor () -> [String] = { [] }
+        var addGoogleAccounts: @MainActor () -> Void = {}
+        var browser: @MainActor () -> TaskWorkspaceState? = { nil }
+        var windowHandle: @MainActor () -> UInt64
+    }
+
+    private enum Content: Equatable {
+        case writing(UUID)
+        case noAccounts
+        case thread(MailThreadPane.State)
+        case opening
+        case failure(String)
+        case nothing
+    }
+
+    var view: Grid { frame.view }
+    let window = MailWindowState()
+    private let center: MailboxCenter
+    private let doors: Doors
+    private let log: QAEventLog
+    private let list: MailListPane
+    private let columns = Grid()
+    private let listColumn = ColumnDefinition()
+    private let slot = Border()
+    private let frame: SidePanelFrame
+    private var thread: MailThreadPane?
+    private var writing: (id: UUID, pane: MailComposePane)?
+    private var browser: (workspace: TaskWorkspaceState, panel: BrowserPanel)?
+    private var drawn: Content?
+    private var generation = 0
+    private var isShown = false
+
+    init(center: MailboxCenter, doors: Doors, log: QAEventLog) {
+        self.center = center
+        self.doors = doors
+        self.log = log
+        let window = window
+        list = MailListPane(center: center, window: window, doors: .init(
+            newMessage: {
+                guard let account = window.mailbox.accountID.flatMap(center.account) ?? center.accounts.first else { return }
+                window.write(.new, account: account, center: center)
+            },
+            googleAccounts: doors.googleAccounts, addGoogleAccounts: doors.addGoogleAccounts))
+        frame = SidePanelFrame(beside: columns)
+        frame.preferences = { [weak self] in self?.browser?.workspace.layout ?? TaskWorkspacePreferences() }
+        frame.keep = { [weak self] in self?.browser?.workspace.layout = $0 }
+        frame.onClose = { [weak self] in self?.closeBrowser() }
+        layOut()
+        followAccounts()
+    }
+
+    func show() {
+        guard !isShown else { return }
+        isShown = true
+        window.resume(in: center)
+        list.start()
+        follow()
+        log.write("showing mail")
+    }
+
+    func hide() {
+        guard isShown else { return }
+        isShown = false
+        generation += 1
+        list.stop()
+        clear()
+        drawn = nil
+        placeBrowser(nil)
+    }
+
+    func select(_ key: MailThreadKey) {
+        window.show(.allInboxes, in: center)
+        window.select(key, in: center)
+    }
+
+    func focusSearch() {
+        list.focusSearch()
+    }
+
+    private func layOut() {
+        columns.background = WindowsTheme.canvas.brush
+        listColumn.width = SidebarStyle.pixels(264)
+        columns.columnDefinitions.append(listColumn)
+        SidebarStyle.columns(columns, [SidebarStyle.auto, SidebarStyle.star])
+        let line = Border()
+        line.width = 1
+        line.background = WindowsTheme.separator.brush
+        for (index, part) in [list.view, line, slot].enumerated() {
+            try? Grid.setColumn(part, Int32(index))
+            columns.children.append(part)
+        }
+        columns.sizeChanged.addHandler { [weak self] _, _ in self?.fitList() }
+    }
+
+    private func fitList() {
+        let width = columns.actualWidth
+        guard width > 0 else { return }
+        listColumn.width = SidebarStyle.pixels(frame.isShown && width < 740 ? 196 : width < 760 ? 220 : 264)
+    }
+
+    private func followAccounts() {
+        let (accounts, isEnabled) = withObservationTracking {
+            (Set(center.accounts.map(\.id)), center.isEnabled)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followAccounts() }
+        }
+        window.forgetAccounts(keeping: accounts)
+        if !isEnabled { window.reset() }
+        if isShown { window.resume(in: center) }
+    }
+
+    private func follow() {
+        guard isShown else { return }
+        generation += 1
+        let current = generation
+        let (content, workspace) = withObservationTracking {
+            (read(), shownBrowser())
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.follow()
+            }
+        }
+        draw(content)
+        placeBrowser(workspace)
+    }
+
+    private func read() -> Content {
+        if let id = window.composition?.id { return .writing(id) }
+        if center.accounts.isEmpty { return .noAccounts }
+        if let thread = window.thread, let account = center.account(thread.summary.id.accountID) {
+            let role = window.searchResults == nil ? center.folder(window.mailbox)?.role ?? .inbox : .inbox
+            return .thread(.init(thread: thread, account: account, role: role, failure: window.failure?.message,
+                                 isBusy: window.draftInHand != nil))
+        }
+        if window.isOpening { return .opening }
+        return window.failure.map { .failure($0.message) } ?? .nothing
+    }
+
+    private func draw(_ content: Content) {
+        guard content != drawn else { return }
+        drawn = content
+        if case let .thread(state) = content, let thread, thread.key == state.thread.summary.id { return thread.show(state) }
+        clear()
+        switch content {
+        case let .writing(id):
+            let pane = MailComposePane(center: center, window: window, windowHandle: doors.windowHandle)
+            writing = (id, pane)
+            slot.child = pane.view
+        case let .thread(state):
+            let pane = MailThreadPane(center: center, window: window, doors: doors)
+            thread = pane
+            pane.show(state)
+            slot.child = pane.view
+        case .opening:
+            let ring = ConversationStyle.spinner()
+            ring.horizontalAlignment = .center
+            ring.verticalAlignment = .center
+            slot.child = ring
+        case .noAccounts:
+            slot.child = MailParts.placeholder(
+                glyph: MailParts.Glyph.mail, title: L10n.string("No accounts in the mailbox"),
+                detail: L10n.string("Connect Gmail, Outlook or another mail account in Settings › Connectors, and its inbox shows here."),
+                action: doors.openConnectors.map { open in
+                    ConversationStyle.grayButton(L10n.string("Open Connectors")) { open() }
+                })
+        case let .failure(message):
+            slot.child = MailParts.placeholder(
+                glyph: ConversationStyle.Glyph.warning, title: L10n.string("This message could not be read"), detail: message,
+                action: ConversationStyle.grayButton(L10n.string("Try again")) { [weak self] in
+                    guard let self else { return }
+                    self.window.select(self.window.selection, in: self.center)
+                })
+        case .nothing:
+            slot.child = MailParts.placeholder(glyph: MailParts.Glyph.mail, title: L10n.string("Mail"),
+                                               detail: L10n.string("Choose a message on the left."))
+        }
+    }
+
+    private func clear() {
+        thread?.close()
+        thread = nil
+        writing?.pane.stop()
+        writing = nil
+        slot.child = nil
+    }
+
+    private func shownBrowser() -> TaskWorkspaceState? {
+        guard center.isEnabled, let workspace = doors.browser(), workspace.browserClient != nil,
+              TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID) != nil else { return nil }
+        return workspace
+    }
+
+    private func placeBrowser(_ workspace: TaskWorkspaceState?) {
+        guard workspace !== browser?.workspace else { return }
+        browser?.panel.stop()
+        browser = nil
+        frame.clear()
+        if let workspace, let client = workspace.browserClient {
+            let panel = BrowserPanel(session: TaskWorkspaceStore.mailID, workspace: workspace, client: client, log: log,
+                                     attach: nil) { [weak self] in self?.closeBrowser() }
+            panel.windowHandle = doors.windowHandle
+            browser = (workspace, panel)
+        }
+        frame.show(browser?.panel.view)
+        fitList()
+        browser?.panel.start()
+    }
+
+    private func closeBrowser() {
+        guard let workspace = browser?.workspace else { return }
+        workspace.closeSidePanelTabs(workspace.panels.trailingTabs)
+    }
+}

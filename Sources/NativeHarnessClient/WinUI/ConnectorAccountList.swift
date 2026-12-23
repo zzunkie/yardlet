@@ -66,9 +66,14 @@ final class ConnectorAccountList {
                 card.children.append(row.view)
             }
         }
-        for (row, account) in zip(rows, accounts) { row.show(account) }
+        let missing = Set(center.googleAccountsMissingFromMailbox.map(\.id))
+        for (row, account) in zip(rows, accounts) {
+            row.show(account, mail: missing.contains(account.id) ? .missing : center.isShownInMailbox(account.account) ? .shown : .none)
+        }
         ConnectorSetupParts.show(view, when: !accounts.isEmpty)
     }
+
+    private enum Mail { case none, shown, missing }
 
     @MainActor
     private final class Row {
@@ -79,7 +84,9 @@ final class ConnectorAccountList {
         private let extra = StackPanel()
         private let chips = WrappingRow(spacing: 6)
         private var drawn: ServiceAccountRow?
+        private var mail = Mail.none
         private var entry: GoogleClientEntry?
+        private var appPassword: ConnectorField?
         private var work: ConnectorWork?
 
         init(id: UUID, center: ConnectorCenter) {
@@ -91,15 +98,21 @@ final class ConnectorAccountList {
             view.child = ConnectorSetupParts.column(spacing: 8, [content, extra])
         }
 
-        func show(_ row: ServiceAccountRow) {
-            guard row != drawn else { return }
+        func show(_ row: ServiceAccountRow, mail: Mail) {
+            guard row != drawn || mail != self.mail else { return }
             drawn = row
+            self.mail = mail
             content.children.clear()
             let title = SettingsGroup.text(row.title, isTitle: true)
             title.textWrapping = .noWrap
             title.textTrimming = .characterEllipsis
             title.verticalAlignment = .center
             content.children.append(ConnectorSetupParts.ending(title, controls(row)))
+            if mail == .shown {
+                content.children.append(ConnectorSetupParts.line(spacing: 5, [
+                    ComposerParts.glyph(MailParts.Glyph.mail, size: 11), SettingsGroup.text(L10n.string("Shown in Mail"))
+                ]))
+            }
             chips.fill(row.chips.map { chip($0) })
             content.children.append(chips.view)
             for reason in row.reasons { content.children.append(ConnectorSetupParts.problem(reason)) }
@@ -124,6 +137,11 @@ final class ConnectorAccountList {
             } else if let action = row.action {
                 let button = SettingsGroup.button(action.title) { [weak self] in self?.act() }
                 button.isEnabled = row.account.provider == .google || row.canSignIn
+                controls = [button]
+            } else if mail == .missing {
+                let button = SettingsGroup.button(L10n.string("Show in Mail")) { [weak self] in self?.showInMail() }
+                try? ToolTipService.setToolTip(
+                    button, L10n.string("Gmail's agent tools are connected, but Mail signs in separately."))
                 controls = [button]
             }
             return controls + [more(row)]
@@ -151,6 +169,9 @@ final class ConnectorAccountList {
             }
             if row.canReconnect, let first = row.enabled.first {
                 add(L10n.string("Reconnect")) { [weak self] in self?.center.reconnect(first.id) }
+            }
+            if mail == .missing {
+                add(L10n.string("Show in Mail with an app password…")) { [weak self] in self?.showInMail() }
             }
             if row.account.provider == .google {
                 add(L10n.string("Change OAuth client for this account…")) { [weak self] in self?.editClient() }
@@ -185,6 +206,7 @@ final class ConnectorAccountList {
 
         private func close() {
             entry = nil
+            appPassword = nil
             work = nil
             extra.children.clear()
             ConnectorSetupParts.show(extra, when: false)
@@ -212,6 +234,50 @@ final class ConnectorAccountList {
                     SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.close() }, remove
                 ])
             ])
+        }
+
+        private func showInMail() {
+            guard let address = drawn?.account.address, let gmail = MailServerPreset.preset(id: "gmail") else { return }
+            close()
+            let work = ConnectorWork()
+            self.work = work
+            let password = ConnectorField(L10n.string("App password"), isSecret: true)
+            appPassword = password
+            let connect = ConversationStyle.prominentButton(L10n.string("Connect")) { [weak self, weak work, center] in
+                let entered = gmail.normalizedPassword(self?.appPassword?.text ?? "")
+                guard !entered.isEmpty else { return }
+                work?.run { [weak self, weak work] in
+                    do {
+                        _ = try await center.addMailAccount(address: address, password: entered, settings: gmail.settings(for: address),
+                                                            name: L10n.string(gmail.name))
+                    } catch {
+                        throw MailFailure(kind: .unavailable, message: MailAccountDraft.explanation(for: error, preset: gmail))
+                    }
+                    guard let self, self.isShowing(work) else { return }
+                    self.appPassword?.text = ""
+                    self.close()
+                }
+            }
+            let update: @MainActor () -> Void = { [weak self] in
+                let entered = gmail.normalizedPassword(self?.appPassword?.text ?? "")
+                ConnectorSetupParts.enable(connect, !entered.isEmpty && self?.work?.isBusy == false)
+            }
+            password.onChange = update
+            work.onChange = update
+            update()
+            password.focusWhenShown()
+            var contents: [UIElement] = [
+                SettingsGroup.text(L10n.string("Show in Mail"), isTitle: true),
+                SettingsGroup.text(L10n.string("Google signs agent tools and Mail in separately. A Google app password adds this account to Mail without Google Cloud; for a Workspace account, the administrator allows 2-Step Verification and app passwords.")),
+                SettingsGroup.text(address), password.view
+            ]
+            if let url = gmail.appPasswordURL(for: address) {
+                contents.append(ConnectorSetupParts.link(L10n.string("Create app password"), url: url))
+            }
+            contents.append(ConnectorSetupParts.ending(work.problem, [
+                work.ring, SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.close() }, connect
+            ]))
+            open(contents)
         }
 
         private func editClient() {

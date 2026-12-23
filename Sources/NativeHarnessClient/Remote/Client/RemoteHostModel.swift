@@ -153,6 +153,7 @@ final class RemoteHostModel: Identifiable {
         terminals.model = self
         browser.hostName = host.name
         browser.send = { [weak self] request, onResponse in self?.requestInOrder(request, onResponse: onResponse) }
+        mailbox.writing.restore(from: cache?.folder)
     }
 
     var name: String { host.name }

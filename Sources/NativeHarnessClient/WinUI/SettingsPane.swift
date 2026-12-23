@@ -155,6 +155,12 @@ final class SettingsPane {
         if adding { connectors?.add() }
     }
 
+    func setUpConnector(_ id: String) {
+        show(.connectors)
+        try? view.updateLayout()
+        if let preset = ConnectorPreset.preset(id: id) { connectors?.add(start: .preset(preset)) }
+    }
+
     func revealAccounts(of harness: HarnessKind?, adding: Bool) {
         show(.accounts)
         try? view.updateLayout()
@@ -255,6 +261,7 @@ final class GeneralSettings {
     private let launch: LaunchAtLogin?
     private let updater: WindowsUpdater?
     private let log: QAEventLog
+    private let beside: CatalogSettingRows
     private let tasks: CatalogSettingRows
     private let terminal: CatalogSettingRows
     private var appPlaces: [String: FrameworkElement] = [:]
@@ -266,6 +273,7 @@ final class GeneralSettings {
         self.updater = updater
         self.log = log
         launch = context().launchAtLogin
+        beside = CatalogSettingRows([.mailbox], log: log, context: context)
         tasks = CatalogSettingRows(Self.taskSettings(in: context()), log: log, context: context)
         terminal = CatalogSettingRows(Self.terminalSettings(in: context()), log: log, context: context)
         trayToggle.isOn = MenuBarPreference.isShown()
@@ -322,6 +330,8 @@ final class GeneralSettings {
         contents.append((YardletSetting.anonymousActiveCounts.id, activeCounts))
         for (id, content) in contents { appPlaces[id] = app.append(content) }
         view.children.append(app.view)
+        beside.view.margin = Thickness(left: 0, top: SettingsStyle.groupSpacing, right: 0, bottom: 0)
+        view.children.append(beside.view)
         view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.tasks.title))
         view.children.append(tasks.view)
         view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.terminal.title))
@@ -329,7 +339,7 @@ final class GeneralSettings {
     }
 
     var places: [String: FrameworkElement] {
-        [tasks.places, terminal.places].reduce(appPlaces) { $0.merging($1) { first, _ in first } }
+        [beside.places, tasks.places, terminal.places].reduce(appPlaces) { $0.merging($1) { first, _ in first } }
     }
 
     static func terminalSettings(in context: YardletSettingsContext) -> [YardletSetting] {
@@ -350,8 +360,7 @@ final class GeneralSettings {
         }
         let countsActive = ActiveCountPreference.isOn()
         if activeCountToggle.isOn != countsActive { activeCountToggle.isOn = countsActive }
-        tasks.refresh()
-        terminal.refresh()
+        for rows in [beside, tasks, terminal] { rows.refresh() }
         if let updater, updateToggle.isOn != updater.checksAutomatically {
             updateToggle.isOn = updater.checksAutomatically
         } else if updater?.downloaded != nil {

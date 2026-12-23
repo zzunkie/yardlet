@@ -44,6 +44,7 @@ final class RemoteHostWindow {
             guard let self else { return }
             placement.save()
             drafts.save()
+            detail?.leaveMail()
             detail?.hide()
             onClose?()
             Task { @MainActor in withExtendedLifetime(self) {} }
@@ -72,7 +73,7 @@ final class RemoteHostWindow {
                                       windowHandle: windowHandle)
         detail.onUnpaired = { [weak self] in self?.splitter?.isAvailable = false }
         detail.onUpdate = { [weak self] shown in
-            self?.markSelection(shown.selection)
+            self?.markSelection(shown)
             self?.header?.show(shown.session, panel: self?.detail?.panel)
         }
         self.detail = detail
@@ -163,10 +164,12 @@ final class RemoteHostWindow {
         switch place {
         case .home:
             guard model.newTask != nil else { return }
-            model.select(.newTask)
+            detail?.choose(.newTask)
         case let .task(id):
             let taskID = model.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString
-            model.select(.task(taskID))
+            detail?.choose(.task(taskID))
+        case .mail:
+            detail?.showMail()
         case .settings, .archived, .schedules, .split, .remoteTask:
             break
         }
@@ -176,8 +179,9 @@ final class RemoteHostWindow {
         detail?.showNewTask(projectID: model.sidebar.projectIDs[folder.standardizedFileURL])
     }
 
-    private func markSelection(_ selection: RemoteHostModel.Selection) {
-        let place: SidebarPlace? = switch selection {
+    private func markSelection(_ shown: RemoteHostDetail.Shown) {
+        let place: SidebarPlace? = switch shown.selection {
+        case _ where shown.isMail: .mail
         case .newTask: .home
         case let .task(id): .task(RemoteSidebarMirror.sessionID(for: id))
         default: nil

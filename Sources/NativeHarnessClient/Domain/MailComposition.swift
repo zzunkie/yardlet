@@ -1,9 +1,9 @@
 import Foundation
 
-struct MailComposition: Equatable, Sendable {
+struct MailComposition: Codable, Equatable, Sendable {
     enum Kind: String, Codable, Hashable, Sendable { case new, reply, replyAll, forward }
 
-    let id = UUID()
+    private(set) var id = UUID()
 
     var accountID: UUID
     var kind: Kind

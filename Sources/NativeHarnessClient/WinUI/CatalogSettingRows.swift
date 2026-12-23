@@ -4,7 +4,7 @@ import WinUI
 
 @MainActor
 final class CatalogSettingRows {
-    let view: UIElement
+    let view: Border
     private let settings: [YardletSetting]
     private let context: @MainActor () -> YardletSettingsContext
     private let log: QAEventLog
@@ -29,7 +29,9 @@ final class CatalogSettingRows {
     func refresh() {
         let context = self.context()
         for setting in settings {
-            guard let value = setting.value(in: context) else { continue }
+            let shown = setting.value(in: context)
+            if setting.shownWhileOn != nil { places[setting.id]?.visibility = shown == nil ? .collapsed : .visible }
+            guard let value = shown else { continue }
             if let toggle = toggles[setting.id] {
                 let isOn = value == YardletSetting.on
                 if toggle.isOn != isOn { toggle.isOn = isOn }

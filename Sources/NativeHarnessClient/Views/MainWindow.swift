@@ -561,7 +561,7 @@ struct MainWindow: View {
     private var mailActions: MailActions {
         MailActions(compose: { thread, message, kind in
                         guard let account = model.mailbox.account(thread.summary.id.accountID) else { return }
-                        mailWindow.write(kind, account: account, message: message, in: thread)
+                        mailWindow.write(kind, account: account, message: message, in: thread, center: model.mailbox)
                     },
                     editDraft: { thread, message in mailWindow.edit(message, in: thread, center: model.mailbox) },
                     sendDraft: { thread, message in mailWindow.sendDraft(message, in: thread, center: model.mailbox) },
@@ -2195,7 +2195,7 @@ struct MainWindow: View {
                                               let mailbox = model.mailbox
                                               guard let account = mailWindow.mailbox.accountID.flatMap(mailbox.account)
                                                   ?? mailbox.accounts.first else { return }
-                                              mailWindow.write(.new, account: account)
+                                              mailWindow.write(.new, account: account, center: mailbox)
                                           },
                                           onRefresh: { Task { await model.mailbox.refresh() } },
                                           googleAccountsMissingFromMail: model.connectorCenter?.googleAccountsMissingFromMailbox
@@ -2295,7 +2295,10 @@ struct MainWindow: View {
         .onChange(of: sidebarSection, initial: true) { _, section in
             model.mailbox.setVisible(section == .mail, window: windowID)
         }
-        .onDisappear { model.mailbox.setVisible(false, window: windowID) }
+        .onDisappear {
+            model.mailbox.setVisible(false, window: windowID)
+            mailWindow.leave(model.mailbox)
+        }
         .onChange(of: model.mailReveal, initial: true) { _, thread in
             guard let thread else { return }
             model.mailReveal = nil

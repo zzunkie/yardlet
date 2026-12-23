@@ -3790,6 +3790,8 @@
 "Attach files…" = "添加附件…";
 "Discard message" = "舍弃邮件";
 "Close and keep as draft" = "关闭并保留为草稿";
+"This message has not been sent yet. Check it and send it again." = "这封邮件尚未发送。请检查后重新发送。";
+"This message may already have been sent. Check your sent mail before you send it again." = "这封邮件可能已经发送。再次发送前，请先查看已发送邮件。";
 "From" = "发件人";
 "Sending…" = "正在发送…";
 "The original's files go with it." = "原邮件的文件会一并附带。";

@@ -73,7 +73,7 @@ extension AppModelRemoteBridge {
 
     private func mailV2ListThreads(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         guard let center = model?.mailbox, center.isEnabled else {
-            return .failure(RemoteError(.unavailable, "The mailbox is off on this Mac"))
+            return .failure(RemoteError(.unavailable, "The mailbox is off on this computer"))
         }
         let limit = min(max(request.limit ?? RemoteMailCalendarV2Limits.defaultListLimit, 1), RemoteMailCalendarV2Limits.maxListLimit)
         let folder = request.folder ?? .inbox
@@ -226,7 +226,7 @@ extension AppModelRemoteBridge {
 
     private func mailV2ReadThread(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         guard let center = model?.mailbox, center.isEnabled else {
-            return .failure(RemoteError(.unavailable, "The mailbox is off on this Mac"))
+            return .failure(RemoteError(.unavailable, "The mailbox is off on this computer"))
         }
         guard let accountIdString = request.accountId,
               let accountID = UUID(uuidString: accountIdString),
@@ -250,7 +250,7 @@ extension AppModelRemoteBridge {
 
     private func mailV2ReadMessage(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         guard let center = model?.mailbox, center.isEnabled else {
-            return .failure(RemoteError(.unavailable, "The mailbox is off on this Mac"))
+            return .failure(RemoteError(.unavailable, "The mailbox is off on this computer"))
         }
         guard let accountIdString = request.accountId,
               let accountID = UUID(uuidString: accountIdString),
@@ -292,7 +292,7 @@ extension AppModelRemoteBridge {
 
     private func mailV2UpdateMessage(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         guard let center = model?.mailbox, center.isEnabled else {
-            return .failure(RemoteError(.unavailable, "The mailbox is off on this Mac"))
+            return .failure(RemoteError(.unavailable, "The mailbox is off on this computer"))
         }
         guard let accountIdString = request.accountId,
               let accountID = UUID(uuidString: accountIdString),
@@ -327,7 +327,7 @@ extension AppModelRemoteBridge {
 
     private func mailV2SendMessage(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         guard let center = model?.mailbox, center.isEnabled else {
-            return .failure(RemoteError(.unavailable, "The mailbox is off on this Mac"))
+            return .failure(RemoteError(.unavailable, "The mailbox is off on this computer"))
         }
         guard let accountIdString = request.accountId,
               let accountID = UUID(uuidString: accountIdString),
@@ -397,7 +397,7 @@ extension AppModelRemoteBridge {
 
     private func mailV2ReplyMessage(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         guard let center = model?.mailbox, center.isEnabled else {
-            return .failure(RemoteError(.unavailable, "The mailbox is off on this Mac"))
+            return .failure(RemoteError(.unavailable, "The mailbox is off on this computer"))
         }
         guard let accountIdString = request.accountId,
               let accountID = UUID(uuidString: accountIdString),

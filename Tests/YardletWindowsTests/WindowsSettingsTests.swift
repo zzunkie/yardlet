@@ -41,7 +41,7 @@ final class WindowsSettingsTests: XCTestCase {
 
     func testASettingWithoutEffectOnWindowsHasNoValueAnywhere() throws {
         let context = YardletSettingsContext(defaults: defaults, hasConnectors: true, hasUsage: true)
-        for id in ["mailbox", "agent_code_mode", "terminal_location"] {
+        for id in ["calendar", "agent_code_mode", "terminal_location"] {
             let setting = try XCTUnwrap(YardletSettingCatalog.setting(id), id)
             XCTAssertFalse(setting.isShown(in: context), id)
             XCTAssertNil(setting.value(in: context), id)
@@ -69,7 +69,7 @@ final class WindowsSettingsTests: XCTestCase {
         ] {
             XCTAssertEqual(first(query), expected, query)
         }
-        for query in ["mailbox", "notification sound", "code mode", "menu bar icon size"] { XCTAssertNil(first(query), query) }
+        for query in ["calendar", "notification sound", "code mode", "menu bar icon size"] { XCTAssertNil(first(query), query) }
     }
 
     func testUpdatesAreCheckedUntilThePersonSaysNo() throws {

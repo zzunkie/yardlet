@@ -59,6 +59,8 @@ final class MainWindow {
     private var settings: SettingsPane?
     private var archived: ArchivedTasksPane?
     private var schedules: SchedulesPane?
+    private var mail: MailPane?
+    private var isShowingMail = false
     private let updater: WindowsUpdater?
     private enum Shown { case task, newTask, remote, other }
     private var shown = Shown.task {
@@ -224,6 +226,10 @@ final class MainWindow {
                 settings.focusSearch()
                 return true
             }
+            if self.isShowingMail, let mail = self.mail {
+                mail.focusSearch()
+                return true
+            }
             switch self.shown {
             case .task: return self.surface.openFind()
             case .remote: return self.shownHost.flatMap { self.hostDetails[$0] }?.openFind() ?? false
@@ -267,6 +273,7 @@ final class MainWindow {
             model.startBackgroundWork(afterFinding: newestRuntimes)
             followRevealRequests()
             followReviewRequests()
+            followMail()
             followPairedHosts()
             followTabs()
             if shown != .other { showItem(model.splits.selection) }
@@ -314,6 +321,11 @@ final class MainWindow {
             showOther(pane.view)
             pane.show()
             log.write("showing scheduled tasks")
+        case .mail:
+            leaveRemote()
+            stopPicker()
+            newTask?.hide()
+            showOther((mail ?? makeMail()).view)
         }
     }
 
@@ -719,10 +731,62 @@ final class MainWindow {
             placedContent = nil
         }
         chrome?.body.child = element
+        showMail(element === mail?.view)
         if let content, placedContent !== content {
             hostContent.child = content
             placedContent = content
         }
+    }
+
+    private func showMail(_ shows: Bool) {
+        guard shows != isShowingMail, let mail else { return }
+        isShowingMail = shows
+        if shows { mail.show() } else { mail.hide() }
+        model.mailbox.setVisible(shows, window: windowID)
+    }
+
+    private func followMail() {
+        let (revealed, isOn) = withObservationTracking {
+            (model.mailReveal, model.mailbox.isEnabled)
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followMail() }
+        }
+        if let revealed {
+            model.mailReveal = nil
+            sidebar?.choose(.mail)
+            show(.mail)
+            mail?.select(revealed)
+        } else if !isOn, isShowingMail {
+            showHome()
+        }
+    }
+
+    private func makeMail() -> MailPane {
+        let center = model.mailbox
+        let pane = MailPane(center: center, doors: .init(
+            askAgent: { [weak self] thread in
+                guard let self, let account = center.account(thread.summary.id.accountID) else { return }
+                self.model.composerDrafts.home.takeReference(
+                    MailText.handoff(thread, account: account, accounts: center.accounts))
+                self.showHome()
+                self.newTask?.focus()
+            },
+            openLink: { [model] in model.openMailLink($0, elsewhere: { WindowsBrowser.openLink($0) }) },
+            openConnectors: { [weak self] in
+                self?.showSettings()
+                self?.settings?.revealConnectors(adding: false)
+            },
+            googleAccounts: { [model] in
+                model.connectorCenter?.googleAccountsMissingFromMailbox.compactMap(\.address) ?? []
+            },
+            addGoogleAccounts: { [weak self] in
+                self?.showSettings()
+                self?.settings?.setUpConnector("gmail")
+            },
+            browser: { [model] in model.taskWorkspaces.mail },
+            windowHandle: { [weak self] in self?.windowHandle ?? 0 }), log: log)
+        mail = pane
+        return pane
     }
 
     private func makeHostFrame() {
@@ -988,12 +1052,15 @@ final class MainWindow {
 
     func hiddenToTray() {
         model.setShowsTasks(false, inWindow: windowID)
+        model.mailbox.setVisible(false, window: windowID)
         panes.setPaused(true)
         saveWindowState()
     }
 
     func saveBeforeQuit() {
         model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
+        model.mailbox.putWritingAside()
+        directory.persistNow()
         saveWindowState()
         NativeSurfaceResourceRegistry.shared.stopAll()
     }
@@ -1031,6 +1098,7 @@ final class MainWindow {
             }
         }
         model.setShowsTasks(showsTasks, inWindow: windowID)
+        if isShowingMail { model.mailbox.setVisible(true, window: windowID) }
         panes.setPaused(!showsTasks)
     }
 

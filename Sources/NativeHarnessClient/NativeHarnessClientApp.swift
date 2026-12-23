@@ -277,6 +277,7 @@ final class NativeHarnessClientAppDelegate: NSObject, NSApplicationDelegate {
         model?.composerDrafts.persistNow()
         model?.taskWorkspaces.persistNow()
         model?.splits.persistNow()
+        model?.mailbox.putWritingAside()
         remoteHosts?.persistNow()
         StateFileWriter.shared.flush()
         model?.sessionTools.keptRunWriter.flush()

@@ -44,18 +44,19 @@ enum SidebarStyle {
         set("ListViewItemSelectionIndicatorPressedBrush", clear)
     }
 
-    static func stylePlain(_ button: Button) {
+    static func stylePlain(_ button: Button, isSelected: Bool = false) {
         let resources = button.resources
         func set(_ key: String, _ value: Any) { _ = resources?.insert(key, value) }
-        set("ButtonBackground", clear)
-        set("ButtonBackgroundPointerOver", WindowsTheme.hoverFill.brush)
+        let rest = isSelected ? WindowsTheme.selectedFill.brush : clear
+        set("ButtonBackground", rest)
+        set("ButtonBackgroundPointerOver", (isSelected ? WindowsTheme.selectedFill : WindowsTheme.hoverFill).brush)
         set("ButtonBackgroundPressed", WindowsTheme.selectedFill.brush)
         set("ButtonBackgroundDisabled", clear)
         set("ButtonBorderBrush", clear)
         set("ButtonBorderBrushPointerOver", clear)
         set("ButtonBorderBrushPressed", clear)
         set("ButtonBorderBrushDisabled", clear)
-        button.background = clear
+        button.background = rest
         button.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.cornerRadius = CornerRadius(topLeft: rowCornerRadius, topRight: rowCornerRadius,
                                            bottomRight: rowCornerRadius, bottomLeft: rowCornerRadius)

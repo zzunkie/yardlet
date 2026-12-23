@@ -9,12 +9,20 @@ struct LiveMailSockets: MailSocketOpening {
     func open(host: String, port: Int, tls: Bool) async throws -> any MailSocket {
         let socket = try WindowsMailSocket(host: host)
         do {
-            try await socket.connect(port: port, tls: tls)
+            try await socket.connect(port: port, tls: tls && !isPlainTest(host))
         } catch {
             socket.close()
             throw error
         }
         return socket
+    }
+
+    private func isPlainTest(_ host: String) -> Bool {
+#if DEBUG
+        host == "127.0.0.1" && ProcessInfo.processInfo.environment["YARDLET_MAIL_QA_PLAIN"] == "1"
+#else
+        false
+#endif
     }
 }
 

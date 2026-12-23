@@ -8,7 +8,7 @@ struct DeskReading {
     var targets: [TaskPullRequestTarget]
 
     init(_ desk: Desk, of activity: NewTaskHomeActivity, folder: URL? = nil, layout: DeskLayout, unfolded: Set<Fold> = [],
-         replyTaskID: UUID? = nil) {
+         replyTaskID: UUID? = nil, mail: [MailThreadSummary] = []) {
         let placement: Placement = desk.isQuiet ? .quiet : layout == .one ? .one : .two
         let words = Words(activity: activity, replyTaskID: replyTaskID)
         var sections: [DeskZone: Section] = [:]
@@ -34,7 +34,7 @@ struct DeskReading {
             }
             sections[.finished] = Section(title: L10n.string("Just finished"), count: "\(desk.finished.count)", rows: rows)
         }
-        sections[.today] = Self.today(desk, unfolded: unfolded)
+        sections[.today] = Self.today(desk, unfolded: unfolded, mail: mail)
         self.placement = placement
         self.sections = sections
         summary = desk.summary
@@ -43,7 +43,7 @@ struct DeskReading {
             .map { TaskPullRequestTarget(session: $0) }
     }
 
-    private static func today(_ desk: Desk, unfolded: Set<Fold>) -> Section? {
+    private static func today(_ desk: Desk, unfolded: Set<Fold>, mail: [MailThreadSummary]) -> Section? {
         var rows: [Row] = desk.listedToday(showsRan: unfolded.contains(.ran), showsRecurring: unfolded.contains(.recurring))
             .compactMap { item in
                 guard case let .run(run) = item else { return nil }
@@ -58,6 +58,12 @@ struct DeskReading {
         if desk.ranToday > 0 {
             rows.append(.fold(.ran, words: unfolded.contains(.ran) ? L10n.string("Show less")
                               : L10n.format("%lld of today's runs already ran", desk.ranToday)))
+        }
+        if !mail.isEmpty {
+            rows.append(.mail(mail.count))
+            rows += mail.prefix(DeskLines.mail).map { thread in
+                .message(MessageRow(id: thread.id, sender: thread.primarySender, subject: thread.subject))
+            }
         }
         guard !rows.isEmpty else { return nil }
         let left = desk.remainingToday
@@ -92,6 +98,8 @@ struct DeskReading {
         case finished(FinishedRow)
         case run(RunRow)
         case fold(Fold, words: String)
+        case mail(Int)
+        case message(MessageRow)
 
         var id: String {
             switch self {
@@ -101,6 +109,8 @@ struct DeskReading {
             case let .finished(row): row.id.uuidString
             case let .run(row): row.id
             case let .fold(fold, _): "fold \(fold)"
+            case .mail: "mail"
+            case let .message(row): "mail \(row.id.accountID.uuidString)/\(row.id.threadID)"
             }
         }
     }
@@ -154,6 +164,12 @@ struct DeskReading {
         var note: String
         var isPast: Bool
         var failed: Bool
+    }
+
+    struct MessageRow: Equatable {
+        var id: MailThreadKey
+        var sender: MailAddress
+        var subject: String
     }
 
     private struct Words {

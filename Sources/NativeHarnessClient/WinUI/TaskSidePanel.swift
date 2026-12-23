@@ -66,7 +66,7 @@ final class TaskSidePanel {
         var isTerminalShown: Bool?
     }
 
-    let view = Grid()
+    var view: Grid { frame.view }
     var onState: @MainActor () -> Void = {}
     var onLeave: @MainActor () -> Void = {}
     var terminal: TaskTerminalPanel? {
@@ -80,26 +80,20 @@ final class TaskSidePanel {
     private let host: RemoteHostModel?
     private let workspaces: TaskWorkspaceStore?
     private let log: QAEventLog
-    var keepsRail: @MainActor () -> Bool = { false }
     var attachElement: @MainActor (UUID, BrowserComment) -> Void = { _, _ in }
     var taskTitle: @MainActor (UUID) -> String = { _ in "" }
     var lastTurn: @MainActor (UUID) -> ReviewLastTurn = { _ in .notOffered }
     var reviewNotes: @MainActor (UUID) -> DiffLinesView.Notes? = { _ in nil }
     var fileTasks: @MainActor (UUID) -> FileTaskServices? = { _ in nil }
     private var remoteReviews: [String: DiffReviewPreferences] = [:]
-    private let grip: SidePanelGrip
-    private var separator: Border { grip.view }
+    private let frame: SidePanelFrame
     private var remoteLayout = TaskWorkspacePreferences()
-    private var layoutBeforeDrag: TaskWorkspacePreferences?
-    private let slot = Border()
-    private let conversationColumn = ColumnDefinition()
     private var target: Target?
     private var modes: [String: Mode] = [:]
     private var lastModes: [String: Mode] = [:]
     private var behindDetail: [String: Mode] = [:]
     private var offeredByHost: [Mode] = []
     private var content: Content?
-    private var hasKeyboard = false
     private var generation = 0
     private var workspaceReads = 0
     private var shownInWorkspace: Mode?
@@ -142,28 +136,19 @@ final class TaskSidePanel {
         self.host = host
         self.workspaces = workspaces
         self.log = log
-        grip = SidePanelGrip(in: view)
-        conversationColumn.width = SidebarStyle.star
-        view.columnDefinitions.append(conversationColumn)
-        SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.auto])
-        view.children.append(conversation)
-        try? Grid.setColumn(separator, 1)
-        view.children.append(separator)
-        try? Grid.setColumn(slot, 2)
-        view.children.append(slot)
-        separator.visibility = .collapsed
-        slot.visibility = .collapsed
-        slot.gotFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = true }
-        slot.lostFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = false }
-        view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
-        grip.width = { [weak self] in self?.slot.width ?? 0 }
-        grip.onDrag = { [weak self] in self?.dragged(to: $0) }
-        grip.onEnd = { [weak self] in self?.layoutBeforeDrag = nil }
-        grip.onReset = { [weak self] in
-            self?.preferences.panelWidthRatio = nil
-            self?.preferences.panelWidth = TaskWorkspaceSizes.defaultPanelWidth
-            self?.fit()
-        }
+        frame = SidePanelFrame(beside: conversation)
+        frame.preferences = { [weak self] in self?.preferences ?? TaskWorkspacePreferences() }
+        frame.keep = { [weak self] in self?.preferences = $0 }
+        frame.onClose = { [weak self] in self?.closeAll() }
+    }
+
+    var keepsRail: @MainActor () -> Bool {
+        get { frame.keepsRail }
+        set { frame.keepsRail = newValue }
+    }
+
+    func fit() {
+        frame.fit()
     }
 
     func show(_ target: Target?) {
@@ -362,19 +347,14 @@ final class TaskSidePanel {
     private var placedTarget: Target?
 
     private func place(_ mode: Mode?) {
-        let hadKeyboard = hasKeyboard
+        let hadKeyboard = frame.hasKeyboard
         defer { if hadKeyboard, mode?.isInWorkspace != true { onLeave() } }
         content?.stop()
         content = nil
-        slot.child = nil
+        frame.clear()
         placedTarget = target
         placedElsewhere = isBrowserElsewhere
-        guard let mode, let target else {
-            separator.visibility = .collapsed
-            slot.visibility = .collapsed
-            fit()
-            return
-        }
+        guard let mode, let target else { return frame.show(nil) }
         let close: @MainActor () -> Void = { [weak self] in self?.close() }
         switch (mode, target) {
         case let (.review, .local(_, workspace, roots)):
@@ -405,10 +385,7 @@ final class TaskSidePanel {
         case let (.files, .remote(taskID)):
             content = host.map { .files(WorkspaceFilesPane(source: .remote($0, taskID: taskID), log: log, onClose: close)) }
         }
-        slot.child = content?.element
-        separator.visibility = .visible
-        slot.visibility = .visible
-        fit()
+        frame.show(content?.element ?? Border())
         if case let .browser(panel) = content {
             panel.windowHandle = windowHandle
             panel.start()
@@ -456,38 +433,6 @@ final class TaskSidePanel {
             guard case let .local(id, _, _) = target, let workspaces else { return remoteLayout = newValue }
             workspaces.state(for: id).layout = newValue
         }
-    }
-
-    private func dragged(to width: Double) {
-        let before = layoutBeforeDrag ?? preferences
-        guard width >= SidePanelWidth.closingWidth else {
-            preferences = before
-            grip.cancel()
-            return closeAll()
-        }
-        layoutBeforeDrag = before
-        let area = view.actualWidth
-        let fitting = SidePanelWidth.clamped(width, areaWidth: area)
-        var next = preferences
-        next.panelWidthRatio = SidePanelWidth.ratio(width: fitting, areaWidth: area)
-        next.panelWidth = Double(fitting)
-        preferences = next
-        fit()
-    }
-
-    func fit() {
-        guard slot.visibility == .visible else {
-            conversationColumn.width = SidebarStyle.star
-            return
-        }
-        let width = view.actualWidth
-        guard width > 0 else { return }
-        let layout = TaskSidePanelLayout(area: width, height: view.actualHeight, preferences: preferences,
-                                         keepsRail: keepsRail())
-        grip.isEnabled = layout.isResizable
-        slot.width = layout.panel
-        conversationColumn.width = layout.conversationShown ? SidebarStyle.star : SidebarStyle.pixels(0)
-        separator.visibility = layout.conversationShown ? .visible : .collapsed
     }
 }
 

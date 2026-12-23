@@ -23,7 +23,7 @@ final class MailboxCenterTests: XCTestCase {
         try await waitUntil { window.searchResults?.isEmpty == false }
         window.select(MailThreadKey(accountID: first.id, threadID: MailFixture.quoteThread), in: center)
         try await waitUntil { window.thread != nil }
-        window.write(.new, account: first)
+        window.write(.new, account: first, center: center)
         let draft = try XCTUnwrap(window.composition)
         window.mailbox = .folder(accountID: first.id, folderID: "INBOX")
         window.toggledAccounts = [first.id, other.id]
@@ -39,6 +39,7 @@ final class MailboxCenterTests: XCTestCase {
         XCTAssertNil(window.thread)
         XCTAssertNil(window.selection)
         XCTAssertTrue(window.isChanged(draft))
+        XCTAssertEqual(center.writing.kept.map(\.composition.to), ["reader@example.org"], "What was written waits for the account")
         XCTAssertEqual(window.mailbox, .allInboxes)
         XCTAssertEqual(window.foldedLabels, [other.id])
         XCTAssertEqual(window.toggledAccounts, [other.id])
@@ -152,7 +153,7 @@ final class MailboxCenterTests: XCTestCase {
         let window = MailWindowState()
         window.undoWindow = .milliseconds(50)
 
-        window.write(.reply, account: MailFixture.work, message: message, in: thread)
+        window.write(.reply, account: MailFixture.work, message: message, in: thread, center: center)
         XCTAssertEqual(window.composition?.to, "김하늘 <haneul@vendor.example>")
         let quoted = window.composition?.body ?? ""
         window.composition?.body = "목요일까지 회신드리겠습니다." + quoted
@@ -169,7 +170,7 @@ final class MailboxCenterTests: XCTestCase {
         let drafts = await transport.drafts
         XCTAssertTrue(drafts.isEmpty, "The draft it went through left with it")
 
-        window.write(.new, account: MailFixture.work)
+        window.write(.new, account: MailFixture.work, center: center)
         window.composition?.to = "jordan@acme.example"
         window.close(in: center)
         try await waitUntil { await transport.drafts.count == 1 }
@@ -180,5 +181,47 @@ final class MailboxCenterTests: XCTestCase {
         try await waitUntil { await transport.sent.contains("draft-of-\(agentDraft.id)") }
         let afterAgentDraft = await transport.drafts
         XCTAssertEqual(afterAgentDraft.count, 1, "Nothing was saved for the agent's draft")
+    }
+
+    func testWritingIsKeptByNewMessageAndByQuitting() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let transport = try XCTUnwrap(MailFixture().transports().first)
+        let center = MailboxCenter(defaults: nil)
+        center.writing.restore(from: folder)
+        center.setEnabled(true)
+        center.setAccounts([(transport.account, transport)])
+        let window = MailWindowState()
+        window.undoWindow = .seconds(60)
+        window.write(.new, account: MailFixture.work, center: center)
+        window.composition?.subject = "First"
+        window.write(.new, account: MailFixture.work, center: center)
+        XCTAssertEqual(window.composition?.subject, "")
+        try await waitUntil { await transport.drafts.values.map(\.subject) == ["First"] }
+        try await waitUntil { center.writing.kept.isEmpty }
+
+        window.composition?.to = "jordan@acme.example"
+        window.composition?.subject = "Second"
+        window.send(in: center)
+        XCTAssertNotNil(window.sendsAt)
+        center.putWritingAside()
+        XCTAssertNil(window.sendsAt)
+
+        let next = MailboxCenter(defaults: nil)
+        next.writing.restore(from: folder)
+        next.setEnabled(true)
+        next.setAccounts([(transport.account, transport)])
+        XCTAssertTrue(next.hasUnseenMail, "Something waits in the mailbox")
+        let reopened = MailWindowState()
+        reopened.resume(in: next)
+        XCTAssertEqual(reopened.composition?.subject, "Second")
+        let note = try XCTUnwrap(reopened.writingFailure)
+        reopened.leave(next)
+        XCTAssertNil(reopened.composition)
+        reopened.resume(in: next)
+        XCTAssertEqual(reopened.composition?.subject, "Second")
+        XCTAssertEqual(reopened.writingFailure, note, "The note stays until the message is sent")
+        let sent = await transport.sent
+        XCTAssertTrue(sent.isEmpty, "Nothing left on its own")
     }
 }

@@ -329,8 +329,9 @@ final class NewTaskPane {
             folder: folder, git: folder == folderGit.folder ? folderGit.state : .none,
             projectID: draft.startsChat ? nil : selectedProjectID, startsChat: draft.startsChat,
             isInRepository: worktreeChoice != nil, startsInNewWorktree: worktreeChoice == true)
+        let mail = model.mailbox.isEnabled ? DeskProjection.unreadMail(model.mailbox.threads) : []
         let reading = home.read(activity, hasProjects: !visibleProjects.isEmpty, place: place, replyTaskID: replyTaskID,
-                                conditions: conditions)
+                                conditions: conditions, mail: mail)
         return (reading, activity.sessions)
     }
 

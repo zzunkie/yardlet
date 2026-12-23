@@ -44,7 +44,7 @@ final class ConversationTimeline {
     private var placedLinks: ConversationLinks {
         var links = links
         links.workspace = workspaceURL
-        links.pages.scroll = { [weak self] in self?.turnWheel($0) }
+        links.pages.scroll = { [weak self] in self?.wheel.turn($0) }
         links.pages.keepPlace = { [weak self] block, change in
             if let self { self.keepPlace(around: block, change) } else { change() }
         }
@@ -56,7 +56,7 @@ final class ConversationTimeline {
     var connectorViews: ConnectorViewHost?
     private var webImages = TranscriptWebImages()
     private var actionsChanged = false
-    private var wheel: (target: Double, turned: ContinuousClock.Instant)?
+    private lazy var wheel = PageWheel(history)
     var notices: TaskProviderNotices?
     var surface = PrivateFeedbackContext.Surface.localTask
     private var limitState: LimitState?
@@ -329,14 +329,6 @@ final class ConversationTimeline {
             try? view.updateLayout()
             scroll(to: max(0, history.scrollableHeight - belowTop), animated: false)
         }
-    }
-
-    private func turnWheel(_ distance: Double) {
-        let now = ContinuousClock.now
-        let start = wheel.flatMap { now - $0.turned < .milliseconds(250) ? $0.target : nil } ?? history.verticalOffset
-        let target = min(max(start + distance, 0), history.scrollableHeight)
-        wheel = (target, now)
-        _ = try? history.changeView(nil, target, nil, false)
     }
 
     private func keepPlace(around block: FrameworkElement, _ change: @MainActor () -> Void) {

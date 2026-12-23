@@ -91,6 +91,13 @@ enum TaskSource {
         if case let .local(model) = self { model.usageResetContext } else { nil }
     }
 
+    var mailbox: MailboxCenter {
+        switch self {
+        case let .local(model): model.mailbox
+        case let .remote(model): model.mailbox
+        }
+    }
+
     var managesProjects: Bool { capabilities.canManageLocalProjects }
 
     var managesTasks: Bool { capabilities.canManageTasks }

@@ -46,11 +46,12 @@ final class NewTaskHomeDesk {
         pullRequests?.showHome([], screen: screenID)
     }
 
-    func read(_ activity: NewTaskHomeActivity, folder: URL?, layout: DeskLayout, replyTaskID: UUID?) -> DeskReading {
+    func read(_ activity: NewTaskHomeActivity, folder: URL?, layout: DeskLayout, replyTaskID: UUID?,
+              mail: [MailThreadSummary]) -> DeskReading {
         markRead = activity.onMarkRead
         let pullRequests = pullRequests
         return DeskReading(activity.desk { pullRequests?.pullRequest(for: $0) }.keeping(places), of: activity, folder: folder,
-                           layout: layout, unfolded: unfolded, replyTaskID: replyTaskID)
+                           layout: layout, unfolded: unfolded, replyTaskID: replyTaskID, mail: mail)
     }
 
     func show(_ reading: DeskReading) {
@@ -96,6 +97,8 @@ final class NewTaskHomeDesk {
         case let .finished(row): finishedRow(row)
         case let .run(row): runRow(row)
         case let .fold(fold, words): foldRow(fold, words)
+        case let .mail(count): Self.mailRow(count)
+        case let .message(row): Self.messageRow(row)
         }
     }
 
@@ -312,6 +315,38 @@ final class NewTaskHomeDesk {
         let time = ComposerParts.label(words, size: 12, weight: 400)
         time.width = 44
         return time
+    }
+
+    private static func mailRow(_ count: Int) -> FrameworkElement {
+        let title = L10n.string("Unread mail")
+        let row = ConversationStyle.row([
+            HomeRows.mark(HomeRows.smallGlyph(MailParts.Glyph.mail)), ComposerParts.label(title, size: 13, color: WindowsTheme.text),
+            ComposerParts.label("\(count)", size: 13, weight: 400)
+        ], spacing: 6)
+        row.height = 28
+        row.margin = Thickness(left: HomeRows.padding, top: 8, right: HomeRows.padding, bottom: 0)
+        try? AutomationProperties.setName(row, "\(title), \(count)")
+        return row
+    }
+
+    private static func messageRow(_ message: DeskReading.MessageRow) -> FrameworkElement {
+        let name = message.sender.name ?? message.sender.address
+        let row = Grid()
+        row.columnSpacing = HomeRows.markSpacing
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
+        let mark = MailParts.sender(message.sender, size: 18)
+        mark.verticalAlignment = .center
+        let sender = ComposerParts.label(name, size: 12, color: WindowsTheme.text, weight: 600)
+        sender.maxWidth = 220
+        for (column, part) in ([mark, sender, ComposerParts.label(message.subject, size: 12, weight: 400)] as [FrameworkElement])
+            .enumerated() {
+            try? Grid.setColumn(part, Int32(column))
+            row.children.append(part)
+        }
+        row.height = 26
+        row.margin = Thickness(left: 22, top: 0, right: HomeRows.padding, bottom: 0)
+        try? AutomationProperties.setName(row, "\(name), \(message.subject)")
+        return row
     }
 
     private func foldRow(_ fold: DeskReading.Fold, _ words: String) -> FrameworkElement {

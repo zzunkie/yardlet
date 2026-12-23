@@ -243,7 +243,10 @@ struct RemoteHostView: View {
         .environment(\.calendarCenter, model.calendar)
         .environment(\.mailbox, model.mailbox)
         .onChange(of: showsMail, initial: true) { _, shown in model.mailbox.setVisible(shown, window: shell.id) }
-        .onDisappear { model.mailbox.setVisible(false, window: shell.id) }
+        .onDisappear {
+            model.mailbox.setVisible(false, window: shell.id)
+            shell.mailWindow.leave(model.mailbox)
+        }
         .onChange(of: model.mailbox.accounts) { _, accounts in
             shell.mailWindow.forgetAccounts(keeping: Set(accounts.map(\.id)))
         }

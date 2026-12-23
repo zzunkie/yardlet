@@ -3064,7 +3064,8 @@ Phones and older clients may ignore the flags and the event.
   client or the host travels. They are claimed for the call and released once it succeeds.
 - `change`, `saveDraft`, `sendDraft` and `discardDraft` are commands, audited by kind and action only, never an
   address, a subject or a word of a message.
-- The client keeps what it reads in memory only, as the host's own calendar and mailbox do. The calendars the person
+- The client keeps what it reads in memory only, as the host's own calendar and mailbox do, and an unsent message
+  being written in `mail.json` (§18, "What stays on the client"). The calendars the person
   shows or hides in its window start from the host's choices and stay in that window, and where each mail account's
   history was read up to stays in memory. The window follows new mail as the host's mailbox does, through `changes`,
   to mark the sidebar's Mail and the home's unread mail, and posts no notification of it: the host tells its own.
@@ -3280,7 +3281,9 @@ connect on their own at launch and after sleep unless the person turns that off 
   drafts (`drafts.json`, kept a moment after typing stops and when the window closes). Reopening the window shows
   them at once, before it connects; the snapshot and subscriptions replace them once it does. The cache is written a
   moment after changes stop (at least every 10 s while they go on) and when the window closes, a conversation only
-  when it changed. The same folder keeps the Files panel of each task with unsaved edits (`files.json`: each edit,
+  when it changed. A mail being written that the host does not have yet stays there as well (`mail.json`: recipients,
+  subject, words and the paths of its files, removed once it is saved, sent or discarded; docs/MAILBOX.md, "What is
+  kept"). The same folder keeps the Files panel of each task with unsaved edits (`files.json`: each edit,
   the text and digest it began from, the file open and where it was read; written a moment after typing stops, when
   the window closes and when Yardlet quits, and removed with the last edit, §15.27). The saved list also records when
   it last changed, and the engine reads it, without live state such as pending requests or running marks, to list a

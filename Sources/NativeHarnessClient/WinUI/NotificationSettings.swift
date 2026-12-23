@@ -14,7 +14,10 @@ final class NotificationSettings {
 
     init(center: any SystemNotificationCenter, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
         status = SystemNotificationSettingsModel(center: center)
-        rows = CatalogSettingRows(YardletSettingCatalog.rows(in: .notifications, context: context()), log: log, context: context)
+        let settings = YardletSettingCatalog.all.filter {
+            $0.section == .notifications && ($0.id == YardletSetting.newMail.id || $0.isShown(in: context()))
+        }
+        rows = CatalogSettingRows(settings, log: log, context: context)
         let open = SettingsGroup.button(L10n.string("Open Windows Settings")) { WindowsSettingsPage.notifications.open() }
         words.verticalAlignment = .center
         let control = ConversationStyle.row([words, open], spacing: 10)

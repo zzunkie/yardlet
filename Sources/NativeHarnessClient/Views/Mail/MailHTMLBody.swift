@@ -32,34 +32,6 @@ struct MailHTMLBody: NSViewRepresentable {
         }
     }
 
-    static func hasRemoteContent(_ html: String) -> Bool {
-        html.range(of: #"(src|background)\s*=\s*["']?\s*https?:"#, options: [.regularExpression, .caseInsensitive]) != nil
-            || html.range(of: #"url\(\s*["']?https?:"#, options: [.regularExpression, .caseInsensitive]) != nil
-    }
-
-    static func document(_ html: String, allowsRemoteContent: Bool) -> String {
-        let policy = allowsRemoteContent
-            ? "default-src 'none'; img-src * data: cid:; style-src * 'unsafe-inline'; font-src * data:; media-src *"
-            : "default-src 'none'; img-src data: cid:; style-src 'unsafe-inline'; font-src data:"
-        let body = allowsRemoteContent ? html : html.replacingOccurrences(
-            of: #"<link\b[^>]*\brel\s*=\s*["']?(dns-prefetch|preconnect|prefetch|preload|prerender|modulepreload)[^>]*>"#,
-            with: "", options: [.regularExpression, .caseInsensitive])
-        return """
-        <!doctype html><html><head><meta charset="utf-8">\
-        <meta http-equiv="Content-Security-Policy" content="\(policy)">\
-        <meta http-equiv="x-dns-prefetch-control" content="off">\
-        <style>html,body{margin:0;padding:0;background:#fff;color:#1d1d1f;\
-        font:14px -apple-system,BlinkMacSystemFont,sans-serif;overflow-wrap:anywhere}\
-        img,table{max-width:100%!important;height:auto}</style></head><body>\(body)</body></html>
-        """
-    }
-
-    static func textDocument(_ text: String) -> String {
-        let escaped = text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-        return document("<div style=\"white-space:pre-wrap\">\(escaped)</div>", allowsRemoteContent: false)
-    }
-
     @MainActor
     final class Coordinator: NSObject, WKNavigationDelegate {
         var parent: MailHTMLBody
@@ -75,7 +47,7 @@ struct MailHTMLBody: NSViewRepresentable {
             let controller = view.configuration.userContentController
             controller.removeAllContentRuleLists()
             guard !parent.allowsRemoteContent else {
-                view.loadHTMLString(MailHTMLBody.document(html, allowsRemoteContent: true), baseURL: nil)
+                view.loadHTMLString(MailHTMLDocument.page(html, allowsRemoteContent: true), baseURL: nil)
                 return
             }
             let fallback = parent.fallbackText
@@ -83,11 +55,11 @@ struct MailHTMLBody: NSViewRepresentable {
                 let rules = await MailRemoteContentRules.blockingAll()
                 guard loadedHTML == html, !loadedRemote else { return }
                 guard let rules else {
-                    view.loadHTMLString(MailHTMLBody.textDocument(fallback), baseURL: nil)
+                    view.loadHTMLString(MailHTMLDocument.page(text: fallback), baseURL: nil)
                     return
                 }
                 controller.add(rules)
-                view.loadHTMLString(MailHTMLBody.document(html, allowsRemoteContent: false), baseURL: nil)
+                view.loadHTMLString(MailHTMLDocument.page(html, allowsRemoteContent: false), baseURL: nil)
             }
         }
 

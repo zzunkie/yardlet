@@ -241,10 +241,8 @@ final class EmbeddedPage {
     }
 
     fileprivate func fill(_ menu: CoreWebView2ContextMenuRequestedEventArgs, in environment: CoreWebView2Environment) {
+        QuietWebPage.keep(Self.menuNames, in: menu)
         guard let items = menu.menuItems else { return }
-        for index in (0..<items.size).reversed() where !Self.menuNames.contains(items.getAt(index)?.name ?? "") {
-            items.removeAt(index)
-        }
         let actions = doors.menu() + [MenuAction(title: L10n.string("Reload")) { [weak self] in self?.reload() }]
         if items.size > 0, let line = try? environment.createContextMenuItem("", nil, .separator) { items.append(line) }
         for action in actions {
@@ -306,7 +304,7 @@ private final class LivePage: PageInDialog {
         guard !isClosed, let core = view.coreWebView2 else { throw WebPageHostError.noPage }
         self.core = core
         setDark(isDark)
-        restrict(core)
+        QuietWebPage.restrict(core)
         follow(core, in: environment)
         try core.addWebResourceRequestedFilter("https://*.invalid/*", .all, .all)
         try core.addWebResourceRequestedFilter("*", .document, .all)
@@ -343,20 +341,9 @@ private final class LivePage: PageInDialog {
         connector = nil
         visualization = nil
         core = nil
-        EmbeddedPages.shared.focus(nil, was: self)
+        WebPageKeys.focusView(nil, was: self)
         leaveHolder()
         try? view.close()
-    }
-
-    private func restrict(_ core: CoreWebView2) {
-        guard let settings = core.settings else { return }
-        settings.areBrowserAcceleratorKeysEnabled = false
-        settings.areDefaultScriptDialogsEnabled = false
-        settings.areDevToolsEnabled = false
-        settings.areHostObjectsAllowed = false
-        settings.isBuiltInErrorPageEnabled = false
-        settings.isStatusBarEnabled = false
-        settings.isZoomControlEnabled = false
     }
 
     private func follow(_ core: CoreWebView2, in environment: CoreWebView2Environment) {
@@ -389,15 +376,12 @@ private final class LivePage: PageInDialog {
         core.contextMenuRequested.addHandler { [weak self] _, args in
             if let args { self?.owner?.fill(args, in: environment) }
         }
-        core.downloadStarting.addHandler { _, args in args?.cancel = true }
-        core.launchingExternalUriScheme.addHandler { _, args in args?.cancel = true }
-        core.permissionRequested.addHandler { _, args in args?.state = .deny }
-        core.processFailed.addHandler { [weak self] _, _ in
-            guard let self else { return }
+        core.processFailed.addHandler { [weak self] _, args in
+            guard let self, WebPageRules.endsPage(args?.processFailedKind) else { return }
             self.owner?.ended(self)
         }
-        view.gotFocus.addHandler { [weak self] _, _ in EmbeddedPages.shared.focus(self, was: nil) }
-        view.lostFocus.addHandler { [weak self] _, _ in EmbeddedPages.shared.focus(nil, was: self) }
+        view.gotFocus.addHandler { [weak self] _, _ in WebPageKeys.focusView(self, was: nil) }
+        view.lostFocus.addHandler { [weak self] _, _ in WebPageKeys.focusView(nil, was: self) }
     }
 
     private func lets(_ address: String, page: URL) -> Bool {
@@ -434,15 +418,7 @@ final class EmbeddedPages {
     }
 
     private var entries: [Entry] = []
-    private weak var focused: LivePage?
     private var heights: [String: Double] = [:]
-
-    var hasKeyboard: Bool { focused != nil }
-    var closeDialog: (@MainActor () -> Void)? { focused?.closeDialog }
-
-    fileprivate func focus(_ page: LivePage?, was old: LivePage?) {
-        if let page { focused = page } else if focused === old { focused = nil }
-    }
 
     func height(_ key: String) -> Double? { heights[key] }
 

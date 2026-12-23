@@ -269,7 +269,10 @@ final class RemoteHostDirectory {
     }
 
     func persistNow() {
-        for model in models.values { model.files.savePanels() }
+        for model in models.values {
+            model.files.savePanels()
+            model.mailbox.putWritingAside()
+        }
     }
 
     func pair(link text: String) async throws -> RemoteSavedHost {
@@ -369,6 +372,7 @@ final class RemoteHostDirectory {
         }
         if let model = models.removeValue(forKey: hostID) {
             for task in model.tasks { onWithdrawTaskNotification?(hostID, task.id) }
+            model.mailbox.writing.stopSaving()
             model.stop()
         }
         openHostIDs.remove(hostID)

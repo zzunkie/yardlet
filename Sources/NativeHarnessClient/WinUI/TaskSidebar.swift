@@ -11,6 +11,7 @@ enum SidebarPlace: Equatable {
     case settings
     case archived
     case schedules
+    case mail
 
     init?(_ item: WindowItem) {
         switch item {
@@ -24,7 +25,7 @@ enum SidebarPlace: Equatable {
         switch self {
         case let .task(id): .session(id)
         case let .split(id): .split(id)
-        case .home, .remoteTask, .settings, .archived, .schedules: nil
+        case .home, .remoteTask, .settings, .archived, .schedules, .mail: nil
         }
     }
 }
@@ -66,6 +67,7 @@ final class TaskSidebar {
     private var generation = 0
 
     private let places = SidebarList()
+    private let mailRow = SidebarMailRow()
     private let search = TextBox()
     private let scroller = ScrollViewer()
     private let lists = StackPanel()
@@ -165,7 +167,7 @@ final class TaskSidebar {
     }
 
     private func markChosen() {
-        places.choose(chosen == .home ? Self.homeKey : chosen == .schedules ? Self.schedulesKey : nil)
+        places.choose(placeRows.first { $0.place == chosen }?.key)
         let rowKey: String? = if case let .remoteTask(hostID, id) = chosen { Self.remoteKey(hostID, id) }
             else { chosen?.item.flatMap(SidebarRowKey.key) }
         pinned.choose(rowKey)
@@ -188,8 +190,6 @@ final class TaskSidebar {
         onChoose(place)
     }
 
-    private static let homeKey = "home"
-    private static let schedulesKey = "schedules"
     private static func remoteKey(_ hostID: String, _ id: UUID) -> String { "remote:\(hostID)|\(id.uuidString)" }
 
     private func make(footer: FrameworkElement) {
@@ -206,8 +206,13 @@ final class TaskSidebar {
         let schedules = SidebarList.actionRow(glyph: "\u{E823}", title: L10n.string("Scheduled tasks"),
                                               height: SidebarStyle.homeRowHeight, glyphSize: 12,
                                               glyphColor: WindowsTheme.secondaryText)
-        places.fill([(key: Self.homeKey, item: home), (key: Self.schedulesKey, item: schedules)])
-        places.onPick = { [weak self] key in self?.pick(key == Self.schedulesKey ? .schedules : .home) }
+        placeRows = [PlaceRow(key: "home", place: .home, item: home),
+                     PlaceRow(key: "schedules", place: .schedules, item: schedules),
+                     PlaceRow(key: "mail", place: .mail, item: mailRow.entry)]
+        places.onPick = { [weak self] key in
+            guard let self, let row = self.placeRows.first(where: { $0.key == key }) else { return }
+            self.pick(row.place)
+        }
         places.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         view.children.append(places.view)
 
@@ -409,6 +414,14 @@ final class TaskSidebar {
         return store
     }
 
+    private struct PlaceRow {
+        let key: String
+        let place: SidebarPlace
+        let item: SidebarItem
+    }
+
+    private var placeRows: [PlaceRow] = []
+
     private struct RemoteHostDrawing {
         let id: String
         let header: SidebarHostHeader.State
@@ -421,6 +434,8 @@ final class TaskSidebar {
         var local = SidebarTaskBody.Drawing()
         var isRestoring = false
         var showsHome = true
+        var showsMail = false
+        var hasUnseenMail = false
         var localHost: SidebarHostHeader.State?
         var remoteHosts: [RemoteHostDrawing] = []
         var remotePinned: [(key: String, host: String, id: UUID, state: SidebarTaskRow.State)] = []
@@ -473,6 +488,8 @@ final class TaskSidebar {
             archivedParents: lists.archivedParents, state: state)
 
         var drawing = Drawing(layout: layout, isRestoring: lists.isRestoring, showsHome: source.startsTasks)
+        drawing.showsMail = source.mailbox.isEnabled
+        drawing.hasUnseenMail = drawing.showsMail && source.mailbox.hasUnseenMail
         if isShowingActivity {
             let active = TaskAttentionProjection.activityList(in: listed, details: details, shellBusy: shellBusy,
                                                               kept: activityPlaces)
@@ -549,7 +566,7 @@ final class TaskSidebar {
     private func draw(_ drawing: Drawing) {
         let showsActivity = drawing.activity != nil
         layout = drawing.activity?.layout ?? drawing.layout
-        places.view.visibility = drawing.showsHome ? .visible : .collapsed
+        showPlaces(drawing)
         let searching = drawing.search != nil
         activityList.show(drawing.activity, actions: actions)
         groupingButton.isAvailable = !showsActivity
@@ -631,6 +648,16 @@ final class TaskSidebar {
             : showsActivity && isEmpty ? L10n.string("Nothing needs attention") : ""
         showStatus(note, isRestoring: drawing.isRestoring && !searching)
         markChosen()
+    }
+
+    private func showPlaces(_ drawing: Drawing) {
+        let rows = placeRows.filter { $0.place == .mail ? drawing.showsMail : drawing.showsHome }
+        if places.differs(rows.map(\.key)) {
+            places.empty()
+            places.fill(rows.map { (key: $0.key, item: $0.item) })
+        }
+        places.view.visibility = rows.isEmpty ? .collapsed : .visible
+        mailRow.show(hasUnseenMail: drawing.hasUnseenMail)
     }
 
     private func showStatus(_ note: String, isRestoring: Bool) {

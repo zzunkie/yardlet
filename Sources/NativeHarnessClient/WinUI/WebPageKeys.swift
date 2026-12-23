@@ -10,12 +10,17 @@ protocol PageInDialog: AnyObject {
 enum WebPageKeys {
     static weak var panel: BrowserPanel?
     static var window: (@MainActor (TerminalKeys.Press) -> Bool)?
+    private static weak var view: AnyObject?
+
+    static func focusView(_ page: AnyObject?, was old: AnyObject?) {
+        if let page { view = page } else if view === old { view = nil }
+    }
 
     static var opensBehind: Bool { TaskKeys.isControlDown && !TaskKeys.isShiftDown }
 
     static func take(_ message: MSG) -> Bool {
         guard isPage(message.hwnd) else { return false }
-        if EmbeddedPages.shared.hasKeyboard { return takeInView(message) }
+        if view != nil { return takeInView(message) }
         guard let panel, panel.hasPageKeyboard,
               let press = TaskKeys.terminalPress(Int32(truncatingIfNeeded: message.wParam)) else { return false }
         if panel.take(press, inPage: true) { return true }
@@ -28,7 +33,7 @@ enum WebPageKeys {
     private static func takeInView(_ message: MSG) -> Bool {
         guard let press = TaskKeys.terminalPress(Int32(truncatingIfNeeded: message.wParam)), !BrowserPanelCommand.staysInPage(press)
         else { return false }
-        if let close = EmbeddedPages.shared.closeDialog {
+        if let close = (view as? any PageInDialog)?.closeDialog {
             guard BrowserPanelCommand.isEscape(press) else { return false }
             close()
             return true

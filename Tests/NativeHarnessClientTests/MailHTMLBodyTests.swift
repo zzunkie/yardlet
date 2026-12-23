@@ -10,7 +10,7 @@ final class MailHTMLBodyTests: XCTestCase {
         let server = try await PixelServer.start()
         defer { server.stop() }
         let html = #"<p>Quarterly report</p><img src="http://127.0.0.1:\#(server.port)/pixel.gif" width="1" height="1">"#
-        XCTAssertTrue(MailHTMLBody.hasRemoteContent(html))
+        XCTAssertTrue(MailHTMLDocument.hasRemoteContent(html))
 
         let blocked = MeasuredHTML()
         let host = WindowlessRender.Host(MeasuredHTMLView(html: html, allowsRemoteContent: false, measured: blocked)

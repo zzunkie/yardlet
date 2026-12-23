@@ -76,13 +76,13 @@ final class BrowserPanel {
     private var drawnProfile: String?
     private var drawnStage: WebPageStage?
     private var picker: BrowserElementPicker?
-    private let attach: @MainActor (BrowserComment) -> Void
+    private let attach: (@MainActor (BrowserComment) -> Void)?
     var windowHandle: @MainActor () -> UInt64 = { 0 }
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
 
     init(session: UUID, workspace: TaskWorkspaceState, client: BrowserHostClient, log: QAEventLog, place: Place = .panel,
-         attach: @escaping @MainActor (BrowserComment) -> Void, onClose: @escaping @MainActor () -> Void) {
+         attach: (@MainActor (BrowserComment) -> Void)?, onClose: @escaping @MainActor () -> Void) {
         self.place = place
         self.attach = attach
         self.session = session
@@ -689,6 +689,7 @@ extension BrowserPanel {
         trailing.children.append(popups)
         pickFill.child = pick
         pickFill.cornerRadius = ComposerParts.corners(7)
+        pickFill.visibility = attach == nil ? .collapsed : .visible
         trailing.children.append(pickFill)
         trailing.children.append(profile)
         trailing.children.append(more)
@@ -937,7 +938,7 @@ extension BrowserPanel {
                         try? ComposerAttachmentIntake.storePastedImage(png)
                     }.value
                 }
-                attach(comment)
+                attach?(comment)
                 log.write("browser: picked \(comment.target) with\(comment.image == nil ? "out" : "") a picture")
             } catch {
                 log.write("browser: element not attached: \(error)")

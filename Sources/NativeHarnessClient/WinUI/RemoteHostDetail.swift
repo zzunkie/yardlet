@@ -29,13 +29,18 @@ final class RemoteHostDetail {
     private let followsModel: Bool
     private var ownSelection = RemoteHostModel.Selection.none
     private let viewer = UUID()
+    private let mailWindowHandle: @MainActor () -> UInt64
     private var pendingProjectID: String?
-    private enum Showing { case task, newTask, placeholder, unpaired }
+    private var mail: MailPane?
+    private var mailOver: RemoteHostModel.Selection?
+    private let mailRefusal = Border()
+    private enum Showing { case task, newTask, placeholder, unpaired, mail, mailRefusal }
 
     struct Shown {
         var selection: RemoteHostModel.Selection
         var session: SessionRecord?
         var connection: DesktopHostConnectionState
+        var isMail = false
     }
 
     init(model: RemoteHostModel, directory: RemoteHostDirectory, drafts: RemoteComposerDrafts, log: QAEventLog,
@@ -45,6 +50,7 @@ final class RemoteHostDetail {
         self.directory = directory
         self.drafts = drafts
         self.log = log
+        mailWindowHandle = { windowHandle() }
         banner = RemoteConnectionBanner(model: model, directory: directory, log: log)
         banner.onRemove = { [drafts] in drafts.stopSaving() }
         pane = RemoteTaskPane(model: model, drafts: drafts, log: log)
@@ -88,8 +94,11 @@ final class RemoteHostDetail {
     }
 
     func choose(_ selection: RemoteHostModel.Selection) {
+        let leavesMail = mailOver != nil
+        mailOver = nil
         if followsModel {
             model.select(selection)
+            if leavesMail, isShown { follow() }
             return
         }
         guard selection != ownSelection else { return }
@@ -98,6 +107,12 @@ final class RemoteHostDetail {
         guard isShown else { return }
         watchOwnTask()
         follow()
+    }
+
+    func showMail() {
+        guard model.mailbox.isEnabled else { return }
+        mailOver = selection
+        if isShown { follow() }
     }
 
     func show() {
@@ -114,7 +129,7 @@ final class RemoteHostDetail {
         generation += 1
         banner.stop()
         if !followsModel { model.hideTasks(in: viewer) }
-        if showing == .newTask { newTask.hide() }
+        leave()
         showing = nil
         body.child = nil
         pane.show(nil)
@@ -132,7 +147,8 @@ final class RemoteHostDetail {
     }
 
     func openFind() -> Bool {
-        showing == .task && pane.openFind()
+        if showing == .mail { mail?.focusSearch() }
+        return showing == .mail || showing == .task && pane.openFind()
     }
 
     func findNext(backward: Bool) -> Bool {
@@ -153,12 +169,14 @@ final class RemoteHostDetail {
     private func follow() {
         generation += 1
         let current = generation
-        let (taskID, isNewTask, isPaired, hasSnapshot, startsTasks, refusal, shown) = withObservationTracking {
+        let (taskID, isNewTask, isPaired, hasSnapshot, startsTasks, refusal, shown, readsMail) = withObservationTracking {
+            let isMail = mailOver == selection && model.mailbox.isEnabled
             let taskID = selectedTaskID.flatMap { model.conversations[$0] == nil ? nil : $0 }
             return (taskID, selection == .newTask, directory.host(model.id) != nil, model.hasSnapshot,
                     model.newTask != nil, model.commandError,
-                    Shown(selection: selection, session: shownSession,
-                          connection: DesktopHostConnectionState(model.connection)))
+                    Shown(selection: selection, session: isMail ? nil : shownSession,
+                          connection: DesktopHostConnectionState(model.connection), isMail: isMail),
+                    !model.needsMailCalendarPermission)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.isShown, self.generation == current else { return }
@@ -169,7 +187,7 @@ final class RemoteHostDetail {
         guard isPaired else {
             if showing != .unpaired {
                 drafts.stopSaving()
-                if showing == .newTask { newTask.hide() }
+                leave()
                 showing = .unpaired
                 body.child = unpaired
                 pane.show(nil)
@@ -179,9 +197,16 @@ final class RemoteHostDetail {
             }
             return
         }
+        if shown.isMail {
+            pane.show(nil)
+            panel.show(nil)
+            showMail(allowed: readsMail)
+            return
+        }
+        mailOver = nil
         if let taskID {
-            if showing == .newTask { newTask.hide() }
             if showing != .task {
+                leave()
                 showing = .task
                 body.child = panel.view
             }
@@ -191,6 +216,7 @@ final class RemoteHostDetail {
             pane.show(nil)
             panel.show(nil)
             if showing != .newTask {
+                leave()
                 showing = .newTask
                 body.child = newTask.view
                 newTask.show(projectID: pendingProjectID)
@@ -199,8 +225,8 @@ final class RemoteHostDetail {
         } else {
             pane.show(nil)
             panel.show(nil)
-            if showing == .newTask { newTask.hide() }
             if showing != .placeholder {
+                leave()
                 showing = .placeholder
                 body.child = placeholder
             }
@@ -210,6 +236,56 @@ final class RemoteHostDetail {
             placeholderRefusal.text = refusal ?? ""
             placeholderRefusal.visibility = (refusal ?? "").isEmpty ? .collapsed : .visible
         }
+    }
+
+    private func leave() {
+        if showing == .newTask { newTask.hide() }
+        guard showing == .mail else { return }
+        mail?.hide()
+        model.mailbox.setVisible(false, window: viewer)
+    }
+
+    private func showMail(allowed: Bool) {
+        guard showing != (allowed ? .mail : .mailRefusal) else { return }
+        leave()
+        guard allowed else {
+            showing = .mailRefusal
+            mailRefusal.child = MailParts.placeholder(
+                glyph: "\u{E72E}", title: L10n.string("Mail"),
+                detail: RemoteHostModel.message(for: RemoteError(.notAllowed, reason: .mailCalendar), host: model.name))
+            body.child = mailRefusal
+            return
+        }
+        showing = .mail
+        let pane = mail ?? makeMail()
+        mail = pane
+        body.child = pane.view
+        pane.show()
+        model.mailbox.setVisible(true, window: viewer)
+    }
+
+    func leaveMail() {
+        mail?.window.leave(model.mailbox)
+    }
+
+    private func makeMail() -> MailPane {
+        let center = model.mailbox
+        return MailPane(center: center, doors: .init(
+            askAgent: { [weak self] thread in
+                guard let self, let account = center.account(thread.summary.id.accountID) else { return }
+                self.ask(MailText.handoff(thread, account: account, accounts: center.accounts))
+            },
+            openLink: { WindowsBrowser.openLink($0) }, windowHandle: mailWindowHandle), log: log)
+    }
+
+    private func ask(_ reference: String) {
+        drafts.newTaskProjectID = RemoteTaskProjection.chatsProjectID
+        let draft = drafts.newTask
+        if !draft.text.contains(reference) {
+            let kept = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            draft.text = kept.isEmpty ? reference : kept + "\n\n" + reference
+        }
+        choose(.newTask)
     }
 
     private func makePlaceholders() {

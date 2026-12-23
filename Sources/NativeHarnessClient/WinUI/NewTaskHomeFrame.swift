@@ -152,14 +152,15 @@ final class NewTaskHomeFrame {
     }
 
     func read(_ activity: NewTaskHomeActivity, hasProjects: Bool, place: Place, replyTaskID: UUID?,
-              conditions: [NewTaskHomeNotice] = []) -> Reading {
+              conditions: [NewTaskHomeNotice] = [], mail: [MailThreadSummary] = []) -> Reading {
         let isFirstRun = !hasProjects && activity.sessions.isEmpty
         let showsDesk = !isFirstRun && chosen == .now
         var reading = Reading(openUsage: activity.onOpenUsage)
         reading.notices.notices = activity.notices(besides: conditions, showsUsage: activity.usage == nil || showsDesk)
         if replyTaskID == nil { reading.notices.folderRows = folderRows(activity, place) }
         if showsDesk {
-            let read = desk.read(activity, folder: place.folder, layout: size.desk, replyTaskID: replyTaskID)
+            let read = desk.read(activity, folder: place.folder, layout: size.desk, replyTaskID: replyTaskID,
+                                 mail: mail)
             reading.desk = read
             reading.header = .init(date: activity.now, summary: read.summary, chosen: .now)
             return reading
