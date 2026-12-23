@@ -101,6 +101,8 @@
     "Microsoft.UI.Xaml.Input.KeyboardAccelerator",
     "Microsoft.UI.Xaml.Shapes.Ellipse",
     "Microsoft.UI.Xaml.Shapes.Rectangle",
+    "Microsoft.UI.Xaml.Shapes.Polygon",
+    "Microsoft.UI.Xaml.Shapes.Polyline",
     "Microsoft.UI.Xaml.Hosting.ElementCompositionPreview",
     "Microsoft.UI.Composition.CompositionPropertySet",
     "Microsoft.UI.Composition.ScalarKeyFrameAnimation",

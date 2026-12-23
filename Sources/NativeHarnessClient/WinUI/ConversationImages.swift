@@ -87,23 +87,36 @@ enum ConversationImages {
         return frame
     }
 
-    static func opensViewer(_ frame: Border, _ pictures: [ConversationPicture], at index: Int) {
+    static func opensViewer(_ frame: FrameworkElement, _ pictures: [ConversationPicture], at index: Int,
+                            markUp: (@MainActor (XamlRoot) -> Void)? = nil) {
         let picture = pictures[index]
-        frame.tapped.addHandler { sender, args in
-            args?.handled = true
-            view(pictures, at: index, over: (sender as? UIElement)?.xamlRoot)
+        if let button = frame as? Button {
+            button.click.addHandler { sender, _ in
+                view(pictures, at: index, over: (sender as? UIElement)?.xamlRoot, markUp: markUp)
+            }
+        } else {
+            frame.tapped.addHandler { sender, args in
+                args?.handled = true
+                view(pictures, at: index, over: (sender as? UIElement)?.xamlRoot, markUp: markUp)
+            }
         }
         let menu = MenuFlyout()
         let root = ImageActions.root(of: menu)
-        menu.items.append(TaskActions.item(L10n.string("View the image")) { view(pictures, at: index, over: root()) })
+        menu.items.append(TaskActions.item(L10n.string("View the image")) { view(pictures, at: index, over: root(), markUp: markUp) })
+        if let markUp {
+            menu.items.append(TaskActions.item(L10n.string("Mark Up")) { if let root = root() { markUp(root) } })
+        }
         ImageActions.add(to: menu, name: picture.name, root: root) { await picture.originalData() }
         frame.contextFlyout = menu
     }
 
-    private static func view(_ pictures: [ConversationPicture], at index: Int, over root: XamlRoot?) {
+    private static func view(_ pictures: [ConversationPicture], at index: Int, over root: XamlRoot?,
+                             markUp: (@MainActor (XamlRoot) -> Void)?) {
         let shown = pictures.indices.filter { pictures[$0].canShow }
         guard let start = shown.firstIndex(of: index) else { return }
-        ImageViewer.open(shown.map { ImageViewer.Item(pictures[$0]) }, at: start, over: root)
+        let items = shown.map { ImageViewer.Item(pictures[$0]) }
+        guard let root, let markUp else { return ImageViewer.open(items, at: start, over: root) }
+        ImageViewer.open(items, at: start, over: root) { markUp(root) }
     }
 
     private static func centerCrop(_ image: Image) {

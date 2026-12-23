@@ -69,7 +69,8 @@ struct WindowsPetFrames: Sendable {
             var pictures: [Layout.Motion: [Data]] = [:]
             for motion in Layout.Motion.allCases {
                 for column in motion.durations.indices {
-                    guard let png = try await png(fit.square(of: pixels, stride: stride, column: column, row: motion.row))
+                    let square = fit.square(of: pixels, stride: stride, column: column, row: motion.row)
+                    guard let png = try await WindowsPixels(bytes: square, width: PetFrameFit.side, height: PetFrameFit.side).png()
                     else { return nil }
                     pictures[motion, default: []].append(png)
                 }
@@ -78,15 +79,5 @@ struct WindowsPetFrames: Sendable {
         } catch {
             return nil
         }
-    }
-
-    private nonisolated(nonsending) static func png(_ pixels: [UInt8]) async throws -> Data? {
-        let stream = InMemoryRandomAccessStream()
-        defer { try? stream.close() }
-        guard let encoder = try await BitmapEncoder.createAsync(BitmapEncoder.pngEncoderId, stream)?.get() else { return nil }
-        let side = UInt32(PetFrameFit.side)
-        try encoder.setPixelData(.bgra8, .premultiplied, side, side, 96, 96, pixels)
-        try await encoder.flushAsync()?.get()
-        return try await WindowsStreams.data(of: stream)
     }
 }

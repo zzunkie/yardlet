@@ -13,6 +13,7 @@ final class ComposerAttachments {
     var onStartCommand: () -> Void = {}
     var removeMention: (WorkspaceFileMatch) -> Void = { _ in }
     var removeComment: (BrowserComment.ID) -> Void = { _ in }
+    var captureReplacement: (BrowserComment.ID) -> (URL) -> Void = { _ in { _ in } }
     var removeReviewComments: () -> Void = {}
     var connectors: () -> ComposerConnectorList? = { nil }
     var onConnectorSwitch: (UUID, Bool) -> Void = { _, _ in }
@@ -230,7 +231,10 @@ final class ComposerAttachments {
         let row = StackPanel()
         row.orientation = .horizontal
         row.spacing = 6
-        row.children.append(Self.thumbnail(image, name: comment.target, remove: remove))
+        row.children.append(Self.thumbnail(image, name: comment.target, markUp: { [weak self] root in
+            guard let replace = self?.captureReplacement(comment.id) else { return }
+            ImageMarkupDialog.open(image, over: root) { self?.took($0, replace) }
+        }, remove: remove))
         row.children.append(words)
         try? AutomationProperties.setName(row, name)
         try? ToolTipService.setToolTip(row, comment.chipHelp)
@@ -240,12 +244,24 @@ final class ComposerAttachments {
     private func chip(_ input: CodexUserInput, remove: @escaping @MainActor () -> Void) -> FrameworkElement {
         let name = input.chipLabel
         if case let .localImage(url, _) = input, url.isFileURL {
-            return Self.thumbnail(url, name: name, remove: remove)
+            return Self.thumbnail(url, name: name, markUp: { [weak self] root in
+                let draft = self?.target()?.draft
+                ImageMarkupDialog.open(url, over: root) {
+                    self?.took($0) { copy in
+                        guard let draft, let index = draft.attachments.firstIndex(of: input) else { return }
+                        draft.replaceAttachment(at: index, withMarkedUp: copy)
+                    }
+                }
+            }, remove: remove)
         }
         let chip = Self.labelChip(name, glyph: Self.glyph(for: input), remove: remove)
         try? AutomationProperties.setName(chip, "\(L10n.string("Attached input")): \(name)")
         try? ToolTipService.setToolTip(chip, name)
         return chip
+    }
+
+    private func took(_ copy: URL?, _ use: (URL) -> Void) {
+        if let copy { use(copy) } else { target()?.draft.notice = L10n.string("The image could not be opened.") }
     }
 
     static func labelChip(_ name: String, glyph: String, tint: ThemeColor = WindowsTheme.secondaryText, isBusy: Bool = false,
@@ -269,7 +285,8 @@ final class ComposerAttachments {
         return chip
     }
 
-    static func thumbnail(_ url: URL, name: String, remove: @escaping @MainActor () -> Void) -> Grid {
+    static func thumbnail(_ url: URL, name: String, markUp: (@MainActor (XamlRoot) -> Void)? = nil,
+                          remove: @escaping @MainActor () -> Void) -> Grid {
         let side = thumbnailSide
         let image = Image()
         image.source = PackagedImage.thumbnail(of: url, height: Int32(side * 2))
@@ -282,11 +299,20 @@ final class ComposerAttachments {
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.child = image
-        ConversationImages.opensViewer(frame, [ConversationPicture(key: url.absoluteString, name: name, source: .url(url))], at: 0)
+        let picture = Button()
+        ComposerParts.styleFlat(picture, radius: 8)
+        picture.width = side
+        picture.height = side
+        picture.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        picture.content = frame
+        try? AutomationProperties.setName(picture, name)
+        try? ToolTipService.setToolTip(picture, L10n.format("%@ · Click to view", name))
+        ConversationImages.opensViewer(picture, [ConversationPicture(key: url.absoluteString, name: name, source: .url(url))],
+                                       at: 0, markUp: markUp)
         let tile = Grid()
         tile.width = side
         tile.height = side
-        tile.children.append(frame)
+        tile.children.append(picture)
         let button = removeButton(size: 18, action: remove)
         button.horizontalAlignment = .right
         button.verticalAlignment = .top
@@ -295,7 +321,6 @@ final class ComposerAttachments {
         _ = button.resources?.insert("ButtonBackground", WindowsTheme.input.brush)
         tile.children.append(button)
         try? AutomationProperties.setName(tile, "\(L10n.string("Attached input")): \(name)")
-        try? ToolTipService.setToolTip(frame, name)
         return tile
     }
 

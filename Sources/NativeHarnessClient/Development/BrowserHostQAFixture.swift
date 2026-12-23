@@ -3913,7 +3913,7 @@ extension BrowserHostQARunner {
                 model.drag(from: CGPoint(x: size.width * 0.15, y: size.height * 0.75), to: CGPoint(x: x, y: size.height * (0.75 + 0.08 * sin(Double(step)))))
             }
             model.endDrag()
-            let host = NSHostingView(rootView: ImageMarkupEditor(model: model) { _ in })
+            let host = NSHostingView(rootView: ImageMarkupEditor(image: image, model: model) { _ in })
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: ImageMarkupEditor.windowSize(for: image)),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false

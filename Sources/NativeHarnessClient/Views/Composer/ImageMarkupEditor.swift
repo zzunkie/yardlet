@@ -3,114 +3,18 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-struct ImageMark: Equatable, Sendable {
-    enum Kind: Equatable, Sendable {
-        case arrow(from: CGPoint, to: CGPoint)
-        case rectangle(from: CGPoint, to: CGPoint)
-        case pen([CGPoint])
+extension ImageMarkupModel {
+    convenience init(image: CGImage) {
+        self.init(size: CGSize(width: image.width, height: image.height))
     }
-
-    enum Color: String, CaseIterable, Sendable {
-        case red, yellow, blue, black
-
-        var components: (red: CGFloat, green: CGFloat, blue: CGFloat) {
-            switch self {
-            case .red: (0.93, 0.19, 0.18)
-            case .yellow: (0.98, 0.78, 0.10)
-            case .blue: (0.10, 0.46, 0.95)
-            case .black: (0.08, 0.08, 0.08)
-            }
-        }
-
-        var name: String {
-            switch self {
-            case .red: L10n.string("Red")
-            case .yellow: L10n.string("Yellow")
-            case .blue: L10n.string("Blue")
-            case .black: L10n.string("Black")
-            }
-        }
-    }
-
-    var kind: Kind
-    var color: Color
-    var lineWidth: CGFloat
 }
 
-@MainActor
-@Observable
-final class ImageMarkupModel {
-    enum Tool: String, CaseIterable, Sendable {
-        case arrow, rectangle, pen
-
-        var symbol: String {
-            switch self {
-            case .arrow: "arrow.up.right"
-            case .rectangle: "rectangle"
-            case .pen: "scribble"
-            }
-        }
-
-        var name: String {
-            switch self {
-            case .arrow: L10n.string("Arrow")
-            case .rectangle: L10n.string("Rectangle")
-            case .pen: L10n.string("Pen")
-            }
-        }
-    }
-
-    let image: CGImage
-    private(set) var marks: [ImageMark] = []
-    private(set) var drawing: ImageMark?
-    var tool: Tool = .arrow
-    var color: ImageMark.Color = .red
-
-    init(image: CGImage) {
-        self.image = image
-    }
-
-    var size: CGSize { CGSize(width: image.width, height: image.height) }
-
-    var lineWidth: CGFloat { max(3, (min(size.width, size.height) / 160).rounded()) }
-
-    func drag(from start: CGPoint, to point: CGPoint) {
-        let start = clamped(start), point = clamped(point)
-        switch tool {
-        case .arrow: drawing = ImageMark(kind: .arrow(from: start, to: point), color: color, lineWidth: lineWidth)
-        case .rectangle: drawing = ImageMark(kind: .rectangle(from: start, to: point), color: color, lineWidth: lineWidth)
-        case .pen:
-            if case .pen(var points)? = drawing?.kind {
-                points.append(point)
-                drawing?.kind = .pen(points)
-            } else {
-                drawing = ImageMark(kind: .pen([start, point]), color: color, lineWidth: lineWidth)
-            }
-        }
-    }
-
-    func endDrag() {
-        defer { drawing = nil }
-        guard let drawing, Self.isVisible(drawing, lineWidth: lineWidth) else { return }
-        marks.append(drawing)
-    }
-
-    func undo() {
-        if !marks.isEmpty { marks.removeLast() }
-    }
-
-    func add(_ mark: ImageMark) {
-        marks.append(mark)
-    }
-
-    private func clamped(_ point: CGPoint) -> CGPoint {
-        CGPoint(x: min(max(point.x, 0), size.width), y: min(max(point.y, 0), size.height))
-    }
-
-    private static func isVisible(_ mark: ImageMark, lineWidth: CGFloat) -> Bool {
-        switch mark.kind {
-        case let .arrow(from, to), let .rectangle(from, to): hypot(to.x - from.x, to.y - from.y) >= lineWidth * 2
-        case let .pen(points): points.count > 1
+extension ImageMarkupModel.Tool {
+    var symbol: String {
+        switch self {
+        case .arrow: "arrow.up.right"
+        case .rectangle: "rectangle"
+        case .pen: "scribble"
         }
     }
 }
@@ -124,28 +28,17 @@ enum ImageMarkupRenderer {
             context.setStrokeColor(red: red, green: green, blue: blue, alpha: 1)
             context.setFillColor(red: red, green: green, blue: blue, alpha: 1)
             context.setLineWidth(mark.lineWidth)
-            switch mark.kind {
-            case let .arrow(from, to):
-                let angle = atan2(to.y - from.y, to.x - from.x)
-                let head = max(mark.lineWidth * 4, 12)
-                let shaftEnd = CGPoint(x: to.x - cos(angle) * head * 0.6, y: to.y - sin(angle) * head * 0.6)
-                context.move(to: from)
-                context.addLine(to: shaftEnd)
-                context.strokePath()
-                context.move(to: to)
-                context.addLine(to: CGPoint(x: to.x - head * cos(angle - .pi / 7), y: to.y - head * sin(angle - .pi / 7)))
-                context.addLine(to: CGPoint(x: to.x - head * cos(angle + .pi / 7), y: to.y - head * sin(angle + .pi / 7)))
-                context.closePath()
-                context.fillPath()
-            case let .rectangle(from, to):
-                context.stroke(CGRect(x: min(from.x, to.x), y: min(from.y, to.y),
-                                      width: abs(to.x - from.x), height: abs(to.y - from.y)))
-            case let .pen(points):
-                guard let first = points.first else { continue }
-                context.move(to: first)
-                points.dropFirst().forEach { context.addLine(to: $0) }
-                context.strokePath()
-            }
+            let outline = mark.outline
+            guard let first = outline.line.first else { continue }
+            context.move(to: first)
+            outline.line.dropFirst().forEach { context.addLine(to: $0) }
+            if outline.isClosed { context.closePath() }
+            context.strokePath()
+            guard let tip = outline.head.first else { continue }
+            context.move(to: tip)
+            outline.head.dropFirst().forEach { context.addLine(to: $0) }
+            context.closePath()
+            context.fillPath()
         }
     }
 
@@ -195,7 +88,7 @@ enum ImageMarkupPresenter {
         let sheet = NSWindow(contentRect: NSRect(origin: .zero, size: ImageMarkupEditor.windowSize(for: image)),
                              styleMask: [.titled, .resizable], backing: .buffered, defer: true)
         let model = ImageMarkupModel(image: image)
-        sheet.contentViewController = NSHostingController(rootView: ImageMarkupEditor(model: model) { result in
+        sheet.contentViewController = NSHostingController(rootView: ImageMarkupEditor(image: image, model: model) { result in
             guard sheet.sheetParent != nil else { return }
             window.endSheet(sheet)
             guard let marks = result, !marks.isEmpty else { return }
@@ -209,6 +102,7 @@ enum ImageMarkupPresenter {
 }
 
 struct ImageMarkupEditor: View {
+    let image: CGImage
     let model: ImageMarkupModel
     let finish: ([ImageMark]?) -> Void
 
@@ -245,7 +139,7 @@ struct ImageMarkupEditor: View {
 
     private func canvas(scale: CGFloat) -> some View {
         Canvas { context, size in
-            context.draw(Image(decorative: model.image, scale: 1), in: CGRect(origin: .zero, size: size))
+            context.draw(Image(decorative: image, scale: 1), in: CGRect(origin: .zero, size: size))
             context.withCGContext { cg in
                 cg.scaleBy(x: scale, y: scale)
                 ImageMarkupRenderer.draw(model.marks + (model.drawing.map { [$0] } ?? []), in: cg)

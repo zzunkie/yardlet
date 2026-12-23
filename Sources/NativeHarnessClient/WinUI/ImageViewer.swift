@@ -59,18 +59,22 @@ final class ImageViewer {
     private var fitsWindow = true
     private var loading: Task<Void, Never>?
     private var drag: (x: Double, y: Double)?
+    private var markUp: (@MainActor () -> Void)?
+    private var marksUp = false
 
-    static func open(_ items: [Item], at index: Int = 0, over root: XamlRoot?) {
+    static func open(_ items: [Item], at index: Int = 0, over root: XamlRoot?, markUp: (@MainActor () -> Void)? = nil) {
         guard !isOpen, let root, items.indices.contains(index) else { return }
         isOpen = true
-        let viewer = ImageViewer(items, index: index, root: root)
+        let viewer = ImageViewer(items, index: index, root: root, markUp: markUp)
         Task {
             await viewer.show()
             isOpen = false
+            if viewer.marksUp { markUp?() }
         }
     }
 
-    private init(_ items: [Item], index: Int, root: XamlRoot) {
+    private init(_ items: [Item], index: Int, root: XamlRoot, markUp: (@MainActor () -> Void)?) {
+        self.markUp = markUp
         self.items = items
         self.index = index
         self.root = root
@@ -133,7 +137,11 @@ final class ImageViewer {
             try? self?.dialog.hide()
         }
         try? AutomationProperties.setAutomationId(close, "CloseButton")
-        let actions = ConversationStyle.row([copyButton, saveButton, close], spacing: 6)
+        var buttons = [copyButton, saveButton, close]
+        if markUp != nil {
+            buttons.insert(Self.button("\u{E76D}", L10n.string("Mark Up")) { [weak self] in self?.startMarkup() }, at: 0)
+        }
+        let actions = ConversationStyle.row(buttons, spacing: 6)
         actions.horizontalAlignment = .right
         actions.verticalAlignment = .center
         actions.margin = Thickness(left: 0, top: 0, right: 14, bottom: 0)
@@ -264,6 +272,10 @@ final class ImageViewer {
 
     private func menu() -> MenuFlyout {
         let menu = MenuFlyout()
+        if markUp != nil {
+            menu.items.append(TaskActions.item(L10n.string("Mark Up")) { [weak self] in self?.startMarkup() })
+            menu.items.append(MenuFlyoutSeparator())
+        }
         menu.items.append(TaskActions.item(L10n.string("Copy Image")) { [weak self] in self?.copy() })
         menu.items.append(TaskActions.item(L10n.string("Save Image…")) { [weak self] in self?.save() })
         if items.contains(where: { $0.file != nil }) {
@@ -276,6 +288,11 @@ final class ImageViewer {
         menu.items.append(TaskActions.item(L10n.string("Actual Size")) { [weak self] in self?.step(.actualSize) })
         menu.items.append(TaskActions.item(L10n.string("Zoom to Fit")) { [weak self] in self?.step(.fit) })
         return menu
+    }
+
+    private func startMarkup() {
+        marksUp = true
+        try? dialog.hide()
     }
 
     private func resize() {

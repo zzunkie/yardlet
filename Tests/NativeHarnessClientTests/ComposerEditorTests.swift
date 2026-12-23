@@ -147,14 +147,15 @@ final class ComposerEditorTests: XCTestCase {
         let original = try ComposerAttachmentIntake.storePastedImage(try XCTUnwrap(rep.representation(using: .png, properties: [:])))
         addTeardownBlock { try? FileManager.default.removeItem(at: original.deletingLastPathComponent()) }
         let before = try Data(contentsOf: original)
-        let model = ImageMarkupModel(image: try XCTUnwrap(ImageMarkupRenderer.image(at: original)))
+        let image = try XCTUnwrap(ImageMarkupRenderer.image(at: original))
+        let model = ImageMarkupModel(image: image)
         model.tool = .rectangle
         model.drag(from: CGPoint(x: 4, y: 4), to: CGPoint(x: 20, y: 12))
         model.endDrag()
         model.drag(from: CGPoint(x: 30, y: 28), to: CGPoint(x: 30, y: 28))
         model.endDrag()
         XCTAssertEqual(model.marks.count, 1, "a click leaves no mark")
-        let copy = try XCTUnwrap(ImageMarkupRenderer.saveCopy(model.image, marks: model.marks))
+        let copy = try XCTUnwrap(ImageMarkupRenderer.saveCopy(image, marks: model.marks))
         addTeardownBlock { try? FileManager.default.removeItem(at: copy.deletingLastPathComponent()) }
         let marked = try XCTUnwrap(NSBitmapImageRep(data: try Data(contentsOf: copy)))
         XCTAssertEqual([marked.pixelsWide, marked.pixelsHigh], [40, 30])

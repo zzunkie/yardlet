@@ -123,6 +123,11 @@ final class TaskComposer {
             guard let self, let task = self.sessionID else { return }
             self.model.composerDrafts.tasks.draft(for: task).browserComments.removeAll { $0.id == id }
         }
+        attachments.captureReplacement = { [weak self] id in
+            guard let self, let task = self.sessionID else { return { _ in } }
+            let draft = self.model.composerDrafts.tasks.draft(for: task)
+            return { draft.replaceCapture(of: id, with: $0) }
+        }
         attachments.removeReviewComments = { [weak self] in
             guard let self, let task = self.sessionID else { return }
             self.model.composerDrafts.tasks.draft(for: task).diffComments = []
