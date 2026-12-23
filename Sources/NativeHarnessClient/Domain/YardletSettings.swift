@@ -230,7 +230,7 @@ struct YardletSetting: Identifiable {
     }
 
     func isShown(in context: YardletSettingsContext) -> Bool {
-        guard offered?(context) ?? true else { return false }
+        guard !YardletSettingCatalog.withoutEffectHere.contains(id), offered?(context) ?? true else { return false }
         if case let .app(read, _) = storage, read(context) == nil { return false }
         guard let parent = shownWhileOn else { return true }
         return YardletSettingCatalog.setting(parent)?.value(in: context) == Self.on
@@ -764,6 +764,20 @@ enum YardletSettingCatalog {
         .tokenUsage,
         .cliAutomaticUpdates
     ]
+
+#if os(Windows)
+    static let withoutEffectHere = Set([
+        YardletSetting.mailbox, .calendar,
+        .sendShortcut, .agentCodeMode, .autoFixFailingCI, .showTaskServers, .keepScreenUnlocked,
+        .shareTerminal, .terminalLocation,
+        .interfaceSize, .codeFontSize,
+        .personalAgentMessages, .notificationSound,
+        .agentBrowserTools, .searchSuggestions, .pageSuggestions, .muteAgentTabs,
+        .tokenUsage
+    ].map(\.id))
+#else
+    static let withoutEffectHere: Set<String> = []
+#endif
 
     static func setting(_ id: String) -> YardletSetting? {
         all.first { $0.id == id }

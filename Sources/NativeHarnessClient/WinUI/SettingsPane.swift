@@ -34,7 +34,7 @@ final class SettingsPane {
     init(model: AppModel, directory: RemoteHostDirectory, signIn: HarnessSignIn, updater: WindowsUpdater?,
          log: QAEventLog) {
         self.log = log
-        general = GeneralSettings(updater: updater, log: log)
+        general = GeneralSettings(updater: updater, log: log) { model.settingsContext }
         accounts = HarnessAccountSettings(model: model, signIn: signIn)
         connectors = model.connectorCenter.map { ConnectorSettings(center: $0) }
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
@@ -179,13 +179,15 @@ final class GeneralSettings {
     private let activeCountToggle = SettingsGroup.toggle(named: L10n.string("Send anonymous usage counts"))
     private let updater: WindowsUpdater?
     private let log: QAEventLog
+    private let tasks: CatalogSettingRows
     private let checkButton = Button()
     private var updateLine = TextBlock()
     private var isChecking = false
 
-    init(updater: WindowsUpdater?, log: QAEventLog) {
+    init(updater: WindowsUpdater?, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
         self.updater = updater
         self.log = log
+        tasks = CatalogSettingRows(Self.taskSettings(in: context()), log: log, context: context)
         trayToggle.isOn = MenuBarPreference.isShown()
         trayToggle.toggled.addHandler { [weak self] _, _ in
             guard let self, self.trayToggle.isOn != MenuBarPreference.isShown() else { return }
@@ -215,6 +217,13 @@ final class GeneralSettings {
                                            control: updater == nil ? nil : checkButton)
         updateLine = line
         view.children.append(SettingsGroup([tray, language, row, activeCounts]).view)
+        view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.tasks.title))
+        view.children.append(tasks.view)
+    }
+
+    static func taskSettings(in context: YardletSettingsContext) -> [YardletSetting] {
+        YardletSettingCatalog.rows(in: .general, context: context)
+            .filter { $0.generalGroup == .tasks && $0.id != YardletSetting.nextMessageSuggestions.id }
     }
 
     func show() {
@@ -222,6 +231,7 @@ final class GeneralSettings {
         if trayToggle.isOn != isShown { trayToggle.isOn = isShown }
         let countsActive = ActiveCountPreference.isOn()
         if activeCountToggle.isOn != countsActive { activeCountToggle.isOn = countsActive }
+        tasks.refresh()
         if !isChecking, updater?.downloaded != nil { updateLine.text = Self.updateText(updater) }
     }
 
