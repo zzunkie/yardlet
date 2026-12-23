@@ -1,0 +1,210 @@
+import Foundation
+@preconcurrency import WebView2Core
+@preconcurrency import WindowsFoundation
+import WinUI
+
+enum WebPageHostError: LocalizedError {
+    case noRuntime
+    case noPage
+
+    var errorDescription: String? {
+        switch self {
+        case .noRuntime: "The Microsoft Edge WebView2 Runtime is missing or too old"
+        case .noPage: "WebView2 gave no page"
+        }
+    }
+}
+
+@MainActor
+final class WebPageHost: BrowserHostConnection {
+    nonisolated static let installedRuntime: String? = {
+        guard let version = try? CoreWebView2Environment.getAvailableBrowserVersionString(),
+              WebPageRules.isRecentEnough(runtime: version) else { return nil }
+        return version
+    }()
+
+    var eventHandler: ((BrowserHostEvent) -> Void)?
+    let choices: WebPageSiteChoices
+    let downloadFolder: String?
+    private let folder: String
+    private let parking = WebPageParking()
+    private var environment: CoreWebView2Environment?
+    private var environmentFailure: String?
+    private var opening: [(page: WebPage, address: String)] = []
+    private var pages: [BrowserTabID: WebPage] = [:]
+    private var zooms: [String: Int] = [:]
+    private var lastID = 0
+    private var lastPopup: BrowserTabID = 1 << 30
+    private var isReadyTold = false
+    private var hasEnded = false
+
+    init(folder: URL, choices: WebPageSiteChoices, downloads: URL? = nil) throws {
+        guard Self.installedRuntime != nil else { throw WebPageHostError.noRuntime }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        self.folder = folder.nativePath
+        self.choices = choices
+        downloadFolder = downloads?.nativePath
+        Task { await makeEnvironment() }
+    }
+
+    func view(of tab: BrowserTabID) -> WebView2? { pages[tab]?.view }
+
+    func show(_ tab: BrowserTabID, in panel: Panel) { pages[tab]?.show(in: panel) }
+
+    func park(_ tab: BrowserTabID, from panel: Panel) {
+        guard let page = pages[tab], page.holder === panel else { return }
+        page.park(in: parking.opened())
+    }
+
+    func send(_ command: BrowserHostCommand) {
+        guard !hasEnded else { return }
+        switch command {
+        case .open(let tab, let url, let viewport, let profile):
+            open(tab, url, viewport, profile)
+        case .openBlockedPopup(let tab, let popup):
+            openBlockedPopup(popup, from: tab)
+        case .importCookies(let request, _, _, _):
+            received(.cookiesImported(request: request, count: -1))
+        case .close(let tab), .releaseBrowser(let tab):
+            pages.removeValue(forKey: tab)?.close()
+            opening.removeAll { $0.page.tab == tab }
+            if case .releaseBrowser = command { received(.browserReleased(tab: tab)) }
+        case .shutdown:
+            end("shutdown")
+        default:
+            guard let tab = command.page else { return }
+            pages[tab]?.perform(command)
+        }
+    }
+
+    func terminate() { end("terminated") }
+
+    func waitUntilExit(timeout: Duration) -> Bool { hasEnded }
+
+    private func end(_ reason: String) {
+        guard !hasEnded else { return }
+        hasEnded = true
+        opening = []
+        let closing = pages.values
+        pages = [:]
+        closing.forEach { $0.close() }
+        parking.close()
+        environment = nil
+        eventHandler?(.terminated(reason: reason))
+    }
+
+    private func makeEnvironment() async {
+        do {
+            let options = CoreWebView2EnvironmentOptions()
+            options.language = L10n.cefBrowserLocale().locale
+            options.enableTrackingPrevention = false
+            environment = try await CoreWebView2Environment.createWithOptionsAsync("", folder, options)?.get()
+            if environment == nil { environmentFailure = "\(WebPageHostError.noPage.localizedDescription)" }
+        } catch {
+            environmentFailure = "\(error)"
+        }
+        guard !hasEnded else { return }
+        let waiting = opening
+        opening = []
+        for item in waiting { prepare(item.page, item.address) }
+    }
+
+    private func open(_ tab: BrowserTabID, _ address: String, _ viewport: BrowserViewport, _ profile: BrowserTabProfile?) {
+        guard pages[tab] == nil else { return }
+        let page = makePage(tab, viewport, profile)
+        if environment == nil, environmentFailure == nil {
+            opening.append((page, address))
+        } else {
+            prepare(page, address)
+        }
+    }
+
+    private func makePage(_ tab: BrowserTabID, _ viewport: BrowserViewport, _ profile: BrowserTabProfile?) -> WebPage {
+        let page = WebPage(tab: tab, profile: profile, viewport: viewport, owner: self)
+        pages[tab] = page
+        page.park(in: parking.opened())
+        return page
+    }
+
+    private func prepare(_ page: WebPage, _ address: String) {
+        Task {
+            guard await make(page) else { return }
+            page.perform(.navigate(tab: page.tab, url: address))
+            page.start()
+        }
+    }
+
+    private func make(_ page: WebPage) async -> Bool {
+        do {
+            guard let environment else { throw WebPageHostError.noPage }
+            try await page.prepare(in: environment)
+        } catch {
+            guard pages[page.tab] === page else { return false }
+            received(.failed(message: environmentFailure ?? "\(error)", tab: page.tab))
+            return false
+        }
+        guard pages[page.tab] === page, let core = page.core else { return false }
+        if !isReadyTold {
+            isReadyTold = true
+            received(.ready(processID: Int(core.browserProcessId), engine: "WebView2 \(environment?.browserVersionString ?? "")",
+                            acceleratedPaint: false))
+        }
+        received(.opened(tab: page.tab))
+        return true
+    }
+
+    private func openBlockedPopup(_ popup: BrowserTabID, from tab: BrowserTabID) {
+        guard let opener = pages[tab], let address = opener.blockedAddress(popup) else {
+            return received(.blockedPopupRemoved(tab: tab, popupTab: popup))
+        }
+        let page = makePage(popup, opener.viewport, opener.profile)
+        received(.popupOpened(tab: popup, opener: tab, url: address, background: false))
+        prepare(page, address)
+    }
+}
+
+extension WebPageHost: WebPageOwner {
+    func received(_ event: BrowserHostEvent) { eventHandler?(event) }
+
+    func nextID() -> Int {
+        lastID += 1
+        return lastID
+    }
+
+    func nextPopupTab() -> BrowserTabID {
+        defer { lastPopup += 1 }
+        return lastPopup
+    }
+
+    func openWindow(for request: CoreWebView2NewWindowRequestedEventArgs, from opener: WebPage, background: Bool) {
+        let popup = nextPopupTab(), address = request.uri.isEmpty ? "about:blank" : request.uri
+        let page = makePage(popup, opener.viewport, opener.profile)
+        let deferral = try? request.getDeferral()
+        Task {
+            defer {
+                request.handled = true
+                try? deferral?.complete()
+            }
+            guard await make(page) else { return }
+            received(.popupOpened(tab: popup, opener: opener.tab, url: address, background: background))
+            guard pages[popup] === page, let core = page.core else { return }
+            request.newWindow = core
+            page.start()
+        }
+    }
+
+    func zoomPercent(of address: String, profile: BrowserTabProfile?) -> Int {
+        zooms[Self.zoomKey(address, profile)] ?? 100
+    }
+
+    func setZoom(_ percent: Int, of address: String, profile: BrowserTabProfile?) {
+        zooms[Self.zoomKey(address, profile)] = percent == 100 ? nil : percent
+        pages.values.forEach { $0.applySiteZoom() }
+    }
+
+    func browserEnded(_ reason: String) { end(reason) }
+
+    private static func zoomKey(_ address: String, _ profile: BrowserTabProfile?) -> String {
+        WebPageRules.profileName(of: profile) + " " + WebPageZoom.site(of: address)
+    }
+}

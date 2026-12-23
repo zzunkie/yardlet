@@ -1,0 +1,77 @@
+import Foundation
+
+@MainActor
+final class WebPageSiteChoices {
+    private struct Choices: Codable, Equatable {
+        var popups: Set<String> = []
+        var apps: [String: Set<String>] = [:]
+    }
+
+    private let file: URL
+    private var saved: [String: Choices]
+    private var temporary: [String: Choices] = [:]
+
+    init(file: URL) {
+        self.file = file
+        StateFileWriter.shared.flush()
+        saved = (try? Data(contentsOf: file)).flatMap { try? JSONDecoder().decode([String: Choices].self, from: $0) } ?? [:]
+    }
+
+    static func origin(of address: String) -> String? {
+        guard let url = URL(string: address), let scheme = url.scheme?.lowercased(), let host = url.host()?.lowercased(),
+              !host.isEmpty else { return nil }
+        let usual = scheme == "https" ? 443 : scheme == "http" ? 80 : nil
+        return "\(scheme)://\(host)" + (url.port.flatMap { $0 == usual ? nil : ":\($0)" } ?? "")
+    }
+
+    func allowsPopups(from address: String, profile: BrowserTabProfile?) -> Bool {
+        guard let origin = Self.origin(of: address) else { return false }
+        return choices(of: profile).popups.contains(origin)
+    }
+
+    func setPopups(allowed: Bool, from address: String, profile: BrowserTabProfile?) {
+        guard let origin = Self.origin(of: address) else { return }
+        change(profile) { choices in
+            if allowed { choices.popups.insert(origin) } else { choices.popups.remove(origin) }
+        }
+    }
+
+    func opensApp(for address: String, from origin: String, profile: BrowserTabProfile?) -> Bool {
+        guard let origin = Self.origin(of: origin), let scheme = BrowserURLPolicy.scheme(of: address) else { return false }
+        return choices(of: profile).apps[origin]?.contains(scheme) ?? false
+    }
+
+    func allowApp(scheme: String, from origin: String, profile: BrowserTabProfile?) {
+        guard let origin = Self.origin(of: origin) else { return }
+        change(profile) { $0.apps[origin, default: []].insert(scheme.lowercased()) }
+    }
+
+    func forget(profile: String) {
+        temporary[profile] = nil
+        guard saved.removeValue(forKey: profile) != nil else { return }
+        save()
+    }
+
+    private func choices(of profile: BrowserTabProfile?) -> Choices {
+        let name = WebPageRules.profileName(of: profile)
+        return (profile?.kind == .ephemeral ? temporary[name] : saved[name]) ?? Choices()
+    }
+
+    private func change(_ profile: BrowserTabProfile?, _ edit: (inout Choices) -> Void) {
+        let name = WebPageRules.profileName(of: profile), before = choices(of: profile)
+        var next = before
+        edit(&next)
+        guard next != before else { return }
+        if profile?.kind == .ephemeral {
+            temporary[name] = next
+        } else {
+            saved[name] = next
+            save()
+        }
+    }
+
+    private func save() {
+        let saved = saved, file = file
+        StateFileWriter.shared.write(file) { try StateFile.write(JSONEncoder().encode(saved), to: file) }
+    }
+}

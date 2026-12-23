@@ -146,6 +146,11 @@ jobs:
       - name: Open the app
         shell: powershell
         run: Windows/scripts/check-window.ps1 -Executable "$env:APP_BIN\NativeHarnessClient.exe" -Name app -OutDirectory window-check
+      # The browser host with pages of its own: a page out of sight drawn and clicked, windows, questions, a download, a
+      # page that fails, one that crashes, profiles, and the browser ended and started again.
+      - name: Open pages in the app's browser
+        shell: pwsh
+        run: Windows/scripts/check-browser.ps1 -Executable "$env:APP_BIN\NativeHarnessClient.exe" -OutDirectory window-check
       # Its limit is the one the Build step explains.
       - name: Build the fixture host
         timeout-minutes: 10

@@ -1,0 +1,161 @@
+import Foundation
+@preconcurrency import WebView2Core
+
+enum WebPageRules {
+    private static let refusedSchemes: Set<String> = [
+        "blob", "filesystem", "ws", "wss", "chrome", "chrome-extension", "chrome-untrusted", "chrome-error",
+        "chrome-search", "chrome-native", "devtools", "isolated-app", "edge", "extension",
+        "afp", "applescript", "data", "disk", "disks", "file", "hcp", "ie.http", "javascript", "mk", "ms-help",
+        "nntp", "res", "shell", "vbscript", "view-source", "vnd.ms.radio"
+    ]
+
+    enum Destination: Equatable {
+        case page
+        case app
+        case refused
+    }
+
+    static func destination(of address: String) -> Destination {
+        guard !address.isEmpty else { return .page }
+        guard let scheme = BrowserURLPolicy.scheme(of: address) else { return .refused }
+        if BrowserURLPolicy.allowedSchemes.contains(scheme) { return .page }
+        return scheme.count >= 2 && !refusedSchemes.contains(scheme) ? .app : .refused
+    }
+
+    static let oldestRuntimeBuild = 3719
+
+    static func isRecentEnough(runtime version: String) -> Bool {
+        let numbers = version.split(separator: " ").first?.split(separator: ".").map { Int($0) ?? 0 } ?? []
+        return numbers.count == 4 && numbers[2] >= oldestRuntimeBuild
+    }
+
+    static func profileName(of profile: BrowserTabProfile?) -> String {
+        guard let profile else { return BrowserTaskProfiles.defaultFolderName }
+        switch profile.kind {
+        case .ephemeral: return "Temporary-" + profile.key
+        case .named: return BrowserTaskProfiles.namedFolderPrefix + profile.key
+        case nil: return BrowserTaskProfiles.folderPrefix + profile.key
+        }
+    }
+
+    static func loadError(_ status: CoreWebView2WebErrorStatus, httpStatus: Int) -> (code: Int, name: String) {
+        if httpStatus >= 400 { return (-379, "ERR_HTTP_RESPONSE_CODE_FAILURE") }
+        switch status {
+        case .operationCanceled: return (-3, "ERR_ABORTED")
+        case .certificateCommonNameIsIncorrect: return (-200, "ERR_CERT_COMMON_NAME_INVALID")
+        case .certificateExpired: return (-201, "ERR_CERT_DATE_INVALID")
+        case .clientCertificateContainsErrors: return (-110, "ERR_SSL_CLIENT_AUTH_CERT_NEEDED")
+        case .certificateRevoked: return (-206, "ERR_CERT_REVOKED")
+        case .certificateIsInvalid: return (-207, "ERR_CERT_INVALID")
+        case .serverUnreachable: return (-109, "ERR_ADDRESS_UNREACHABLE")
+        case .timeout: return (-118, "ERR_TIMED_OUT")
+        case .errorHttpInvalidServerResponse: return (-320, "ERR_INVALID_RESPONSE")
+        case .connectionAborted: return (-103, "ERR_CONNECTION_ABORTED")
+        case .connectionReset: return (-101, "ERR_CONNECTION_RESET")
+        case .disconnected: return (-106, "ERR_INTERNET_DISCONNECTED")
+        case .cannotConnect: return (-104, "ERR_CONNECTION_FAILED")
+        case .hostNameNotResolved: return (-105, "ERR_NAME_NOT_RESOLVED")
+        case .redirectFailed: return (-310, "ERR_TOO_MANY_REDIRECTS")
+        case .validAuthenticationCredentialsRequired: return (-338, "ERR_INVALID_AUTH_CREDENTIALS")
+        case .validProxyAuthenticationRequired: return (-127, "ERR_PROXY_AUTH_REQUESTED")
+        default: return (-2, "ERR_FAILED")
+        }
+    }
+
+    static func permission(_ kind: CoreWebView2PermissionKind) -> String? {
+        switch kind {
+        case .microphone: "microphone"
+        case .camera: "camera"
+        case .geolocation: "geolocation"
+        case .notifications: "notifications"
+        case .clipboardRead: "clipboard"
+        case .multipleAutomaticDownloads: "multipleDownloads"
+        case .fileReadWrite: "fileSystemAccess"
+        case .localFonts: "localFonts"
+        case .midiSystemExclusiveMessages: "midiSysex"
+        case .windowManagement: "windowManagement"
+        default: nil
+        }
+    }
+
+    static func crash(_ reason: CoreWebView2ProcessFailedReason) -> (status: String, name: String) {
+        switch reason {
+        case .outOfMemory: ("oom", "OUT_OF_MEMORY")
+        case .terminated: ("killed", "TERMINATED")
+        case .launchFailed: ("launch-failed", "LAUNCH_FAILED")
+        default: ("crashed", "CRASHED")
+        }
+    }
+
+    static func downloadState(_ state: CoreWebView2DownloadState, _ reason: CoreWebView2DownloadInterruptReason)
+        -> BrowserDownload.State {
+        switch state {
+        case .completed: .completed
+        case .interrupted: reason == .userCanceled ? .cancelled : .interrupted
+        default: .inProgress
+        }
+    }
+
+    static func devToolsRequest(_ message: String) -> (id: Int64, method: String, params: String, session: String?)? {
+        guard let value = try? JSONDecoder().decode(JSONValue.self, from: Data(message.utf8)),
+              let id = value["id"]?.integerValue, let method = value["method"]?.stringValue else { return nil }
+        let params = value["params"].flatMap { try? JSONEncoder().encode($0) }.map { String(decoding: $0, as: UTF8.self) }
+        return (id, method, params ?? "{}", value["sessionId"]?.stringValue)
+    }
+
+    static func devToolsAnswer(_ id: Int64, result: String) -> String {
+        "{\"id\":\(id),\"result\":\(result.isEmpty ? "{}" : result)}"
+    }
+
+    static func devToolsFailure(_ id: Int64, message: String) -> String {
+        let error: JSONValue = .object(["code": .integer(-32000), "message": .string(message)])
+        let text = (try? JSONEncoder().encode(error)).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+        return "{\"id\":\(id),\"error\":\(text)}"
+    }
+
+    static func devToolsEvent(_ method: String, params: String, session: String) -> String {
+        let owner = session.isEmpty ? "" : ",\"sessionId\":\"\(session)\""
+        return "{\"method\":\"\(method)\",\"params\":\(params.isEmpty ? "{}" : params)\(owner)}"
+    }
+}
+
+enum WebPageZoom {
+    static let steps = [25, 33, 50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300, 400, 500]
+
+    static func after(_ action: BrowserZoomAction, at percent: Int) -> Int {
+        switch action {
+        case .zoomIn: steps.first { $0 > percent } ?? steps[steps.count - 1]
+        case .zoomOut: steps.last { $0 < percent } ?? steps[0]
+        case .reset: 100
+        }
+    }
+
+    static func metrics(width: Double, height: Double, percent: Int) -> String {
+        let scale = Double(percent) / 100
+        func side(_ length: Double) -> Int { max(1, Int((length / scale).rounded(.up))) }
+        return "{\"width\":\(side(width)),\"height\":\(side(height)),\"deviceScaleFactor\":0,\"mobile\":false,\"scale\":\(scale)}"
+    }
+
+    static func site(of address: String) -> String {
+        guard let url = URL(string: address), let host = url.host(), !host.isEmpty else {
+            return BrowserURLPolicy.scheme(of: address) ?? ""
+        }
+        return host.lowercased()
+    }
+}
+
+extension BrowserHostCommand {
+    var page: BrowserTabID? {
+        switch self {
+        case .popupPermission(let tab, _, _), .resize(let tab, _), .navigate(let tab, _), .navigation(let tab, _),
+             .zoom(let tab, _), .audioMuted(let tab, _), .find(let tab, _, _, _, _), .stopFinding(let tab, _),
+             .focus(let tab, _), .visibility(let tab, _), .print(let tab), .javaScriptDialogResult(let tab, _, _, _),
+             .permissionResult(let tab, _, _), .cancelDownload(let tab, _), .refuseDownloads(let tab, _),
+             .devTools(let tab, _), .showDevTools(let tab, _, _), .prepareDemotion(let tab, _, _), .discard(let tab, _),
+             .requestClose(let tab), .allowExternalApp(let tab, _, _):
+            tab
+        default:
+            nil
+        }
+    }
+}

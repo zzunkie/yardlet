@@ -2,10 +2,12 @@ param([Parameter(Mandatory)] [string] $Binaries)
 $ErrorActionPreference = 'Stop'
 
 $generated = Join-Path (Split-Path $PSScriptRoot -Parent) 'Bindings\Generated\CWindowsAppSDK'
-$dll = Join-Path $generated 'bin\Microsoft.WindowsAppRuntime.Bootstrap.dll'
-Copy-Item $dll $Binaries
-$signature = Get-AuthenticodeSignature (Join-Path $Binaries (Split-Path $dll -Leaf))
-Write-Output "$dll, signed by $($signature.SignerCertificate.Subject) ($($signature.Status))"
+foreach ($name in 'Microsoft.WindowsAppRuntime.Bootstrap.dll', 'Microsoft.Web.WebView2.Core.dll') {
+    $dll = Join-Path $generated "bin\$name"
+    Copy-Item $dll $Binaries
+    $signature = Get-AuthenticodeSignature (Join-Path $Binaries $name)
+    Write-Output "$dll, signed by $($signature.SignerCertificate.Subject) ($($signature.Status))"
+}
 
 $runtime = (New-Item -ItemType Directory -Force (Join-Path $Binaries 'WindowsAppRuntime')).FullName
 Copy-Item (Join-Path $generated 'runtime\*') $runtime

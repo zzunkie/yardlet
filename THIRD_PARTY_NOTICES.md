@@ -1187,12 +1187,48 @@ Terms for the Windows App SDK (each package's `license.txt`). The WinUI bindings
 metadata, and the bootstrapper's version header comes from the Runtime package. The app carries Microsoft's signed x64 runtime
 packages for per-user deployment.
 
+#### WebView2 1.0.3719.77 (NuGet package Microsoft.Web.WebView2)
+
+Source: https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3719.77
+
+The Windows app carries the package's x64 `Microsoft.Web.WebView2.Core.dll` beside its executable, and its browser
+bindings are generated from the package's metadata. The browser itself is the WebView2 Runtime Windows has.
+
+```
+Copyright (C) Microsoft Corporation. All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are
+met:
+
+   * Redistributions of source code must retain the above copyright
+notice, this list of conditions and the following disclaimer.
+   * Redistributions in binary form must reproduce the above
+copyright notice, this list of conditions and the following disclaimer
+in the documentation and/or other materials provided with the
+distribution.
+   * The name of Microsoft Corporation, or the names of its contributors
+may not be used to endorse or promote products derived from this
+software without specific prior written permission.
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+"AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT
+OWNER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL,
+SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT
+LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE,
+DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
+THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+```
+
 ### Used only to build the Windows app
 
 - **swift-winrt** (above), built from source to generate the bindings, with
   [winmd](https://github.com/microsoft/winmd) (MIT License, © Microsoft Corporation) as its metadata reader.
 - **Windows SDK contracts 10.0.18362.2005** (NuGet package Microsoft.Windows.SDK.Contracts, © Microsoft Corporation,
-  https://aka.ms/WinSDKLicenseURL) and **WebView2 1.0.3719.77** (NuGet package Microsoft.Web.WebView2, © Microsoft
-  Corporation, the package's `LICENSE.txt`): metadata the bindings are generated from.
+  https://aka.ms/WinSDKLicenseURL): metadata the bindings are generated from.
 - **NuGet** (`nuget.exe`, © .NET Foundation and contributors), which restores the packages above.
 - **Velopack's packer** (`vpk`, above), installed as a .NET tool to pack the installer.

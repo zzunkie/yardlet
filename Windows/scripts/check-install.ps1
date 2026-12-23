@@ -296,6 +296,11 @@ $summary.bootstrapperSigner = "$($bootstrapper.SignerCertificate.Subject) ($($bo
 if ($bootstrapper.Status -ne 'Valid' -or $bootstrapper.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
     Finish "the bootstrapper's signature changed: $($summary.bootstrapperSigner)"
 }
+$webView = Get-AuthenticodeSignature (Join-Path $installRoot 'current\Microsoft.Web.WebView2.Core.dll')
+$summary.webViewSigner = "$($webView.SignerCertificate.Subject) ($($webView.Status))"
+if ($webView.Status -ne 'Valid' -or $webView.SignerCertificate.Subject -notmatch 'O=Microsoft Corporation') {
+    Finish "the WebView2 library's signature changed: $($summary.webViewSigner)"
+}
 $looked = Open-Installed 'updated'
 if ("$looked" -ne 'update: none') { Finish "updated: $looked" }
 if (-not (Get-Content (Join-Path $OutDirectory "$Name-updated-events.log") | Where-Object { $_ -eq "update: current $NextVersion" })) {

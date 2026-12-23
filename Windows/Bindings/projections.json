@@ -93,6 +93,7 @@
     "Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem",
     "Microsoft.UI.Xaml.Controls.RadioMenuFlyoutItem",
     "Microsoft.UI.Xaml.Controls.ToolTipService",
+    "Microsoft.UI.Xaml.Controls.WebView2",
     "Microsoft.UI.Xaml.Input.KeyboardAccelerator",
     "Microsoft.UI.Xaml.Shapes.Ellipse",
     "Microsoft.UI.Xaml.Shapes.Rectangle",
@@ -103,7 +104,8 @@
     "Windows.UI.ViewManagement.UISettings",
     "Windows.Storage.StorageFile",
     "Windows.Storage.Streams.InMemoryRandomAccessStream",
-    "Windows.Storage.Streams.DataWriter"
+    "Windows.Storage.Streams.DataWriter",
+    "Windows.Storage.Streams.Buffer"
   ],
   "exclude": []
 }

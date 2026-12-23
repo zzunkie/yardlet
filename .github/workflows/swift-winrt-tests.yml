@@ -35,7 +35,7 @@ jobs:
             patches: 0002-test-projected-object-identity.patch
             expect: fail
           - variant: fixes and tests
-            patches: 0001-pass-projected-objects-as-themselves.patch,0002-test-projected-object-identity.patch
+            patches: 0001-pass-projected-objects-as-themselves.patch,0002-test-projected-object-identity.patch,0003-find-components-beside-the-app.patch
             expect: pass
     steps:
       - name: Allow long paths

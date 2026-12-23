@@ -7,7 +7,7 @@ let generated = Context.packageDirectory + "/Generated"
 guard FileManager.default.fileExists(atPath: "\(generated)/CWinRT") else {
     fatalError("The WinUI bindings have not been generated: run Windows/scripts/generate-bindings.ps1")
 }
-let modules = ["WindowsFoundation", "UWP", "WinAppSDK", "WinUI", "WebView2Core"].filter {
+let modules = ["WindowsFoundation", "UWP", "WebView2Core", "WinAppSDK", "WinUI"].filter {
     FileManager.default.fileExists(atPath: "\(generated)/\($0)")
 }
 

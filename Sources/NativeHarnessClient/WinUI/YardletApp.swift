@@ -40,7 +40,10 @@ final class YardletApp: XamlApplication {
         let activeCounter = activeCounter
         MainActor.assumeIsolated { activeCounter?.stop() }
         self.activeCounter = nil
-        MainActor.assumeIsolated { WindowsAgentToolService.shared.shutDown() }
+        MainActor.assumeIsolated {
+            WindowsAgentToolService.shared.shutDown()
+            AppBrowser.shared.shutDown()
+        }
         self.updater = nil
         workActivity = nil
         self.tray = nil
@@ -79,6 +82,7 @@ final class YardletApp: XamlApplication {
             QAEventLog.shared.write(console)
             QAEventLog.shared.write("language: \(L10n.windowsLanguageNote)")
             QAHarnessCheck.runIfAsked(model: model)
+            QABrowserCheck.runIfAsked()
             updater?.start()
             let activeCounter = ActiveCounter.release(version: updater?.currentVersion, isRelease: updater != nil)
             activeCounter?.start()

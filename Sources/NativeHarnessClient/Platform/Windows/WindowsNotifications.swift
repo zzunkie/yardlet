@@ -92,6 +92,7 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
             QAEventLog.shared.write("notification held: Yardlet is in front")
             return
         }
+        guard !QABackground.isOn else { return QAEventLog.shared.write("notification held for a check: \(title)") }
         let notification = AppNotification(Self.payload(title: title, body: body, launch: launch, allowOnce: allowOnce))
         notification.tag = Self.tag(identifier)
         do {

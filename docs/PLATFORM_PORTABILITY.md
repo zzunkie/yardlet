@@ -752,6 +752,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   bindings are generated before a build, not kept in the repository. `Windows/Bindings/Package.swift` links them
   into the executable, not into DLLs, and a release build optimizes them for size without reflection metadata.
   swift-winrt's exclusions are not used: it still writes members whose generic arguments name an excluded type.
+- **The WebView2 library.** The browser host ([WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md)) runs on WinUI's
+  `WebView2` control, whose classes are in `Microsoft.Web.WebView2.Core.dll`. `place-bootstrapper.ps1` puts it beside the
+  executable from the package the bindings come from; the browser itself is the WebView2 Runtime Windows has.
 - **The bootstrapper.** The app links the x64 import library for `Microsoft.WindowsAppRuntime.Bootstrap.dll` from
   the Windows App SDK's Foundation package, and `Windows/scripts/place-bootstrapper.ps1` puts the DLL from the same
   package beside the executable, as the Windows App SDK's build targets do. From 2.0 the bootstrapper matches the
@@ -873,12 +876,13 @@ bindings (`swift-winui`, `swift-windowsappsdk`) in October 2025, so the version 
 
 A fix the app needs before swift-winrt merges it goes on the pinned commit as a patch in
 `Windows/Bindings/swift-winrt-patches/`, which `generate-bindings.ps1` applies in name order, is offered upstream as a
-pull request, and comes out once a pinned commit includes it. The patches carry one fix now: a projected object passed
+pull request, and comes out once a pinned commit includes it. The patches carry two fixes now. In the first, a projected object passed
 where WinRT takes an `Object` goes as itself rather than as a wrapper made for the call, so the callee sees its COM
 identity (without it, `IVector<Object>.IndexOf` does not find an item appended through the bindings, such as one in
 `NavigationView.MenuItems`). The same patch keeps what that change would otherwise break: the runtime class name of a
 Swift subclass of a class without overridable methods, and resolving a weak reference that WinRT holds to a projected
-object. The second patch is their tests in swift-winrt's own test app. When the pin or the patches change on a
+object. The second patch is their tests in swift-winrt's own test app. The third finds a class that has no registration in a
+library named after its namespace beside the app, as C++/WinRT and C#/WinRT do; WebView2's classes need it. When the pin or the patches change on a
 `windows-*` branch, `swift-winrt-tests.yml` builds swift-winrt and runs its tests twice: with the tests
 alone, which must fail and so show what the fixes are for, and with the fixes, which must pass.
 
@@ -890,13 +894,13 @@ keep the engine in Swift, which needs a layer that carries the engine's state an
 switch for checking for updates, and Appearance has no color preset or code font size, as the Mac's has. Connectors: a Windows task gets Yardlet's MCP server
 (`yardlet-mcp.exe` beside the app, reached over a named pipe, docs/AGENT_BROWSER_TOOLS.md, "Local connection (IPC)")
 with its session, schedule, task suggestion and connector tools, and `read_terminal`, but no browser, vault, code mode or widget tools,
-since the Windows app has no browser host, vault or widget card yet. Its connectors keep their credentials sealed with
+since the Windows app has no browser panel, vault or widget card yet. Its connectors keep their credentials sealed with
 DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage"), and Settings › Connectors lists,
 adds, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). A Windows layer for the rest of what `Platform/Portable/` stands in for:
 credential storage for the vault, and which Claude Code processes hold a conversation (`ClaudeConversationCatalog.runningSessionIDs`
 finds none), so a Claude conversation still open in another app is neither marked so in Import conversation nor kept
 from a send here; signing in to a saved account other than the one New task uses; answering the questions Codex asks
-in a message while it works (`request_user_input_async`); a new task's account, attachments and worktree; and a browser host. Until the app is installed with a Start menu shortcut, its notifications carry the
+in a message while it works (`request_user_input_async`); a new task's account, attachments and worktree; and a browser panel over the browser host it has. Until the app is installed with a Start menu shortcut, its notifications carry the
 executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
 one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the

@@ -114,6 +114,7 @@ Copy-Item (Join-Path $foundation 'include\MddBootstrap.h') "$bootstrap\include"
 Copy-Item (Join-Path (Get-Package 'Microsoft.WindowsAppSDK.Runtime') 'include\WindowsAppSDK-VersionInfo.h') "$bootstrap\include"
 Copy-Item (Join-Path $foundation 'lib\native\x64\Microsoft.WindowsAppRuntime.Bootstrap.lib') "$bootstrap\lib"
 Copy-Item (Join-Path $foundation 'runtimes\win-x64\native\Microsoft.WindowsAppRuntime.Bootstrap.dll') "$bootstrap\bin"
+Copy-Item (Join-Path (Get-Package 'Microsoft.Web.WebView2') 'runtimes\win-x64\native_uap\Microsoft.Web.WebView2.Core.dll') "$bootstrap\bin"
 Copy-Item (Join-Path (Get-Package 'Microsoft.WindowsAppSDK.Runtime') 'tools\MSIX\win10-x64\*') "$bootstrap\runtime"
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $publisherIDs = @{}

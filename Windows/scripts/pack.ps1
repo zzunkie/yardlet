@@ -47,8 +47,9 @@ Get-ChildItem $Binaries -File | Where-Object { $_.Extension -in '.dll', '.pri', 
 Get-ChildItem $Binaries -Directory | Where-Object Name -match 'resources|bundle|^WindowsAppRuntime$' |
     Copy-Item -Destination $stage -Recurse
 if (-not (Test-Path (Join-Path $stage 'Microsoft.WindowsAppRuntime.Bootstrap.dll')) -or
+    -not (Test-Path (Join-Path $stage 'Microsoft.Web.WebView2.Core.dll')) -or
     -not (Test-Path (Join-Path $stage 'WindowsAppRuntime\MSIX.identities'))) {
-    throw "No Windows App SDK bootstrapper or runtime packages in $Binaries; run place-bootstrapper.ps1 first"
+    throw "No Windows App SDK bootstrapper, WebView2 library or runtime packages in $Binaries; run place-bootstrapper.ps1 first"
 }
 if (Test-Path (Join-Path $stage 'swiftCore.dll')) {
     'Swift runtime: the one beside the app'

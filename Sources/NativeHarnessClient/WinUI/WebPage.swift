@@ -1,0 +1,670 @@
+import Foundation
+import UWP
+@preconcurrency import WebView2Core
+@preconcurrency import WindowsFoundation
+import WinUI
+import YardletRemote
+
+@MainActor
+protocol WebPageOwner: AnyObject {
+    var choices: WebPageSiteChoices { get }
+    var downloadFolder: String? { get }
+    func received(_ event: BrowserHostEvent)
+    func nextID() -> Int
+    func nextPopupTab() -> BrowserTabID
+    func openWindow(for request: CoreWebView2NewWindowRequestedEventArgs, from page: WebPage, background: Bool)
+    func zoomPercent(of address: String, profile: BrowserTabProfile?) -> Int
+    func setZoom(_ percent: Int, of address: String, profile: BrowserTabProfile?)
+    func browserEnded(_ reason: String)
+}
+
+@MainActor
+final class WebPage {
+    let tab: BrowserTabID
+    let profile: BrowserTabProfile?
+    let view = WebView2()
+    private weak var owner: (any WebPageOwner)?
+    private(set) var core: CoreWebView2?
+    private(set) var isClosed = false
+    private(set) var holder: Panel?
+    private var isParked = false
+    private var parkedSize: (width: Double, height: Double)
+    private var waiting: [BrowserHostCommand] = []
+    private var receivers: [CoreWebView2DevToolsProtocolEventReceiver] = []
+
+    private var navigation: UInt64 = 0
+    private var navigationAddress = ""
+    private var otherNavigations: Set<UInt64> = []
+    private var appNavigation: (id: UInt64, address: String, gesture: Bool)?
+    private var isErrorPage = false
+    private var heldAddress: String?
+    private var isLoading = false
+    private var toldLoading: (loading: Bool, back: Bool, forward: Bool)?
+
+    private var dialog: (id: Int, args: CoreWebView2ScriptDialogOpeningEventArgs, deferral: Deferral?)?
+    private var permissions: [(prompt: BrowserPermissionPrompt, args: CoreWebView2PermissionRequestedEventArgs, deferral: Deferral?)] = []
+    private var downloads: [Int: CoreWebView2DownloadOperation] = [:]
+    private var downloadsTold: [Int: ContinuousClock.Instant] = [:]
+    private var blockedPopups: [BrowserTabID: String] = [:]
+    private var refusesDownloads = false
+    private var favicon = 0
+
+    private var findOptions: (text: String, matchCase: Bool)?
+    private var finder: CoreWebView2Find?
+    private var zoomPercent = 100
+    private var isEmulated = false
+    private var isUnresponsive = false
+
+    init(tab: BrowserTabID, profile: BrowserTabProfile?, viewport: BrowserViewport, owner: any WebPageOwner) {
+        self.tab = tab
+        self.profile = profile
+        self.owner = owner
+        parkedSize = (viewport.width, viewport.height)
+        view.sizeChanged.addHandler { [weak self] _, _ in self?.sizeChanged() }
+    }
+
+    var address: String { core?.source ?? "" }
+
+    var viewport: BrowserViewport {
+        guard !isParked, view.actualWidth > 0, view.actualHeight > 0 else {
+            return BrowserViewport(width: parkedSize.width, height: parkedSize.height, scale: 1)
+        }
+        return BrowserViewport(width: view.actualWidth, height: view.actualHeight, scale: 1)
+    }
+
+    func park(in grid: Grid) {
+        if !isParked, holder != nil, view.actualWidth > 0, view.actualHeight > 0 {
+            parkedSize = (view.actualWidth, view.actualHeight)
+        }
+        move(to: grid)
+        isParked = true
+        view.horizontalAlignment = .left
+        view.verticalAlignment = .top
+        applyParkedSize()
+    }
+
+    func show(in panel: Panel) {
+        guard holder !== panel else { return }
+        move(to: panel)
+        isParked = false
+        view.horizontalAlignment = .stretch
+        view.verticalAlignment = .stretch
+        view.width = .nan
+        view.height = .nan
+        view.visibility = .visible
+    }
+
+    private func move(to panel: Panel) {
+        leaveHolder()
+        panel.children.append(view)
+        holder = panel
+    }
+
+    private func leaveHolder() {
+        var index: UInt32 = 0
+        if let holder, holder.children.indexOf(view, &index) { holder.children.removeAt(index) }
+        holder = nil
+    }
+
+    private func applyParkedSize() {
+        view.width = max(1, parkedSize.width)
+        view.height = max(1, parkedSize.height)
+    }
+
+    func prepare(in environment: CoreWebView2Environment) async throws {
+        guard let options = try environment.createCoreWebView2ControllerOptions() else { throw WebPageHostError.noPage }
+        options.profileName = WebPageRules.profileName(of: profile)
+        options.isInPrivateModeEnabled = profile?.kind == .ephemeral
+        try await view.ensureCoreWebView2Async(environment, options)?.get()
+        guard !isClosed else { return }
+        guard let core = view.coreWebView2 else { throw WebPageHostError.noPage }
+        self.core = core
+        configure(core)
+        follow(core)
+        try followDevTools(core)
+    }
+
+    func start() {
+        let commands = waiting
+        waiting = []
+        commands.forEach(perform)
+    }
+
+    func perform(_ command: BrowserHostCommand) {
+        guard !isClosed else { return }
+        guard let core else {
+            waiting.append(command)
+            return
+        }
+        switch command {
+        case .navigate(_, let url): navigate(core, to: url)
+        case .navigation(_, let action): navigate(core, action)
+        case .resize(_, let viewport):
+            parkedSize = (viewport.width, viewport.height)
+            if isParked { applyParkedSize() }
+        case .visibility(_, let isHidden): setHidden(isHidden)
+        case .focus(_, let isFocused): if isFocused { _ = try? view.focus(.programmatic) }
+        case .audioMuted(_, let isMuted): core.isMuted = isMuted
+        case .zoom(_, let action): zoom(action)
+        case .find(_, let text, let forward, let matchCase, let findNext):
+            find(core, text, forward: forward, matchCase: matchCase, next: findNext)
+        case .stopFinding: stopFinding()
+        case .print: try? core.showPrintUI(.browser)
+        case .showDevTools: try? core.openDevToolsWindow()
+        case .devTools(_, let message): devTools(core, message)
+        case .javaScriptDialogResult(_, let id, let accepted, let text): answerDialog(id, accepted: accepted, text: text)
+        case .permissionResult(_, let prompt, let result): answerPermission(prompt, result)
+        case .popupPermission(_, let url, let allowed):
+            owner?.choices.setPopups(allowed: allowed, from: url, profile: profile)
+            tell(.popupPermission(tab: tab, allowed: allowed))
+        case .allowExternalApp(_, let origin, let scheme):
+            owner?.choices.allowApp(scheme: scheme, from: origin, profile: profile)
+        case .cancelDownload(_, let download): try? downloads[download]?.cancel()
+        case .refuseDownloads(_, let isRefused): refusesDownloads = isRefused
+        case .prepareDemotion, .discard: tell(.discardRefused(tab: tab, reason: "unsupported"))
+        case .requestClose: requestClose(core)
+        default: break
+        }
+    }
+
+    func blockedAddress(_ popup: BrowserTabID) -> String? {
+        blockedPopups.removeValue(forKey: popup)
+    }
+
+    func close() {
+        guard !isClosed else { return }
+        isClosed = true
+        forgetQuestions()
+        waiting = []
+        receivers = []
+        finder = nil
+        downloads = [:]
+        core = nil
+        leaveHolder()
+        try? view.close()
+    }
+
+    private func tell(_ event: BrowserHostEvent) {
+        guard !isClosed else { return }
+        owner?.received(event)
+    }
+
+    private func configure(_ core: CoreWebView2) {
+        guard let settings = core.settings else { return }
+        settings.areBrowserAcceleratorKeysEnabled = false
+        settings.areDefaultScriptDialogsEnabled = false
+        settings.areHostObjectsAllowed = false
+        settings.isBuiltInErrorPageEnabled = false
+        settings.isStatusBarEnabled = false
+        settings.isWebMessageEnabled = false
+        settings.isZoomControlEnabled = false
+        if let folder = owner?.downloadFolder { core.profile?.defaultDownloadFolderPath = folder }
+    }
+
+    private func follow(_ core: CoreWebView2) {
+        core.navigationStarting.addHandler { [weak self] _, args in
+            if let args { self?.navigationStarting(args) }
+        }
+        core.sourceChanged.addHandler { [weak self] _, args in
+            if let args { self?.sourceChanged(args) }
+        }
+        core.contentLoading.addHandler { [weak self] _, args in
+            if let args { self?.contentLoading(args) }
+        }
+        core.navigationCompleted.addHandler { [weak self] _, args in
+            if let args { self?.navigationCompleted(args) }
+        }
+        core.historyChanged.addHandler { [weak self] _, _ in self?.tellLoading() }
+        core.documentTitleChanged.addHandler { [weak self] _, _ in
+            guard let self, let core = self.core else { return }
+            self.tell(.title(tab: self.tab, title: core.documentTitle))
+        }
+        core.faviconChanged.addHandler { [weak self] _, _ in self?.faviconChanged() }
+        core.statusBarTextChanged.addHandler { [weak self] _, _ in
+            guard let self, let core = self.core else { return }
+            let text = core.statusBarText
+            self.tell(.statusText(tab: self.tab, text: text.isEmpty ? nil : text))
+        }
+        core.isDocumentPlayingAudioChanged.addHandler { [weak self] _, _ in
+            guard let self, self.core?.isDocumentPlayingAudio == true else { return }
+            self.tell(.audible(tab: self.tab))
+        }
+        core.newWindowRequested.addHandler { [weak self] _, args in
+            if let args { self?.newWindowRequested(args) }
+        }
+        core.launchingExternalUriScheme.addHandler { [weak self] _, args in
+            guard let args else { return }
+            args.cancel = true
+            self?.appNavigation = nil
+            self?.askForApp(args.uri, origin: args.initiatingOrigin, gesture: args.isUserInitiated)
+        }
+        core.scriptDialogOpening.addHandler { [weak self] _, args in
+            if let args { self?.dialogOpening(args) }
+        }
+        core.permissionRequested.addHandler { [weak self] _, args in
+            if let args { self?.permissionRequested(args) }
+        }
+        core.downloadStarting.addHandler { [weak self] _, args in
+            if let args { self?.downloadStarting(args) }
+        }
+        core.processFailed.addHandler { [weak self] _, args in
+            if let args { self?.processFailed(args) }
+        }
+        core.windowCloseRequested.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.tell(.closed(tab: self.tab))
+        }
+    }
+}
+
+extension WebPage {
+    private func navigate(_ core: CoreWebView2, to address: String) {
+        guard BrowserURLPolicy.isAllowed(address) else { return tell(.navigationBlocked(tab: tab, url: address)) }
+        do {
+            try core.navigate(address)
+        } catch {
+            tell(.loadError(tab: tab, url: address, code: -300, message: "ERR_INVALID_URL"))
+        }
+    }
+
+    private func navigate(_ core: CoreWebView2, _ action: BrowserNavigationAction) {
+        switch action {
+        case .back: try? core.goBack()
+        case .forward: try? core.goForward()
+        case .reload: try? core.reload()
+        case .stop: try? core.stop()
+        case .reloadIgnoringCache:
+            Task { _ = try? await core.callDevToolsProtocolMethodAsync("Page.reload", "{\"ignoreCache\":true}")?.get() }
+        }
+    }
+
+    private func requestClose(_ core: CoreWebView2) {
+        Task { _ = try? await core.callDevToolsProtocolMethodAsync("Page.close", "{}")?.get() }
+    }
+
+    private func setHidden(_ hidden: Bool) {
+        guard isParked else { return }
+        view.visibility = hidden ? .collapsed : .visible
+        if hidden { tell(.hidden(tab: tab)) }
+    }
+
+    private func navigationStarting(_ args: CoreWebView2NavigationStartingEventArgs) {
+        let address = args.uri
+        switch WebPageRules.destination(of: address) {
+        case .page:
+            navigation = args.navigationId
+            navigationAddress = address
+            isErrorPage = false
+            isLoading = true
+            tellLoading()
+        case .app:
+            otherNavigations.insert(args.navigationId)
+            appNavigation = (args.navigationId, address, args.isUserInitiated)
+        case .refused:
+            otherNavigations.insert(args.navigationId)
+            args.cancel = true
+            tell(.navigationBlocked(tab: tab, url: address))
+        }
+    }
+
+    private func sourceChanged(_ args: CoreWebView2SourceChangedEventArgs) {
+        if args.isNewDocument {
+            heldAddress = address
+        } else {
+            tell(.address(tab: tab, url: address))
+        }
+    }
+
+    private func contentLoading(_ args: CoreWebView2ContentLoadingEventArgs) {
+        isErrorPage = args.isErrorPage
+        if !isErrorPage { showDocument() }
+    }
+
+    private func showDocument() {
+        forgetQuestions()
+        blockedPopups = [:]
+        if let heldAddress { tell(.address(tab: tab, url: heldAddress)) }
+        heldAddress = nil
+        tell(.newDocument(tab: tab, url: address))
+        applySiteZoom()
+        if owner?.choices.allowsPopups(from: address, profile: profile) == true {
+            tell(.popupPermission(tab: tab, allowed: true))
+        }
+    }
+
+    private func navigationCompleted(_ args: CoreWebView2NavigationCompletedEventArgs) {
+        if let unanswered = appNavigation, unanswered.id == args.navigationId {
+            appNavigation = nil
+            askForApp(unanswered.address, origin: address, gesture: unanswered.gesture)
+        }
+        guard otherNavigations.remove(args.navigationId) == nil, args.navigationId == navigation else { return }
+        let status = Int(args.httpStatusCode)
+        if args.isSuccess || (status > 0 && !isErrorPage) {
+            tell(.loadEnd(tab: tab, url: address, status: status))
+        } else if !isErrorPage {
+            tell(.loadError(tab: tab, url: navigationAddress, code: -3, message: "ERR_ABORTED"))
+        } else {
+            let error = WebPageRules.loadError(args.webErrorStatus, httpStatus: status)
+            tell(.loadError(tab: tab, url: navigationAddress, code: error.code, message: error.name))
+            showDocument()
+        }
+        isLoading = false
+        tellLoading()
+    }
+
+    private func tellLoading() {
+        guard let core else { return }
+        let now = (loading: isLoading, back: core.canGoBack, forward: core.canGoForward)
+        if let toldLoading, toldLoading == now { return }
+        toldLoading = now
+        tell(.loading(tab: tab, isLoading: now.loading, canGoBack: now.back, canGoForward: now.forward))
+    }
+
+    private func faviconChanged() {
+        guard let core else { return }
+        favicon += 1
+        let turn = favicon, url = core.faviconUri
+        guard !url.isEmpty else { return tell(.favicon(tab: tab, url: url, png: Data())) }
+        Task { [weak self] in
+            let png = await Self.favicon(of: core)
+            guard let self, self.favicon == turn else { return }
+            self.tell(.favicon(tab: self.tab, url: url, png: png))
+        }
+    }
+
+    private static func favicon(of core: CoreWebView2) async -> Data {
+        guard let stream = try? await core.getFaviconAsync(.png)?.get(), stream.size > 0, stream.size < 4_000_000 else {
+            return Data()
+        }
+        let size = UInt32(stream.size), buffer = Buffer(size)
+        guard let filled = try? await stream.readAsync(buffer, size, .none)?.get() else { return Data() }
+        return withExtendedLifetime(filled) { Data([UInt8](filled.data)) }
+    }
+
+    private func newWindowRequested(_ args: CoreWebView2NewWindowRequestedEventArgs) {
+        let address = args.uri
+        switch WebPageRules.destination(of: address) {
+        case .app:
+            args.handled = true
+            askForApp(address, origin: args.originalSourceFrameInfo?.source ?? self.address, gesture: args.isUserInitiated)
+        case .refused:
+            args.handled = true
+            tell(.navigationBlocked(tab: tab, url: address))
+        case .page:
+            guard let owner else { return }
+            if args.isUserInitiated || owner.choices.allowsPopups(from: self.address, profile: profile) {
+                owner.openWindow(for: args, from: self, background: WebPageKeys.opensBehind)
+            } else {
+                args.handled = true
+                guard blockedPopups.count < 25 else { return }
+                let popup = owner.nextPopupTab()
+                blockedPopups[popup] = address
+                tell(.blockedPopup(tab: tab, popupTab: popup, url: address))
+            }
+        }
+    }
+
+    private func askForApp(_ address: String, origin: String, gesture: Bool) {
+        let origin = WebPageSiteChoices.origin(of: origin) ?? ""
+        let remembered = owner?.choices.opensApp(for: address, from: origin, profile: profile) ?? false
+        tell(.externalApp(tab: tab, request: BrowserExternalAppRequest(
+            url: address, origin: origin, userGesture: gesture, remembered: remembered)))
+    }
+}
+
+extension WebPage {
+    private func forgetQuestions() {
+        if let dialog {
+            self.dialog = nil
+            try? dialog.deferral?.complete()
+            tell(.javaScriptDialogReset(tab: tab))
+        }
+        let asked = permissions
+        permissions = []
+        for (index, permission) in asked.enumerated() {
+            permission.args.savesInProfile = false
+            permission.args.state = .deny
+            try? permission.deferral?.complete()
+            if index == 0 { tell(.permissionPromptDismissed(tab: tab, prompt: permission.prompt.id)) }
+        }
+    }
+
+    private func dialogOpening(_ args: CoreWebView2ScriptDialogOpeningEventArgs) {
+        guard let owner else { return }
+        let id = owner.nextID()
+        let kind: BrowserJavaScriptDialog.Kind = switch args.kind {
+        case .confirm: .confirm
+        case .prompt: .prompt
+        case .beforeunload: .beforeUnload
+        default: .alert
+        }
+        dialog = (id, args, try? args.getDeferral())
+        tell(.javaScriptDialog(tab: tab, dialog: BrowserJavaScriptDialog(
+            id: id, kind: kind, message: args.message, defaultPrompt: args.defaultText, origin: args.uri, isReload: false)))
+    }
+
+    private func answerDialog(_ id: Int, accepted: Bool, text: String?) {
+        guard let dialog, dialog.id == id else { return }
+        self.dialog = nil
+        if accepted {
+            if let text, dialog.args.kind == .prompt { dialog.args.resultText = text }
+            try? dialog.args.accept()
+        }
+        try? dialog.deferral?.complete()
+    }
+
+    private func permissionRequested(_ args: CoreWebView2PermissionRequestedEventArgs) {
+        guard let owner, let name = WebPageRules.permission(args.permissionKind) else { return }
+        args.handled = true
+        let prompt = BrowserPermissionPrompt(id: owner.nextID(), origin: args.uri, permissions: [name])
+        permissions.append((prompt, args, try? args.getDeferral()))
+        if permissions.count == 1 { tell(.permissionPrompt(tab: tab, prompt: prompt)) }
+    }
+
+    private func answerPermission(_ id: Int, _ result: BrowserPermissionResult) {
+        guard let asked = permissions.first, asked.prompt.id == id else { return }
+        permissions.removeFirst()
+        asked.args.savesInProfile = result != .dismiss
+        asked.args.state = result == .allow ? .allow : .deny
+        try? asked.deferral?.complete()
+        guard let next = permissions.first?.prompt else { return }
+        Task { [weak self] in
+            guard let self, self.permissions.first?.prompt.id == next.id else { return }
+            self.tell(.permissionPrompt(tab: self.tab, prompt: next))
+        }
+    }
+
+    private func downloadStarting(_ args: CoreWebView2DownloadStartingEventArgs) {
+        guard let owner, let operation = args.downloadOperation else { return }
+        args.handled = true
+        let path = args.resultFilePath
+        if refusesDownloads {
+            args.cancel = true
+            return tell(.remoteDownloadStopped(tab: tab, fileName: Self.fileName(of: path)))
+        }
+        let id = owner.nextID()
+        downloads[id] = operation
+        operation.bytesReceivedChanged.addHandler { [weak self] _, _ in self?.downloadMoved(id) }
+        operation.stateChanged.addHandler { [weak self] _, _ in self?.downloadChanged(id) }
+        tellDownload(id, operation, .started)
+    }
+
+    private func downloadMoved(_ id: Int) {
+        guard let operation = downloads[id], operation.state == .inProgress else { return }
+        if let told = downloadsTold[id], ContinuousClock.now - told < .milliseconds(500) { return }
+        tellDownload(id, operation, .inProgress)
+    }
+
+    private func downloadChanged(_ id: Int) {
+        guard let operation = downloads[id] else { return }
+        let state = WebPageRules.downloadState(operation.state, operation.interruptReason)
+        guard state != .inProgress else { return }
+        downloads[id] = nil
+        tellDownload(id, operation, state)
+        downloadsTold[id] = nil
+    }
+
+    private static func fileName(of path: String) -> String { PathRules.windows.names(path).last ?? path }
+
+    private func tellDownload(_ id: Int, _ operation: CoreWebView2DownloadOperation, _ state: BrowserDownload.State) {
+        downloadsTold[id] = .now
+        let path = operation.resultFilePath
+        tell(.download(tab: tab, download: BrowserDownload(
+            id: id, state: state, fileName: Self.fileName(of: path), path: path,
+            receivedBytes: operation.bytesReceived, totalBytes: max(0, operation.totalBytesToReceive), url: operation.uri)))
+    }
+
+    private func processFailed(_ args: CoreWebView2ProcessFailedEventArgs) {
+        switch args.processFailedKind {
+        case .browserProcessExited:
+            owner?.browserEnded("exit status \(args.exitCode)")
+        case .renderProcessExited:
+            forgetQuestions()
+            isUnresponsive = false
+            isLoading = false
+            tellLoading()
+            let crash = WebPageRules.crash(args.reason)
+            tell(.pageCrashed(tab: tab, reason: crash.name, status: crash.status, code: Int(args.exitCode)))
+        case .renderProcessUnresponsive:
+            guard !isUnresponsive else { return }
+            isUnresponsive = true
+            tell(.responsiveness(tab: tab, isResponsive: false))
+            waitForAnswer()
+        default:
+            break
+        }
+    }
+
+    private func waitForAnswer() {
+        guard let core else { return }
+        Task { [weak self] in
+            let answered = (try? await core.executeScriptAsync("0")?.get()) != nil
+            guard answered, let self, self.isUnresponsive else { return }
+            self.isUnresponsive = false
+            self.tell(.responsiveness(tab: self.tab, isResponsive: true))
+        }
+    }
+}
+
+extension WebPage {
+    private static let devToolsEvents = [
+        "Page.frameNavigated", "Page.frameStartedNavigating", "Page.frameStoppedLoading", "Page.loadEventFired",
+        "Page.frameAttached", "Page.frameDetached", "Page.navigatedWithinDocument", "Page.fileChooserOpened",
+        "Runtime.consoleAPICalled", "Runtime.exceptionThrown", "Runtime.bindingCalled", "Log.entryAdded",
+        "Network.requestWillBeSent", "Network.responseReceived", "Network.requestServedFromCache",
+        "Network.loadingFinished", "Network.loadingFailed",
+        "Target.attachedToTarget", "Target.detachedFromTarget",
+        "Overlay.inspectNodeRequested", "Overlay.inspectModeCanceled"
+    ]
+
+    private func followDevTools(_ core: CoreWebView2) throws {
+        for name in Self.devToolsEvents {
+            guard let receiver = try core.getDevToolsProtocolEventReceiver(name) else { continue }
+            receiver.devToolsProtocolEventReceived.addHandler { [weak self] _, args in
+                guard let self, let args else { return }
+                self.tell(.devTools(tab: self.tab, message: WebPageRules.devToolsEvent(
+                    name, params: args.parameterObjectAsJson, session: args.sessionId)))
+            }
+            receivers.append(receiver)
+        }
+    }
+
+    private func devTools(_ core: CoreWebView2, _ message: String) {
+        guard let request = WebPageRules.devToolsRequest(message) else { return }
+        noteEmulation(request.method, session: request.session)
+        do {
+            let answer = if let session = request.session {
+                try core.callDevToolsProtocolMethodForSessionAsync(session, request.method, request.params)
+            } else {
+                try core.callDevToolsProtocolMethodAsync(request.method, request.params)
+            }
+            Task { [weak self] in
+                do {
+                    self?.answered(WebPageRules.devToolsAnswer(request.id, result: try await answer?.get() ?? ""))
+                } catch {
+                    self?.answered(WebPageRules.devToolsFailure(request.id, message: "\(error)"))
+                }
+            }
+        } catch {
+            answered(WebPageRules.devToolsFailure(request.id, message: "\(error)"))
+        }
+    }
+
+    private func answered(_ message: String) {
+        tell(.devTools(tab: tab, message: message))
+    }
+
+    private func find(_ core: CoreWebView2, _ text: String, forward: Bool, matchCase: Bool, next: Bool) {
+        guard let find = finder ?? core.find else { return }
+        if finder == nil {
+            finder = find
+            find.matchCountChanged.addHandler { [weak self] _, _ in self?.tellFind() }
+            find.activeMatchIndexChanged.addHandler { [weak self] _, _ in self?.tellFind() }
+        }
+        if next, let findOptions, findOptions == (text, matchCase) {
+            if forward { try? find.findNext() } else { try? find.findPrevious() }
+            return
+        }
+        guard !text.isEmpty, let options = try? core.environment?.createFindOptions() else { return stopFinding() }
+        options.findTerm = text
+        options.isCaseSensitive = matchCase
+        options.shouldHighlightAllMatches = true
+        options.suppressDefaultFindDialog = true
+        findOptions = (text, matchCase)
+        let started = try? find.startAsync(options)
+        Task { [weak self] in
+            try? await started?.get()
+            guard let self, let now = self.findOptions, now == (text, matchCase) else { return }
+            self.tellFind()
+        }
+    }
+
+    private func stopFinding() {
+        guard findOptions != nil else { return }
+        findOptions = nil
+        try? finder?.stop()
+    }
+
+    private func tellFind() {
+        guard findOptions != nil, let find = finder else { return }
+        tell(.findResult(tab: tab, result: BrowserFindResult(
+            matches: max(0, Int(find.matchCount)), activeMatch: max(0, Int(find.activeMatchIndex)), isFinal: true)))
+    }
+
+    private func zoom(_ action: BrowserZoomAction) {
+        owner?.setZoom(WebPageZoom.after(action, at: zoomPercent), of: address, profile: profile)
+    }
+
+    func applySiteZoom() {
+        guard let percent = owner?.zoomPercent(of: address, profile: profile), percent != zoomPercent else { return }
+        zoomPercent = percent
+        applyZoom()
+        tell(.zoomLevel(tab: tab, percent: percent))
+    }
+
+    private func applyZoom() {
+        guard let core, !isEmulated else { return }
+        let call = zoomPercent == 100
+            ? try? core.callDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}")
+            : try? core.callDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride", WebPageZoom.metrics(
+                width: view.actualWidth, height: view.actualHeight, percent: zoomPercent))
+        Task { _ = try? await call?.get() }
+    }
+
+    private func noteEmulation(_ method: String, session: String?) {
+        guard session == nil else { return }
+        switch method {
+        case "Emulation.setDeviceMetricsOverride": isEmulated = true
+        case "Emulation.clearDeviceMetricsOverride":
+            isEmulated = false
+            if zoomPercent != 100 {
+                Task { [weak self] in self?.applyZoom() }
+            }
+        default: break
+        }
+    }
+
+    private func sizeChanged() {
+        if zoomPercent != 100, view.actualWidth > 0, view.actualHeight > 0 { applyZoom() }
+    }
+}

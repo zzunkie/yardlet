@@ -1,0 +1,48 @@
+diff --git a/swiftwinrt/Resources/Support/Runtime+Swift.swift b/swiftwinrt/Resources/Support/Runtime+Swift.swift
+index d499eed..5b0659f 100644
+--- a/swiftwinrt/Resources/Support/Runtime+Swift.swift
++++ b/swiftwinrt/Resources/Support/Runtime+Swift.swift
+@@ -25,12 +25,42 @@ public func RoGetActivationFactory<Factory: IInspectable>(_ activatableClassId:
+   var iid = Factory.IID
+   let (factory) = try ComPtrs.initialize(to: C_IInspectable.self) { factoryAbi in
+     try activatableClassId.withHStringRef { activatableClassIdHStr in
+-      try CHECKED(RoGetActivationFactory(activatableClassIdHStr, &iid, &factoryAbi))
++      let result = RoGetActivationFactory(activatableClassIdHStr, &iid, &factoryAbi)
++      if result < 0, getActivationFactoryFromLibrary(activatableClassId, activatableClassIdHStr, &iid, &factoryAbi) { return }
++      try CHECKED(result)
+     }
+   }
+   return try factory!.queryInterface()
+ }
+ 
++private typealias DllGetActivationFactory = @convention(c) (HSTRING?, UnsafeMutablePointer<UnsafeMutablePointer<C_IActivationFactory>?>) -> HRESULT
++
++// An unpackaged app has no registration for a component it ships itself. As C++/WinRT and C#/WinRT do, look for the
++// class in a library named after its namespace, from the longest name to the shortest.
++private func getActivationFactoryFromLibrary(
++  _ activatableClassId: StaticString, _ activatableClassIdHStr: HSTRING?, _ iid: inout WindowsFoundation.IID,
++  _ result: inout UnsafeMutableRawPointer?
++) -> Bool {
++  var name = activatableClassId.description
++  while let dot = name.lastIndex(of: ".") {
++    name = String(name[..<dot])
++    let library = "\(name).dll".withCString(encodedAs: UTF16.self) {
++      LoadLibraryExW($0, nil, DWORD(LOAD_LIBRARY_SEARCH_DEFAULT_DIRS))
++    }
++    guard let library else { continue }
++    guard let address = GetProcAddress(library, "DllGetActivationFactory") else {
++      FreeLibrary(library)
++      continue
++    }
++    var factory: UnsafeMutablePointer<C_IActivationFactory>?
++    guard unsafeBitCast(address, to: DllGetActivationFactory.self)(activatableClassIdHStr, &factory) >= 0,
++          let factory else { continue }
++    defer { _ = factory.pointee.lpVtbl.pointee.Release(factory) }
++    if factory.pointee.lpVtbl.pointee.QueryInterface(factory, &iid, &result) >= 0 { return true }
++  }
++  return false
++}
++
+ 
+ // ISwiftImplemented is a marker interface for code-gen types which are created by swift/winrt. It's used to QI
+ // an IUnknown VTABLE to see whether we can unwrap this type as a known swift object. The class is marked final
