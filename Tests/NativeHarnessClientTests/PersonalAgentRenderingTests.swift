@@ -1379,8 +1379,8 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 try Self.assertTime(time(9 * 60 + 7), between: "I will draft the deposit question",
                                     and: "This reply came without a time.", in: rows, at: size)
                 XCTAssertFalse(rows.contains { $0.text == L10n.string("Reply") }, "No reply nests inside a thread")
-                XCTAssertEqual(PersonalAgentDayDivider.text(for: at(9 * 60), now: at(9 * 60 + 10)), L10n.string("Today"))
-                XCTAssertEqual(PersonalAgentDayDivider.text(for: at(-120), now: at(9 * 60 + 10)), L10n.string("Yesterday"))
+                XCTAssertEqual(MessageTimeText.day(at(9 * 60), now: at(9 * 60 + 10)), L10n.string("Today"))
+                XCTAssertEqual(MessageTimeText.day(at(-120), now: at(9 * 60 + 10)), L10n.string("Yesterday"))
             }
         }
     }
@@ -1417,15 +1417,9 @@ final class PersonalAgentRenderingTests: XCTestCase {
     func testADayStartsAfterAMessageWithoutATime() {
         let today = Calendar.current.startOfDay(for: Date()).addingTimeInterval(9 * 3600)
         let yesterday = today.addingTimeInterval(-86_400)
-        func messages(_ dates: [Date?]) -> [PersonalAgentMessage] {
-            dates.enumerated().map { index, date in
-                PersonalAgentMessage(id: "m\(index)", author: .agent, text: "Message \(index)", createdAt: date,
-                                     isDeleted: false, attachments: [])
-            }
-        }
-        XCTAssertEqual(PersonalAgentDayDivider.days(in: messages([yesterday, nil, today])), [yesterday, nil, today])
-        XCTAssertEqual(PersonalAgentDayDivider.days(in: messages([nil, today])), [nil, today])
-        XCTAssertEqual(PersonalAgentDayDivider.days(in: messages([today, nil, today.addingTimeInterval(60)])), [today, nil, nil])
+        XCTAssertEqual(MessageTimeText.newDays(in: [yesterday, nil, today]), [yesterday, nil, today])
+        XCTAssertEqual(MessageTimeText.newDays(in: [nil, today]), [nil, today])
+        XCTAssertEqual(MessageTimeText.newDays(in: [today, nil, today.addingTimeInterval(60)]), [today, nil, nil])
     }
 
     private static let actionWords: Set<String> = [L10n.string("Copy message"), L10n.string("Reply")]

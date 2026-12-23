@@ -1,0 +1,95 @@
+import Foundation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+final class AgentFileDialog {
+    private static let textLimit = 200_000
+
+    private let file: PersonalAgentPreviewFile
+    private let windowHandle: @MainActor () -> UInt64
+    private let dialog = ContentDialog()
+    private let slot = Border()
+    private let problem = ConnectorSetupParts.problem()
+
+    static func open(_ file: PersonalAgentPreviewFile, over owner: FrameworkElement,
+                     windowHandle: @escaping @MainActor () -> UInt64) async {
+        guard let root = owner.xamlRoot else { return }
+        let viewer = AgentFileDialog(file, windowHandle: windowHandle)
+        await viewer.show(over: owner, root: root)
+    }
+
+    private init(_ file: PersonalAgentPreviewFile, windowHandle: @escaping @MainActor () -> UInt64) {
+        self.file = file
+        self.windowHandle = windowHandle
+    }
+
+    private func show(over owner: FrameworkElement, root: XamlRoot) async {
+        let width = min(900, max(320, Double(root.size.width) - 160))
+        let height = min(640, max(240, Double(root.size.height) - 240))
+        for name in ["ContentDialogMaxWidth", "ContentDialogMaxHeight"] { _ = dialog.resources?.insert(name, 100_000.0) }
+        slot.width = width
+        slot.height = height
+        dialog.title = file.url.lastPathComponent
+        dialog.content = ConnectorSetupParts.column(spacing: 8, [problem, slot])
+        dialog.primaryButtonText = L10n.string("Save…")
+        dialog.closeButtonText = L10n.string("Done")
+        dialog.defaultButton = .close
+        dialog.xamlRoot = root
+        dialog.requestedTheme = owner.actualTheme
+        dialog.primaryButtonClick.addHandler { [weak self] _, args in
+            args?.cancel = true
+            self?.save()
+        }
+        slot.child = SidePanelParts.loading(L10n.string("Loading…"))
+        let reading = Task { [weak self] in
+            guard let self else { return }
+            self.slot.child = await Self.preview(of: self.file.url)
+        }
+        _ = try? await dialog.showAsync()?.get()
+        reading.cancel()
+        slot.child = nil
+    }
+
+    private func save() {
+        guard let place = WindowsFolderPicker.chooseSavePlace(window: windowHandle(), title: L10n.string("Save"),
+                                                              name: file.url.lastPathComponent) else { return }
+        do {
+            try Data(contentsOf: file.url).write(to: place, options: .atomic)
+            ConnectorSetupParts.show(nil, in: problem)
+        } catch {
+            ConnectorSetupParts.show(L10n.string("The attachment could not be saved."), in: problem)
+        }
+    }
+
+    private static func preview(of file: URL) async -> UIElement {
+        let name = file.lastPathComponent
+        let unavailable: @MainActor () -> UIElement = {
+            SidePanelParts.emptyState(title: L10n.string("Preview unavailable for this file"), detail: nil,
+                                      glyph: RailCards.glyph(file))
+        }
+        if let media = WorkspaceFileMedia(file) {
+            return switch media.kind {
+            case .image: FilePreviews.image(media.url, name: name, unavailable: unavailable)
+            case .pdf: PDFPages.view(media.url, name: name, unavailable: unavailable)
+            case .movie, .audio: FilePreviews.film(media.url, name: name, unavailable: unavailable)
+            }
+        }
+        let folder = file.deletingLastPathComponent()
+        let kind = WorkspaceFilePreviewKind(path: name)
+        let read = await Task.detached(priority: .userInitiated) { () -> (WorkspaceFilePreview, String)? in
+            let location = WorkspaceFileLocation(relativePath: name)
+            guard let document = try? WorkspaceFileService.read(location, in: folder) else { return nil }
+            return (kind.map { WorkspaceFilePreview.read(document, as: $0) } ?? .sourceOnly, document.text)
+        }.value
+        switch read {
+        case let (.markdown(markdown), _)?: return FilePreviews.markdown(markdown, name: name, links: ConversationLinks())
+        case let (.table(table), _)?: return FilePreviews.table(table, name: name)
+        case let (.sourceOnly, text)?:
+            let lines = SidePanelParts.code(String(text.prefix(textLimit)), tone: .primary)
+            return FilePreviews.scroller(lines, name: name, sideways: true)
+        case nil: return unavailable()
+        }
+    }
+}

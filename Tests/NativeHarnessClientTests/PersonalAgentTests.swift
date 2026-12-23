@@ -144,6 +144,40 @@ final class PersonalAgentTests: XCTestCase {
         await center.disconnect()
     }
 
+    func testTheSectionStaysAsItWasLeftAndReadsNothingWhileFolded() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("PersonalAgentsSection")))
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+                             runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false,
+                                                                      loadsPersistedSelections: false),
+                             preferences: defaults, restoresIndexOnLaunch: false)
+        addTeardownBlock { await model.shutdown() }
+        let agent = fixtureAgent()
+        let reader = FixturePersonalAgentReader(agents: [agent])
+        func section() -> PersonalAgentsWindowState {
+            PersonalAgentsWindowState(model: model, center: PersonalAgentCenter(), providers: [.dots { reader }], defaults: defaults)
+        }
+        let window = section()
+        XCTAssertFalse(window.isExpanded)
+        await window.load()
+        XCTAssertFalse(window.center.hasLoaded, "A folded section starts no agent service")
+
+        window.isExpanded = true
+        await window.load()
+        XCTAssertEqual(window.names, [agent.id: agent.name])
+        XCTAssertTrue(section().isExpanded)
+        window.choose(account: "gone")
+        XCTAssertEqual(window.accountID, AccountChoice.nativeID(for: .codex), "An account that is not listed is not chosen")
+
+        window.isExpanded = false
+        await window.load()
+        let stopped = await reader.didStop()
+        XCTAssertTrue(stopped)
+        defaults.set("account", forKey: PersonalAgentNotificationPreference.accountKey)
+        XCTAssertFalse(section().isExpanded, "What the person folded stays folded")
+        defaults.removeObject(forKey: PersonalAgentsWindowState.shownKey)
+        XCTAssertTrue(section().isExpanded, "Whoever has agents finds the section open")
+    }
+
     func testLateAccountReadCannotReplaceTheNewSelection() async {
         let center = PersonalAgentCenter()
         let delayed = FixturePersonalAgentReader(agents: [fixtureAgent()], delay: true)

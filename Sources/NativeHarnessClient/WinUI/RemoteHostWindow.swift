@@ -172,7 +172,7 @@ final class RemoteHostWindow {
             detail?.show(.mail)
         case .calendar:
             detail?.show(.calendar)
-        case .settings, .archived, .schedules, .split, .remoteTask:
+        case .settings, .archived, .schedules, .split, .remoteTask, .personalAgent:
             break
         }
     }

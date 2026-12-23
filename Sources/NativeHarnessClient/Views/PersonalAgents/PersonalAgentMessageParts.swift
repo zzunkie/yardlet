@@ -38,31 +38,10 @@ struct PersonalAgentDayDivider: View {
     let date: Date
     @Environment(\.yardletInterfaceScale) private var scale
 
-    static func days(in messages: [PersonalAgentMessage], calendar: Calendar = .current) -> [Date?] {
-        var last: Date?
-        return messages.map { message in
-            guard let date = message.createdAt else { return nil }
-            defer { last = date }
-            guard let last else { return date }
-            return calendar.isDate(date, inSameDayAs: last) ? nil : date
-        }
-    }
-
-    static func text(for date: Date, now: Date = Date(), calendar: Calendar = .current,
-                     locale: Locale = .autoupdatingCurrent) -> String {
-        if calendar.isDate(date, inSameDayAs: now) { return L10n.string("Today") }
-        if let yesterday = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: yesterday) {
-            return L10n.string("Yesterday")
-        }
-        var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone).month(.abbreviated).day()
-        if calendar.component(.year, from: date) != calendar.component(.year, from: now) { style = style.year() }
-        return date.formatted(style)
-    }
-
     var body: some View {
         HStack(spacing: 10) {
             rule
-            Text(Self.text(for: date))
+            Text(MessageTimeText.day(date))
                 .font(.yardlet(.caption, scale: scale).weight(.medium))
                 .foregroundStyle(.tertiary)
                 .lineLimit(1)

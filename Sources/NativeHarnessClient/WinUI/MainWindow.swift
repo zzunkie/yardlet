@@ -63,8 +63,12 @@ final class MainWindow {
     private var isShowingMail = false
     private var calendar: CalendarPane?
     private var isShowingCalendar = false
+    private let agents: PersonalAgentsWindowState?
+    private var agentPane: AgentPane?
+    private var agentsKey: String?
+    private var agentsLoading: Task<Void, Never>?
     private let updater: WindowsUpdater?
-    private enum Shown { case task, newTask, remote, other }
+    private enum Shown { case task, newTask, remote, agent, other }
     private var shown = Shown.task {
         didSet {
             model.setShowsTasks(showsTasks, inWindow: windowID)
@@ -81,6 +85,7 @@ final class MainWindow {
         self.directory = directory
         self.updater = updater
         signIn = HarnessSignIn(model: model)
+        agents = Self.makeAgents(model)
         conversations = TaskConversations(model: model, log: QAEventLog.shared)
     }
 
@@ -122,7 +127,8 @@ final class MainWindow {
         let hosts = SidebarHostSource(
             directory: directory, localName: ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows",
             actions: { [weak self] hostID in self?.hostTaskActions(hostID) })
-        let sidebar = TaskSidebar(source: .local(model), actions: actions, account: accountSource(), hosts: hosts)
+        let sidebar = TaskSidebar(source: .local(model), actions: actions, account: accountSource(), hosts: hosts,
+                                  agents: makeAgentRows())
         sidebar.onChoose = { [weak self] place in self?.show(place) }
         actions.onNewNestedTask = { [weak self] session in
             guard let self else { return }
@@ -183,7 +189,8 @@ final class MainWindow {
             case .home: self?.showHome()
             case let .session(id): self?.show(.task(id))
             case let .split(id): self?.show(.split(id))
-            case .personalAgent, .remoteTask: break
+            case let .personalAgent(identity): self?.show(.personalAgent(identity))
+            case .remoteTask: break
             }
         }
         keys.newTab = { [weak self] in self?.showHome() }
@@ -199,11 +206,12 @@ final class MainWindow {
             return switch self.shown {
             case .task: self.surface.sidePanel
             case .remote: self.shownHost.flatMap { self.hostDetails[$0] }?.panel
-            case .newTask, .other: nil
+            case .newTask, .agent, .other: nil
             }
         }
         keys.focusMessage = { [weak self] in
             if self?.shown == .task { self?.surface.composer.focus() }
+            if self?.shown == .agent { self?.agentPane?.focus() }
         }
         keys.goBack = { [weak self] in self?.goBack() }
         keys.goForward = { [weak self] in self?.goForward() }
@@ -213,7 +221,7 @@ final class MainWindow {
             switch self.shown {
             case .task: self.surface.composer.openModelMenu()
             case .newTask: self.newTask?.openModelMenu()
-            case .remote, .other: break
+            case .remote, .agent, .other: break
             }
         }
         keys.openSettings = { [weak self] in self?.showSettings() }
@@ -236,7 +244,7 @@ final class MainWindow {
             switch self.shown {
             case .task: return self.surface.openFind()
             case .remote: return self.shownHost.flatMap { self.hostDetails[$0] }?.openFind() ?? false
-            case .newTask, .other: return false
+            case .newTask, .agent, .other: return false
             }
         }
         keys.findNext = { [weak self] backward in
@@ -244,7 +252,7 @@ final class MainWindow {
             switch self.shown {
             case .task: return self.surface.timeline.findNext(backward: backward)
             case .remote: return self.shownHost.flatMap { self.hostDetails[$0] }?.findNext(backward: backward) ?? false
-            case .newTask, .other: return false
+            case .newTask, .agent, .other: return false
             }
         }
         WebPageKeys.window = { [weak keys] press in keys?.take(press) ?? false }
@@ -278,6 +286,7 @@ final class MainWindow {
             followReviewRequests()
             followMail()
             followCalendar()
+            followAgents()
             followPairedHosts()
             followTabs()
             if shown != .other { showItem(model.splits.selection) }
@@ -335,6 +344,8 @@ final class MainWindow {
             stopPicker()
             newTask?.hide()
             showOther((calendar ?? makeCalendar()).view)
+        case let .personalAgent(identity):
+            showAgent(identity)
         }
     }
 
@@ -351,6 +362,7 @@ final class MainWindow {
         case let .session(id): show(.task(id))
         case let .remoteTask(ref) where hostDetail(ref.hostID) != nil: showRemoteTask(ref.hostID, id: ref.taskID)
         case .split: showSplit()
+        case let .personalAgent(identity) where agents != nil: showAgent(identity)
         case .home, .personalAgent, .remoteTask: showHome()
         }
     }
@@ -419,7 +431,8 @@ final class MainWindow {
         }
         let tabs = WindowTabProjection.tabs(
             splits.tabs, sessions: model.store.sessions, splits: splits.splits, details: model.taskAttentionDetails,
-            shellBusy: model.shellBusySessionIDs, pinned: splits.pinnedTabs, remoteTasks: remoteTitles)
+            shellBusy: model.shellBusySessionIDs, pinned: splits.pinnedTabs, agentNames: agents?.names ?? [:],
+            unreadAgents: Set(model.personalAgentWatch.unread.keys), remoteTasks: remoteTitles)
         return (WindowTabRow.Drawing(tabs: tabs, selection: isShowingTab ? selection : nil,
                                      canReopenClosed: splits.canReopenClosedTab), true, selection, split, nil, history)
     }
@@ -490,6 +503,7 @@ final class MainWindow {
         switch shown {
         case .task: surface.composer.focus()
         case .newTask: newTask?.focus()
+        case .agent: agentPane?.focus()
         case .remote, .other: break
         }
     }
@@ -645,7 +659,7 @@ final class MainWindow {
             case .task: .localTask
             case .newTask: .home
             case .remote: .remoteTask
-            case .other: .settings
+            case .agent, .other: .settings
             }
             FeedbackDialog.open(.feedback(surface: surface), from: self.root)
         },
@@ -742,6 +756,7 @@ final class MainWindow {
         chrome?.body.child = element
         showMail(element === mail?.view)
         showCalendar(element === calendar?.view)
+        if element !== agentPane?.view { agentPane?.hide() }
         if let content, placedContent !== content {
             hostContent.child = content
             placedContent = content
@@ -827,6 +842,78 @@ final class MainWindow {
             }), log: log)
         calendar = pane
         return pane
+    }
+
+    private static func makeAgents(_ model: AppModel) -> PersonalAgentsWindowState? {
+#if DEBUG
+        if let providers = StandInAgents.providers {
+            return PersonalAgentsWindowState(model: model, center: PersonalAgentCenter(), providers: providers)
+        }
+#endif
+        guard !QABackground.isOn else { return nil }
+        return PersonalAgentsWindowState(model: model, center: PersonalAgentCenter(
+            drafts: .live, preparer: PersonalAgentImagePreparation.live, responses: DotsResponseJournalFiles.live,
+            readings: model.personalAgentReadings))
+    }
+
+    private func makeAgentRows() -> SidebarAgents? {
+        agents.map { agents in
+            SidebarAgents(agents, watch: model.personalAgentWatch, doors: .init(
+                open: { [weak self] in self?.show(.personalAgent($0)) },
+                openInNewTab: { [weak self] in self?.openInNewTab(.personalAgent($0)) },
+                accounts: { [weak self] in self?.showAgentAccounts() }))
+        }
+    }
+
+    private func showAgentAccounts() {
+        showSettings()
+        settings?.show(.accounts)
+    }
+
+    private func followAgents() {
+        guard let agents else { return }
+        agents.follow(model.personalAgentWatch)
+        followAgentSource()
+        followAgentReveal()
+    }
+
+    private func followAgentSource() {
+        guard let agents else { return }
+        let key = withObservationTracking { agents.loadKey } onChange: { [weak self] in
+            Task { @MainActor in self?.followAgentSource() }
+        }
+        guard key != agentsKey else { return }
+        agentsKey = key
+        agentsLoading?.cancel()
+        agentsLoading = Task { await agents.load() }
+    }
+
+    private func followAgentReveal() {
+        let reveal = withObservationTracking { model.personalAgentReveal } onChange: { [weak self] in
+            Task { @MainActor in self?.followAgentReveal() }
+        }
+        guard let reveal else { return }
+        model.personalAgentReveal = nil
+        agents?.choose(account: reveal.accountChoiceID)
+        show(.personalAgent(reveal.agent))
+    }
+
+    private func showAgent(_ identity: PersonalAgentIdentity) {
+        guard let agents else { return showHome() }
+        leaveRemote()
+        stopPicker()
+        newTask?.hide()
+        panes.release()
+        follow(.personalAgent(identity))
+        header?.show(nil)
+        let pane = agentPane ?? AgentPane(agents, doors: .init(
+            accounts: { [weak self] in self?.showAgentAccounts() }, openWeb: { WindowsBrowser.openLink($0) },
+            windowHandle: { [weak self] in self?.windowHandle ?? 0 }), log: log)
+        agentPane = pane
+        setBody(pane.view)
+        pane.show(identity)
+        shown = .agent
+        sidebar?.choose(.personalAgent(identity))
     }
 
     private func startTask(about reference: String) {
@@ -1100,6 +1187,7 @@ final class MainWindow {
         model.setShowsTasks(false, inWindow: windowID)
         model.mailbox.setVisible(false, window: windowID)
         if isShowingCalendar { calendar?.hide() }
+        agentPane?.windowHidden(true)
         panes.setPaused(true)
         newTask?.isInTray = true
         saveWindowState()
@@ -1148,6 +1236,7 @@ final class MainWindow {
         model.setShowsTasks(showsTasks, inWindow: windowID)
         if isShowingMail { model.mailbox.setVisible(true, window: windowID) }
         if isShowingCalendar { calendar?.show() }
+        agentPane?.windowHidden(false)
         panes.setPaused(!showsTasks)
         newTask?.isInTray = false
     }

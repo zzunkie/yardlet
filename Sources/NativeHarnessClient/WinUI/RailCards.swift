@@ -403,7 +403,7 @@ struct RailCards {
         }
     }
 
-    private static func glyph(_ url: URL) -> String {
+    static func glyph(_ url: URL) -> String {
         switch url.pathExtension.lowercased() {
         case "png", "jpg", "jpeg", "gif", "webp", "svg", "heic": "\u{E8B9}"
         case "mp4", "mov", "webm": "\u{E714}"

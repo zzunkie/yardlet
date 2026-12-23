@@ -13,12 +13,14 @@ enum SidebarPlace: Equatable {
     case schedules
     case mail
     case calendar
+    case personalAgent(PersonalAgentIdentity)
 
     init?(_ item: WindowItem) {
         switch item {
         case let .session(id): self = .task(id)
         case let .split(id): self = .split(id)
-        case .home, .personalAgent, .remoteTask: return nil
+        case let .personalAgent(identity): self = .personalAgent(identity)
+        case .home, .remoteTask: return nil
         }
     }
 
@@ -26,6 +28,7 @@ enum SidebarPlace: Equatable {
         switch self {
         case let .task(id): .session(id)
         case let .split(id): .split(id)
+        case let .personalAgent(identity): .personalAgent(identity)
         case .home, .remoteTask, .settings, .archived, .schedules, .mail, .calendar: nil
         }
     }
@@ -66,6 +69,7 @@ final class TaskSidebar {
     private var query: String?
     private(set) var chosen: SidebarPlace?
     private var generation = 0
+    private let agents: SidebarAgents?
 
     private let places = SidebarList()
     private let mailRow = SidebarMailRow()
@@ -101,10 +105,12 @@ final class TaskSidebar {
     private var collapsedHosts: [String: Bool]
     private static let collapsedHostsKey = "Yardlet.sidebar.collapsedHosts"
 
-    init(source: TaskSource, actions: TaskActions, footer: FrameworkElement, hosts: SidebarHostSource? = nil) {
+    init(source: TaskSource, actions: TaskActions, footer: FrameworkElement, hosts: SidebarHostSource? = nil,
+         agents: SidebarAgents? = nil) {
         self.source = source
         self.actions = actions
         self.hosts = hosts
+        self.agents = agents
         disclosure = source.managesProjects ? SidebarDisclosureStore() : SidebarDisclosureStore(defaults: nil)
         local = SidebarTaskBody(actions: actions, disclosure: disclosure, managesProjects: source.managesProjects)
         collapsedHosts = hosts == nil ? [:]
@@ -113,9 +119,10 @@ final class TaskSidebar {
         follow()
     }
 
-    convenience init(source: TaskSource, actions: TaskActions, account: SidebarAccountSource, hosts: SidebarHostSource) {
+    convenience init(source: TaskSource, actions: TaskActions, account: SidebarAccountSource, hosts: SidebarHostSource,
+                     agents: SidebarAgents?) {
         let footer = SidebarAccountFooter(source: account)
-        self.init(source: source, actions: actions, footer: footer.view, hosts: hosts)
+        self.init(source: source, actions: actions, footer: footer.view, hosts: hosts, agents: agents)
         self.footer = footer
     }
 
@@ -169,6 +176,7 @@ final class TaskSidebar {
 
     private func markChosen() {
         places.choose(placeRows.first { $0.place == chosen }?.key)
+        agents?.choose(chosen?.item?.personalAgent)
         let rowKey: String? = if case let .remoteTask(hostID, id) = chosen { Self.remoteKey(hostID, id) }
             else { chosen?.item.flatMap(SidebarRowKey.key) }
         pinned.choose(rowKey)
@@ -194,8 +202,7 @@ final class TaskSidebar {
     private static func remoteKey(_ hostID: String, _ id: UUID) -> String { "remote:\(hostID)|\(id.uuidString)" }
 
     private func make(footer: FrameworkElement) {
-        for height in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 0, gridUnitType: .auto),
-                       GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto] {
             let row = RowDefinition()
             row.height = height
             view.rowDefinitions.append(row)
@@ -221,8 +228,13 @@ final class TaskSidebar {
         places.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         view.children.append(places.view)
 
+        if let agents {
+            try? Grid.setRow(agents.view, 1)
+            view.children.append(agents.view)
+        }
+
         let searchRow = makeSearch()
-        try? Grid.setRow(searchRow, 1)
+        try? Grid.setRow(searchRow, 2)
         view.children.append(searchRow)
 
         lists.padding = Thickness(left: 0, top: 0, right: 0, bottom: 12)
@@ -270,7 +282,7 @@ final class TaskSidebar {
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         followPointer()
-        try? Grid.setRow(scroller, 2)
+        try? Grid.setRow(scroller, 3)
         view.children.append(scroller)
 
         let footerFrame = Border()
@@ -278,7 +290,7 @@ final class TaskSidebar {
         footerFrame.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
         footerFrame.padding = Thickness(left: 0, top: 4, right: 0, bottom: 4)
         footerFrame.child = footer
-        try? Grid.setRow(footerFrame, 3)
+        try? Grid.setRow(footerFrame, 4)
         view.children.append(footerFrame)
     }
 

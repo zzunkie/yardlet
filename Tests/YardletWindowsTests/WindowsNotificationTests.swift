@@ -48,7 +48,8 @@ final class WindowsNotificationTests: XCTestCase {
     func testThePageHasTheNotificationsWindowsSends() {
         let context = YardletSettingsContext(defaults: defaults)
         XCTAssertEqual(YardletSettingCatalog.rows(in: .notifications, context: context).map(\.id), [
-            "turn_completion_notifications", "approval_notifications", "question_notifications", "notification_sound"
+            "personal_agent_messages", "turn_completion_notifications", "approval_notifications", "question_notifications",
+            "notification_sound"
         ])
     }
 }

@@ -18,6 +18,13 @@ extension AppModel {
             StandInCalendar.follow(calendar)
 #endif
         }
+        if QABackground.isOn {
+#if DEBUG
+            StandInAgents.follow(self)
+#endif
+        } else {
+            startPersonalAgentWatch()
+        }
         startRoutingEvaluationLoop()
         Task {
             await newestRuntimes.value

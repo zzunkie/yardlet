@@ -379,10 +379,6 @@ extension EnvironmentValues {
     }
 }
 
-extension PersonalAgentUnread {
-    var accessibilityName: String { L10n.string(self == .request ? "Needs your input" : "Unread") }
-}
-
 struct PersonalAgentUnreadMark: View {
     let watch: PersonalAgentWatch
     var agent: PersonalAgentIdentity?
@@ -475,7 +471,7 @@ struct PersonalAgentConversationView: View {
                         ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 30)
                     }
                     let messages = conversation.visibleMessages
-                    let days = PersonalAgentDayDivider.days(in: messages)
+                    let days = MessageTimeText.newDays(in: messages.map(\.createdAt))
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
                         let previous = index == 0 ? nil : messages[index - 1]
                         let day = days[index]
@@ -672,7 +668,7 @@ struct PersonalAgentConversationView: View {
         HStack(alignment: .top, spacing: 10) {
             Group {
                 if startsRun {
-                    PersonalAgentAvatarView(name: author(message.author),
+                    PersonalAgentAvatarView(name: agent.name(of: message.author),
                                             data: message.author == .agent ? avatar : nil,
                                             sheet: message.author == .agent ? sheet : nil, plays: false,
                                             size: PersonalAgentBubble.avatarSize)
@@ -683,7 +679,7 @@ struct PersonalAgentConversationView: View {
             .frame(width: PersonalAgentBubble.avatarSize, height: PersonalAgentBubble.avatarSize)
             VStack(alignment: .leading, spacing: 4) {
                 if startsRun {
-                    Text(author(message.author))
+                    Text(agent.name(of: message.author))
                         .font(.parity(.caption, weight: .semibold, scale: scale))
                         .foregroundStyle(.secondary)
                         .padding(.leading, 2)
@@ -800,14 +796,6 @@ struct PersonalAgentConversationView: View {
         }
     }
 
-    private func author(_ value: PersonalAgentMessage.Author) -> String {
-        switch value {
-        case .person: L10n.string("You")
-        case .agent: agent.name
-        case let .other(name): name
-        case .unknown: L10n.string("Unknown sender")
-        }
-    }
 }
 
 struct PersonalAgentDetailsPanel: View {
@@ -1326,18 +1314,11 @@ private struct PersonalAgentFileChip: View {
                 .background(ParityTheme.subtleFill, in: Capsule())
             }
         }
-        .help(status.map { file.shownName + " · " + $0 } ?? file.shownName)
+        .help(file.stateName.map { file.shownName + " · " + $0 } ?? file.shownName)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(status.map { file.shownName + ", " + $0 } ?? file.shownName)
+        .accessibilityLabel(file.stateName.map { file.shownName + ", " + $0 } ?? file.shownName)
     }
 
-    private var status: String? {
-        switch file.state {
-        case .queued, .uploading: L10n.string("Uploading")
-        case .uploaded: nil
-        case let .failed(failure): failure == .uploadInterrupted ? L10n.string("Not uploaded") : L10n.string("Upload failed")
-        }
-    }
 }
 
 enum PersonalAgentBubble {
@@ -1376,7 +1357,7 @@ struct PersonalAgentBubbleTime: View {
 
     var body: some View {
         ZStack(alignment: alignsTrailing ? .bottomTrailing : .bottomLeading) {
-            Text(ConversationMessageTime.text(for: date))
+            Text(MessageTimeText.time(date))
                 .font(.yardlet(.caption, scale: scale))
                 .monospacedDigit()
                 .lineLimit(1)

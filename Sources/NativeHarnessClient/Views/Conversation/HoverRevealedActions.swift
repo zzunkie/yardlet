@@ -99,7 +99,7 @@ struct ConversationMessageTime: View {
         HoverRevealedAction {
             Group {
                 if revealsActions || isHovering {
-                    Text(Self.text(for: date))
+                    Text(MessageTimeText.time(date))
                         .help(date.formatted(date: .complete, time: .shortened))
                         .accessibilityLabel(date.formatted(date: .complete, time: .shortened))
                 } else {
@@ -113,19 +113,6 @@ struct ConversationMessageTime: View {
             .lineLimit(1)
             .fixedSize()
         }
-    }
-
-    static func text(for date: Date, now: Date = Date(), calendar: Calendar = .current,
-                     locale: Locale = .autoupdatingCurrent) -> String {
-        var style = Date.FormatStyle(locale: locale, calendar: calendar, timeZone: calendar.timeZone)
-            .hour().minute()
-        if !calendar.isDate(date, inSameDayAs: now) {
-            style = style.month(.abbreviated).day()
-            if calendar.component(.year, from: date) != calendar.component(.year, from: now) {
-                style = style.year()
-            }
-        }
-        return date.formatted(style)
     }
 }
 

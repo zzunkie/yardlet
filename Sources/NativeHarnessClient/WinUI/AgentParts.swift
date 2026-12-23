@@ -1,0 +1,149 @@
+import Foundation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+enum AgentParts {
+    static func remedy(for failure: PersonalAgentFailure, accounts: @escaping @MainActor () -> Void,
+                       retry: @escaping @MainActor () -> Void) -> Button {
+        let needsAccount = failure == .signInRequired || failure == .runtimeUnavailable
+        let title = L10n.string(needsAccount ? "Open Accounts" : failure == .accountChanged ? "Reconnect" : "Try again")
+        let button = SidePanelParts.segment(title, isOn: false, action: needsAccount ? accounts : retry)
+        button.horizontalAlignment = .left
+        return button
+    }
+
+    static func notice(_ words: String, isWorking: Bool = false, buttons: [FrameworkElement] = []) -> Border {
+        let line = Grid()
+        line.columnSpacing = 10
+        SidebarStyle.columns(line, [SidebarStyle.pixels(16), SidebarStyle.star, SidebarStyle.auto])
+        let mark: FrameworkElement = isWorking ? ConversationStyle.spinner(size: 14)
+            : ComposerParts.glyph(ConversationStyle.Glyph.error, size: 13)
+        line.children.append(mark)
+        let text = ConversationStyle.text(words, size: ConversationStyle.captionSize)
+        text.verticalAlignment = .center
+        try? Grid.setColumn(text, 1)
+        line.children.append(text)
+        if !buttons.isEmpty {
+            let row = ConnectorSetupParts.line(spacing: 6, buttons)
+            row.verticalAlignment = .center
+            try? Grid.setColumn(row, 2)
+            line.children.append(row)
+        }
+        let frame = Border()
+        frame.background = WindowsTheme.subtleFill.brush
+        frame.borderBrush = WindowsTheme.separator.brush
+        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        frame.cornerRadius = ConversationStyle.corners(12)
+        frame.padding = Thickness(left: 12, top: 8, right: 12, bottom: 8)
+        frame.child = line
+        return frame
+    }
+
+    static func chip(_ title: String, glyph: String, help: String? = nil,
+                     action: (@MainActor () -> Void)? = nil) -> Button {
+        let chip = ComposerParts.control(title: title, glyph: glyph, tint: WindowsTheme.text,
+                                         border: WindowsTheme.separator.brush) { $0.title.maxWidth = 320 }
+        chip.height = 28
+        chip.isEnabled = action != nil
+        chip.horizontalAlignment = .left
+        if let help { try? ToolTipService.setToolTip(chip, help) }
+        chip.click.addHandler { _, _ in action?() }
+        return chip
+    }
+
+    static func day(_ date: Date) -> Grid {
+        let line = Grid()
+        line.columnSpacing = 10
+        line.margin = Thickness(left: 0, top: 4, right: 0, bottom: 4)
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.star])
+        let words = ComposerParts.label(MessageTimeText.day(date), size: ConversationStyle.captionSize, color: WindowsTheme.tertiaryText)
+        let parts: [FrameworkElement] = [SidePanelParts.rule(), words, SidePanelParts.rule()]
+        for (column, part) in parts.enumerated() {
+            part.verticalAlignment = .center
+            try? Grid.setColumn(part, Int32(column))
+            line.children.append(part)
+        }
+        try? AutomationProperties.setName(line, date.formatted(date: .complete, time: .omitted))
+        return line
+    }
+}
+
+@MainActor
+final class AgentPictures: PersonalAgentThumbnailStore {
+    private static let readsAtOnce = 2
+    private static let kept = 64 * 1_048_576
+
+    private var pictures: [String: Data] = [:]
+    private var order: [String] = []
+    private var bytes = 0
+    private var failed: Set<String> = []
+    private var reading: [String: Task<Data?, Never>] = [:]
+    private var busy = 0
+    private var waiting: [CheckedContinuation<Void, Never>] = []
+
+    static func of(_ center: PersonalAgentCenter) -> AgentPictures {
+        if let store = center.thumbnailStore as? AgentPictures { return store }
+        let store = AgentPictures()
+        center.thumbnailStore = store
+        return store
+    }
+
+    func forgetFailures() { failed = [] }
+
+    func retry(_ attachment: PersonalAgentAttachment, for identity: PersonalAgentIdentity) {
+        if let key = Self.key(attachment, identity) { failed.remove(key) }
+    }
+
+    private static func key(_ attachment: PersonalAgentAttachment, _ identity: PersonalAgentIdentity) -> String? {
+        attachment.fileID.map { identity.roomKey + "/" + $0 }
+    }
+
+    func picture(_ attachment: PersonalAgentAttachment, for identity: PersonalAgentIdentity,
+                 in center: PersonalAgentCenter) async -> Data? {
+        guard attachment.isImage, !attachment.isLoading, let key = Self.key(attachment, identity), !failed.contains(key)
+        else { return nil }
+        if let known = pictures[key] { return known }
+        if let running = reading[key] { return await running.value }
+        let task = Task { [weak self, weak center] () -> Data? in
+            guard let self, let center else { return nil }
+            await self.start()
+            defer { self.finish() }
+            return await self.read(attachment, key: key, for: identity, in: center)
+        }
+        reading[key] = task
+        let data = await task.value
+        reading[key] = nil
+        return data
+    }
+
+    private func read(_ attachment: PersonalAgentAttachment, key: String, for identity: PersonalAgentIdentity,
+                      in center: PersonalAgentCenter) async -> Data? {
+        guard let agent = center.selected, agent.id == identity, let client = center.client else { return nil }
+        let generation = center.generation
+        let data = try? await client.image(attachment, for: agent)
+        guard generation == center.generation else { return nil }
+        guard let data, !data.isEmpty else {
+            failed.insert(key)
+            return nil
+        }
+        keep(data, key)
+        return data
+    }
+
+    private func keep(_ data: Data, _ key: String) {
+        pictures[key] = data
+        order.append(key)
+        bytes += data.count
+        while bytes > Self.kept, order.count > 1 { bytes -= pictures.removeValue(forKey: order.removeFirst())?.count ?? 0 }
+    }
+
+    private func start() async {
+        if busy < Self.readsAtOnce { busy += 1 } else { await withCheckedContinuation { waiting.append($0) } }
+    }
+
+    private func finish() {
+        if waiting.isEmpty { busy -= 1 } else { waiting.removeFirst().resume() }
+    }
+}

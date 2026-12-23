@@ -87,6 +87,117 @@ final class WindowsPersonalAgentTests: XCTestCase {
         XCTAssertFalse(left.contains { $0.hasSuffix(".tmp") })
     }
 
+    func testMessagesOfOneSpeakerStandTogetherUntilTheDayTurns() {
+        let morning = Date(timeIntervalSince1970: 1_790_000_000)
+        func message(_ id: String, _ author: PersonalAgentMessage.Author, after days: Double) -> PersonalAgentMessage {
+            PersonalAgentMessage(id: id, author: author, text: id, createdAt: morning.addingTimeInterval(days * 86_400),
+                                 isDeleted: false, attachments: [])
+        }
+        let rows = AgentMessage.rows(of: [message("1", .agent, after: 0), message("2", .agent, after: 0),
+                                          message("3", .person, after: 0), message("4", .agent, after: 0),
+                                          message("5", .agent, after: 2)], from: Self.agent, look: "v1")
+        XCTAssertEqual(rows.map(\.startsRun), [true, false, true, true, true])
+        XCTAssertEqual(rows.map(\.look), ["v1", "", "", "v1", "v1"])
+        XCTAssertEqual(rows.map { $0.day != nil }, [true, false, false, false, true])
+        XCTAssertEqual(rows.map(\.isFirst), [true, false, false, false, false])
+    }
+
+    func testPicturesStandApartFromFiles() {
+        let picture = PersonalAgentAttachment(fileID: "1", name: "desk.png", type: "file", mimeType: "image/png")
+        let sheet = PersonalAgentAttachment(fileID: "2", name: "sales.csv", type: "file", mimeType: "text/csv")
+        func row(isDeleted: Bool) -> AgentMessage? {
+            let message = PersonalAgentMessage(id: "m", author: .agent, text: "", createdAt: nil, isDeleted: isDeleted,
+                                               attachments: [picture, sheet])
+            return AgentMessage.rows(of: [message], from: Self.agent, look: "").first
+        }
+        XCTAssertEqual(row(isDeleted: false)?.pictures, [picture])
+        XCTAssertEqual(row(isDeleted: false)?.files, [sheet])
+        XCTAssertEqual(row(isDeleted: true)?.pictures, [])
+        XCTAssertEqual(row(isDeleted: true)?.files, [])
+    }
+
+    @MainActor
+    func testPicturesKeepTheirShapeInTheConversation() throws {
+        func shown(_ width: Int, _ height: Int, several: Bool) throws -> [Double] {
+            let size = AgentPictureTiles.shown(try XCTUnwrap(PersonalAgentPixelSize(width: width, height: height)), several: several)
+            return [size.width, size.height]
+        }
+        XCTAssertEqual(try shown(1600, 800, several: false), [400, 200])
+        XCTAssertEqual(try shown(300, 960, several: true), [75, 240])
+        XCTAssertEqual(try shown(64, 48, several: false), [64, 48])
+        XCTAssertEqual(try shown(1, 1, several: false), [3, 3])
+        XCTAssertEqual(try shown(1000, 1, several: true), [400, 3])
+    }
+
+    func testAnAgentsFileGetsANameWindowsAllows() throws {
+        for (name, kept) in [("Notes 10:30?.txt", "Notes 10_30_.txt"), ("folder\\con.txt", "attachment-con.txt"),
+                             ("../plan. ", "plan"), ("..", "file"), ("보고서.pdf", "보고서.pdf")] {
+            let file = try PersonalAgentPreviewFile(download: .init(data: Data(name.utf8), name: name))
+            XCTAssertEqual(file.url.lastPathComponent, kept)
+            XCTAssertEqual(try Data(contentsOf: file.url), Data(name.utf8))
+        }
+    }
+
+    func testAMessagesTimeNamesTheDayOnceItIsAnotherOne() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = try XCTUnwrap(TimeZone(identifier: "Asia/Seoul"))
+        let now = Date(timeIntervalSince1970: 1_790_000_000), english = Locale(identifier: "en_US")
+        func words(daysAgo: Double) -> [String] {
+            let date = now.addingTimeInterval(-daysAgo * 86_400)
+            return [MessageTimeText.time(date, now: now, calendar: calendar, locale: english),
+                    MessageTimeText.day(date, now: now, calendar: calendar, locale: english)]
+                .map { $0.replacingOccurrences(of: "\u{202F}", with: " ") }
+        }
+        XCTAssertEqual(words(daysAgo: 0), ["11:13 PM", L10n.string("Today")])
+        XCTAssertEqual(words(daysAgo: 1), ["Sep 20 at 11:13 PM", L10n.string("Yesterday")])
+        XCTAssertEqual(words(daysAgo: 3), ["Sep 18 at 11:13 PM", "Sep 18"])
+    }
+
+    func testTheTabOfAnAgentWithANewMessageIsMarked() {
+        let atlas = PersonalAgentIdentity(accountID: "account", userID: "person", agentID: "dot", roomID: "room")
+        let juniper = PersonalAgentIdentity(accountID: "account", userID: "person", agentID: "dot-2", roomID: "room-2")
+        let tabs = WindowTabProjection.tabs([.personalAgent(atlas), .personalAgent(juniper)], sessions: [], splits: [],
+                                            agentNames: [atlas: "Atlas", juniper: "Juniper"], unreadAgents: [juniper])
+        XCTAssertEqual(tabs.map(\.title), ["Atlas", "Juniper"])
+        XCTAssertEqual(tabs.map(\.hasUnreadUpdate), [false, true])
+    }
+
+    func testAPetIsCutOutOfItsCellAndFillsTheSquare() {
+        typealias Layout = PersonalAgentSpriteLayout
+        let stride = Layout.sheetWidth * 4
+        var pixels = [UInt8](repeating: 0, count: stride * Layout.cellHeight)
+        for y in 100..<180 { for x in 40..<120 { for part in 0..<4 { pixels[y * stride + x * 4 + part] = 255 } } }
+        let fit = PetFrameFit(firstCell: pixels, stride: stride)
+        XCTAssertEqual([fit.middleX, fit.middleY], [80, 140])
+        XCTAssertEqual(fit.scale, min(Double(Layout.cellHeight) / 80, Layout.maximumScale))
+        let middle = PetFrameFit.side / 2
+        XCTAssertEqual(fit.cellPixel(middle, middle)?.x, 80)
+        XCTAssertEqual(fit.cellPixel(middle, middle)?.y, 140)
+        let square = fit.square(of: pixels, stride: stride, column: 0, row: 0)
+        XCTAssertEqual(square.count, PetFrameFit.side * PetFrameFit.side * 4)
+        XCTAssertEqual(square[(middle * PetFrameFit.side + middle) * 4 + 3], 255)
+        let empty = PetFrameFit(firstCell: [UInt8](repeating: 0, count: pixels.count), stride: stride)
+        XCTAssertEqual([empty.middleX, empty.middleY], [Double(Layout.cellWidth) / 2, Double(Layout.cellHeight) / 2])
+    }
+
+    func testAPetsSheetIsReadIntoOnePictureAStep() async throws {
+        typealias Layout = PersonalAgentSpriteLayout
+        let height = try XCTUnwrap(Layout.sheetHeights.min())
+        let read = await WindowsPetFrames.read(Self.bitmap(width: Layout.sheetWidth, height: height))
+        let frames = try XCTUnwrap(read)
+        for motion in Layout.Motion.allCases {
+            XCTAssertEqual(frames.pictures[motion]?.count, motion.durations.count)
+        }
+        let first = try XCTUnwrap(frames.pictures.values.first?.first)
+        XCTAssertEqual(ImageFileKind(head: first), .png)
+        let wrong = await WindowsPetFrames.read(Self.bitmap(width: 64, height: 64))
+        XCTAssertNil(wrong)
+    }
+
+    private static let agent = PersonalAgent(
+        id: PersonalAgentIdentity(accountID: "account", userID: "person", agentID: "agent", roomID: "room"),
+        name: "Dot", rootThreadID: nil, isPaused: false, isPrimary: true)
+
     private static func responseKey(_ request: String) -> DotsResponseKey {
         DotsResponseKey(accountID: "a", userID: "u", roomID: "r", threadID: "t", turnID: nil, requestID: request)
     }

@@ -206,7 +206,7 @@ final class ComposerAttachments {
 
     private func chip(_ comments: [DiffComment]) -> FrameworkElement {
         let title = DiffComment.countTitle(comments.count)
-        let chip = labelChip(title, glyph: "\u{E90A}", removing: L10n.string("Remove comments attachment")) { [weak self] in
+        let chip = Self.labelChip(title, glyph: "\u{E90A}", removing: L10n.string("Remove comments attachment")) { [weak self] in
             self?.removeReviewComments()
         }
         try? AutomationProperties.setName(chip, title)
@@ -217,7 +217,7 @@ final class ComposerAttachments {
     private func chip(_ comment: BrowserComment, remove: @escaping @MainActor () -> Void) -> FrameworkElement {
         let name = "\(L10n.string("Picked element")): \(comment.chipLabel)"
         guard let image = comment.image else {
-            let chip = labelChip(comment.chipLabel, glyph: "\u{E8B0}", remove: remove)
+            let chip = Self.labelChip(comment.chipLabel, glyph: "\u{E8B0}", remove: remove)
             try? AutomationProperties.setName(chip, name)
             try? ToolTipService.setToolTip(chip, comment.chipHelp)
             return chip
@@ -230,7 +230,7 @@ final class ComposerAttachments {
         let row = StackPanel()
         row.orientation = .horizontal
         row.spacing = 6
-        row.children.append(thumbnail(image, name: comment.target, remove: remove))
+        row.children.append(Self.thumbnail(image, name: comment.target, remove: remove))
         row.children.append(words)
         try? AutomationProperties.setName(row, name)
         try? ToolTipService.setToolTip(row, comment.chipHelp)
@@ -240,20 +240,22 @@ final class ComposerAttachments {
     private func chip(_ input: CodexUserInput, remove: @escaping @MainActor () -> Void) -> FrameworkElement {
         let name = input.chipLabel
         if case let .localImage(url, _) = input, url.isFileURL {
-            return thumbnail(url, name: name, remove: remove)
+            return Self.thumbnail(url, name: name, remove: remove)
         }
-        let chip = labelChip(name, glyph: Self.glyph(for: input), remove: remove)
+        let chip = Self.labelChip(name, glyph: Self.glyph(for: input), remove: remove)
         try? AutomationProperties.setName(chip, "\(L10n.string("Attached input")): \(name)")
         try? ToolTipService.setToolTip(chip, name)
         return chip
     }
 
-    private func labelChip(_ name: String, glyph: String, removing: String = L10n.string("Remove attachment"),
-                           remove: @escaping @MainActor () -> Void) -> Border {
+    static func labelChip(_ name: String, glyph: String, tint: ThemeColor = WindowsTheme.secondaryText, isBusy: Bool = false,
+                          removing: String = L10n.string("Remove attachment"),
+                          remove: @escaping @MainActor () -> Void) -> Border {
         let row = StackPanel()
         row.orientation = .horizontal
         row.spacing = 4
-        row.children.append(ComposerParts.glyph(glyph, size: 10))
+        row.children.append(isBusy ? ConversationStyle.spinner(size: 10) as UIElement
+            : ComposerParts.glyph(glyph, size: 10, color: tint) as UIElement)
         let words = ComposerParts.label(name, size: 11, weight: 400)
         words.maxWidth = 220
         row.children.append(words)
@@ -267,8 +269,8 @@ final class ComposerAttachments {
         return chip
     }
 
-    private func thumbnail(_ url: URL, name: String, remove: @escaping @MainActor () -> Void) -> FrameworkElement {
-        let side = Self.thumbnailSide
+    static func thumbnail(_ url: URL, name: String, remove: @escaping @MainActor () -> Void) -> Grid {
+        let side = thumbnailSide
         let image = Image()
         image.source = PackagedImage.thumbnail(of: url, height: Int32(side * 2))
         image.stretch = .uniformToFill
@@ -297,8 +299,8 @@ final class ComposerAttachments {
         return tile
     }
 
-    private func removeButton(size: Double, name: String = L10n.string("Remove attachment"),
-                              action: @escaping @MainActor () -> Void) -> Button {
+    private static func removeButton(size: Double, name: String = L10n.string("Remove attachment"),
+                                     action: @escaping @MainActor () -> Void) -> Button {
         let button = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: name,
                                               size: 8, foreground: WindowsTheme.secondaryText, fill: nil,
                                               radius: size / 2)
