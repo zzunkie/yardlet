@@ -169,7 +169,7 @@ enum FilePreviews {
         return page
     }
 
-    private static func extend(_ page: StackPanel, by step: Int, of count: Int, add: @escaping @MainActor (Int) -> Void) {
+    static func extend(_ page: StackPanel, by step: Int, of count: Int, add: @escaping @MainActor (Int) -> Void) {
         var shown = min(step, count)
         for index in 0..<shown { add(index) }
         guard shown < count else { return }
@@ -186,7 +186,7 @@ enum FilePreviews {
         page.children.append(more)
     }
 
-    private static func scroller(_ content: UIElement, name: String, sideways: Bool) -> ScrollViewer {
+    static func scroller(_ content: UIElement, name: String, sideways: Bool) -> ScrollViewer {
         let scroller = ScrollViewer()
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = sideways ? .auto : .disabled

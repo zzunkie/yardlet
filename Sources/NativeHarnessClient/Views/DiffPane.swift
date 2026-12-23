@@ -319,32 +319,14 @@ struct DiffPane: View {
               scope == .lastTurn || shownTarget != nil else { return nil }
         let sections = snapshot.files.filter { $0.path == file.path }
         let root = scope == .lastTurn ? workspaceURL : loadedRoot ?? workspaceURL
-        let fileURL = file.newPath.map { $0.hasPrefix("/") ? URL(filePath: $0) : root.appending(path: $0) }
-        let repository = loadedRepository ?? root
-        let target = shownTarget
+        let place = MarkdownReviewDiff.Place(scope: scope, target: shownTarget, repository: loadedRepository ?? root, root: root)
+        let document = file.url(in: root) ?? root.appending(path: file.path)
         return DiffMarkdownPreview(
             isOn: Binding(get: { review.rendersMarkdown == true }, set: { review.rendersMarkdown = $0 ? true : nil }),
-            loadID: "\(scope.rawValue)|\(String(describing: target))|\(file.path)|\(sections.hashValue)",
-            documentFolder: reading.isRemote ? nil : (fileURL ?? root.appending(path: file.path)).deletingLastPathComponent(),
+            loadID: place.loadID(of: file, sections: sections),
+            documentFolder: reading.isRemote ? nil : document.deletingLastPathComponent(),
             load: {
-                let new: String?
-                if let path = file.newPath {
-                    switch target {
-                    case nil, .unstaged?:
-                        if let fileURL { new = try? await reading.workingText(fileURL) } else { new = nil }
-                    case .staged?:
-                        new = try? await reading.fileText(workspaceURL: repository, revision: "", path: path)
-                    case let .commit(hash)?:
-                        new = try? await reading.fileText(workspaceURL: repository, revision: hash, path: path)
-                    case .branch?:
-                        new = try? await reading.fileText(workspaceURL: repository, revision: "HEAD", path: path)
-                    }
-                } else {
-                    new = ""
-                }
-                return await Task.detached(priority: .userInitiated) {
-                    MarkdownReviewDiff.outcome(new: new, sections: sections, afterTurn: scope == .lastTurn)
-                }.value
+                await MarkdownReviewDiff.outcome(of: file, sections: sections, at: place, using: reading)
             }
         )
     }

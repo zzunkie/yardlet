@@ -420,10 +420,13 @@ final class TaskSidePanel {
                                           keep: { [weak self] in self?.remoteReviews[target.key] = $0 })
         }
         let workspace = workspaces?.state(for: id)
+        var openPage: (@MainActor (URL) -> Void)?
+        if browserWorkspace != nil { openPage = { [weak self] in self?.openPage($0) } }
         return DiffReviewPane.Context(review: workspace?.review ?? DiffReviewPreferences(),
                                       keep: { workspace?.review = $0 },
                                       lastTurn: { [lastTurn] in lastTurn(id) },
-                                      openFile: { [weak self] in self?.openFile($0) }, notes: reviewNotes(id))
+                                      openFile: { [weak self] in self?.openFile($0) }, notes: reviewNotes(id),
+                                      openPage: openPage)
     }
 
     private func browserContent(_ id: UUID, onClose: @escaping @MainActor () -> Void) -> Content? {

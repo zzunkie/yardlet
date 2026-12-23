@@ -17,12 +17,14 @@ final class DiffReviewPane {
         var lastTurn: (@MainActor () -> ReviewLastTurn)?
         var openFile: (@MainActor (URL) -> Void)?
         var notes: DiffLinesView.Notes?
+        var openPage: (@MainActor (URL) -> Void)?
     }
 
     private struct Shown {
         let scope: GitDiffScope
         let repository: URL?
         let root: URL?
+        var target: GitDiffTarget?
         var turn: String?
     }
 
@@ -51,11 +53,17 @@ final class DiffReviewPane {
     private let fileList = StackPanel()
     private let fileScroller = ScrollViewer()
     private let rule = SidePanelParts.rule()
+    private let fileArea = Grid()
+    private let fileHead = Grid()
+    private let fileNote = Border()
     private let diffSlot = Border()
     private let limited = SidePanelParts.notice(L10n.string("Preview limited. Some changes are not shown."))
     private let body = Grid()
     private let message = Border()
     private var lines: DiffLinesView?
+    private var markdownTask: Task<Void, Never>?
+    private var shownMarkdown: String?
+    private var showsLines = false
     private var review: DiffReviewPreferences { didSet { if review != oldValue { context.keep(review) } } }
     private var snapshot = DiffSnapshot(lines: [], isTruncated: false)
     private var shown: Shown?
@@ -103,6 +111,8 @@ final class DiffReviewPane {
     private func forgetLines() {
         lines?.stop()
         lines = nil
+        leaveMarkdown()
+        showsLines = false
         diffSlot.child = nil
     }
 
@@ -189,7 +199,8 @@ final class DiffReviewPane {
         limited.visibility = .collapsed
         try? Grid.setRow(limited, 3)
         try? Grid.setColumnSpan(limited, 2)
-        for element in [fileScroller, rule, diffSlot, limited] as [UIElement] { body.children.append(element) }
+        makeFileArea()
+        for element in [fileScroller, rule, fileArea, limited] as [UIElement] { body.children.append(element) }
         arrange(beside: false)
         body.sizeChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -197,6 +208,25 @@ final class DiffReviewPane {
         }
         try? Grid.setRow(body, 3)
         view.children.append(body)
+    }
+
+    private func makeFileArea() {
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
+            let row = RowDefinition()
+            row.height = height
+            fileArea.rowDefinitions.append(row)
+        }
+        SidebarStyle.columns(fileHead, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        fileHead.columnSpacing = 10
+        fileHead.padding = Thickness(left: 12, top: 6, right: 8, bottom: 6)
+        fileHead.borderBrush = WindowsTheme.separator.brush
+        fileHead.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        fileNote.background = WindowsTheme.subtleFill.brush
+        fileNote.visibility = .collapsed
+        for (row, element) in ([fileHead, fileNote, diffSlot] as [FrameworkElement]).enumerated() {
+            try? Grid.setRow(element, Int32(row))
+            fileArea.children.append(element)
+        }
     }
 
     private func arrange(beside: Bool) {
@@ -210,9 +240,10 @@ final class DiffReviewPane {
         rule.horizontalAlignment = beside ? .right : .stretch
         for element in [fileScroller, rule] as [FrameworkElement] { try? Grid.setRowSpan(element, beside ? 3 : 1) }
         try? Grid.setRow(rule, beside ? 0 : 1)
-        try? Grid.setRow(diffSlot, beside ? 0 : 2)
-        try? Grid.setRowSpan(diffSlot, beside ? 3 : 1)
-        try? Grid.setColumn(diffSlot, beside ? 1 : 0)
+        try? Grid.setRow(fileArea, beside ? 0 : 2)
+        try? Grid.setRowSpan(fileArea, beside ? 3 : 1)
+        try? Grid.setColumn(fileArea, beside ? 1 : 0)
+        if let file = chosenFile { drawHead(file) }
     }
 
     private var lastTurn: ReviewLastTurn { remoteLastTurn ?? context.lastTurn?() ?? .notOffered }
@@ -393,7 +424,7 @@ final class DiffReviewPane {
             next.commit = read.commit
             review.repositoryPath = next.repositoryPath
             review.commit = next.commit
-            show(read, as: Shown(scope: next.scope, repository: repository, root: read.root ?? repository))
+            show(read, as: Shown(scope: next.scope, repository: repository, root: read.root ?? repository, target: read.target))
         } catch is CancellationError {
             return
         } catch {
@@ -540,20 +571,92 @@ final class DiffReviewPane {
     }
 
     private func localFile(_ file: DiffFile) -> URL? {
-        guard !reading.isRemote, let path = file.newPath, let root = shown?.root ?? workspace else { return nil }
-        return PathRules.current.isRelative(path) ? root.appending(path: path) : URL(filePath: path)
+        guard !reading.isRemote, let root = shown?.root ?? workspace else { return nil }
+        return file.url(in: root)
     }
 
+    private var chosenFile: DiffFile? { snapshot.files.first { $0.path == review.selectedPath } }
+
     private func drawDiff() {
-        guard let file = snapshot.files.first(where: { $0.path == review.selectedPath }) else { return forgetLines() }
+        guard let file = chosenFile else { return forgetLines() }
+        drawHead(file)
+        if review.rendersMarkdown == true, let place = markdownPlace(of: file) {
+            showMarkdown(file, at: place)
+        } else {
+            leaveMarkdown()
+            showLines(file)
+        }
+    }
+
+    private func drawHead(_ file: DiffFile) {
+        let offersMarkdown = markdownPlace(of: file) != nil
+        fileHead.children.clear()
+        fileHead.visibility = isBeside == true || offersMarkdown ? .visible : .collapsed
+        fileHead.children.append(SidePanelParts.path(file.path))
+        let counts = SidePanelParts.counts(added: file.additionCount, removed: file.deletionCount)
+        try? Grid.setColumn(counts, 1)
+        fileHead.children.append(counts)
+        guard offersMarkdown else { return }
+        let isRendered = review.rendersMarkdown == true
+        let toggle = SidePanelParts.segment(L10n.string("Rendered preview"), isOn: isRendered) { [weak self] in
+            guard let self else { return }
+            self.review.rendersMarkdown = self.review.rendersMarkdown == true ? nil : true
+            self.drawDiff()
+        }
+        try? Grid.setColumn(toggle, 2)
+        fileHead.children.append(toggle)
+    }
+
+    private func markdownPlace(of file: DiffFile) -> MarkdownReviewDiff.Place? {
+        guard MarkdownReviewDiff.isMarkdown(file.path), !file.isBinary, let shown, let root = shown.root ?? workspace,
+              shown.scope == .lastTurn || shown.target != nil else { return nil }
+        return MarkdownReviewDiff.Place(scope: shown.scope, target: shown.target,
+                                        repository: shown.repository ?? root, root: root)
+    }
+
+    private func showMarkdown(_ file: DiffFile, at place: MarkdownReviewDiff.Place) {
+        let sections = snapshot.files.filter { $0.path == file.path }, id = place.loadID(of: file, sections: sections)
+        guard shownMarkdown != id else { return }
+        leaveMarkdown()
+        shownMarkdown = id
+        showsLines = false
+        diffSlot.child = SidePanelParts.loading(L10n.string("Loading preview…"))
+        let folder = (file.url(in: place.root) ?? place.root.appending(path: file.path)).deletingLastPathComponent()
+        let links = reading.isRemote ? ConversationLinks()
+            : ConversationLinks(workspace: folder, openFile: context.openFile, openInPanel: context.openPage)
+        markdownTask = Task { [weak self, reading] in
+            let outcome = await MarkdownReviewDiff.outcome(of: file, sections: sections, at: place, using: reading)
+            guard let self, self.shownMarkdown == id, !Task.isCancelled else { return }
+            switch outcome {
+            case let .rows(rows):
+                self.log.write("review markdown: \(rows.count) rows")
+                self.diffSlot.child = MarkdownReviewPage.view(rows, name: file.path, links: links)
+            case let .unavailable(words):
+                self.log.write("review markdown: unavailable")
+                self.fileNote.child = SidePanelParts.notice(words)
+                self.fileNote.visibility = .visible
+                self.showLines(file)
+            }
+        }
+    }
+
+    private func leaveMarkdown() {
+        markdownTask?.cancel()
+        shownMarkdown = nil
+        fileNote.visibility = .collapsed
+    }
+
+    private func showLines(_ file: DiffFile) {
         let lines = lines ?? makeLines()
         lines.show(file, url: localFile(file), root: (shown?.root ?? workspace)?.standardizedFileURL.nativePath)
+        guard !showsLines else { return }
+        showsLines = true
+        diffSlot.child = lines.view
     }
 
     private func makeLines() -> DiffLinesView {
         let next = DiffLinesView(notes: context.notes, log: log)
         next.openFile = context.openFile
-        diffSlot.child = next.view
         lines = next
         return next
     }

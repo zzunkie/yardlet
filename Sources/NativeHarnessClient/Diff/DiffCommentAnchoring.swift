@@ -53,6 +53,11 @@ extension DiffFile {
 
     var shownLines: [DiffLine] { lines.filter { $0.kind != .fileHeader && !$0.text.hasPrefix("index ") } }
 
+    func url(in root: URL) -> URL? {
+        newPath.map { PathRules.current.isRelative($0) ? root.appending(path: $0) : URL(filePath: $0) }
+            .flatMap { WorkspaceFileLocation.isHere($0, from: [root]) ? $0 : nil }
+    }
+
     static func url(_ file: URL, line: Int?) -> URL {
         guard let line, var components = URLComponents(url: file, resolvingAgainstBaseURL: false) else { return file }
         components.fragment = "L\(line)"

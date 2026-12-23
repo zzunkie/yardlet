@@ -142,6 +142,36 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertFalse(read.snapshot.isTruncated)
     }
 
+    func testMarkdownIsRenderedFromFilesWithWindowsLineEnds() async throws {
+        try write("# 제목\r\n\r\n첫 문단\r\n\r\n끝\r\n", to: "글.md")
+        try git("add", "글.md")
+        try git("commit", "-q", "-m", "글")
+        try write("# 제목\r\n\r\n고친 문단\r\n\r\n끝\r\n", to: "글.md")
+        for scope in [GitDiffScope.unstaged, .staged, .commit] {
+            if scope == .staged { try git("add", "글.md") }
+            if scope == .commit { try git("commit", "-q", "-m", "고침") }
+            let read = try await read(scope)
+            let file = try XCTUnwrap(read.snapshot.files.first { $0.path == "글.md" })
+            let place = MarkdownReviewDiff.Place(scope: scope, target: read.target, repository: root, root: root)
+            let outcome = await MarkdownReviewDiff.outcome(of: file, sections: [file], at: place, using: service)
+            guard case let .rows(rows) = outcome else { return XCTFail("\(scope): \(outcome)") }
+            let changes = rows.compactMap { row -> String? in
+                if case let .block(block) = row, block.change != .unchanged { "\(block.change) \(block.source)" } else { nil }
+            }
+            XCTAssertEqual(changes, ["removed 첫 문단", "added 고친 문단"], "\(scope)")
+        }
+    }
+
+    func testADiffsFileOnAnotherComputerHasNoPlace() {
+        let workspace = FileManager.default.temporaryDirectory.appending(path: "review", directoryHint: .isDirectory)
+        func place(_ path: String) -> URL? {
+            DiffFile(id: 0, oldPath: nil, newPath: path, lines: []).url(in: workspace)
+        }
+        XCTAssertNil(place("//server/share/a.txt"))
+        XCTAssertNil(place("\\\\server\\share\\a.txt"))
+        XCTAssertEqual(place("Sources/a.swift")?.nativePath, workspace.appending(path: "Sources/a.swift").nativePath)
+    }
+
     func testLinesAreDrawnInBlocksWithRoomForComments() {
         typealias Rows = DiffLineRows
         XCTAssertEqual(Rows.rows(count: 0, cardsAfter: [0]), [])

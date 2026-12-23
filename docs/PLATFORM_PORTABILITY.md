@@ -240,8 +240,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   where the panel is wide: its lines numbered and tinted, scrolling sideways for long lines and drawn as they come
   into view (`WinUI/DiffLinesView.swift`). Lines are chosen by their numbers or with the arrow keys, and a comment on them
   (`WinUI/ReviewCommentCard.swift`, the plus beside a line, its menu or Enter) stands below them and goes with the next
-  message as the Mac's do (`DiffComment`). What is listed can be staged, unstaged or, once a dialog has named the files, discarded; the
-  service refuses when the files changed since. Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`,
+  message as the Mac's do (`DiffComment`). A Markdown file can be read rendered, its added and removed blocks marked and
+  the unchanged ones folded (`MarkdownReviewDiff`, `WinUI/MarkdownReviewPage.swift`). What is listed can be staged,
+  unstaged or, once a dialog has named the files, discarded; the service refuses when the files changed since. Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`,
   with `LocalWorkspaceFiles` or `RemoteWorkspaceFiles`): a search over the task's folder, at most 400 matches listed,
   and the chosen file's text, its first 3,000 lines or 400,000 bytes, read-only, with the Mac's notes for a large or
   not UTF-8 file. A picture is drawn, and Markdown and tables (`WorkspaceFilePreview`, `WinUI/FilePreviews.swift`) as
