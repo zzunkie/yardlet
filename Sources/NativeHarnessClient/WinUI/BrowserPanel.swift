@@ -19,7 +19,11 @@ final class BrowserPanel {
         var notice: String?
     }
 
+    enum Place { case panel, window }
+
     let view = Grid()
+    let place: Place
+    var moveOut: (@MainActor () -> Void)?
     private let session: UUID
     private let workspace: TaskWorkspaceState
     private let client: BrowserHostClient
@@ -77,15 +81,16 @@ final class BrowserPanel {
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
 
-    init(session: UUID, workspace: TaskWorkspaceState, client: BrowserHostClient, log: QAEventLog,
+    init(session: UUID, workspace: TaskWorkspaceState, client: BrowserHostClient, log: QAEventLog, place: Place = .panel,
          attach: @escaping @MainActor (BrowserComment) -> Void, onClose: @escaping @MainActor () -> Void) {
+        self.place = place
         self.attach = attach
         self.session = session
         self.workspace = workspace
         self.client = client
         self.log = log
         strip.closePanel = onClose
-        place()
+        layOut()
         connect()
         tabsObserver = client.addTabsObserver(forSession: session) { [weak self] in self?.tabsChanged() }
         followScale()
@@ -122,7 +127,7 @@ final class BrowserPanel {
         let read = reads
         let (shown, items) = withObservationTracking {
             _ = profiles.map { ($0.choice(for: session), $0.namedProfiles) }
-            return (TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID), stripItems())
+            return (shownKey, stripItems())
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, read == self.reads else { return }
@@ -134,8 +139,15 @@ final class BrowserPanel {
         draw()
     }
 
-    private func stripItems() -> [BrowserTabStrip.Item] {
+    private var shownKey: UUID? {
         let shown = TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID)
+        guard shown == nil, place == .window else { return shown }
+        return TaskSurfaceNavigationProjection.browserKey(
+            inTab: TaskSurfaceNavigationProjection.latestBrowserTab(in: workspace.panels))
+    }
+
+    private func stripItems() -> [BrowserTabStrip.Item] {
+        let shown = shownKey
         return TaskSurfaceNavigationProjection.browserKeys(in: workspace.panels).map { key in
             let tab = workspace.browserTabs.tab(key)
             return BrowserTabStrip.Item(
@@ -599,7 +611,7 @@ extension BrowserPanel {
                                  radius: 7)
     }
 
-    private func place() {
+    private func layOut() {
         for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto] {
             let row = RowDefinition()
             row.height = height
@@ -739,6 +751,9 @@ extension BrowserPanel {
         menu.items.append(MenuFlyoutSeparator())
         add("Open Developer Tools", "F12", enabled: isOpen) { [weak self] in self?.perform(.devTools) }
         menu.items.append(viewportMenu(isOpen: isOpen))
+        if moveOut != nil {
+            add(place == .window ? "Dock Back into Panel" : "Open in Separate Window") { [weak self] in self?.moveOut?() }
+        }
         if let profiles, !profiles.isPillShown(for: session) {
             let choices = MenuFlyoutSubItem()
             choices.text = L10n.string("Profile")

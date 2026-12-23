@@ -109,6 +109,15 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(free.point(x: 100, y: 50, zoomPercent: 200).y, 100)
     }
 
+    func testABrowserWindowOpensOverItsTask() {
+        let area = DesktopWindowPlacement.Frame(x: 0, y: 0, width: 1920, height: 1040)
+        let task = DesktopWindowPlacement.Frame(x: 100, y: 100, width: 1400, height: 900)
+        XCTAssertEqual(DesktopWindowPlacement.over(task, width: 1100, height: 780, offset: 40, in: area),
+                       DesktopWindowPlacement.Frame(x: 290, y: 200, width: 1100, height: 780))
+        XCTAssertEqual(DesktopWindowPlacement.over(nil, width: 2200, height: 780, offset: 40, in: area),
+                       DesktopWindowPlacement.Frame(x: 0, y: 170, width: 1920, height: 780))
+    }
+
     func testTheViewportMenuNamesTheChosenSize() {
         XCTAssertEqual(BrowserViewportChoice.all(for: nil).map(\.id),
                        ["responsive", "1280x800", "1024x768", "mobile", "tablet"])

@@ -129,6 +129,28 @@ final class WindowPlacement {
         return MonitorFromRect(&rect, DWORD(MONITOR_DEFAULTTONEAREST))
     }
 
+    static func place(_ window: Window, size: (width: Double, height: Double), minimum: (width: Double, height: Double),
+                      over source: UInt64) {
+        let handle = HWND(bitPattern: UInt(source)) ?? HWND(bitPattern: UInt(window.appWindow.id.value))
+        guard let handle, let area = workArea(of: MonitorFromWindow(handle, DWORD(MONITOR_DEFAULTTONEAREST))) else { return }
+        var rect = RECT()
+        let isShown = source != 0 && GetWindowRect(handle, &rect)
+        let anchor = isShown ? DesktopWindowPlacement.Frame(x: Int(rect.left), y: Int(rect.top), width: Int(rect.right - rect.left),
+                                                            height: Int(rect.bottom - rect.top)) : nil
+        let dpi = GetDpiForWindow(handle)
+        let scale = dpi > 0 ? Double(dpi) / 96 : 1
+        func pixels(_ length: Double) -> Int { Int((length * scale).rounded()) }
+        let frame = DesktopWindowPlacement.over(anchor, width: pixels(size.width), height: pixels(size.height),
+                                                offset: pixels(40), in: area)
+        if let presenter = try? OverlappedPresenter.create() {
+            presenter.preferredMinimumWidth = Int32(min(pixels(minimum.width), area.width))
+            presenter.preferredMinimumHeight = Int32(min(pixels(minimum.height), area.height))
+            try? window.appWindow.setPresenter(presenter)
+        }
+        try? window.appWindow.moveAndResize(RectInt32(x: Int32(frame.x), y: Int32(frame.y), width: Int32(frame.width),
+                                                      height: Int32(frame.height)))
+    }
+
     private static func workArea(of monitor: HMONITOR?) -> DesktopWindowPlacement.Frame? {
         guard let work = monitorInfo(monitor)?.rcWork else { return nil }
         return .init(x: Int(work.left), y: Int(work.top), width: Int(work.right - work.left),

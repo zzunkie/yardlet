@@ -12,7 +12,7 @@ enum WebPageKeys {
         guard let panel, panel.hasPageKeyboard, isPage(message.hwnd),
               let press = TaskKeys.terminalPress(Int32(truncatingIfNeeded: message.wParam)) else { return false }
         if panel.take(press, inPage: true) { return true }
-        if !BrowserPanelCommand.staysInPage(press), window?(press) == true { return true }
+        if panel.place == .panel, !BrowserPanelCommand.staysInPage(press), window?(press) == true { return true }
         if panel.holdsKey(press) { return true }
         if !BrowserPanelCommand.isModifier(press) { panel.typed() }
         return false

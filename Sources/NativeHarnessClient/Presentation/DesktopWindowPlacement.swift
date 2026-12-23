@@ -22,6 +22,13 @@ struct DesktopWindowPlacement: Codable, Equatable {
         return DesktopWindowPlacement(frame: Frame(x: x, y: y, width: width, height: height), isMaximized: isMaximized)
     }
 
+    static func over(_ source: Frame?, width: Int, height: Int, offset: Int, in area: Frame) -> Frame {
+        let anchor = source ?? area
+        let frame = Frame(x: anchor.x + (anchor.width - width) / 2 + offset, y: anchor.y + (anchor.height - height) / 2 + offset,
+                          width: width, height: height)
+        return DesktopWindowPlacement(frame: frame, isMaximized: false).fitted(into: area, minimumWidth: 0, minimumHeight: 0).frame
+    }
+
     static func saved(_ key: String, in defaults: UserDefaults = .yardlet) -> DesktopWindowPlacement? {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(DesktopWindowPlacement.self, from: $0) }
     }

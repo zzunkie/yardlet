@@ -50,6 +50,10 @@ shortcuts are carried out, then the window's, and the rest goes to the page.
 **Picking an element.** The toolbar's button turns on DevTools' own picker (`BrowserElementPicker`, as on the Mac), and the
 element clicked goes to the task's draft with a picture of it. Esc ends it; the panel takes that key before the page.
 
+**A window of its own.** The panel's menu moves a task's browser into a window (`BrowserWindow`), and the panel shows where it
+went. Only one of the two shows the task's tabs: `TaskWorkspaceState.isBrowserPoppedOut` says which. Closing the window, or its
+last tab, brings the browser back to the panel. Keys pressed in that window stay in it.
+
 **While an agent works in a page**, a cover lies over it, and the message loop takes the keys meant for the page, except
 Ctrl+C. A click on the cover or a key names the way to take the page back. A file chooser an agent's click opened waits in a bar:
 the agent answers it, or the person chooses.
@@ -139,6 +143,5 @@ frame of another site or with `showOpenFilePicker`, which DevTools does not hold
 
 ## 7. Not built yet
 
-- In the panel: a window of its own.
 - The memory saver.
 - Turning passkeys off for a named profile, and bringing sign-ins from another browser into one.

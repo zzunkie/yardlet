@@ -197,6 +197,7 @@ final class TaskSurfacePane {
 
     private func connectTerminal() {
         sidePanel.terminal = terminal
+        sidePanel.taskTitle = { [model] id in model.store.sessions.first { $0.id == id }?.title ?? "" }
         sidePanel.attachElement = { [model] task, element in
             model.composerDrafts.tasks.draft(for: task).browserComments.append(element)
         }

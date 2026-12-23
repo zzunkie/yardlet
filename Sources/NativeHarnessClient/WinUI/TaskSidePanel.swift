@@ -59,6 +59,7 @@ final class TaskSidePanel {
     private let log: QAEventLog
     var keepsRail: @MainActor () -> Bool = { false }
     var attachElement: @MainActor (UUID, BrowserComment) -> Void = { _, _ in }
+    var taskTitle: @MainActor (UUID) -> String = { _ in "" }
     private let grip: SidePanelGrip
     private var separator: Border { grip.view }
     private var remoteLayout = TaskWorkspacePreferences()
@@ -75,12 +76,15 @@ final class TaskSidePanel {
     private var generation = 0
     private var browserReads = 0
     private var isBrowserShown = false
+    private var isBrowserElsewhere = false
+    private var placedElsewhere = false
     private(set) var state = State()
 
     @MainActor private enum Content {
         case review(DiffReviewPane)
         case files(WorkspaceFilesPane)
         case browser(BrowserPanel)
+        case browserElsewhere(BrowserElsewherePane)
         case detail(any TaskSideDetailPane)
 
         func stop() {
@@ -88,6 +92,7 @@ final class TaskSidePanel {
             case let .review(pane): pane.stop()
             case let .files(pane): pane.stop()
             case let .browser(panel): panel.stop()
+            case .browserElsewhere: break
             case let .detail(pane): pane.close()
             }
         }
@@ -97,6 +102,7 @@ final class TaskSidePanel {
             case let .review(pane): pane.view
             case let .files(pane): pane.view
             case let .browser(panel): panel.view
+            case let .browserElsewhere(pane): pane.view
             case let .detail(pane): pane.view
             }
         }
@@ -219,8 +225,9 @@ final class TaskSidePanel {
         browserReads += 1
         let read = browserReads
         guard let target, let workspace = browserWorkspace else { return }
-        let isShown = withObservationTracking {
-            TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID) != nil
+        let (isShown, isElsewhere) = withObservationTracking {
+            (TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID) != nil,
+             workspace.isBrowserPoppedOut)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.browserReads == read else { return }
@@ -229,6 +236,7 @@ final class TaskSidePanel {
             }
         }
         isBrowserShown = isShown
+        isBrowserElsewhere = isElsewhere
         let mode = modes[target.key]
         if mode?.isDetail == true {
             if isShown || behindDetail[target.key] == .browser { behindDetail[target.key] = isShown ? .browser : nil }
@@ -264,6 +272,7 @@ final class TaskSidePanel {
         let wanted = target.flatMap { modes[$0.key] }.flatMap { $0.isDetail || offered.contains($0) ? $0 : nil }
         let next = State(offered: offered, mode: wanted, isTerminalShown: target == nil ? nil : terminal?.isShown)
         let changedContent = next.mode != state.mode || placedTarget != target
+            || next.mode == .browser && placedElsewhere != isBrowserElsewhere
         if changedContent { place(next.mode) }
         if let target, let mode = next.mode, !mode.isDetail { lastModes[target.key] = mode }
         if next != state {
@@ -282,6 +291,7 @@ final class TaskSidePanel {
         content = nil
         slot.child = nil
         placedTarget = target
+        placedElsewhere = isBrowserElsewhere
         guard let mode, let target else {
             separator.visibility = .collapsed
             slot.visibility = .collapsed
@@ -299,12 +309,7 @@ final class TaskSidePanel {
             content = .files(WorkspaceFilesPane(source: .local(workspace: workspace), log: log,
                                                 openPage: openPage, onClose: close))
         case let (.browser, .local(id, _, _)):
-            content = browserWorkspace.flatMap { workspace in
-                workspace.browserClient.map { client in
-                    .browser(BrowserPanel(session: id, workspace: workspace, client: client, log: log,
-                                          attach: { [weak self] in self?.attachElement(id, $0) }, onClose: close))
-                }
-            }
+            content = browserContent(id, onClose: close)
         case (.browser, .remote):
             break
         case let (.detail(detail), target):
@@ -322,6 +327,23 @@ final class TaskSidePanel {
             panel.windowHandle = windowHandle
             panel.start()
         }
+    }
+
+    private func browserContent(_ id: UUID, onClose: @escaping @MainActor () -> Void) -> Content? {
+        guard let workspace = browserWorkspace, let client = workspace.browserClient else { return nil }
+        if isBrowserElsewhere {
+            return .browserElsewhere(BrowserElsewherePane(show: { BrowserWindows.shared.show(id) },
+                                                          dock: { BrowserWindows.shared.dock(id) }, onClose: onClose))
+        }
+        let attach: @MainActor (BrowserComment) -> Void = { [attachElement] in attachElement(id, $0) }
+        let panel = BrowserPanel(session: id, workspace: workspace, client: client, log: log, attach: attach, onClose: onClose)
+        panel.moveOut = { [weak self] in
+            guard let self else { return }
+            BrowserWindows.shared.open(BrowserWindowRequest(
+                session: id, title: self.taskTitle(id), workspace: workspace, client: client, log: self.log, attach: attach,
+                source: self.windowHandle()))
+        }
+        return .browser(panel)
     }
 
     private var preferences: TaskWorkspacePreferences {
