@@ -19,7 +19,9 @@ final class HarnessAccountSettings {
     private let filters = WrappingRow(spacing: 4)
     private let problem = SettingsGroup.text("")
     private let empty = SettingsGroup.text("")
-    private let listHolder = Border()
+    private lazy var list = AccountListRows(.settings, onClosed: { [weak self] in self?.follow() },
+                                            onDrawn: { [weak self] in self?.writeList($0) },
+                                            perform: { [weak self] in self?.perform($0, on: $1) })
     private let foundHolder = Border()
     private let settings: CatalogSettingRows
     private var filter = AccountHarnessScope.Filter.inUse
@@ -27,11 +29,9 @@ final class HarnessAccountSettings {
     private var generation = 0
     private var isShown = false
     private var visit = 0
-    private var clock: Task<Void, Never>?
     private var drawnFilters: FilterState?
     private var drawnFound: [DiscoveredAccountHome] = []
     private var addsOnAppearance = false
-    private var slots: [Slot] = []
 
     private struct FilterState: Equatable {
         var harnesses: [HarnessKind]
@@ -47,18 +47,6 @@ final class HarnessAccountSettings {
         var isChecking: Bool
     }
 
-    private struct Slot {
-        var place: Place
-        var entry: AccountListEntry
-        var holder: Border
-        var row: AccountEntryView
-    }
-
-    private struct Place: Equatable {
-        var id: String
-        var separator: Double?
-    }
-
     init(model: AppModel, signIn: HarnessSignIn, log: QAEventLog, chosenHarness: @escaping @MainActor () -> HarnessKind?,
          windowHandle: @escaping @MainActor () -> UInt64) {
         self.model = model
@@ -72,7 +60,7 @@ final class HarnessAccountSettings {
         view.children.append(makeHeader())
         view.children.append(filters.view)
         problem.foreground = ComposerParts.orange.brush
-        for element in [problem, empty, listHolder, foundHolder] as [UIElement] {
+        for element in [problem, empty, list.view, foundHolder] as [UIElement] {
             element.visibility = .collapsed
             view.children.append(element)
         }
@@ -129,14 +117,6 @@ final class HarnessAccountSettings {
             addsOnAppearance = false
             addAccount()
         }
-        clock = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(30))
-                guard !Task.isCancelled, let self else { return }
-                let now = Date()
-                for slot in self.slots { slot.row.tick(now) }
-            }
-        }
         Task {
             let connections = model.connections
             await connections.findUnsavedAccountHomes()
@@ -156,8 +136,6 @@ final class HarnessAccountSettings {
     private func disappear() {
         isShown = false
         generation += 1
-        clock?.cancel()
-        clock = nil
         guard followsLiveUpdates else { return }
         followsLiveUpdates = false
         Task { await model.connections.stopLiveUpdates() }
@@ -200,46 +178,13 @@ final class HarnessAccountSettings {
         let harnesses = harnesses
         let choices = AccountListProjection.choices(.manage, store: store, manageHarnesses: harnesses, search: search.text)
         return State(filters: FilterState(harnesses: available, chosen: filter),
-                     sections: AccountListProjection.groups(choices).map(entries),
+                     sections: AccountListProjection.groups(choices).map {
+                         AccountListEntry.entries($0, mode: .manage, store: store, phases: signIn.phases)
+                     },
                      found: store.foundAccounts(harnesses: harnesses, search: search.text),
                      empty: AccountListProjection.emptyText(.manage, choices: choices, search: search.text),
                      problem: store.errorMessage,
                      isChecking: store.isChecking(anyOf: harnesses))
-    }
-
-    private func entries(_ group: AccountGroup) -> [AccountListEntry] {
-        let store = model.connections
-        let freshness = AccountFreshnessProjection.freshness(of: group.choices, status: store.readingStatus(for:),
-                                                             isChecking: store.isChecking)
-        let isShared = group.choices.count > 1
-        let rows = group.choices.map { choice in
-            let move = choice.connection.flatMap { store.taskMoves[$0.id] }
-            let assigns = choice.duplicateOf == nil && ProviderConnectionStore.allowsAutomaticAssignment(choice.harness)
-            return AccountListEntry.row(AccountRowState(
-                choice: choice, title: isShared ? group.memberTitle(choice) : choice.title,
-                organization: isShared ? nil : choice.organizationTitle,
-                line: isShared ? group.memberLine(choice) : AccountListProjection.accountLine(choice),
-                isSelected: AccountListProjection.isSelected(choice, mode: .manage, store: store),
-                canChoose: AccountListProjection.canChoose(choice, mode: .manage),
-                freshness: isShared ? nil : freshness,
-                usage: isShared ? [] : group.usageBlocks,
-                status: isShared || choice.duplicateOf != nil ? choice.status : group.usageUnavailableText,
-                assignment: assigns ? store.isInAutomaticAssignment(choice) : nil,
-                move: move, moveTarget: move.map { store.displayName(of: $0.target) },
-                phase: signIn.phases[choice.id],
-                connects: AccountListProjection.offersConnect(choice, mode: .manage),
-                renews: AccountListProjection.offersRenewal(choice, mode: .manage),
-                showsRenewal: AccountListProjection.offersRenewalOnRow(choice, mode: .manage),
-                loginActions: AccountListProjection.defaultLoginActions(choice, mode: .manage),
-                shares: store.canOfferSharing(choice),
-                deletes: choice.connection.map(store.canSignOutAndDelete) ?? false))
-        }
-        guard isShared else { return rows }
-        return [.header(AccountHeaderState(
-            id: group.id, title: group.identity.displayLabel,
-            organization: group.choices.lazy.compactMap(\.organizationTitle).first,
-            line: AccountListProjection.groupLine(group), freshness: freshness, usage: group.usageBlocks,
-            status: group.usageUnavailableText))] + rows
     }
 
     private func draw(_ state: State) {
@@ -248,7 +193,7 @@ final class HarnessAccountSettings {
         add.isEnabled = canAdd
         Self.show(state.problem, in: problem)
         Self.show(state.empty, in: empty)
-        drawList(state.sections)
+        list.show(state.sections)
         drawFound(state.found)
         settings.refresh()
         let isClaudeCode = filter.harness.map { $0 == .claudeCode } ?? true
@@ -294,46 +239,6 @@ final class HarnessAccountSettings {
         log.write("settings accounts found: " + homes.map(\.harness.rawValue).joined(separator: ", "))
     }
 
-    private func drawList(_ sections: [[AccountListEntry]]) {
-        var places: [Place] = []
-        var entries: [AccountListEntry] = []
-        for (index, section) in sections.enumerated() {
-            let bordersShared = index > 0 && (section.count > 1 || sections[index - 1].count > 1)
-            for (row, entry) in section.enumerated() {
-                let separator: Double? = row > 0 ? AccountListStyle.textLeading
-                    : index == 0 ? nil : bordersShared ? 0 : AccountListStyle.textLeading
-                places.append(Place(id: entry.id, separator: separator))
-                entries.append(entry)
-            }
-        }
-        listHolder.visibility = entries.isEmpty ? .collapsed : .visible
-        guard places == slots.map(\.place) else {
-            let group = SettingsGroup()
-            slots = zip(places, entries).map { place, entry in
-                let row = makeRow(entry)
-                let holder = group.append(row.view, padding: AccountListStyle.rowPadding, separatorInset: place.separator ?? 0)
-                return Slot(place: place, entry: entry, holder: holder, row: row)
-            }
-            listHolder.child = group.view
-            writeList(entries)
-            return
-        }
-        var changed = false
-        for index in slots.indices where slots[index].entry != entries[index] && !slots[index].row.isOpen {
-            let focused = slots[index].row.focused
-            let row = makeRow(entries[index])
-            slots[index].entry = entries[index]
-            slots[index].row = row
-            slots[index].holder.child = row.view
-            if let focused {
-                try? view.updateLayout()
-                row.focus(focused)
-            }
-            changed = true
-        }
-        if changed { writeList(entries) }
-    }
-
     private func writeList(_ entries: [AccountListEntry]) {
         log.write("settings accounts: " + entries.map { entry in
             switch entry {
@@ -341,12 +246,6 @@ final class HarnessAccountSettings {
             case let .row(state): "\(state.choice.harness.rawValue) \(state.choice.status)\(state.isSelected ? " selected" : "")"
             }
         }.joined(separator: ", "))
-    }
-
-    private func makeRow(_ entry: AccountListEntry) -> AccountEntryView {
-        AccountEntryView(entry, onClosed: { [weak self] in self?.follow() }) { [weak self] action, choice in
-            self?.perform(action, on: choice)
-        }
     }
 
     private func perform(_ action: AccountRowAction, on choice: AccountChoice) {

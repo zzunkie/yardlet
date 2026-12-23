@@ -6,6 +6,8 @@ import WinUI
 @MainActor
 final class TaskComposer {
     let noticeView = TextBlock()
+    var accountMoveView: Grid { accountMove.view }
+    private let accountMove = AccountMoveLine()
     var editBanner: Grid { edit.view }
     private lazy var edit = ComposerEditBanner { [weak self] in self?.cancelEdit() }
     let view: FrameworkElement
@@ -44,6 +46,7 @@ final class TaskComposer {
         var queue: [QueuedFollowUp]
         var isQueuePaused: Bool
         var missingFolder: String?
+        var accountMove: String?
     }
 
     init(model: AppModel, log: QAEventLog, answersInHome: Bool = false) {
@@ -67,6 +70,7 @@ final class TaskComposer {
         noticeView.fontSize = 12
         WindowsTheme.conversationColumn(noticeView, inset: 15, top: 8)
         noticeView.visibility = .collapsed
+        WindowsTheme.conversationColumn(accountMove.view, inset: 15, top: 8)
 
         let field = card.field
         field.loaded.addHandler { [weak self] _, _ in
@@ -157,6 +161,7 @@ final class TaskComposer {
             showEdit(nil)
             attachments.redraw([])
             showNotice("")
+            accountMove.show(nil)
             ComposerParts.enableSend(sendButton, false)
             return
         }
@@ -199,7 +204,8 @@ final class TaskComposer {
         if queueChanged { followUpButton.show(count: personQueue.count) }
         if previous?.options != state.options || previous?.isRunning != state.isRunning
             || previous?.canSteer != state.canSteer || previous?.isAttached != state.isAttached
-            || previous?.queue.isEmpty != state.queue.isEmpty {
+            || previous?.queue.isEmpty != state.queue.isEmpty
+            || (previous?.accountMove == nil) != (state.accountMove == nil) {
             redrawControls()
         } else if queueChanged {
             card.fitTaskControls(modelLabel: chips.modelLabel)
@@ -209,6 +215,7 @@ final class TaskComposer {
             redrawQueue()
         }
         showNotice(state.missingFolder ?? "")
+        if previous?.id != state.id || previous?.accountMove != state.accountMove { showAccountMove() }
         showSendable()
     }
 
@@ -230,7 +237,15 @@ final class TaskComposer {
         return Shown(id: id, options: options, isRunning: isRunning, canSteer: canSteer, isAttached: isAttached,
                      isHeld: model.isHeld(session, by: TaskBlocker.holdingOffActions),
                      queue: model.followUps.queue(for: id), isQueuePaused: model.followUps.isPaused(id),
-                     missingFolder: model.missingTaskFolders[id]?.localizedDescription)
+                     missingFolder: model.missingTaskFolders[id]?.localizedDescription,
+                     accountMove: model.accountMoveNotice(for: session)?.text)
+    }
+
+    private var followUpMode: FollowUpMode { shown?.accountMove == nil ? model.followUpMode : .queue }
+
+    private func showAccountMove() {
+        accountMove.show(session.flatMap(model.accountMoveNotice))
+        log.write("account move: \(shown?.accountMove ?? "none")")
     }
 
     private func signInConnector(_ id: UUID) {
@@ -274,7 +289,7 @@ final class TaskComposer {
             return
         }
         let options = shown.options
-        card.field.placeholderText = runningFollowUp?.runningPlaceholder(preferred: model.followUpMode, keys: .return)
+        card.field.placeholderText = runningFollowUp?.runningPlaceholder(preferred: followUpMode, keys: .return)
             ?? options.placeholder
         chips.turnOffPlanMode = session.harness == .codex ? { [weak self] in self?.runCodexCommand(.planMode) } : nil
         card.leading.children.clear()
@@ -290,10 +305,10 @@ final class TaskComposer {
         for control in chips.trailing(options) { card.trailing.children.append(control) }
         if let running = runningFollowUp {
             followUpButton.button.flyout = ComposerFollowUps.menu(
-                policy: running.policy, returnMode: running.policy.steers ? model.followUpMode : .queue,
+                policy: running.policy, returnMode: running.policy.steers ? followUpMode : .queue,
                 canSteer: shown.canSteer) { [weak self] mode in self?.submit(mode.action) }
             try? ToolTipService.setToolTip(followUpButton.button, "\(L10n.string("Queue or steer")) · "
-                + running.runningPlaceholder(preferred: model.followUpMode, keys: .return))
+                + running.runningPlaceholder(preferred: followUpMode, keys: .return))
             followUpButton.button.visibility = .visible
             card.trailing.children.append(followUpButton.button)
         }
@@ -401,7 +416,7 @@ final class TaskComposer {
     }
 
     private func alternate() -> Bool {
-        guard let action = runningFollowUp?.alternateAction(preferred: model.followUpMode,
+        guard let action = runningFollowUp?.alternateAction(preferred: followUpMode,
                                                              canSteer: shown?.canSteer ?? false) else { return false }
         submit(action)
         return true

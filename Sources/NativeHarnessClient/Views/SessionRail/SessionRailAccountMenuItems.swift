@@ -110,7 +110,7 @@ private struct RemoteRailAccountRows: View {
 
     private func rows(for accounts: [RemoteAccount]) -> [RailAccountRow] {
         accounts.compactMap { account -> RailAccountRow? in
-            let choice = RemoteTaskAccounts.choice(account, harness: harness)
+            let choice = account.choice(harness: harness)
             if account.current == true { return RailAccountRow(id: account.id, choice: choice) }
             guard account.canChooseForTask else { return nil }
             return RailAccountRow(id: account.id, choice: choice, choose: {

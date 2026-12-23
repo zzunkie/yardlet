@@ -377,9 +377,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Settings › Harness Accounts (`WinUI/HarnessAccountSettings.swift`, `WinUI/AccountRows.swift`) is the Mac's account
   list (`AccountListProjection`'s manage mode): search, the harness filters, accounts grouped by login with their
   limits, and each row's menu. **Add account** and the accounts found on the PC (`WinUI/AddAccountDialog.swift`) work as
-  the Mac's do, over the same `AccountAddition` and `AccountHomeSharing`. Signing out asks first and runs the harness's
-  sign-out command (`HarnessAccountBroker.logoutCommand`) in a console window as signing in does. How a Claude folder is
-  linked and deleted on Windows is in PROVIDER_CONNECTIONS.md ("Links and deletion on Windows").
+  the Mac's do, over the same `AccountAddition` and `AccountHomeSharing`. **Choose account…** in a task's title and row
+  menus opens the same rows for that task (`WinUI/TaskAccountDialog.swift`, the switch mode; a paired computer's task
+  reads that computer's accounts), and a change that waits shows above the composer with Cancel
+  (`WinUI/AccountMoveLine.swift`). Signing out asks first and runs the harness's sign-out command
+  (`HarnessAccountBroker.logoutCommand`) in a console window as signing in does. How a Claude folder is linked and
+  deleted on Windows is in PROVIDER_CONNECTIONS.md ("Links and deletion on Windows").
 - **Notifications.** The engine decides when to notify by the Mac's rules (`AppModel+SystemNotifications.swift`): a
   task that waits for an approval, finished a turn the person asked for, or failed, while it is not the task the main
   window shows. `Platform/Windows/WindowsNotifications.swift` posts them as the Windows App SDK's app notifications:

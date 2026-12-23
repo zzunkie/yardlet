@@ -41,6 +41,7 @@ final class TaskActions {
             })
             let manages = self.source.managesTasks
             if manages { menu.items.append(Self.item(L10n.string("Rename…")) { [weak self] in self?.rename(id) }) }
+            if self.canChooseAccount(of: session) { menu.items.append(self.accountItem(for: id)) }
             if session.hasUnreadUpdate {
                 menu.items.append(Self.item(L10n.string("Mark task as read")) { [weak self] in self?.markRead(id) })
             } else if manages {
@@ -93,8 +94,9 @@ final class TaskActions {
                 let account = Self.item(L10n.format("Account: %@", name)) {}
                 account.isEnabled = false
                 menu.items.append(account)
-                menu.items.append(MenuFlyoutSeparator())
             }
+            if self.canChooseAccount(of: session) { menu.items.append(self.accountItem(for: id)) }
+            if menu.items.size > 0 { menu.items.append(MenuFlyoutSeparator()) }
             if self.source.managesTasks {
                 menu.items.append(Self.item(L10n.string("Rename task")) { [weak self] in self?.rename(id) })
             }
@@ -170,6 +172,19 @@ final class TaskActions {
         case let .local(model): Task { await model.archive(session) }
         case let .remote(model): model.send(.archiveTask(taskID: session.id.uuidString))
         }
+    }
+
+    private func canChooseAccount(of session: SessionRecord) -> Bool {
+        source.managesTasks && TaskAccountSwitch.supports(session.harness)
+    }
+
+    private func accountItem(for id: UUID) -> MenuFlyoutItem {
+        Self.item(L10n.string("Choose account…")) { [weak self] in self?.chooseAccount(id) }
+    }
+
+    func chooseAccount(_ id: UUID) {
+        guard let session = session(id), let owner = host() as? FrameworkElement else { return }
+        TaskAccountDialog(source: source, task: session, log: log).show(in: owner)
     }
 
     func rename(_ id: UUID) {

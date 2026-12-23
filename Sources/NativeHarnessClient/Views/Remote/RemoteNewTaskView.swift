@@ -406,8 +406,8 @@ struct RemoteNewTaskAccountList: View {
     }
 
     private func row(_ account: RemoteAccount) -> some View {
-        let choice = RemoteTaskAccounts.choice(account, harness: harness)
-        let canChoose = account.available == true && account.state != .unavailable
+        let choice = account.choice(harness: harness)
+        let canChoose = account.canChooseForTask
         return AccountRow(
             choice: choice, accountLine: account.detail, selected: account.id == selectedID, canChoose: canChoose,
             freshness: account.checkedAt.map {

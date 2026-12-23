@@ -1,6 +1,7 @@
 import Foundation
 import UWP
 import WinUI
+import YardletRemote
 
 enum AccountListStyle {
     static let markWidth: Double = 16
@@ -12,6 +13,7 @@ enum AccountListStyle {
     static let detailSize: Double = 11
     static let noteSize: Double = 10.5
     static let trailingWidth: Double = 280
+    static let barsWidth: Double = 340
 }
 
 struct AccountRowState: Equatable {
@@ -20,20 +22,24 @@ struct AccountRowState: Equatable {
     var organization: String?
     var line: String
     var isSelected: Bool
+    var selectedValue = L10n.string("Selected for new tasks")
+    var showsHarness = true
     var canChoose: Bool
     var freshness: AccountFreshness?
     var usage: [AccountUsageBlock]
+    var showsBars = false
     var status: String
     var assignment: Bool?
     var move: AccountTaskMove?
     var moveTarget: String?
     var phase: HarnessSignIn.Phase?
-    var connects: Bool
-    var renews: Bool
-    var showsRenewal: Bool
-    var loginActions: [DefaultLoginAction]
-    var shares: Bool
-    var deletes: Bool
+    var connects = false
+    var renews = false
+    var showsRenewal = false
+    var loginActions: [DefaultLoginAction] = []
+    var shares = false
+    var removes = false
+    var deletes = false
 
     var isExcluded: Bool { assignment == false && choice.snapshot?.state == .signedIn }
 
@@ -65,6 +71,7 @@ struct AccountHeaderState: Equatable {
     var line: String
     var freshness: AccountFreshness
     var usage: [AccountUsageBlock]
+    var showsBars = false
     var status: String
 }
 
@@ -77,6 +84,65 @@ enum AccountListEntry: Equatable {
         case let .header(state): "group:" + state.id
         case let .row(state): state.choice.id
         }
+    }
+}
+
+extension AccountListEntry {
+    @MainActor
+    static func entries(_ group: AccountGroup, mode: AccountListMode, store: ProviderConnectionStore,
+                        phases: [String: HarnessSignIn.Phase] = [:]) -> [AccountListEntry] {
+        let freshness = AccountFreshnessProjection.freshness(of: group.choices, status: store.readingStatus(for:),
+                                                             isChecking: store.isChecking)
+        let isShared = group.choices.count > 1
+        let isManaged = mode == .manage
+        let rows = group.choices.map { choice in
+            var row = AccountRowState(
+                choice: choice, title: isShared ? group.memberTitle(choice) : choice.title,
+                organization: isShared ? nil : choice.organizationTitle,
+                line: isShared ? group.memberLine(choice) : AccountListProjection.accountLine(choice),
+                isSelected: AccountListProjection.isSelected(choice, mode: mode, store: store),
+                showsHarness: isManaged,
+                canChoose: AccountListProjection.canChoose(choice, mode: mode),
+                freshness: isShared ? nil : freshness,
+                usage: isShared ? [] : group.usageBlocks, showsBars: !isManaged,
+                status: isShared || choice.duplicateOf != nil ? choice.status : group.usageUnavailableText)
+            if mode.session != nil { row.selectedValue = L10n.string("Current account") }
+            guard isManaged else { return AccountListEntry.row(row) }
+            if choice.duplicateOf == nil, ProviderConnectionStore.allowsAutomaticAssignment(choice.harness) {
+                row.assignment = store.isInAutomaticAssignment(choice)
+            }
+            row.move = choice.connection.flatMap { store.taskMoves[$0.id] }
+            row.moveTarget = row.move.map { store.displayName(of: $0.target) }
+            row.phase = phases[choice.id]
+            row.connects = AccountListProjection.offersConnect(choice, mode: mode)
+            row.renews = AccountListProjection.offersRenewal(choice, mode: mode)
+            row.showsRenewal = AccountListProjection.offersRenewalOnRow(choice, mode: mode)
+            row.loginActions = AccountListProjection.defaultLoginActions(choice, mode: mode)
+            row.shares = store.canOfferSharing(choice)
+            row.removes = choice.connection != nil
+            row.deletes = choice.connection.map(store.canSignOutAndDelete) ?? false
+            return .row(row)
+        }
+        guard isShared else { return rows }
+        return [.header(AccountHeaderState(
+            id: group.id, title: group.identity.displayLabel,
+            organization: group.choices.lazy.compactMap(\.organizationTitle).first,
+            line: AccountListProjection.groupLine(group), freshness: freshness, usage: group.usageBlocks,
+            showsBars: !isManaged, status: group.usageUnavailableText))] + rows
+    }
+
+    @MainActor
+    static func entry(_ account: RemoteAccount, harness: HarnessKind) -> AccountListEntry {
+        let choice = account.choice(harness: harness)
+        let group = AccountGroupProjection.groups(from: [choice]).first
+        return .row(AccountRowState(
+            choice: choice, title: choice.title, organization: choice.organizationTitle,
+            line: account.detail ?? AccountListProjection.accountLine(choice), isSelected: account.current == true,
+            selectedValue: L10n.string("Current account"), showsHarness: false, canChoose: account.canChooseForTask,
+            freshness: account.checkedAt.map {
+                AccountFreshness(checkedAt: Date(timeIntervalSince1970: Double($0) / 1000), status: nil, isChecking: false)
+            },
+            usage: group?.usageBlocks ?? [], showsBars: true, status: group?.usageUnavailableText ?? choice.status))
     }
 }
 
@@ -171,16 +237,17 @@ final class AccountEntryView {
         try? AutomationProperties.setName(words, [state.title, state.organization, state.line].compactMap { $0 }
             .joined(separator: ", "))
         place(words, column: 0)
-        place(trailing(usage: state.usage, status: state.status, title: state.title, organization: state.organization),
-              column: 1)
+        place(trailing(usage: state.usage, showsBars: state.showsBars, status: state.status, title: state.title,
+                       organization: state.organization), column: 1)
     }
 
     private func draw(_ state: AccountRowState, perform: @escaping @MainActor (AccountRowAction, AccountChoice) -> Void) {
         let choice = state.choice
         place(identity(state) { perform(.choose, choice) }, column: 0)
 
-        let end = trailing(usage: state.usage, status: state.status == state.title ? "" : state.status,
-                           title: state.title, organization: state.organization)
+        let end = trailing(usage: state.usage, showsBars: state.showsBars,
+                           status: state.status == state.title ? "" : state.status, title: state.title,
+                           organization: state.organization)
         if state.showsRenewal, !state.isSigningIn {
             let renew = button(L10n.string("Renew sign-in")) { perform(.renew, choice) }
             renew.horizontalAlignment = .right
@@ -219,14 +286,15 @@ final class AccountEntryView {
         let choice = state.choice
         let grid = Grid()
         grid.columnSpacing = AccountListStyle.columnSpacing
-        SidebarStyle.columns(grid, [SidebarStyle.pixels(AccountListStyle.markWidth),
-                                    SidebarStyle.pixels(AccountListStyle.logoSize), SidebarStyle.star])
+        let wordsColumn: Int32 = state.showsHarness ? 2 : 1
+        SidebarStyle.columns(grid, [SidebarStyle.pixels(AccountListStyle.markWidth)]
+            + (state.showsHarness ? [SidebarStyle.pixels(AccountListStyle.logoSize)] : []) + [SidebarStyle.star])
         let mark = SidebarStyle.glyph(state.isSelected ? "\u{EC61}" : "\u{EA3A}", size: 15,
                                       color: state.isSelected ? WindowsTheme.accent : WindowsTheme.tertiaryText)
         mark.opacity = state.isSelected || state.canChoose ? 1 : 0.5
         mark.verticalAlignment = .center
         grid.children.append(mark)
-        if let logo = HarnessIcon.element(for: choice.harness, size: AccountListStyle.logoSize) {
+        if state.showsHarness, let logo = HarnessIcon.element(for: choice.harness, size: AccountListStyle.logoSize) {
             logo.verticalAlignment = .center
             try? Grid.setColumn(logo, 1)
             grid.children.append(logo)
@@ -236,7 +304,8 @@ final class AccountEntryView {
         words.spacing = 2
         words.verticalAlignment = .center
         let title = Self.title(state.title, organization: state.organization, weight: 500)
-        titleLine = (title, AccountListStyle.textLeading)
+        titleLine = (title, state.showsHarness ? AccountListStyle.textLeading
+            : AccountListStyle.markWidth + AccountListStyle.columnSpacing)
         words.children.append(title)
         words.children.append(Self.detail(state.line))
         var notes: [String] = []
@@ -257,7 +326,7 @@ final class AccountEntryView {
             notes.append(line)
             words.children.append(Self.note(line))
         }
-        try? Grid.setColumn(words, 2)
+        try? Grid.setColumn(words, wordsColumn)
         grid.children.append(words)
 
         let button = Button()
@@ -270,7 +339,7 @@ final class AccountEntryView {
         button.click.addHandler { _, _ in choose() }
         try? AutomationProperties.setName(button, ([state.title, state.organization, state.line].compactMap { $0 } + notes)
             .joined(separator: ", "))
-        try? AutomationProperties.setItemStatus(button, state.isSelected ? L10n.string("Selected for new tasks") : choice.status)
+        try? AutomationProperties.setItemStatus(button, state.isSelected ? state.selectedValue : choice.status)
         try? ToolTipService.setToolTip(button, choice.snapshot?.detail ?? choice.status)
         controls.append(button)
         return button
@@ -298,12 +367,12 @@ final class AccountEntryView {
             }
         }
         let signsOut = state.loginActions.contains(.signOut) && !state.isSigningIn
-        if menu.items.size > 0, signsOut || choice.connection != nil { menu.items.append(MenuFlyoutSeparator()) }
+        if menu.items.size > 0, signsOut || state.removes { menu.items.append(MenuFlyoutSeparator()) }
         if signsOut {
             add(L10n.string(AccountConnectionPresentation.usesProviderLanguage(choice.harness)
                 ? "Disconnect Provider…" : "Sign Out…"), .login(.signOut))
         }
-        if choice.connection != nil { add(L10n.string("Remove from List…"), .remove(.fromList)) }
+        if state.removes { add(L10n.string("Remove from List…"), .remove(.fromList)) }
         if state.deletes, !state.isSigningIn { add(L10n.string("Sign Out and Delete…"), .remove(.signOutAndDelete)) }
         guard menu.items.size > 0 else { return nil }
         follow(menu)
@@ -319,10 +388,11 @@ final class AccountEntryView {
         }
     }
 
-    private func trailing(usage: [AccountUsageBlock], status: String, title: String, organization: String?) -> StackPanel {
+    private func trailing(usage: [AccountUsageBlock], showsBars: Bool, status: String, title: String,
+                          organization: String?) -> StackPanel {
         let column = StackPanel()
         column.spacing = 6
-        column.maxWidth = AccountListStyle.trailingWidth
+        column.maxWidth = showsBars ? AccountListStyle.barsWidth : AccountListStyle.trailingWidth
         column.horizontalAlignment = .right
         trailingColumn = column
         guard !usage.isEmpty else {
@@ -333,11 +403,11 @@ final class AccountEntryView {
             return column
         }
         let name = organization.map { "\(title) (\($0))" } ?? title
-        for block in usage { column.children.append(self.usage(block, title: name)) }
+        for block in usage { column.children.append(self.usage(block, title: name, showsBars: showsBars)) }
         return column
     }
 
-    private func usage(_ block: AccountUsageBlock, title: String) -> StackPanel {
+    private func usage(_ block: AccountUsageBlock, title: String, showsBars: Bool) -> StackPanel {
         let column = StackPanel()
         column.spacing = 2
         if let name = block.title {
@@ -345,6 +415,46 @@ final class AccountEntryView {
             words.textAlignment = .right
             column.children.append(words)
         }
+        let button = Button()
+        ComposerParts.styleFlat(button)
+        button.content = showsBars ? bars(block) : summary(block)
+        button.horizontalAlignment = .right
+        button.horizontalContentAlignment = .right
+        button.padding = Thickness(left: Self.usageInset, top: 2, right: Self.usageInset, bottom: 2)
+        button.margin = Thickness(left: 0, top: 0, right: -Self.usageInset, bottom: 0)
+        let flyout = Flyout()
+        flyout.content = AccountLimits.view(title: title, block: block)
+        follow(flyout)
+        button.flyout = flyout
+        controls.append(button)
+        ticks.append { now in
+            let resets = showsBars ? nil : MenuBarMenuProjection.windowResetSummary(block.metrics, now: now)
+            try? AutomationProperties.setName(button, ([L10n.string("View all limits")]
+                + block.metrics.map { "\($0.label): \($0.detail)" } + [resets].compactMap { $0 }).joined(separator: ", "))
+        }
+        if let checkedAt = block.checkedAt { try? ToolTipService.setToolTip(button, AccountLimits.checked(checkedAt)) }
+        column.children.append(button)
+        return column
+    }
+
+    private func bars(_ block: AccountUsageBlock) -> UIElement {
+        let shown = MenuBarMenuProjection.summaryMetrics(block.metrics).prefix(2).map(\.metric)
+        let end = StackPanel()
+        end.spacing = 5
+        end.verticalAlignment = .center
+        end.children.append(ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 8))
+        if block.metrics.count > shown.count { end.children.append(Self.note("+\(block.metrics.count - shown.count)")) }
+        let row = Grid()
+        row.columnSpacing = 10
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
+        row.children.append(AccountLimits.bars(shown))
+        try? Grid.setColumn(end, 1)
+        row.children.append(end)
+        summaries.append(row)
+        return row
+    }
+
+    private func summary(_ block: AccountUsageBlock) -> UIElement {
         let parts = MenuBarMenuProjection.windowSummary(block.metrics)
         let summary = TextBlock()
         summary.fontSize = AccountListStyle.detailSize
@@ -371,29 +481,12 @@ final class AccountEntryView {
         summaries.append(first)
         lines.children.append(first)
         lines.children.append(resets)
-
-        let button = Button()
-        ComposerParts.styleFlat(button)
-        button.content = lines
-        button.horizontalAlignment = .right
-        button.horizontalContentAlignment = .right
-        button.padding = Thickness(left: Self.usageInset, top: 2, right: Self.usageInset, bottom: 2)
-        button.margin = Thickness(left: 0, top: 0, right: -Self.usageInset, bottom: 0)
-        let flyout = Flyout()
-        flyout.content = AccountLimits.view(title: title, block: block)
-        follow(flyout)
-        button.flyout = flyout
-        controls.append(button)
         ticks.append { now in
             let text = MenuBarMenuProjection.windowResetSummary(block.metrics, now: now)
             resets.text = text ?? ""
             resets.visibility = text == nil ? .collapsed : .visible
-            try? AutomationProperties.setName(button, ([L10n.string("View all limits")]
-                + block.metrics.map { "\($0.label): \($0.detail)" } + [text].compactMap { $0 }).joined(separator: ", "))
         }
-        if let checkedAt = block.checkedAt { try? ToolTipService.setToolTip(button, AccountLimits.checked(checkedAt)) }
-        column.children.append(button)
-        return column
+        return lines
     }
 
     private func addFreshness(_ freshness: AccountFreshness, to words: StackPanel) {
@@ -437,6 +530,134 @@ final class AccountEntryView {
         block.fontSize = AccountListStyle.noteSize
         block.foreground = color.brush
         return block
+    }
+}
+
+@MainActor
+final class AccountListRows {
+    enum Style { case settings, cards }
+
+    let view = Border()
+    private let style: Style
+    private let onClosed: @MainActor () -> Void
+    private let onDrawn: @MainActor ([AccountListEntry]) -> Void
+    private let perform: @MainActor (AccountRowAction, AccountChoice) -> Void
+    private var slots: [Slot] = []
+    private var clock: Task<Void, Never>?
+
+    private struct Place: Equatable {
+        var id: String
+        var separator: Double?
+        var startsSection: Bool
+    }
+
+    private struct Slot {
+        var place: Place
+        var entry: AccountListEntry
+        var holder: Border
+        var row: AccountEntryView
+    }
+
+    init(_ style: Style, onClosed: @escaping @MainActor () -> Void,
+         onDrawn: @escaping @MainActor ([AccountListEntry]) -> Void,
+         perform: @escaping @MainActor (AccountRowAction, AccountChoice) -> Void) {
+        self.style = style
+        self.onClosed = onClosed
+        self.onDrawn = onDrawn
+        self.perform = perform
+        view.visibility = .collapsed
+        view.loaded.addHandler { [weak self] _, _ in self?.startClock() }
+        view.unloaded.addHandler { [weak self] _, _ in self?.clock?.cancel() }
+    }
+
+    private func startClock() {
+        clock?.cancel()
+        clock = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(30))
+                guard !Task.isCancelled, let self else { return }
+                let now = Date()
+                for slot in self.slots { slot.row.tick(now) }
+            }
+        }
+    }
+
+    func focusFirstChoice() {
+        let slot = slots.first {
+            if case let .row(state) = $0.entry { state.canChoose } else { false }
+        }
+        slot?.row.focus(0)
+    }
+
+    func show(_ sections: [[AccountListEntry]]) {
+        var places: [Place] = []
+        for (index, section) in sections.enumerated() {
+            let bordersShared = index > 0 && (section.count > 1 || sections[index - 1].count > 1)
+            for (row, entry) in section.enumerated() {
+                let separator: Double? = row > 0 ? AccountListStyle.textLeading
+                    : index == 0 ? nil : bordersShared ? 0 : AccountListStyle.textLeading
+                places.append(Place(id: entry.id, separator: separator, startsSection: row == 0))
+            }
+        }
+        let entries = sections.flatMap { $0 }
+        view.visibility = entries.isEmpty ? .collapsed : .visible
+        guard places == slots.map(\.place) else {
+            let rows = entries.map(makeRow)
+            let holders = style == .settings ? group(rows, places) : cards(rows, places)
+            slots = entries.indices.map {
+                Slot(place: places[$0], entry: entries[$0], holder: holders[$0], row: rows[$0])
+            }
+            onDrawn(entries)
+            return
+        }
+        var changed = false
+        for index in slots.indices where slots[index].entry != entries[index] && !slots[index].row.isOpen {
+            let focused = slots[index].row.focused
+            let row = makeRow(entries[index])
+            slots[index].entry = entries[index]
+            slots[index].row = row
+            slots[index].holder.child = row.view
+            if let focused {
+                try? view.updateLayout()
+                row.focus(focused)
+            }
+            changed = true
+        }
+        if changed { onDrawn(entries) }
+    }
+
+    private func makeRow(_ entry: AccountListEntry) -> AccountEntryView {
+        AccountEntryView(entry, onClosed: onClosed, perform: perform)
+    }
+
+    private func group(_ rows: [AccountEntryView], _ places: [Place]) -> [Border] {
+        let group = SettingsGroup()
+        view.child = group.view
+        return zip(rows, places).map { row, place in
+            group.append(row.view, padding: AccountListStyle.rowPadding, separatorInset: place.separator ?? 0)
+        }
+    }
+
+    private func cards(_ rows: [AccountEntryView], _ places: [Place]) -> [Border] {
+        let column = StackPanel()
+        column.spacing = 8
+        view.child = column
+        var card = StackPanel()
+        return zip(rows, places).map { row, place in
+            if place.startsSection {
+                card = StackPanel()
+                let frame = Border()
+                frame.background = WindowsTheme.subtleFill.brush
+                frame.cornerRadius = ConversationStyle.corners(10)
+                frame.child = card
+                column.children.append(frame)
+            }
+            let holder = Border()
+            holder.padding = Thickness(left: 12, top: 10, right: 12, bottom: 10)
+            holder.child = row.view
+            card.children.append(holder)
+            return holder
+        }
     }
 }
 
@@ -497,6 +718,42 @@ enum AccountLimits {
         }
         try? AutomationProperties.setName(row, words.joined(separator: ", "))
         return row
+    }
+
+    static func bars(_ metrics: [AccountUsageMetric]) -> Grid {
+        let grid = Grid()
+        grid.columnSpacing = 10
+        grid.rowSpacing = 4
+        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        for (index, metric) in metrics.enumerated() {
+            let height = RowDefinition()
+            height.height = SidebarStyle.auto
+            grid.rowDefinitions.append(height)
+            let window = AccountLimitWindow(metric: metric)
+            let tint = window.isNearlySpent ? ComposerParts.orange : WindowsTheme.secondaryText
+            func place(_ element: FrameworkElement, _ column: Int32) {
+                element.verticalAlignment = .center
+                try? Grid.setColumn(element, column)
+                try? Grid.setRow(element, Int32(index))
+                grid.children.append(element)
+            }
+            func words(_ text: String, _ color: ThemeColor) -> TextBlock {
+                SidebarStyle.label(text, size: AccountListStyle.detailSize, color: color)
+            }
+            let name = words(window.name, WindowsTheme.secondaryText)
+            name.maxWidth = AccountListStyle.detailSize * 6
+            place(name, 0)
+            if let percent = window.remainingPercent {
+                let level = bar(percent / 100, tint: window.isNearlySpent ? tint : WindowsTheme.text)
+                level.minWidth = 56
+                place(level, 1)
+            }
+            place(words(metric.detail.isEmpty ? window.accountRemainingText : metric.detail, tint), 2)
+            if let date = window.resetsAt {
+                place(words(L10n.format("Resets %@", ProviderNoticeText.resetTime(date)), WindowsTheme.secondaryText), 3)
+            }
+        }
+        return grid
     }
 
     private static func bar(_ fraction: Double, tint: ThemeColor) -> Grid {

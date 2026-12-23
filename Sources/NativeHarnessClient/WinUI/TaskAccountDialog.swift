@@ -1,0 +1,198 @@
+import Foundation
+import Observation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+import YardletRemote
+
+@MainActor
+final class TaskAccountDialog {
+    private static let width: Double = 620
+    private static let maxListHeight: Double = 360
+    private let source: TaskSource
+    private let task: SessionRecord
+    private let log: QAEventLog
+    private let dialog = ContentDialog()
+    private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"), size: 13,
+                                                   foreground: WindowsTheme.text, fill: nil, radius: 6)
+    private let problem = SettingsGroup.text("")
+    private let empty = SettingsGroup.text("")
+    private let loading = ConversationStyle.spinner(size: 20)
+    private lazy var list = AccountListRows(.cards, onClosed: { [weak self] in self?.follow() },
+                                            onDrawn: { [weak self] in self?.write($0) },
+                                            perform: { [weak self] in self?.perform($0, on: $1) })
+    private var hostAccounts: [RemoteAccount]?
+    private var hostProblem: String?
+    private var isBusy = false
+    private var isOpen = true
+    private var generation = 0
+
+    private struct State {
+        var sections: [[AccountListEntry]] = []
+        var empty: String?
+        var problem: String?
+        var isChecking = false
+        var isLoading = false
+    }
+
+    init(source: TaskSource, task: SessionRecord, log: QAEventLog) {
+        self.source = source
+        self.task = task
+        self.log = log
+    }
+
+    func show(in owner: FrameworkElement) {
+        let room = Double(owner.xamlRoot?.size.width ?? 0) - 96
+        let width = min(Self.width, max(280, room))
+        let content = StackPanel()
+        content.spacing = 12
+        content.width = width
+        let header = Grid()
+        header.columnSpacing = 12
+        SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
+        let title = SettingsGroup.text(source.session(task.id)?.title ?? task.title)
+        title.fontSize = SettingsStyle.controlFontSize
+        title.textWrapping = .noWrap
+        title.textTrimming = .characterEllipsis
+        title.verticalAlignment = .center
+        header.children.append(title)
+        refresh.click.addHandler { [weak self] _, _ in self?.check(.refresh) }
+        try? Grid.setColumn(refresh, 1)
+        header.children.append(refresh)
+        problem.foreground = ComposerParts.orange.brush
+        problem.isTextSelectionEnabled = true
+        let scroller = ScrollViewer()
+        scroller.content = list.view
+        scroller.maxHeight = Self.maxListHeight
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.horizontalScrollBarVisibility = .disabled
+        for element in [header, problem, empty, loading, scroller] as [UIElement] { content.children.append(element) }
+
+        _ = dialog.resources?.insert("ContentDialogMaxWidth", width + 48)
+        dialog.title = L10n.string("Choose account")
+        dialog.content = content
+        dialog.closeButtonText = L10n.string("Done")
+        dialog.xamlRoot = owner.xamlRoot
+        dialog.requestedTheme = owner.actualTheme
+        dialog.opened.addHandler { [weak self] _, _ in self?.list.focusFirstChoice() }
+        follow()
+        check(.ifStale)
+        log.write("task account: shown")
+        Task {
+            _ = try? await dialog.showAsync()?.get()
+            isOpen = false
+            generation += 1
+        }
+    }
+
+    private func follow() {
+        guard isOpen else { return }
+        generation += 1
+        let current = generation
+        let state = withObservationTracking { read() } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.follow()
+            }
+        }
+        refresh.isEnabled = !state.isChecking
+        loading.visibility = state.isLoading ? .visible : .collapsed
+        Self.show(state.problem, in: problem)
+        Self.show(state.empty, in: empty)
+        list.show(state.sections)
+    }
+
+    private static func show(_ words: String?, in block: TextBlock) {
+        block.text = words ?? ""
+        block.visibility = words == nil ? .collapsed : .visible
+    }
+
+    private var session: SessionRecord { source.session(task.id) ?? task }
+
+    private func read() -> State {
+        switch source {
+        case let .local(model):
+            let mode = AccountListMode.switchTask(session)
+            let store = model.connections
+            let choices = AccountListProjection.choices(mode, store: store)
+            return State(sections: AccountListProjection.groups(choices).map {
+                             AccountListEntry.entries($0, mode: mode, store: store)
+                         },
+                         empty: AccountListProjection.emptyText(mode, choices: choices), problem: store.errorMessage,
+                         isChecking: store.isChecking(anyOf: AccountListProjection.harnesses(mode)))
+        case .remote:
+            let accounts = hostAccounts ?? []
+            let hasNoOther = hostAccounts != nil && accounts.allSatisfy { $0.current == true }
+            return State(sections: accounts.map { [AccountListEntry.entry($0, harness: task.harness)] },
+                         empty: hasNoOther ? AccountListProjection.noOtherAccountText(for: task.harness) : nil,
+                         problem: hostProblem, isChecking: isBusy,
+                         isLoading: hostAccounts == nil && hostProblem == nil)
+        }
+    }
+
+    private func check(_ policy: AccountCheckPolicy) {
+        switch source {
+        case let .local(model):
+            let mode = AccountListMode.switchTask(session)
+            let choices = AccountListProjection.choices(mode, store: model.connections)
+            Task {
+                await model.connections.checkList(mode, choices: choices, policy: policy,
+                                                  rechecksSubscription: policy == .refresh,
+                                                  runtimeSelections: model.runtimeSelections)
+            }
+        case let .remote(model):
+            work { await self.readHostAccounts(from: model, refresh: policy == .refresh) }
+        }
+    }
+
+    private func readHostAccounts(from model: RemoteHostModel, refresh: Bool) async {
+        do {
+            hostAccounts = try await model.readTaskAccounts(task.id.uuidString, refresh: refresh)
+            hostProblem = nil
+        } catch {
+            hostProblem = RemoteHostModel.message(for: error, host: model.name)
+        }
+    }
+
+    private func work(_ action: @escaping @MainActor () async -> Void) {
+        guard !isBusy else { return }
+        isBusy = true
+        follow()
+        Task {
+            await action()
+            isBusy = false
+            follow()
+        }
+    }
+
+    private func perform(_ action: AccountRowAction, on choice: AccountChoice) {
+        guard action == .choose else { return }
+        switch source {
+        case let .local(model):
+            guard let connection = choice.switchTarget else { return }
+            log.write("task account: chosen")
+            let session = session
+            try? dialog.hide()
+            Task { await model.chooseAccount(connection, for: session) }
+        case let .remote(model):
+            guard let account = hostAccounts?.first(where: { $0.id == choice.snapshot?.id }) else { return }
+            work {
+                if await model.chooseTaskAccount(account.id, taskID: self.task.id.uuidString) {
+                    self.log.write("task account: chosen")
+                    try? self.dialog.hide()
+                } else {
+                    self.hostProblem = model.commandError
+                }
+            }
+        }
+    }
+
+    private func write(_ entries: [AccountListEntry]) {
+        log.write("task accounts: " + entries.map { entry in
+            switch entry {
+            case .header: "group"
+            case let .row(state): "\(state.isSelected ? "current" : state.canChoose ? "choice" : state.choice.status)"
+            }
+        }.joined(separator: ", "))
+    }
+}

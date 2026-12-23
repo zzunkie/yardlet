@@ -2212,7 +2212,7 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
         XCTAssertTrue(accounts.contains { !$0.usage.isEmpty && $0.checkedAt != nil }, accounts.description)
         var listed = accounts
         listed[0].organization = "Acme"
-        XCTAssertEqual(RemoteTaskAccounts.choice(listed[0], harness: .claudeCode).snapshot?.accountOrganization, "Acme")
+        XCTAssertEqual(listed[0].choice(harness: .claudeCode).snapshot?.accountOrganization, "Acme")
         listed.insert(RemoteAccount(id: AppModelRemoteBridge.automaticAccountID, name: L10n.string("Automatic"),
                                     current: true, available: true), at: 0)
         try await render("remote-new-task-accounts", size: NSSize(width: 650, height: 520), titled: false) {

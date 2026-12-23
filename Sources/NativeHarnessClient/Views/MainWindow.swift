@@ -1682,12 +1682,7 @@ struct MainWindow: View {
                 NewTaskDestination.askForFolder(prompt: L10n.string("Continue"))
             }
         })
-        .environment(\.taskAccountMove, model.accountSwitchesAfterTurn[session.id].map { connection in
-            TaskAccountMoveNotice(accountName: model.accountChoice(harness: session.harness, connection: TaskAccountSwitch.binding(for: connection)).title,
-                                  waitsFor: AppModel.isWorking(session)
-                                      ? .turn : model.accountMoveHolds[session.id]?.waitsFor ?? .backgroundWork,
-                                  cancel: { model.cancelAccountSwitchAfterTurn(for: session.id) })
-        })
+        .environment(\.taskAccountMove, model.accountMoveNotice(for: session))
         .task(id: "\(session.id)|\(model.missingTaskFolders[session.id]?.path ?? "")") {
             await model.refreshTaskFolder(session.id)
         }

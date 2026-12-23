@@ -1,0 +1,42 @@
+import Foundation
+import YardletRemote
+
+struct TaskAccountMoveNotice {
+    let accountName: String
+    var waitsFor: AccountMoveBlocker = .turn
+    let cancel: @MainActor () -> Void
+
+    var text: String {
+        let name = accountName
+        return switch waitsFor {
+        case .turn: L10n.format("Moving to %@ after this turn", name)
+        case .request: L10n.format("Moving to %@ once its request is answered", name)
+        case .messages: L10n.format("Moving to %@ once the message on its way is delivered", name)
+        case .shellCommand: L10n.format("Moving to %@ when its shell command ends", name)
+        case .backgroundWork: L10n.format("Moving to %@ when its background work ends", name)
+        case .agents: L10n.format("Moving to %@ when the agents it runs finish", name)
+        case .edit: L10n.format("Moving to %@ once you finish editing the message", name)
+        case .otherChange: L10n.format("Moving to %@ when the change under way ends", name)
+        }
+    }
+}
+
+extension AppModel {
+    func accountMoveNotice(for session: SessionRecord) -> TaskAccountMoveNotice? {
+        accountSwitchesAfterTurn[session.id].map { connection in
+            TaskAccountMoveNotice(
+                accountName: accountChoice(harness: session.harness, connection: TaskAccountSwitch.binding(for: connection)).title,
+                waitsFor: AppModel.isWorking(session) ? .turn : accountMoveHolds[session.id]?.waitsFor ?? .backgroundWork,
+                cancel: { [weak self] in self?.cancelAccountSwitchAfterTurn(for: session.id) })
+        }
+    }
+}
+
+extension RemoteTaskNotices {
+    func accountMoveNotice(cancel: @escaping @MainActor () -> Void) -> TaskAccountMoveNotice? {
+        accountName.map {
+            TaskAccountMoveNotice(accountName: $0, waitsFor: accountMoveInTurn != false ? .turn : .backgroundWork,
+                                  cancel: cancel)
+        }
+    }
+}

@@ -37,7 +37,7 @@ struct RemoteTaskAccounts: View {
                 LazyVStack(spacing: 8) {
                     if accounts == nil { ProgressView() }
                     ForEach(accounts ?? [], id: \.id) { account in
-                        let choice = Self.choice(account, harness: session.harness)
+                        let choice = account.choice(harness: session.harness)
                         AccountRow(choice: choice, accountLine: account.detail, selected: account.current == true,
                             canChoose: account.canChooseForTask,
                             isHighlighted: highlighted == account.id,
@@ -74,19 +74,6 @@ struct RemoteTaskAccounts: View {
         }
     }
 
-    static func choice(_ account: RemoteAccount, harness: HarnessKind) -> AccountChoice {
-        let usage = account.usage.enumerated().map { index, window in
-            AccountUsageMetric(id: String(index), label: window.label,
-                usedFraction: window.usedPercent.map { Double($0) / 100 }, detail: "",
-                resetsAt: window.resetsAt.map { Date(timeIntervalSince1970: Double($0) / 1000) }, evidence: .exactQuota)
-        }
-        let snapshot = HarnessAccountSnapshot(id: account.id, harness: harness, providerID: nil,
-            state: account.state.flatMap { AccountAuthState(rawValue: $0.rawValue) } ?? .unknown,
-            accountLabel: account.name, accountOrganization: account.organization, detail: account.detail ?? "", credentialOwner: "", checkedAt: account.checkedAt.map { Date(timeIntervalSince1970: Double($0) / 1000) } ?? .distantPast,
-            usage: usage, canLogin: false, canLogout: false)
-        return AccountChoice(harness: harness, connection: nil, snapshot: snapshot)
-    }
-
     private func refresh(force: Bool = false) async {
         do {
             accounts = try await model.readTaskAccounts(session.id.uuidString, refresh: force)
@@ -95,8 +82,4 @@ struct RemoteTaskAccounts: View {
             self.error = RemoteHostModel.message(for: error, host: model.name)
         }
     }
-}
-
-extension RemoteAccount {
-    var canChooseForTask: Bool { available == true && state != .unavailable }
 }

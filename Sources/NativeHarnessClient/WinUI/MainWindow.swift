@@ -85,6 +85,7 @@ final class MainWindow {
         let aboveComposer = StackPanel()
         aboveComposer.children.append(composer.editBanner)
         aboveComposer.children.append(composer.noticeView)
+        aboveComposer.children.append(composer.accountMoveView)
         try? Grid.setRow(aboveComposer, 1)
         grid.children.append(aboveComposer)
         try? Grid.setRow(composer.view, 2)

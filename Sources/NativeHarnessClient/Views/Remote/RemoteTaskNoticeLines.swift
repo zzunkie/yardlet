@@ -17,10 +17,7 @@ struct RemoteTaskNoticeLines: View {
                 isRecreating: true, recreateWorktree: {}))
         }
         if ProviderNoticeLines.showsAnything(providerNotices) { ProviderNoticeLines(notices: providerNotices) }
-        if let account = notices.accountName {
-            TaskAccountMoveLine(notice: TaskAccountMoveNotice(accountName: account,
-                waitsFor: notices.accountMoveInTurn != false ? .turn : .backgroundWork, cancel: cancelAccountMove))
-        }
+        if let move = notices.accountMoveNotice(cancel: cancelAccountMove) { TaskAccountMoveLine(notice: move) }
     }
 
     private var providerNotices: TaskProviderNotices {
