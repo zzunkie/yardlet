@@ -436,11 +436,7 @@ final class RuntimeSelectionStore {
         home: URL,
         fileManager: FileManager = .default
     ) -> [URL] {
-        let versionsRoot = home
-            .appending(path: "Library", directoryHint: .isDirectory)
-            .appending(path: "Application Support", directoryHint: .isDirectory)
-            .appending(path: "Claude", directoryHint: .isDirectory)
-            .appending(path: "claude-code", directoryHint: .isDirectory)
+        let versionsRoot = OtherAppFolders.claude(home: home).appending(path: "claude-code", directoryHint: .isDirectory)
         return RuntimeRelocation.claudeDesktopLayouts(inVersionsRoot: versionsRoot, fileManager: fileManager)
     }
 

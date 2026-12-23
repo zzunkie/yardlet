@@ -276,7 +276,8 @@ read nothing in it, whatever mode the files inside have.
 
 ## Runtime paths
 
-The Claude app keeps the Claude Code CLI at `claude-code/<version>/<package-hash>/claude.app/Contents/MacOS/claude`.
+The Claude app keeps the Claude Code CLI at `claude-code/<version>/<package-hash>/claude.app/Contents/MacOS/claude`,
+and on Windows at `claude-code\<version>\<package-hash>\claude.exe` under `%APPDATA%\Claude`.
 Discovery and the relocation of a missing runtime use the same helper (`RuntimeRelocation`) to find, in version order,
 the older flat path and completed packages that have a regular `.verified` marker. Incomplete packages, wrong markers and
 linked directories are excluded. The helper knows only the layouts of desktop apps that bundle a runtime (the Claude app
