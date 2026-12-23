@@ -50,6 +50,25 @@ enum MarkdownView {
         stack(TranscriptMarkdownDocument(markdown, dialect: dialect).blocks, tone: .primary, at: Place(texts: texts, links: links))
     }
 
+    static func pageElement(_ entry: WorkspaceMarkdownFile.Entry, links: ConversationLinks) -> FrameworkElement? {
+        switch entry {
+        case let .block(.heading(level, content), _):
+            let sizes: [Int: Double] = [1: 26, 2: 21, 3: 17, 4: 15]
+            let words = text(content, size: sizes[level] ?? 14, links: links)
+            words.fontWeight = UWP.FontWeight(weight: level == 1 ? 700 : 600)
+            guard level <= 2 else { return words }
+            let heading = StackPanel()
+            heading.spacing = level == 1 ? 10 : 8
+            heading.children.append(words)
+            heading.children.append(rule())
+            return heading
+        case let .block(block, _), let .listItems(block, _, _, _):
+            return element(block, tone: .primary, at: Place(links: links)) as? FrameworkElement
+        case let .table(table, _):
+            return FilePreviews.rows(of: table)
+        }
+    }
+
     private static func stack(_ blocks: [TranscriptMarkdownBlock], tone: ConversationStyle.Tone,
                               spacing: Double = WindowsTheme.proseBlockSpacing, at place: Place) -> StackPanel {
         let panel = StackPanel()

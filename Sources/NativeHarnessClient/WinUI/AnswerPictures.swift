@@ -22,15 +22,15 @@ final class AnswerPictureReading {
 
     private struct Kept { weak var reading: AnswerPictureReading? }
     private static var kept: [String: Kept] = [:]
-    private static let longestSide = (width: 1_920, height: 960)
 
-    static func of(_ url: URL, in workspace: URL? = nil) -> AnswerPictureReading {
-        let key = key(for: url, in: workspace)
+    static func of(_ url: URL, in workspace: URL? = nil, isLarge: Bool = false) -> AnswerPictureReading {
+        let key = key(for: url, in: workspace) + (isLarge ? " large" : "")
         if let known = kept[key]?.reading { return known }
         kept = kept.filter { $0.value.reading != nil }
         let reading = AnswerPictureReading()
         kept[key] = Kept(reading: reading)
-        reading.read(url)
+        let (width, height) = isLarge ? (3_840, 2_160) : (1_920, 960)
+        reading.read(url, limit: ImagePixelSize(width: width, height: height))
         return reading
     }
 
@@ -44,7 +44,7 @@ final class AnswerPictureReading {
 
     func follow(_ change: @escaping @MainActor () -> Void) { followers.append(change) }
 
-    private func read(_ url: URL) {
+    private func read(_ url: URL, limit: ImagePixelSize) {
         Task {
             let picture = ConversationPicture(key: url.absoluteString, name: "", source: .url(url))
             let data = picture.inlineData
@@ -52,7 +52,7 @@ final class AnswerPictureReading {
             if let size { state = .reading(size) }
             let bitmap = BitmapImage()
             if let size {
-                let fitted = size.fitting(width: Self.longestSide.width, height: Self.longestSide.height)
+                let fitted = size.fitting(width: limit.width, height: limit.height)
                 if fitted != size { bitmap.decodePixelWidth = Int32(fitted.width) }
             }
             let isRead = if let data { await PackagedImage.read(data, into: bitmap) } else {

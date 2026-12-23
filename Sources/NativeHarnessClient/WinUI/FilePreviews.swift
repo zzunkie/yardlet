@@ -1,0 +1,187 @@
+import Foundation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+enum FilePreviews {
+    static let entriesAtOnce = 200
+    static let rowsAtOnce = 100
+
+    static func image(_ url: URL, in workspace: URL? = nil, name: String,
+                      unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
+        let reading = AnswerPictureReading.of(url, in: workspace, isLarge: true)
+        let place = Border()
+        place.padding = Thickness(left: 16, top: 16, right: 16, bottom: 16)
+        fill(place, reading, url, name: name, unavailable: unavailable)
+        if case .reading = reading.state {
+            reading.follow { fill(place, reading, url, name: name, unavailable: unavailable) }
+        }
+        return place
+    }
+
+    private static func fill(_ place: Border, _ reading: AnswerPictureReading, _ url: URL, name: String,
+                             unavailable: @MainActor () -> UIElement) {
+        switch reading.state {
+        case .reading: place.child = SidePanelParts.loading(L10n.string("Loading…"))
+        case .failed: place.child = unavailable()
+        case let .shown(bitmap, size):
+            let picture = ConversationPicture(key: url.absoluteString, name: name, source: .url(url))
+            let button = AnswerPictures.button(bitmap, picture)
+            button.maxWidth = Double(size.width)
+            button.maxHeight = Double(size.height)
+            button.horizontalAlignment = .center
+            button.verticalAlignment = .center
+            place.child = button
+        }
+    }
+
+    static func markdown(_ file: WorkspaceMarkdownFile, name: String, links: ConversationLinks) -> ScrollViewer {
+        let page = StackPanel()
+        page.maxWidth = 760
+        page.padding = Thickness(left: 24, top: 16, right: 24, bottom: 40)
+        if !file.frontMatter.isEmpty { page.children.append(frontMatter(file.frontMatter)) }
+        let entries = StackPanel()
+        page.children.append(entries)
+        extend(page, by: entriesAtOnce, of: file.entries.count) { index in
+            let element = MarkdownView.pageElement(file.entries[index], links: links)
+            element?.margin = Thickness(left: 0, top: index == 0 ? 0 : spacing(before: index, in: file.entries), right: 0, bottom: 0)
+            if let element { entries.children.append(element) }
+        }
+        return scroller(page, name: name, sideways: false)
+    }
+
+    private static func spacing(before index: Int, in entries: [WorkspaceMarkdownFile.Entry]) -> Double {
+        switch entries[index] {
+        case let .block(.heading(level, _), _): return [1: 34, 2: 30, 3: 24][level] ?? 20
+        case let .listItems(_, _, offset, _) where offset > 0: return ConversationStyle.proseLineSpacing
+        default:
+            if case .block(.heading, _) = entries[index - 1] { return 12 }
+            return 16
+        }
+    }
+
+    private static func frontMatter(_ fields: [WorkspaceFrontMatter.Field]) -> FrameworkElement {
+        let grid = Grid()
+        grid.columnSpacing = 18
+        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star])
+        for (index, field) in fields.enumerated() {
+            let row = RowDefinition()
+            row.height = SidebarStyle.auto
+            grid.rowDefinitions.append(row)
+            let words = switch field.value {
+            case let .text(text): text
+            case let .list(items): items.joined(separator: ", ")
+            }
+            let key = ConversationStyle.text(field.key, size: 12, tone: .secondary)
+            key.maxWidth = 150
+            for (column, block) in [key, ConversationStyle.text(words, size: 13)].enumerated() {
+                block.margin = Thickness(left: 0, top: 6, right: 0, bottom: 6)
+                try? Grid.setRow(block, Int32(index))
+                try? Grid.setColumn(block, Int32(column))
+                grid.children.append(block)
+            }
+        }
+        let frame = Border()
+        frame.borderBrush = WindowsTheme.separator.brush
+        frame.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 1)
+        frame.margin = Thickness(left: 0, top: 0, right: 0, bottom: 26)
+        frame.child = grid
+        try? AutomationProperties.setName(frame, L10n.string("Front matter"))
+        return frame
+    }
+
+    static func table(_ table: DelimitedFilePreview, name: String) -> UIElement {
+        guard table.columnCount > 0 else {
+            return SidePanelParts.emptyState(title: L10n.string("No table data"), detail: nil, glyph: "\u{E80A}")
+        }
+        return scroller(rows(of: table), name: name, sideways: true)
+    }
+
+    static func rows(of table: DelimitedFilePreview) -> StackPanel {
+        let page = StackPanel()
+        page.padding = Thickness(left: 10, top: 6, right: 16, bottom: 16)
+        let grid = Grid()
+        grid.horizontalAlignment = .left
+        for _ in 0..<table.columnCount {
+            let column = ColumnDefinition()
+            column.width = SidebarStyle.auto
+            column.maxWidth = 320
+            grid.columnDefinitions.append(column)
+        }
+        func add(_ words: String, row: Int, column: Int, isHeader: Bool) {
+            let cell = Border()
+            cell.padding = Thickness(left: 6, top: 4, right: 12, bottom: 4)
+            cell.borderBrush = WindowsTheme.separator.brush
+            cell.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+            let text = ConversationStyle.text(words, size: 12, semibold: isHeader, wraps: false)
+            if words.count > 40 { try? ToolTipService.setToolTip(text, words) }
+            cell.child = text
+            try? Grid.setRow(cell, Int32(row))
+            try? Grid.setColumn(cell, Int32(column))
+            grid.children.append(cell)
+        }
+        func addRow() {
+            let row = RowDefinition()
+            row.height = SidebarStyle.auto
+            grid.rowDefinitions.append(row)
+        }
+        addRow()
+        for column in 0..<table.columnCount {
+            add(table.headers.indices.contains(column) ? table.headers[column] : "", row: 0, column: column, isHeader: true)
+        }
+        page.children.append(grid)
+        extend(page, by: max(10, min(rowsAtOnce, 4_000 / table.columnCount)), of: table.rows.count) { index in
+            addRow()
+            for column in 0..<table.columnCount {
+                add(table.cell(row: index, column: column), row: index + 1, column: column, isHeader: false)
+            }
+        }
+        return page
+    }
+
+    private static func extend(_ page: StackPanel, by step: Int, of count: Int, add: @escaping @MainActor (Int) -> Void) {
+        var shown = min(step, count)
+        for index in 0..<shown { add(index) }
+        guard shown < count else { return }
+        let more = HyperlinkButton()
+        more.content = L10n.format("Show %lld more", Int64(min(step, count - shown)))
+        more.click.addHandler { sender, _ in
+            let next = min(shown + step, count)
+            for index in shown..<next { add(index) }
+            shown = next
+            guard let button = sender as? HyperlinkButton else { return }
+            button.content = L10n.format("Show %lld more", Int64(min(step, count - shown)))
+            button.visibility = shown < count ? .visible : .collapsed
+        }
+        page.children.append(more)
+    }
+
+    private static func scroller(_ content: UIElement, name: String, sideways: Bool) -> ScrollViewer {
+        let scroller = ScrollViewer()
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.horizontalScrollBarVisibility = sideways ? .auto : .disabled
+        scroller.horizontalScrollMode = sideways ? .enabled : .disabled
+        scroller.content = content
+        try? AutomationProperties.setName(scroller, name)
+        return scroller
+    }
+
+    static func elsewhere(_ url: URL, openPage: (@MainActor (URL) -> Void)?) -> StackPanel {
+        var buttons: [UIElement] = []
+        if let openPage {
+            buttons.append(ConversationStyle.grayButton(L10n.string("Open in the browser panel")) { openPage(url) })
+        }
+        if !WindowsFileExplorer.runs(url) {
+            buttons.append(ConversationStyle.grayButton(L10n.string("Open in its app")) { WindowsFileExplorer.open(url) })
+        }
+        buttons.append(ConversationStyle.grayButton(L10n.string("Show in File Explorer")) { WindowsFileExplorer.reveal(url) })
+        let stack = StackPanel()
+        stack.spacing = 6
+        for button in buttons {
+            (button as? FrameworkElement)?.horizontalAlignment = .center
+            stack.children.append(button)
+        }
+        return stack
+    }
+}

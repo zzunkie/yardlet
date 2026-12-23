@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UWP
+@preconcurrency import WindowsFoundation
 import WinUI
 import YardletRemote
 
@@ -42,7 +43,7 @@ final class WorkspaceFilesPane {
 
     private struct Drawn: Equatable {
         enum Place: Equatable {
-            case unavailable(String), indexing, list, loading, file(UUID), media(String), fileError(String)
+            case unavailable(String), indexing, list, loading, file(UUID, WorkspaceFileView), media(String), fileError(String)
         }
         let place: Place
     }
@@ -89,7 +90,7 @@ final class WorkspaceFilesPane {
     func open(_ url: URL) {
         state.open(url, in: workspace)
         log.write("files: opening \(url.lastPathComponent)")
-        if let document = state.document, drawn?.place == .file(document.id) { showRequestedLine() }
+        if let document = state.document, drawn?.place == .file(document.id, .source) { showRequestedLine() }
     }
 
     private func loadIndex(force: Bool) {
@@ -170,7 +171,9 @@ final class WorkspaceFilesPane {
 
     private func currentPlace() -> Drawn.Place {
         if let path = state.preferences.selectedPath {
-            if let document = state.document, document.path == path { return .file(document.id) }
+            if let document = state.document, document.path == path {
+                return .file(document.id, state.previewKind == nil ? .source : state.fileView)
+            }
             if state.media != nil { return .media(path) }
             if let error = state.fileError { return .fileError(error) }
             return .loading
@@ -206,21 +209,77 @@ final class WorkspaceFilesPane {
         case let .media(path):
             guard changed else { return }
             showOnly(fileSlot)
-            fileSlot.child = fileFrame(path: path, notice: nil,
-                                       body: SidePanelParts.emptyState(title: L10n.string("Preview unavailable for this file"),
-                                                                       detail: nil, glyph: "\u{E8A5}"))
+            fileSlot.child = fileFrame(path: path, notice: nil, body: media(path))
+            log.write("files preview: \(path)")
         case let .fileError(error):
             guard changed else { return }
             showOnly(fileSlot)
             fileSlot.child = fileFrame(path: state.preferences.selectedPath ?? "", notice: nil,
-                                       body: SidePanelParts.emptyState(title: error, detail: nil, glyph: "\u{E8A5}"))
-        case .file:
+                                       body: noPreview(error, of: state.preferences.selectedPath))
+        case let .file(_, view):
             guard changed, let document = state.document else { return }
             showOnly(fileSlot)
-            fileSlot.child = preview(document)
-            log.write("files preview: \(document.path)")
+            shown = nil
+            log.write("files \(view.rawValue): \(document.path)")
+            if view == .preview, let kind = state.previewKind { return showPreview(document, as: kind) }
+            fileSlot.child = source(document)
             showRequestedLine()
         }
+    }
+
+    private func media(_ path: String) -> UIElement {
+        guard let media = state.media, media.kind == .image else {
+            return noPreview(L10n.string("Preview unavailable for this file"), of: path)
+        }
+        let name = path.split(separator: "/").last.map(String.init) ?? path
+        return FilePreviews.image(media.url, in: workspace, name: name) { [weak self] in
+            self?.noPreview(L10n.string("Preview unavailable for this file"), of: path) ?? Border()
+        }
+    }
+
+    private func noPreview(_ words: String, of path: String?) -> UIElement {
+        let empty = SidePanelParts.emptyState(title: words, detail: nil, glyph: "\u{E8A5}")
+        guard let file = path.flatMap(localFile), FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
+            return empty
+        }
+        let isPDF = file.pathExtension.lowercased() == "pdf"
+        empty.children.append(FilePreviews.elsewhere(file, openPage: isPDF ? openPage : nil))
+        return empty
+    }
+
+    private func localFile(_ path: String) -> URL? {
+        guard case let .local(workspace) = source, !path.isEmpty else { return nil }
+        return WorkspaceFileLocation.url(for: path, in: workspace)
+    }
+
+    private func showPreview(_ document: WorkspaceFileDocument, as kind: WorkspaceFilePreviewKind) {
+        fileSlot.child = fileFrame(path: document.path, notice: nil, body: SidePanelParts.loading(L10n.string("Loading…")))
+        Task { [weak self] in
+            let read = await Task.detached(priority: .userInitiated) { WorkspaceFilePreview.read(document, as: kind) }.value
+            guard let self, self.drawn?.place == .file(document.id, .preview) else { return }
+            switch read {
+            case let .markdown(file):
+                self.fileSlot.child = self.fileFrame(path: document.path, notice: nil, body: FilePreviews.markdown(
+                    file, name: document.path, links: self.links(from: document.path)))
+            case let .table(table):
+                let notice: String? = switch table.notice {
+                case .limited?: L10n.string("Table preview is limited")
+                case .malformed?: L10n.string("Table preview stopped at a malformed row")
+                case nil: nil
+                }
+                self.fileSlot.child = self.fileFrame(path: document.path, notice: notice,
+                                                     body: FilePreviews.table(table, name: document.path))
+            case .sourceOnly:
+                let notice = document.isPartial ? nil : L10n.string("File is too large to preview")
+                self.fileSlot.child = self.source(document, notice: notice)
+            }
+        }
+    }
+
+    private func links(from path: String) -> ConversationLinks {
+        guard let file = localFile(path) else { return ConversationLinks() }
+        return ConversationLinks(workspace: file.deletingLastPathComponent(), openFile: { [weak self] in self?.open($0) },
+                                 openInPanel: openPage)
     }
 
     private func showOnly(_ element: UIElement) {
@@ -247,6 +306,7 @@ final class WorkspaceFilesPane {
                 guard let self else { return }
                 self.state.open(WorkspaceFileLocation(relativePath: path), in: self.workspace)
             }
+            offerMenu(on: row, of: path)
             list.children.append(row)
         }
         if state.index.isLimited || matches.count > Self.listedLimit {
@@ -255,8 +315,36 @@ final class WorkspaceFilesPane {
     }
 
     private func webPage(_ path: String) -> URL? {
-        guard case let .local(workspace) = source, !path.isEmpty else { return nil }
-        return WorkspaceFileLocation.webPage(WorkspaceFileLocation.url(for: path, in: workspace), in: workspace)
+        localFile(path).flatMap { WorkspaceFileLocation.webPage($0, in: workspace) }
+    }
+
+    private func fileMenu(_ path: String) -> MenuFlyout {
+        var items: [(String, @MainActor () -> Void)] = []
+        if let file = localFile(path) {
+            if let openPage, let page = webPage(path) {
+                items.append((L10n.string("Open in the browser panel"), { openPage(page) }))
+            }
+            if !WindowsFileExplorer.runs(file) {
+                items.append((L10n.string("Open in its app"), { WindowsFileExplorer.open(file) }))
+            }
+            items.append((L10n.string("Show in File Explorer"), { WindowsFileExplorer.reveal(file) }))
+            items.append((L10n.string("Copy path"), { ConversationStyle.copy(ConversationLinkMenu.copiedPath(file)) }))
+        }
+        items.append((L10n.string("Copy relative path"), { ConversationStyle.copy(path) }))
+        let menu = MenuFlyout()
+        for (title, action) in items { menu.items.append(TaskActions.item(title, action: action)) }
+        return menu
+    }
+
+    private func offerMenu(on element: UIElement, of path: String) {
+        element.contextRequested.addHandler { [weak self] sender, args in
+            guard let self, let place = sender as? FrameworkElement, let args else { return }
+            args.handled = true
+            let options = FlyoutShowOptions()
+            var point = WindowsFoundation.Point(x: 0, y: 0)
+            if (try? args.tryGetPosition(place, &point)) == true { options.position = point }
+            try? self.fileMenu(path).showAt(place, options)
+        }
     }
 
     private func fileFrame(path: String, notice: String?, body: UIElement) -> Grid {
@@ -267,7 +355,7 @@ final class WorkspaceFilesPane {
             grid.rowDefinitions.append(row)
         }
         let header = Grid()
-        SidebarStyle.columns(header, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(header, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         header.columnSpacing = 4
         header.margin = Thickness(left: 6, top: 0, right: 10, bottom: 4)
         let back = ComposerParts.iconButton(ConversationStyle.Glyph.chevronLeft, name: L10n.string("Back"), size: 11,
@@ -276,12 +364,22 @@ final class WorkspaceFilesPane {
         header.children.append(back)
         let name = SidePanelParts.path(path)
         try? Grid.setColumn(name, 1)
+        offerMenu(on: name, of: path)
         header.children.append(name)
+        if let document = state.document, document.path == path, state.previewKind != nil {
+            let views: [(WorkspaceFileView, String)] = [(.preview, L10n.string("Preview")),
+                                                        (.source, L10n.string("File source", fallback: "Source"))]
+            let choice = ConversationStyle.row(views.map { view, title in
+                SidePanelParts.segment(title, isOn: state.fileView == view) { [weak self] in self?.state.selectFileView(view) }
+            }, spacing: 2)
+            try? Grid.setColumn(choice, 2)
+            header.children.append(choice)
+        }
         if let openPage, let page = webPage(path) {
             let show = ComposerParts.iconButton("\u{E774}", name: L10n.string("Open in the browser panel"), size: 12,
                                                 foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
             show.click.addHandler { _, _ in openPage(page) }
-            try? Grid.setColumn(show, 2)
+            try? Grid.setColumn(show, 3)
             header.children.append(show)
         }
         grid.children.append(header)
@@ -308,11 +406,11 @@ final class WorkspaceFilesPane {
         log.write("files: at line \(line)")
     }
 
-    private func preview(_ document: WorkspaceFileDocument) -> Grid {
+    private func source(_ document: WorkspaceFileDocument, notice reason: String? = nil) -> Grid {
         let excerpt = WorkspaceFilePreviewExcerpt(document.text, lineLimit: Self.previewLineLimit,
                                                   characterLimit: Self.previewCharacterLimit)
-        let notice: String? = document.isPartial ? L10n.string("Large file: only its beginning is shown")
-            : document.isLossy ? L10n.string("Not UTF-8: what doesn't decode shows as �, not editable here") : nil
+        let notice: String? = reason ?? (document.isPartial ? L10n.string("Large file: only its beginning is shown")
+            : document.isLossy ? L10n.string("Not UTF-8: what doesn't decode shows as �, not editable here") : nil)
         let numbers = SidePanelParts.code((1...max(1, excerpt.lineCount)).map(String.init).joined(separator: "\n"),
                                           tone: .tertiary)
         numbers.textAlignment = .right
