@@ -54,10 +54,10 @@ enum MarkdownReviewDiff {
         let endsWithNewline: Bool
 
         init(_ text: String) {
-            var items = text.components(separatedBy: "\n")
-            if text.hasSuffix("\n") || text.isEmpty { items.removeLast() }
+            var items = text.linesAtLineFeeds
+            endsWithNewline = text.utf8.last == 0x0A || text.isEmpty
+            if endsWithNewline { items.removeLast() }
             self.items = items
-            endsWithNewline = text.hasSuffix("\n") || text.isEmpty
         }
 
         var text: String {
@@ -183,7 +183,7 @@ enum MarkdownReviewDiff {
     }
 
     private static func comparable(_ block: String) -> String {
-        block.split(separator: "\n", omittingEmptySubsequences: false)
+        block.linesAtLineFeeds
             .map { $0.replacing(/[ \t\r]+$/, with: "") }
             .joined(separator: "\n")
     }

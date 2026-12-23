@@ -52,13 +52,13 @@ struct UnifiedDiffParser: Sendable {
     func parse(_ text: String, byteLimit: Int) -> DiffSnapshot {
         guard text.utf8.count > byteLimit else { return parse(text) }
         var head = String(decoding: text.utf8.prefix(byteLimit), as: UTF8.self)
-        if let newline = head.lastIndex(of: "\n") { head = String(head[...newline]) }
+        if let newline = head.utf8.lastIndex(of: 0x0A) { head = String(decoding: head.utf8[...newline], as: UTF8.self) }
         return parse(head, isTruncated: true)
     }
 
     func parse(_ text: String, isTruncated: Bool = false) -> DiffSnapshot {
         guard !text.isEmpty else { return DiffSnapshot(lines: [], isTruncated: isTruncated) }
-        var source = text.components(separatedBy: "\n")
+        var source = text.linesAtLineFeeds
         if source.last == "" { source.removeLast() }
         var oldLine: Int?
         var newLine: Int?

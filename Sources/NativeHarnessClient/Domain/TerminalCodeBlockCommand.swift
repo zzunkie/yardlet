@@ -14,7 +14,7 @@ enum TerminalCodeBlockCommand {
     static func command(language: String?, code: String) -> String? {
         let language = (language ?? "").split(whereSeparator: \.isWhitespace).first.map { $0.lowercased() } ?? ""
         guard !hasHiddenCharacters(code) else { return nil }
-        let lines = code.components(separatedBy: "\n").map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
+        let lines = code.linesAtLineFeeds.map(\.withoutTrailingReturn)
         let firstLine = lines.first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
         let command: String?
         if sessionLanguages.contains(language) || firstLine.hasPrefix("$ ") {

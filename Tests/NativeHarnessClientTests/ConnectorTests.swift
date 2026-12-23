@@ -49,6 +49,12 @@ final class ConnectorTests: XCTestCase {
         XCTAssertThrowsError(try MCPHTTPClient.reply(to: 4, in: Data(stream.utf8), contentType: "text/event-stream"))
     }
 
+    func testAReplyIsFoundWhenEveryLineEndsTheWindowsWay() throws {
+        let stream = "event: message\r\ndata: {\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"ok\":true}}\r\n\r\n"
+        let reply = try MCPHTTPClient.reply(to: 3, in: Data(stream.utf8), contentType: "text/event-stream")
+        XCTAssertEqual(reply["result"]?["ok"], .bool(true))
+    }
+
     func testDiscoveryAddressesFollowTheMCPSpecificationOrder() {
         let named = URL(string: "https://mcp.linear.app/.well-known/oauth-protected-resource/mcp")!
         XCTAssertEqual(

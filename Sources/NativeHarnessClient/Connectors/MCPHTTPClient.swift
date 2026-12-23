@@ -286,8 +286,7 @@ actor MCPHTTPClient {
             guard !lines.isEmpty, let message = try? JSONDecoder().decode(ToolJSON.self, from: Data(lines.joined(separator: "\n").utf8)) else { return }
             messages.append(contentsOf: message.arrayValue ?? [message])
         }
-        for rawLine in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = rawLine.hasSuffix("\r") ? rawLine.dropLast() : rawLine
+        for line in text.linesAtLineFeeds.map(\.withoutTrailingReturn) {
             if line.isEmpty {
                 flush()
             } else if line.hasPrefix("data:") {

@@ -33,7 +33,7 @@ enum CodexFileChangeDiff {
         let body = change["diff"]?.stringValue ?? ""
         if !isHunks(body), kind == "add" || kind == "delete" {
             let newlines = body.utf8.reduce(0) { $1 == UInt8(ascii: "\n") ? $0 + 1 : $0 }
-            let count = newlines + (body.isEmpty || body.hasSuffix("\n") ? 0 : 1)
+            let count = newlines + (body.isEmpty || body.utf8.last == 0x0A ? 0 : 1)
             return kind == "add" ? (count, 0) : (0, count)
         }
         var additions = 0
@@ -71,13 +71,13 @@ enum CodexFileChangeDiff {
     }
 
     private static func hunkLines(_ body: String) -> [String] {
-        var lines = body.components(separatedBy: "\n")
+        var lines = body.linesAtLineFeeds
         if lines.last == "" { lines.removeLast() }
         return lines
     }
 
     private static func wholeFile(_ text: String, marker: String) -> [String] {
-        var lines = text.components(separatedBy: "\n")
+        var lines = text.linesAtLineFeeds
         if lines.last == "" { lines.removeLast() }
         guard !lines.isEmpty else { return [] }
         let range = marker == "+" ? "@@ -0,0 +1,\(lines.count) @@" : "@@ -1,\(lines.count) +0,0 @@"

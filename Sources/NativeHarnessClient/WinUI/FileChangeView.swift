@@ -131,8 +131,8 @@ enum FileChangeView {
     }
 
     private static func code(_ string: String, tone: ConversationStyle.Tone) -> TextBlock {
-        let block = ConversationStyle.text(string, size: ConversationStyle.smallCodeSize, tone: tone, selectable: false,
-                                           wraps: false)
+        let block = ConversationStyle.text(string.withoutTrailingReturn, size: ConversationStyle.smallCodeSize, tone: tone,
+                                           selectable: false, wraps: false)
         block.textTrimming = .none
         block.fontFamily = ConversationStyle.codeFont()
         block.verticalAlignment = .center

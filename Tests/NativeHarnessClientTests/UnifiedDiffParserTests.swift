@@ -102,4 +102,25 @@ final class UnifiedDiffParserTests: XCTestCase {
         XCTAssertEqual(snapshot.additionCount, 1)
         XCTAssertEqual(snapshot.deletionCount, 1)
     }
+
+    func testLinesOfAFileWithWindowsLineEndsAreReadOneByOne() {
+        let diff = "diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n 가\r\n-나\r\n+다\r\n"
+        let result = UnifiedDiffParser().parse(diff)
+        XCTAssertEqual(result.lines.map(\.kind), [.fileHeader, .fileHeader, .fileHeader, .hunkHeader, .context, .deletion, .addition])
+        XCTAssertEqual(result.lines.last?.newLine, 2)
+        XCTAssertEqual(result.lines.last?.text.withoutTrailingReturn, "+다")
+        XCTAssertEqual(result.text + "\n", diff, "the return stays part of the line, as Git wrote it")
+
+        let cut = UnifiedDiffParser().parse(diff, byteLimit: diff.utf8.count - 3)
+        XCTAssertTrue(cut.isTruncated)
+        XCTAssertEqual(cut.lines.last?.text, "-나\r", "a cut diff ends at the last whole line, not at its header")
+    }
+
+    func testTextIsSplitAtLineFeedsOnly() {
+        XCTAssertEqual("".linesAtLineFeeds, [""])
+        XCTAssertEqual("a\r\n\nb\rc\n".linesAtLineFeeds, ["a\r", "", "b\rc", ""])
+        XCTAssertEqual("a\r".withoutTrailingReturn, "a")
+        XCTAssertEqual("a\r\r".withoutTrailingReturn, "a\r")
+        XCTAssertEqual("a\n".withoutTrailingReturn, "a\n")
+    }
 }
