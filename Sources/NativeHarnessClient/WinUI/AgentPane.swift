@@ -14,6 +14,7 @@ final class AgentPane {
 
     private struct Heading: Equatable {
         var agent: PersonalAgent?
+        var conversation: ObjectIdentifier?
         var look: AgentAvatar.Look?
         var status: String?
         var motion = PersonalAgentSpriteLayout.Motion.idle
@@ -30,11 +31,19 @@ final class AgentPane {
     private struct Messages: Equatable {
         enum Older: Equatable { case none, ready, loading, failed(String) }
 
+        struct Answer: Equatable {
+            var words: String
+            var pending: String?
+            var isSending: Bool
+            var showsQuestion: Bool
+        }
+
         var rows: [AgentMessage] = []
         var older = Older.none
         var firstID: String?
         var isLoading = false
         var hasLoaded = false
+        var answer: Answer?
     }
 
     let view = Grid()
@@ -53,9 +62,12 @@ final class AgentPane {
     private let older = StackPanel()
     private let quiet = Border()
     private let fileNotice = Border()
+    private let answer = Border()
     private let placeholder = Border()
     private let composer: AgentComposer
     private var rows: KeyedRows<AgentMessage>?
+    private var requests: [String: AgentRequestCard] = [:]
+    private var questions: [String: AgentOptionQuestion] = [:]
     private var showing: PersonalAgentIdentity?
     private var isShown = false
     private var isHidden = false
@@ -123,7 +135,9 @@ final class AgentPane {
         web.click.addHandler { [weak self] _, _ in self?.openWeb() }
         refresh.click.addHandler { [weak self] _, _ in self?.reload() }
 
-        MailParts.rows(content, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        MailParts.rows(content, [
+            SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto
+        ])
         try? Grid.setRow(content, 1)
         view.children.append(content)
         placeholder.verticalAlignment = .stretch
@@ -167,9 +181,12 @@ final class AgentPane {
         WindowsTheme.conversationColumn(fileNotice, bottom: 4)
         try? Grid.setRow(fileNotice, 2)
         content.children.append(fileNotice)
-        try? Grid.setRow(composer.view, 3)
+        WindowsTheme.conversationColumn(answer, top: 6)
+        try? Grid.setRow(answer, 3)
+        content.children.append(answer)
+        try? Grid.setRow(composer.view, 4)
         content.children.append(composer.view)
-        for element in [failure, fileNotice, placeholder, content] as [UIElement] {
+        for element in [failure, fileNotice, answer, placeholder, content] as [UIElement] {
             ConnectorSetupParts.show(element, when: false)
         }
     }
@@ -186,7 +203,68 @@ final class AgentPane {
             retryPicture: { [weak self] picture in
                 guard let self, let showing = self.showing else { return }
                 AgentPictures.of(self.center).retry(picture, for: showing)
-            })
+            },
+            asks: { [weak self] in self?.asks($0, in: $1) ?? [] })
+    }
+
+    private func asks(_ row: AgentMessage, in panel: StackPanel) -> [FrameworkElement] {
+        guard let conversation = center.conversation else { return [] }
+        let id = row.message.id
+        var views: [FrameworkElement] = []
+        if row.request != nil, let item = conversation.requests[id] {
+            if requests[id]?.item !== item {
+                requests[id]?.close()
+                let page = row.agent.capabilities.contains(.originalApp) ? DotsLinks.web(for: row.agent) : nil
+                requests[id] = AgentRequestCard(item, page: page, doors: .init(
+                    respond: { [center] item, result in Task { await center.respond(to: item, with: result) } },
+                    check: { [center] item in Task { await center.checkInputRequest(item) } },
+                    openLink: { [doors] in doors.openWeb($0) }))
+            }
+            if let card = requests[id] { views.append(card.claimed(by: panel)) }
+        }
+        if let option = row.option {
+            if let kept = questions[id], kept.reply === conversation.optionReply {
+                kept.show(option)
+            } else {
+                questions[id]?.close()
+                questions[id] = AgentOptionQuestion(option, messageID: id, reply: conversation.optionReply, doors: .init(
+                    choose: { [center] id, index in Task { await center.chooseOption(index, in: id) } },
+                    retry: { [center] in Task { await center.retryOptionReply() } },
+                    ask: { [weak self] in self?.ask($0, then: $1) }))
+            }
+            if let question = questions[id] {
+                let view = question.claimed(by: panel)
+                view.horizontalAlignment = .left
+                views.append(view)
+            }
+        }
+        return views
+    }
+
+    private func ask(_ question: PersonalAgentConfirmation, then confirm: @escaping @MainActor () -> Void) {
+        AgentParts.confirm(question.title, question.message, action: question.action, over: view, then: confirm)
+    }
+
+    private func forgetAsks(besides rows: [AgentMessage]) {
+        let asking = Set(rows.filter { $0.request != nil }.map(\.message.id))
+        let choosing = Set(rows.filter { $0.option != nil }.map(\.message.id))
+        for (id, card) in requests where !asking.contains(id) {
+            card.close()
+            requests[id] = nil
+        }
+        for (id, question) in questions where !choosing.contains(id) {
+            question.close()
+            questions[id] = nil
+        }
+    }
+
+    private func drawAnswer(_ next: Messages.Answer?) {
+        answer.child = next == nil ? nil : center.conversation.map { conversation in
+            AgentOptionStatus.view(conversation.optionReply, showsQuestion: conversation.showsWaitingQuestion) { [weak self] in
+                self?.ask($0, then: $1)
+            }
+        }
+        ConnectorSetupParts.show(answer, when: answer.child != nil)
     }
 
     private func openAtEnd() {
@@ -195,6 +273,8 @@ final class AgentPane {
         lastSeen = nil
         messages = nil
         rows?.show([])
+        forgetAsks(besides: [])
+        drawAnswer(nil)
         stopOpening()
     }
 
@@ -216,7 +296,8 @@ final class AgentPane {
             return Heading(empty: readEmpty(showing))
         }
         let status = center.isReconnecting ? L10n.string("Reconnecting") : center.status(for: agent).label
-        return Heading(agent: agent, look: .init(agent, in: center), status: status, motion: center.motion(for: agent),
+        return Heading(agent: agent, conversation: ObjectIdentifier(conversation), look: .init(agent, in: center),
+                       status: status, motion: center.motion(for: agent),
                        isLoading: conversation.isLoading,
                        failure: conversation.failure ?? center.providerFailures[agent.provider] ?? center.failure)
     }
@@ -256,9 +337,9 @@ final class AgentPane {
             ConnectorSetupParts.show(failure, when: next.failure != nil)
         }
         if next.agent == nil { drawPlaceholder(title, next.empty ?? .waiting) } else { placeholder.child = nil }
-        if old?.agent != next.agent {
+        if old?.agent != next.agent || old?.conversation != next.conversation {
             composer.show(next.agent, next.agent == nil ? nil : center.conversation)
-            if let agent = next.agent { log.write("agent: \(agent.name)") }
+            if let agent = next.agent, old?.agent?.id != agent.id { log.write("agent: \(agent.name)") }
         }
         if old?.look != next.look, old != nil { followMessages() }
     }
@@ -300,6 +381,16 @@ final class AgentPane {
         var next = Messages(rows: AgentMessage.rows(of: messages, from: agent,
                                                     look: AgentAvatar.Look(agent, in: center).version),
                             firstID: messages.first?.id, isLoading: conversation.isLoading, hasLoaded: conversation.loaded)
+        for index in next.rows.indices where next.rows[index].message.author == .agent && !next.rows[index].message.isDeleted {
+            let message = next.rows[index].message
+            next.rows[index].request = conversation.requests[message.id].map(ObjectIdentifier.init)
+            next.rows[index].option = conversation.optionState(of: message)
+        }
+        if conversation.showsOptionStatus {
+            let reply = conversation.optionReply
+            next.answer = .init(words: reply.waitingWords, pending: reply.pending?.requestID, isSending: reply.isSending,
+                                showsQuestion: conversation.showsWaitingQuestion)
+        }
         if conversation.before != nil || conversation.olderFailure != nil {
             next.older = conversation.isLoading && conversation.loaded ? .loading
                 : conversation.olderFailure.map { .failed($0.message) } ?? .ready
@@ -316,6 +407,8 @@ final class AgentPane {
         if let last = next.rows.last?.message, last.author == .person, last.id != oldIDs.last { staysAtEnd = true }
         if old?.older != next.older { drawOlder(next.older) }
         rows?.show(next.rows.map { .init(id: $0.message.id, row: $0) })
+        forgetAsks(besides: next.rows)
+        if old?.answer != next.answer { drawAnswer(next.answer) }
         if old?.rows.isEmpty != next.rows.isEmpty || old?.isLoading != next.isLoading || old?.hasLoaded != next.hasLoaded {
             drawQuiet(next)
         }

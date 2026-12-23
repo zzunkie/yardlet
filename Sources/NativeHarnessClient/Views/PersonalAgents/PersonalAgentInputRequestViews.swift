@@ -23,19 +23,20 @@ struct PersonalAgentRequestCard: View {
         }
         .modifier(ConversationRequestSurface())
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(stateTitle)
+        .accessibilityLabel(words.state)
     }
 
     private var phase: PersonalAgentInputRequest.Phase { item.phase }
-    private var isWaiting: Bool { phase == .answerable || phase == .sending }
+    private var words: PersonalAgentRequestWords { PersonalAgentRequestWords(item) }
+    private var isWaiting: Bool { words.isWaiting }
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Label(stateTitle, systemImage: icon)
+            Label(words.state, systemImage: icon)
                 .labelStyle(.titleAndIcon)
                 .font(.system(size: 12 * interfaceScale))
                 .foregroundStyle(.secondary)
-            Text(title)
+            Text(words.title)
                 .font(.system(size: 13 * interfaceScale, weight: .semibold))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: false, vertical: true)
@@ -43,51 +44,15 @@ struct PersonalAgentRequestCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private var title: String {
-        switch item.request.kind {
-        case let .approval(approval) where approval.family == .tool:
-            [approval.toolName, approval.connectorName].compactMap { $0 }.first ?? L10n.string("Tool request")
-        case let .approval(approval): approval.message
-        case .form: message ?? L10n.string("Information requested")
-        case let .unsupported(request): request.message.flatMap { $0.isEmpty ? nil : $0 } ?? L10n.string("Request from your dot")
-        }
-    }
-
-    private var message: String? { item.request.params["message"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 } }
-
-    private var isQuestion: Bool {
-        if case .form = item.request.kind { return true }
-        return false
-    }
-
-    private var stateTitle: String {
-        switch phase {
-        case .closed(.allowed): isQuestion ? L10n.string("Answered") : L10n.string("Allowed")
-        case .closed(.denied): isQuestion ? L10n.string("Declined") : L10n.string("Denied")
-        case .closed(.answered), .closed(.resolved): L10n.string("Resolved")
-        case .closed(.expired), .closed(.lapsed): L10n.string("Expired")
-        case .unconfirmed: L10n.string("Status unknown")
-        default:
-            switch item.request.kind {
-            case .unsupported: L10n.string("Can't be answered here")
-            case .form: L10n.string("Answer required")
-            case .approval: L10n.string("Approval required")
-            }
-        }
-    }
-
     private var icon: String {
-        switch phase {
-        case .closed(.allowed), .closed(.answered), .closed(.resolved): "checkmark.circle"
-        case .closed(.denied): "xmark.circle"
-        case .closed(.expired), .closed(.lapsed): "clock"
-        case .unconfirmed: "questionmark.circle"
-        default:
-            switch item.request.kind {
-            case .unsupported: "arrow.up.right.square"
-            case .form: "questionmark.bubble"
-            case .approval: "hand.raised"
-            }
+        switch words.mark {
+        case .done: "checkmark.circle"
+        case .refused: "xmark.circle"
+        case .expired: "clock"
+        case .unknown: "questionmark.circle"
+        case .elsewhere: "arrow.up.right.square"
+        case .question: "questionmark.bubble"
+        case .approval: "hand.raised"
         }
     }
 
@@ -123,7 +88,7 @@ struct PersonalAgentRequestCard: View {
             } else if request.reason == .link, request.link != nil {
                 note(L10n.string("This request opens a link that isn't a secure https address, so Yardlet doesn't open it."))
             } else {
-                note(Self.reason(request.reason))
+                note(PersonalAgentRequestWords.reason(request.reason))
             }
             if let openWeb {
                 Button(L10n.string("Open This Dot on the Web"), action: openWeb)
@@ -155,15 +120,8 @@ struct PersonalAgentRequestCard: View {
                 .font(.yardlet(.caption, scale: interfaceScale))
                 .foregroundStyle(.orange)
         }
-        if approval.approveDisabled, isWaiting {
-            note(L10n.string("Yardlet can't confirm what this change would do, so it can't be allowed here. You can deny it, or open the dot on the web."))
-        } else if approval.isExecutionBound, isWaiting {
-            note(L10n.string("This change runs once. Allowing it can't be remembered."))
-        } else if isWaiting, !approval.persist.isEmpty, item.offeredPersist.isEmpty {
-            caution(item.changes.isEmpty
-                    ? L10n.string("This sends, pays, deletes or changes access, so it can only be allowed once.")
-                    : L10n.string("The details changed, so this needs a new answer and can only be allowed once."),
-                    systemImage: "lock", color: .secondary)
+        if let limit = words.limit(of: approval) {
+            if limit.locksIt { caution(limit.words, systemImage: "lock", color: .secondary) } else { note(limit.words) }
         }
         if let parameters = approval.parameters {
             DisclosureGroup(L10n.string("Full parameters")) {
@@ -226,14 +184,11 @@ struct PersonalAgentRequestCard: View {
     private var deadlineNote: some View {
         if let deadline = item.deadline, phase == .answerable {
             TimelineView(.periodic(from: .now, by: 30)) { context in
-                let minutes = Int((deadline.timeIntervalSince(context.date) / 60).rounded(.up))
-                caution(minutes <= 1 ? L10n.string("Expires in less than a minute")
-                        : L10n.format("Expires in %lld min", Int64(minutes)), systemImage: "timer", color: .secondary)
+                caution(PersonalAgentRequestWords.timeLeft(until: deadline, now: context.date), systemImage: "timer",
+                        color: .secondary)
             }
         } else if phase == .closed(.lapsed) {
-            note(item.deadlineIsProviders
-                 ? L10n.string("The time to answer this request has run out, so Yardlet no longer takes an answer. Nothing was sent.")
-                 : L10n.string("Yardlet stops taking answers 30 minutes after a request arrives, so an old request isn't answered by mistake. Nothing was sent."))
+            note(words.missed)
         }
     }
 
@@ -265,20 +220,6 @@ struct PersonalAgentRequestCard: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    static func reason(_ reason: DotsUnsupportedRequest.Reason) -> String {
-        switch reason {
-        case .location: L10n.string("This request asks for your location. Yardlet can't share it.")
-        case .userVerification: L10n.string("This request needs verification on your device. Yardlet can't complete it.")
-        case .link: L10n.string("This request opens a sign-in or web page. Yardlet doesn't open it from here.")
-        case .openAIForm, .form: L10n.string("This form has fields Yardlet can't fill in yet.")
-        case .wallet: L10n.string("This request sets up a payment method. Yardlet can't complete it.")
-        case .browserSignIn: L10n.string("This request signs in to a site in your dot's browser. Yardlet can't complete it.")
-        case .emailCode: L10n.string("This request fills in an email verification code. Yardlet can't complete it.")
-        case .toolSetup: L10n.string("This request connects or turns on a tool. Yardlet can't set it up yet.")
-        case .unknownApproval, .unrecognized: L10n.string("Yardlet can't answer this kind of request yet.")
-        }
-    }
-
     @ViewBuilder
     private var footer: some View {
         if case .unsupported = item.request.kind {
@@ -305,12 +246,8 @@ struct PersonalAgentRequestCard: View {
     }
 
     private func attemptNote(_ attempt: PersonalAgentInputRequest.Attempt) -> some View {
-        let text = switch attempt {
-        case let .notSent(failure): L10n.format("The answer was not sent. %@", failure.message)
-        case .storage: L10n.string("Yardlet couldn't record this answer, so it was not sent.")
-        case .uncertain: L10n.string("Couldn't confirm this request's status.")
-        }
-        return Text(text).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+        Text(PersonalAgentRequestWords.problem(attempt))
+            .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
     }
 
     private func statusRow(_ text: String) -> some View {
@@ -325,67 +262,34 @@ struct PersonalAgentRequestCard: View {
         }
     }
 
-    private struct Answer: Identifiable {
-        let id: String
-        let title: String
-        let result: DotsInputResult?
-        var role: ButtonRole?
-        var isPrimary = false
-    }
-
-    private var answers: [Answer] {
-        switch item.request.kind {
-        case let .approval(approval):
-            var answers = [Answer(id: "deny", title: L10n.string("Deny"), result: approval.deny, role: .destructive)]
-            if let cancel = approval.cancel { answers.append(.init(id: "cancel", title: L10n.string("Cancel"), result: cancel)) }
-            if item.offeredPersist.contains(.always), let allow = approval.allow(.always) {
-                answers.append(.init(id: "always", title: L10n.string("Always allow"), result: allow))
-            }
-            if item.offeredPersist.contains(.session), let allow = approval.allow(.session) {
-                answers.append(.init(id: "session", title: L10n.string("Allow this conversation"), result: allow))
-            }
-            let once = approval.family == .tool || !approval.persist.isEmpty
-            answers.append(.init(id: "allow", title: once ? L10n.string("Allow once") : L10n.string("Allow"),
-                                 result: approval.allow(), isPrimary: true))
-            return answers
-        case let .form(form, _):
-            return [
-                .init(id: "decline", title: L10n.string("Decline"), result: .decline, role: .destructive),
-                .init(id: "cancel", title: L10n.string("Cancel"), result: .cancel),
-                .init(id: "submit", title: L10n.string("Submit"), result: DotsInputResult.submit(form, item.formInput), isPrimary: true)
-            ]
-        case .unsupported:
-            return []
-        }
-    }
-
     private var buttons: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) {
                 if phase == .sending { ProgressView().controlSize(.small) }
                 Spacer(minLength: 0)
-                ForEach(answers) { answerButton($0) }
+                ForEach(words.answers) { answerButton($0) }
             }
             VStack(alignment: .trailing, spacing: 6) {
                 if phase == .sending { ProgressView().controlSize(.small) }
-                ForEach(answers) { answerButton($0) }
+                ForEach(words.answers) { answerButton($0) }
             }
             .frame(maxWidth: .infinity, alignment: .trailing)
         }
     }
 
     @ViewBuilder
-    private func answerButton(_ answer: Answer) -> some View {
+    private func answerButton(_ answer: PersonalAgentRequestWords.Answer) -> some View {
         let send = { if let result = answer.result { actions.respond(item, result) } }
         let disabled = answer.result == nil || phase != .answerable
+        let role: ButtonRole? = answer.isDestructive ? .destructive : nil
         if answer.isPrimary {
-            Button(answer.title, role: answer.role, action: send)
+            Button(answer.title, role: role, action: send)
                 .parityPrimaryActionButton()
                 .parityPointer()
                 .disabled(disabled)
                 .accessibilityLabel(answer.title)
         } else {
-            Button(answer.title, role: answer.role, action: send)
+            Button(answer.title, role: role, action: send)
                 .buttonStyle(.bordered)
                 .parityPointer()
                 .disabled(disabled)
@@ -404,7 +308,7 @@ struct PersonalAgentOptionAnswerStatus: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(message)
+            Text(reply.waitingWords)
                 .fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
             if reply.needsRecovery {
@@ -422,14 +326,6 @@ struct PersonalAgentOptionAnswerStatus: View {
         .modifier(PersonalAgentConfirmationAlert(confirming: $confirming, confirm: confirm))
     }
 
-    private var message: String {
-        if reply.needsRecovery {
-            return L10n.string("A saved answer to a question could not be read. Keep it as a backup to answer questions again.")
-        }
-        if reply.storageFailed { return PersonalAgentFailure.draftStorage.message }
-        return L10n.string("An answer to a question that is no longer shown could not be confirmed. It may already have arrived.")
-    }
-
     private func ask(_ confirmation: PersonalAgentConfirmation) {
         if let prompt { prompt.ask(confirmation) { confirm(confirmation) } } else { confirming = confirmation }
     }
@@ -442,36 +338,20 @@ struct PersonalAgentOptionAnswerStatus: View {
     }
 }
 
-enum PersonalAgentConfirmation: Identifiable, Hashable {
-    case stopWaiting(String)
-    case keepUnreadableAnswer
-    var id: Self { self }
-}
-
 struct PersonalAgentConfirmationAlert: ViewModifier {
     @Binding var confirming: PersonalAgentConfirmation?
     let confirm: @MainActor (PersonalAgentConfirmation) -> Void
 
     func body(content: Content) -> some View {
         let shown = confirming
-        content.alert(title(shown), isPresented: Binding { confirming != nil } set: { if !$0 { confirming = nil } },
+        content.alert((shown ?? .stopWaiting("")).title,
+                      isPresented: Binding { confirming != nil } set: { if !$0 { confirming = nil } },
                       presenting: shown) { confirmation in
             Button(L10n.string("Cancel"), role: .cancel) {}
-            Button(action(confirmation)) { confirm(confirmation) }
+            Button(confirmation.action) { confirm(confirmation) }
         } message: { confirmation in
-            Text(confirmation != .keepUnreadableAnswer
-                 ? L10n.string("The answer may already have arrived. Check the conversation before choosing again.")
-                 : L10n.string("The unreadable answer will be kept as a backup beside it. Nothing is sent."))
+            Text(confirmation.message)
         }
-    }
-
-    private func title(_ confirmation: PersonalAgentConfirmation?) -> String {
-        confirmation == .keepUnreadableAnswer ? L10n.string("Keep the unreadable answer as a backup?")
-            : L10n.string("Stop waiting for this answer?")
-    }
-
-    private func action(_ confirmation: PersonalAgentConfirmation) -> String {
-        confirmation == .keepUnreadableAnswer ? L10n.string("Keep as a backup") : L10n.string("Stop waiting")
     }
 }
 
@@ -549,9 +429,7 @@ struct PersonalAgentOptionQuestion: View {
             .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary)
         } else if waitsHere, let problem = reply.problem {
             VStack(alignment: .leading, spacing: 6) {
-                Text(problem == .failure(.deliveryUnknown)
-                     ? L10n.string("Delivery of your answer could not be confirmed. Refresh the conversation or send the same answer again.")
-                     : Self.text(problem))
+                Text(PersonalAgentOptionReply.words(whileWaiting: problem))
                     .fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Button(L10n.string("Send the same answer again"), action: actions.retryOption)
@@ -564,17 +442,9 @@ struct PersonalAgentOptionQuestion: View {
             }
             .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary)
         } else if !waitsHere, reply.pending == nil, reply.question == messageID, let problem = reply.problem {
-            Text(Self.text(problem))
+            Text(PersonalAgentOptionReply.words(for: problem))
                 .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-        }
-    }
-
-    private static func text(_ problem: PersonalAgentOptionReply.Problem) -> String {
-        switch problem {
-        case .changed: L10n.string("This question has changed or has already been answered.")
-        case .unchecked: L10n.string("The question could not be checked. Try again.")
-        case let .failure(failure): failure.message
         }
     }
 }

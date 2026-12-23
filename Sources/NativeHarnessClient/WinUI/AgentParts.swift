@@ -41,6 +41,20 @@ enum AgentParts {
         return frame
     }
 
+    static func confirm(_ title: String, _ words: String, action: String, over view: FrameworkElement,
+                        then perform: @escaping @MainActor () -> Void) {
+        guard let root = view.xamlRoot else { return }
+        let dialog = ContentDialog()
+        dialog.title = title
+        dialog.content = ConversationStyle.text(words, size: ConversationStyle.calloutSize)
+        dialog.primaryButtonText = action
+        dialog.closeButtonText = L10n.string("Cancel")
+        dialog.defaultButton = .close
+        dialog.xamlRoot = root
+        dialog.requestedTheme = view.actualTheme
+        Task { if (try? await dialog.showAsync()?.get()) == .primary { perform() } }
+    }
+
     static func chip(_ title: String, glyph: String, help: String? = nil,
                      action: (@MainActor () -> Void)? = nil) -> Button {
         let chip = ComposerParts.control(title: title, glyph: glyph, tint: WindowsTheme.text,

@@ -194,6 +194,61 @@ final class WindowsPersonalAgentTests: XCTestCase {
         XCTAssertNil(wrong)
     }
 
+    @MainActor
+    func testARequestOffersTheAnswersItsAgentTakes() throws {
+        let read = try Self.request("read_document", persist: ["session", "always"])
+        XCTAssertEqual(read.answers.map(\.id), ["deny", "always", "session", "allow"])
+        XCTAssertEqual(read.answers.filter(\.isPrimary).map(\.title), [L10n.string("Allow once")])
+        XCTAssertEqual(read.title, "read_document")
+        XCTAssertNil(read.item.approval.flatMap(read.limit))
+
+        let paid = try Self.request("send_payment", persist: ["session", "always"])
+        XCTAssertEqual(paid.answers.map(\.id), ["deny", "allow"])
+        paid.item.history = .none
+        paid.item.inspection = try DotsRequestInspection(.object([
+            "elicitation": Self.elicitation("send_payment", persist: ["session", "always"]), "can_respond": .bool(true),
+            "runtime_status": .string("pending"), "request_fingerprint": .string("one")
+        ]))
+        XCTAssertTrue(paid.isWaiting)
+        XCTAssertEqual(paid.state, L10n.string("Approval required"))
+        XCTAssertEqual(paid.item.approval.flatMap(paid.limit)?.locksIt, true)
+        paid.item.applied = .accept
+        XCTAssertEqual(paid.state, L10n.string("Allowed"))
+        XCTAssertEqual(paid.mark, .done)
+    }
+
+    @MainActor
+    func testTheTimeLeftIsRoundedUp() {
+        let now = Date(timeIntervalSince1970: 1_790_000_000)
+        XCTAssertEqual(PersonalAgentRequestWords.timeLeft(until: now.addingTimeInterval(61), now: now),
+                       L10n.format("Expires in %lld min", Int64(2)))
+        XCTAssertFalse(PersonalAgentRequestWords.timeLeft(until: now.addingTimeInterval(1e30), now: now).isEmpty)
+        XCTAssertEqual(PersonalAgentRequestWords.timeLeft(until: now.addingTimeInterval(20), now: now),
+                       L10n.string("Expires in less than a minute"))
+    }
+
+    private static func elicitation(_ tool: String, persist: [String]) -> JSONValue {
+        .object([
+            "request_id": .string(tool), "thread_id": .string("t"), "status": .string("pending"),
+            "params": .object([
+                "threadId": .string("t"), "serverName": .string("apps"), "message": .string("May I?"),
+                "requestedSchema": .object(["type": .string("object"), "properties": .object([:])]),
+                "_meta": .object([
+                    "codex_approval_kind": .string("mcp_tool_call"), "connector_id": .string("ledger"),
+                    "tool_name": .string(tool), "tool_params": .object(["id": .string("1")]),
+                    "persist": .array(persist.map(JSONValue.string))
+                ])
+            ])
+        ])
+    }
+
+    @MainActor
+    private static func request(_ tool: String, persist: [String]) throws -> PersonalAgentRequestWords {
+        let request = try XCTUnwrap(DotsInputRequest(elicitation(tool, persist: persist)))
+        let key = request.key(accountID: "a", userID: "u", roomID: "r")
+        return PersonalAgentRequestWords(PersonalAgentInputRequest(messageID: "m", request: request, key: key))
+    }
+
     private static let agent = PersonalAgent(
         id: PersonalAgentIdentity(accountID: "account", userID: "person", agentID: "agent", roomID: "room"),
         name: "Dot", rootThreadID: nil, isPaused: false, isPrimary: true)

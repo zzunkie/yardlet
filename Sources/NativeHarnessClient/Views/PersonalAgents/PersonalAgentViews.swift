@@ -505,8 +505,8 @@ struct PersonalAgentConversationView: View {
             } else if isLoadingAttachment {
                 ProgressView().controlSize(.small).padding(.bottom, 4)
             }
-            if conversation.optionReply.storageFailed || conversation.optionReply.pending != nil && !showsWaitingQuestion {
-                PersonalAgentOptionAnswerStatus(reply: conversation.optionReply, showsQuestion: showsWaitingQuestion,
+            if conversation.showsOptionStatus {
+                PersonalAgentOptionAnswerStatus(reply: conversation.optionReply, showsQuestion: conversation.showsWaitingQuestion,
                                                 actions: requestActions)
                     .conversationColumn().padding(.top, 6)
             }
@@ -722,13 +722,6 @@ struct PersonalAgentConversationView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var showsWaitingQuestion: Bool {
-        let id = conversation.optionReply.pending?.replyToMessageID
-        return conversation.visibleMessages.contains {
-            $0.id == id && !$0.isDeleted && $0.author == .agent && DotsOptionPicker(metadata: $0.metadata) != nil
-        }
-    }
-
     @ViewBuilder
     private func requests(in message: PersonalAgentMessage) -> some View {
         if !message.isDeleted, message.author == .agent {
@@ -737,25 +730,15 @@ struct PersonalAgentConversationView: View {
                                          openWeb: agent.capabilities.contains(.originalApp)
                                              ? DotsLinks.web(for: agent).map { page in { openWeb(page) } } : nil)
             }
-            if let option = optionState(of: message) {
+            if let option = conversation.optionState(of: message) {
                 PersonalAgentOptionQuestion(messageID: message.id, picker: option.picker, chosen: option.chosen,
                     isAnswered: option.isAnswered, reply: conversation.optionReply, actions: requestActions)
             }
         }
     }
 
-    private func optionState(of message: PersonalAgentMessage)
-        -> (picker: DotsOptionPicker, chosen: Int?, isAnswered: Bool)? {
-        guard let picker = DotsOptionPicker(metadata: message.metadata) else { return nil }
-        let replies = conversation.visibleMessages.filter {
-            !$0.isDeleted && $0.replyToMessageID == message.id && DotsOptionPicker.selection($0.metadata) != nil
-        } + conversation.replies.optionAnswers(to: message.id)
-        let chosen = picker.selected.flatMap { $0 >= 0 ? $0 : nil } ?? replies.last.flatMap { DotsOptionPicker.selection($0.metadata) }
-        return (picker, chosen, picker.selected != nil || !replies.isEmpty)
-    }
-
     private func replyRowInputs(_ message: PersonalAgentMessage, startsRun: Bool) -> PersonalAgentReplyRowInputs {
-        let option = message.isDeleted || message.author != .agent ? nil : optionState(of: message)
+        let option = message.isDeleted || message.author != .agent ? nil : conversation.optionState(of: message)
         return .init(message: message, startsRun: startsRun,
                      request: conversation.requests[message.id].map(ObjectIdentifier.init),
                      optionChosen: option?.chosen, optionAnswered: option?.isAnswered ?? false)

@@ -1,0 +1,150 @@
+import Observation
+import UWP
+import WinUI
+
+@MainActor
+final class AgentOptionQuestion {
+    typealias Ask = @MainActor (PersonalAgentConfirmation, _ confirm: @escaping @MainActor () -> Void) -> Void
+
+    struct Doors {
+        var choose: @MainActor (_ messageID: String, _ index: Int) -> Void
+        var retry: @MainActor () -> Void
+        var ask: Ask
+    }
+
+    private struct Reading: Equatable {
+        var isEnabled = false
+        var chosen: Int?
+        var isSending = false
+        var problem: String?
+        var waitsHere = false
+    }
+
+    let view = StackPanel()
+    private(set) var state: PersonalAgentOptionState
+    private let messageID: String
+    let reply: PersonalAgentOptionReply
+    private let doors: Doors
+    private var host: StackPanel?
+    private var reading: Reading?
+    private var isClosed = false
+
+    init(_ state: PersonalAgentOptionState, messageID: String, reply: PersonalAgentOptionReply, doors: Doors) {
+        self.state = state
+        self.messageID = messageID
+        self.reply = reply
+        self.doors = doors
+        view.spacing = 6
+        view.maxWidth = 420
+        follow()
+    }
+
+    func show(_ next: PersonalAgentOptionState) {
+        guard next != state else { return }
+        state = next
+        reading = nil
+        follow()
+    }
+
+    func claimed(by panel: StackPanel) -> FrameworkElement {
+        host = ConversationCardPlacement.claim(view, for: panel, from: host)
+        return view
+    }
+
+    func close() { isClosed = true }
+
+    private func follow() {
+        guard !isClosed else { return }
+        let next = withObservationTracking { read() } onChange: { [weak self] in
+            Task { @MainActor in self?.follow() }
+        }
+        guard next != reading else { return }
+        reading = next
+        draw(next)
+    }
+
+    private func read() -> Reading {
+        let waitsHere = reply.pending?.replyToMessageID == messageID, isAsked = reply.question == messageID
+        var next = Reading(chosen: state.chosen ?? (waitsHere ? reply.pending?.optionSelection : nil), waitsHere: waitsHere)
+        next.isEnabled = !state.isAnswered && reply.pending == nil && !reply.isSending && !reply.storageFailed
+        if reply.isSending, waitsHere || isAsked {
+            next.isSending = true
+        } else if waitsHere, let problem = reply.problem {
+            next.problem = PersonalAgentOptionReply.words(whileWaiting: problem)
+        } else if reply.pending == nil, isAsked, let problem = reply.problem {
+            next.problem = PersonalAgentOptionReply.words(for: problem)
+        }
+        return next
+    }
+
+    private func draw(_ next: Reading) {
+        view.children.clear()
+        for (index, option) in state.picker.options.enumerated() {
+            view.children.append(row(option, index: index, isChosen: next.chosen == index, isEnabled: next.isEnabled))
+        }
+        if next.isSending {
+            let words = Self.note(L10n.string("Sending your answer…"))
+            view.children.append(ConversationStyle.row([ConversationStyle.spinner(size: 12), words]))
+        } else if let problem = next.problem {
+            view.children.append(Self.note(problem))
+            guard next.waitsHere else { return }
+            view.children.append(ConversationStyle.row([
+                SidePanelParts.segment(L10n.string("Send the same answer again"), isOn: false) { [doors] in doors.retry() },
+                SidePanelParts.segment(L10n.string("Stop waiting"), isOn: false) { [doors, reply] in
+                    guard let id = reply.pending?.requestID else { return }
+                    doors.ask(.stopWaiting(id)) { reply.discard(requestID: id) }
+                }
+            ]))
+        }
+    }
+
+    private static func note(_ words: String) -> TextBlock {
+        ConversationStyle.text(words, size: ConversationStyle.captionSize, tone: .secondary, selectable: false)
+    }
+
+    private func row(_ option: String, index: Int, isChosen: Bool, isEnabled: Bool) -> Button {
+        let content = Grid()
+        content.columnSpacing = 8
+        SidebarStyle.columns(content, [SidebarStyle.auto, SidebarStyle.star])
+        let mark = ComposerParts.glyph(isChosen ? "\u{EC61}" : ConversationStyle.Glyph.circle, size: 13,
+                                       color: isChosen ? WindowsTheme.accent : WindowsTheme.secondaryText)
+        mark.verticalAlignment = .center
+        content.children.append(mark)
+        let words = ConversationStyle.text(option, size: ConversationStyle.calloutSize, semibold: isChosen, selectable: false)
+        try? Grid.setColumn(words, 1)
+        content.children.append(words)
+        let button = Button()
+        ComposerParts.styleFlat(button, rest: (isChosen ? WindowsTheme.selectedFill : WindowsTheme.subtleFill).brush, radius: 8)
+        button.content = content
+        button.padding = Thickness(left: 10, top: 7, right: 10, bottom: 7)
+        button.horizontalAlignment = .stretch
+        button.horizontalContentAlignment = .stretch
+        button.isEnabled = isEnabled
+        try? AutomationProperties.setName(button, option)
+        if isChosen { try? AutomationProperties.setItemStatus(button, L10n.string("Selected")) }
+        button.click.addHandler { [messageID, doors] _, _ in doors.choose(messageID, index) }
+        return button
+    }
+}
+
+@MainActor
+enum AgentOptionStatus {
+    static func view(_ reply: PersonalAgentOptionReply, showsQuestion: Bool,
+                     ask: @escaping AgentOptionQuestion.Ask) -> Border {
+        var buttons: [FrameworkElement] = []
+        if reply.needsRecovery {
+            buttons.append(SidePanelParts.segment(L10n.string("Keep as a backup"), isOn: false) {
+                ask(.keepUnreadableAnswer) { _ = reply.recoverStorage() }
+            })
+        } else if reply.storageFailed {
+            buttons.append(SidePanelParts.segment(L10n.string("Try again"), isOn: false) { _ = reply.retrySave() })
+        }
+        if let id = reply.pending?.requestID, !showsQuestion {
+            buttons.append(SidePanelParts.segment(L10n.string("Stop waiting"), isOn: false) {
+                ask(.stopWaiting(id)) { reply.discard(requestID: id) }
+            })
+        }
+        for button in buttons { (button as? Control)?.isEnabled = !reply.isSending }
+        return AgentParts.notice(reply.waitingWords, buttons: buttons)
+    }
+}

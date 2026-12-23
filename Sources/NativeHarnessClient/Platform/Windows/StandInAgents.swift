@@ -47,6 +47,7 @@ actor StandInAgents: PersonalAgentClient {
     private var rooms: [UUID: AsyncStream<PersonalAgentRoomUpdate>.Continuation] = [:]
     private var states: [UUID: AsyncStream<PersonalAgentLiveUpdate>.Continuation] = [:]
     private var revision: Int64 = 0
+    private var answered: [String: DotsInputResult] = [:]
 
     private init(_ contents: Contents, for provider: PersonalAgentProviderID) {
         self.contents = contents
@@ -93,8 +94,12 @@ actor StandInAgents: PersonalAgentClient {
         let files = submission.attachments.map {
             PersonalAgentAttachment(fileID: $0.fileID, name: $0.name, type: "file", mimeType: $0.mimeType)
         }
-        let message = PersonalAgentMessage(id: submission.requestID, author: .person, text: submission.text, createdAt: Date(),
+        var message = PersonalAgentMessage(id: submission.requestID, author: .person, text: submission.text, createdAt: Date(),
                                            isDeleted: false, attachments: files, requestID: submission.requestID)
+        message.replyToMessageID = submission.replyToMessageID
+        if let choice = submission.optionSelection {
+            message.metadata = .object(["option_picker": .object(["selection": .integer(Int64(choice))])])
+        }
         add(message, to: agent)
         let size = "\(submission.text.count) characters, \(files.count) files"
         await QAEventLog.shared.write("stand-in agents: \(agent.name) got a message of " + size)
@@ -108,6 +113,28 @@ actor StandInAgents: PersonalAgentClient {
         show(isWorking: false, for: agent)
         add(PersonalAgentMessage(id: UUID().uuidString, author: .agent, text: "**Got it:** " + submission.text, createdAt: Date(),
                                  isDeleted: false, attachments: []), to: agent)
+    }
+
+    func inspectRequest(in messageID: String, for agent: PersonalAgent) async throws -> DotsRequestInspection {
+        try await Task.sleep(for: .milliseconds(400))
+        guard let request = messages[agent.id.agentID]?.first(where: { $0.id == messageID })?.inputRequest else {
+            throw PersonalAgentFailure.missing
+        }
+        return try DotsRequestInspection(.object([
+            "elicitation": request, "can_respond": .bool(answered[messageID] == nil),
+            "runtime_status": .string(answered[messageID] == nil ? "pending" : "resolved"),
+            "request_fingerprint": .string("stand-in-" + messageID)
+        ]))
+    }
+
+    func respond(_ result: DotsInputResult, fingerprint: String, in messageID: String,
+                 for agent: PersonalAgent) async throws -> DotsResponseOutcome {
+        try await Task.sleep(for: .milliseconds(700))
+        answered[messageID] = result
+        let fields = result.content.objectValue?.count ?? 0
+        let words = "\(result.action.rawValue), \(fields) fields, \(result.persist?.rawValue ?? "once")"
+        await QAEventLog.shared.write("stand-in agents: \(messageID) answered: " + words)
+        return .applied
     }
 
     private func add(_ message: PersonalAgentMessage, to agent: PersonalAgent) {

@@ -275,31 +275,18 @@ final class AgentComposer {
     }
 
     private func editMessage() {
-        confirm(L10n.string("Return to editing?"),
-                L10n.string("The earlier message may already have arrived. Check the conversation before sending it again. Your text will stay here."),
-                action: L10n.string("Edit message")) { [weak self] in
+        AgentParts.confirm(L10n.string("Return to editing?"),
+                           L10n.string("The earlier message may already have arrived. Check the conversation before sending it again. Your text will stay here."),
+                           action: L10n.string("Edit message"), over: view) { [weak self] in
             if self?.draft?.resumeEditing() == true { self?.focus() }
         }
     }
 
     private func startNewDraft() {
-        confirm(L10n.string("Start a new draft?"),
-                L10n.string("The unreadable draft will be kept as a backup. The text currently in this editor will become the new draft."),
-                action: L10n.string("Start a new draft")) { [weak self] in
+        AgentParts.confirm(L10n.string("Start a new draft?"),
+                           L10n.string("The unreadable draft will be kept as a backup. The text currently in this editor will become the new draft."),
+                           action: L10n.string("Start a new draft"), over: view) { [weak self] in
             if self?.draft?.recoverStorage() == true { self?.focus() }
         }
-    }
-
-    private func confirm(_ title: String, _ words: String, action: String, then perform: @escaping @MainActor () -> Void) {
-        guard let root = view.xamlRoot else { return }
-        let dialog = ContentDialog()
-        dialog.title = title
-        dialog.content = ConversationStyle.text(words, size: ConversationStyle.calloutSize)
-        dialog.primaryButtonText = action
-        dialog.closeButtonText = L10n.string("Cancel")
-        dialog.defaultButton = .close
-        dialog.xamlRoot = root
-        dialog.requestedTheme = view.actualTheme
-        Task { if (try? await dialog.showAsync()?.get()) == .primary { perform() } }
     }
 }

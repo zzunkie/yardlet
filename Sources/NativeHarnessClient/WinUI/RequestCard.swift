@@ -19,6 +19,7 @@ final class RequestCard {
     private var customChosen: Set<String> = []
     private var host: StackPanel?
     private var refreshers: [() -> Void] = []
+    private var mcpFields: MCPFormFields?
     private var fields: [Control] = []
 
     init(request: ConversationRequest, respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?,
@@ -68,6 +69,8 @@ final class RequestCard {
         content.children.clear()
         refreshers = []
         fields = []
+        mcpFields?.takeTyped()
+        mcpFields = nil
         view.isHitTestVisible = true
         content.opacity = 1
         let pending = request.state == .pending
@@ -703,119 +706,16 @@ final class RequestCard {
     }
 
     private func mcpForm(_ form: CodexMCPElicitationForm, in panel: StackPanel) {
-        for field in form.fields {
-            panel.children.append(form.recorded != nil ? sentRow(form, field) : fieldView(form, field))
-        }
-    }
-
-    private func sentRow(_ form: CodexMCPElicitationForm, _ field: CodexMCPElicitationForm.Field) -> StackPanel {
-        let row = StackPanel()
-        row.spacing = 2
-        row.children.append(Self.text(field.label, size: ConversationStyle.captionSize, muted: true))
-        let sent = form.sentText(of: field)
-        row.children.append(Self.text(sent ?? L10n.string("Not answered"), muted: sent == nil))
-        return row
-    }
-
-    private func fieldView(_ form: CodexMCPElicitationForm, _ field: CodexMCPElicitationForm.Field) -> StackPanel {
-        let isAnswerable = answersForm
-        let panel = StackPanel()
-        panel.spacing = 4
-        if case .boolean = field.kind {
-            let box = CheckBox()
-            Self.suppressFocusVisual(box)
-            Self.wrapLabel(box, field.label)
-            box.isEnabled = isAnswerable
-            try? AutomationProperties.setName(box, field.label)
-            box.click.addHandler { [weak self] sender, _ in
-                guard let self, let box = sender as? CheckBox else { return }
-                self.input.fields[field.id] = .flag(box.isChecked == true)
-                self.refresh()
-            }
-            refreshers.append { [unowned self] in
-                if case let .flag(flag)? = form.value(of: field, in: self.input.fields) { box.isChecked = flag }
-                else { box.isChecked = false }
-            }
-            fields.append(box)
-            panel.children.append(box)
-        } else {
-            let label = StackPanel()
-            label.orientation = .horizontal
-            label.spacing = 6
-            label.children.append(Self.text(field.label, semibold: true))
-            let need = Self.text(field.isRequired ? L10n.string("Required") : L10n.string("Optional"), size: ConversationStyle.captionSize, muted: true)
-            need.verticalAlignment = .center
-            label.children.append(need)
-            panel.children.append(label)
-        }
-        if let description = field.description, !description.isEmpty {
-            panel.children.append(Self.text(description, size: ConversationStyle.captionSize, muted: true))
-        }
-        switch field.kind {
-        case .text, .number:
-            let box = TextBox()
-            Self.suppressFocusVisual(box)
-            box.placeholderText = CodexMCPElicitationForm.placeholder(field.kind)
-            if case let .text(text)? = form.value(of: field, in: input.fields) { box.text = text }
-            box.isEnabled = isAnswerable
-            try? AutomationProperties.setName(box, field.label)
-            box.textChanged.addHandler { [weak self] sender, _ in
-                guard let self, let box = sender as? TextBox else { return }
-                self.input.fields[field.id] = .text(box.text)
-                self.refresh()
-            }
-            fields.append(box)
-            panel.children.append(box)
-        case let .choice(options):
-            choiceControls(form, field, options, isMultiple: false, isAnswerable: isAnswerable, in: panel)
-        case let .choices(options, _, _):
-            choiceControls(form, field, options, isMultiple: true, isAnswerable: isAnswerable, in: panel)
-        case .boolean:
-            break
-        }
-        if let hint = CodexMCPElicitationForm.hint(field.kind) {
-            panel.children.append(Self.text(hint, size: ConversationStyle.captionSize, muted: true))
-        }
-        let issue = Self.text("", size: ConversationStyle.captionSize)
-        issue.foreground = ConversationStyle.red.solid.brush
-        refreshers.append { [unowned self] in
-            let shown = form.shownIssue(of: field, in: self.input.fields)
-            issue.text = shown?.message ?? ""
-            issue.visibility = shown == nil ? .collapsed : .visible
-        }
-        panel.children.append(issue)
-        return panel
-    }
-
-    private func choiceControls(_ form: CodexMCPElicitationForm, _ field: CodexMCPElicitationForm.Field,
-                                _ options: [CodexMCPElicitationForm.Option], isMultiple: Bool, isAnswerable: Bool,
-                                in panel: StackPanel) {
-        for option in options {
-            let pick = { [weak self] in
-                guard let self else { return }
-                self.input.fields[field.id] = form.toggling(option.value, in: field, input: self.input.fields)
-                self.refresh()
-            }
-            let isPicked = { [unowned self] in form.picked(field, in: self.input.fields).contains(option.value) }
-            if isMultiple {
-                let box = CheckBox()
-                Self.suppressFocusVisual(box)
-                Self.wrapLabel(box, option.title)
-                box.isEnabled = isAnswerable
-                box.click.addHandler { _, _ in pick() }
-                refreshers.append { box.isChecked = isPicked() }
-                panel.children.append(box)
-            } else {
-                let radio = RadioButton()
-                Self.suppressFocusVisual(radio)
-                Self.wrapLabel(radio, option.title)
-                radio.groupName = groupName(field.id)
-                radio.isEnabled = isAnswerable
-                radio.click.addHandler { _, _ in pick() }
-                refreshers.append { radio.isChecked = isPicked() }
-                panel.children.append(radio)
-            }
-        }
+        let form = MCPFormFields(
+            form, group: request.id, isAnswerable: answersForm, read: { [weak self] in self?.input.fields ?? [:] },
+            write: { [weak self] id, value in
+                self?.input.fields[id] = value
+                self?.refresh()
+            })
+        refreshers.append { form.refresh() }
+        mcpFields = form
+        fields += form.controls
+        panel.children.append(form.view)
     }
 
     private func answerRow(_ responses: [ConversationRequestResponse]) -> UIElement {
@@ -896,6 +796,7 @@ final class RequestCard {
     }
 
     private func send(_ response: ConversationRequestResponse) {
+        mcpFields?.takeTyped()
         guard respond != nil, let route = request.route(for: response, input: input) else { return }
         let recordsForm = response.route == .structured && request.form?.questionSteps.isEmpty == false
         var answer = response
@@ -927,7 +828,7 @@ final class RequestCard {
         ConversationStyle.text(string, size: size, tone: muted ? .secondary : .primary, semibold: semibold)
     }
 
-    private static func wrapLabel(_ control: ContentControl, _ title: String) {
+    static func wrapLabel(_ control: ContentControl, _ title: String) {
         control.content = ConversationStyle.text(title, size: ConversationStyle.calloutSize, selectable: false)
         control.minWidth = 0
         control.horizontalAlignment = .stretch

@@ -9,6 +9,8 @@ struct AgentMessage: Equatable {
     var day: Date?
     var startsRun: Bool
     var isFirst: Bool
+    var request: ObjectIdentifier?
+    var option: PersonalAgentOptionState?
 
     static func rows(of messages: [PersonalAgentMessage], from agent: PersonalAgent, look: String) -> [AgentMessage] {
         let days = MessageTimeText.newDays(in: messages.map(\.createdAt))
@@ -38,6 +40,7 @@ struct AgentMessageRow {
         var openWeb: @MainActor (URL) -> Void
         var picture: @MainActor (PersonalAgentAttachment) async -> Data?
         var retryPicture: @MainActor (PersonalAgentAttachment) -> Void
+        var asks: @MainActor (AgentMessage, StackPanel) -> [FrameworkElement]
     }
 
     static let bubbleWidth: Double = 520
@@ -112,10 +115,9 @@ struct AgentMessageRow {
             })
         }
         if let actions { parts.append(actions) }
-        for part in parts {
-            part.horizontalAlignment = isPerson ? .right : .left
-            column.children.append(part)
-        }
+        for part in parts { part.horizontalAlignment = isPerson ? .right : .left }
+        parts.insert(contentsOf: doors.asks(row, column), at: first.count + row.files.count)
+        for part in parts { column.children.append(part) }
         return (column, actions)
     }
 
