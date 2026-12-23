@@ -7,8 +7,29 @@ import YardletRemote
 @MainActor
 final class TaskSidePanel {
     enum Mode: Equatable {
-        case review, browser, files
+        case review, browser, files, sideChat
         case detail(TaskSideDetail)
+
+        init?(shownIn panels: TaskSurfaceNavigationProjection.PanelState) {
+            if TaskSurfaceNavigationProjection.browserKey(inTab: panels.trailingSurfaceID) != nil {
+                self = .browser
+            } else if panels.trailingSurfaceID == Self.sideChatTab {
+                self = .sideChat
+            } else {
+                return nil
+            }
+        }
+
+        static let sideChatTab = "sideChat"
+
+        static func closingSideChat(
+            in panels: TaskSurfaceNavigationProjection.PanelState
+        ) -> TaskSurfaceNavigationProjection.PanelState {
+            TaskSurfaceNavigationProjection.hidingTrailing(
+                TaskSurfaceNavigationProjection.closingTrailingTab(sideChatTab, in: panels))
+        }
+
+        var isInWorkspace: Bool { self == .browser || self == .sideChat }
 
         var isDetail: Bool {
             if case .detail = self { true } else { false }
@@ -19,6 +40,7 @@ final class TaskSidePanel {
             case .review: "review"
             case .browser: "browser"
             case .files: "files"
+            case .sideChat: "side chat"
             case .detail(.subtask): "child conversation"
             case .detail(.panel(.claudeTaskOutput)), .detail(.panel(.codexTerminal)): "output"
             case .detail(.panel): "agent conversation"
@@ -53,6 +75,7 @@ final class TaskSidePanel {
             terminal?.isBesidePanel = { [weak self] in self?.state.mode != nil }
         }
     }
+    var sideChat: (@MainActor () -> SideChatPane?)?
     var makeDetail: (@MainActor (TaskSideDetail, Target, _ onClose: @escaping @MainActor () -> Void) -> (any TaskSideDetailPane)?)?
     private let host: RemoteHostModel?
     private let workspaces: TaskWorkspaceStore?
@@ -74,8 +97,8 @@ final class TaskSidePanel {
     private var content: Content?
     private var hasKeyboard = false
     private var generation = 0
-    private var browserReads = 0
-    private var isBrowserShown = false
+    private var workspaceReads = 0
+    private var shownInWorkspace: Mode?
     private var isBrowserElsewhere = false
     private var placedElsewhere = false
     private(set) var state = State()
@@ -85,6 +108,7 @@ final class TaskSidePanel {
         case files(WorkspaceFilesPane)
         case browser(BrowserPanel)
         case browserElsewhere(BrowserElsewherePane)
+        case sideChat(SideChatPane)
         case detail(any TaskSideDetailPane)
 
         func stop() {
@@ -93,6 +117,7 @@ final class TaskSidePanel {
             case let .files(pane): pane.stop()
             case let .browser(panel): panel.stop()
             case .browserElsewhere: break
+            case let .sideChat(pane): pane.show(nil)
             case let .detail(pane): pane.close()
             }
         }
@@ -103,6 +128,7 @@ final class TaskSidePanel {
             case let .files(pane): pane.view
             case let .browser(panel): panel.view
             case let .browserElsewhere(pane): pane.view
+            case let .sideChat(pane): pane.view
             case let .detail(pane): pane.view
             }
         }
@@ -140,18 +166,28 @@ final class TaskSidePanel {
         guard target != self.target else { return }
         self.target = target
         if case .remote = target { followHost() } else { generation += 1 }
-        isBrowserShown = false
-        followBrowser()
+        shownInWorkspace = nil
+        followWorkspace()
         apply()
     }
 
     func toggle(_ mode: Mode) {
         guard let target, state.offered.contains(mode) else { return }
-        showBrowser(mode == .browser && state.mode != .browser)
+        let opens = state.mode != mode
+        showInWorkspace(opens && mode.isInWorkspace ? mode : nil)
         behindDetail[target.key] = nil
-        modes[target.key] = state.mode == mode ? nil : mode
-        log.write("side panel: \(state.mode == mode ? "closed" : mode.word)")
+        modes[target.key] = opens ? mode : nil
+        log.write("side panel: \(opens ? mode.word : "closed")")
         apply()
+        if opens { startSideChat() }
+    }
+
+    func openSideChat() {
+        if state.mode == .sideChat { startSideChat() } else { toggle(.sideChat) }
+    }
+
+    private func startSideChat() {
+        if case let .sideChat(pane) = content { pane.open() }
     }
 
     func toggle() {
@@ -185,14 +221,14 @@ final class TaskSidePanel {
             WindowsBrowser.openLink(url)
             return
         }
-        followBrowser()
+        followWorkspace()
         apply()
         if case let .browser(panel) = content { panel.takeKeyboard() }
     }
 
     func closeAll() {
         guard let target, state.mode != nil else { return }
-        showBrowser(false)
+        showInWorkspace(nil)
         behindDetail[target.key] = nil
         modes[target.key] = nil
         log.write("side panel: closed")
@@ -209,7 +245,7 @@ final class TaskSidePanel {
 
     func close() {
         guard let target else { return }
-        if state.mode == .browser { showBrowser(false) }
+        if state.mode == .sideChat { endSideChat(target) } else if state.mode == .browser { showInWorkspace(nil) }
         let behind = behindDetail.removeValue(forKey: target.key)
         modes[target.key] = state.mode?.isDetail == true ? behind : nil
         apply()
@@ -222,46 +258,57 @@ final class TaskSidePanel {
         show(nil)
     }
 
+    private var localWorkspace: TaskWorkspaceState? {
+        guard case let .local(id, _, _) = target else { return nil }
+        return workspaces?.state(for: id)
+    }
+
     private var browserWorkspace: TaskWorkspaceState? {
-        guard case let .local(id, _, _) = target, let workspace = workspaces?.state(for: id), workspace.browserClient != nil else {
-            return nil
-        }
-        return workspace
+        localWorkspace.flatMap { $0.browserClient == nil ? nil : $0 }
     }
 
-    private func showBrowser(_ shows: Bool) {
-        guard let workspace = browserWorkspace, shows || isBrowserShown else { return }
+    private func showInWorkspace(_ mode: Mode?) {
+        guard let workspace = localWorkspace, mode != nil || shownInWorkspace != nil else { return }
         let panels = workspace.panels
-        let latest = TaskSurfaceNavigationProjection.latestBrowserTab(in: panels)
-        workspace.setPanels(shows
-            ? TaskSurfaceNavigationProjection.showing(latest ?? TaskSurfaceNavigationProjection.browserTabID(UUID()), in: panels)
-            : TaskSurfaceNavigationProjection.hidingTrailing(panels))
-        isBrowserShown = shows
+        let tab: String? = switch mode {
+        case .sideChat: Mode.sideChatTab
+        case .browser: TaskSurfaceNavigationProjection.latestBrowserTab(in: panels)
+            ?? TaskSurfaceNavigationProjection.browserTabID(UUID())
+        default: nil
+        }
+        workspace.setPanels(tab.map { TaskSurfaceNavigationProjection.showing($0, in: panels) }
+            ?? TaskSurfaceNavigationProjection.hidingTrailing(panels))
+        shownInWorkspace = mode
     }
 
-    private func followBrowser() {
-        browserReads += 1
-        let read = browserReads
-        guard let target, let workspace = browserWorkspace else { return }
-        let (isShown, isElsewhere) = withObservationTracking {
-            (TaskSurfaceNavigationProjection.browserKey(inTab: workspace.panels.trailingSurfaceID) != nil,
-             workspace.isBrowserPoppedOut)
+    private func endSideChat(_ target: Target) {
+        guard let workspace = localWorkspace else { return }
+        shownInWorkspace = nil
+        lastModes[target.key] = nil
+        workspace.setPanels(Mode.closingSideChat(in: workspace.panels))
+        log.write("side chat: closed")
+    }
+
+    private func followWorkspace() {
+        workspaceReads += 1
+        let read = workspaceReads
+        guard let target, let workspace = localWorkspace else { return }
+        let (shown, isElsewhere) = withObservationTracking {
+            (Mode(shownIn: workspace.panels), workspace.isBrowserPoppedOut)
         } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self, self.browserReads == read else { return }
-                self.followBrowser()
+                guard let self, self.workspaceReads == read else { return }
+                self.followWorkspace()
                 self.apply()
             }
         }
-        isBrowserShown = isShown
+        shownInWorkspace = shown
         isBrowserElsewhere = isElsewhere
         let mode = modes[target.key]
         if mode?.isDetail == true {
-            if isShown || behindDetail[target.key] == .browser { behindDetail[target.key] = isShown ? .browser : nil }
-        } else if isShown {
-            modes[target.key] = .browser
-        } else if mode == .browser {
-            modes[target.key] = nil
+            if shown != nil || behindDetail[target.key]?.isInWorkspace == true { behindDetail[target.key] = shown }
+        } else if shown != nil || mode?.isInWorkspace == true {
+            modes[target.key] = shown
         }
     }
 
@@ -281,9 +328,17 @@ final class TaskSidePanel {
         }
     }
 
+    private var offeredHere: [Mode] {
+        var offers: [Mode] = [.review]
+        if browserWorkspace != nil { offers.append(.browser) }
+        offers.append(.files)
+        if sideChat != nil, localWorkspace != nil { offers.append(.sideChat) }
+        return offers
+    }
+
     private func apply() {
         let offered: [Mode] = switch target {
-        case .local: browserWorkspace == nil ? [.review, .files] : [.review, .browser, .files]
+        case .local: offeredHere
         case .remote: offeredByHost
         case nil: []
         }
@@ -304,7 +359,7 @@ final class TaskSidePanel {
 
     private func place(_ mode: Mode?) {
         let hadKeyboard = hasKeyboard
-        defer { if hadKeyboard, mode != .browser { onLeave() } }
+        defer { if hadKeyboard, mode?.isInWorkspace != true { onLeave() } }
         content?.stop()
         content = nil
         slot.child = nil
@@ -328,7 +383,13 @@ final class TaskSidePanel {
                                                 openPage: openPage, onClose: close))
         case let (.browser, .local(id, _, _)):
             content = browserContent(id, onClose: close)
-        case (.browser, .remote):
+        case let (.sideChat, .local(id, _, _)):
+            if let pane = sideChat?() {
+                pane.onClose = close
+                pane.show(id)
+                content = .sideChat(pane)
+            }
+        case (.browser, .remote), (.sideChat, .remote):
             break
         case let (.detail(detail), target):
             content = makeDetail?(detail, target, close).map { .detail($0) }

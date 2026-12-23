@@ -123,6 +123,7 @@ struct CommandPaletteCommands {
         case .review: ("toggle-review", "Review", "doc.text.magnifyingglass", WindowsShortcut.surfaceReview.keys)
         case .browser: ("toggle-browser", "Browser", "globe", WindowsShortcut.surfaceBrowser.keys)
         case .files, .detail: ("toggle-files", "Files", "folder", nil)
+        case .sideChat: ("toggle-side-chat", "Side chat", "bubble.left.and.bubble.right", nil)
         }
     }
 

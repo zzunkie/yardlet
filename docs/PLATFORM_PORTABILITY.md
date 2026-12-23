@@ -237,7 +237,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   on the Mac for now. Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`,
   with `LocalWorkspaceFiles` or `RemoteWorkspaceFiles`): a search over the task's folder, at most 400 matches listed,
   and the chosen file's text, its first 3,000 lines or 400,000 bytes, read-only, with the Mac's notes for a large or
-  not UTF-8 file. A host's task offers each only where the host does (`DesktopHostCapabilities`: `reviewReading` and
+  not UTF-8 file. Side chat (`WinUI/SideChatPane.swift`), the last of the header's panels and Codex's `/side`, draws the
+  temporary task beside its task with the same timeline and message box (`WinUI/TaskConversationPane.swift`), without a
+  rail, terminal or side panel of its own: files, pages and commands its answers name open at the task it stands beside.
+  Pressing its button again, or opening another panel, hides it and keeps it; the panel's close button ends it, as
+  closing its tab does on the Mac. A host's task offers each only where the host does (`DesktopHostCapabilities`: `reviewReading` and
   `workspaceFiles`), and while the host is not connected each says it is available when reconnected and reads again
   once it is. The Mac's Task menu keys work with Ctrl for ⌘ and Alt for ⌥ wherever the focus is, a composer's
   field included, as they are read before the field (`WinUI/TaskKeys.swift`): Ctrl+N,
@@ -270,8 +274,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/ComposerCommandList.swift`), a host's window the ones the host runs from elsewhere; "+" starts one too. The
   list, its order and its keys are the Mac's (`ComposerCommands`, `ComposerTypedLists`): the arrows move, Enter and Tab
   take a command, Escape closes the list for that text. It stands in the card, not in a flyout, so the text keeps the
-  focus. Codex's commands run as on the Mac (`CodexComposerCommands`), without the side chat, which has no place on
-  Windows yet; Status opens the Mac's status panel over the composer (`WinUI/CodexStatusTray.swift`), and Code review,
+  focus. Codex's commands run as on the Mac (`CodexComposerCommands`), the side chat among them; Status opens the Mac's status panel over the composer (`WinUI/CodexStatusTray.swift`), and Code review,
   or a sent `/review`, asks what to review first (`WinUI/CodexReviewDialog.swift`): the uncommitted changes, or the
   work since a branch, with the repository's base branch chosen (`CodexReviewBranches`). "@" and a name list the
   files and folders of the task's folders the same way (`WinUI/ComposerMentionList.swift`), in New task's composer and

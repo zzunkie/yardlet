@@ -13,6 +13,8 @@ final class TaskHeader {
                                                          foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     private let filesButton = ComposerParts.iconButton(ComposerParts.Glyph.folder, name: L10n.string("Files"), size: 12,
                                                        foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+    private let sideChatButton = ComposerParts.iconButton("\u{E8F2}", name: L10n.string("Side chat"), size: 12,
+                                                          foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     private let railButton = ComposerParts.iconButton("\u{E8FD}", name: L10n.string("Show session rail"), size: 12,
                                                       foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     private let terminalButton = ComposerParts.iconButton("\u{E756}", name: L10n.string("Terminal"), size: 12,
@@ -73,7 +75,7 @@ final class TaskHeader {
         terminalButton.visibility = .collapsed
         terminalButton.click.addHandler { [weak self] _, _ in self?.panel?.terminal?.toggle() }
         panelButtons.children.append(terminalButton)
-        for (button, mode) in [(reviewButton, TaskSidePanel.Mode.review), (browserButton, .browser), (filesButton, .files)] {
+        for (button, mode) in panelModes {
             button.visibility = .collapsed
             button.click.addHandler { [weak self] _, _ in self?.panel?.toggle(mode) }
             panelButtons.children.append(button)
@@ -169,7 +171,8 @@ final class TaskHeader {
 
     var interactive: [FrameworkElement] {
         guard view.visibility == .visible else { return [] }
-        let buttons = [railButton, terminalButton, reviewButton, browserButton, filesButton].filter { $0.visibility == .visible }
+        let buttons = [railButton, terminalButton, reviewButton, browserButton, filesButton, sideChatButton]
+            .filter { $0.visibility == .visible }
         return (activity.visibility == .visible ? [title, activity] : [title]) + (servers?.interactive ?? []) + buttons
     }
 
@@ -248,6 +251,10 @@ final class TaskHeader {
         showButtons()
     }
 
+    private var panelModes: [(Button, TaskSidePanel.Mode)] {
+        [(reviewButton, .review), (browserButton, .browser), (filesButton, .files), (sideChatButton, .sideChat)]
+    }
+
     private func showButtons() {
         panelButtons.visibility = railIsShown == nil && shownPanel?.offered.isEmpty != false ? .collapsed : .visible
     }
@@ -258,7 +265,7 @@ final class TaskHeader {
         let offered = state?.offered ?? []
         terminalButton.visibility = state?.isTerminalShown == nil ? .collapsed : .visible
         ComposerParts.styleFlat(terminalButton, rest: state?.isTerminalShown == true ? WindowsTheme.selectedFill.brush : nil)
-        for (button, mode) in [(reviewButton, TaskSidePanel.Mode.review), (browserButton, .browser), (filesButton, .files)] {
+        for (button, mode) in panelModes {
             button.visibility = offered.contains(mode) ? .visible : .collapsed
             let isOn = state?.mode == mode
             ComposerParts.styleFlat(button, rest: isOn ? WindowsTheme.selectedFill.brush : nil)

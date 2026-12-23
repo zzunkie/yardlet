@@ -1,0 +1,210 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+
+@MainActor
+final class TaskConversationPane {
+    let view = Grid()
+    let timeline = ConversationTimeline(answersFromComposer: true)
+    let composer: TaskComposer
+    private(set) var sessionID: SessionRecord.ID?
+    var onRead: @MainActor (SessionRecord?) -> Void = { _ in }
+    var onDraw: @MainActor (SessionRecord?) -> Void = { _ in }
+    private let model: AppModel
+    private let conversations: TaskConversations
+    private let log: QAEventLog
+    private let window: TaskSurfacePane.Window
+    private let place: TaskComposer.Place
+    private var reads = 0
+    private let pace = RedrawPace()
+    private var drawnSessionID: SessionRecord.ID?
+    private var loggedAnswer: String?
+
+    init(model: AppModel, conversations: TaskConversations, signIn: HarnessSignIn, log: QAEventLog,
+         window: TaskSurfacePane.Window, place: TaskComposer.Place = .task) {
+        self.model = model
+        self.conversations = conversations
+        self.log = log
+        self.window = window
+        self.place = place
+        composer = TaskComposer(model: model, log: log, place: place)
+        placeParts()
+        connectTimeline(signIn)
+        connectComposer()
+    }
+
+    func show(_ id: SessionRecord.ID?) {
+        sessionID = id
+        if let session { conversations.prepare(session) }
+        read()
+    }
+
+    func rest() {
+        reads += 1
+    }
+
+    var session: SessionRecord? {
+        sessionID.flatMap { id in model.store.sessions.first { $0.id == id } }
+    }
+
+    private func placeParts() {
+        for height in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto),
+                       GridLength(value: 0, gridUnitType: .auto)] {
+            let row = RowDefinition()
+            row.height = height
+            view.rowDefinitions.append(row)
+        }
+        view.children.append(timeline.view)
+        let aboveComposer = StackPanel()
+        aboveComposer.children.append(composer.editBanner)
+        aboveComposer.children.append(composer.noticeView)
+        aboveComposer.children.append(composer.accountMoveView)
+        aboveComposer.children.append(composer.statusView)
+        try? Grid.setRow(aboveComposer, 1)
+        view.children.append(aboveComposer)
+        try? Grid.setRow(composer.view, 2)
+        view.children.append(composer.view)
+    }
+
+    private func connectTimeline(_ signIn: HarnessSignIn) {
+        timeline.respond = { [weak self] request, response in self?.answer(request, response) }
+        timeline.retry = { [weak self] turnID in self?.retry(turnID) }
+        timeline.restoreRequest = { [weak self] draft in self?.restoreRequest(draft) }
+        timeline.editMessage = { [weak self] turn in self?.editMessage(turn) }
+        timeline.restoreFiles = { [weak self] in self?.restoreFiles() }
+        timeline.answerQuestion = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: false) }
+        timeline.answerQuestionWhileWorking = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: true) }
+        timeline.signIn = signIn
+        timeline.loadEarlier = { [weak self] in
+            guard let self, let session = self.session else { return }
+            Task { await self.model.readEarlierConversation(of: session) }
+        }
+        timeline.loadMoreItems = { [weak self] turnID in
+            guard let self, let session = self.session else { return }
+            Task { await self.model.loadMoreCodexItems(for: session, turnID: turnID) }
+        }
+        timeline.showHarnessSettings = { [weak self] in
+            guard let self, let id = self.session?.id else { return }
+            self.window.actions()?.showHarnessSettings(id)
+        }
+    }
+
+    private func connectComposer() {
+        composer.windowHandle = window.handle
+        composer.onManageConnectors = window.manageConnectors
+        composer.onShowHarnessSettings = { [weak self] id, section in
+            self?.window.actions()?.showHarnessSettings(id, section: section)
+        }
+        composer.onRename = { [weak self] id in self?.window.actions()?.rename(id) }
+        composer.onContinueElsewhere = window.openTask
+        composer.onBranch = { [weak self] id, point in
+            guard let actions = self?.window.actions() else { return }
+            Task { await actions.branch(id, at: point) }
+        }
+    }
+
+    private func read() {
+        pace.draw { draw() }
+    }
+
+    private func draw() {
+        reads += 1
+        let read = reads
+        let (session, presentation, error, loading, hasTasks, notices, forks) = withObservationTracking {
+            let session = session
+            return (session, session.map(conversations.presentation(of:)), session.flatMap { model.errorBySessionID[$0.id] },
+                    session.map { model.isReadingSavedConversation($0.id) } ?? false,
+                    !model.store.sessions.isEmpty, session.flatMap { model.providerNotices(for: $0) },
+                    session.map { model.canBranch($0) } ?? false)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, read == self.reads else { return }
+                self.pace.drawSoon { [weak self] in self?.read() }
+            }
+        }
+        onRead(session)
+        if session?.id != drawnSessionID {
+            drawnSessionID = session?.id
+            if let session { log.write("\(place == .sideChat ? "side chat" : "showing"): \(session.title)") }
+            composer.show(session?.id)
+            timeline.suggestions = session.map { session in
+                model.taskSuggestionActions(for: session, askForFolder: window.askForFolder,
+                                            openTask: { [weak self] in self?.model.revealTask($0) })
+            }
+            onDraw(session)
+        }
+        let placeholder = session != nil ? (error ?? (loading ? L10n.string("Loading…") : nil)) : hasTasks ? L10n.string("Choose a task") : L10n.string("No tasks")
+        timeline.workspaceURL = session?.workspaceURL
+        if forks != (timeline.fork != nil) {
+            let fork: @MainActor (ConversationTurn) -> Void = { [weak self] turn in self?.fork(turn) }
+            timeline.fork = forks ? fork : nil
+        }
+        timeline.notices = notices
+        timeline.show(presentation, conversationID: session?.id.uuidString, placeholder: placeholder)
+        if let latest = presentation?.turns.last.flatMap({ Self.latestText(of: $0) }) {
+            let line = "answer\(latest.isStreaming ? " streaming" : ""): \(latest.text.prefix(80))"
+            if line != loggedAnswer {
+                loggedAnswer = line
+                log.write(line)
+            }
+        }
+    }
+
+    private static func latestText(of turn: ConversationTurn) -> (text: String, isStreaming: Bool)? {
+        for item in (turn.work + turn.answers).reversed() {
+            switch item.kind {
+            case let .answer(text, isStreaming), let .commentary(text, isStreaming): return (text, isStreaming)
+            default: continue
+            }
+        }
+        return nil
+    }
+
+    private func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse) {
+        guard let session = session else { return }
+        conversations.answer(request, response, in: session)
+    }
+
+    private func retry(_ turnID: String) {
+        guard let session = session else { return }
+        log.write("retry: \(turnID)")
+        Task { await model.retryTurn(turnID, in: session) }
+    }
+
+    private func answerQuestion(_ answer: String, whileWorking: Bool) {
+        guard let session = session else { return }
+        conversations.answerQuestion(answer, whileWorking: whileWorking, in: session)
+    }
+
+    private func restoreRequest(_ draft: CodexComposerDraft) {
+        guard let session = session else { return }
+        log.write("edit request")
+        model.composerDrafts.tasks.draft(for: session.id).restore(draft)
+        model.composerDrafts.persistNow()
+    }
+
+    private func fork(_ turn: ConversationTurn) {
+        guard let session = session, let actions = window.actions() else { return }
+        let isOwnTurn = model.codexPresentationBySessionID[session.id]?.thread?.turns.contains { $0.id == turn.id } == true
+        Task { await actions.branch(session.id, at: isOwnTurn ? .turn(turn.id) : .latest) }
+    }
+
+    private func restoreFiles() {
+        guard let session = session else { return }
+        FileRestoreDialog(model: model, session: session, log: log).show(in: view)
+    }
+
+    private func editMessage(_ turn: ConversationTurn) {
+        guard let session = session else { return }
+        log.write("edit message: \(turn.id)")
+        if session.harness == .codex,
+           let codexTurn = model.codexPresentationBySessionID[session.id]?.thread?.turns.first(where: { $0.id == turn.id }) {
+            model.beginCodexEdit(codexTurn, in: session)
+        } else if let target = turn.actions.editLatest {
+            Task { await model.beginClaudeEdit(target.text, in: session) }
+        } else if let draft = turn.actions.editDraft {
+            restoreRequest(draft)
+        }
+    }
+}

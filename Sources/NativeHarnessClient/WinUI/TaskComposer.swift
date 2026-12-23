@@ -27,7 +27,7 @@ final class TaskComposer {
     private let stopButton: Button
     private let followUpButton = ComposerFollowUpButton()
     private var sessionID: SessionRecord.ID?
-    private let answersInHome: Bool
+    private let place: Place
     private var textInDraft: String?
     private var generation = 0
     private var shown: Shown?
@@ -40,6 +40,9 @@ final class TaskComposer {
     var onRename: ((SessionRecord.ID) -> Void)?
     var onBranch: ((SessionRecord.ID, BranchPoint) -> Void)?
     var onContinueElsewhere: ((SessionRecord.ID) -> Void)?
+    var onOpenSideChat: (() -> Void)?
+
+    enum Place { case task, home, sideChat }
 
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
@@ -69,10 +72,10 @@ final class TaskComposer {
         var isWorking: Bool
     }
 
-    init(model: AppModel, log: QAEventLog, answersInHome: Bool = false) {
+    init(model: AppModel, log: QAEventLog, place: Place = .task) {
         self.model = model
         self.log = log
-        self.answersInHome = answersInHome
+        self.place = place
         sendButton = ComposerParts.sendButton(name: L10n.string("Send"))
         stopButton = ComposerParts.stopButton(name: L10n.string("Stop"))
         try? ToolTipService.setToolTip(stopButton, "\(L10n.string("Stop")) (Esc)")
@@ -90,7 +93,7 @@ final class TaskComposer {
 
         let field = card.field
         field.loaded.addHandler { [weak self] _, _ in
-            guard let self, !self.answersInHome else { return }
+            guard let self, self.place == .task else { return }
             _ = try? field.focus(.programmatic)
             self.log.write("ready")
         }
@@ -186,7 +189,7 @@ final class TaskComposer {
         shown = nil
         shownDraftNotice = nil
         isPreparingCommands = false
-        status.show(answersInHome ? nil : id)
+        status.show(place == .home ? nil : id)
         card.showNotice(nil)
         textInDraft = nil
         follow()
@@ -308,7 +311,7 @@ final class TaskComposer {
                      accountMove: model.accountMoveNotice(for: session)?.text,
                      codexCommands: options.commands?.selection != .runCodexCommand ? nil : CodexComposerCommandContext(
                          hasThread: session.providerSessionID != nil, isRunning: isRunning,
-                         workspaceURL: session.workspaceURL, modelCatalog: codexCapabilities.modelCatalog,
+                         canOpenSideChat: onOpenSideChat != nil, workspaceURL: session.workspaceURL, modelCatalog: codexCapabilities.modelCatalog,
                          modes: codexCapabilities.modes, selectedModeID: codexCapabilities.selectedModeID,
                          tokenUsage: codexUsage, skills: codexCapabilities.skills))
     }
@@ -509,7 +512,7 @@ final class TaskComposer {
         let commands: [ProviderComposerCommand] = switch options.source {
         case .codexCatalog:
             commandContext.map(CodexComposerCommands.catalog)?.filter {
-                !answersInHome || !Self.commandsLeftOutInHome.contains($0.name)
+                place != .home || !Self.commandsLeftOutInHome.contains($0.name)
             } ?? []
         case let .provider(listed):
             listed + (onShowHarnessSettings == nil ? [] : options.harnessSettingsCommands.map(\.command))
@@ -621,6 +624,8 @@ final class TaskComposer {
             onBranch?(session.id, .latest)
         case .newChat:
             onBranch?(session.id, .start)
+        case .sideChat:
+            onOpenSideChat?()
         default:
             focus()
             runCodexCommand(command)

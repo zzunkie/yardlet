@@ -33,7 +33,7 @@ final class HarnessBranchLintTests: XCTestCase {
         "Views/SessionRail/SessionRailHost.swift": 1,
         "WinUI/HarnessSignIn.swift": 2,
         "WinUI/ImportConversationPane.swift": 3,
-        "WinUI/TaskSurfacePane.swift": 1,
+        "WinUI/TaskConversationPane.swift": 1,
         "WinUI/NewTaskPane.swift": 2,
         "WinUI/NewTaskParts.swift": 1,
         "WinUI/QAHarnessCheck.swift": 1,
