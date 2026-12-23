@@ -162,7 +162,16 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   and its title menu, trimmed to leave them room,
   or stay empty on Home and in Settings, kept clear of Windows' caption buttons by their inset. The whole band drags
   the window (`Window.SetTitleBar`), except the header's controls, which stay clickable as passthrough regions
-  (`InputNonClientPointerSource`). The
+  (`InputNonClientPointerSource`). The band's padding takes the caption buttons' inset (`AppWindowTitleBar.RightInset`
+  over the root's `RasterizationScale`) only while both are finite and the inset lies between 0 and 1,000 view
+  pixels, and keeps the last one it took otherwise (`WinUI/TitleBarLayout.swift`), since XAML refuses a padding that
+  is negative or not a number. The padding is set from one place, for the inset and for the sidebar shown or hidden,
+  only when it changes, and not through the generated property, whose `try! put_Padding` ends the app on any refusal
+  (crash dumps of a local build ended there): `XamlSetters.setPadding` calls the Border's `IBorder.put_Padding`
+  (`@_spi(WinRTInternal)`), which throws, and `TitleBarPaddingApplier` keeps the last padding applied when one is
+  refused, logs the refusal once with its error to the QA event log, and tries the same padding again on the next
+  layout pass, never from inside its own call. Layout passes after the window closed do nothing, and a passthrough
+  region whose pixels would not fit in 32 bits is left out. The
   window opens where it was closed, maximized if it was, fitted onto the work area of the monitor nearest that place so
   that a monitor unplugged since leaves it on screen, and it keeps at least the Mac's 760 by 520 at the monitor's scale
   (`WinUI/WindowPlacement.swift`, `DesktopWindowPlacement`, saved in Yardlet's preferences). A host's window keeps the

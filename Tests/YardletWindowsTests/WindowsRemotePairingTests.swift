@@ -17,6 +17,14 @@ final class WindowsRemotePairingTests: XCTestCase {
         }
     }
 
+    func testAScaleThatIsNotANumberDrawsAtOneHundredPercent() {
+        for scale in [Double.nan, .infinity, 0, -2] {
+            let layout = RemoteSettingsPane.qrLayout(modules: 69, scale: scale)
+            XCTAssertEqual(layout.module, 4, "\(scale)")
+            XCTAssertEqual(layout.quietZone, 16, "\(scale)")
+        }
+    }
+
     func testADenseCodeAtOneHundredFiftyPercentGetsFourPixelModules() {
         let layout = RemoteSettingsPane.qrLayout(modules: 69, scale: 1.5)
         XCTAssertEqual(layout.module * 1.5, 4, accuracy: 1e-9)

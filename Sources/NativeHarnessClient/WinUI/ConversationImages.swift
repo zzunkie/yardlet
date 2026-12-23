@@ -99,7 +99,7 @@ enum ConversationImages {
         guard !isPreviewing, let root, let bitmap = bitmap(for: picture, decodeHeight: nil) else { return }
         isPreviewing = true
         let width = Double(root.size.width), height = Double(root.size.height)
-        let scale = max(Double(root.rasterizationScale), 1)
+        let scale = DisplayScale.atLeastOne(Double(root.rasterizationScale))
         let image = Image()
         image.source = bitmap
         image.stretch = .uniform

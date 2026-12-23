@@ -1,0 +1,121 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+final class WindowsTitleBarLayoutTests: XCTestCase {
+    func testTheRightInsetIsReadInViewPixels() {
+        XCTAssertEqual(TitleBarLayout.trailing(rightInset: 138, scale: 1.5), 92)
+        XCTAssertEqual(TitleBarLayout.trailing(rightInset: 138, scale: 1), 138)
+        XCTAssertEqual(TitleBarLayout.trailing(rightInset: 138, scale: 0.5), 138, "a scale under 1 reads as 1, as before")
+        XCTAssertEqual(TitleBarLayout.trailing(rightInset: 0, scale: 2), 0)
+    }
+
+    func testValuesXAMLWouldRefuseAreNotTaken() {
+        XCTAssertNil(TitleBarLayout.trailing(rightInset: -1, scale: 1.5), "a negative inset")
+        XCTAssertNil(TitleBarLayout.trailing(rightInset: 138, scale: .nan), "a scale that is not a number")
+        XCTAssertNil(TitleBarLayout.trailing(rightInset: 138, scale: .infinity))
+        XCTAssertNil(TitleBarLayout.trailing(rightInset: 138, scale: 0))
+        XCTAssertNil(TitleBarLayout.trailing(rightInset: 138, scale: -1.25))
+        XCTAssertNil(TitleBarLayout.trailing(rightInset: Int32.max, scale: 1), "a minimized window's out-of-range inset")
+        XCTAssertNil(TitleBarLayout.edge(.nan))
+        XCTAssertNil(TitleBarLayout.edge(-0.5))
+    }
+
+    func testAnInvalidReadingKeepsTheLastValidLayout() {
+        var layout = TitleBarLayout()
+        XCTAssertTrue(layout.take(rightInset: 138, scale: 1.5))
+        XCTAssertTrue(layout.take(leading: 228))
+        let valid = layout
+        XCTAssertFalse(layout.take(rightInset: -32000, scale: 1.5))
+        XCTAssertFalse(layout.take(rightInset: 138, scale: .nan))
+        XCTAssertFalse(layout.take(leading: .nan))
+        XCTAssertFalse(layout.take(leading: -12))
+        XCTAssertEqual(layout, valid)
+        XCTAssertEqual(layout.trailing, 92)
+        XCTAssertEqual(layout.leading, 228)
+    }
+
+    func testTheSameReadingLeavesTheLayoutEqualSoItIsNotSetAgain() {
+        var layout = TitleBarLayout()
+        layout.take(rightInset: 138, scale: 1.5)
+        let applied = layout
+        XCTAssertTrue(layout.take(rightInset: 138, scale: 1.5))
+        XCTAssertEqual(layout, applied)
+        XCTAssertTrue(layout.take(rightInset: 0, scale: 1.5))
+        XCTAssertNotEqual(layout, applied)
+        XCTAssertTrue(layout.take(rightInset: 138, scale: 1.5))
+        XCTAssertEqual(layout, applied, "a reading that failed to apply is tried again with the same value")
+    }
+
+    private struct Refusal: Error {}
+
+    private static func layout(trailing inset: Int32) -> TitleBarLayout {
+        var layout = TitleBarLayout()
+        layout.take(rightInset: inset, scale: 1)
+        return layout
+    }
+
+    @MainActor
+    func testARefusedPaddingKeepsTheAppliedOneAndIsTriedAgain() {
+        var refusals = 1
+        var set: [TitleBarLayout] = []
+        var logged: [String] = []
+        let applier = TitleBarPaddingApplier(set: { layout in
+            if refusals > 0 {
+                refusals -= 1
+                throw Refusal()
+            }
+            set.append(layout)
+        }, log: { logged.append($0) })
+        let first = Self.layout(trailing: 92)
+        applier.apply(first)
+        XCTAssertNil(applier.applied, "a refusal leaves nothing marked as applied")
+        XCTAssertEqual(logged.count, 1)
+        applier.apply(first)
+        XCTAssertEqual(applier.applied, first, "the same padding is tried again on the next pass and taken")
+        XCTAssertEqual(set, [first])
+        applier.apply(first)
+        XCTAssertEqual(applier.attempts, 2, "once applied, the same padding is not set again")
+    }
+
+    @MainActor
+    func testARefusalKeepsTheLastAppliedPaddingAndLogsOnce() {
+        var refusing = false
+        var logged: [String] = []
+        let applier = TitleBarPaddingApplier(set: { _ in if refusing { throw Refusal() } }, log: { logged.append($0) })
+        let first = Self.layout(trailing: 92), second = Self.layout(trailing: 100)
+        applier.apply(first)
+        refusing = true
+        for _ in 0..<5 { applier.apply(second) }
+        XCTAssertEqual(applier.applied, first)
+        XCTAssertEqual(logged.count, 1, "a padding refused again and again is logged once")
+        XCTAssertEqual(applier.attempts, 6)
+        refusing = false
+        applier.apply(second)
+        XCTAssertEqual(applier.applied, second)
+    }
+
+    @MainActor
+    func testApplyingFromInsideASetIsIgnored() {
+        var applier: TitleBarPaddingApplier!
+        var calls = 0
+        applier = TitleBarPaddingApplier(set: { _ in
+            calls += 1
+            applier.apply(Self.layout(trailing: 7))
+        }, log: { _ in })
+        applier.apply(Self.layout(trailing: 92))
+        XCTAssertEqual(calls, 1)
+        XCTAssertEqual(applier.applied, Self.layout(trailing: 92))
+    }
+
+    func testDisplayScaleAndPixels() {
+        XCTAssertEqual(DisplayScale.atLeastOne(1.5), 1.5)
+        XCTAssertEqual(DisplayScale.atLeastOne(0.75), 1)
+        XCTAssertEqual(DisplayScale.atLeastOne(.nan), 1)
+        XCTAssertEqual(DisplayScale.atLeastOne(0), 1)
+        XCTAssertNil(DisplayScale.usable(.nan))
+        XCTAssertEqual(DisplayScale.pixel(12.0), 12)
+        XCTAssertNil(DisplayScale.pixel(.nan))
+        XCTAssertNil(DisplayScale.pixel(Double(Int32.max) * 2))
+    }
+}

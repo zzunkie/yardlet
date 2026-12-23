@@ -255,7 +255,7 @@ final class RemoteSettingsPane {
     }
 
     nonisolated static func qrLayout(modules: Int, scale: Double, minimumSide: Double = 156) -> (module: Double, quietZone: Double) {
-        let scale = max(scale, 1)
+        let scale = scale.isFinite ? max(scale, 1) : 1
         let pixels = max(4, Int((minimumSide * scale / Double(max(modules, 1))).rounded(.up)))
         let module = Double(pixels) / scale
         return (module, module * 4)

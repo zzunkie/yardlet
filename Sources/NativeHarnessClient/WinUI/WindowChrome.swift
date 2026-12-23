@@ -16,8 +16,15 @@ final class WindowChrome {
     private var window: Window?
     private var root: Grid?
     private var shownPassthrough: [[Int32]] = []
-    private var shownInset: Double = -1
-    private var leading: Double = 0
+    private var layout = TitleBarLayout()
+    private lazy var padding = TitleBarPaddingApplier(
+        set: { [band] layout in
+            try XamlSetters.setPadding(Thickness(left: layout.leading, top: 0, right: layout.trailing, bottom: 0), on: band)
+        },
+        log: { QAEventLog.shared.write($0) })
+    private var ignoredInset: Int32?
+    private var isPlacing = false
+    private var isClosed = false
     private var brand: Grid?
     private static let brandLeading: Double = 16
     private static let brandTrailing: Double = 12
@@ -52,6 +59,7 @@ final class WindowChrome {
         window.content = root
         try? window.setTitleBar(bar)
         pointerSource = try? InputNonClientPointerSource.getForWindowId(window.appWindow.id)
+        window.closed.addHandler { [weak self] _, _ in self?.isClosed = true }
         root.layoutUpdated.addHandler { [weak self] _, _ in self?.placeRegions() }
         root.loaded.addHandler { [weak self] sender, _ in
             (sender as? UIElement)?.xamlRoot?.changed.addHandler { [weak self] _, _ in self?.placeRegions() }
@@ -62,8 +70,13 @@ final class WindowChrome {
 
     func follow(sidebarWidth: Double, isShown: Bool) {
         brand?.width = Self.brandWidth(isShown ? sidebarWidth : DesktopSidebarWidth.standard)
-        leading = isShown ? 0 : DesktopSidebarWidth.standard - Self.brandTrailing
-        band.padding = Thickness(left: leading, top: 0, right: max(shownInset, 0), bottom: 0)
+        layout.take(leading: isShown ? 0 : DesktopSidebarWidth.standard - Self.brandTrailing)
+        applyLayout()
+    }
+
+    private func applyLayout() {
+        guard !isClosed else { return }
+        padding.apply(layout)
     }
 
     private static func brandWidth(_ sidebarWidth: Double) -> Double {
@@ -79,13 +92,19 @@ final class WindowChrome {
     }
 
     private func placeRegions() {
-        guard let window, let xamlRoot = band.xamlRoot else { return }
-        let scale = Double(xamlRoot.rasterizationScale)
-        let inset = Double(window.appWindow.titleBar.rightInset) / max(scale, 1)
-        if inset != shownInset {
-            shownInset = inset
-            band.padding = Thickness(left: leading, top: 0, right: inset, bottom: 0)
+        guard !isPlacing, !isClosed, let window, let xamlRoot = band.xamlRoot else { return }
+        isPlacing = true
+        defer { isPlacing = false }
+        let rawScale = Double(xamlRoot.rasterizationScale)
+        let rightInset = window.appWindow.titleBar.rightInset
+        if layout.take(rightInset: rightInset, scale: rawScale) {
+            ignoredInset = nil
+        } else if rightInset != ignoredInset {
+            ignoredInset = rightInset
+            QAEventLog.shared.write("title bar: kept \(layout.trailing) for right inset \(rightInset) at scale \(rawScale)")
         }
+        applyLayout()
+        guard let scale = DisplayScale.usable(rawScale) else { return }
         let rects = passthrough().compactMap { Self.bounds(of: $0, scale: scale) }
         let edges = rects.map { [$0.x, $0.y, $0.width, $0.height] }
         guard edges != shownPassthrough, let pointerSource else { return }
@@ -103,11 +122,13 @@ final class WindowChrome {
               let rect = try? transform.transformBounds(Rect(x: 0, y: 0, width: Float(element.actualWidth),
                                                               height: Float(element.actualHeight)))
         else { return nil }
-        let left = Int32((Double(rect.x) * scale).rounded(.down))
-        let top = Int32((Double(rect.y) * scale).rounded(.down))
-        let right = Int32(((Double(rect.x) + Double(rect.width)) * scale).rounded(.up))
-        let bottom = Int32(((Double(rect.y) + Double(rect.height)) * scale).rounded(.up))
-        return RectInt32(x: left, y: top, width: right - left, height: bottom - top)
+        let leftEdge = (Double(rect.x) * scale).rounded(.down), topEdge = (Double(rect.y) * scale).rounded(.down)
+        let rightEdge = ((Double(rect.x) + Double(rect.width)) * scale).rounded(.up)
+        let bottomEdge = ((Double(rect.y) + Double(rect.height)) * scale).rounded(.up)
+        guard let left = DisplayScale.pixel(leftEdge), let top = DisplayScale.pixel(topEdge),
+              let width = DisplayScale.pixel(rightEdge - leftEdge), let height = DisplayScale.pixel(bottomEdge - topEdge)
+        else { return nil }
+        return RectInt32(x: left, y: top, width: width, height: height)
     }
 
     private static let layerStroke = ThemeColor(light: .ink(0.06), dark: .ink(0.10))
