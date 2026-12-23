@@ -29,6 +29,11 @@ final class AgentPane {
         case failed(PersonalAgentFailure)
     }
 
+    private struct ReplyPlace: Equatable {
+        var conversation: ObjectIdentifier?
+        var root: String?
+    }
+
     private struct Messages: Equatable {
         enum Older: Equatable { case none, ready, loading, failed(String) }
 
@@ -47,6 +52,11 @@ final class AgentPane {
         var answer: Answer?
     }
 
+    @MainActor
+    private final class Opening {
+        var open: @MainActor (PersonalAgentAttachment) -> Void = { _ in }
+    }
+
     let view = Grid()
     var isCovered = false {
         didSet { if isCovered != oldValue { fitMotion() } }
@@ -63,17 +73,16 @@ final class AgentPane {
     private let details = AgentParts.detailsButton()
     private let content = Grid()
     private let failure = Border()
-    private let history = ScrollViewer()
     private let stack = StackPanel()
+    private let history: EndFollowingScroll
+    private let list: AgentMessageList
+    private let replies: AgentReplyPanel
     private let older = StackPanel()
     private let quiet = Border()
     private let fileNotice = Border()
     private let answer = Border()
     private let placeholder = Border()
     private let composer: AgentComposer
-    private var rows: KeyedRows<AgentMessage>?
-    private var requests: [String: AgentRequestCard] = [:]
-    private var questions: [String: AgentOptionQuestion] = [:]
     private var showing: PersonalAgentIdentity?
     private var isShown = false
     private var isHidden = false
@@ -81,10 +90,11 @@ final class AgentPane {
     private var messages: Messages?
     private var headingReads = 0
     private var messageReads = 0
-    private var staysAtEnd = true
-    private var scrollsItself = false
-    private var lastSeen: (offset: Double, height: Double, viewport: Double)?
-    private var topLoading = TranscriptTopLoading()
+    private var replyPlace = ReplyPlace()
+    private var focusReads = 0
+    private var lastFocused: UIElement?
+    private var focusBeforeReplies: UIElement?
+    private var returnsFocus = true
 
     private var center: PersonalAgentCenter { agents.center }
 
@@ -96,6 +106,12 @@ final class AgentPane {
         web = MailParts.iconButton(MailParts.Glyph.outside, name: L10n.string("Open This Dot on the Web")) {}
         refresh = MailParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh conversation")) {}
         composer = AgentComposer(center: agents.center, windowHandle: doors.windowHandle, log: log)
+        history = EndFollowingScroll(stack, widest: WindowsTheme.contentWidth)
+        let opening = Opening()
+        let rows = AgentMessageList.Doors(open: { opening.open($0) }, openWeb: doors.openWeb)
+        list = AgentMessageList(agents.center, doors: rows)
+        replies = AgentReplyPanel(agents.center, doors: rows, log: log)
+        opening.open = { [weak self] in self?.open($0) }
         layOut()
     }
 
@@ -107,6 +123,8 @@ final class AgentPane {
         if isNew { openAtEnd() }
         followHeading()
         followMessages()
+        followReplies()
+        replies.follow()
         Task { [agents] in await agents.show(identity) }
     }
 
@@ -115,6 +133,8 @@ final class AgentPane {
         isShown = false
         headingReads += 1
         messageReads += 1
+        focusReads += 1
+        replies.stop()
         fitMotion()
         stopOpening()
         center.setVisible(false)
@@ -162,7 +182,6 @@ final class AgentPane {
 
         WindowsTheme.conversationColumn(failure, top: 8, bottom: 8)
         content.children.append(failure)
-        history.horizontalScrollBarVisibility = .disabled
         stack.horizontalAlignment = .center
         stack.padding = Thickness(left: WindowsTheme.conversationInset, top: 16, right: WindowsTheme.conversationInset,
                                   bottom: ConversationStyle.bottomPadding)
@@ -172,27 +191,16 @@ final class AgentPane {
         older.horizontalAlignment = .center
         older.margin = Thickness(left: 0, top: 0, right: 0, bottom: ConversationStyle.turnSpacing)
         stack.children.append(older)
-        let rows = KeyedRows<AgentMessage>(spacing: 0) { [weak self] entry in
-            guard let self else { return Border() }
-            return AgentMessageRow(entry.row, doors: self.rowDoors).element()
-        }
-        self.rows = rows
-        stack.children.append(rows.view)
+        stack.children.append(list.view)
         quiet.padding = Thickness(left: 0, top: 30, right: 0, bottom: 30)
         stack.children.append(quiet)
-        history.content = stack
-        try? Grid.setRow(history, 1)
-        content.children.append(history)
-        history.sizeChanged.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.stack.width = min(WindowsTheme.contentWidth, max(0, self.history.actualWidth))
-            if self.staysAtEnd { self.scrollToEnd() }
+        try? Grid.setRow(history.view, 1)
+        content.children.append(history.view)
+        history.earliest = { [weak self] in
+            guard let messages = self?.messages, messages.older == .ready else { return nil }
+            return messages.firstID
         }
-        stack.sizeChanged.addHandler { [weak self] _, _ in
-            if self?.staysAtEnd == true { self?.scrollToEnd() }
-        }
-        history.viewChanged.addHandler { [weak self] _, args in self?.scrolled(isMoving: args?.isIntermediate == true) }
-        stack.pointerWheelChanged.addHandler { [weak self] _, _ in self?.topLoading.readerBeganScrolling() }
+        history.loadEarlier = { [weak self] in self?.readEarlier() }
 
         WindowsTheme.conversationColumn(fileNotice, bottom: 4)
         try? Grid.setRow(fileNotice, 2)
@@ -202,76 +210,78 @@ final class AgentPane {
         content.children.append(answer)
         try? Grid.setRow(composer.view, 4)
         content.children.append(composer.view)
+        layOutReplies()
         for element in [failure, fileNotice, answer, placeholder, content] as [UIElement] {
             ConnectorSetupParts.show(element, when: false)
         }
     }
 
-    private var rowDoors: AgentMessageRow.Doors {
-        AgentMessageRow.Doors(
-            look: { [weak self] in self?.heading?.look },
-            open: { [weak self] in self?.open($0) },
-            openWeb: { [doors] in doors.openWeb($0) },
-            picture: { [weak self] picture in
-                guard let self, let showing = self.showing else { return nil }
-                return await AgentPictures.of(self.center).picture(picture, for: showing, in: self.center)
-            },
-            retryPicture: { [weak self] picture in
-                guard let self, let showing = self.showing else { return }
-                AgentPictures.of(self.center).retry(picture, for: showing)
-            },
-            asks: { [weak self] in self?.asks($0, in: $1) ?? [] })
+    private func layOutReplies() {
+        WindowsTheme.conversationColumn(replies.view, top: 8, bottom: 2)
+        try? Grid.setRowSpan(replies.view, 4)
+        content.children.append(replies.view)
+        content.sizeChanged.addHandler { [weak self] _, args in
+            guard let self, let height = args?.newSize.height else { return }
+            self.replies.fit(under: Double(height) - self.composer.view.actualHeight)
+        }
+        view.pointerPressed.addHandler { [weak self] _, args in self?.pressed(args) }
+        history.view.gotFocus.addHandler { [weak self] _, args in
+            guard let self, let element = args?.originalSource as? UIElement else { return }
+            self.lastFocused = element
+            if element.focusState == .pointer { self.closeRepliesFromOutside() }
+        }
+        composer.view.gotFocus.addHandler { [weak self] _, _ in self?.lastFocused = nil }
+        content.keyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .escape, !args.handled, self.replies.isOpen else { return }
+            args.handled = true
+            self.center.closeReplies()
+        }
     }
 
-    private func asks(_ row: AgentMessage, in panel: StackPanel) -> [FrameworkElement] {
-        guard let conversation = center.conversation else { return [] }
-        let id = row.message.id
-        var views: [FrameworkElement] = []
-        if row.request != nil, let item = conversation.requests[id] {
-            if requests[id]?.item !== item {
-                requests[id]?.close()
-                let page = row.agent.capabilities.contains(.originalApp) ? DotsLinks.web(for: row.agent) : nil
-                requests[id] = AgentRequestCard(item, page: page, doors: .init(
-                    respond: { [center] item, result in Task { await center.respond(to: item, with: result) } },
-                    check: { [center] item in Task { await center.checkInputRequest(item) } },
-                    openLink: { [doors] in doors.openWeb($0) }))
-            }
-            if let card = requests[id] { views.append(card.claimed(by: panel)) }
+    private func pressed(_ args: PointerRoutedEventArgs?) {
+        guard replies.isOpen, let args else { return }
+        let isInside = [replies.view, composer.view].contains { (element: FrameworkElement) in
+            guard let place = (try? args.getCurrentPoint(element))?.position else { return false }
+            return (0...element.actualWidth).contains(Double(place.x)) && (0...element.actualHeight).contains(Double(place.y))
         }
-        if let option = row.option {
-            if let kept = questions[id], kept.reply === conversation.optionReply {
-                kept.show(option)
-            } else {
-                questions[id]?.close()
-                questions[id] = AgentOptionQuestion(option, messageID: id, reply: conversation.optionReply, doors: .init(
-                    choose: { [center] id, index in Task { await center.chooseOption(index, in: id) } },
-                    retry: { [center] in Task { await center.retryOptionReply() } },
-                    ask: { [weak self] in self?.ask($0, then: $1) }))
-            }
-            if let question = questions[id] {
-                let view = question.claimed(by: panel)
-                view.horizontalAlignment = .left
-                views.append(view)
+        if !isInside { closeRepliesFromOutside() }
+    }
+
+    private func closeRepliesFromOutside() {
+        guard replies.isOpen else { return }
+        returnsFocus = false
+        center.closeReplies()
+    }
+
+    private func followReplies() {
+        focusReads += 1
+        let current = focusReads
+        let next = withObservationTracking {
+            ReplyPlace(conversation: center.conversation.map(ObjectIdentifier.init),
+                       root: center.conversation?.replies.focus?.rootID)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, current == self.focusReads else { return }
+                self.followReplies()
             }
         }
-        return views
+        let old = replyPlace
+        replyPlace = next
+        guard next.root != old.root else { return }
+        if next.root != nil {
+            if old.root == nil { focusBeforeReplies = lastFocused }
+            composer.focus()
+        } else {
+            if returnsFocus, next.conversation == old.conversation {
+                if let before = focusBeforeReplies { _ = try? before.focus(.programmatic) } else { composer.focus() }
+            }
+            focusBeforeReplies = nil
+            returnsFocus = true
+        }
     }
 
     private func ask(_ question: PersonalAgentConfirmation, then confirm: @escaping @MainActor () -> Void) {
-        AgentParts.confirm(question.title, question.message, action: question.action, over: view, then: confirm)
-    }
-
-    private func forgetAsks(besides rows: [AgentMessage]) {
-        let asking = Set(rows.filter { $0.request != nil }.map(\.message.id))
-        let choosing = Set(rows.filter { $0.option != nil }.map(\.message.id))
-        for (id, card) in requests where !asking.contains(id) {
-            card.close()
-            requests[id] = nil
-        }
-        for (id, question) in questions where !choosing.contains(id) {
-            question.close()
-            questions[id] = nil
-        }
+        list.ask(question, then: confirm)
     }
 
     private func drawAnswer(_ next: Messages.Answer?) {
@@ -284,12 +294,9 @@ final class AgentPane {
     }
 
     private func openAtEnd() {
-        staysAtEnd = true
-        topLoading = TranscriptTopLoading()
-        lastSeen = nil
+        history.reset()
         messages = nil
-        rows?.show([])
-        forgetAsks(besides: [])
+        list.show([])
         drawAnswer(nil)
         stopOpening()
     }
@@ -394,14 +401,8 @@ final class AgentPane {
     private func readMessages() -> Messages? {
         guard let agent = center.selected, agent.id == showing, let conversation = center.conversation else { return nil }
         let messages = conversation.visibleMessages
-        var next = Messages(rows: AgentMessage.rows(of: messages, from: agent,
-                                                    look: AgentAvatar.Look(agent, in: center).version),
-                            firstID: messages.first?.id, isLoading: conversation.isLoading, hasLoaded: conversation.loaded)
-        for index in next.rows.indices where next.rows[index].message.author == .agent && !next.rows[index].message.isDeleted {
-            let message = next.rows[index].message
-            next.rows[index].request = conversation.requests[message.id].map(ObjectIdentifier.init)
-            next.rows[index].option = conversation.optionState(of: message)
-        }
+        var next = Messages(rows: list.read(messages, in: conversation, from: agent), firstID: messages.first?.id,
+                            isLoading: conversation.isLoading, hasLoaded: conversation.loaded)
         if conversation.showsOptionStatus {
             let reply = conversation.optionReply
             next.answer = .init(words: reply.waitingWords, pending: reply.pending?.requestID, isSending: reply.isSending,
@@ -418,22 +419,15 @@ final class AgentPane {
         guard next != messages else { return }
         let old = messages
         messages = next
-        let belowTop = history.scrollableHeight - history.verticalOffset
         let ids = next.rows.map(\.message.id), oldIDs = old?.rows.map(\.message.id) ?? []
-        if let last = next.rows.last?.message, last.author == .person, last.id != oldIDs.last { staysAtEnd = true }
-        if old?.older != next.older { drawOlder(next.older) }
-        rows?.show(next.rows.map { .init(id: $0.message.id, row: $0) })
-        forgetAsks(besides: next.rows)
-        if old?.answer != next.answer { drawAnswer(next.answer) }
-        if old?.rows.isEmpty != next.rows.isEmpty || old?.isLoading != next.isLoading || old?.hasLoaded != next.hasLoaded {
-            drawQuiet(next)
-        }
-        if staysAtEnd {
-            try? view.updateLayout()
-            scrollToEnd()
-        } else if TranscriptTopLoading.earlierItemsArrived(from: oldIDs, to: ids) {
-            try? view.updateLayout()
-            scroll(to: max(0, history.scrollableHeight - belowTop))
+        if let last = next.rows.last?.message, last.author == .person, last.id != oldIDs.last { history.isFollowing = true }
+        history.change(from: oldIDs, to: ids) {
+            if old?.older != next.older { drawOlder(next.older) }
+            list.show(next.rows)
+            if old?.answer != next.answer { drawAnswer(next.answer) }
+            if old?.rows.isEmpty != next.rows.isEmpty || old?.isLoading != next.isLoading || old?.hasLoaded != next.hasLoaded {
+                drawQuiet(next)
+            }
         }
         if oldIDs != ids { log.write("agent messages: \(ids.count)") }
     }
@@ -481,7 +475,7 @@ final class AgentPane {
 
     private func readEarlier() {
         guard center.conversation?.isLoading == false else { return }
-        staysAtEnd = false
+        history.isFollowing = false
         Task { [center] in await center.refreshConversation(older: true) }
     }
 
@@ -495,31 +489,6 @@ final class AgentPane {
     private func openWeb() {
         guard let agent = center.selected, let page = DotsLinks.web(for: agent) else { return }
         doors.openWeb(page)
-    }
-
-    private var isAtEnd: Bool { history.verticalOffset >= history.scrollableHeight - 48 }
-
-    private func scrollToEnd() { scroll(to: history.scrollableHeight) }
-
-    private func scroll(to offset: Double) {
-        let target = min(offset, history.scrollableHeight)
-        guard abs(target - history.verticalOffset) > 0.5 else { return }
-        scrollsItself = true
-        if (try? history.changeView(nil, target, nil, true)) != true { scrollsItself = false }
-    }
-
-    private func scrolled(isMoving: Bool) {
-        let now = (offset: history.verticalOffset, height: history.extentHeight, viewport: history.viewportHeight)
-        let moved = lastSeen.map {
-            $0.height == now.height && $0.viewport == now.viewport && abs($0.offset - now.offset) > 1
-        } ?? false
-        lastSeen = now
-        let byReader = moved && !scrollsItself
-        if !isMoving { scrollsItself = false }
-        if byReader { staysAtEnd = isAtEnd }
-        guard now.viewport >= 60, messages?.older == .ready,
-              topLoading.shouldLoad(offset: now.offset, userDriven: byReader, key: messages?.firstID) else { return }
-        Task { @MainActor [weak self] in self?.readEarlier() }
     }
 
     private func open(_ attachment: PersonalAgentAttachment) {

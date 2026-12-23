@@ -22,6 +22,7 @@ actor StandInAgents: PersonalAgentClient {
         var agents: [PersonalAgent]
         var messages: [String: [PersonalAgentMessage]]
         var earlier: [String: [PersonalAgentMessage]] = [:]
+        var replies: [String: [PersonalAgentMessage]] = [:]
         var files: [String: String] = [:]
         var avatars: [String: String] = [:]
         var sheets: [String: String] = [:]
@@ -88,6 +89,17 @@ actor StandInAgents: PersonalAgentClient {
         return PersonalAgentPage(messages: messages[id] ?? [], before: more)
     }
 
+    func replies(to rootID: String, for agent: PersonalAgent, before: String?) async throws -> PersonalAgentPage {
+        try await Task.sleep(for: .milliseconds(400))
+        let id = agent.id.agentID, all = (contents.earlier[id] ?? []) + (messages[id] ?? [])
+        if all.first(where: { $0.id == rootID })?.text.contains("unreadable") == true { throw PersonalAgentFailure.network }
+        let thread = (contents.replies[rootID] ?? []) + all.filter { $0.id == rootID || $0.replyRootMessageID == rootID }
+        let ordered = thread.sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
+        let end = before.flatMap(Int.init) ?? ordered.count, start = max(0, end - 20)
+        return PersonalAgentPage(messages: Array(ordered[start..<max(start, min(end, ordered.count))]),
+                                 before: start > 0 ? "\(start)" : nil)
+    }
+
     func updates(for agent: PersonalAgent) async -> AsyncStream<PersonalAgentUpdate> {
         let (stream, continuation) = AsyncStream.makeStream(of: PersonalAgentUpdate.self)
         readers[UUID()] = continuation
@@ -116,23 +128,29 @@ actor StandInAgents: PersonalAgentClient {
         }
         var message = PersonalAgentMessage(id: submission.requestID, author: .person, text: submission.text, createdAt: Date(),
                                            isDeleted: false, attachments: files, requestID: submission.requestID)
-        message.replyToMessageID = submission.replyToMessageID
+        message.replyToMessageID = submission.replyTarget?.messageID ?? submission.replyToMessageID
+        message.replyRootMessageID = submission.replyTarget?.rootID
         if let choice = submission.optionSelection {
             message.metadata = .object(["option_picker": .object(["selection": .integer(Int64(choice))])])
         }
         add(message, to: agent)
         let size = "\(submission.text.count) characters, \(files.count) files"
         await QAEventLog.shared.write("stand-in agents: \(agent.name) got a message of " + size)
-        Task { await self.answer(submission, for: agent) }
+        Task { await self.answer(message, for: agent) }
         return message
     }
 
-    private func answer(_ submission: PersonalAgentSubmission, for agent: PersonalAgent) async {
+    private func answer(_ question: PersonalAgentMessage, for agent: PersonalAgent) async {
         show(isWorking: true, for: agent)
         try? await Task.sleep(for: .seconds(3))
         show(isWorking: false, for: agent)
-        add(PersonalAgentMessage(id: UUID().uuidString, author: .agent, text: "**Got it:** " + submission.text, createdAt: Date(),
-                                 isDeleted: false, attachments: []), to: agent)
+        var answer = PersonalAgentMessage(id: UUID().uuidString, author: .agent, text: "**Got it:** " + question.text,
+                                          createdAt: Date(), isDeleted: false, attachments: [])
+        if let root = question.replyRootMessageID {
+            answer.replyToMessageID = question.id
+            answer.replyRootMessageID = root
+        }
+        add(answer, to: agent)
     }
 
     func inspectRequest(in messageID: String, for agent: PersonalAgent) async throws -> DotsRequestInspection {

@@ -3,6 +3,8 @@ import UWP
 import WinUI
 
 struct AgentMessage: Equatable {
+    struct Thread: Equatable { var count: Int? }
+
     var message: PersonalAgentMessage
     var agent: PersonalAgent
     var look: String
@@ -11,9 +13,13 @@ struct AgentMessage: Equatable {
     var isFirst: Bool
     var request: ObjectIdentifier?
     var option: PersonalAgentOptionState?
+    var quote: PersonalAgentReplyQuote?
+    var thread: Thread?
+    var canReply = false
 
-    static func rows(of messages: [PersonalAgentMessage], from agent: PersonalAgent, look: String) -> [AgentMessage] {
-        let days = MessageTimeText.newDays(in: messages.map(\.createdAt))
+    static func rows(of messages: [PersonalAgentMessage], from agent: PersonalAgent, look: String,
+                     showsDays: Bool = true) -> [AgentMessage] {
+        let days = showsDays ? MessageTimeText.newDays(in: messages.map(\.createdAt)) : messages.map { _ in nil }
         return messages.indices.map { index in
             let message = messages[index]
             let continues = index > 0 && messages[index - 1].author == message.author && days[index] == nil
@@ -41,6 +47,7 @@ struct AgentMessageRow {
         var picture: @MainActor (PersonalAgentAttachment) async -> Data?
         var retryPicture: @MainActor (PersonalAgentAttachment) -> Void
         var asks: @MainActor (AgentMessage, StackPanel) -> [FrameworkElement]
+        var reply: @MainActor (String, String?) -> Void
     }
 
     static let bubbleWidth: Double = 520
@@ -71,7 +78,7 @@ struct AgentMessageRow {
     }
 
     private func person() -> FrameworkElement {
-        var parts: [FrameworkElement] = []
+        var parts = quote().map { [$0] } ?? []
         if !row.pictures.isEmpty { parts.append(AgentPictureTiles.view(row.pictures, isPerson: true, doors: doors)) }
         if let bubble = bubble() { parts.append(bubble) }
         let column = column(parts)
@@ -96,6 +103,7 @@ struct AgentMessageRow {
             title.margin = Thickness(left: 2, top: 0, right: 0, bottom: 0)
             parts.append(title)
         }
+        parts += quote().map { [$0] } ?? []
         if let bubble = bubble() { parts.append(bubble) }
         if !row.pictures.isEmpty { parts.append(AgentPictureTiles.view(row.pictures, isPerson: false, doors: doors)) }
         let column = column(parts)
@@ -114,6 +122,9 @@ struct AgentMessageRow {
                 doors.openWeb(page)
             })
         }
+        if let thread = row.thread {
+            parts.append(AgentReplyParts.indicator(thread.count) { [doors, message] in doors.reply(message.id, nil) })
+        }
         if let actions { parts.append(actions) }
         for part in parts { part.horizontalAlignment = isPerson ? .right : .left }
         parts.insert(contentsOf: doors.asks(row, column), at: first.count + row.files.count)
@@ -126,7 +137,23 @@ struct AgentMessageRow {
         area.background = ConversationStyle.clear.brush
         area.children.append(content)
         if let actions { ConversationStyle.revealOnHover(actions, in: area) }
+        if row.canReply { area.contextFlyout = replyMenu() }
         return area
+    }
+
+    private func quote() -> FrameworkElement? {
+        row.quote.map { quote in
+            AgentReplyParts.quote(quote) { [doors, message] in doors.reply(message.id, message.replyToMessageID) }
+        }
+    }
+
+    private func replyMenu() -> MenuFlyout {
+        let menu = MenuFlyout()
+        let item = MenuFlyoutItem()
+        item.text = L10n.string("Reply")
+        item.click.addHandler { [doors, message] _, _ in doors.reply(message.id, nil) }
+        menu.items.append(item)
+        return menu
     }
 
     private func bubble() -> Border? {
@@ -178,6 +205,12 @@ struct AgentMessageRow {
         if !message.isDeleted, !message.text.isEmpty {
             let text = message.text
             parts.append(ConversationStyle.copyButton(L10n.string("Copy message")) { text })
+        }
+        if row.canReply {
+            let reply = AgentReplyParts.Glyph.reply
+            parts.append(ConversationStyle.actionButton(L10n.string("Reply"), glyph: reply) { [doors, message] in
+                doors.reply(message.id, nil)
+            })
         }
         if let date = message.createdAt {
             let time = ConversationStyle.text(MessageTimeText.time(date), size: ConversationStyle.captionSize, tone: .tertiary,

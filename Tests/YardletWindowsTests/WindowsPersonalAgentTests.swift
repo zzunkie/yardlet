@@ -102,6 +102,38 @@ final class WindowsPersonalAgentTests: XCTestCase {
         XCTAssertEqual(rows.map(\.isFirst), [true, false, false, false, false])
     }
 
+    func testRepliesStandWithoutDays() {
+        let morning = Date(timeIntervalSince1970: 1_790_000_000)
+        let messages = [0.0, 3, 6].map { days in
+            PersonalAgentMessage(id: "\(days)", author: .agent, text: "", createdAt: morning.addingTimeInterval(days * 86_400),
+                                 isDeleted: false, attachments: [])
+        }
+        let rows = AgentMessage.rows(of: messages, from: Self.agent, look: "v1", showsDays: false)
+        XCTAssertTrue(rows.allSatisfy { $0.day == nil })
+        XCTAssertEqual(rows.map(\.startsRun), [true, false, false])
+    }
+
+    func testAQuoteIsOneLine() {
+        XCTAssertEqual(PersonalAgentReplyQuote.text("One\r\ntwo\n\nthree").line, "One two three")
+        XCTAssertEqual(PersonalAgentReplyQuote.deleted.line, PersonalAgentReplyQuote.deleted.words)
+    }
+
+    @MainActor
+    func testEarlierRepliesAreReadAheadOnceForEachPage() {
+        let thread = PersonalAgentReplyThread(rootID: "root")
+        var ahead = PersonalAgentReplyReadAhead()
+        XCTAssertFalse(ahead.shouldRead(thread))
+        thread.cursor = .before("20")
+        XCTAssertTrue(ahead.shouldRead(thread))
+        XCTAssertFalse(ahead.shouldRead(thread))
+        thread.cursor = .before("10")
+        XCTAssertFalse(ahead.shouldRead(thread))
+        thread.show([PersonalAgentMessage(id: "1", author: .agent, text: "", createdAt: nil, isDeleted: false, attachments: [])])
+        XCTAssertTrue(ahead.shouldRead(thread))
+        thread.cursor = .end
+        XCTAssertFalse(ahead.shouldRead(thread))
+    }
+
     func testPicturesStandApartFromFiles() {
         let picture = PersonalAgentAttachment(fileID: "1", name: "desk.png", type: "file", mimeType: "image/png")
         let sheet = PersonalAgentAttachment(fileID: "2", name: "sales.csv", type: "file", mimeType: "text/csv")
@@ -327,5 +359,12 @@ final class WindowsPersonalAgentTests: XCTestCase {
         XCTAssertNil(links.target(URL(filePath: "C:/work/plan.md")))
         links.opensOnlyPages = false
         XCTAssertNotNil(links.target(try XCTUnwrap(URL(string: "mailto:dana@example.com"))))
+    }
+
+    func testOnlyRowsPutBeforeTheFirstOneCountAsEarlier() {
+        XCTAssertTrue(EndFollowingScroll.earlierRowsArrived(from: ["b", "c"], to: ["a", "b", "c"]))
+        XCTAssertFalse(EndFollowingScroll.earlierRowsArrived(from: ["b", "c"], to: ["b", "c", "d"]))
+        XCTAssertFalse(EndFollowingScroll.earlierRowsArrived(from: ["b", "c"], to: ["x", "y"]))
+        XCTAssertFalse(EndFollowingScroll.earlierRowsArrived(from: [], to: ["a"]))
     }
 }
