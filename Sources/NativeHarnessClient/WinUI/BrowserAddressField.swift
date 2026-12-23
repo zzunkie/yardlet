@@ -247,7 +247,7 @@ final class BrowserAddressField {
                 add(row.title)
                 add(" – ", WindowsTheme.secondaryText)
             }
-            add(BrowserAddressRanking.shownAddress(row.destination), WindowsTheme.accent)
+            add(BrowserAddressRanking.shownAddress(row.destination), WindowsTheme.accentText)
         case .search where row.isVerbatim:
             add(row.fill)
             add(" – " + L10n.string("Google Search"), WindowsTheme.secondaryText)

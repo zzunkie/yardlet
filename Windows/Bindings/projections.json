@@ -82,6 +82,7 @@
     "Microsoft.UI.Xaml.Controls.FontIcon",
     "Microsoft.UI.Xaml.Controls.Image",
     "Microsoft.UI.Xaml.Controls.ProgressRing",
+    "Microsoft.UI.Xaml.Controls.ColorPicker",
     "Microsoft.UI.Xaml.Controls.HyperlinkButton",
     "Microsoft.UI.Xaml.Controls.DropDownButton",
     "Microsoft.UI.Xaml.Controls.SplitButton",

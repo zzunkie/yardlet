@@ -168,7 +168,7 @@ enum MarkdownView {
 
     private static func link(_ words: Run, to url: URL, links: ConversationLinks) -> Hyperlink {
         let link = Hyperlink()
-        link.foreground = WindowsTheme.accent.brush
+        link.foreground = WindowsTheme.accentText.brush
         link.inlines.append(words)
         try? ToolTipService.setToolTip(link, links.help(url))
         link.click.addHandler { _, _ in links.open(url) }

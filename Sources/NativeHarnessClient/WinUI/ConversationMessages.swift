@@ -151,7 +151,7 @@ enum ConversationMessages {
         stack.spacing = 4
         stack.children.append(words)
         let label = ConversationStyle.text("", size: ConversationStyle.captionSize, selectable: false, wraps: false)
-        label.foreground = WindowsTheme.accent.brush
+        label.foreground = WindowsTheme.accentText.brush
         let toggle = HyperlinkButton()
         toggle.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         toggle.content = label

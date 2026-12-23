@@ -13,7 +13,7 @@ between two tokens stays a number until its role is consolidated, and `.callout`
 it breaks Korean lines at other places than `type.caption` at the same 12 pt; `ViewSourceLintTests` keeps a value
 that a space or radius token holds from being written as a number there. The color
 presets' values and a person's own colors are in
-[`MacColorTheme.swift`](../Sources/NativeHarnessClient/Views/MacColorTheme.swift), which the same tokens read.
+[`ColorTheme.swift`](../Sources/NativeHarnessClient/Presentation/Appearance/ColorTheme.swift), which the same tokens read.
 
 ## Surface ownership
 
@@ -78,7 +78,7 @@ independent messages from grouped work.
 
 Keep `ParityTheme`'s adaptive surface palette. Accent follows the preference below.
 A color preset or a person's own colors do not form a second palette: they are inputs to these
-tokens (`MacColorTheme`, in the environment as `yardletColorTheme`). Their background shifts the
+tokens (`ColorTheme`, in the Mac's environment as `yardletColorTheme`). Their background shifts the
 surface rows together, their text color becomes the window's foreground color in place of the native
 label, and their accent is the Accent row; see Custom appearance. The table gives the defaults.
 The RGB figures below are the current default sRGB surface values from `ParityDesignSystem.swift`
@@ -190,6 +190,13 @@ To preserve contrast for the fixed status and diff colors, Yardlet lightens Snow
 Latte and Mocha with their Mauve accents and lightens Latte's Base (`#EFF1F5`).
 Ember and Tidepool are Yardlet palettes. The third-party palette licenses are in
 [Third-party notices](../THIRD_PARTY_NOTICES.md).
+
+Windows has the same presets, columns and Save, without the interface font
+([`ColorThemeEditor.swift`](../Sources/NativeHarnessClient/WinUI/ColorThemeEditor.swift)). **System** there is
+Windows' own accent color. `WindowsColorTheme` works out every color from the choice and checks its contrast;
+`WindowsTheme` gives the results to the shared brushes, so open windows change in place, and
+`WindowsControlColors` hands the accent to WinUI's own switches, check boxes, sliders and links. A window
+keeps Windows' Mica behind it until a background is chosen; the chosen background then covers it.
 
 Changing a color in either column shows **Custom** in the picker. Selecting a preset again
 replaces all six colors and keeps the interface font. System restores native colors in both
@@ -312,7 +319,7 @@ requirement to copy Claude's warm light palette or Codex's every theme override.
 ## Adding or changing a value
 
 1. Choose a semantic role and reuse its token/component first. Put shared values in
-   `ParityDesignSystem.swift` and a color preset's values in `MacColorTheme.swift`; keep provider
+   `ParityDesignSystem.swift` and a color preset's values in `ColorTheme.swift`; keep provider
    protocol data out of visual tokens.
 2. If no role fits, show the smallest new value with its purpose and reference selector, or explain
    the Yardlet-specific need. A one-off literal needs the same justification as a token.

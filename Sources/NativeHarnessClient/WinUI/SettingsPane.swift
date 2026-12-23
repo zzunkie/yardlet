@@ -407,6 +407,7 @@ final class GeneralSettings {
 
 @MainActor
 final class AppearanceSettings {
+    private let colors: ColorThemeEditor
     let view: UIElement
     let places: [String: FrameworkElement]
 
@@ -423,10 +424,16 @@ final class AppearanceSettings {
             if let size = YardletInterfaceSizePreference(rawValue: value) { InterfaceScale.shared.choose(size) }
         }
         let group = SettingsGroup()
-        places = [
+        let colors = ColorThemeEditor()
+        self.colors = colors
+        var places: [String: FrameworkElement] = [
             YardletSetting.theme.id: group.append(SettingsGroup.row(title: L10n.string("Theme"), control: theme).row),
+            YardletSetting.accent.id: group.append(SettingsGroup.row(title: YardletSetting.accent.title, control: colors.preset).row),
             setting.id: group.append(SettingsGroup.row(title: setting.title, control: size).row)
         ]
+        group.append(colors.view)
+        places.merge(colors.places) { first, _ in first }
+        self.places = places
         view = group.view
     }
 }

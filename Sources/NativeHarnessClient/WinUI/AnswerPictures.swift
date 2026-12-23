@@ -365,7 +365,7 @@ final class AnswerPictures {
 
     private static func load(_ title: String, _ url: URL, from web: TranscriptWebImages) -> Button {
         let words = ConversationStyle.text(title, size: ConversationStyle.captionSize, selectable: false, wraps: false)
-        words.foreground = WindowsTheme.accent.brush
+        words.foreground = WindowsTheme.accentText.brush
         return ConversationStyle.plainButton(words, name: title) { web.load(url) }
     }
 
@@ -373,7 +373,7 @@ final class AnswerPictures {
                              action: (@MainActor () -> Void)? = nil) -> FrameworkElement {
         let words = ConversationStyle.text(name, tone: .secondary, selectable: false, wraps: false)
         words.maxWidth = detail == nil ? 310 : 200
-        if action != nil { words.foreground = WindowsTheme.accent.brush }
+        if action != nil { words.foreground = WindowsTheme.accentText.brush }
         var pieces: [UIElement] = [ConversationStyle.icon(glyph, size: 13), words]
         if let detail {
             let more = ConversationStyle.text(detail, tone: .secondary, selectable: false, wraps: false)

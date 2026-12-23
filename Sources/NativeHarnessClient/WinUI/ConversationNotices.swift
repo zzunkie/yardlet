@@ -213,7 +213,7 @@ enum ConversationNotices {
     private static func resumeButton(_ resume: @escaping @MainActor () -> Void) -> UIElement {
         let words = ConversationStyle.text(L10n.string("Resume"), size: ConversationStyle.calloutSize, selectable: false,
                                            wraps: false)
-        words.foreground = WindowsTheme.accent.brush
+        words.foreground = WindowsTheme.accentText.brush
         return ConversationStyle.plainButton(words, name: L10n.string("Resume"), action: resume)
     }
 }

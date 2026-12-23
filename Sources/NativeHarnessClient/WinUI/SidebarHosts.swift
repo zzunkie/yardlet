@@ -188,7 +188,7 @@ final class SidebarHostHeader {
         line.fontSize = SidebarStyle.titleFontSize
         line.verticalAlignment = .center
         for (words, color) in [(L10n.string("Offline"), WindowsTheme.secondaryText), (" · ", WindowsTheme.tertiaryText),
-                               (L10n.string("Reconnect"), WindowsTheme.accent)] {
+                               (L10n.string("Reconnect"), WindowsTheme.accentText)] {
             let run = Run()
             run.text = words
             run.foreground = color.brush

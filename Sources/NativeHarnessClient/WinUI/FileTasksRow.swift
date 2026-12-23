@@ -69,7 +69,7 @@ final class FileTasksRow {
             if offset > 0 { parts.append(fixed(words("·", tone: .tertiary))) }
             let title = item.name(in: services?.currentTaskID), day = RelativeTime.day(item.at)
             let name = words(title)
-            name.foreground = WindowsTheme.accent.brush
+            name.foreground = WindowsTheme.accentText.brush
             names.append(name)
             let button = ConversationStyle.plainButton(ConversationStyle.row([name, fixed(words(day))], spacing: 4),
                                                        name: "\(title), \(day)") { [weak self] in self?.open(item) }

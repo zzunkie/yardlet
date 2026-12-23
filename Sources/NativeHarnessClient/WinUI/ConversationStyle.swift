@@ -39,7 +39,7 @@ enum ConversationStyle {
     static let buttonFill = ThemeColor(light: .ink(0.07), dark: .paper(0.12))
     static let buttonFillOver = ThemeColor(light: .ink(0.10), dark: .paper(0.16))
     static let buttonFillPressed = ThemeColor(light: .ink(0.14), dark: .paper(0.20))
-    static let prominentForeground = ThemeColor(light: .gray(1), dark: .gray(0.1))
+    static var prominentForeground: ThemeColor { WindowsTheme.onAccent }
     static let clear = ThemeColor(light: .ink(0), dark: .paper(0))
 
     enum Tone {

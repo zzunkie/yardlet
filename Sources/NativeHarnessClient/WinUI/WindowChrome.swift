@@ -49,7 +49,7 @@ final class WindowChrome {
             row.height = height
             surface.rowDefinitions.append(row)
         }
-        layer.background = Self.layerFill.brush
+        layer.background = WindowsTheme.canvas.brush
         try? Grid.setRowSpan(layer, 4)
         surface.children.append(layer)
         SidebarStyle.columns(bandLine, [SidebarStyle.auto, SidebarStyle.star])
@@ -207,8 +207,6 @@ final class WindowChrome {
     }
 
     static let layerStroke = ThemeColor(light: .ink(0.06), dark: .ink(0.10))
-    static let layerFill = ThemeColor(light: .paper(0.5), dark: UWP.Color(a: 0x4C, r: 0x3A, g: 0x3A, b: 0x3A))
-
     private static func titleBar(_ title: String, subtitle: TextBlock?) -> (bar: Grid, brand: Grid) {
         let bar = Grid()
         bar.height = titleBarHeight

@@ -418,7 +418,7 @@ final class NewTaskHomeListsView {
                                        size: 12, color: tint)
         mark.horizontalAlignment = .center
         row.children.append(mark)
-        let name = ComposerParts.label(panel.name, size: 14.5, color: panel.isChosen ? WindowsTheme.accent : WindowsTheme.text,
+        let name = ComposerParts.label(panel.name, size: 14.5, color: panel.isChosen ? WindowsTheme.accentText : WindowsTheme.text,
                                        weight: 600)
         name.maxWidth = 260
         try? Grid.setColumn(name, 1)

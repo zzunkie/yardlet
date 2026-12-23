@@ -150,7 +150,7 @@ final class ConversationTurnElement {
     private static func moreItems(_ turnID: String, load: @escaping @MainActor (String) -> Void) -> UIElement {
         let words = ConversationStyle.text(L10n.string("Load more items"), size: ConversationStyle.captionSize,
                                            selectable: false, wraps: false)
-        words.foreground = WindowsTheme.accent.brush
+        words.foreground = WindowsTheme.accentText.brush
         let more = HyperlinkButton()
         more.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         more.content = words

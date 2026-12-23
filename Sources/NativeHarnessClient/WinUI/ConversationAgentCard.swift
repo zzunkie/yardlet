@@ -284,7 +284,7 @@ final class ConversationAgentCard {
 
     private func button(_ control: Control) -> Button {
         let words = ConversationStyle.text(control.title, size: ConversationStyle.captionSize, selectable: false, wraps: false)
-        words.foreground = WindowsTheme.accent.brush
+        words.foreground = WindowsTheme.accentText.brush
         words.verticalAlignment = .center
         let label = ConversationStyle.row([ConversationStyle.icon(control.glyph, size: 11, brush: WindowsTheme.accent.brush), words],
                                           spacing: 5)

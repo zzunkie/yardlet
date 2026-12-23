@@ -260,7 +260,7 @@ final class EmbeddedPageBlock {
 
     private static func link(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
         let words = ConversationStyle.text(title, size: ConversationStyle.captionSize, selectable: false, wraps: false)
-        words.foreground = WindowsTheme.accent.brush
+        words.foreground = WindowsTheme.accentText.brush
         let button = ConversationStyle.plainButton(words, name: title, action: action)
         button.verticalAlignment = .center
         return button

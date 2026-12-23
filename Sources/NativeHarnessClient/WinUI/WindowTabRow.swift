@@ -346,7 +346,7 @@ private final class WindowTabElement {
         if state.isSelected {
             plate.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
             plate.cornerRadius = CornerRadius(topLeft: 8, topRight: 8, bottomRight: 0, bottomLeft: 0)
-            plate.background = WindowChrome.layerFill.brush
+            plate.background = WindowsTheme.canvas.brush
             plate.borderBrush = WindowChrome.layerStroke.brush
             plate.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 0)
         } else {
