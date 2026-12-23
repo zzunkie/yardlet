@@ -8,6 +8,8 @@ final class TaskComposer {
     let noticeView = TextBlock()
     var accountMoveView: Grid { accountMove.view }
     private let accountMove = AccountMoveLine()
+    var statusView: Border { status.view }
+    private let status: CodexStatusTray
     var editBanner: Grid { edit.view }
     private lazy var edit = ComposerEditBanner { [weak self] in self?.cancelEdit() }
     let view: FrameworkElement
@@ -17,6 +19,8 @@ final class TaskComposer {
     private let card: ComposerCard
     private let chips = ComposerOptionChips()
     private let attachments: ComposerAttachments
+    private let commandList = ComposerCommandList()
+    private var isPreparingCommands = false
     private let sendButton: Button
     private let stopButton: Button
     private let followUpButton = ComposerFollowUpButton()
@@ -31,6 +35,8 @@ final class TaskComposer {
     var onEscape: (() -> Void)?
     var onManageConnectors: ((_ adding: Bool) -> Void)?
     var onShowHarnessSettings: ((SessionRecord.ID, HarnessSettingsSection) -> Void)?
+    var onRename: ((SessionRecord.ID) -> Void)?
+    var onBranch: ((SessionRecord.ID, BranchPoint) -> Void)?
 
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
@@ -48,6 +54,7 @@ final class TaskComposer {
         var isQueuePaused: Bool
         var missingFolder: String?
         var accountMove: String?
+        var codexCommands: CodexComposerCommandContext?
     }
 
     init(model: AppModel, log: QAEventLog, answersInHome: Bool = false) {
@@ -60,6 +67,7 @@ final class TaskComposer {
         let card = ComposerCard(metrics: .task)
         self.card = card
         attachments = ComposerAttachments(log: log)
+        status = CodexStatusTray(model: model, log: log)
         view = card.placed()
         make()
     }
@@ -89,6 +97,15 @@ final class TaskComposer {
             self.log.write("composition ended: \(field.text)")
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
+        field.gotFocus.addHandler { [weak self] _, _ in self?.showCommands() }
+        field.lostFocus.addHandler { [weak self] _, _ in self?.showCommands() }
+        card.suggestions.child = commandList.view
+        commandList.choose = { [weak self] in self?.insert($0) }
+        attachments.canStartCommand = { [weak self] in
+            guard let self, self.commandSource != nil else { return nil }
+            return !ComposerKeys.canSend(self.card.field.text)
+        }
+        attachments.onStartCommand = { [weak self] in self?.startCommand() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         card.attachments.child = attachments.chipRow
         attachments.target = { [weak self] in
@@ -106,7 +123,8 @@ final class TaskComposer {
         }
         attachments.onConnectorSignIn = { [weak self] id in self?.signInConnector(id) }
         attachments.onManageConnectors = { [weak self] adding in self?.onManageConnectors?(adding) }
-        ComposerKeys.prepare(field, send: { [weak self] in self?.enter() },
+        ComposerKeys.prepare(field, list: { [weak self] in self?.commandList.take($0) ?? false },
+                             send: { [weak self] in self?.enter() },
                              alternate: { [weak self] in self?.alternate() ?? false },
                              escape: { [weak self] in self?.escape() ?? false })
 
@@ -133,6 +151,8 @@ final class TaskComposer {
         sessionID = id
         shown = nil
         shownDraftNotice = nil
+        isPreparingCommands = false
+        status.show(answersInHome ? nil : id)
         card.showNotice(nil)
         textInDraft = nil
         follow()
@@ -160,6 +180,7 @@ final class TaskComposer {
             card.field.placeholderText = L10n.string("Choose a task")
             card.showNotice(nil)
             showEdit(nil)
+            showCommands()
             attachments.redraw([])
             showNotice("")
             accountMove.show(nil)
@@ -217,6 +238,7 @@ final class TaskComposer {
         }
         showNotice(state.missingFolder ?? "")
         if previous?.id != state.id || previous?.accountMove != state.accountMove { showAccountMove() }
+        showCommands()
         showSendable()
     }
 
@@ -225,11 +247,12 @@ final class TaskComposer {
         let isRunning = session.status == .running || session.status == .waitingForApproval
         let isAttached = model.isAttached(id)
         let codexState = session.harness == .codex ? model.codexPresentationBySessionID[id] : nil
+        let codexCapabilities = model.composerCodexCapabilities(for: session)
         let codexUsage = codexState?.thread?.turns.last(where: { $0.tokenUsage != nil })?.tokenUsage
             ?? model.restoredCodexTokenUsageBySessionID[id]
         let entries = session.status == .waitingForApproval ? model.transcriptBySessionID[id] ?? [] : []
         let options = ComposerSessionOptionsProjection.make(
-            harness: session.harness, session: session, codexCapabilities: model.composerCodexCapabilities(for: session),
+            harness: session.harness, session: session, codexCapabilities: codexCapabilities,
             providerCapabilities: model.composerProviderCapabilities(for: session),
             providerUsage: model.providerUsageBySessionID[id], codexTokenUsage: codexUsage, entries: entries,
             isAttached: isAttached)
@@ -239,7 +262,12 @@ final class TaskComposer {
                      isHeld: model.isHeld(session, by: TaskBlocker.holdingOffActions),
                      queue: model.followUps.queue(for: id), isQueuePaused: model.followUps.isPaused(id),
                      missingFolder: model.missingTaskFolders[id]?.localizedDescription,
-                     accountMove: model.accountMoveNotice(for: session)?.text)
+                     accountMove: model.accountMoveNotice(for: session)?.text,
+                     codexCommands: options.commands?.selection != .runCodexCommand ? nil : CodexComposerCommandContext(
+                         hasThread: session.providerSessionID != nil, isRunning: isRunning,
+                         workspaceURL: session.workspaceURL, modelCatalog: codexCapabilities.modelCatalog,
+                         modes: codexCapabilities.modes, selectedModeID: codexCapabilities.selectedModeID,
+                         tokenUsage: codexUsage, skills: codexCapabilities.skills))
     }
 
     private var followUpMode: FollowUpMode { shown?.accountMove == nil ? model.followUpMode : .queue }
@@ -408,7 +436,119 @@ final class TaskComposer {
             textInDraft = text
             model.composerDrafts.tasks.draft(for: sessionID).text = text
         }
+        showCommands()
         showSendable()
+    }
+
+    private static let commandsLeftOutInHome = Set([CodexComposerCommand.rename, .status, .fork, .newChat].map(\.name))
+
+    private var commandSource: ComposerCommandList.Source? {
+        guard let shown, let options = shown.options.commands else { return nil }
+        let commands: [ProviderComposerCommand] = switch options.source {
+        case .codexCatalog:
+            commandContext.map(CodexComposerCommands.catalog)?.filter {
+                !answersInHome || !Self.commandsLeftOutInHome.contains($0.name)
+            } ?? []
+        case let .provider(listed):
+            listed + (onShowHarnessSettings == nil ? [] : options.harnessSettingsCommands.map(\.command))
+        }
+        return ComposerCommandList.Source(commands: commands, isLoading: isPreparingCommands, error: options.error)
+    }
+
+    private var commandContext: CodexComposerCommandContext? {
+        guard let sessionID, var context = shown?.codexCommands else { return nil }
+        let text = card.field.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        context.hasDraftContent = model.composerDrafts.tasks.draft(for: sessionID).editState != nil
+            || (!text.isEmpty && ComposerCommands.query(in: text) == nil)
+        return context
+    }
+
+    private func showCommands() {
+        let before = commandList.query
+        commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
+        guard let query = commandList.query, query != before, let commands = shown?.options.commands else { return }
+        if before == nil { log.write("commands: open") }
+        if (before == nil && commands.preparesWhenListOpens)
+            || (commands.readsCatalogWhenTypedDetached && shown?.isAttached == false && (before == nil || listsNoCommands)) {
+            prepareCommands()
+        }
+    }
+
+    private var listsNoCommands: Bool {
+        if case let .provider(commands)? = shown?.options.commands?.source { commands.isEmpty } else { false }
+    }
+
+    private func prepareCommands() {
+        guard !isPreparingCommands, let session else { return }
+        switch shown?.options.commands?.preparation {
+        case .codexCommands?:
+            Task { await model.prepareCodexComposerCommands(for: session) }
+        case .providerSettings?:
+            isPreparingCommands = true
+            showCommands()
+            Task {
+                await prepare()
+                guard sessionID == session.id else { return }
+                isPreparingCommands = false
+                showCommands()
+            }
+        case nil:
+            break
+        }
+    }
+
+    private func startCommand() {
+        guard !ComposerKeys.canSend(card.field.text) else { return }
+        write("/")
+        focus()
+        showCommands()
+    }
+
+    private func write(_ text: String) {
+        card.field.text = text
+        card.field.selectionStart = Int32(text.utf16.count)
+        textChanged()
+    }
+
+    private func insert(_ command: ProviderComposerCommand) {
+        guard let session, let commands = shown?.options.commands else { return }
+        log.write("command: \(command.name)")
+        if let onShowHarnessSettings, let section = commands.harnessSettingsSection(for: command.invocation) {
+            clearTypedCommand()
+            onShowHarnessSettings(session.id, section)
+            return
+        }
+        if commands.selection == .runCodexCommand, let context = commandContext,
+           let codexCommand = CodexComposerCommands.command(for: command, in: context) {
+            clearTypedCommand()
+            run(codexCommand, in: session)
+            return
+        }
+        write(ComposerCommands.inserting(command, in: card.field.text))
+        focus()
+    }
+
+    private func clearTypedCommand() {
+        if ComposerCommands.query(in: card.field.text) != nil { write("") }
+    }
+
+    private func run(_ command: CodexComposerCommand, in session: SessionRecord) {
+        switch command {
+        case .model, .reasoning:
+            chips.openModelMenu()
+        case let .skill(name, path):
+            model.composerDrafts.tasks.draft(for: session.id).attachments.append(.skill(name: name, path: URL(filePath: path)))
+            focus()
+        case .rename:
+            onRename?(session.id)
+        case .fork:
+            onBranch?(session.id, .latest)
+        case .newChat:
+            onBranch?(session.id, .start)
+        default:
+            focus()
+            runCodexCommand(command)
+        }
     }
 
     private func enter() {

@@ -241,6 +241,7 @@ final class ComposerCard {
     let field = TextBox()
     let top = StackPanel()
     let attachments = Border()
+    let suggestions = Border()
     let leading = StackPanel()
     let trailing = StackPanel()
     let extras = StackPanel()
@@ -285,7 +286,7 @@ final class ComposerCard {
         view.children.append(frame)
         showFocus(false)
 
-        for _ in 0..<6 {
+        for _ in 0..<7 {
             let row = RowDefinition()
             row.height = GridLength(value: 0, gridUnitType: .auto)
             grid.rowDefinitions.append(row)
@@ -299,8 +300,11 @@ final class ComposerCard {
         try? Grid.setRow(attachments, 1)
         grid.children.append(attachments)
 
+        try? Grid.setRow(suggestions, 2)
+        grid.children.append(suggestions)
+
         styleField(metrics)
-        try? Grid.setRow(field, 2)
+        try? Grid.setRow(field, 3)
         grid.children.append(field)
 
         notice.textWrapping = .wrap
@@ -309,14 +313,14 @@ final class ComposerCard {
         notice.foreground = ComposerParts.orange.brush
         notice.margin = Thickness(left: metrics.text.left, top: 0, right: metrics.text.right, bottom: 8)
         notice.visibility = .collapsed
-        try? Grid.setRow(notice, 3)
+        try? Grid.setRow(notice, 4)
         grid.children.append(notice)
 
         extras.margin = Thickness(left: metrics.text.left, top: 0, right: metrics.text.right, bottom: 0)
         limitPanel.spacing = 6
         limitPanel.visibility = .collapsed
         extras.children.append(limitPanel)
-        try? Grid.setRow(extras, 4)
+        try? Grid.setRow(extras, 5)
         grid.children.append(extras)
 
         bottom.margin = Thickness(left: 10, top: 0, right: 9, bottom: 9)
@@ -347,7 +351,7 @@ final class ComposerCard {
         trailing.verticalAlignment = .center
         try? Grid.setColumn(trailing, 1)
         bottom.children.append(trailing)
-        try? Grid.setRow(bottom, 5)
+        try? Grid.setRow(bottom, 6)
         grid.children.append(bottom)
         frame.child = grid
 

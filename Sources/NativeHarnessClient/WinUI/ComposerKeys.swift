@@ -7,13 +7,18 @@ import WinUI
 enum ComposerKeys {
     static let maximumHeight: Double = 200
 
-    static func prepare(_ field: TextBox, send: @escaping @MainActor () -> Void,
+    static func prepare(_ field: TextBox, list: (@MainActor (ComposerCommandList.Key) -> Bool)? = nil,
+                        send: @escaping @MainActor () -> Void,
                         alternate: (@MainActor () -> Bool)? = nil, escape: (@MainActor () -> Bool)? = nil) {
         field.textWrapping = .wrap
         field.acceptsReturn = true
         if field.maxHeight == .infinity { field.maxHeight = maximumHeight }
         field.previewKeyDown.addHandler { _, args in
             guard let args else { return }
+            if let list, !isDown(VK_SHIFT), let key = ComposerCommandList.Key(args.key), list(key) {
+                args.handled = true
+                return
+            }
             switch args.key {
             case .enter where isDown(VK_SHIFT):
                 return

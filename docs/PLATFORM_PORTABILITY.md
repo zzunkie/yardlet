@@ -248,7 +248,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   the text (`WinUI/ComposerAttachments.swift`, `Platform/Windows/WindowsClipboard.swift`): each is taken as the Mac's
   pickers and paste take it (`ComposerAttachmentIntake`, `ComposerDraftEditing.attachPastedImage`), a picture an app
   offered only as a bitmap is made a PNG first (`DeviceIndependentBitmap`), and each stands as a chip above the text,
-  an image as its thumbnail. The Mac's slash commands and connectors in "+" are not on Windows yet. The composer
+  an image as its thumbnail. "/" at the start of the text lists the harness's slash commands above it
+  (`WinUI/ComposerCommandList.swift`), a host's window the ones the host runs from elsewhere; "+" starts one too. The
+  list, its order and its keys are the Mac's (`ComposerCommands`, `ComposerTypedLists`): the arrows move, Enter and Tab
+  take a command, Escape closes the list for that text. It stands in the card, not in a flyout, so the text keeps the
+  focus. Codex's commands run as on the Mac (`CodexComposerCommands`), without Code review and the side chat, which
+  have no place on Windows yet; Status opens the Mac's status panel over the composer (`WinUI/CodexStatusTray.swift`).
+  The composer
   holds the task's draft, the one the Mac's composer edits,
   and Send sends that draft (`AppModel.sendDraft`), taking the message as the Mac's composer takes it
   (`TaskComposerDraft.takeMessage`) and sending it as the person's message, which also declines a request the task
@@ -807,8 +813,8 @@ commands; and a browser host. Until the app is installed with a Start menu short
 executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
 one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
-host's schedules, archived tasks, activity view, tabs or splits, and its composer has no @ mentions, slash command list or connectors in "+". The
-task composer has its connectors in "+" but no @ mentions or slash command list.
+host's schedules, archived tasks, activity view, tabs or splits, and its composer has no @ mentions or connectors in "+". The
+task composer has its connectors in "+" but no @ mentions, and New task's no slash commands.
 
 ## Installing and updating the Windows app
 

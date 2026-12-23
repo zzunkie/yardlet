@@ -9,6 +9,8 @@ final class ComposerAttachments {
     var windowHandle: () -> UInt64 = { 0 }
     var target: () -> (draft: any ComposerDraftEditing, policy: HarnessComposerInputPolicy)? = { nil }
     var offersFolders = true
+    var canStartCommand: () -> Bool? = { nil }
+    var onStartCommand: () -> Void = {}
     var connectors: () -> ComposerConnectorList? = { nil }
     var onConnectorSwitch: (UUID, Bool) -> Void = { _, _ in }
     var onConnectorSignIn: (UUID) -> Void = { _ in }
@@ -52,13 +54,22 @@ final class ComposerAttachments {
                 [weak self] in self?.choose(folders: true)
             })
         }
+        let commandItem = ComposerParts.menuItem(L10n.string("Slash commands"), glyph: "\u{E756}", keys: "/") { [weak self] in
+            self?.onStartCommand()
+        }
+        menu.items.append(commandItem)
         let connectorItem = MenuFlyoutSubItem()
         connectorItem.text = L10n.string("Connectors")
         let icon = FontIcon()
         icon.glyph = "\u{E71B}"
         connectorItem.icon = icon
         menu.items.append(connectorItem)
-        menu.opening.addHandler { [weak self] _, _ in self?.fillConnectors(connectorItem) }
+        menu.opening.addHandler { [weak self] _, _ in
+            let canStart = self?.canStartCommand()
+            commandItem.visibility = canStart == nil ? .collapsed : .visible
+            commandItem.isEnabled = canStart == true
+            self?.fillConnectors(connectorItem)
+        }
         plusButton.flyout = menu
     }
 

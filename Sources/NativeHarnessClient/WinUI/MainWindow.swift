@@ -87,6 +87,7 @@ final class MainWindow {
         aboveComposer.children.append(composer.editBanner)
         aboveComposer.children.append(composer.noticeView)
         aboveComposer.children.append(composer.accountMoveView)
+        aboveComposer.children.append(composer.statusView)
         try? Grid.setRow(aboveComposer, 1)
         grid.children.append(aboveComposer)
         try? Grid.setRow(composer.view, 2)
@@ -177,6 +178,11 @@ final class MainWindow {
             self?.settings?.revealConnectors(adding: adding)
         }
         composer.onShowHarnessSettings = { [weak self] id, section in self?.actions?.showHarnessSettings(id, section: section) }
+        composer.onRename = { [weak self] id in self?.actions?.rename(id) }
+        composer.onBranch = { [weak self] id, point in
+            guard let actions = self?.actions else { return }
+            Task { await actions.branch(id, at: point) }
+        }
         timeline.showHarnessSettings = { [weak self] in
             guard let self, let id = self.selectedSession?.id else { return }
             self.actions?.showHarnessSettings(id)

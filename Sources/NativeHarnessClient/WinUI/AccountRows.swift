@@ -784,7 +784,7 @@ enum AccountLimits {
         return grid
     }
 
-    private static func bar(_ fraction: Double, tint: ThemeColor) -> Grid {
+    static func bar(_ fraction: Double, tint: ThemeColor) -> Grid {
         let filled = min(max(fraction, 0), 1)
         let track = Grid()
         track.height = 5
