@@ -698,7 +698,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `YardletWindowsKeyboardShortcuts`; the Mac keeps its own. Two places may share a key by default, such as Ctrl+T in the
   window and in a page.
 - **Settings.** Settings, at the foot of the sidebar, lists its sections on the left as Windows' own Settings app
-  does (`WinUI/SettingsPane.swift`): General (Show in notification area, Language, and the version with Check for
+  does (`WinUI/SettingsPane.swift`): General (Show in notification area, Launch at login for an installed copy, Language, and the version with Check for
   Updates), Appearance (Theme), Keyboard shortcuts, Notifications, Yardlet Instructions (its switch, the text added to the tasks Yardlet starts or
   resumes, and the daily evaluation, `WinUI/YardletInstructionsSettings.swift`), Connectors (docs/CONNECTORS.md, "7. UI"),
   Remote, Harness Accounts, Usage, Harnesses and CLI Updates, in the Mac's order, with the section's title over its page. It

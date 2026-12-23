@@ -46,12 +46,6 @@ final class LidSleepHelper {
     let hasLoadedStatus = true
 }
 
-@MainActor
-final class LaunchAtLogin {
-    var isOn: Bool? { nil }
-    func set(_ isOn: Bool) -> String? { nil }
-}
-
 enum MemoryPressureWatch {
     static func start(_ handler: @escaping @MainActor () -> Void) -> AnyObject? { nil }
 }

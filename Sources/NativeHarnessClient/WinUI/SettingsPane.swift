@@ -248,6 +248,8 @@ final class GeneralSettings {
     private let trayToggle = SettingsGroup.toggle(named: YardletSetting.showInMenuBar.title)
     private let activeCountToggle = SettingsGroup.toggle(named: YardletSetting.anonymousActiveCounts.title)
     private let updateToggle = SettingsGroup.toggle(named: YardletSetting.checkForUpdates.title)
+    private let launchToggle = SettingsGroup.toggle(named: YardletSetting.launchAtLogin.title)
+    private let launch: LaunchAtLogin?
     private let updater: WindowsUpdater?
     private let log: QAEventLog
     private let tasks: CatalogSettingRows
@@ -260,6 +262,7 @@ final class GeneralSettings {
     init(updater: WindowsUpdater?, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
         self.updater = updater
         self.log = log
+        launch = context().launchAtLogin
         tasks = CatalogSettingRows(Self.taskSettings(in: context()), log: log, context: context)
         terminal = CatalogSettingRows(Self.terminalSettings(in: context()), log: log, context: context)
         trayToggle.isOn = MenuBarPreference.isShown()
@@ -290,8 +293,19 @@ final class GeneralSettings {
                                            control: updater == nil ? nil : checkButton)
         updateLine = line
         let app = SettingsGroup()
-        var contents = [(YardletSetting.showInMenuBar.id, tray), (YardletSetting.language.id, language),
-                        (WindowsSettingsSearch.appVersion, row)]
+        var contents = [(YardletSetting.showInMenuBar.id, tray)]
+        if let launch {
+            let (content, refusal) = SettingsGroup.row(title: YardletSetting.launchAtLogin.title, control: launchToggle)
+            launchToggle.isOn = launch.isOn == true
+            launchToggle.toggled.addHandler { [weak self] _, _ in
+                guard let self, let launch = self.launch, self.launchToggle.isOn != (launch.isOn == true) else { return }
+                refusal.text = launch.set(self.launchToggle.isOn) ?? ""
+                refusal.visibility = refusal.text.isEmpty ? .collapsed : .visible
+                self.launchToggle.isOn = launch.isOn == true
+            }
+            contents.append((YardletSetting.launchAtLogin.id, content))
+        }
+        contents += [(YardletSetting.language.id, language), (WindowsSettingsSearch.appVersion, row)]
         if let updater {
             updateToggle.isOn = updater.checksAutomatically
             updateToggle.toggled.addHandler { [weak self] _, _ in
@@ -327,6 +341,10 @@ final class GeneralSettings {
     func show() {
         let isShown = MenuBarPreference.isShown()
         if trayToggle.isOn != isShown { trayToggle.isOn = isShown }
+        if let launch {
+            launch.refresh()
+            if launchToggle.isOn != (launch.isOn == true) { launchToggle.isOn = launch.isOn == true }
+        }
         let countsActive = ActiveCountPreference.isOn()
         if activeCountToggle.isOn != countsActive { activeCountToggle.isOn = countsActive }
         tasks.refresh()

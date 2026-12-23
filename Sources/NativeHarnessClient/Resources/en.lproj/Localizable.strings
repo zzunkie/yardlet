@@ -4865,6 +4865,7 @@
 "Version %@ is ready and installs when Yardlet quits." = "Version %@ is ready and installs when Yardlet quits.";
 "Yardlet checks for updates every four hours." = "Yardlet checks for updates every four hours.";
 "Yardlet checks for updates only when you ask." = "Yardlet checks for updates only when you ask.";
+"Windows did not keep this change" = "Windows did not keep this change";
 "Couldn't check for updates: %@" = "Couldn't check for updates: %@";
 "Find your computers and connect to them from here." = "Find your computers and connect to them from here.";
 "Computers signed in to this account can connect to this one." = "Computers signed in to this account can connect to this one.";

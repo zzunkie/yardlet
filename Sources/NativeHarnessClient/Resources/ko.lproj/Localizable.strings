@@ -4652,6 +4652,7 @@
 "Version %@ is ready and installs when Yardlet quits." = "버전 %@이(가) 준비되었습니다. Yardlet을 종료하면 설치됩니다.";
 "Yardlet checks for updates every four hours." = "Yardlet은 4시간마다 업데이트를 확인합니다.";
 "Yardlet checks for updates only when you ask." = "Yardlet은 요청할 때만 업데이트를 확인합니다.";
+"Windows did not keep this change" = "Windows가 이 변경을 저장하지 않았습니다";
 "Couldn't check for updates: %@" = "업데이트를 확인하지 못했습니다: %@";
 "Find your computers and connect to them from here." = "내 계정의 컴퓨터를 찾아 여기에서 연결할 수 있습니다.";
 "Computers signed in to this account can connect to this one." = "같은 계정에 로그인한 다른 컴퓨터에서 이 컴퓨터에 연결할 수 있습니다.";

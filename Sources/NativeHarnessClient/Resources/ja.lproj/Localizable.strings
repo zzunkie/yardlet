@@ -4652,6 +4652,7 @@
 "Version %@ is ready and installs when Yardlet quits." = "バージョン %@ の準備ができました。Yardlet を終了するとインストールされます。";
 "Yardlet checks for updates every four hours." = "Yardlet は 4 時間ごとにアップデートを確認します。";
 "Yardlet checks for updates only when you ask." = "Yardlet は、確認を求められたときだけアップデートを確認します。";
+"Windows did not keep this change" = "Windows がこの変更を保存しませんでした";
 "Couldn't check for updates: %@" = "アップデートを確認できませんでした: %@";
 "Find your computers and connect to them from here." = "自分のコンピュータを検索し、ここから接続します。";
 "Computers signed in to this account can connect to this one." = "このアカウントにサインインしているコンピュータから、このコンピュータに接続できます。";

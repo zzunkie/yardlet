@@ -122,6 +122,7 @@ enum VelopackStart {
                                                                      within: 45))
             QAEventLog.append(WindowsLinkProtocol.remove(
                 executableFolder: Bundle.main.executableURL?.deletingLastPathComponent()))
+            QAEventLog.append("startup entry: \(WindowsStartupEntry(command: "").remove() ? "removed" : "not removed")")
         }
         library.appRun(nil)
     }

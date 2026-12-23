@@ -55,7 +55,7 @@ let portableFilesWindowsReplaces = ["Platform/Portable/PortableProcesses.swift",
                                     "Platform/Portable/PortableProcessTable.swift",
                                     "Platform/Portable/PortableTrash.swift", "Platform/Portable/PortableSearchPath.swift",
                                     "Platform/Portable/PortableWorkspaceFileReplacement.swift",
-                                    "Platform/Portable/PortableSendShortcut.swift",
+                                    "Platform/Portable/PortableSendShortcut.swift", "Platform/Portable/PortableLaunchAtLogin.swift",
                                     "Platform/Portable/PortableShell.swift", "Platform/Portable/PortableTerminalSession.swift"]
 let portableFilesLinuxReplaces = ["Platform/Portable/PortableProcesses.swift", "Platform/Portable/PortableRemoteHost.swift",
                                   "Platform/Portable/PortableScopedFiles.swift", "Platform/Portable/PortableFileLinks.swift",
