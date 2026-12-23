@@ -43,6 +43,7 @@ final class WindowsSidePanelTests: XCTestCase {
         XCTAssertNil(TaskSidePanel.Mode(tab: TaskPanelDetail.surfaceID))
         XCTAssertEqual(TaskSidePanel.Mode(tab: "diff"), .review)
         XCTAssertEqual(TaskSidePanel.Mode(tab: "files"), .files)
+        XCTAssertEqual(TaskSidePanel.Mode(tab: Tabs.terminalID), .terminal)
         XCTAssertEqual(TaskSidePanel.Mode(tab: page), .browser)
         XCTAssertEqual(TaskSidePanel.Mode(tab: Tabs.fileTabID("Sources/App.swift")), .file("Sources/App.swift"))
         XCTAssertEqual(TaskSidePanel.Mode(tab: TaskSidePanel.Mode.sideChatTab), .sideChat)

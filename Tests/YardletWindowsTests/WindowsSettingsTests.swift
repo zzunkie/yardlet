@@ -25,7 +25,7 @@ final class WindowsSettingsTests: XCTestCase {
 
     func testTheTerminalGroupHasTheSharingSwitch() throws {
         let context = YardletSettingsContext(defaults: defaults, hasConnectors: true, hasUsage: true)
-        XCTAssertEqual(GeneralSettings.terminalSettings(in: context).map(\.id), ["share_terminal"])
+        XCTAssertEqual(GeneralSettings.terminalSettings(in: context).map(\.id), ["share_terminal", "terminal_location"])
         XCTAssertEqual(try XCTUnwrap(YardletSettingCatalog.setting("share_terminal")).value(in: context), YardletSetting.on)
     }
 
@@ -41,7 +41,7 @@ final class WindowsSettingsTests: XCTestCase {
 
     func testASettingWithoutEffectOnWindowsHasNoValueAnywhere() throws {
         let context = YardletSettingsContext(defaults: defaults, hasConnectors: true, hasUsage: true)
-        for id in ["agent_code_mode", "terminal_location"] {
+        for id in ["agent_code_mode", "auto_fix_failing_ci"] {
             let setting = try XCTUnwrap(YardletSettingCatalog.setting(id), id)
             XCTAssertFalse(setting.isShown(in: context), id)
             XCTAssertNil(setting.value(in: context), id)

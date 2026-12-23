@@ -807,8 +807,7 @@ enum YardletSettingCatalog {
 
 #if os(Windows)
     static let withoutEffectHere = Set([
-        YardletSetting.agentCodeMode, .autoFixFailingCI,
-        .terminalLocation
+        YardletSetting.agentCodeMode, .autoFixFailingCI
     ].map(\.id))
 #else
     static let withoutEffectHere: Set<String> = []

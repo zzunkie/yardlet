@@ -9,7 +9,7 @@ final class TaskSidePanel {
     typealias Navigation = TaskSurfaceNavigationProjection
 
     enum Mode: Equatable {
-        case review, browser, files, sideChat, launcher
+        case review, browser, files, sideChat, terminal, launcher
         case file(String)
         case task(UUID)
         case detail(TaskSideDetail)
@@ -21,6 +21,7 @@ final class TaskSidePanel {
             case "diff": self = .review
             case "files": self = .files
             case Self.sideChatTab: self = .sideChat
+            case Navigation.terminalID: self = .terminal
             case Navigation.launcherID: self = .launcher
             default:
                 if let path = Navigation.filePath(inTab: id) {
@@ -47,6 +48,7 @@ final class TaskSidePanel {
             case .file: "file"
             case .task: "task"
             case .sideChat: "side chat"
+            case .terminal: "terminal"
             case .launcher: "new tab"
             case .detail(.subtask): "child conversation"
             case .detail(.panel(.claudeTaskOutput)), .detail(.panel(.codexTerminal)): "output"
@@ -120,6 +122,7 @@ final class TaskSidePanel {
         case browser(BrowserPanel)
         case browserElsewhere(BrowserElsewherePane)
         case sideChat(SideChatPane)
+        case terminal(TaskTerminalPanel)
         case launcher(SidePanelLauncherPane)
         case task(SidePanelTaskPane)
         case detail(any TaskSideDetailPane)
@@ -129,7 +132,7 @@ final class TaskSidePanel {
             case let .review(pane): pane.stop()
             case let .files(pane): pane.stop()
             case let .browser(panel): panel.stop()
-            case .browserElsewhere: break
+            case .browserElsewhere, .terminal: break
             case let .sideChat(pane): pane.show(nil)
             case let .launcher(pane): pane.stop()
             case let .task(pane): pane.show(nil)
@@ -143,7 +146,7 @@ final class TaskSidePanel {
             case let .files(pane): pane.headerActions
             case let .task(pane): pane.headerActions
             case let .detail(pane): pane.headerActions
-            case .browser, .browserElsewhere, .sideChat, .launcher: []
+            case .browser, .browserElsewhere, .sideChat, .terminal, .launcher: []
             }
         }
 
@@ -154,6 +157,7 @@ final class TaskSidePanel {
             case let .browser(panel): panel.view
             case let .browserElsewhere(pane): pane.view
             case let .sideChat(pane): pane.view
+            case let .terminal(panel): panel.sideView
             case let .launcher(pane): pane.view
             case let .task(pane): pane.view
             case let .detail(pane): pane.view
@@ -222,6 +226,7 @@ final class TaskSidePanel {
         case .review: "diff"
         case .files: "files"
         case .sideChat: Mode.sideChatTab
+        case .terminal: Navigation.terminalID
         case .launcher: Navigation.launcherID
         case .browser: Navigation.latestBrowserTab(in: panels) ?? Navigation.browserTabID(UUID())
         case let .file(path): Navigation.fileTabID(path)
@@ -237,7 +242,11 @@ final class TaskSidePanel {
         panels = Navigation.showing(id, in: panels)
         apply()
         log.write("side panel: \(state.mode?.word ?? "closed")")
-        if case let .task(pane) = content { pane.takeKeyboard() }
+        switch content {
+        case let .task(pane): pane.takeKeyboard()
+        case let .terminal(panel): panel.shownInSidePanel()
+        default: break
+        }
     }
 
     func canOpenTask(_ id: UUID) -> Bool {
@@ -347,6 +356,7 @@ final class TaskSidePanel {
         let tabs = ids.filter { $0 != TaskPanelDetail.surfaceID }
         if !tabs.isEmpty {
             if tabs.contains(Mode.sideChatTab) { log.write("side chat: closed") }
+            if tabs.contains(Navigation.terminalID) { terminal?.willLeaveSidePanel() }
             if let workspace = localWorkspace {
                 workspace.closeSidePanelTabs(tabs)
             } else {
@@ -430,6 +440,7 @@ final class TaskSidePanel {
         case .launcher: offered.isEmpty ? nil : mode
         case .file: localWorkspace == nil ? nil : mode
         case let .task(task): canOpenTask(task) ? mode : nil
+        case .terminal: terminal == nil || localWorkspace == nil ? nil : mode
         default: offered.contains(mode) ? mode : nil
         }
     }
@@ -571,7 +582,7 @@ final class TaskSidePanel {
     private func openChoice(_ id: String) {
         switch id {
         case "terminal":
-            if state.mode == .launcher { closeTabs([Navigation.launcherID]) }
+            if state.mode == .launcher, TerminalLocation.current() == .bottom { closeTabs([Navigation.launcherID]) }
             if terminal?.isShown == false { terminal?.toggle() } else { terminal?.focus() }
         case "browser":
             guard browserWorkspace?.openBrowserTab() != nil else { return refuseTab() }
@@ -660,12 +671,14 @@ final class TaskSidePanel {
                 pane.show(id)
                 content = .sideChat(pane)
             }
+        case (.terminal, .local):
+            content = terminal.map { .terminal($0) }
         case let (.task(id), .local):
             if let pane = tasks?.pane() {
                 pane.show(id)
                 content = .task(pane)
             }
-        case (.browser, .remote), (.sideChat, .remote), (.file, .remote), (.task, .remote):
+        case (.browser, .remote), (.sideChat, .remote), (.terminal, .remote), (.file, .remote), (.task, .remote):
             break
         case let (.detail(detail), target):
             content = makeDetail?(detail, target).map { .detail($0) }

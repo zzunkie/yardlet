@@ -42,7 +42,11 @@ final class TaskTerminalPanel {
     var windowHandle: @MainActor () -> UInt64 = { 0 }
     var isBesidePanel: @MainActor () -> Bool = { false }
     var attachSelection: (@MainActor (_ selection: String, _ title: String) -> Void)?
+    let sideView = Border()
     private(set) var isShown = false
+    private var isInSidePanel = false
+    private var location = TerminalLocation.current()
+    private var changes: (any NSObjectProtocol)?
     private let workspaces: TaskWorkspaceStore
     private let log: QAEventLog
     private let handle = Border()
@@ -51,6 +55,8 @@ final class TaskTerminalPanel {
     private let tabRow = StackPanel()
     private let split = ComposerParts.iconButton("\u{E745}", name: L10n.string("Split Terminal"), size: 12,
                                                  foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+    private let hide = ComposerParts.iconButton("\u{E711}", name: L10n.string("Hide terminal"), size: 11,
+                                                foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     private let notice = Grid()
     private let noticeText = ComposerParts.label("", size: 12)
     private let noticeButton = Button()
@@ -79,19 +85,48 @@ final class TaskTerminalPanel {
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
         handle.visibility = .collapsed
         panel.visibility = .collapsed
+        changes = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: UserDefaults.yardlet, queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor in self?.followLocation() }
+        }
     }
 
     func show(_ target: Target?) {
         guard target != self.target else { return }
         if target?.id != self.target?.id { leaveScreens() }
         self.target = target
+        relocate()
         read()
+    }
+
+    func shownInSidePanel() {
+        read()
+        focus()
+    }
+
+    func willLeaveSidePanel() {
+        if let workspace { endFinished(workspace) }
+    }
+
+    private func followLocation() {
+        guard TerminalLocation.current() != location else { return }
+        location = .current()
+        log.write("terminal: moves to the \(location.rawValue)")
+        relocate()
+        read()
+    }
+
+    private func relocate() {
+        guard let workspace else { return }
+        let next = TaskSurfaceNavigationProjection.relocatingTerminal(workspace.panels, to: location)
+        if next != workspace.panels { workspace.setPanels(next) }
     }
 
     func toggle() {
         guard let workspace else { return }
         let next = TaskSurfaceNavigationProjection.toggledPanelState(
-            current: workspace.panels, targetID: TaskSurfaceNavigationProjection.terminalID)
+            current: workspace.panels, targetID: TaskSurfaceNavigationProjection.terminalID, terminalLocation: location)
         let opens = next.showsTerminal
         if !opens { endFinished(workspace) }
         workspace.setPanels(next)
@@ -136,15 +171,33 @@ final class TaskTerminalPanel {
                 self.read()
             }
         }
+        if next != nil { place(inSidePanel: workspace?.panels.trailingSurfaceID == TaskSurfaceNavigationProjection.terminalID) }
         if let next { apply(next) }
         if isShown != (next != nil) {
             isShown = next != nil
-            handle.visibility = isShown ? .visible : .collapsed
+            handle.visibility = isShown && !isInSidePanel ? .visible : .collapsed
             panel.visibility = isShown ? .visible : .collapsed
             if !isShown { leaveScreens() }
             onState()
         }
         fit()
+    }
+
+    private func place(inSidePanel: Bool) {
+        guard inSidePanel != isInSidePanel else { return }
+        leaveScreens()
+        isInSidePanel = inSidePanel
+        if inSidePanel {
+            var index: UInt32 = 0
+            if view.children.indexOf(panel, &index) { view.children.removeAt(index) }
+            panel.height = .nan
+            sideView.child = panel
+        } else {
+            sideView.child = nil
+            view.children.append(panel)
+        }
+        hide.visibility = inSidePanel ? .collapsed : .visible
+        handle.visibility = isShown && !inSidePanel ? .visible : .collapsed
     }
 
     private func draw(_ workspace: TaskWorkspaceState, _ target: Target) -> Drawing {
@@ -313,7 +366,7 @@ extension TaskTerminalPanel {
     }
 
     private func fit() {
-        guard isShown, view.actualHeight > 0 else { return }
+        guard isShown, !isInSidePanel, view.actualHeight > 0 else { return }
         let height = max(0, TaskWorkspaceSizes.terminalHeight(drawing.height, available: view.actualHeight,
                                                               isBesidePanel: isBesidePanel()))
         if panel.height != height { panel.height = height }
@@ -345,15 +398,13 @@ extension TaskTerminalPanel {
                                            foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
         add.click.addHandler { [weak self] _, _ in self?.addTab() }
         split.click.addHandler { [weak self] _, _ in self?.toggleSplit() }
-        let close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Hide terminal"), size: 11,
-                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
         WindowsShortcutPreferences.follow { [weak self] in
-            guard self != nil else { return false }
-            try? ToolTipService.setToolTip(close, WindowsShortcut.toggleTerminal.named(L10n.string("Hide terminal")))
+            guard let self else { return false }
+            try? ToolTipService.setToolTip(self.hide, WindowsShortcut.toggleTerminal.named(L10n.string("Hide terminal")))
             return true
         }
-        close.click.addHandler { [weak self] _, _ in self?.toggle() }
-        for button in [add, split, close] { buttons.children.append(button) }
+        hide.click.addHandler { [weak self] _, _ in self?.toggle() }
+        for button in [add, split, hide] { buttons.children.append(button) }
         try? Grid.setColumn(buttons, 1)
         header.children.append(buttons)
         panel.children.append(header)
@@ -479,13 +530,14 @@ extension TaskTerminalPanel {
 
     private func toggleSplit() {
         guard let workspace, let target else { return }
-        if workspace.splitTerminal != nil {
+        let unsplits = workspace.splitTerminal != nil
+        if unsplits {
             workspace.unsplitTerminal()
         } else {
             workspace.splitTerminal(in: target.folder, launch: .userLoginShell(), taskID: target.id)
         }
         read()
-        focus()
+        if unsplits { focus() }
     }
 
     private func close(_ ids: [UUID]) {
