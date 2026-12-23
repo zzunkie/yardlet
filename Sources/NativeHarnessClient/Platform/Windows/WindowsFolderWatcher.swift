@@ -90,6 +90,7 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
         self.latency = latency
         self.recheck = recheck
         self.onChange = onChange
+        folders.forEach { $0.read() }
         let thread = Thread { [self] in run() }
         thread.name = "Yardlet.WindowsFolderWatcher"
         thread.qualityOfService = .utility
@@ -108,7 +109,6 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
         var changed: Set<String> = []
         var needsRescan = false
         var sendsAt: Date?
-        folders.forEach { $0.read() }
         _ = grownFiles()
         var checksAt = Date().addingTimeInterval(recheck)
         while true {
