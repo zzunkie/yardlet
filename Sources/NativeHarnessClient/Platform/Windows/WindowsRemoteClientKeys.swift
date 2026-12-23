@@ -70,6 +70,6 @@ extension RemoteHostDirectory {
             name: ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows", platform: "windows",
             appVersion: PrivateFeedbackContext.installedVersion ?? "dev")
         return RemoteHostDirectory(store: .file(file), keys: WindowsRemoteClientKeys.live(), hello: hello,
-                                   cacheRoot: caches)
+                                   cacheRoot: caches, discovery: .dnsService)
     }
 }

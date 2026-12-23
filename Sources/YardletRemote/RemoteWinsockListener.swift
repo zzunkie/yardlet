@@ -433,7 +433,7 @@ final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
     }
 }
 
-private final class RemoteDNSServiceRegistration: @unchecked Sendable {
+final class RemoteDNSServiceRegistration: @unchecked Sendable {
     private let lock = NSLock()
     private let request: UnsafeMutablePointer<DNS_SERVICE_REGISTER_REQUEST>
     private let instance: PDNS_SERVICE_INSTANCE
