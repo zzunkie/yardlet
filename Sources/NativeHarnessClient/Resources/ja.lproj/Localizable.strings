@@ -798,6 +798,12 @@
 "Refresh notification status" = "通知ステータスを更新";
 "macOS notifications" = "macOS 通知";
 "Allow Yardlet's notifications in macOS for the settings below." = "以下の設定を使用するには、macOS で Yardlet の通知を許可してください。";
+"Windows notifications" = "Windows の通知";
+"Allow Yardlet's notifications in Windows for the settings below." = "以下の設定を使用するには、Windows で Yardlet の通知を許可してください。";
+"Open Windows Settings" = "Windows の設定を開く";
+"Instant message" = "インスタント メッセージ";
+"Reminder" = "リマインダー";
+"Text message" = "テキスト メッセージ";
 "Turn completion notifications" = "ターン完了通知";
 "Notifies when a task finishes or fails." = "タスクが完了または失敗したときに通知します。";
 "When not on screen" = "画面に表示されていないとき";

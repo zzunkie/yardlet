@@ -798,6 +798,12 @@
 "Refresh notification status" = "알림 상태 새로고침";
 "macOS notifications" = "macOS 알림";
 "Allow Yardlet's notifications in macOS for the settings below." = "아래 설정을 쓰려면 macOS에서 Yardlet의 알림을 허용하세요.";
+"Windows notifications" = "Windows 알림";
+"Allow Yardlet's notifications in Windows for the settings below." = "아래 설정을 쓰려면 Windows에서 Yardlet의 알림을 허용하세요.";
+"Open Windows Settings" = "Windows 설정 열기";
+"Instant message" = "인스턴트 메시지";
+"Reminder" = "미리 알림";
+"Text message" = "문자 메시지";
 "Turn completion notifications" = "작업 완료 알림";
 "Notifies when a task finishes or fails." = "작업이 끝나거나 실패하면 알립니다.";
 "When not on screen" = "화면에 없을 때만";

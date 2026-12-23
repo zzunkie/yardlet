@@ -20,6 +20,7 @@ final class SettingsPane {
     private(set) var section: SettingsSection
     private let general: GeneralSettings
     private let appearance = AppearanceSettings()
+    private let notifications: NotificationSettings
     private lazy var shortcuts = KeyboardShortcutSettings(log: log)
     private let accounts: HarnessAccountSettings
     private let harnesses: HarnessSettings
@@ -52,6 +53,7 @@ final class SettingsPane {
         let context = { @MainActor in model.settingsContext }
         self.context = context
         general = GeneralSettings(updater: updater, log: log, context: context)
+        notifications = NotificationSettings(center: model.systemNotificationCenter, log: log, context: context)
         accounts = HarnessAccountSettings(model: model, signIn: signIn, log: log, chosenHarness: chosenHarness,
                                           windowHandle: windowHandle)
         harnesses = HarnessSettings(model: model, log: log, windowHandle: windowHandle)
@@ -96,7 +98,7 @@ final class SettingsPane {
     }
 
     static func sections(model: AppModel) -> [SettingsSection] {
-        [.general, .appearance, .keyboardShortcuts] + (model.yardletInstructions == nil ? [] : [.instructions])
+        [.general, .appearance, .keyboardShortcuts, .notifications] + (model.yardletInstructions == nil ? [] : [.instructions])
             + (model.connectorCenter == nil ? [] : [.connectors]) + (AppBrowser.isAvailable ? [.browser] : [])
             + (model.remoteControl == nil ? [] : [.remote])
             + [.accounts, .usage, .harnesses, .cliUpdates]
@@ -105,7 +107,7 @@ final class SettingsPane {
     private var places: [String: FrameworkElement] {
         var places: [String: FrameworkElement] = [WindowsSettingsSearch.connectToMac: connect.view]
         if let yardletAccount { places[WindowsSettingsSearch.yardletAccount] = yardletAccount.view }
-        for more in [general.places, appearance.places, instructions?.places, connectors?.places,
+        for more in [general.places, appearance.places, notifications.places, instructions?.places, connectors?.places,
                      browser?.places, browserProfiles?.places, remote?.places,
                      accounts.places, usage.places, cliUpdates.places] {
             places.merge(more ?? [:]) { first, _ in first }
@@ -173,9 +175,14 @@ final class SettingsPane {
         connect.connect(link: link)
     }
 
+    func windowBecameActive() {
+        if section == .notifications, view.isLoaded { notifications.refresh() }
+    }
+
     func show() {
         show(section, force: true)
         general.show()
+        notifications.refresh()
         browser?.refresh()
         remote?.show()
         yardletAccount?.show()
@@ -201,6 +208,8 @@ final class SettingsPane {
             panel.children.append(appearance.view)
         case .keyboardShortcuts:
             panel.children.append(shortcuts.view)
+        case .notifications:
+            panel.children.append(notifications.view)
         case .accounts:
             panel.children.append(accounts.view)
         case .harnesses:

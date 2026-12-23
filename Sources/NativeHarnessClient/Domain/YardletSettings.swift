@@ -615,7 +615,7 @@ extension YardletSetting {
         detail: L10n.string("Plays with Yardlet's notifications."),
         values: .choices([Choice(value: NotificationSound.standard, title: L10n.string("Default")),
                           Choice(value: NotificationSound.none, title: L10n.string("None"))]
-            + NotificationSound.systemSounds.map { Choice(value: $0, title: $0) }),
+            + NotificationSound.systemSounds.map { Choice(value: $0, title: NotificationSound.title(of: $0)) }),
         storage: .choice(key: NotificationSound.key, defaultValue: NotificationSound.standard),
         keywords: "sound, chime, alert sound, mute, silent")
 }
@@ -811,7 +811,7 @@ enum YardletSettingCatalog {
         .agentCodeMode, .autoFixFailingCI, .showTaskServers,
         .terminalLocation,
         .codeFontSize,
-        .personalAgentMessages, .notificationSound
+        .personalAgentMessages
     ].map(\.id))
 #else
     static let withoutEffectHere: Set<String> = []

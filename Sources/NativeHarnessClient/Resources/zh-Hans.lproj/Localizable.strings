@@ -798,6 +798,12 @@
 "Refresh notification status" = "刷新通知状态";
 "macOS notifications" = "macOS 通知";
 "Allow Yardlet's notifications in macOS for the settings below." = "在 macOS 中允许 Yardlet 的通知，以启用以下设置。";
+"Windows notifications" = "Windows 通知";
+"Allow Yardlet's notifications in Windows for the settings below." = "在 Windows 中允许 Yardlet 的通知，以启用以下设置。";
+"Open Windows Settings" = "打开 Windows 设置";
+"Instant message" = "即时消息";
+"Reminder" = "提醒";
+"Text message" = "短信";
 "Turn completion notifications" = "轮次完成通知";
 "Notifies when a task finishes or fails." = "当任务完成或失败时发出通知。";
 "When not on screen" = "不在屏幕上时";

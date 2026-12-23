@@ -242,6 +242,7 @@ final class MainWindow {
             self.model.pullRequests.setApplicationActive(args?.windowActivationState != .deactivated)
             self.panes.windowChanged(isActive: args?.windowActivationState != .deactivated)
             SidebarBlink.shared.refresh()
+            if args?.windowActivationState != .deactivated { self.settings?.windowBecameActive() }
         }
         QABackground.open(window)
         placement.finishOpening()

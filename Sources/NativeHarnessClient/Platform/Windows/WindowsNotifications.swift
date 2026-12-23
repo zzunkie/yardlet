@@ -93,7 +93,8 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
             return
         }
         guard !QABackground.isOn else { return QAEventLog.shared.write("notification held for a check: \(title)") }
-        let notification = AppNotification(Self.payload(title: title, body: body, launch: launch, allowOnce: allowOnce))
+        let notification = AppNotification(Self.payload(title: title, body: body, launch: launch, allowOnce: allowOnce,
+                                                        sound: NotificationSound.current()))
         notification.tag = Self.tag(identifier)
         do {
             try AppNotificationManager.default.show(notification)
@@ -103,7 +104,7 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
         }
     }
 
-    private static func payload(title: String, body: String, launch: String?, allowOnce: String?) -> String {
+    static func payload(title: String, body: String, launch: String?, allowOnce: String?, sound: String) -> String {
         var xml = "<toast" + (launch.map { " launch=\"\(escaped($0))\"" } ?? "") + ">"
         xml += "<visual><binding template=\"ToastGeneric\"><text>\(escaped(title))</text><text>\(escaped(body))</text>"
         xml += "</binding></visual>"
@@ -111,7 +112,7 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
             xml += "<actions><action content=\"\(escaped(L10n.string("Allow once")))\" arguments=\"\(escaped(allowOnce))\"/>"
             xml += "</actions>"
         }
-        return xml + "</toast>"
+        return xml + WindowsNotificationSound.toastAudio(sound) + "</toast>"
     }
 
     private static func escaped(_ text: String) -> String {

@@ -290,8 +290,24 @@ enum NotificationSound {
     static let key = "YardletNotificationSound"
     static let standard = "default"
     static let none = "none"
+#if os(Windows)
+    static let systemSounds = ["IM", "Mail", "Reminder", "SMS"]
+
+    static func title(of sound: String) -> String {
+        switch sound {
+        case "IM": L10n.string("Instant message")
+        case "Mail": L10n.string("New mail")
+        case "Reminder": L10n.string("Reminder")
+        case "SMS": L10n.string("Text message")
+        default: sound
+        }
+    }
+#else
     static let systemSounds = ["Basso", "Blow", "Bottle", "Frog", "Funk", "Glass", "Hero", "Morse", "Ping", "Pop",
                                "Purr", "Sosumi", "Submarine", "Tink"]
+
+    static func title(of sound: String) -> String { sound }
+#endif
 
     static func current(in defaults: UserDefaults = .yardlet) -> String {
         offered(defaults.string(forKey: key))

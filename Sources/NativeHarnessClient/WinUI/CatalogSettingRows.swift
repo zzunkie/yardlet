@@ -14,6 +14,7 @@ final class CatalogSettingRows {
     private var notes: [String: String] = [:]
     private var refusals: [String: String] = [:]
     private(set) var places: [String: FrameworkElement] = [:]
+    var onSet: @MainActor (YardletSetting, String) -> Void = { _, _ in }
 
     init(_ settings: [YardletSetting], log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
         self.settings = settings
@@ -86,6 +87,7 @@ final class CatalogSettingRows {
             let refusal = await setting.set(value, in: context())
             log.write("settings: \(setting.id) \(refusal == nil ? value : "refused")")
             refusals[setting.id] = refusal
+            if refusal == nil { onSet(setting, value) }
             describe(setting)
             refresh()
         }

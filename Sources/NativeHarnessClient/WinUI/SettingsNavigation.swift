@@ -30,6 +30,7 @@ enum SettingsStyle {
         switch section {
         case .appearance: "\u{E790}"
         case .keyboardShortcuts: "\u{E765}"
+        case .notifications: "\u{EA8F}"
         case .accounts: "\u{E77B}"
         case .harnesses: "\u{E81E}"
         case .cliUpdates: "\u{E895}"
@@ -291,12 +292,15 @@ enum WindowsSettingsSearch {
     static let appVersion = "app_version"
     static let yardletAccount = "yardlet_account"
     static let connectToMac = "connect_to_mac"
+    static let windowsNotifications = "windows_notifications"
 
     static let pageItems = SettingsSearch.pageItems + [
         .pageItem(appVersion, in: .general, title: "Check for Updates", keywords: YardletSetting.checkForUpdates.keywords),
         .pageItem(yardletAccount, in: .remote, title: "Yardlet Account", keywords: SettingsSection.yardletAccount.keywords),
         .pageItem(connectToMac, in: .remote, title: "Connect to a Mac",
-                  keywords: "another computer, connection link, paired Macs")
+                  keywords: "another computer, connection link, paired Macs"),
+        .pageItem(windowsNotifications, in: .notifications, title: "Windows notifications",
+                  keywords: "allow notifications, notification permission, Windows Settings")
     ]
 
     static func items(sections: [SettingsSection], places: Set<String>, context: YardletSettingsContext) -> [SettingsSearchItem] {

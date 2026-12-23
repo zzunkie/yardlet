@@ -798,6 +798,12 @@
 "Refresh notification status" = "Refresh notification status";
 "macOS notifications" = "macOS notifications";
 "Allow Yardlet's notifications in macOS for the settings below." = "Allow Yardlet's notifications in macOS for the settings below.";
+"Windows notifications" = "Windows notifications";
+"Allow Yardlet's notifications in Windows for the settings below." = "Allow Yardlet's notifications in Windows for the settings below.";
+"Open Windows Settings" = "Open Windows Settings";
+"Instant message" = "Instant message";
+"Reminder" = "Reminder";
+"Text message" = "Text message";
 "Turn completion notifications" = "Turn completion notifications";
 "Notifies when a task finishes or fails." = "Notifies when a task finishes or fails.";
 "When not on screen" = "When not on screen";

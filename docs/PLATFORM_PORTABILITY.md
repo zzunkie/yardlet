@@ -530,7 +530,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `SystemNotification.showsWhileActive`), an approval's with "Allow once", withdrawn once its request is answered,
   and a click brings the main window forward and shows its task
   (`Platform/Windows/WindowsApplicationAttention.swift`). Whether they show is the person's switch in Windows'
-  Settings › System › Notifications, which the app reads; Windows asks no permission first. A new approval while
+  Settings › System › Notifications, which the app reads; Windows asks no permission first. Settings › Notifications says
+  which it is, with a button that opens Windows' page, and holds the Mac's choices: when a finished turn notifies,
+  approvals, questions, and the sound. The sounds are Windows' own (`ms-winsoundevent:Notification.IM` and the like), so
+  they follow the person's Windows sound scheme. A new approval while
   Yardlet is behind flashes the main window's taskbar button until it comes forward, as the Mac bounces its Dock icon.
   The count of tasks that need the person, which the Mac's Dock badge shows, is an overlay icon on that button
   (`ITaskbarList3::SetOverlayIcon`, `Platform/Windows/WindowsTaskbarBadge.swift`): the number in white on a red disc,
@@ -696,7 +699,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   window and in a page.
 - **Settings.** Settings, at the foot of the sidebar, lists its sections on the left as Windows' own Settings app
   does (`WinUI/SettingsPane.swift`): General (Show in notification area, Language, and the version with Check for
-  Updates), Appearance (Theme), Keyboard shortcuts, Yardlet Instructions (its switch, the text added to the tasks Yardlet starts or
+  Updates), Appearance (Theme), Keyboard shortcuts, Notifications, Yardlet Instructions (its switch, the text added to the tasks Yardlet starts or
   resumes, and the daily evaluation, `WinUI/YardletInstructionsSettings.swift`), Connectors (docs/CONNECTORS.md, "7. UI"),
   Remote, Harness Accounts, Usage, Harnesses and CLI Updates, in the Mac's order, with the section's title over its page. It
   opens on the section shown last. Each page draws related settings together in one box with a divider between rows.
