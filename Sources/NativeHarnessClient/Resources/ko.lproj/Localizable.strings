@@ -1075,6 +1075,7 @@
 "Large file: shown without syntax highlighting or editing" = "파일이 커서 문법 강조와 편집 없이 표시합니다";
 "Large file: only its beginning is shown" = "파일이 커서 앞부분만 표시합니다";
 "Outside the task's folder: not editable here" = "작업 폴더 밖의 파일이라 여기서는 편집할 수 없습니다";
+"Mixed line endings or unusual characters: not editable here" = "줄바꿈이 섞였거나 특수한 문자가 있어 여기서는 편집할 수 없습니다";
 "Not UTF-8: what doesn't decode shows as �, not editable here" = "UTF-8이 아닌 글자는 �로 보이며, 여기서는 편집할 수 없습니다";
 "None" = "없음";
 "Minimal" = "최소";

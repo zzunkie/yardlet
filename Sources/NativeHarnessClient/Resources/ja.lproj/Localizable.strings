@@ -1075,6 +1075,7 @@
 "Large file: shown without syntax highlighting or editing" = "大きなファイル: 構文ハイライトおよび編集は無効です";
 "Large file: only its beginning is shown" = "大きなファイル: 先頭部分のみ表示しています";
 "Outside the task's folder: not editable here" = "タスクフォルダ外: ここでは編集できません";
+"Mixed line endings or unusual characters: not editable here" = "改行コードの混在または特殊な文字があるため、ここでは編集できません";
 "Not UTF-8: what doesn't decode shows as �, not editable here" = "UTF-8 以外: デコードできない文字は  として表示され、ここでは編集できません";
 "None" = "なし";
 "Minimal" = "最小";

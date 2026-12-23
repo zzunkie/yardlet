@@ -1075,6 +1075,7 @@
 "Large file: shown without syntax highlighting or editing" = "大文件：不显示语法高亮且不可编辑";
 "Large file: only its beginning is shown" = "大文件：仅显示开头部分";
 "Outside the task's folder: not editable here" = "位于任务文件夹外：此处不可编辑";
+"Mixed line endings or unusual characters: not editable here" = "换行符混用或含有特殊字符：此处不可编辑";
 "Not UTF-8: what doesn't decode shows as �, not editable here" = "非 UTF-8 编码：无法解码的字符显示为 ，此处不可编辑";
 "None" = "无";
 "Minimal" = "极低";

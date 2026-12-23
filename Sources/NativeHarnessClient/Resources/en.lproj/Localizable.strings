@@ -1100,6 +1100,7 @@
 "Large file: shown without syntax highlighting or editing" = "Large file: shown without syntax highlighting or editing";
 "Large file: only its beginning is shown" = "Large file: only its beginning is shown";
 "Outside the task's folder: not editable here" = "Outside the task's folder: not editable here";
+"Mixed line endings or unusual characters: not editable here" = "Mixed line endings or unusual characters: not editable here";
 "Not UTF-8: what doesn't decode shows as �, not editable here" = "Not UTF-8: what doesn't decode shows as �, not editable here";
 
 "None" = "None";

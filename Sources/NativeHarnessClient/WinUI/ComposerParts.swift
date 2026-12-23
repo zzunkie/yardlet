@@ -87,7 +87,7 @@ enum ComposerParts {
         button.minHeight = 0
     }
 
-    static func styleBare(_ field: TextBox) {
+    static func styleBare(_ field: WinUI.Control) {
         let resources = field.resources
         func set(_ key: String, _ value: Any) { _ = resources?.insert(key, value) }
         for state in ["", "PointerOver", "Focused", "Disabled"] {

@@ -22,6 +22,12 @@ final class WorkspaceFilesPane {
     private let state: WorkspaceFilesState
     private let search = TextBox()
     private let refresh = SidePanelParts.headerButton(ConversationStyle.Glyph.sync, "Refresh")
+    private let saving = Button()
+    private let discard = SidePanelParts.headerButton("\u{E7A7}", "Discard changes")
+    private let problem = Border()
+    private var edits: Edits?
+    private var editor: FileEditor?
+    private var wantsKeyboard = false
     private let list = StackPanel()
     private let listScroller = ScrollViewer()
     private let fileSlot = Border()
@@ -35,6 +41,13 @@ final class WorkspaceFilesPane {
     private var shown: ShownFile?
     private let fileTasks: FileTasksRow
     private var fileTasksPlace: Border?
+
+    private struct Edits: Equatable {
+        var isDirty = false
+        var canSave = false
+        var isSaving = false
+        var error: String?
+    }
 
     private struct ListedKey: Equatable {
         let paths: [String]
@@ -74,7 +87,7 @@ final class WorkspaceFilesPane {
         load(force: false)
     }
 
-    var headerActions: [FrameworkElement] { [refresh] }
+    var headerActions: [FrameworkElement] { [saving, discard, refresh] }
 
     func stop() {
         isStopped = true
@@ -133,12 +146,27 @@ final class WorkspaceFilesPane {
     }
 
     private func make() {
-        for height in [SidebarStyle.auto, SidebarStyle.star] {
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
             view.rowDefinitions.append(row)
         }
-        refresh.click.addHandler { [weak self] _, _ in self?.load(force: true) }
+        refresh.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            if self.edits?.isDirty == true { self.askToDiscard() } else { self.load(force: true) }
+        }
+        ComposerParts.styleFlat(saving, rest: WindowsTheme.selectedFill.brush)
+        saving.height = ComposerParts.controlHeight
+        saving.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
+        saving.content = ComposerParts.label(L10n.string("Save"), size: 12, color: WindowsTheme.text)
+        try? AutomationProperties.setName(saving, L10n.string("Save"))
+        try? ToolTipService.setToolTip(saving, L10n.string("Save") + " (Ctrl+S)")
+        saving.click.addHandler { [weak self] _, _ in self?.save() }
+        discard.click.addHandler { [weak self] _, _ in self?.askToDiscard() }
+        problem.background = WindowsTheme.subtleFill.brush
+        try? Grid.setRow(problem, 1)
+        view.children.append(problem)
+        show(Edits())
         search.placeholderText = L10n.string("Find files")
         search.text = state.preferences.query
         search.fontSize = 12
@@ -157,23 +185,59 @@ final class WorkspaceFilesPane {
         listScroller.content = list
         listScroller.verticalScrollBarVisibility = .auto
         listScroller.horizontalScrollBarVisibility = .disabled
-        try? Grid.setRow(listScroller, 1)
+        try? Grid.setRow(listScroller, 2)
         view.children.append(listScroller)
-        try? Grid.setRow(fileSlot, 1)
+        try? Grid.setRow(fileSlot, 2)
         view.children.append(fileSlot)
-        try? Grid.setRow(message, 1)
+        try? Grid.setRow(message, 2)
         view.children.append(message)
         try? AutomationProperties.setName(view, L10n.string("Files"))
+    }
+
+    private func show(_ next: Edits) {
+        guard next != edits else { return }
+        edits = next
+        saving.visibility = next.isDirty ? .visible : .collapsed
+        saving.isEnabled = next.canSave
+        discard.visibility = saving.visibility
+        discard.isEnabled = !next.isSaving
+        editor?.box.isReadOnly = next.isSaving
+        problem.child = next.error.map {
+            let words = SidePanelParts.notice($0)
+            words.foreground = ComposerParts.red.brush
+            words.isTextSelectionEnabled = true
+            return words
+        }
+        problem.visibility = next.error == nil ? .collapsed : .visible
+    }
+
+    private func save() {
+        editor?.edited()
+        guard state.isDirty, edits?.canSave == true, let path = state.document?.path else { return }
+        Task { [state, workspace, log] in
+            await state.save(in: workspace)
+            log.write(state.saveError == nil ? "files: saved \(path)" : "files: not saved \(path)")
+        }
+    }
+
+    private func askToDiscard() {
+        AgentParts.confirm(L10n.string("Discard unsaved changes?"), state.document?.path ?? "",
+                           action: L10n.string("Discard changes"), over: view) { [weak self] in
+            guard let self else { return }
+            self.log.write("files: edits discarded")
+            self.state.discard(in: self.workspace)
+            self.takeKeyboard()
+        }
     }
 
     private func follow() {
         generation += 1
         let current = generation
-        let (place, isConnected): (Drawn.Place, Bool) = withObservationTracking {
+        let (place, isConnected, edits): (Drawn.Place, Bool, Edits) = withObservationTracking {
             if case let .remote(model, _) = source, !model.isConnected {
-                return (.unavailable(L10n.string("Available when reconnected")), false)
+                return (.unavailable(L10n.string("Available when reconnected")), false, Edits())
             }
-            return (currentPlace(), true)
+            return (currentPlace(), true, currentEdits())
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -184,6 +248,12 @@ final class WorkspaceFilesPane {
         connected = isConnected
         if reconnected { load(force: true) }
         draw(Drawn(place: place))
+        show(edits)
+    }
+
+    private func currentEdits() -> Edits {
+        guard !isExplorer, state.document != nil else { return Edits() }
+        return Edits(isDirty: state.isDirty, canSave: state.canEdit, isSaving: state.isSaving, error: state.saveError)
     }
 
     private func currentPlace() -> Drawn.Place {
@@ -243,6 +313,7 @@ final class WorkspaceFilesPane {
             guard changed, let document = state.document else { return }
             showOnly(fileSlot)
             shown = nil
+            editor = nil
             log.write("files \(view.rawValue): \(document.path)")
             if view == .preview, let kind = state.previewKind { return showPreview(document, as: kind) }
             fileSlot.child = source(document)
@@ -431,30 +502,72 @@ final class WorkspaceFilesPane {
         return grid
     }
 
-    func showRequestedLine() {
+    func takeKeyboard() {
+        wantsKeyboard = true
+        showRequestedLine()
+    }
+
+    private func giveKeyboard(line: Int?) {
+        guard wantsKeyboard, let editor, editor.box.isLoaded else { return }
+        wantsKeyboard = false
+        editor.focus(line: line)
+    }
+
+    private func showRequestedLine() {
+        defer { giveKeyboard(line: nil) }
         guard let shown, let wanted = state.requestedLocation else { return }
         state.didNavigate(state.navigationID)
+        giveKeyboard(line: wanted.line)
         shown.mark.visibility = .collapsed
         guard let line = wanted.line, line <= shown.lines else { return }
         shown.wanted = line
+        shown.line = line
         shown.place()
         log.write("files: at line \(line)")
     }
 
+    private func heldBack(_ document: WorkspaceFileDocument) -> String? {
+        if document.isPartial { return L10n.string("Large file: only its beginning is shown") }
+        if document.isLossy { return L10n.string("Not UTF-8: what doesn't decode shows as �, not editable here") }
+        if WorkspaceFileLocation(relativePath: document.path).isOutsideWorkspace {
+            return L10n.string("Outside the task's folder: not editable here")
+        }
+        if !document.isEditable || document.lineStarts.count > EditableFileText.lineLimit
+            || document.text.utf8.count > EditableFileText.characterLimit {
+            return L10n.string("Large file: shown without syntax highlighting or editing")
+        }
+        return L10n.string("Mixed line endings or unusual characters: not editable here")
+    }
+
+    private func edit(_ document: WorkspaceFileDocument, in editor: FileEditor) -> Grid {
+        self.editor = editor
+        editor.onEdit = { [weak self] in self?.state.edit($0) }
+        editor.onSave = { [weak self] in self?.save() }
+        editor.box.isReadOnly = edits?.isSaving == true
+        editor.box.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard(line: self?.shown?.line) }
+        let grid = lines(of: document, count: editor.lineCount, element: editor.box, notice: nil, hidden: 0)
+        editor.onLines = { [weak self] in self?.shown?.count($0) }
+        return grid
+    }
+
     private func source(_ document: WorkspaceFileDocument, notice reason: String? = nil) -> Grid {
+        if reason == nil, let editor = FileEditor(document) { return edit(document, in: editor) }
         let excerpt = WorkspaceFilePreviewExcerpt(document.text, lineLimit: Self.previewLineLimit,
                                                   characterLimit: Self.previewCharacterLimit)
-        let notice: String? = reason ?? (document.isPartial ? L10n.string("Large file: only its beginning is shown")
-            : document.isLossy ? L10n.string("Not UTF-8: what doesn't decode shows as �, not editable here") : nil)
-        let numbers = SidePanelParts.code((1...max(1, excerpt.lineCount)).map(String.init).joined(separator: "\n"),
-                                          tone: .tertiary)
-        numbers.textAlignment = .right
-        numbers.verticalAlignment = .top
-        numbers.minWidth = 28
         let text = SidePanelParts.code(excerpt.text.isEmpty ? " " : excerpt.text, tone: .primary)
         text.isTextSelectionEnabled = true
         text.verticalAlignment = .top
-        let columns = ConversationStyle.row([numbers, text], spacing: 12)
+        return lines(of: document, count: excerpt.lineCount, element: text, notice: reason ?? heldBack(document),
+                     hidden: excerpt.hiddenLineCount)
+    }
+
+    private func lines(of document: WorkspaceFileDocument, count: Int, element: FrameworkElement, notice: String?,
+                       hidden: Int) -> Grid {
+        let numbers = SidePanelParts.code(ShownFile.numbers(count), tone: .tertiary)
+        numbers.textAlignment = .right
+        numbers.verticalAlignment = .top
+        numbers.minWidth = 28
+        let columns = ConversationStyle.row([numbers, element], spacing: 12)
         columns.padding = Thickness(left: 10, top: ShownFile.top, right: 16, bottom: 12)
         let stack = StackPanel(), lines = Grid(), mark = Border()
         mark.background = WindowsTheme.accent.brush
@@ -464,16 +577,15 @@ final class WorkspaceFilesPane {
         lines.children.append(mark)
         lines.children.append(columns)
         stack.children.append(lines)
-        if excerpt.hiddenLineCount > 0 {
-            stack.children.append(SidePanelParts.notice(L10n.format("%lld more lines", Int64(excerpt.hiddenLineCount))))
-        }
+        if hidden > 0 { stack.children.append(SidePanelParts.notice(L10n.format("%lld more lines", Int64(hidden)))) }
         let scroller = ScrollViewer()
         scroller.horizontalScrollBarVisibility = .auto
         scroller.horizontalScrollMode = .enabled
         scroller.verticalScrollBarVisibility = .auto
+        scroller.bringIntoViewOnFocusChange = false
         scroller.content = stack
         try? AutomationProperties.setName(scroller, document.path)
-        shown = ShownFile(scroller: scroller, text: text, numbers: numbers, mark: mark, lines: excerpt.lineCount,
+        shown = ShownFile(scroller: scroller, text: element, editor: editor, numbers: numbers, mark: mark, lines: count,
                           bookmark: state.preferences.bookmarks[document.path]) { [weak self] in
             self?.state.preferences.bookmarks[document.path] = $0
         }
@@ -485,16 +597,23 @@ final class WorkspaceFilesPane {
 private final class ShownFile {
     static let top = 4.0
     let scroller: ScrollViewer
-    let text: TextBlock
+    let text: FrameworkElement
+    let editor: FileEditor?
     let numbers: TextBlock
     let mark: Border
-    let lines: Int
+    private(set) var lines: Int
     var wanted: Int?
+    var line: Int?
     private var bookmark: FileReadingBookmark?
     private let keep: @MainActor (FileReadingBookmark) -> Void
 
-    init(scroller: ScrollViewer, text: TextBlock, numbers: TextBlock, mark: Border, lines: Int, bookmark: FileReadingBookmark?,
-         keep: @escaping @MainActor (FileReadingBookmark) -> Void) {
+    static func numbers(_ count: Int) -> String {
+        (1...max(1, count)).map(String.init).joined(separator: "\n")
+    }
+
+    init(scroller: ScrollViewer, text: FrameworkElement, editor: FileEditor?, numbers: TextBlock, mark: Border, lines: Int,
+         bookmark: FileReadingBookmark?, keep: @escaping @MainActor (FileReadingBookmark) -> Void) {
+        self.editor = editor
         self.bookmark = bookmark
         self.keep = keep
         self.scroller = scroller
@@ -502,7 +621,10 @@ private final class ShownFile {
         self.numbers = numbers
         self.mark = mark
         self.lines = lines
-        text.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
+        text.sizeChanged.addHandler { [weak self] _, _ in
+            self?.alignNumbers()
+            self?.place()
+        }
         scroller.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
         scroller.viewChanged.addHandler { [weak self] _, args in
             if args?.isIntermediate == false { self?.keepPlace() }
@@ -513,15 +635,26 @@ private final class ShownFile {
 
     private func followFont() {
         mark.visibility = .collapsed
-        for block in [numbers, text] { CodeFont.shared.apply(to: block, size: 12) }
+        for block in blocks { CodeFont.shared.apply(to: block, size: 12) }
+        editor?.applyFont()
         spaceLines()
     }
 
+    private var blocks: [TextBlock] { [numbers] + ((text as? TextBlock).map { [$0] } ?? []) }
+
     private func spaceLines() {
-        for block in [numbers, text] {
-            block.lineStackingStrategy = .blockLineHeight
-            block.lineHeight = (CodeFont.shared.size(12) * 1.4).rounded()
-        }
+        for block in blocks { FileLines.space(block) }
+    }
+
+    private func alignNumbers() {
+        guard editor != nil, lineHeight > 0, abs(numbers.lineHeight - lineHeight) > 0.005 else { return }
+        numbers.lineHeight = lineHeight
+    }
+
+    func count(_ lines: Int) {
+        self.lines = lines
+        mark.visibility = .collapsed
+        numbers.text = Self.numbers(lines)
     }
 
     private var lineHeight: Double { text.actualHeight / Double(max(1, lines)) }

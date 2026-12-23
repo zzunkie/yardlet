@@ -261,7 +261,7 @@ final class TaskSidePanel {
         log.write("files: opening \(url.lastPathComponent)")
         endDetail()
         apply()
-        if case let .files(pane) = content { pane.showRequestedLine() }
+        if case let .files(pane) = content { pane.takeKeyboard() }
     }
 
     func openPage(_ url: URL) {

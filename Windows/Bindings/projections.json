@@ -41,6 +41,7 @@
     "Microsoft.UI.Xaml.Controls.ScrollViewer",
     "Microsoft.UI.Xaml.Controls.TextBlock",
     "Microsoft.UI.Xaml.Controls.TextBox",
+    "Microsoft.UI.Xaml.Controls.RichEditBox",
     "Microsoft.UI.Xaml.Controls.Border",
     "Microsoft.UI.Xaml.Documents.Run",
     "Microsoft.UI.Xaml.Documents.Hyperlink",
