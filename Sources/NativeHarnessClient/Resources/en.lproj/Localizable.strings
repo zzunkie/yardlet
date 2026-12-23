@@ -1599,6 +1599,8 @@
 "Return" = "Return";
 "⌘Return for multiline" = "⌘Return for multiline";
 "Always ⌘Return" = "Always ⌘Return";
+"Ctrl+Enter for multiline" = "Ctrl+Enter for multiline";
+"Always Ctrl+Enter" = "Always Ctrl+Enter";
 "Messages sent while a task works" = "Messages sent while a task works";
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "Send now reaches the running turn without stopping it. After the turn waits until it ends.";
 "After the turn" = "After the turn";

@@ -10,7 +10,7 @@ final class RequestCard {
     private var respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?
     var confirm: (@MainActor (ConversationRequest, ConversationRequestResponse) async -> Bool)?
     private var note: String?
-    private var answeredByComposerKeys: Bool
+    private var composerKeys: SendShortcut?
     private let workspaceURL: URL?
     private let links: ConversationLinks
     private var input = ConversationRequestFormInput()
@@ -23,25 +23,25 @@ final class RequestCard {
 
     init(request: ConversationRequest, respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?,
          note: String?, workspaceURL: URL? = nil, links: ConversationLinks = ConversationLinks(),
-         answeredByComposerKeys: Bool = false) {
+         composerKeys: SendShortcut? = nil) {
         self.request = request
         self.respond = respond
         self.note = note
         self.workspaceURL = workspaceURL
         self.links = links
-        self.answeredByComposerKeys = answeredByComposerKeys
+        self.composerKeys = composerKeys
         if request.state == .pending, let form = request.form { input.preselect(form.questionSteps) }
         view.child = content
         draw()
     }
 
     func update(_ request: ConversationRequest, respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?,
-                note: String?, answeredByComposerKeys: Bool = false) {
+                note: String?, composerKeys: SendShortcut? = nil) {
         let canRespondChanged = (self.respond == nil) != (respond == nil)
         self.respond = respond
         guard request != self.request || note != self.note || canRespondChanged
-                || answeredByComposerKeys != self.answeredByComposerKeys else { return }
-        self.answeredByComposerKeys = answeredByComposerKeys
+                || composerKeys != self.composerKeys else { return }
+        self.composerKeys = composerKeys
         self.request = request
         self.note = note
         draw()
@@ -888,9 +888,9 @@ final class RequestCard {
     }
 
     private func composerKey(for response: ConversationRequestResponse) -> String? {
-        guard answeredByComposerKeys,
+        guard let composerKeys,
               let pending = NotificationApprovalProjection.pendingRequest(for: request) else { return nil }
-        if response.route == pending.allowOnce { return "Enter" }
+        if response.route == pending.allowOnce { return ComposerReturnKey.allowSymbol(composerKeys) }
         if response.route == pending.deny { return "Esc" }
         return nil
     }

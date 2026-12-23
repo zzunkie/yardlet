@@ -67,6 +67,7 @@ final class RemoteNewTaskPane {
         var options: ComposerSessionOptions
         var isStarting: Bool
         var isConnected: Bool
+        var keys: SendShortcut
         var acceptsImages: Bool
         var acceptsFiles: Bool
 
@@ -296,7 +297,7 @@ final class RemoteNewTaskPane {
             worktree: form.worktree, accounts: form.options?.accounts ?? [], accountID: form.accountID,
             accountLine: form.options?.accountLine, extended: model.composerExtensions,
             settings: form.options?.settings ?? [], picks: form.picks, options: form.sessionOptions,
-            isStarting: form.isStarting, isConnected: model.isConnected,
+            isStarting: form.isStarting, isConnected: model.isConnected, keys: ComposerSendKeys.shared.choice.keys,
             acceptsImages: form.chosenHarness?.acceptsImages == true, acceptsFiles: form.chosenHarness?.acceptsFiles == true)
         let projects = form.projects
         let title = Title(kind: form.heroKind, isChat: form.isChat, projectID: form.projectID,
@@ -402,6 +403,7 @@ final class RemoteNewTaskPane {
     private func showControls() {
         guard let controls = shownControls else { return }
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: controls.harnessName)
+        ComposerKeys.tell(card.field, sending: "Press %@ to start the task", with: controls.keys)
         card.leading.children.clear()
         attachments.show(policy: controls.inputPolicy)
         attachments.plusButton.visibility = controls.acceptsAttachments ? .visible : .collapsed

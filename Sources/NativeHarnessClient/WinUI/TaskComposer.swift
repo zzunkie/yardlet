@@ -49,6 +49,7 @@ final class TaskComposer {
     private struct Shown: Equatable {
         var id: SessionRecord.ID
         var options: ComposerSessionOptions
+        var send: ComposerSendKeys.Choice
         var isRunning: Bool
         var canSteer: Bool
         var isAttached: Bool
@@ -259,7 +260,7 @@ final class TaskComposer {
         shown = state
         let queueChanged = previous?.queue != state.queue
         if queueChanged { followUpButton.show(count: personQueue.count) }
-        if previous?.options != state.options || previous?.isRunning != state.isRunning
+        if previous?.options != state.options || previous?.send != state.send || previous?.isRunning != state.isRunning
             || previous?.canSteer != state.canSteer || previous?.isAttached != state.isAttached
             || previous?.queue.isEmpty != state.queue.isEmpty
             || (previous?.accountMove == nil) != (state.accountMove == nil) {
@@ -294,7 +295,7 @@ final class TaskComposer {
             isAttached: isAttached)
         let canSteer = session.harness == .codex ? codexState?.activeTurnID != nil
             : session.harness == .claudeCode && isAttached
-        return Shown(id: id, options: options, isRunning: isRunning, canSteer: canSteer, isAttached: isAttached,
+        return Shown(id: id, options: options, send: ComposerSendKeys.shared.choice, isRunning: isRunning, canSteer: canSteer, isAttached: isAttached,
                      isHeld: model.isHeld(session, by: TaskBlocker.holdingOffActions),
                      queue: model.followUps.queue(for: id), isQueuePaused: model.followUps.isPaused(id),
                      missingFolder: model.missingTaskFolders[id]?.localizedDescription,
@@ -354,8 +355,14 @@ final class TaskComposer {
             return
         }
         let options = shown.options
-        card.field.placeholderText = runningFollowUp?.runningPlaceholder(preferred: followUpMode, keys: .return)
+        let keys = shown.send.keys
+        card.field.placeholderText = runningFollowUp?.runningPlaceholder(preferred: followUpMode, keys: keys)
             ?? options.placeholder
+        if let running = runningFollowUp {
+            ComposerKeys.tell(card.field, running.returnHint(preferred: followUpMode, keys: keys))
+        } else {
+            ComposerKeys.tell(card.field, sending: "Press %@ to send", with: keys)
+        }
         chips.turnOffPlanMode = session.harness == .codex ? { [weak self] in self?.runCodexCommand(.planMode) } : nil
         card.leading.children.clear()
         attachments.show(policy: options.input)
@@ -373,9 +380,9 @@ final class TaskComposer {
         if let running = runningFollowUp {
             followUpButton.button.flyout = ComposerFollowUps.menu(
                 policy: running.policy, returnMode: running.policy.steers ? followUpMode : .queue,
-                canSteer: shown.canSteer) { [weak self] mode in self?.submit(mode.action) }
+                canSteer: shown.canSteer, keys: keys) { [weak self] mode in self?.submit(mode.action) }
             try? ToolTipService.setToolTip(followUpButton.button, "\(L10n.string("Queue or steer")) · "
-                + running.runningPlaceholder(preferred: followUpMode, keys: .return))
+                + running.runningPlaceholder(preferred: followUpMode, keys: keys))
             followUpButton.button.visibility = .visible
             card.trailing.children.append(followUpButton.button)
         }
@@ -616,6 +623,7 @@ final class TaskComposer {
     }
 
     private func alternate() -> Bool {
+        if answersWaitingApproval(allowing: true) { return true }
         guard let action = runningFollowUp?.alternateAction(preferred: followUpMode,
                                                              canSteer: shown?.canSteer ?? false) else { return false }
         submit(action)

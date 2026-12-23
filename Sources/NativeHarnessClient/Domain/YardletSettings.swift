@@ -808,7 +808,7 @@ enum YardletSettingCatalog {
 #if os(Windows)
     static let withoutEffectHere = Set([
         YardletSetting.mailbox, .calendar,
-        .sendShortcut, .agentCodeMode, .autoFixFailingCI, .showTaskServers,
+        .agentCodeMode, .autoFixFailingCI, .showTaskServers,
         .terminalLocation,
         .codeFontSize,
         .personalAgentMessages, .notificationSound

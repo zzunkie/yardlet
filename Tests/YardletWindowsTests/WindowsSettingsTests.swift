@@ -18,7 +18,7 @@ final class WindowsSettingsTests: XCTestCase {
     func testGeneralShowsTheTaskSettingsWindowsFollows() {
         let context = YardletSettingsContext(defaults: defaults)
         XCTAssertEqual(GeneralSettings.taskSettings(in: context).map(\.id), [
-            "follow_up_behavior", "claude_code_context_limit", "idle_compaction", "continue_after_restart",
+            "send_shortcut", "follow_up_behavior", "claude_code_context_limit", "idle_compaction", "continue_after_restart",
             "keep_screen_unlocked"
         ])
     }
@@ -41,7 +41,7 @@ final class WindowsSettingsTests: XCTestCase {
 
     func testASettingWithoutEffectOnWindowsHasNoValueAnywhere() throws {
         let context = YardletSettingsContext(defaults: defaults, hasConnectors: true, hasUsage: true)
-        for id in ["mailbox", "send_shortcut", "agent_code_mode", "terminal_location"] {
+        for id in ["mailbox", "agent_code_mode", "terminal_location"] {
             let setting = try XCTUnwrap(YardletSettingCatalog.setting(id), id)
             XCTAssertFalse(setting.isShown(in: context), id)
             XCTAssertNil(setting.value(in: context), id)

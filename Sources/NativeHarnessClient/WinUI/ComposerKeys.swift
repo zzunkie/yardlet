@@ -1,7 +1,59 @@
 import Foundation
+import Observation
 import UWP
 import WinSDK
 import WinUI
+
+enum ComposerReturnKey: Equatable {
+    case send
+    case alternate
+    case newline
+
+    init?(control: Bool, shift: Bool, alt: Bool, keys: SendShortcut, draft: String) {
+        switch (control, shift, alt) {
+        case (false, false, false): self = keys.returnSends(draft) ? .send : .newline
+        case (true, false, false): self = keys == .return ? .alternate : .send
+        case (true, true, false) where keys != .return: self = .alternate
+        case (false, true, false): self = .newline
+        default: return nil
+        }
+    }
+
+    static func allowSymbol(_ keys: SendShortcut) -> String {
+        keys == .commandReturn ? keys.sendSymbol : SendShortcut.return.sendSymbol
+    }
+}
+
+@MainActor
+@Observable
+final class ComposerSendKeys {
+    struct Choice: Equatable {
+        var keys: SendShortcut
+        var followUp: FollowUpMode
+
+        static func current(in defaults: UserDefaults = .yardlet) -> Self {
+            Self(keys: .current(in: defaults), followUp: .current(in: defaults))
+        }
+    }
+
+    static let shared = ComposerSendKeys()
+
+    private(set) var choice = Choice.current()
+    @ObservationIgnored private var changes: (any NSObjectProtocol)?
+
+    private init() {
+        changes = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: UserDefaults.yardlet, queue: nil
+        ) { _ in
+            Task { @MainActor in ComposerSendKeys.shared.read() }
+        }
+    }
+
+    private func read() {
+        let now = Choice.current()
+        if now != choice { choice = now }
+    }
+}
 
 @MainActor
 enum ComposerKeys {
@@ -13,27 +65,39 @@ enum ComposerKeys {
         field.textWrapping = .wrap
         field.acceptsReturn = true
         if field.maxHeight == .infinity { field.maxHeight = maximumHeight }
-        field.previewKeyDown.addHandler { _, args in
-            guard let args else { return }
+        field.previewKeyDown.addHandler { sender, args in
+            guard let args, let field = sender as? TextBox else { return }
             if let list, !isDown(VK_SHIFT), let key = ComposerListKey(args.key), list(key) {
                 args.handled = true
                 return
             }
             switch args.key {
-            case .enter where isDown(VK_SHIFT):
-                return
-            case .enter where isDown(VK_CONTROL):
-                guard let alternate, alternate() else { return }
-                args.handled = true
             case .enter:
-                args.handled = true
-                send()
+                switch ComposerReturnKey(control: isDown(VK_CONTROL), shift: isDown(VK_SHIFT), alt: isDown(VK_MENU),
+                                         keys: ComposerSendKeys.shared.choice.keys, draft: field.text) {
+                case .send:
+                    args.handled = true
+                    send()
+                case .alternate:
+                    args.handled = true
+                    if alternate?() != true { send() }
+                case .newline, nil:
+                    return
+                }
             case .escape:
                 if let escape, escape() { args.handled = true }
             default:
                 return
             }
         }
+    }
+
+    static func tell(_ field: TextBox, _ hint: String) {
+        try? AutomationProperties.setHelpText(field, hint)
+    }
+
+    static func tell(_ field: TextBox, sending words: String, with keys: SendShortcut) {
+        tell(field, L10n.format(words, keys.sendKeyName))
     }
 
     static func sendButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {

@@ -1532,6 +1532,8 @@
 "Return" = "Return";
 "⌘Return for multiline" = "여러 줄이면 ⌘Return";
 "Always ⌘Return" = "항상 ⌘Return";
+"Ctrl+Enter for multiline" = "여러 줄이면 Ctrl+Enter";
+"Always Ctrl+Enter" = "항상 Ctrl+Enter";
 "Messages sent while a task works" = "작업 중에 보낸 메시지";
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "‘지금 보내기’는 진행 중인 턴을 멈추지 않고 메시지를 전달합니다. ‘턴이 끝난 뒤’는 턴이 끝날 때까지 기다렸다가 보냅니다.";
 "After the turn" = "턴이 끝난 뒤";

@@ -1532,6 +1532,8 @@
 "Return" = "Return";
 "⌘Return for multiline" = "⌘Return 换行";
 "Always ⌘Return" = "始终使用 ⌘Return";
+"Ctrl+Enter for multiline" = "多行时用 Ctrl+Enter";
+"Always Ctrl+Enter" = "始终使用 Ctrl+Enter";
 "Messages sent while a task works" = "任务运行时发送的消息";
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "“立即发送”会在不停止当前轮次的情况下送达消息。“轮次结束后”会等到轮次结束再发送。";
 "After the turn" = "轮次结束后";

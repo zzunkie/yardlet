@@ -163,9 +163,15 @@ enum SendShortcut: String, CaseIterable, Identifiable, Sendable {
 
     var title: String {
         switch self {
+#if os(Windows)
+        case .return: "Enter"
+        case .commandReturnForMultiline: L10n.string("Ctrl+Enter for multiline")
+        case .commandReturn: L10n.string("Always Ctrl+Enter")
+#else
         case .return: L10n.string("Return")
         case .commandReturnForMultiline: L10n.string("⌘Return for multiline")
         case .commandReturn: L10n.string("Always ⌘Return")
+#endif
         }
     }
 

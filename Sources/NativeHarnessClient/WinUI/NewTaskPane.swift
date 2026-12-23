@@ -72,6 +72,7 @@ final class NewTaskPane {
         var notice: String?
         var limit: PlanLimit?
         var hasRuntime: Bool
+        var keys: SendShortcut
     }
 
     init(model: AppModel, log: QAEventLog, signIn: HarnessSignIn, windowHandle: @escaping () -> UInt64) {
@@ -352,7 +353,8 @@ final class NewTaskPane {
                         account: harness.flatMap { connections.selection[$0] },
                         needsSignIn: harness.map { signIn.needsSignIn($0) } ?? false,
                         isCreating: draft.isCreating, failure: draft.creationFailed ? draft.creationError ?? "" : nil,
-                        notice: draft.notice, limit: draft.planLimit(in: connections), hasRuntime: runtimeURL != nil)
+                        notice: draft.notice, limit: draft.planLimit(in: connections), hasRuntime: runtimeURL != nil,
+                        keys: ComposerSendKeys.shared.choice.keys)
     }
 
     private func showRecent(withRows: Bool) {
@@ -542,6 +544,7 @@ final class NewTaskPane {
         shownControls = controlsShown()
         let harness = chosenHarness
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: harness?.displayName)
+        ComposerKeys.tell(card.field, sending: "Press %@ to start the task", with: ComposerSendKeys.shared.choice.keys)
         let options = optionsNow()
         card.leading.children.clear()
         attachments.show(policy: options?.input)

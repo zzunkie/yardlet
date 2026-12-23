@@ -265,7 +265,7 @@ final class ConversationTimeline {
                 activeQuestionKeys.insert(Self.questionCardKey(for: turn, questions: waiting, isAnswered: false))
             }
             if front == nil, let first = turn.requests.first {
-                front = card(for: first, in: turn, answeredByComposerKeys: answersFromComposer)
+                front = card(for: first, in: turn, composerKeys: answersFromComposer ? ComposerSendKeys.shared.choice.keys : nil)
             }
             pendingCount += turn.requests.count
             if let element = drawn[turn.id] {
@@ -343,15 +343,15 @@ final class ConversationTimeline {
     }
 
     private func card(for request: ConversationRequest, in turn: ConversationTurn,
-                      answeredByComposerKeys: Bool = false) -> RequestCard {
+                      composerKeys: SendShortcut? = nil) -> RequestCard {
         let key = turn.id + "\n" + request.id
         if let card = cards[key] {
-            card.update(request, respond: respond, note: requestNote, answeredByComposerKeys: answeredByComposerKeys)
+            card.update(request, respond: respond, note: requestNote, composerKeys: composerKeys)
             card.confirm = confirmAnswer
             return card
         }
         let card = RequestCard(request: request, respond: respond, note: requestNote, workspaceURL: workspaceURL, links: placedLinks,
-                               answeredByComposerKeys: answeredByComposerKeys)
+                               composerKeys: composerKeys)
         card.confirm = confirmAnswer
         cards[key] = card
         return card

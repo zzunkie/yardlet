@@ -125,7 +125,7 @@ enum ComposerFollowUps {
         return row
     }
 
-    static func menu(policy: FollowUpPolicy, returnMode: FollowUpMode, canSteer: Bool,
+    static func menu(policy: FollowUpPolicy, returnMode: FollowUpMode, canSteer: Bool, keys: SendShortcut,
                      pause: (title: String, action: @MainActor () -> Void)? = nil,
                      send: @escaping @MainActor (FollowUpMode) -> Void) -> MenuFlyout {
         let menu = MenuFlyout()
@@ -133,7 +133,6 @@ enum ComposerFollowUps {
         if let pause {
             menu.items.append(ComposerParts.menuItem(pause.title, action: pause.action))
         }
-        let keys = SendShortcut.return
         menu.items.append(ComposerParts.menuItem(FollowUpPolicy.afterTurnPhrase, glyph: ComposerParts.Glyph.queue,
                                                  keys: returnMode == .queue ? keys.sendSymbol : keys.alternateSymbol) {
             send(.queue)

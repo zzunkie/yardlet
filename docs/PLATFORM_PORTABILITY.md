@@ -258,7 +258,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`AppModel.interrupt`). When the card is too narrow for one row, the controls on the right move to a second row, in
   New task's composer as in a task's. The card casts the Mac's two shadows (`WinUI/CardShadow.swift`), deeper while its text has the focus,
   when it also has the Mac's accent border and halo; its text grows to 8 lines, 10 in New task's. While a turn runs, Enter sends as the follow-up setting says, steered into the turn or
-  queued for after it, Ctrl+Enter sends the other way, and the queue-or-steer button beside Stop chooses either; the
+  queued for after it, Ctrl+Enter sends the other way (Ctrl+Shift+Enter once Ctrl+Enter is the key that sends), and the queue-or-steer button beside Stop chooses either; the
   queued messages stand above the text with the Mac's actions for each (`ComposerQueueChip`), and Escape denies a
   waiting tool approval or stops the turn. "+" at the start of the bottom row adds files or photos and folders
   through Windows' own dialog, and a paste of copied files or of a picture with no text joins the draft rather than
@@ -284,7 +284,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   comes back to it and the card says why, as the line above the card says that the task's folder is gone
   (`TaskFolderMissing`) once the task is shown or the window comes to the front. The composer redraws its controls
   only when what they show changes, not for every event a turn streams. As in the Mac's composer and the harnesses'
-  own apps, Enter sends and Shift+Enter starts a new line (`WinUI/ComposerKeys.swift`); New task has the same field
+  own apps, Enter sends and Shift+Enter starts a new line, unless Send shortcut in Settings asks for Ctrl+Enter, always
+  or for a text of more than one line (`WinUI/ComposerKeys.swift`); New task has the same field
   and Send, and a host's window the same card and chips (`WinUI/RemoteComposer.swift`). New task, under Home (`WinUI/NewTaskPane.swift`), is the Mac's home and starts a task
   as the Mac's does, from the Mac's home draft. Over it are the projects as the Mac's home lists them
   (`WinUI/NewTaskHomeListsView.swift`, from the engine's `NewTaskHomeListsProjection` and `NewTaskHomeListsLayout` over
