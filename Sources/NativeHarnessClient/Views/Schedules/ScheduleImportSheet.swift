@@ -74,7 +74,7 @@ struct ScheduleImportSheet: View {
 
     private func toggle(_ id: String) {
         guard let listing, let item = listing.all.first(where: { $0.id == id }),
-              item.canImport, !listing.isImported(item) else { return }
+              listing.canChoose(item) else { return }
         if selection.contains(id) { selection.remove(id) } else { selection.insert(id) }
     }
 
@@ -94,13 +94,7 @@ struct ScheduleImportSheet: View {
 
     private func row(_ item: ImportableSchedule, listing: ScheduleImportListing) -> some View {
         let imported = listing.isImported(item)
-        let notes = OtherAppScheduleImport.notes(for: item, linkedTask: listing.linkedTasks[item.id], isImported: imported)
-        let detail = [
-            item.trigger.map { ScheduleText.summary($0, now: now) } ?? item.rule ?? "",
-            item.workspacePath.map { ProjectSidebarPresentation.abbreviatedPath(for: URL(filePath: $0)) }
-                ?? (listing.linkedTasks[item.id] != nil ? L10n.string("Continues its task") : L10n.string("Chat (no project)")),
-            stateText(item),
-        ].filter { !$0.isEmpty }.joined(separator: " · ")
+        let notes = listing.notes(on: item), detail = listing.detail(of: item, now: now)
         return HStack(alignment: .top, spacing: 10) {
             Toggle(item.name, isOn: Binding(
                 get: { imported || selection.contains(item.id) },
@@ -132,11 +126,6 @@ struct ScheduleImportSheet: View {
         .help(item.name)
     }
 
-    private func stateText(_ item: ImportableSchedule) -> String {
-        if case let .once(moment)? = item.trigger, moment <= now { return L10n.string("Past") }
-        return item.isEnabled ? L10n.string("On") : L10n.string("Off")
-    }
-
     private func doneNote(_ count: Int) -> some View {
         Label {
             Text(L10n.format("Imported %lld.", Int64(count)) + " " + L10n.string(
@@ -152,7 +141,7 @@ struct ScheduleImportSheet: View {
     }
 
     private var footer: some View {
-        let chosen = (listing?.all ?? []).filter { selection.contains($0.id) && $0.canImport && listing?.isImported($0) == false }
+        let chosen = listing?.chosen(selection) ?? []
         return HStack(spacing: 10) {
             Text(L10n.format("%lld selected", Int64(chosen.count)))
                 .font(.yardlet(.callout, scale: interfaceScale)).foregroundStyle(.secondary)

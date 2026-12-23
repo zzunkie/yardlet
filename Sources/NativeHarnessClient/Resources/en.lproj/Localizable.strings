@@ -2549,6 +2549,7 @@
 "Import Schedules from Other Apps…" = "Import Schedules from Other Apps…";
 "Scheduled tasks in the Claude app and Codex automations. Importing copies them; the originals stay as they are." = "Scheduled tasks in the Claude app and Codex automations. Importing copies them; the originals stay as they are.";
 "Neither the Claude app nor the Codex app has scheduled tasks on this Mac." = "Neither the Claude app nor the Codex app has scheduled tasks on this Mac.";
+"Neither the Claude app nor the Codex app has scheduled tasks on this PC." = "Neither the Claude app nor the Codex app has scheduled tasks on this PC.";
 "Codex app" = "Codex app";
 "Continues its task" = "Continues its task";
 "Past" = "Past";

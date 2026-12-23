@@ -17,6 +17,7 @@ final class SchedulesPane {
     private var generation = 0
     private var shown: String?
     private var editor: ScheduleEditorDialog?
+    private lazy var importPane = ScheduleImportPane(model: model, log: log)
 
     private static let rowHeight: Double = 44
 
@@ -53,7 +54,7 @@ final class SchedulesPane {
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 0, top: 0, right: 1, bottom: 0)
         let column = Grid()
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
             column.rowDefinitions.append(row)
@@ -65,15 +66,16 @@ final class SchedulesPane {
         title.foreground = WindowsTheme.text.brush
         title.margin = Thickness(left: 16, top: 20, right: 16, bottom: 10)
         column.children.append(title)
-        let create = Button()
-        SidebarStyle.stylePlain(create)
-        create.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 6)
-        create.height = SidebarStyle.rowHeight
-        create.content = Self.actionLine("\u{E710}", L10n.string("New scheduled task"))
-        try? AutomationProperties.setName(create, L10n.string("New scheduled task"))
-        create.click.addHandler { [weak self] _, _ in self?.openEditor(for: nil) }
+        let create = Self.action("\u{E710}", L10n.string("New scheduled task")) { [weak self] in self?.openEditor(for: nil) }
         try? Grid.setRow(create, 1)
         column.children.append(create)
+        let bring = Self.action("\u{E8B6}", L10n.string("Import Schedules from Other Apps…")) { [weak self] in
+            guard let self else { return }
+            self.importPane.present(over: self.view)
+        }
+        bring.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 6)
+        try? Grid.setRow(bring, 2)
+        column.children.append(bring)
         let scroller = ScrollViewer()
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
@@ -81,10 +83,21 @@ final class SchedulesPane {
         list.spacing = 1
         try? AutomationProperties.setName(list, L10n.string("Scheduled tasks"))
         scroller.content = list
-        try? Grid.setRow(scroller, 2)
+        try? Grid.setRow(scroller, 3)
         column.children.append(scroller)
         frame.child = column
         return frame
+    }
+
+    private static func action(_ glyph: String, _ title: String, perform: @escaping @MainActor () -> Void) -> Button {
+        let button = Button()
+        SidebarStyle.stylePlain(button)
+        button.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
+        button.height = SidebarStyle.rowHeight
+        button.content = actionLine(glyph, title)
+        try? AutomationProperties.setName(button, title)
+        button.click.addHandler { _, _ in perform() }
+        return button
     }
 
     private static func actionLine(_ glyph: String, _ title: String) -> FrameworkElement {

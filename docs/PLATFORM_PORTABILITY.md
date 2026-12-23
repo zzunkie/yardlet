@@ -340,7 +340,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Unarchive (`AppModel.unarchive`) puts the task back in the sidebar and shows it.
 - **Scheduled tasks.** Scheduled tasks, under Home at the top of the sidebar as on the Mac, opens the Mac's schedules
   screen in the main window (`WinUI/SchedulesPane.swift`, over the engine's `ScheduledTaskCenter`): New scheduled
-  task, then the schedules by the day they run next (`ScheduleListSections`, `ScheduleText`), the Claude sessions' own
+  task and Import Schedules from Other Apps… (`WinUI/ScheduleImportPane.swift`, over the Mac's
+  `OtherAppScheduleCatalog`), then the schedules by the day they run next (`ScheduleListSections`, `ScheduleText`), the Claude sessions' own
   schedules, and Off and Completed folded, with Delete All… on Completed; each row has the harness's mark, the next
   run, its state and a menu with Run now, Pause or Resume, Edit… and Delete…. The chosen one's page has the same
   buttons, the notice of a schedule that turned itself off or came from another app, its details, instructions and
@@ -348,8 +349,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   page reads too). New scheduled task and Edit… open the Mac's editor as a dialog over `ScheduleDraft`
   (`WinUI/ScheduleEditorDialog.swift`): name, instructions, daily, weekly, every few hours or once, with times picked
   from menus of hours and five-minute steps, and each run as a new task in a project or chat with its harness, or
-  continuing a task. Importing schedules
-  from other apps, and a new task's model and account in the editor, are the Mac's alone so far.
+  continuing a task. A new task's model and account in the editor are the Mac's alone so far.
 - **Import conversation.** Import conversation…, New task's link as on the Mac's home, opens a dialog over the window
   with the Mac's sheet's look (`WinUI/ImportConversationPane.swift`) and continues a conversation a harness's own CLI
   or app started, as the Mac's File › Import conversation… does (docs/NATIVE_SESSION_STORAGE.md, "Importing

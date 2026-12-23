@@ -15,7 +15,7 @@ final class OtherAppImportPane {
     private let scroller = ScrollViewer()
     private let list = StackPanel()
     private let errors = StackPanel()
-    private let status = OtherAppImportPane.detail("")
+    private let status = ImportListParts.detail("")
     private var dialog: ContentDialog?
     private var listing = OtherAppConversations()
     private var rows: [Row] = []
@@ -45,9 +45,8 @@ final class OtherAppImportPane {
     private func make() {
         stack.spacing = 12
         stack.width = 660
-        let words = Self.text(L10n.string("Conversations from the Claude and Codex apps, Claude Code and Codex run elsewhere, and Antigravity CLI. Their history stays where it is."))
-        words.foreground = WindowsTheme.secondaryText.brush
-        stack.children.append(words)
+        stack.children.append(ImportListParts.introduction(L10n.string(
+            "Conversations from the Claude and Codex apps, Claude Code and Codex run elsewhere, and Antigravity CLI. Their history stays where it is.")))
 
         let top = Grid()
         SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto])
@@ -61,14 +60,8 @@ final class OtherAppImportPane {
         top.children.append(pickers)
         stack.children.append(top)
 
-        list.spacing = 2
-        list.margin = Thickness(left: 4, top: 4, right: 14, bottom: 4)
-        scroller.height = 360
-        scroller.content = list
-        scroller.background = WindowsTheme.subtleFill.brush
-        scroller.cornerRadius = ConversationStyle.corners(8)
+        ImportListParts.place(list, in: scroller, named: L10n.string("Import Conversations from Other Apps"))
         scroller.viewChanged.addHandler { [weak self] _, _ in self?.drawMoreIfNeeded() }
-        try? AutomationProperties.setName(scroller, L10n.string("Import Conversations from Other Apps"))
         stack.children.append(scroller)
         errors.spacing = 4
         stack.children.append(errors)
@@ -182,18 +175,13 @@ final class OtherAppImportPane {
         boxes = [:]
         drawn = 0
         if rows.isEmpty {
-            let words = Self.detail(isLoading ? L10n.string("Loading…")
-                : L10n.string("No conversations are open in the Claude or Codex app or Antigravity CLI."))
-            words.margin = Thickness(left: 12, top: 24, right: 12, bottom: 24)
-            words.horizontalAlignment = .center
-            list.children.append(words)
+            list.children.append(ImportListParts.empty(isLoading ? L10n.string("Loading…")
+                : L10n.string("No conversations are open in the Claude or Codex app or Antigravity CLI.")))
         }
         drawMore()
         errors.children.clear()
         for error in [listing.codexError, listing.antigravityError].compactMap({ $0 }) {
-            let line = Self.detail(error)
-            line.foreground = ComposerParts.orange.brush
-            errors.children.append(line)
+            errors.children.append(ImportListParts.warning(error))
         }
         errors.visibility = errors.children.size == 0 ? .collapsed : .visible
         showState()
@@ -209,11 +197,7 @@ final class OtherAppImportPane {
         for row in rows[drawn..<min(rows.count, drawn + Self.step)] {
             switch row {
             case let .heading(name):
-                let words = Self.detail(name)
-                words.fontWeight = UWP.FontWeight(weight: 600)
-                words.margin = Thickness(left: 8, top: 10, right: 8, bottom: 2)
-                try? AutomationProperties.setHeadingLevel(words, .level2)
-                list.children.append(words)
+                list.children.append(ImportListParts.heading(name))
             case let .conversation(conversation):
                 list.children.append(line(conversation, now: now))
             }
@@ -228,17 +212,7 @@ final class OtherAppImportPane {
             : RelativeTime.ago(conversation.updatedAt, relativeTo: now)
         let place = [ProjectSidebarPresentation.abbreviatedPath(for: conversation.workspaceURL), updated]
             .compactMap { $0 }.joined(separator: " · ")
-        let words = StackPanel()
-        words.spacing = 2
-        words.children.append(ComposerParts.label(conversation.title, size: 13, color: WindowsTheme.text, weight: 500))
-        words.children.append(ComposerParts.label(place, size: 11, color: WindowsTheme.secondaryText))
-        if let failure = failures[id] {
-            let line = Self.detail(failure)
-            line.foreground = ComposerParts.orange.brush
-            words.children.append(line)
-        }
         let box = CheckBox()
-        box.minWidth = 0
         box.isChecked = existing != nil || selection.contains(id)
         box.isEnabled = existing == nil && progress == nil
         let summary: [String?] = [conversation.title, conversation.harness.displayName, place,
@@ -247,27 +221,18 @@ final class OtherAppImportPane {
         try? AutomationProperties.setName(box, summary.compactMap { $0 }.joined(separator: ", "))
         box.click.addHandler { [weak self] sender, _ in self?.choose(id, (sender as? CheckBox)?.isChecked == true) }
         if existing == nil { boxes[id] = box }
-        let row = Grid()
-        row.columnSpacing = 10
-        row.padding = Thickness(left: 8, top: 5, right: 8, bottom: 5)
-        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        var parts: [FrameworkElement?] = [box, HarnessIcon.element(for: conversation.harness, size: 16), words, nil]
+        var trailing: FrameworkElement?
         if let existing {
             let open = ComposerParts.control(title: L10n.string("Open in Yardlet"), name: L10n.string("Open in Yardlet"))
             open.click.addHandler { [weak self] _, _ in self?.open(existing.id) }
             open.isEnabled = progress == nil
-            parts[3] = open
+            trailing = open
         } else if conversation.isOpenElsewhere {
-            parts[3] = Self.detail(L10n.string("Open in another app"))
+            trailing = ImportListParts.detail(L10n.string("Open in another app"))
         }
-        for (column, part) in parts.enumerated() {
-            guard let part else { continue }
-            part.verticalAlignment = .center
-            try? Grid.setColumn(part, Int32(column))
-            row.children.append(part)
-        }
-        try? ToolTipService.setToolTip(words, conversation.title)
-        return row
+        return ImportListParts.row(title: conversation.title, detail: place,
+                                   notes: failures[id].map { [ImportListParts.warning($0)] } ?? [],
+                                   harness: conversation.harness, box: box, trailing: trailing)
     }
 
     private func open(_ id: UUID) {
@@ -325,19 +290,5 @@ final class OtherAppImportPane {
             showPickers()
             showList()
         }
-    }
-
-    private static func text(_ words: String) -> TextBlock {
-        let block = TextBlock()
-        block.text = words
-        block.textWrapping = .wrap
-        return block
-    }
-
-    private static func detail(_ words: String) -> TextBlock {
-        let block = text(words)
-        block.fontSize = 12
-        block.foreground = WindowsTheme.secondaryText.brush
-        return block
     }
 }

@@ -2447,6 +2447,7 @@
 "Import Schedules from Other Apps…" = "从其他应用导入定时任务…";
 "Scheduled tasks in the Claude app and Codex automations. Importing copies them; the originals stay as they are." = "来自 Claude 应用的定时任务和 Codex 的自动化任务。导入会创建副本，原有任务保持不变。";
 "Neither the Claude app nor the Codex app has scheduled tasks on this Mac." = "此 Mac 上的 Claude 应用和 Codex 应用中均没有定时任务。";
+"Neither the Claude app nor the Codex app has scheduled tasks on this PC." = "此电脑上的 Claude 应用和 Codex 应用中均没有定时任务。";
 "Codex app" = "Codex 应用";
 "Continues its task" = "继续原任务";
 "Past" = "过去";

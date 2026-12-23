@@ -2447,6 +2447,7 @@
 "Import Schedules from Other Apps…" = "다른 앱의 예약 가져오기…";
 "Scheduled tasks in the Claude app and Codex automations. Importing copies them; the originals stay as they are." = "Claude 앱의 예약된 작업과 Codex 자동화입니다. 가져오면 복사하고, 원래 예약은 그대로 둡니다.";
 "Neither the Claude app nor the Codex app has scheduled tasks on this Mac." = "이 Mac의 Claude 앱과 Codex 앱에 예약된 작업이 없습니다.";
+"Neither the Claude app nor the Codex app has scheduled tasks on this PC." = "이 PC의 Claude 앱과 Codex 앱에 예약된 작업이 없습니다.";
 "Codex app" = "Codex 앱";
 "Continues its task" = "그 작업에 이어서";
 "Past" = "지난 일정";

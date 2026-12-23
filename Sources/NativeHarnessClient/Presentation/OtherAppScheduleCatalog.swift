@@ -47,10 +47,11 @@ enum OtherAppScheduleCatalog {
 
     private static func promptFile(_ filePath: String?, id: String, home: URL) -> String? {
         var candidates: [URL] = []
-        if let filePath, filePath.hasPrefix("/"), filePath.hasSuffix("/SKILL.md") {
+        if let filePath, PathRules.current.isAbsolute(filePath), !PathRules.current.isNetworkOrDevice(filePath),
+           URL(filePath: filePath).lastPathComponent == "SKILL.md" {
             candidates.append(URL(filePath: filePath))
         }
-        if !id.contains("/"), id != "..", id != "." {
+        if !id.contains(where: { $0 == "/" || $0 == "\\" }), id != "..", id != "." {
             candidates.append(home.appending(path: ".claude/scheduled-tasks/\(id)/SKILL.md"))
         }
         for file in candidates where isSmallRegularFile(file, limit: OtherAppScheduleImport.maximumPromptBytes) {
