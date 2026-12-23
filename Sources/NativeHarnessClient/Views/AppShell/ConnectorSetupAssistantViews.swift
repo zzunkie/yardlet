@@ -1,18 +1,6 @@
 import AppKit
 import SwiftUI
 
-struct ConnectorSetupProgress {
-    static let key = "YardletConnectorSetupOpened"
-
-    static func decode(_ text: String) -> Set<ConnectorSetupAssistant.StepID> {
-        Set(text.split(separator: ",").compactMap { ConnectorSetupAssistant.StepID(rawValue: String($0)) })
-    }
-
-    static func encode(_ steps: Set<ConnectorSetupAssistant.StepID>) -> String {
-        steps.map(\.rawValue).sorted().joined(separator: ",")
-    }
-}
-
 struct ConnectorSetupHeader: View {
     let title: String
     let assistant: ConnectorSetupAssistant

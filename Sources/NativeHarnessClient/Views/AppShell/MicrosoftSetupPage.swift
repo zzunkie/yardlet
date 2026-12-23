@@ -106,15 +106,11 @@ struct MicrosoftSetupPage: View {
     }
 
     private func mark(_ id: ConnectorSetupAssistant.StepID) {
-        var steps = opened
-        steps.insert(id)
-        openedSteps = ConnectorSetupProgress.encode(steps)
+        openedSteps = ConnectorSetupProgress.marked(id, in: openedSteps)
     }
 
     private func toggle(_ id: ConnectorSetupAssistant.StepID) {
-        var steps = opened
-        if steps.contains(id) { steps.remove(id) } else { steps.insert(id) }
-        openedSteps = ConnectorSetupProgress.encode(steps)
+        openedSteps = ConnectorSetupProgress.toggled(id, in: openedSteps)
     }
 
     private var savedApp: some View {

@@ -266,15 +266,11 @@ struct MailAccountSetupPage: View {
     }
 
     private func mark(_ step: ConnectorSetupAssistant.StepID) {
-        var opened = ConnectorSetupProgress.decode(openedSteps)
-        opened.insert(step)
-        openedSteps = ConnectorSetupProgress.encode(opened)
+        openedSteps = ConnectorSetupProgress.marked(step, in: openedSteps)
     }
 
     private func toggle(_ step: ConnectorSetupAssistant.StepID) {
-        var opened = ConnectorSetupProgress.decode(openedSteps)
-        if opened.contains(step) { opened.remove(step) } else { opened.insert(step) }
-        openedSteps = ConnectorSetupProgress.encode(opened)
+        openedSteps = ConnectorSetupProgress.toggled(step, in: openedSteps)
     }
 }
 

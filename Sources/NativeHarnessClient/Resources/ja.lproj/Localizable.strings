@@ -2053,6 +2053,13 @@
 "A code to scan with your phone, or a link for Yardlet on another computer." = "スマートフォンでスキャンするコード、または別のコンピュータの Yardlet 用リンクです。";
 "%@ wants to connect to this Mac" = "%@ がこの Mac への接続を求めています";
 "%@ wants to connect to this computer" = "%@ がこのコンピューターへの接続を求めています";
+"Yardlet calls Apple's App Store Connect API itself with your API key, which stays on this computer, sealed for your Windows account. No other company's server holds it." = "Yardlet は、あなたの API キーを使って Apple の App Store Connect API を直接呼び出します。キーはあなたの Windows アカウント用に暗号化してこのコンピュータに保存され、他社のサーバーに保存されることはありません。";
+"Yardlet keeps the key on this computer, sealed for your Windows account, and reads your app list once to check it." = "Yardlet はキーをあなたの Windows アカウント用に暗号化してこのコンピュータに保存し、確認のためにアプリ一覧を 1 回読み取ります。";
+"Yardlet keeps the key on this computer, sealed for your Windows account. App Store Connect won't let you download it again, so keep a copy somewhere safe if you need one." = "Yardlet はキーをあなたの Windows アカウント用に暗号化してこのコンピュータに保存します。App Store Connect から同じキーを再度ダウンロードすることはできないため、必要な場合は安全な場所にコピーを保管してください。";
+"Move to Recycle Bin" = "ごみ箱に入れる";
+"Move %@ to the Recycle Bin?" = "「%@」をごみ箱に入れますか？";
+"Yardlet couldn't move the file to the Recycle Bin: %@" = "Yardlet はファイルをごみ箱に入れられませんでした: %@";
+"App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account." = "App Credentials → Client ID と Client Secret を確認します。シークレットはあなたの Windows アカウント用に暗号化してこのコンピュータに保存されます。";
 "Link code" = "リンクコード";
 "Allow it if the phone shows the same number." = "スマートフォンに同じ番号が表示されている場合は許可してください。";
 "Sign in with %@" = "%@ でサインイン";

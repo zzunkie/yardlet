@@ -715,10 +715,18 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
 - **Windows:** Settings › Connectors (`WinUI/ConnectorSettings.swift`) draws the same list, rows, state words, switch,
   action and `…` menu from `ConnectorSettingsProjection`, and the claude.ai account connectors switch. Its Add connector
   dialog (`WinUI/ConnectorAddDialog.swift`) has the search, "Connect in one click" (without the Mac's three data
-  services and Xcode), "Paste a key or token" (without App Store Connect and mail) and "Another MCP server". The composer's
+  services and Xcode), "Paste a key or token" (without mail), "Needs an OAuth app of your own" and "Another MCP server".
+  Google, Microsoft 365, Slack, Zoom and App Store Connect open a page of their own in it, with "All services" and Escape
+  to go back: the same steps, checks of what is typed, services per account and sign-in as the Mac's
+  (`WinUI/AccountConnectorPages.swift`, `SignInAppConnectorPages.swift`, `AppStoreConnectPage.swift`,
+  `ConnectorSetupParts.swift`, `ConnectorAccountList.swift`). A connector's "Set up…" and "accounts and services…" open
+  that page too. Two questions the Mac asks in a sheet or a dialog are asked in the page, because Windows shows one dialog
+  at a time: an account's OAuth client and its removal. The steps, their progress, the account rows' rules and what
+  the pages do are shared (`Presentation/ConnectorSetupAssistant.swift`, `ConnectorSetupProgress`, `ServiceAccountRow`,
+  `ConnectorSetupActions`). The composer's
   "+" has "Connectors" with Manage connectors, Add connectors, the per-task switches, Reconnect or Connect, and the
   harness's own servers, read-only (`WinUI/ComposerAttachments.swift`, from `AppModel.composerConnectorList`). Not there
-  yet: "You use these elsewhere", the Google, Microsoft 365, Slack and Zoom pages, registries, program pages and icons.
+  yet: "You use these elsewhere", the Google page's Yardlet Calendar and Mailbox part, registries, program pages and icons.
 
 What the person does (per service):
 
@@ -928,9 +936,9 @@ server, and the per-task switch and tool row labels work as for other connectors
 - **Tokens** (Apple's "Generating Tokens for API Requests"): header `alg: ES256`, `kid` (key ID) and `typ: JWT`; payload
   `aud: appstoreconnect-v1`, `iat` and `exp`; `iss` (issuer ID) for a team key, and `sub: "user"` without `iss` for an
   individual key. Apple's lifetime limit is 20 minutes, so tokens are made for 15 minutes, and a new one is made 1
-  minute before the old one ends. The signature is P-256's R‖S (64 bytes). The engine has only the contract
-  (`ES256Signing`), and the CryptoKit implementation (`MacES256Signer`) is in the macOS layer. A build that cannot sign
-  has no App Store Connect in the directory.
+  minute before the old one ends. The signature is P-256's R‖S (64 bytes), made by
+  `AppStoreConnectSigner` behind the contract `ES256Signing`, with CryptoKit on the Mac and swift-crypto on Windows. A build
+  that cannot sign has no App Store Connect in the directory.
 - **Refusal:** on a 401, the request is sent once more with a new token. Another 401 means the key was revoked or an ID
   is wrong, so the connector becomes "Needs sign-in", and the row's action is "Set up…", which opens the page to enter
   the key again.
@@ -1197,7 +1205,7 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
   runs nothing a registry or another app's settings say on their own (the "Programs on this Mac" section). A remote
   server is still the simpler choice where a service has one, and the list shows remotes first.
 - Registry text is someone else's: it is shown as plain text and never reaches a model (the "Registries" section).
-- The loopback listener, Keychain, opening the browser, SHA-256, App Store Connect's ES256 signing (CryptoKit), EventKit
+- The loopback listener, Keychain, opening the browser, SHA-256, EventKit
   and Contacts, and the addresses of the privacy panes in System Settings belong to the macOS platform layer. Windows
   needs its own Credential Manager store and loopback listener under the same contract, and has no Mac data or Xcode
   connectors.
@@ -1223,7 +1231,7 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 | `Sources/NativeHarnessClient/Connectors/MicrosoftOAuth.swift`, `GraphAPI.swift` | Microsoft's endpoints per tenant, the app in the build, the person's app, permissions and grant checks, sign-in errors; the Graph client (headers, page links only into Graph, uploads) and shared shapes (`GraphShape`) | engine |
 | `Sources/NativeHarnessClient/Connectors/OutlookMailToolCatalog.swift`, `OutlookMailToolRunner.swift`, `OutlookCalendarToolCatalog.swift`, `OutlookCalendarToolRunner.swift`, `OutlookCalendarTransport.swift`, `OneDriveToolCatalog.swift`, `OneDriveToolRunner.swift`, `TeamsToolCatalog.swift`, `TeamsToolRunner.swift` | The Microsoft 365 tools, permissions and tools that ask; Graph requests and answers | engine |
 | `Sources/NativeHarnessClient/Connectors/MailServerPreset.swift`, `MailAccountTools.swift`, `IMAPMailTransport.swift` | Mail (IMAP): the services' servers and steps, the five tools and the one that asks, and the account's IMAP connection the tools and the mailbox share | engine |
-| `Sources/NativeHarnessClient/Connectors/AppStoreConnectAPI.swift`, `AppStoreConnectToolCatalog.swift`, `AppStoreConnectToolRunner.swift` | `.p8` keys and ES256 tokens (the `ES256Signing` contract), the key session (a new token after a 401), JSON:API requests, the 14 tools and those that ask | engine |
+| `Sources/NativeHarnessClient/Connectors/AppStoreConnectAPI.swift`, `AppStoreConnectToolCatalog.swift`, `AppStoreConnectToolRunner.swift` | `.p8` keys and ES256 tokens (the `ES256Signing` contract and `AppStoreConnectSigner`), the key session (a new token after a 401), JSON:API requests, the 14 tools and those that ask | engine |
 | `Sources/NativeHarnessClient/Connectors/MacDataStore.swift`, `MacDataToolCatalog.swift`, `MacDataToolRunner.swift`, `MacCalendarTransport.swift` | The Mac data store contract (`MacDataStoring`), permission states and error text; calendar, reminder and contact tools and running them; the Mac's calendars for the calendar | engine |
 | `Sources/NativeHarnessClient/Connectors/MCPStdioClient.swift`, `XcodeBridge.swift` | stdio MCP client (matching request IDs, cancellation, the reason from standard error), the child process channel, finding `mcpbridge` and the Xcode version | engine |
 | `Sources/NativeHarnessClient/Connectors/SlackAppManifest.swift` | The Slack app manifest and its create link | engine |
@@ -1236,9 +1244,9 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 | `Sources/YardletAgentTools/MCPServer.swift` | `listChanged: true`, the list the client got (`MCPToolListing`), watching the list and `notifications/tools/list_changed` (`watchToolList`) | engine |
 | `Sources/NativeHarnessClient/Adapters/Claude/ClaudeProcessTransport.swift` | `ENABLE_CLAUDEAI_MCP_SERVERS=false` | engine |
 | `Sources/NativeHarnessClient/Presentation/ConnectorSetupAssistant.swift` | "Set up in one go" step state, console links, values to copy, field checks | presentation |
-| `Sources/NativeHarnessClient/Presentation/Connectors/` | What Settings › Connectors shows, for the Mac and Windows: a connector's state word and order (`ConnectorSettingsState`), its row's detail, action, sign-in step and `…` menu, whether a service is added, and the address check for adding by URL (`ConnectorSettingsProjection`), and the Add connector directory's kinds, search and summaries (`ConnectorSetupGuide`) | engine |
+| `Sources/NativeHarnessClient/Presentation/Connectors/` | What Settings › Connectors shows, for the Mac and Windows: a connector's state word and order (`ConnectorSettingsState`), its row's detail, action, sign-in step and `…` menu, whether a service is added, and the address check for adding by URL (`ConnectorSettingsProjection`), the Add connector directory's kinds, search and summaries (`ConnectorSetupGuide`), which setup steps were opened (`ConnectorSetupProgress`), an account's row (`ServiceAccountRow`), and what the Slack, Zoom and App Store Connect pages do (`ConnectorSetupActions`) | engine |
 | `Sources/NativeHarnessClient/Connectors/OAuthLoopbackRequest.swift` | What the loopback listener answers: the callback path, the redirect URI for a port, reading a request's head, the 404 and the "Connected to Yardlet" page | engine |
-| `Sources/NativeHarnessClient/Platform/macOS/Connectors/` | Keychain store, loopback listener (Network.framework, fixed port choice), opening the browser, SHA-256, icon fetching and cache (`ConnectorIconStore`, including icons of apps on this Mac), the EventKit and Contacts implementation (`MacEventKitStore`; it does not ask without usage descriptions; addresses of the privacy panes in System Settings), CryptoKit ES256 (`MacES256Signer`) | macOS |
+| `Sources/NativeHarnessClient/Platform/macOS/Connectors/` | Keychain store, loopback listener (Network.framework, fixed port choice), opening the browser, SHA-256, icon fetching and cache (`ConnectorIconStore`, including icons of apps on this Mac), the EventKit and Contacts implementation (`MacEventKitStore`; it does not ask without usage descriptions; addresses of the privacy panes in System Settings) | macOS |
 | `Sources/NativeHarnessClient/Platform/Windows/WindowsConnectorCredentialStore.swift`, `WindowsOAuthUserAgent.swift` | DPAPI store, Winsock loopback listener, opening the browser, SHA-256 (swift-crypto) | Windows |
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorSettingsView.swift` | Settings → Connectors, the one-word state (`ConnectorSettingsState`), the "Set up in one go" cards | views |
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorAddSheet.swift` | The "Add connector" sheet, steps and links per service (`ConnectorSetupGuide`) | views |
@@ -1296,6 +1304,8 @@ Tests:
 - A debug build of the Windows app reads the same `YARDLET_CONNECTOR_QA_ADD`, `YARDLET_CONNECTOR_QA_FOLLOW_SIGN_IN`,
   `YARDLET_CONNECTOR_QA_MEMORY_CREDENTIALS` and `YARDLET_CONNECTOR_QA_REMOVE_ALL` (`ConnectorCenter+QA.swift`), so the
   mock server, run where Windows can reach it on `127.0.0.1`, checks its sign-in and calls the same way.
+  `YARDLET_CONNECTOR_QA_LIST=<file>` keeps the connector list in that file there, since a temporary home does not move
+  `~/.yardlet` on Windows.
 - `drive-codex.py`: puts the server into the Codex app-server of an empty temporary `CODEX_HOME` through the `config` of
   an ephemeral `thread/start`, and sends `mcpServerStatus/list` and `mcpServer/tool/call`.
 

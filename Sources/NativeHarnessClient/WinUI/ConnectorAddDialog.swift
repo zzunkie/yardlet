@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import UWP
 @preconcurrency import WindowsFoundation
 import WinUI
@@ -15,42 +16,153 @@ final class ConnectorAddDialog {
     private var failure: (row: String, message: String)?
     private var typed: [String: String] = [:]
     private var onClose: () -> Void = {}
+    private let windowHandle: @MainActor () -> UInt64
+    private let start: ConnectorPreset?
+    private let stage = Border()
+    private let directory = StackPanel()
+    private var page: (any ConnectorServicePage)?
+    private var generation = 0
+    private var showsOwnApps = false
 
     private static let customID = "custom"
+    private static let width = 540.0
+    private static let height = 460.0
 
-    init(center: ConnectorCenter, query: String = "") {
+    init(center: ConnectorCenter, start: ConnectorPreset? = nil, query: String = "",
+         windowHandle: @escaping @MainActor () -> UInt64) {
         self.center = center
+        self.start = start
+        self.windowHandle = windowHandle
         search.text = query
     }
 
     func show(in owner: FrameworkElement, onClose: @escaping () -> Void) {
         self.onClose = onClose
-        let content = StackPanel()
-        content.spacing = 10
-        content.width = 480
-        content.children.append(SettingsGroup.text(
+        directory.spacing = 10
+        directory.children.append(SettingsGroup.text(
             L10n.string("Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account.")))
         search.placeholderText = L10n.string("Search services")
         try? AutomationProperties.setName(search, L10n.string("Search services"))
         search.textChanged.addHandler { [weak self] _, _ in self?.draw() }
-        content.children.append(search)
-        let scroller = ScrollViewer()
-        scroller.content = list
-        scroller.maxHeight = 460
-        scroller.verticalScrollBarVisibility = .auto
-        scroller.horizontalScrollBarVisibility = .disabled
-        content.children.append(scroller)
+        directory.children.append(search)
+        directory.children.append(Self.scroller(list))
         list.spacing = 4
+        stage.width = Self.width
+        stage.keyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .escape, self.goBack() else { return }
+            args.handled = true
+        }
         dialog.title = L10n.string("Add connector")
-        dialog.content = content
+        _ = dialog.resources?.insert("ContentDialogMaxWidth", Self.width + 80)
+        dialog.content = stage
         dialog.closeButtonText = L10n.string("Done")
         dialog.xamlRoot = owner.xamlRoot
         dialog.requestedTheme = owner.actualTheme
-        draw()
+        if let start, Self.hasPage(start) { open(start) } else { showDirectory() }
         log.write("connector add: shown")
         Task {
             _ = try? await dialog.showAsync()?.get()
+            self.leavePage()
             self.onClose()
+        }
+    }
+
+    private static func scroller(_ content: FrameworkElement) -> ScrollViewer {
+        let scroller = ScrollViewer()
+        content.margin = Thickness(left: 0, top: 0, right: 14, bottom: 0)
+        scroller.content = content
+        scroller.maxHeight = height
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.horizontalScrollBarVisibility = .disabled
+        return scroller
+    }
+
+    private func goBack() -> Bool {
+        if page != nil {
+            guard start == nil else { return false }
+            showDirectory()
+            return true
+        }
+        if let expanded {
+            toggle(expanded)
+            return true
+        }
+        guard !query.isEmpty else { return false }
+        search.text = ""
+        return true
+    }
+
+    private func leavePage() {
+        page = nil
+        generation += 1
+    }
+
+    private func showDirectory() {
+        leavePage()
+        draw()
+        stage.child = directory
+    }
+
+    static func hasPage(_ preset: ConnectorPreset) -> Bool {
+        [.googleAccount, .microsoftAccount, .appStoreConnectKey].contains(preset.signIn) || preset.isZoom || preset.id == "slack"
+    }
+
+    private func makePage(_ preset: ConnectorPreset) -> any ConnectorServicePage {
+        switch preset.signIn {
+        case .googleAccount: GoogleConnectorPage(center: center, service: preset.localService)
+        case .microsoftAccount: MicrosoftConnectorPage(center: center, service: preset.localService)
+        case .appStoreConnectKey: AppStoreConnectPage(center: center, windowHandle: windowHandle)
+        default: preset.isZoom ? ZoomConnectorPage(center: center, product: preset) : SlackConnectorPage(center: center)
+        }
+    }
+
+    private func open(_ preset: ConnectorPreset) {
+        leavePage()
+        let page = makePage(preset)
+        self.page = page
+        let title = SettingsGroup.groupTitle(Self.title(of: preset), isFirst: true)
+        title.fontSize = 18
+        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        let subtitle = SettingsGroup.text(subtitle(of: preset))
+        if preset.signIn == .registeredClient { subtitle.foreground = ComposerParts.orange.brush }
+        let back = ConnectorSetupParts.link("‹ " + L10n.string("All services")) { [weak self] in self?.showDirectory() }
+        try? AutomationProperties.setName(back, L10n.string("All services"))
+        stage.child = ConnectorSetupParts.column(spacing: 10, [
+            back, ConnectorSetupParts.column(spacing: 2, [title, subtitle]), Self.scroller(page.view)
+        ])
+        log.write("connector add: page \(preset.id)")
+        follow()
+    }
+
+    private func follow() {
+        guard let page else { return }
+        generation += 1
+        let current = generation
+        withObservationTracking {
+            page.refresh()
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.follow()
+            }
+        }
+    }
+
+    private static func title(of preset: ConnectorPreset) -> String {
+        switch preset.signIn {
+        case .googleAccount: L10n.string("Connect Google")
+        case .microsoftAccount: L10n.string("Connect Microsoft 365")
+        default: preset.isZoom ? L10n.string("Connect Zoom") : L10n.format("Connect %@", preset.name)
+        }
+    }
+
+    private func subtitle(of preset: ConnectorPreset) -> String {
+        switch preset.signIn {
+        case .microsoftAccount:
+            center.microsoftBuiltInApp != nil ? L10n.string("Outlook, OneDrive, and Teams with one sign-in per account")
+                : L10n.string("Outlook, OneDrive, and Teams with one Microsoft app")
+        case .registeredClient: L10n.string("Needs an OAuth app of your own")
+        default: ConnectorSetupGuide.summary(preset, gitHubSignIn: center.canSignInToGitHub) ?? ""
         }
     }
 
@@ -62,16 +174,20 @@ final class ConnectorAddDialog {
         let oneClick = ConnectorSetupGuide.Kind.oneClick.presets(gitHubSignIn: gitHubSignIn)
             .filter { Self.offered($0, in: center) && ConnectorSetupGuide.matches($0, query: query) }
         let keys = ConnectorSetupGuide.Kind.key.presets(gitHubSignIn: gitHubSignIn)
-            .filter { ![.appStoreConnectKey, .mailPassword].contains($0.signIn) && ConnectorSetupGuide.matches($0, query: query) }
-        if !oneClick.isEmpty {
+            .filter { $0.signIn != .mailPassword && center.isAvailable($0) && ConnectorSetupGuide.matches($0, query: query) }
+        let microsoftSignsIn = center.microsoftBuiltInApp != nil && ConnectorSetupGuide.matchesMicrosoft(query: query)
+        let ownApps = ownAppRows()
+        if !oneClick.isEmpty || microsoftSignsIn {
             list.children.append(heading(L10n.string("Connect in one click")))
+            if microsoftSignsIn { list.children.append(microsoftRow()) }
             for preset in oneClick { list.children.append(presetRow(preset, kind: .oneClick)) }
         }
         if !keys.isEmpty {
             list.children.append(heading(L10n.string("Paste a key or token")))
             for preset in keys { list.children.append(presetRow(preset, kind: .key)) }
         }
-        if oneClick.isEmpty, keys.isEmpty {
+        if !ownApps.isEmpty { list.children.append(ownAppSection(ownApps)) }
+        if oneClick.isEmpty, keys.isEmpty, ownApps.isEmpty, !microsoftSignsIn {
             list.children.append(SettingsGroup.text(L10n.string("No service in the directory has that name. Add it by its address below.")))
         }
         list.children.append(heading(L10n.string("Another MCP server")))
@@ -82,6 +198,86 @@ final class ConnectorAddDialog {
         preset.signIn != .macPermission && center.isAvailable(preset)
     }
 
+    private func setUpRow(_ title: String, summary: String?, preset: ConnectorPreset?, action: String? = nil) -> UIElement {
+        let words = action ?? L10n.string("Set up…")
+        let button = SettingsGroup.button(words) { [weak self] in
+            if let preset { self?.open(preset) }
+        }
+        try? AutomationProperties.setName(button, title + ", " + words)
+        let row = SettingsGroup.row(title: title, description: summary, control: button).row
+        row.padding = Thickness(left: 0, top: 6, right: 0, bottom: 6)
+        return row
+    }
+
+    private func microsoftRow() -> UIElement {
+        let preset = ConnectorPreset.preset(id: "outlook-mail")
+        let signsIn = center.microsoftBuiltInApp != nil
+        return setUpRow(L10n.string("Microsoft 365 · Outlook, OneDrive, Teams"),
+                        summary: signsIn && center.microsoftAccounts.isEmpty
+                            ? L10n.string("Sign in with Microsoft · personal and work accounts")
+                            : preset.flatMap { ConnectorSettingsProjection.addSummary($0, in: center) },
+                        preset: preset, action: signsIn ? L10n.string("Connect") : nil)
+    }
+
+    private func ownAppRows() -> [UIElement] {
+        var rows: [UIElement] = []
+        if ConnectorSetupGuide.matchesGoogle(query: query), let gmail = ConnectorPreset.preset(id: "gmail") {
+            rows.append(googleNote())
+            rows.append(setUpRow(L10n.string("Google · Gmail, Calendar, Drive"),
+                                 summary: ConnectorSettingsProjection.addSummary(gmail, in: center), preset: gmail))
+        }
+        if center.microsoftBuiltInApp == nil, ConnectorSetupGuide.matchesMicrosoft(query: query) { rows.append(microsoftRow()) }
+        if let slack = ConnectorPreset.preset(id: "slack"), ConnectorSetupGuide.matches(slack, query: query) {
+            rows.append(setUpRow(slack.name, summary: ConnectorSettingsProjection.addSummary(slack, in: center), preset: slack))
+        }
+        if ConnectorSetupGuide.matchesZoom(query: query) {
+            let added = center.zoomConnectors.count
+            rows.append(setUpRow(L10n.string("Zoom · Meetings, Team Chat, Docs"),
+                                 summary: added > 0 ? L10n.format("%lld products added", Int64(added))
+                                     : L10n.string("A Zoom app of your own · reads only"),
+                                 preset: ConnectorPreset.preset(id: "zoom-meetings")))
+        }
+        return rows
+    }
+
+    private func ownAppSection(_ rows: [UIElement]) -> UIElement {
+        let title = L10n.string("Needs an OAuth app of your own")
+        let expander = Expander()
+        expander.header = title
+        expander.horizontalAlignment = .stretch
+        expander.horizontalContentAlignment = .stretch
+        expander.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
+        expander.content = ConnectorSetupParts.column(spacing: 2, [
+            SettingsGroup.text(L10n.string("These don't connect with a plain sign-in. A setup assistant takes you through registering the app with the service, then you paste its client ID here."))
+        ] + rows)
+        expander.isExpanded = showsOwnApps || !query.isEmpty
+        try? AutomationProperties.setName(expander, title)
+        guard query.isEmpty else { return expander }
+        expander.expanding.addHandler { [weak self] _, _ in self?.showsOwnApps = true }
+        expander.collapsed.addHandler { [weak self] _, _ in self?.showsOwnApps = false }
+        return expander
+    }
+
+    private func googleNote() -> UIElement {
+        let title = SettingsGroup.text(
+            L10n.string("Gmail, Google Calendar, and Google Drive can't be connected with a plain Google sign-in."), isTitle: true)
+        let name = L10n.string("Use claude.ai account connectors")
+        let toggle = SettingsGroup.toggle(named: name)
+        toggle.isOn = ClaudeAIConnectorPreference.isEnabled()
+        toggle.toggled.addHandler { sender, _ in
+            guard let toggle = sender as? ToggleSwitch else { return }
+            UserDefaults.yardlet.set(toggle.isOn, forKey: ClaudeAIConnectorPreference.key)
+        }
+        let card = ConnectorSetupParts.card([
+            title,
+            SettingsGroup.text(L10n.string("Create a Personal Mode client for each Google account you use with agent tools.")),
+            SettingsGroup.row(title: name, control: toggle).row
+        ])
+        card.borderBrush = ComposerParts.orange.brush
+        card.margin = Thickness(left: 0, top: 6, right: 0, bottom: 4)
+        return card
+    }
+
     private func heading(_ words: String) -> TextBlock {
         let block = SettingsGroup.groupTitle(words)
         block.margin = Thickness(left: 0, top: 12, right: 0, bottom: 2)
@@ -89,6 +285,9 @@ final class ConnectorAddDialog {
     }
 
     private func presetRow(_ preset: ConnectorPreset, kind: ConnectorSetupGuide.Kind) -> UIElement {
+        if Self.hasPage(preset) {
+            return setUpRow(preset.name, summary: ConnectorSettingsProjection.addSummary(preset, in: center), preset: preset)
+        }
         let panel = StackPanel()
         panel.spacing = 6
         panel.padding = Thickness(left: 0, top: 6, right: 0, bottom: 6)

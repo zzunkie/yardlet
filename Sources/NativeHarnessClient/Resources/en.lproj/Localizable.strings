@@ -4894,3 +4894,10 @@
 "Another process is using this Codex conversation. Try again when it finishes." = "Another process is using this Codex conversation. Try again when it finishes.";
 "Press Enter to close this window" = "Press Enter to close this window";
 "Yardlet runs this official command in a terminal window. You can answer its questions there, and closing the window stops it." = "Yardlet runs this official command in a terminal window. You can answer its questions there, and closing the window stops it.";
+"Yardlet calls Apple's App Store Connect API itself with your API key, which stays on this computer, sealed for your Windows account. No other company's server holds it." = "Yardlet calls Apple's App Store Connect API itself with your API key, which stays on this computer, sealed for your Windows account. No other company's server holds it.";
+"Yardlet keeps the key on this computer, sealed for your Windows account, and reads your app list once to check it." = "Yardlet keeps the key on this computer, sealed for your Windows account, and reads your app list once to check it.";
+"Yardlet keeps the key on this computer, sealed for your Windows account. App Store Connect won't let you download it again, so keep a copy somewhere safe if you need one." = "Yardlet keeps the key on this computer, sealed for your Windows account. App Store Connect won't let you download it again, so keep a copy somewhere safe if you need one.";
+"Move to Recycle Bin" = "Move to Recycle Bin";
+"Move %@ to the Recycle Bin?" = "Move %@ to the Recycle Bin?";
+"Yardlet couldn't move the file to the Recycle Bin: %@" = "Yardlet couldn't move the file to the Recycle Bin: %@";
+"App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account." = "App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account.";

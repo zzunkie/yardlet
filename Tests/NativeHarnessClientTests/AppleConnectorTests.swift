@@ -20,7 +20,7 @@ final class AppleConnectorTests: XCTestCase {
             repository: repository, credentials: credentials, http: http, userAgent: nil,
             sha256: MacOAuthUserAgent.sha256, clientVersion: "9.9", now: now)
         environment.appStoreConnect = FakeAppStoreConnect.base
-        environment.es256 = MacES256Signer()
+        environment.es256 = AppStoreConnectSigner()
         environment.timeZone = { Self.seoul }
         environment.macData = macData
         if let bridge {
@@ -51,7 +51,7 @@ final class AppleConnectorTests: XCTestCase {
     func testTokensAreSignedForTeamAndIndividualKeys() throws {
         let privateKey = P256.Signing.PrivateKey()
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let signer = MacES256Signer()
+        let signer = AppStoreConnectSigner()
         let team = try AppStoreConnectKey(id: "2x9r4hxf34", issuer: FakeAppStoreConnect.issuer.uppercased(),
                                           pem: privateKey.pemRepresentation, signer: signer)
         XCTAssertEqual(team.id, "2X9R4HXF34")

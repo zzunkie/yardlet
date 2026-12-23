@@ -1,0 +1,250 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class GoogleClientEntry {
+    let view = ConnectorSetupParts.column(spacing: 8)
+    var onChange: @MainActor () -> Void = {}
+    let id = ConnectorField(L10n.string("OAuth client ID")) { ConnectorSetupAssistant.validateGoogleClientID($0) }
+    private let secret = ConnectorField(L10n.string("Client secret"), isSecret: true) {
+        ConnectorSetupAssistant.validateGoogleSecret($0)
+    }
+
+    init(clientID: String = "") {
+        id.text = clientID
+        view.children.append(id.view)
+        view.children.append(secret.view)
+        id.onChange = { [weak self] in self?.onChange() }
+        secret.onChange = { [weak self] in self?.onChange() }
+    }
+
+    var draft: GoogleClientDraft { GoogleClientDraft(id: id.text, secret: secret.text) }
+
+    func clear() {
+        id.text = ""
+        secret.text = ""
+    }
+
+    static func personalMode() -> StackPanel {
+        ConnectorSetupParts.column(spacing: 3, [
+            ConnectorSetupParts.link(L10n.string("Create a Personal Mode client"), url: GoogleOAuth.personalModeURL),
+            SettingsGroup.text(L10n.string("Open Google Cloud with the account you want to connect, name the client Yardlet, then paste its client ID and secret."))
+        ])
+    }
+}
+
+@MainActor
+final class ConnectorAccountList {
+    let view = ConnectorSetupParts.column(spacing: 0)
+    private let center: ConnectorCenter
+    private let provider: ConnectorAccountProvider
+    private let card = StackPanel()
+    private var rows: [Row] = []
+
+    init(center: ConnectorCenter, provider: ConnectorAccountProvider) {
+        self.center = center
+        self.provider = provider
+        let border = Border()
+        border.background = WindowsTheme.elevated.brush
+        border.borderBrush = WindowsTheme.separator.brush
+        border.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        border.cornerRadius = ConversationStyle.corners(8)
+        border.padding = Thickness(left: 12, top: 0, right: 12, bottom: 0)
+        border.child = card
+        view.children.append(border)
+    }
+
+    func refresh() {
+        let accounts = center.accounts(provider).map { ServiceAccountRow($0, in: center) }
+        if rows.map(\.id) != accounts.map(\.id) {
+            let kept = Dictionary(uniqueKeysWithValues: rows.map { ($0.id, $0) })
+            card.children.clear()
+            rows = accounts.map { account in kept[account.id] ?? Row(id: account.id, center: center) }
+            for (index, row) in rows.enumerated() {
+                row.view.borderThickness = Thickness(left: 0, top: index == 0 ? 0 : 1, right: 0, bottom: 0)
+                card.children.append(row.view)
+            }
+        }
+        for (row, account) in zip(rows, accounts) { row.show(account) }
+        ConnectorSetupParts.show(view, when: !accounts.isEmpty)
+    }
+
+    @MainActor
+    private final class Row {
+        let id: UUID
+        let view = Border()
+        private let center: ConnectorCenter
+        private let content = ConnectorSetupParts.column(spacing: 6)
+        private let extra = StackPanel()
+        private let chips = WrappingRow(spacing: 6)
+        private var drawn: ServiceAccountRow?
+        private var entry: GoogleClientEntry?
+        private var work: ConnectorWork?
+
+        init(id: UUID, center: ConnectorCenter) {
+            self.id = id
+            self.center = center
+            view.borderBrush = WindowsTheme.separator.brush
+            view.padding = Thickness(left: 0, top: 10, right: 0, bottom: 10)
+            ConnectorSetupParts.show(extra, when: false)
+            view.child = ConnectorSetupParts.column(spacing: 8, [content, extra])
+        }
+
+        func show(_ row: ServiceAccountRow) {
+            guard row != drawn else { return }
+            drawn = row
+            content.children.clear()
+            let title = SettingsGroup.text(row.title, isTitle: true)
+            title.textWrapping = .noWrap
+            title.textTrimming = .characterEllipsis
+            title.verticalAlignment = .center
+            content.children.append(ConnectorSetupParts.ending(title, controls(row)))
+            chips.fill(row.chips.map { chip($0) })
+            content.children.append(chips.view)
+            for reason in row.reasons { content.children.append(ConnectorSetupParts.problem(reason)) }
+            for note in row.notes {
+                let line = SettingsGroup.text(note)
+                line.textWrapping = .noWrap
+                line.textTrimming = .characterEllipsis
+                try? ToolTipService.setToolTip(line, note)
+                content.children.append(line)
+            }
+            try? AutomationProperties.setName(view, row.name)
+        }
+
+        private func controls(_ row: ServiceAccountRow) -> [FrameworkElement] {
+            var controls: [FrameworkElement] = []
+            if let busyWord = row.busyWord {
+                controls = [ConnectorSetupParts.ring(12), SettingsGroup.text(busyWord),
+                            SettingsGroup.button(L10n.string("Cancel")) { [weak self] in
+                                guard let first = self?.drawn?.enabled.first else { return }
+                                self?.center.cancelConnect(first.id)
+                            }]
+            } else if let action = row.action {
+                let button = SettingsGroup.button(action.title) { [weak self] in self?.act() }
+                button.isEnabled = row.account.provider == .google || row.canSignIn
+                controls = [button]
+            }
+            return controls + [more(row)]
+        }
+
+        private func act() {
+            guard let row = drawn else { return }
+            if row.needsClient {
+                editClient()
+            } else if let first = row.enabled.first {
+                if row.account.address == nil { center.connect(first.id) } else { center.reconnect(first.id) }
+            }
+        }
+
+        private func more(_ row: ServiceAccountRow) -> Button {
+            let button = Button()
+            button.content = ComposerParts.glyph("\u{E712}", size: 14, color: WindowsTheme.text)
+            try? AutomationProperties.setName(button, L10n.format("More for %@", row.name))
+            let menu = MenuFlyout()
+            func add(_ title: String, action: @escaping @MainActor () -> Void) {
+                let item = MenuFlyoutItem()
+                item.text = title
+                item.click.addHandler { _, _ in action() }
+                menu.items.append(item)
+            }
+            if row.canReconnect, let first = row.enabled.first {
+                add(L10n.string("Reconnect")) { [weak self] in self?.center.reconnect(first.id) }
+            }
+            if row.account.provider == .google {
+                add(L10n.string("Change OAuth client for this account…")) { [weak self] in self?.editClient() }
+            }
+            if menu.items.size > 0 { menu.items.append(MenuFlyoutSeparator()) }
+            add(row.account.provider.removalWord) { [weak self] in self?.askRemoval() }
+            button.flyout = menu
+            return button
+        }
+
+        private func chip(_ chip: ServiceAccountRow.Chip) -> Button {
+            let button = Button()
+            let mark = ComposerParts.glyph(chip.isOn ? "\u{EC61}" : "\u{EA3A}", size: 12,
+                                           color: chip.isOn ? chip.state.map { ConnectorSettings.color($0) } ?? WindowsTheme.accent
+                                               : WindowsTheme.tertiaryText)
+            let name = SettingsGroup.text(chip.service.shortName)
+            name.foreground = (chip.isOn ? WindowsTheme.text : WindowsTheme.secondaryText).brush
+            var words: [FrameworkElement] = [mark, name]
+            if !chip.note.isEmpty { words.append(SettingsGroup.text(chip.note)) }
+            button.content = ConnectorSetupParts.line(spacing: 5, words)
+            button.padding = Thickness(left: 8, top: 3, right: 8, bottom: 3)
+            button.cornerRadius = ConversationStyle.corners(6)
+            ConnectorSetupParts.enable(button, chip.canPress)
+            button.click.addHandler { [weak self] _, _ in
+                guard let self else { return }
+                Task { await self.center.setService(chip.service, on: !chip.isOn, account: self.id) }
+            }
+            try? AutomationProperties.setName(button, chip.service.name + ", " + chip.value)
+            try? ToolTipService.setToolTip(button, chip.help)
+            return button
+        }
+
+        private func close() {
+            entry = nil
+            work = nil
+            extra.children.clear()
+            ConnectorSetupParts.show(extra, when: false)
+        }
+
+        private func isShowing(_ work: ConnectorWork?) -> Bool { work != nil && self.work === work }
+
+        private func open(_ contents: [UIElement]) {
+            extra.children.clear()
+            extra.children.append(ConnectorSetupParts.card(contents))
+            ConnectorSetupParts.show(extra, when: true)
+        }
+
+        private func askRemoval() {
+            guard let row = drawn else { return }
+            close()
+            let remove = SettingsGroup.button(L10n.string("Remove")) { [weak self] in
+                guard let self else { return }
+                self.center.removeAccount(self.id)
+            }
+            open([
+                SettingsGroup.text(L10n.format("Remove %@?", row.name), isTitle: true),
+                SettingsGroup.text(L10n.string("Tasks stop using its services, and Yardlet signs out of the account.")),
+                ConnectorSetupParts.ending(StackPanel(), [
+                    SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.close() }, remove
+                ])
+            ])
+        }
+
+        private func editClient() {
+            guard let row = drawn else { return }
+            close()
+            let entry = GoogleClientEntry(clientID: row.account.services.first?.googleOAuthClientID ?? "")
+            self.entry = entry
+            let work = ConnectorWork()
+            self.work = work
+            let save = ConversationStyle.prominentButton(
+                row.enabled.isEmpty ? L10n.string("Save") : L10n.string("Reconnect")
+            ) { [weak self, weak work] in
+                guard let draft = self?.entry?.draft, draft.valid else { return }
+                work?.run { [weak self, weak work] in
+                    guard let self else { return }
+                    try await self.center.saveGoogleClient(account: self.id, clientID: draft.id, secret: draft.secret)
+                    if let first = self.drawn?.enabled.first { self.center.reconnect(first.id) }
+                    if self.isShowing(work) { self.close() }
+                }
+            }
+            let update: @MainActor () -> Void = { [weak entry, weak work] in
+                ConnectorSetupParts.enable(save, entry?.draft.valid == true && work?.isBusy == false)
+            }
+            entry.onChange = update
+            work.onChange = update
+            update()
+            entry.id.focusWhenShown()
+            open([
+                GoogleClientEntry.personalMode(), entry.view,
+                ConnectorSetupParts.ending(work.problem, [
+                    work.ring, SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.close() }, save
+                ])
+            ])
+        }
+    }
+}

@@ -2053,6 +2053,13 @@
 "A code to scan with your phone, or a link for Yardlet on another computer." = "供手机扫描的二维码，或供另一台电脑上的 Yardlet 使用的链接。";
 "%@ wants to connect to this Mac" = "%@ 请求连接到此 Mac";
 "%@ wants to connect to this computer" = "%@ 请求连接到此电脑";
+"Yardlet calls Apple's App Store Connect API itself with your API key, which stays on this computer, sealed for your Windows account. No other company's server holds it." = "Yardlet 会使用你的 API 密钥直接调用 Apple 的 App Store Connect API。密钥为你的 Windows 账户加密后保留在这台电脑上，不会由任何第三方服务器保存。";
+"Yardlet keeps the key on this computer, sealed for your Windows account, and reads your app list once to check it." = "Yardlet 会为你的 Windows 账户加密密钥并保存在这台电脑上，然后读取一次你的 App 列表以进行验证。";
+"Yardlet keeps the key on this computer, sealed for your Windows account. App Store Connect won't let you download it again, so keep a copy somewhere safe if you need one." = "Yardlet 已为你的 Windows 账户加密密钥并保存在这台电脑上。App Store Connect 不支持再次下载，如需备份请妥善保存副本。";
+"Move to Recycle Bin" = "移到回收站";
+"Move %@ to the Recycle Bin?" = "要将 %@ 移到回收站吗？";
+"Yardlet couldn't move the file to the Recycle Bin: %@" = "Yardlet 无法将文件移到回收站：%@";
+"App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account." = "App Credentials → Client ID 和 Client Secret。密钥为你的 Windows 账户加密后保留在这台电脑上。";
 "Link code" = "连接码";
 "Allow it if the phone shows the same number." = "如果手机上显示相同的数字，请允许连接。";
 "Sign in with %@" = "使用 %@ 登录";

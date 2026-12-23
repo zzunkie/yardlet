@@ -1,7 +1,7 @@
-import CryptoKit
+import Crypto
 import Foundation
 
-struct MacES256Signer: ES256Signing {
+struct AppStoreConnectSigner: ES256Signing {
     func isPrivateKey(_ pem: String) -> Bool {
         (try? P256.Signing.PrivateKey(pemRepresentation: pem)) != nil
     }

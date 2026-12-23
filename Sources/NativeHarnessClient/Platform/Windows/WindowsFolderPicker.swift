@@ -8,8 +8,8 @@ enum WindowsFolderPicker {
     }
 
     @MainActor
-    static func chooseFile(window: UInt64, title: String) -> URL? {
-        choose(window: window, title: title, folders: false, multiple: false)?.first
+    static func chooseFile(window: UInt64, title: String, kind: String? = nil) -> URL? {
+        choose(window: window, title: title, folders: false, multiple: false, kind: kind)?.first
     }
 
     @MainActor
@@ -59,7 +59,7 @@ enum WindowsFolderPicker {
     }
 
     @MainActor
-    private static func choose(window: UInt64, title: String, folders: Bool, multiple: Bool) -> [URL]? {
+    private static func choose(window: UInt64, title: String, folders: Bool, multiple: Bool, kind: String? = nil) -> [URL]? {
         var classID = GUID(Data1: 0xDC1C_5A9C, Data2: 0xE88A, Data3: 0x4DDE,
                            Data4: (0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7))
         var interfaceID = GUID(Data1: 0xD57C_7288, Data2: 0xD4AD, Data3: 0x4768,
@@ -77,6 +77,14 @@ enum WindowsFolderPicker {
         if multiple { options |= FILEOPENDIALOGOPTIONS(FOS_ALLOWMULTISELECT.rawValue) }
         _ = calls.SetOptions(dialog, options)
         title.withCString(encodedAs: UTF16.self) { _ = calls.SetTitle(dialog, $0) }
+        if let kind {
+            "\(kind.uppercased()) (*.\(kind))".withCString(encodedAs: UTF16.self) { words in
+                "*.\(kind)".withCString(encodedAs: UTF16.self) { pattern in
+                    var type = COMDLG_FILTERSPEC(pszName: words, pszSpec: pattern)
+                    _ = calls.SetFileTypes(dialog, 1, &type)
+                }
+            }
+        }
         guard calls.Show(dialog, HWND(bitPattern: UInt(window))) >= 0 else { return nil }
 
         var results: UnsafeMutablePointer<IShellItemArray>?

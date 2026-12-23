@@ -1,0 +1,189 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+protocol ConnectorServicePage: AnyObject {
+    var view: StackPanel { get }
+    func refresh()
+}
+
+@MainActor
+final class SlackConnectorPage: ConnectorServicePage {
+    let view = ConnectorSetupParts.column(spacing: 12)
+    private let center: ConnectorCenter
+    private let clientID = ConnectorField(L10n.string("Slack client ID")) { ConnectorSetupAssistant.validateSlackClientID($0) }
+    private let secret = ConnectorField(L10n.string("Client secret"), isSecret: true) {
+        ConnectorSetupAssistant.validateSlackSecret($0)
+    }
+    private let savedID = ConnectorSetupParts.code("")
+    private let saved: Grid
+    private let entry: StackPanel
+    private let state = ConnectorStateLine()
+    private let work = ConnectorWork()
+    private let button: Button
+    private var isChanging = false
+    private var steps: ConnectorSetupSteps?
+
+    init(center: ConnectorCenter) {
+        self.center = center
+        let change = SettingsGroup.button(L10n.string("Change…")) {}
+        saved = ConnectorSetupParts.ending(savedID, [change])
+        savedID.verticalAlignment = .center
+        let details = Expander()
+        details.header = SettingsGroup.text(L10n.string("An app without PKCE also needs its client secret"))
+        details.content = secret.view
+        details.horizontalAlignment = .stretch
+        details.horizontalContentAlignment = .stretch
+        entry = ConnectorSetupParts.column([clientID.view, details])
+        button = ConversationStyle.prominentButton(L10n.string("Sign in to Slack")) {}
+        let signIn = ConnectorSetupParts.column(spacing: 6, [
+            ConnectorSetupParts.ending(state.view, [work.ring, button]), work.problem
+        ])
+        let steps = ConnectorSetupSteps(
+            title: L10n.string("Set up Slack"),
+            contents: [.slackCredentials: ConnectorSetupParts.column([saved, entry]), .slackSignIn: signIn],
+            canMark: { $0 == .slackCreate }, make: { [weak self] in self?.assistant })
+        self.steps = steps
+        view.children.append(ConnectorSetupParts.info(L10n.string("Yardlet uses Slack's own MCP server with a Slack app of yours. Yardlet's manifest makes the app: you pick a workspace and press Create, then paste one value here.")))
+        view.children.append(steps.view)
+        view.children.append(SettingsGroup.text(L10n.string("Slack lets Yardlet's app stay signed in while it is used; after 30 days without use, sign in again. Only apps made in your workspace, or listed in Slack's Marketplace, can use Slack's MCP server.")))
+        change.click.addHandler { [weak self] _, _ in self?.changeClient() }
+        button.click.addHandler { [weak self] _, _ in self?.signIn() }
+        clientID.onChange = { [weak self] in self?.refresh() }
+        secret.onChange = { [weak self] in self?.refresh() }
+        work.onChange = { [weak self] in self?.refresh() }
+    }
+
+    private var assistant: ConnectorSetupAssistant {
+        .slack(opened: ConnectorSetupSteps.opened,
+               clientEntered: clientID.isValid || center.slackConnector?.usesRegisteredClient == true,
+               connected: center.slackConnector?.status == .connected)
+    }
+
+    func refresh() {
+        steps?.refresh()
+        let slack = center.slackConnector
+        let usesSaved = slack?.usesRegisteredClient == true && !isChanging
+        savedID.text = slack?.oauthClientID ?? ""
+        ConnectorSetupParts.show(saved, when: usesSaved)
+        ConnectorSetupParts.show(entry, when: !usesSaved)
+        ConnectorSetupParts.show(state.view, when: slack != nil)
+        if let slack {
+            state.show(ConnectorSettingsState.make(slack, in: center), note: ConnectorSettingsState.note(slack, in: center),
+                       countsTools: true)
+        }
+        ConnectorSetupParts.show(button, when: !work.isBusy && (slack?.status != .connected || !usesSaved))
+        ConnectorSetupParts.enable(button, usesSaved
+            || (clientID.isValid && (secret.text.isEmpty || secret.isValid)))
+    }
+
+    private func changeClient() {
+        isChanging = true
+        clientID.text = center.slackConnector?.oauthClientID ?? ""
+        refresh()
+    }
+
+    private func signIn() {
+        let id = isChanging || center.slackConnector?.usesRegisteredClient != true ? clientID.text : ""
+        let secret = secret.text
+        work.run { [weak self] in
+            guard let self else { return }
+            try await self.center.signInToSlack(clientID: id, secret: secret)
+            self.isChanging = false
+            self.clientID.text = ""
+            self.secret.text = ""
+        }
+    }
+}
+
+@MainActor
+final class ZoomConnectorPage: ConnectorServicePage {
+    let view = ConnectorSetupParts.column(spacing: 12)
+    private let center: ConnectorCenter
+    private let clientID = ConnectorField(L10n.string("Zoom client ID")) { ConnectorSetupAssistant.validateZoomClientID($0) }
+    private let secret = ConnectorField(L10n.string("Client secret"), isSecret: true) {
+        ConnectorSetupAssistant.validateZoomSecret($0)
+    }
+    private let states = ConnectorSetupParts.column(spacing: 4)
+    private let work = ConnectorWork()
+    private let button: Button
+    private var lines: [UUID: ConnectorStateLine] = [:]
+    private var listed: [UUID] = []
+    private var products: Set<String>
+    private var steps: ConnectorSetupSteps?
+
+    init(center: ConnectorCenter, product: ConnectorPreset) {
+        self.center = center
+        products = Set(ConnectorSetupAssistant.zoomPresets.map(\.id)).union([product.id])
+        button = ConversationStyle.prominentButton(L10n.string("Sign in to Zoom")) {}
+        let picker = StackPanel()
+        picker.orientation = .horizontal
+        picker.spacing = 14
+        for preset in ConnectorSetupAssistant.zoomPresets {
+            let name = preset.name.replacingOccurrences(of: "Zoom ", with: "")
+            picker.children.append(ConnectorSetupParts.check(name, isOn: true, name: preset.name) { [weak self] isOn in
+                guard let self else { return }
+                if isOn { self.products.insert(preset.id) } else { self.products.remove(preset.id) }
+                self.refresh()
+            })
+        }
+        let steps = ConnectorSetupSteps(
+            title: L10n.string("Set up Zoom"),
+            contents: [
+                .zoomScopes: picker,
+                .zoomCredentials: ConnectorSetupParts.columns([clientID.view, secret.view], count: 2),
+                .zoomSignIn: ConnectorSetupParts.column(spacing: 6, [
+                    states, ConnectorSetupParts.ending(work.problem, [work.ring, button])
+                ])
+            ],
+            canMark: { $0 == .zoomCreate || $0 == .zoomScopes }, make: { [weak self] in self?.assistant })
+        self.steps = steps
+        view.children.append(ConnectorSetupParts.info(L10n.string("Yardlet uses Zoom's own MCP servers with a Zoom app of yours. One app serves Meetings, Team Chat, and Docs; Yardlet asks Zoom only to read.")))
+        view.children.append(steps.view)
+        view.children.append(SettingsGroup.text(L10n.string("Each Zoom product needs its license on your account. A product your plan lacks connects but its tools answer with Zoom's reason.")))
+        button.click.addHandler { [weak self] _, _ in self?.signIn() }
+        clientID.onChange = { [weak self] in self?.refresh() }
+        secret.onChange = { [weak self] in self?.refresh() }
+        work.onChange = { [weak self] in self?.refresh() }
+    }
+
+    private var picked: [ConnectorPreset] {
+        ConnectorSetupAssistant.zoomPresets.filter { products.contains($0.id) }
+    }
+
+    private var assistant: ConnectorSetupAssistant {
+        .zoom(opened: ConnectorSetupSteps.opened, products: picked,
+              clientEntered: (clientID.isValid && secret.isValid) || center.zoomConnectors.contains(where: \.usesRegisteredClient),
+              connected: center.zoomConnectors.contains { $0.status == .connected })
+    }
+
+    func refresh() {
+        steps?.refresh()
+        let added = center.zoomConnectors
+        if added.map(\.id) != listed {
+            listed = added.map(\.id)
+            states.children.clear()
+            for record in added {
+                let line = ConnectorStateLine(name: record.name)
+                lines[record.id] = line
+                states.children.append(line.view)
+            }
+        }
+        for record in added { lines[record.id]?.show(ConnectorSettingsState.make(record, in: center)) }
+        ConnectorSetupParts.show(button, when: !work.isBusy)
+        ConnectorSetupParts.enable(button, clientID.isValid && secret.isValid && !picked.isEmpty)
+    }
+
+    private func signIn() {
+        let products = picked
+        let id = clientID.text
+        let secret = secret.text
+        work.run { [weak self] in
+            guard let self else { return }
+            try await self.center.connectZoom(products, clientID: id, secret: secret)
+            self.clientID.text = ""
+            self.secret.text = ""
+        }
+    }
+}

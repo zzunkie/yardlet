@@ -60,7 +60,8 @@ final class SettingsPane {
         cliUpdates = CLIUpdateSettings(model: model, log: log, context: context)
         usage = TokenUsageSettings(model: model, log: log, context: context)
         connectors = model.connectorCenter.map {
-            ConnectorSettings(center: $0, externalAgents: WindowsAgentToolService.shared.externalAgents)
+            ConnectorSettings(center: $0, externalAgents: WindowsAgentToolService.shared.externalAgents,
+                              windowHandle: windowHandle)
         }
         browser = AppBrowser.isAvailable
             ? CatalogSettingRows(YardletSettingCatalog.rows(in: .browser, context: context()), log: log, context: context) : nil

@@ -24,9 +24,7 @@ struct AppStoreConnectSetupPage: View {
         _issuerID = State(initialValue: issuerID)
     }
 
-    private var keys: [ConnectorRecord] {
-        center.connectors.filter { $0.localService == .appStoreConnect }
-    }
+    private var keys: [ConnectorRecord] { center.appStoreConnectKeys }
 
     private var keyIDValidation: ConnectorSetupAssistant.Validation { ConnectorSetupAssistant.validateAppStoreKeyID(keyID) }
     private var issuerValidation: ConnectorSetupAssistant.Validation { ConnectorSetupAssistant.validateIssuerID(issuerID) }
@@ -43,7 +41,7 @@ struct AppStoreConnectSetupPage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label {
-                Text(L10n.string("Yardlet calls Apple's App Store Connect API itself with your API key, which stays in your keychain. No other company's server holds it."))
+                Text(AppStoreConnectWords.intro)
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
             } icon: {
@@ -80,19 +78,19 @@ struct AppStoreConnectSetupPage: View {
     private func trashQuestion(_ file: URL) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Label {
-                Text(L10n.format("Move %@ to the Trash?", file.lastPathComponent))
+                Text(AppStoreConnectWords.trashQuestion(file.lastPathComponent))
                     .font(.callout.weight(.medium))
             } icon: {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
             }
-            Text(L10n.string("Yardlet keeps the key in your keychain. App Store Connect won't let you download it again, so keep a copy somewhere safe if you need one."))
+            Text(AppStoreConnectWords.trashAdvice)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 Spacer(minLength: 6)
                 Button(L10n.string("Keep the File")) { connectedFile = nil }
-                Button(L10n.string("Move to Trash"), action: moveToTrash)
+                Button(AppStoreConnectWords.moveToTrash, action: moveToTrash)
                     .parityProminentButton()
             }
             .controlSize(.small)
@@ -176,15 +174,11 @@ struct AppStoreConnectSetupPage: View {
     }
 
     private func mark(_ id: ConnectorSetupAssistant.StepID) {
-        var steps = ConnectorSetupProgress.decode(openedSteps)
-        steps.insert(id)
-        openedSteps = ConnectorSetupProgress.encode(steps)
+        openedSteps = ConnectorSetupProgress.marked(id, in: openedSteps)
     }
 
     private func toggle(_ id: ConnectorSetupAssistant.StepID) {
-        var steps = ConnectorSetupProgress.decode(openedSteps)
-        if steps.contains(id) { steps.remove(id) } else { steps.insert(id) }
-        openedSteps = ConnectorSetupProgress.encode(steps)
+        openedSteps = ConnectorSetupProgress.toggled(id, in: openedSteps)
     }
 
     private func chooseFile() {
@@ -207,20 +201,11 @@ struct AppStoreConnectSetupPage: View {
         Task {
             defer { busy = false }
             do {
-                let pem = try String(contentsOf: keyFile, encoding: .utf8)
-                let record = try await center.addAppStoreConnectKey(privateKey: pem, keyID: keyID,
-                                                                    issuerID: team ? issuerID : nil)
-                await center.waitForConnection(record.id)
-                if center.record(record.id)?.status == .connected {
-                    connectedFile = keyFile
-                    self.keyFile = nil
-                    keyID = ""
-                    issuerID = ""
-                } else {
-                    error = center.failures[record.id]
-                }
-            } catch let failure as CocoaError where failure.code == .fileReadNoPermission || failure.code == .fileReadNoSuchFile {
-                error = L10n.string("Yardlet couldn't read that file. Choose it again.")
+                try await center.connectAppStoreConnect(keyFile: keyFile, keyID: keyID, issuerID: team ? issuerID : nil)
+                connectedFile = keyFile
+                self.keyFile = nil
+                keyID = ""
+                issuerID = ""
             } catch {
                 self.error = error.localizedDescription
             }
@@ -233,7 +218,7 @@ struct AppStoreConnectSetupPage: View {
         do {
             try trash(file)
         } catch {
-            self.error = L10n.format("Yardlet couldn't move the file to the Trash: %@", error.localizedDescription)
+            self.error = AppStoreConnectWords.trashFailure(error.localizedDescription)
         }
     }
 }

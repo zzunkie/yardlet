@@ -119,7 +119,7 @@ final class WindowsAgentToolService {
     private static func connectorEnvironment() -> ConnectorCenter.Environment {
         let info = Bundle.main.infoDictionary
         var environment = ConnectorCenter.Environment(
-            repository: FileConnectorRepository.live(),
+            repository: connectorList(),
             credentials: connectorCredentials(),
             http: URLSessionConnectorTransport(),
             userAgent: WindowsOAuthUserAgent(
@@ -131,12 +131,22 @@ final class WindowsAgentToolService {
         environment.googleBuiltInApp = GoogleOAuth.BuiltInApp.from(info: info)
         environment.microsoftBuiltInApp = MicrosoftOAuth.BuiltInApp.from(info: info)
         environment.gitHubClientID = GitHubDeviceSignIn.clientID(from: info)
+        environment.es256 = AppStoreConnectSigner()
         environment.copyToClipboard = { ConversationStyle.copy($0) }
         environment.registries = .live
         if let root = try? AppModel.windowsStorageRootURL() {
             environment.programFolders = root.appending(path: "ConnectorPrograms", directoryHint: .isDirectory)
         }
         return environment
+    }
+
+    private static func connectorList() -> any ConnectorRepository {
+#if DEBUG
+        if let file = ProcessInfo.processInfo.environment["YARDLET_CONNECTOR_QA_LIST"], !file.isEmpty {
+            return FileConnectorRepository(fileURL: URL(filePath: file))
+        }
+#endif
+        return FileConnectorRepository.live()
     }
 
     private static func connectorCredentials() -> any ConnectorCredentialStoring {

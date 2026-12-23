@@ -298,6 +298,7 @@ let package = Package(
         .testTarget(
             name: "YardletWindowsTests",
             dependencies: ["NativeHarnessClient", "YardletRemote", "YardletAgentTools",
+                           .product(name: "Crypto", package: "swift-crypto"),
                            .product(name: "SwiftTerm", package: "SwiftTerm")]
         )
     ] : []) + (engineOnly || windowsApp || linuxHost ? [] : [

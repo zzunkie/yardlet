@@ -2053,6 +2053,13 @@
 "A code to scan with your phone, or a link for Yardlet on another computer." = "휴대폰으로 찍을 코드나, 다른 컴퓨터의 Yardlet에서 열 링크를 만듭니다.";
 "%@ wants to connect to this Mac" = "%@ 기기가 이 Mac에 연결하려 합니다";
 "%@ wants to connect to this computer" = "%@ 기기가 이 컴퓨터에 연결하려 합니다";
+"Yardlet calls Apple's App Store Connect API itself with your API key, which stays on this computer, sealed for your Windows account. No other company's server holds it." = "Yardlet이 내 API 키로 Apple의 App Store Connect API를 직접 부릅니다. 키는 이 컴퓨터에만, 내 Windows 계정으로 암호화해 두고, 다른 회사의 서버로 가지 않습니다.";
+"Yardlet keeps the key on this computer, sealed for your Windows account, and reads your app list once to check it." = "Yardlet은 키를 내 Windows 계정으로 암호화해 이 컴퓨터에 두고, 키가 맞는지 앱 목록을 한 번 읽어 확인합니다.";
+"Yardlet keeps the key on this computer, sealed for your Windows account. App Store Connect won't let you download it again, so keep a copy somewhere safe if you need one." = "키는 내 Windows 계정으로 암호화해 이 컴퓨터에 저장했습니다. App Store Connect에서는 다시 내려받을 수 없으니, 사본이 필요하면 안전한 곳에 따로 두세요.";
+"Move to Recycle Bin" = "휴지통으로 옮기기";
+"Move %@ to the Recycle Bin?" = "%@ 파일을 휴지통으로 옮길까요?";
+"Yardlet couldn't move the file to the Recycle Bin: %@" = "파일을 휴지통으로 옮기지 못했습니다: %@";
+"App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account." = "App Credentials → Client ID와 Client Secret. secret은 내 Windows 계정으로 암호화해 이 컴퓨터에 보관합니다.";
 "Link code" = "확인 숫자";
 "Allow it if the phone shows the same number." = "휴대폰에 같은 숫자가 보이면 허용하세요.";
 "Sign in with %@" = "%@로 로그인";

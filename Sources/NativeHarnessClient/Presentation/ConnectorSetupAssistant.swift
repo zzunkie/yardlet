@@ -123,6 +123,14 @@ struct ConnectorSetupAssistant: Equatable {
 
     static var zoomPresets: [ConnectorPreset] { ConnectorPreset.all.filter(\.isZoom) }
 
+    private static var zoomCredentialsDetail: String {
+#if os(Windows)
+        return L10n.string("App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account.")
+#else
+        return L10n.string("App Credentials → Client ID and Client Secret. Your keychain keeps the secret.")
+#endif
+    }
+
     static func zoomScopeList(_ products: [ConnectorPreset]) -> String {
         products.flatMap { ($0.scope ?? "").split(separator: " ").map(String.init) }.joined(separator: "\n")
     }
@@ -140,7 +148,7 @@ struct ConnectorSetupAssistant: Equatable {
                  copies: [Copy(label: L10n.string("Scopes"), value: zoomScopeList(products))],
                  isDone: opened.contains(.zoomScopes) || clientEntered || connected),
             Step(id: .zoomCredentials, title: L10n.string("Paste the client ID and secret"),
-                 detail: L10n.string("App Credentials → Client ID and Client Secret. Your keychain keeps the secret."),
+                 detail: zoomCredentialsDetail,
                  isDone: clientEntered || connected),
             Step(id: .zoomSignIn, title: L10n.string("Sign in to Zoom"),
                  detail: L10n.string("Each product signs in once in your browser."), isDone: connected)
@@ -161,7 +169,7 @@ struct ConnectorSetupAssistant: Equatable {
                  detail: L10n.string("App Store Connect lets you download the .p8 file once. Yardlet reads the key ID from the file's name; a team key also needs the issuer ID shown above the keys."),
                  isDone: keyChosen),
             Step(id: .ascConnect, title: L10n.string("Connect"),
-                 detail: L10n.string("Yardlet keeps the key in your keychain and reads your app list once to check it."),
+                 detail: AppStoreConnectWords.connecting,
                  isDone: false)
         ])
     }

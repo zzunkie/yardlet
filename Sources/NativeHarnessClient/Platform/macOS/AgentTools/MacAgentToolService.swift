@@ -122,7 +122,7 @@ final class MacAgentToolService: NativeSurfaceResource {
         }
         connectorEnvironment.xcodeBridge = { XcodeBridge.locate() }
         connectorEnvironment.macData = MacEventKitStore.shared
-        connectorEnvironment.es256 = MacES256Signer()
+        connectorEnvironment.es256 = AppStoreConnectSigner()
         connectorEnvironment.registries = .live
         if let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first {
             connectorEnvironment.programFolders = caches

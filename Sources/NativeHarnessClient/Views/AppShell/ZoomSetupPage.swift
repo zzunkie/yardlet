@@ -16,9 +16,7 @@ struct ZoomSetupPage: View {
         _products = State(initialValue: Set(ConnectorSetupAssistant.zoomPresets.map(\.id)).union(product.map { [$0.id] } ?? []))
     }
 
-    private var added: [ConnectorRecord] {
-        center.connectors.filter { $0.preset?.isZoom == true }
-    }
+    private var added: [ConnectorRecord] { center.zoomConnectors }
 
     private var picked: [ConnectorPreset] {
         ConnectorSetupAssistant.zoomPresets.filter { products.contains($0.id) }
@@ -69,15 +67,11 @@ struct ZoomSetupPage: View {
     }
 
     private func mark(_ id: ConnectorSetupAssistant.StepID) {
-        var steps = ConnectorSetupProgress.decode(openedSteps)
-        steps.insert(id)
-        openedSteps = ConnectorSetupProgress.encode(steps)
+        openedSteps = ConnectorSetupProgress.marked(id, in: openedSteps)
     }
 
     private func toggle(_ id: ConnectorSetupAssistant.StepID) {
-        var steps = ConnectorSetupProgress.decode(openedSteps)
-        if steps.contains(id) { steps.remove(id) } else { steps.insert(id) }
-        openedSteps = ConnectorSetupProgress.encode(steps)
+        openedSteps = ConnectorSetupProgress.toggled(id, in: openedSteps)
     }
 
     private var productPicker: some View {
@@ -137,24 +131,12 @@ struct ZoomSetupPage: View {
     }
 
     private func connect() {
-        let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let secret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
         let products = picked
         busy = true
         error = nil
         Task {
             do {
-                for preset in products {
-                    if let existing = added.first(where: { $0.presetID == preset.id }) {
-                        try await center.useRegisteredClient(id: id, secret: secret, for: existing.id)
-                        await center.waitForConnection(existing.id)
-                    } else {
-                        let record = try await center.add(name: preset.name, serverURL: preset.serverURL,
-                                                          client: (id: id, secret: secret), preset: preset)
-                        center.connect(record.id)
-                        await center.waitForConnection(record.id)
-                    }
-                }
+                try await center.connectZoom(products, clientID: clientID, secret: clientSecret)
                 clientID = ""
                 clientSecret = ""
             } catch {

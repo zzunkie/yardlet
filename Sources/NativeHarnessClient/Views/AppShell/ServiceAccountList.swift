@@ -13,13 +13,6 @@ struct ServiceAccountList: View {
     private var canSignIn: Bool { center.canSignIn(with: provider) }
     private var signInServices: [LocalConnectorService] { center.signInServices(provider) }
 
-    private var accountWord: String {
-        switch provider {
-        case .google: L10n.string("Google account")
-        case .microsoft: L10n.string("Microsoft account")
-        }
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             let list = center.accounts(provider)
@@ -88,42 +81,34 @@ struct ServiceAccountList: View {
 
     private var removalTitle: String {
         let account = center.accounts(provider).first { $0.id == removingAccount }
-        return L10n.format("Remove %@?", account?.address ?? accountWord)
+        return L10n.format("Remove %@?", account?.address ?? provider.accountWord)
     }
 
     private func accountRow(_ account: ConnectorCenter.ServiceAccount) -> some View {
-        let enabled = account.services.filter { $0.localService.map(account.enabled.contains) == true }
-        let states = enabled.map { ConnectorSettingsState.make($0, in: center) }
-        let busy = states.contains { $0 == .connecting || $0 == .waitingForBrowser }
-        let needsSignIn = enabled.contains { $0.status == .signInRequired }
-        let reasons = Array(Set(states.compactMap { state -> String? in
-            if case let .error(reason) = state { return reason }
-            return nil
-        })).sorted()
-        let notes = Array(Set(account.services.compactMap { ConnectorSettingsState.note($0, in: center) })).sorted()
+        let row = ServiceAccountRow(account, in: center)
         let inMail = provider == .google && center.isShownInMailbox(account)
         let missingFromMail = provider == .google && center.googleAccountsMissingFromMailbox.contains { $0.id == account.id }
         return VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
-                Text(account.address ?? L10n.string("Not signed in yet"))
+                Text(row.title)
                     .font(.callout.weight(.medium))
                     .lineLimit(1)
                     .truncationMode(.middle)
                 Spacer(minLength: 6)
-                if busy {
+                if let busyWord = row.busyWord {
                     ProgressView().controlSize(.mini)
-                    Text(states.contains(.waitingForBrowser) ? L10n.string("Sign in in your browser") : L10n.string("Connecting…"))
+                    Text(busyWord)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Button(L10n.string("Cancel")) {
-                        if let first = enabled.first { center.cancelConnect(first.id) }
+                        if let first = row.enabled.first { center.cancelConnect(first.id) }
                     }
                     .controlSize(.small)
-                } else if needsSignIn || !reasons.isEmpty || account.address == nil {
-                    Button(account.address == nil ? L10n.string("Connect") : L10n.string("Reconnect")) {
-                        if provider == .google && !hasClient(account) {
+                } else if let action = row.action {
+                    Button(action.title) {
+                        if row.needsClient {
                             editingGoogleAccount = account
-                        } else if let first = enabled.first {
+                        } else if let first = row.enabled.first {
                             account.address == nil ? center.connect(first.id) : center.reconnect(first.id)
                         }
                     }
@@ -135,7 +120,7 @@ struct ServiceAccountList: View {
                         .help(L10n.string("Gmail's agent tools are connected, but Mail signs in separately."))
                 }
                 Menu {
-                    if let first = enabled.first, provider != .google || hasClient(account) {
+                    if row.canReconnect, let first = row.enabled.first {
                         Button(L10n.string("Reconnect")) { center.reconnect(first.id) }
                     }
                     if provider == .google {
@@ -158,8 +143,7 @@ struct ServiceAccountList: View {
                         }
                     }
                     Divider()
-                    Button(provider == .google ? L10n.string("Remove this Google account…") : L10n.string("Remove this Microsoft account…"),
-                           role: .destructive) {
+                    Button(provider.removalWord, role: .destructive) {
                         removingAccount = account.id
                     }
                 } label: {
@@ -168,7 +152,7 @@ struct ServiceAccountList: View {
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .accessibilityLabel(L10n.format("More for %@", account.address ?? accountWord))
+                .accessibilityLabel(L10n.format("More for %@", row.name))
             }
             if account.services.contains(where: { $0.hasGoogleUISignIn }) {
                 Label(L10n.string("Yardlet Calendar connected"), systemImage: "calendar")
@@ -178,14 +162,16 @@ struct ServiceAccountList: View {
                 Label(L10n.string("Shown in Mail"), systemImage: "envelope")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            SentAttachmentFlow(spacing: 6, alignsTrailing: false) { chips(account) }
-            ForEach(reasons, id: \.self) { reason in
+            SentAttachmentFlow(spacing: 6, alignsTrailing: false) {
+                ForEach(row.chips) { chip in serviceChip(chip, account: account) }
+            }
+            ForEach(row.reasons, id: \.self) { reason in
                 Text(reason)
                     .font(.caption)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            ForEach(notes, id: \.self) { note in
+            ForEach(row.notes, id: \.self) { note in
                 Text(note)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -196,32 +182,20 @@ struct ServiceAccountList: View {
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(account.address ?? accountWord)
+        .accessibilityLabel(row.name)
     }
 
-    private func chips(_ account: ConnectorCenter.ServiceAccount) -> some View {
-        ForEach(provider.services) { service in serviceChip(service, account: account) }
-    }
-
-    private func hasClient(_ account: ConnectorCenter.ServiceAccount) -> Bool {
-        center.googleAppClientID != nil || account.services.contains { $0.googleOAuthClientID != nil }
-    }
-
-    private func serviceChip(_ service: LocalConnectorService, account: ConnectorCenter.ServiceAccount) -> some View {
-        let record = account.record(service)
-        let state = record.map { ConnectorSettingsState.make($0, in: center) }
-        let on = account.enabled.contains(service)
-        let available = provider == .google ? hasClient(account) : canSignIn && signInServices.contains(service)
-        return Button {
-            Task { await center.setService(service, on: !on, account: account.id) }
+    private func serviceChip(_ chip: ServiceAccountRow.Chip, account: ConnectorCenter.ServiceAccount) -> some View {
+        Button {
+            Task { await center.setService(chip.service, on: !chip.isOn, account: account.id) }
         } label: {
             HStack(spacing: 5) {
-                Image(systemName: on ? "checkmark.circle.fill" : "circle")
-                    .foregroundStyle(on ? AnyShapeStyle(state?.color ?? ParityTheme.accent) : AnyShapeStyle(.tertiary))
-                Text(service.shortName)
-                    .foregroundStyle(on ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
-                if let word = state?.chipWord, on, !word.isEmpty {
-                    Text(word)
+                Image(systemName: chip.isOn ? "checkmark.circle.fill" : "circle")
+                    .foregroundStyle(chip.isOn ? AnyShapeStyle(chip.state?.color ?? ParityTheme.accent) : AnyShapeStyle(.tertiary))
+                Text(chip.service.shortName)
+                    .foregroundStyle(chip.isOn ? AnyShapeStyle(.primary) : AnyShapeStyle(.secondary))
+                if !chip.note.isEmpty {
+                    Text(chip.note)
                         .foregroundStyle(.secondary)
                 }
             }
@@ -232,7 +206,7 @@ struct ServiceAccountList: View {
             .fixedSize()
             .background {
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(on ? ParityTheme.subtleFill : Color.clear)
+                    .fill(chip.isOn ? ParityTheme.subtleFill : Color.clear)
                 RoundedRectangle(cornerRadius: 6)
                     .strokeBorder(ParityTheme.separator, lineWidth: 1)
             }
@@ -240,12 +214,10 @@ struct ServiceAccountList: View {
         }
         .buttonStyle(.plain)
         .parityPointer()
-        .disabled(!on && !available)
-        .help(on ? L10n.format("Turn %@ off for this account", service.name)
-              : available ? L10n.format("Turn %@ on for this account", service.name)
-              : L10n.string("Connects only with a Google OAuth app of your own"))
-        .accessibilityLabel(service.name)
-        .accessibilityValue(on ? (state?.word ?? L10n.string("On")) : L10n.string("Off"))
+        .disabled(!chip.canPress)
+        .help(chip.help)
+        .accessibilityLabel(chip.service.name)
+        .accessibilityValue(chip.value)
     }
 }
 

@@ -9,6 +9,7 @@ final class ConnectorSettings {
     let view = StackPanel()
     private let center: ConnectorCenter
     private let externalAgents: ExternalAgentSettings?
+    private let windowHandle: @MainActor () -> UInt64
     private let log = QAEventLog.shared
     private var generation = 0
     private var drawn: Drawn?
@@ -39,8 +40,9 @@ final class ConnectorSettings {
         var entries: [UUID: ConnectorSettingsProjection.Entry]
     }
 
-    init(center: ConnectorCenter, externalAgents: ExternalAgentBridge?) {
+    init(center: ConnectorCenter, externalAgents: ExternalAgentBridge?, windowHandle: @escaping @MainActor () -> UInt64) {
         self.center = center
+        self.windowHandle = windowHandle
         self.externalAgents = externalAgents.map { ExternalAgentSettings(bridge: $0) }
         view.spacing = 8
         follow()
@@ -239,7 +241,7 @@ final class ConnectorSettings {
         return panel
     }
 
-    private static func color(_ state: ConnectorSettingsState) -> ThemeColor {
+    static func color(_ state: ConnectorSettingsState) -> ThemeColor {
         switch state {
         case .connected: SidebarStyle.green
         case .connecting, .waitingForBrowser: WindowsTheme.accent
@@ -414,7 +416,13 @@ final class ConnectorSettings {
 
     private func setUp(_ id: UUID) {
         guard let preset = center.connectors.first(where: { $0.id == id })?.preset else { return }
-        if let url = preset.setupURL { WindowsBrowser.openLink(url) } else { add(query: preset.name) }
+        if ConnectorAddDialog.hasPage(preset) {
+            add(start: preset)
+        } else if let url = preset.setupURL {
+            WindowsBrowser.openLink(url)
+        } else {
+            add(query: preset.name)
+        }
     }
 
     private func confirmRemoval(_ row: Row) {
@@ -436,10 +444,14 @@ final class ConnectorSettings {
         }
     }
 
-    func add(query: String = "") {
-        let dialog = ConnectorAddDialog(center: center, query: query)
+    func add(query: String = "", start: ConnectorPreset? = nil) {
+        let dialog = ConnectorAddDialog(center: center, start: start, query: query, windowHandle: windowHandle)
         adding = dialog
-        dialog.show(in: view) { [weak self] in self?.adding = nil }
+        dialog.show(in: view) { [weak self] in
+            self?.adding = nil
+            self?.drawn = nil
+            self?.follow()
+        }
     }
 
     static func trimmed(_ text: String?) -> String? {
