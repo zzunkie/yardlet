@@ -150,7 +150,7 @@ struct DiffCommentsChip: View {
     var body: some View {
         HStack(spacing: ParitySpace.s4) {
             Image(systemName: "text.bubble")
-            Text(Self.title(count: comments.count))
+            Text(DiffComment.countTitle(comments.count))
                 .lineLimit(1)
             Button(action: onRemove) {
                 Image(systemName: "xmark")
@@ -166,18 +166,8 @@ struct DiffCommentsChip: View {
         .padding(.horizontal, 7)
         .frame(height: 24)
         .background(ParityTheme.subtleFill, in: Capsule())
-        .help(Self.tooltip(comments))
+        .help(DiffComment.help(comments))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Self.title(count: comments.count))
-    }
-
-    static func title(count: Int) -> String { DiffComment.countTitle(count) }
-
-    static func tooltip(_ comments: [DiffComment]) -> String {
-        comments.map { comment in
-            let words = comment.body.split(whereSeparator: \.isNewline).joined(separator: " ")
-            let snippet = words.count > 160 ? String(words.prefix(159)) + "…" : words
-            return "\(comment.path):\(comment.linesLabel) — \(snippet)"
-        }.joined(separator: "\n")
+        .accessibilityLabel(DiffComment.countTitle(comments.count))
     }
 }

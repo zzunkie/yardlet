@@ -1,5 +1,29 @@
 import Foundation
 
+struct DiffLineSelection: Equatable, Sendable {
+    var anchor: Int
+    var extent: Int
+
+    init(anchor: Int, extent: Int) {
+        self.anchor = anchor
+        self.extent = extent
+    }
+
+    init(line: Int) {
+        self.init(anchor: line, extent: line)
+    }
+
+    var ids: ClosedRange<Int> { min(anchor, extent)...max(anchor, extent) }
+
+    func moved(by step: Int) -> DiffLineSelection { DiffLineSelection(anchor: anchor + step, extent: extent + step) }
+
+    static func choosing(_ line: Int, extending: Bool, from current: DiffLineSelection?) -> DiffLineSelection? {
+        let single = DiffLineSelection(line: line)
+        guard extending, let current else { return current == single ? nil : single }
+        return DiffLineSelection(anchor: current.anchor, extent: line)
+    }
+}
+
 extension DiffLine {
     var commentAnchor: DiffComment.Anchor? {
         switch kind {
@@ -26,6 +50,14 @@ extension DiffFile {
     }
 
     var diffText: String { lines.map(\.text).joined(separator: "\n") + "\n" }
+
+    var shownLines: [DiffLine] { lines.filter { $0.kind != .fileHeader && !$0.text.hasPrefix("index ") } }
+
+    static func url(_ file: URL, line: Int?) -> URL {
+        guard let line, var components = URLComponents(url: file, resolvingAgainstBaseURL: false) else { return file }
+        components.fragment = "L\(line)"
+        return components.url ?? file
+    }
 
     func commentRange(from first: Int, to last: Int) -> (start: DiffComment.Anchor, end: DiffComment.Anchor)? {
         guard let firstIndex = lines.firstIndex(where: { $0.id == first }),
@@ -61,8 +93,33 @@ extension DiffFile {
         return quoted.joined(separator: "\n")
     }
 
+    func lineIDs(showing comments: [DiffComment], under root: String) -> [Int: [DiffComment]] {
+        var shown: [Int: [DiffComment]] = [:]
+        for comment in comments where comment.workspaceRoot == root {
+            if let line = lineID(showing: comment) { shown[line, default: []].append(comment) }
+        }
+        return shown
+    }
+
     func lineID(showing comment: DiffComment) -> Int? {
         guard comment.path == path else { return nil }
         return lines.first { $0.commentAnchor == comment.end }?.id
+    }
+
+    func lineID(nearest comment: DiffComment) -> Int? {
+        let number = comment.end.side == .right ? \DiffLine.newLine : \DiffLine.oldLine
+        return lineID(showing: comment) ?? lines.last { ($0[keyPath: number] ?? .max) <= comment.end.line }?.id
+    }
+
+    func selection(showing comment: DiffComment) -> DiffLineSelection? {
+        guard let end = lineID(showing: comment),
+              let start = lines.first(where: { $0.commentAnchor == comment.start })?.id else { return nil }
+        return DiffLineSelection(anchor: start, extent: end)
+    }
+
+    func step(from previous: DiffFile) -> Int? {
+        let old = previous.shownLines, new = shownLines
+        guard old.map(\.text) == new.map(\.text), let first = old.first, let moved = new.first else { return nil }
+        return moved.id - first.id
     }
 }

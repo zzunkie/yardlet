@@ -1,0 +1,168 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class ReviewCommentCard {
+    let view = Border()
+    private let title: String
+    private let isNew: Bool
+    private let editor = TextBox()
+    private let words = ConversationStyle.text("", size: ConversationStyle.calloutSize, selectable: false)
+    private let reading = StackPanel()
+    private let writing = StackPanel()
+    private let accept: Button
+    private let onSave: @MainActor (String) -> Void
+    private let onCancel: @MainActor () -> Void
+    private let onDelete: (@MainActor () -> Void)?
+    private var text: String
+    private var isEditing: Bool
+    private var takesKeyboard = false
+
+    init(title: String, text: String = "", isNew: Bool, onSave: @escaping @MainActor (String) -> Void,
+         onCancel: @escaping @MainActor () -> Void = {}, onDelete: (@MainActor () -> Void)? = nil) {
+        self.title = title
+        self.text = text
+        self.isNew = isNew
+        self.onSave = onSave
+        self.onCancel = onCancel
+        self.onDelete = onDelete
+        isEditing = isNew
+        accept = ConversationStyle.prominentButton(isNew ? L10n.string("Comment") : L10n.string("Save")) {}
+        make()
+        draw()
+    }
+
+    var isTyping: Bool { editor.focusState != .unfocused }
+
+    func show(_ next: String) {
+        guard next != text else { return }
+        text = next
+        if !isEditing { draw() }
+    }
+
+    func focus() {
+        takesKeyboard = true
+        if (try? editor.focus(.programmatic)) == true { takesKeyboard = false }
+    }
+
+    private func make() {
+        let stack = StackPanel()
+        stack.spacing = 8
+        let who = ConversationStyle.text(L10n.string("You"), size: ConversationStyle.captionSize, semibold: true,
+                                         selectable: false, wraps: false)
+        let place = ConversationStyle.text(title, size: 11, tone: .secondary, selectable: false, wraps: false)
+        let head = ConversationStyle.row([ConversationStyle.icon("\u{E77B}", size: 13), who, place], spacing: 6)
+        for block in [who, place] { block.verticalAlignment = .center }
+        stack.children.append(head)
+
+        editor.acceptsReturn = true
+        editor.textWrapping = .wrap
+        editor.maxHeight = 220
+        editor.fontSize = ConversationStyle.calloutSize
+        editor.placeholderText = L10n.string("Add a comment…")
+        try? AutomationProperties.setName(editor, title)
+        editor.textChanged.addHandler { [weak self] _, _ in self?.drawAccept() }
+        editor.loaded.addHandler { [weak self] _, _ in
+            guard let self, self.takesKeyboard else { return }
+            self.focus()
+        }
+        editor.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args else { return }
+            switch args.key {
+            case .escape: self.cancel()
+            case .enter where !ComposerKeys.isShiftDown: self.save()
+            default: return
+            }
+            args.handled = true
+        }
+        writing.spacing = 8
+        writing.children.append(editor)
+        writing.children.append(editorButtons())
+        stack.children.append(writing)
+
+        let edit = ConversationStyle.plainButton(words, name: title) { [weak self] in self?.edit() }
+        edit.horizontalAlignment = .stretch
+        reading.spacing = 6
+        reading.children.append(edit)
+        if let remove = deleteButton() {
+            remove.horizontalAlignment = .right
+            reading.children.append(remove)
+        }
+        stack.children.append(reading)
+
+        view.child = stack
+        view.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
+        view.cornerRadius = ConversationStyle.corners(8)
+        view.background = WindowsTheme.input.brush
+        view.borderBrush = WindowsTheme.separator.brush
+        view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        view.horizontalAlignment = .left
+        try? AutomationProperties.setName(view, title)
+    }
+
+    private func editorButtons() -> Grid {
+        let bar = Grid()
+        SidebarStyle.columns(bar, [SidebarStyle.star, SidebarStyle.auto])
+        if !isNew, let remove = deleteButton() {
+            remove.horizontalAlignment = .left
+            bar.children.append(remove)
+        }
+        let cancel = ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.cancel() }
+        accept.click.addHandler { [weak self] _, _ in self?.save() }
+        for button in [cancel, accept] { button.fontSize = ConversationStyle.captionSize }
+        let actions = ConversationStyle.row([cancel, accept], spacing: 8)
+        try? Grid.setColumn(actions, 1)
+        bar.children.append(actions)
+        return bar
+    }
+
+    private func deleteButton() -> Button? {
+        guard let onDelete else { return nil }
+        let label = ConversationStyle.text(L10n.string("Delete"), size: ConversationStyle.captionSize, tone: .secondary,
+                                           selectable: false, wraps: false)
+        return ConversationStyle.plainButton(label, name: L10n.string("Delete"), action: onDelete)
+    }
+
+    private var written: String {
+        editor.text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var canSave: Bool { !written.isEmpty && (isNew || written != text) }
+
+    private func draw() {
+        words.text = text
+        writing.visibility = isEditing ? .visible : .collapsed
+        reading.visibility = isEditing ? .collapsed : .visible
+        drawAccept()
+    }
+
+    private func drawAccept() { accept.isEnabled = canSave }
+
+    private func edit() {
+        editor.text = text
+        isEditing = true
+        draw()
+        editor.selectionStart = Int32(editor.text.utf16.count)
+        focus()
+    }
+
+    private func save() {
+        guard canSave else { return }
+        let next = written
+        if !isNew {
+            text = next
+            isEditing = false
+            draw()
+        }
+        onSave(next)
+    }
+
+    private func cancel() {
+        guard !isNew else { return onCancel() }
+        isEditing = false
+        draw()
+        onCancel()
+    }
+}

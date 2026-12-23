@@ -1,20 +1,6 @@
 import AppKit
 import SwiftUI
 
-struct DiffLineSelection: Equatable, Sendable {
-    var anchor: Int
-    var extent: Int
-
-    init(anchor: Int, extent: Int) {
-        self.anchor = anchor
-        self.extent = extent
-    }
-
-    init(line: Int) {
-        self.init(anchor: line, extent: line)
-    }
-}
-
 struct DiffMarkdownPreview {
     var isOn: Binding<Bool>
     let loadID: String
@@ -117,7 +103,7 @@ struct DiffFileContent: View {
             GeometryReader { viewport in
                 ScrollView([.horizontal, .vertical]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(file.lines.filter { $0.kind != .fileHeader && !$0.text.hasPrefix("index ") }) { line in
+                        ForEach(file.shownLines) { line in
                             row(line, gutterWidth: gutterWidth)
                             ForEach(shown[line.id] ?? []) { comment in
                                 commentCard(savedCard(comment), gutterWidth: gutterWidth, viewport: viewport.size.width)
@@ -207,19 +193,13 @@ struct DiffFileContent: View {
         }
         if let fileURL {
             Divider()
-            Button(L10n.string("Open in Files")) { openURL(Self.url(fileURL, line: line.newLine)) }
+            Button(L10n.string("Open in Files")) { openURL(DiffFile.url(fileURL, line: line.newLine)) }
             Button(L10n.string("Show in Finder")) { FileMenuActions.reveal(fileURL) }
         }
         if commentable {
             Divider()
             Button(L10n.string("Request changes")) { startComment(at: line) }
         }
-    }
-
-    static func url(_ file: URL, line: Int?) -> URL {
-        guard let line, var components = URLComponents(url: file, resolvingAgainstBaseURL: false) else { return file }
-        components.fragment = "L\(line)"
-        return components.url ?? file
     }
 
     private func lineNumber(_ number: Int?, width: CGFloat) -> some View {
@@ -232,12 +212,7 @@ struct DiffFileContent: View {
     }
 
     private var shownComments: [Int: [DiffComment]] {
-        guard let commentRoot else { return [:] }
-        var shown: [Int: [DiffComment]] = [:]
-        for comment in comments where comment.workspaceRoot == commentRoot {
-            if let line = file.lineID(showing: comment) { shown[line, default: []].append(comment) }
-        }
-        return shown
+        commentRoot.map { file.lineIDs(showing: comments, under: $0) } ?? [:]
     }
 
     private func commentCard(_ card: DiffCommentCard, gutterWidth: CGFloat, viewport: CGFloat) -> some View {
@@ -285,21 +260,15 @@ struct DiffFileContent: View {
 
     private func choose(_ line: DiffLine, extending: Bool) {
         guard newComment == nil else { return }
-        if extending, var current = selection {
-            current.extent = line.id
-            selection = current
-        } else {
-            selection = selection == DiffLineSelection(line: line.id) ? nil : DiffLineSelection(line: line.id)
-        }
+        selection = DiffLineSelection.choosing(line.id, extending: extending, from: selection)
     }
 
     private func isInSelection(_ line: DiffLine) -> Bool {
-        guard let selection else { return false }
-        return min(selection.anchor, selection.extent) <= line.id && line.id <= max(selection.anchor, selection.extent)
+        selection?.ids.contains(line.id) == true
     }
 
     private func endLineID(of lines: DiffLineSelection) -> Int {
-        max(lines.anchor, lines.extent)
+        lines.ids.upperBound
     }
 
     static func summary(_ file: DiffFile) -> some View {

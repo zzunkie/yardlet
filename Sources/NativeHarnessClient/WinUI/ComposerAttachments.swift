@@ -13,6 +13,7 @@ final class ComposerAttachments {
     var onStartCommand: () -> Void = {}
     var removeMention: (WorkspaceFileMatch) -> Void = { _ in }
     var removeComment: (BrowserComment.ID) -> Void = { _ in }
+    var removeReviewComments: () -> Void = {}
     var connectors: () -> ComposerConnectorList? = { nil }
     var onConnectorSwitch: (UUID, Bool) -> Void = { _, _ in }
     var onConnectorSignIn: (UUID) -> Void = { _ in }
@@ -23,6 +24,7 @@ final class ComposerAttachments {
     private var shown: [CodexUserInput]?
     private var shownMentions: [WorkspaceFileMatch] = []
     private var shownComments: [BrowserComment] = []
+    private var shownReviewComments: [DiffComment] = []
     private var menuCarriesImages: Bool?
 
     private static let thumbnailSide: Double = 48
@@ -141,11 +143,14 @@ final class ComposerAttachments {
         return toggle
     }
 
-    func redraw(_ attachments: [CodexUserInput], mentions: [WorkspaceFileMatch] = [], comments: [BrowserComment] = []) {
-        guard attachments != shown || mentions != shownMentions || comments != shownComments else { return }
+    func redraw(_ attachments: [CodexUserInput], mentions: [WorkspaceFileMatch] = [], comments: [BrowserComment] = [],
+                reviewComments: [DiffComment] = []) {
+        guard attachments != shown || mentions != shownMentions || comments != shownComments
+            || reviewComments != shownReviewComments else { return }
         shown = attachments
         shownMentions = mentions
         shownComments = comments
+        shownReviewComments = reviewComments
         chips.children.clear()
         for match in mentions {
             chips.children.append(chip(.mention(name: match.name, path: match.url)) { [weak self] in
@@ -158,6 +163,7 @@ final class ComposerAttachments {
         for comment in comments {
             chips.children.append(chip(comment) { [weak self] in self?.removeComment(comment.id) })
         }
+        if !reviewComments.isEmpty { chips.children.append(chip(reviewComments)) }
         chipRow.visibility = chips.children.size == 0 ? .collapsed : .visible
     }
 
@@ -195,6 +201,16 @@ final class ComposerAttachments {
         target.draft.removeAttachment(at: index)
     }
 
+    private func chip(_ comments: [DiffComment]) -> FrameworkElement {
+        let title = DiffComment.countTitle(comments.count)
+        let chip = labelChip(title, glyph: "\u{E90A}", removing: L10n.string("Remove comments attachment")) { [weak self] in
+            self?.removeReviewComments()
+        }
+        try? AutomationProperties.setName(chip, title)
+        try? ToolTipService.setToolTip(chip, DiffComment.help(comments))
+        return chip
+    }
+
     private func chip(_ comment: BrowserComment, remove: @escaping @MainActor () -> Void) -> FrameworkElement {
         let name = "\(L10n.string("Picked element")): \(comment.chipLabel)"
         guard let image = comment.image else {
@@ -229,7 +245,8 @@ final class ComposerAttachments {
         return chip
     }
 
-    private func labelChip(_ name: String, glyph: String, remove: @escaping @MainActor () -> Void) -> Border {
+    private func labelChip(_ name: String, glyph: String, removing: String = L10n.string("Remove attachment"),
+                           remove: @escaping @MainActor () -> Void) -> Border {
         let row = StackPanel()
         row.orientation = .horizontal
         row.spacing = 4
@@ -237,7 +254,7 @@ final class ComposerAttachments {
         let words = ComposerParts.label(name, size: 11, weight: 400)
         words.maxWidth = 220
         row.children.append(words)
-        row.children.append(removeButton(size: 16, action: remove))
+        row.children.append(removeButton(size: 16, name: removing, action: remove))
         let chip = Border()
         chip.height = 24
         chip.padding = Thickness(left: 7, top: 0, right: 3, bottom: 0)
@@ -276,8 +293,9 @@ final class ComposerAttachments {
         return tile
     }
 
-    private func removeButton(size: Double, action: @escaping @MainActor () -> Void) -> Button {
-        let button = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: L10n.string("Remove attachment"),
+    private func removeButton(size: Double, name: String = L10n.string("Remove attachment"),
+                              action: @escaping @MainActor () -> Void) -> Button {
+        let button = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: name,
                                               size: 8, foreground: WindowsTheme.secondaryText, fill: nil,
                                               radius: size / 2)
         button.width = size

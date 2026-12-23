@@ -142,6 +142,82 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertFalse(read.snapshot.isTruncated)
     }
 
+    func testLinesAreDrawnInBlocksWithRoomForComments() {
+        typealias Rows = DiffLineRows
+        XCTAssertEqual(Rows.rows(count: 0, cardsAfter: [0]), [])
+        XCTAssertEqual(Rows.rows(count: 130, cardsAfter: []), [.lines(0..<60), .lines(60..<120), .lines(120..<130)])
+        XCTAssertEqual(Rows.rows(count: 70, cardsAfter: [69, 2, 70]),
+                       [.lines(0..<3), .cards(after: 2), .lines(3..<63), .lines(63..<70), .cards(after: 69)])
+        XCTAssertEqual(Rows.rows(count: 2, cardsAfter: [-1]), [.cards(after: -1), .lines(0..<2)])
+        XCTAssertEqual(Rows.rows(count: 0, cardsAfter: [-1]), [.cards(after: -1)])
+    }
+
+    func testEveryLineOfTheDiffStaysOneLineOnScreen() {
+        XCTAssertEqual(DiffLineRows.shown("+plain\r"), "+plain")
+        XCTAssertEqual(DiffLineRows.shown("+a\rb\u{0B}c\u{0C}d\u{85}e\u{2028}f\u{2029}g\r"), "+a↵b↵c↵d↵e↵f↵g")
+        XCTAssertEqual(DiffLineRows.shown("+" + String(repeating: "가", count: 6_000)).count, 5_001)
+    }
+
+    func testACommentBeingWrittenKeepsItsPlaceWhileTheDiffChanges() throws {
+        func file(_ text: String) throws -> DiffFile {
+            try XCTUnwrap(UnifiedDiffParser().parse(text).files.first { $0.path == "a.txt" })
+        }
+        let before = try file(Self.diff), lines = before.shownLines
+        let chosen = DiffLineSelection(anchor: lines[3].id, extent: lines[4].id)
+        let draft = try XCTUnwrap(before.comment(from: chosen.anchor, to: chosen.extent, workspaceRoot: "C:\\shop", body: ""))
+        XCTAssertEqual(before.selection(showing: draft), chosen)
+
+        let other = "diff --git a/0.txt b/0.txt\n--- a/0.txt\n+++ b/0.txt\n@@ -1 +1 @@\n-a\n+b\n"
+        let moved = try file(other + Self.diff)
+        XCTAssertEqual(moved.step(from: before), 6)
+        XCTAssertEqual(moved.selection(showing: draft), chosen.moved(by: 6))
+        XCTAssertEqual(moved.lineID(nearest: draft), lines[4].id + 6)
+
+        let shorter = try file(Self.diff.replacingOccurrences(of: "+셋\n", with: ""))
+        XCTAssertNil(shorter.step(from: before))
+        XCTAssertEqual(shorter.lineID(nearest: draft), shorter.shownLines.last?.id)
+        let without = try file("diff --git a/a.txt b/a.txt\n--- a/a.txt\n+++ b/a.txt\n@@ -9 +9 @@\n-a\n+b\n")
+        XCTAssertNil(without.selection(showing: draft))
+        XCTAssertNil(without.lineID(nearest: draft))
+    }
+
+    func testNeighbouringLinesOfOneKindShareTheirTint() throws {
+        let file = try XCTUnwrap(UnifiedDiffParser().parse(Self.diff).files.first)
+        let lines = file.shownLines
+        let stretches = DiffLineRows.stretches(of: lines, in: 0..<lines.count)
+        XCTAssertEqual(stretches.map(\.kind), [.hunkHeader, .context, .deletion, .addition, .context])
+        XCTAssertEqual(stretches.map(\.lines), [0..<1, 1..<2, 2..<3, 3..<5, 5..<6])
+    }
+
+    func testChoosingLinesAndCommentingOnThem() throws {
+        let file = try XCTUnwrap(UnifiedDiffParser().parse(Self.diff).files.first)
+        let lines = file.shownLines
+        let first = DiffLineSelection.choosing(lines[3].id, extending: false, from: nil)
+        XCTAssertEqual(first, DiffLineSelection(line: lines[3].id))
+        XCTAssertNil(DiffLineSelection.choosing(lines[3].id, extending: false, from: first))
+        let both = try XCTUnwrap(DiffLineSelection.choosing(lines[4].id, extending: true, from: first))
+        XCTAssertEqual(file.code(from: both.anchor, to: both.extent), "둘\n셋")
+        let comment = try XCTUnwrap(file.comment(from: both.anchor, to: both.extent, workspaceRoot: "C:\\shop", body: "왜?"))
+        XCTAssertEqual(comment.linesLabel, "2-3")
+        XCTAssertEqual(file.lineIDs(showing: [comment], under: "C:\\shop"), [lines[4].id: [comment]])
+        XCTAssertEqual(file.lineIDs(showing: [comment], under: "C:\\other"), [:])
+        XCTAssertEqual(DiffComment.help([comment]), "a.txt:2-3 — 왜?")
+    }
+
+    private static let diff = """
+        diff --git a/a.txt b/a.txt
+        index 111..222 100644
+        --- a/a.txt
+        +++ b/a.txt
+        @@ -1,3 +1,4 @@
+         하나
+        -2
+        +둘
+        +셋
+         넷
+
+        """
+
     private func read(_ scope: GitDiffScope, commit: String? = nil) async throws -> DiffReviewReading {
         var review = DiffReviewPreferences(scope: scope)
         review.commit = commit

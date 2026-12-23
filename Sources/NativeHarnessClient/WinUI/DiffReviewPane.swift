@@ -16,6 +16,7 @@ final class DiffReviewPane {
         var keep: @MainActor (DiffReviewPreferences) -> Void = { _ in }
         var lastTurn: (@MainActor () -> ReviewLastTurn)?
         var openFile: (@MainActor (URL) -> Void)?
+        var notes: DiffLinesView.Notes?
     }
 
     private struct Shown {
@@ -25,7 +26,6 @@ final class DiffReviewPane {
         var turn: String?
     }
 
-    static let shownLineLimit = 2_000
     static let listWidth: Double = 201
     static let besideWidth: Double = 620
 
@@ -55,6 +55,7 @@ final class DiffReviewPane {
     private let limited = SidePanelParts.notice(L10n.string("Preview limited. Some changes are not shown."))
     private let body = Grid()
     private let message = Border()
+    private var lines: DiffLinesView?
     private var review: DiffReviewPreferences { didSet { if review != oldValue { context.keep(review) } } }
     private var snapshot = DiffSnapshot(lines: [], isTruncated: false)
     private var shown: Shown?
@@ -96,6 +97,13 @@ final class DiffReviewPane {
         ticket += 1
         loadTask?.cancel()
         loadTask = nil
+        forgetLines()
+    }
+
+    private func forgetLines() {
+        lines?.stop()
+        lines = nil
+        diffSlot.child = nil
     }
 
     private func make(onClose: @escaping @MainActor () -> Void) {
@@ -257,6 +265,7 @@ final class DiffReviewPane {
         review = next
         shown = nil
         snapshot = DiffSnapshot(lines: [], isTruncated: false)
+        forgetLines()
         load()
     }
 
@@ -411,7 +420,11 @@ final class DiffReviewPane {
         drawBar()
         Task { [reading, log] in
             var words: String?
-            do { try await reading.mutate(action, workspaceURL: root, expected: expected) } catch { words = error.localizedDescription }
+            do {
+                try await reading.mutate(action, workspaceURL: root, expected: expected)
+            } catch {
+                words = error.localizedDescription
+            }
             log.write("review: \(action) \(words ?? "done")")
             isMutating = false
             if let words {
@@ -468,7 +481,8 @@ final class DiffReviewPane {
         log.write("review: \(snapshot.fileCount) files, \(shown.scope.rawValue)")
         drawBar()
         guard !snapshot.isEmpty else {
-            showMessage(SidePanelParts.emptyState(title: read.emptyTitle ?? shown.scope.emptyTitle, detail: nil, glyph: "\u{E73E}"))
+            showMessage(SidePanelParts.emptyState(title: read.emptyTitle ?? shown.scope.emptyTitle, detail: nil,
+                                                  glyph: "\u{E73E}"))
             return
         }
         message.child = nil
@@ -531,60 +545,16 @@ final class DiffReviewPane {
     }
 
     private func drawDiff() {
-        guard let file = snapshot.files.first(where: { $0.path == review.selectedPath }) else {
-            diffSlot.child = nil
-            return
-        }
-        let shown = file.lines.filter { $0.kind != .fileHeader }
-        let lines = Array(shown.prefix(Self.shownLineLimit))
-        let numbers = lines.flatMap { [$0.oldLine, $0.newLine] }.compactMap { $0 }
-        let gutter = Double(max(String(numbers.max() ?? 0).count, 2)) * 7.5 + 8
-        let stack = StackPanel()
-        stack.padding = Thickness(left: 0, top: 4, right: 0, bottom: 12)
-        for line in lines { stack.children.append(Self.lineView(line, gutter: gutter)) }
-        if shown.count > lines.count {
-            stack.children.append(SidePanelParts.notice(L10n.format("%lld more lines", Int64(shown.count - lines.count))))
-        }
-        let scroller = ScrollViewer()
-        scroller.horizontalScrollBarVisibility = .auto
-        scroller.horizontalScrollMode = .enabled
-        scroller.verticalScrollBarVisibility = .auto
-        scroller.content = stack
-        try? AutomationProperties.setName(scroller, file.path)
-        diffSlot.child = scroller
+        guard let file = snapshot.files.first(where: { $0.path == review.selectedPath }) else { return forgetLines() }
+        let lines = lines ?? makeLines()
+        lines.show(file, url: localFile(file), root: (shown?.root ?? workspace)?.standardizedFileURL.nativePath)
     }
 
-    private static func lineView(_ line: DiffLine, gutter: Double) -> UIElement {
-        let frame = Border()
-        frame.minHeight = 18
-        frame.horizontalAlignment = .stretch
-        switch line.kind {
-        case .addition: frame.background = ConversationStyle.green.opacity(0.12).brush
-        case .deletion: frame.background = ConversationStyle.red.opacity(0.12).brush
-        case .hunkHeader: frame.background = WindowsTheme.subtleFill.brush
-        case .context, .metadata, .fileHeader: break
-        }
-        let old = SidePanelParts.code(line.oldLine.map(String.init) ?? "", tone: .tertiary)
-        old.width = gutter
-        old.textAlignment = .right
-        let new = SidePanelParts.code(line.newLine.map(String.init) ?? "", tone: .tertiary)
-        new.width = gutter
-        new.textAlignment = .right
-        let tone: ConversationStyle.Tone = switch line.kind {
-        case .hunkHeader, .metadata: .secondary
-        default: .primary
-        }
-        let text = SidePanelParts.code(line.text.isEmpty ? " " : line.text, tone: tone)
-        text.isTextSelectionEnabled = true
-        text.margin = Thickness(left: 8, top: 0, right: 12, bottom: 0)
-        switch line.kind {
-        case .addition: text.foreground = ConversationStyle.green.solid.brush
-        case .deletion: text.foreground = ConversationStyle.red.solid.brush
-        default: break
-        }
-        let row = ConversationStyle.row([old, new, text], spacing: 0)
-        row.verticalAlignment = .center
-        frame.child = row
-        return frame
+    private func makeLines() -> DiffLinesView {
+        let next = DiffLinesView(notes: context.notes, log: log)
+        next.openFile = context.openFile
+        diffSlot.child = next.view
+        lines = next
+        return next
     }
 }

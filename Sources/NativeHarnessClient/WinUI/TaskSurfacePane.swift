@@ -120,6 +120,10 @@ final class TaskSurfacePane {
         sidePanel.attachElement = { [model] task, element in
             model.composerDrafts.tasks.draft(for: task).browserComments.append(element)
         }
+        sidePanel.reviewNotes = { [model] id in
+            let draft = model.composerDrafts.tasks.draft(for: id)
+            return DiffLinesView.Notes(read: { draft.diffComments }, write: { draft.diffComments = $0 })
+        }
         sidePanel.lastTurn = { [model] id in
             model.store.sessions.first { $0.id == id }.map { AppModelRemoteBridge.lastTurn(of: $0, in: model) } ?? .notOffered
         }

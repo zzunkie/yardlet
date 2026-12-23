@@ -84,6 +84,7 @@ final class TaskSidePanel {
     var attachElement: @MainActor (UUID, BrowserComment) -> Void = { _, _ in }
     var taskTitle: @MainActor (UUID) -> String = { _ in "" }
     var lastTurn: @MainActor (UUID) -> ReviewLastTurn = { _ in .notOffered }
+    var reviewNotes: @MainActor (UUID) -> DiffLinesView.Notes? = { _ in nil }
     private var remoteReviews: [String: DiffReviewPreferences] = [:]
     private let grip: SidePanelGrip
     private var separator: Border { grip.view }
@@ -422,7 +423,7 @@ final class TaskSidePanel {
         return DiffReviewPane.Context(review: workspace?.review ?? DiffReviewPreferences(),
                                       keep: { workspace?.review = $0 },
                                       lastTurn: { [lastTurn] in lastTurn(id) },
-                                      openFile: { [weak self] in self?.openFile($0) })
+                                      openFile: { [weak self] in self?.openFile($0) }, notes: reviewNotes(id))
     }
 
     private func browserContent(_ id: UUID, onClose: @escaping @MainActor () -> Void) -> Content? {

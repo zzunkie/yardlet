@@ -123,6 +123,10 @@ final class TaskComposer {
             guard let self, let task = self.sessionID else { return }
             self.model.composerDrafts.tasks.draft(for: task).browserComments.removeAll { $0.id == id }
         }
+        attachments.removeReviewComments = { [weak self] in
+            guard let self, let task = self.sessionID else { return }
+            self.model.composerDrafts.tasks.draft(for: task).diffComments = []
+        }
         attachments.canStartCommand = { [weak self] in
             guard let self, self.commandSource != nil else { return nil }
             return !ComposerKeys.canSend(self.card.field.text)
@@ -230,8 +234,8 @@ final class TaskComposer {
             return
         }
         let draft = model.composerDrafts.tasks.draft(for: id)
-        let (state, text, notice, carried, comments, edit, limit) = withObservationTracking {
-            (read(id), draft.text, draft.notice, draft.attachments, draft.browserComments, draft.editState,
+        let (state, text, notice, carried, comments, reviewed, edit, limit) = withObservationTracking {
+            (read(id), draft.text, draft.notice, draft.attachments, draft.browserComments, draft.diffComments, draft.editState,
              draft.blockedAction == nil ? nil : session.flatMap { model.planLimit(for: $0, action: draft.blockedAction) })
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -259,7 +263,7 @@ final class TaskComposer {
             card.showNotice(notice)
             if let notice, !notice.isEmpty { log.write("notice: \(notice)") }
         }
-        attachments.redraw(carried, comments: comments)
+        attachments.redraw(carried, comments: comments, reviewComments: reviewed)
         showEdit(edit)
         guard let state else { return }
         let previous = shown
