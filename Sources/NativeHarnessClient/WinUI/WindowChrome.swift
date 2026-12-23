@@ -65,7 +65,21 @@ final class WindowChrome {
             (sender as? UIElement)?.xamlRoot?.changed.addHandler { [weak self] _, _ in self?.placeRegions() }
         }
         WindowsTheme.follow(root)
+        followTheme(of: root)
         QAEventLog.shared.write("window chrome: mica, title bar \(title)")
+    }
+
+    private func followTheme(of root: Grid) {
+        drawButtons(dark: root.actualTheme == .dark)
+        root.actualThemeChanged.addHandler { [weak self] sender, _ in
+            guard let sender, sender.isLoaded else { return }
+            self?.drawButtons(dark: sender.actualTheme == .dark)
+        }
+    }
+
+    private func drawButtons(dark: Bool) {
+        guard let window else { return }
+        window.appWindow.titleBar.preferredTheme = dark ? .dark : .light
     }
 
     func follow(sidebarWidth: Double, isShown: Bool) {

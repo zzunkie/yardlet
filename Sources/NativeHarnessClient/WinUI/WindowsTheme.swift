@@ -31,6 +31,7 @@ enum WindowsTheme {
     static let accent = ThemeColor(light: .rgb(0.16, 0.36, 0.62), dark: .rgb(0.47, 0.65, 0.89))
     static let composerFocusBorder = ThemeColor(light: .rgba(0.16, 0.36, 0.62, 0.32),
                                                 dark: .rgba(0.47, 0.65, 0.89, 0.38))
+    static let composerFocusHalo = ThemeColor(light: .rgba(0.16, 0.36, 0.62, 0.07), dark: .rgba(0.47, 0.65, 0.89, 0.11))
 
     static func conversationColumn(_ element: FrameworkElement, inset: Double = 0, top: Double = 0, bottom: Double = 0) {
         element.maxWidth = conversationColumnWidth - 2 * inset
@@ -63,6 +64,8 @@ enum WindowsTheme {
         accent.change(light: light, dark: dark)
         composerFocusBorder.change(light: UWP.Color(a: 82, r: light.r, g: light.g, b: light.b),
                                    dark: UWP.Color(a: 97, r: dark.r, g: dark.g, b: dark.b))
+        composerFocusHalo.change(light: UWP.Color(a: 18, r: light.r, g: light.g, b: light.b),
+                                 dark: UWP.Color(a: 28, r: dark.r, g: dark.g, b: dark.b))
         QAEventLog.shared.write("accent: #\(String(format: "%02X%02X%02X", light.r, light.g, light.b))")
     }
 

@@ -140,6 +140,7 @@ enum ConversationMessages {
 
     private static func clipped(_ text: String, clip: ConversationMessageClip) -> UIElement {
         let words = ConversationStyle.text(text)
+        words.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
         let prefix = clip.prefix(of: text)
         let stack = StackPanel()
         stack.spacing = 4

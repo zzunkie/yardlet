@@ -67,14 +67,14 @@ enum ComposerParts {
     }
 
     static func styleFlat(_ button: Button, rest: SolidColorBrush? = nil, pointerOver: SolidColorBrush? = nil,
-                          pressed: SolidColorBrush? = nil, radius: Double = 6) {
+                          pressed: SolidColorBrush? = nil, disabled: SolidColorBrush? = nil, radius: Double = 6) {
         let resources = button.resources
         func set(_ key: String, _ value: Any) { _ = resources?.insert(key, value) }
         let rest = rest ?? clear
         set("ButtonBackground", rest)
         set("ButtonBackgroundPointerOver", pointerOver ?? WindowsTheme.hoverFill.brush)
         set("ButtonBackgroundPressed", pressed ?? WindowsTheme.selectedFill.brush)
-        set("ButtonBackgroundDisabled", rest)
+        set("ButtonBackgroundDisabled", disabled ?? rest)
         for state in ["", "PointerOver", "Pressed", "Disabled"] { set("ButtonBorderBrush\(state)", clear) }
         button.background = rest
         button.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
@@ -118,10 +118,10 @@ enum ComposerParts {
     }
 
     static func iconButton(_ code: String, name: String, size: Double = 12, foreground: ThemeColor,
-                           fill: ThemeColor?, radius: Double) -> Button {
+                           fill: ThemeColor?, disabledFill: ThemeColor? = nil, radius: Double) -> Button {
         let button = Button()
         styleFlat(button, rest: fill?.brush, pointerOver: fill == nil ? nil : fill?.brush,
-                  pressed: fill == nil ? nil : fill?.brush, radius: radius)
+                  pressed: fill == nil ? nil : fill?.brush, disabled: disabledFill?.brush, radius: radius)
         button.width = buttonSize
         button.height = buttonSize
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
@@ -134,8 +134,8 @@ enum ComposerParts {
 
     static func sendButton(name: String) -> Button {
         let button = iconButton(Glyph.arrowUp, name: name, size: 13, foreground: WindowsTheme.primaryActionForeground,
-                                fill: WindowsTheme.primaryActionFill, radius: 6)
-        setEnabled(button, false)
+                                fill: WindowsTheme.primaryActionFill, disabledFill: WindowsTheme.subtleFill, radius: 6)
+        enableSend(button, false)
         return button
     }
 
@@ -143,10 +143,11 @@ enum ComposerParts {
         iconButton(Glyph.stop, name: name, size: 11, foreground: white, fill: red, radius: buttonSize / 2)
     }
 
-    static func setEnabled(_ button: Button, _ enabled: Bool) {
-        guard button.isEnabled != enabled || button.opacity != (enabled ? 1 : 0.4) else { return }
+    static func enableSend(_ button: Button, _ enabled: Bool) {
+        guard button.isEnabled != enabled else { return }
         button.isEnabled = enabled
-        button.opacity = enabled ? 1 : 0.4
+        (button.content as? FontIcon)?.foreground
+            = (enabled ? WindowsTheme.primaryActionForeground : WindowsTheme.tertiaryText).brush
     }
 
     static func contextRing(_ summary: ComposerContextSummary, compact: (title: String, isAvailable: Bool,
@@ -236,7 +237,7 @@ enum ComposerParts {
 
 @MainActor
 final class ComposerCard {
-    let view = Border()
+    let view = Grid()
     let field = TextBox()
     let top = StackPanel()
     let attachments = Border()
@@ -245,6 +246,10 @@ final class ComposerCard {
     let extras = StackPanel()
     private let notice = TextBlock()
     private let limitPanel = StackPanel()
+    private static let haloWidth: Double = 2.5
+    private let shadow = CardShadow(cornerRadius: WindowsTheme.composerCornerRadius, fill: WindowsTheme.input)
+    private let halo = Border()
+    private let frame = Border()
     private let grid = Grid()
     private let bottom = Grid()
     private var modelLabel: ComposerParts.ControlLabel?
@@ -252,23 +257,33 @@ final class ComposerCard {
     @MainActor struct Metrics {
         var text: Thickness
         var minTextHeight: Double
-        var maxTextHeight: Double
+        var lineLimit: Int
         var fontSize: Double
         var wrapsControls = false
 
         static let task = Metrics(text: Thickness(left: 15, top: 12, right: 15, bottom: 6), minTextHeight: 40,
-                                  maxTextHeight: ComposerKeys.maximumHeight, fontSize: WindowsTheme.bodyFontSize,
+                                  lineLimit: 8, fontSize: WindowsTheme.bodyFontSize,
                                   wrapsControls: true)
         static let newTask = Metrics(text: Thickness(left: 16, top: 16, right: 16, bottom: 12), minTextHeight: 44,
-                                     maxTextHeight: 250, fontSize: WindowsTheme.bodyFontSize,
+                                     lineLimit: 10, fontSize: WindowsTheme.bodyFontSize,
                                      wrapsControls: true)
     }
 
     init(metrics: Metrics) {
-        view.cornerRadius = ComposerParts.corners(WindowsTheme.composerCornerRadius)
-        view.background = WindowsTheme.input.brush
-        view.borderBrush = WindowsTheme.separator.brush
-        view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        view.children.append(shadow.view)
+        halo.isHitTestVisible = false
+        halo.margin = Thickness(left: -Self.haloWidth, top: -Self.haloWidth, right: -Self.haloWidth, bottom: -Self.haloWidth)
+        halo.borderThickness = Thickness(left: Self.haloWidth, top: Self.haloWidth, right: Self.haloWidth,
+                                         bottom: Self.haloWidth)
+        halo.cornerRadius = ComposerParts.corners(WindowsTheme.composerCornerRadius + Self.haloWidth)
+        halo.borderBrush = WindowsTheme.composerFocusHalo.brush
+        halo.visibility = .collapsed
+        view.children.append(halo)
+        frame.cornerRadius = ComposerParts.corners(WindowsTheme.composerCornerRadius)
+        frame.background = WindowsTheme.input.brush
+        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        view.children.append(frame)
+        showFocus(false)
 
         for _ in 0..<6 {
             let row = RowDefinition()
@@ -334,10 +349,16 @@ final class ComposerCard {
         bottom.children.append(trailing)
         try? Grid.setRow(bottom, 5)
         grid.children.append(bottom)
-        view.child = grid
+        frame.child = grid
 
-        field.gotFocus.addHandler { [weak self] _, _ in self?.view.borderBrush = WindowsTheme.composerFocusBorder.brush }
-        field.lostFocus.addHandler { [weak self] _, _ in self?.view.borderBrush = WindowsTheme.separator.brush }
+        field.gotFocus.addHandler { [weak self] _, _ in self?.showFocus(true) }
+        field.lostFocus.addHandler { [weak self] _, _ in self?.showFocus(false) }
+    }
+
+    private func showFocus(_ isFocused: Bool) {
+        frame.borderBrush = (isFocused ? WindowsTheme.composerFocusBorder : WindowsTheme.separator).brush
+        shadow.isRaised = isFocused
+        halo.visibility = isFocused ? .visible : .collapsed
     }
 
     func fitTaskControls(modelLabel: ComposerParts.ControlLabel?) {
@@ -346,7 +367,7 @@ final class ComposerCard {
     }
 
     private func fitFooter() {
-        let width = view.actualWidth - view.borderThickness.left - view.borderThickness.right
+        let width = view.actualWidth - frame.borderThickness.left - frame.borderThickness.right
             - bottom.margin.left - bottom.margin.right
         guard width > 0 else { return }
 
@@ -387,6 +408,7 @@ final class ComposerCard {
         field.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         field.margin = metrics.text
         field.minHeight = metrics.minTextHeight
+        field.maxHeight = Double(metrics.lineLimit) * ConversationStyle.lineHeight(metrics.fontSize)
         field.fontSize = metrics.fontSize
         field.foreground = WindowsTheme.text.brush
         field.placeholderForeground = WindowsTheme.tertiaryText.brush

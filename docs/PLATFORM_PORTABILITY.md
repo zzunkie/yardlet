@@ -236,7 +236,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   in Windows' own menus, `WinUI/ComposerOptionChips.swift`), the context ring where the harness reports its window,
   and Send, which Stop replaces while the turn runs and which stops it through the harness's own cancel
   (`AppModel.interrupt`). When the card is too narrow for one row, the controls on the right move to a second row, in
-  New task's composer as in a task's. While a turn runs, Enter sends as the follow-up setting says, steered into the turn or
+  New task's composer as in a task's. The card casts the Mac's two shadows (`WinUI/CardShadow.swift`), deeper while its text has the focus,
+  when it also has the Mac's accent border and halo; its text grows to 8 lines, 10 in New task's. While a turn runs, Enter sends as the follow-up setting says, steered into the turn or
   queued for after it, Ctrl+Enter sends the other way, and the queue-or-steer button beside Stop chooses either; the
   queued messages stand above the text with the Mac's actions for each (`ComposerQueueChip`), and Escape denies a
   waiting tool approval or stops the turn. "+" at the start of the bottom row adds files or photos and folders
@@ -335,7 +336,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Markdown from the engine's reading of it (`WinUI/MarkdownView.swift`, `TranscriptMarkdownDocument`): bold,
   italic, code, struck and linked words (a web or mail link opens in the default browser or mail app, and any other
   address, such as a file or script, stays plain words, `ConversationLinkPolicy`), lists, quotes, code blocks with their language, Copy and the Mac's colors
-  (`TranscriptCodeSyntax`), tables and rules; code is in Cascadia Mono, or Consolas where it is missing. A message's
+  (`TranscriptCodeSyntax`), tables as cards, whose columns share the conversation's width as the Mac's do
+  (`TranscriptTableWidths`) and scroll sideways when there are too many, and rules; code is in Cascadia Mono, or Consolas where it is missing. A message's
   copy shows while the pointer is over it or the keyboard's focus is in it. A file's change opens to the Mac's diff box
   (`WinUI/FileChangeView.swift`). Pictures are drawn as the Mac draws them (`WinUI/ConversationImages.swift`): a sent
   message's images as squares above its bubble, and a call's pictures (`ConversationTool.pictures`: its own, then its

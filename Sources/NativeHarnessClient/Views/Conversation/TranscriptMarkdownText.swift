@@ -366,7 +366,7 @@ private struct TranscriptMarkdownTable: View {
         return ViewThatFits(in: .horizontal) {
             grid(maximumColumnWidth: nil, words: words)
             ScrollView(.horizontal) {
-                grid(maximumColumnWidth: 280 * interfaceScale, words: words)
+                grid(maximumColumnWidth: TranscriptTableWidths.widestScrollingColumn * interfaceScale, words: words)
             }
             .modifier(TranscriptScrollEdgeFade())
         }
@@ -427,7 +427,7 @@ private struct TranscriptMarkdownTable: View {
 
     private func grid(maximumColumnWidth: CGFloat?, words: [[CGFloat]]) -> some View {
         TranscriptTableLayout(columns: columnCount, maximumColumnWidth: maximumColumnWidth,
-                              minimumColumnWidth: 120 * interfaceScale) {
+                              minimumColumnWidth: TranscriptTableWidths.minimumColumn * interfaceScale) {
             ForEach(0..<columnCount, id: \.self) { column in
                 cell(value(in: headers, at: column), row: nil, column: column)
                     .padding(.bottom, 8)

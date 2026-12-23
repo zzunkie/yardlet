@@ -273,7 +273,7 @@ final class RemoteNewTaskPane {
             showControls()
         }
         attachments.redraw(reading.carried)
-        ComposerParts.setEnabled(sendButton, reading.canStart)
+        ComposerParts.enableSend(sendButton, reading.canStart)
         if reading.refusal != shownRefusal {
             shownRefusal = reading.refusal
             refusal.text = reading.refusal ?? ""

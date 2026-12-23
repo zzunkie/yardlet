@@ -157,7 +157,7 @@ final class TaskComposer {
             showEdit(nil)
             attachments.redraw([])
             showNotice("")
-            ComposerParts.setEnabled(sendButton, false)
+            ComposerParts.enableSend(sendButton, false)
             return
         }
         let draft = model.composerDrafts.tasks.draft(for: id)
@@ -323,7 +323,7 @@ final class TaskComposer {
     private func showSendable() {
         let held = shown?.isHeld ?? true
         let carries = sessionID.map { !model.composerDrafts.tasks.draft(for: $0).attachments.isEmpty } ?? false
-        ComposerParts.setEnabled(sendButton, sessionID != nil && !held
+        ComposerParts.enableSend(sendButton, sessionID != nil && !held
             && (ComposerKeys.canSend(card.field.text) || carries))
     }
 

@@ -48,8 +48,8 @@ enum MarkdownView {
             return codeBlock(language: language, code: code)
         case let .mermaid(code):
             return codeBlock(language: "mermaid", code: code)
-        case let .table(headers, rows, _):
-            return table(headers: headers, rows: rows, tone: tone)
+        case let .table(headers, rows, alignments):
+            return table(headers: headers, rows: rows, alignments: alignments, tone: tone)
         case .divider:
             let rule = Border()
             rule.height = 1
@@ -71,6 +71,7 @@ enum MarkdownView {
     static func text(_ content: TranscriptInlineContent, size: Double = ConversationStyle.bodySize,
                      tone: ConversationStyle.Tone = .primary) -> TextBlock {
         let block = ConversationStyle.text("", size: size, tone: tone)
+        block.lineHeight = ConversationStyle.proseLineHeight(size)
         let attributed = content.attributed
         for run in attributed.runs {
             let words = Run()
@@ -114,6 +115,7 @@ enum MarkdownView {
             row.height = GridLength(value: 0, gridUnitType: .auto)
             grid.rowDefinitions.append(row)
             let mark = ConversationStyle.text(entry.mark, tone: .secondary, selectable: false, wraps: false)
+            mark.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
             mark.margin = Thickness(left: 4, top: 0, right: 10, bottom: 0)
             try? Grid.setRow(mark, Int32(index))
             grid.children.append(mark)
@@ -125,27 +127,45 @@ enum MarkdownView {
         return grid
     }
 
+    private static let tableInset: Double = 10
+
     private static func table(headers: [TranscriptInlineContent], rows: [[TranscriptInlineContent]],
-                              tone: ConversationStyle.Tone) -> UIElement {
+                              alignments: [TranscriptTableAlignment], tone: ConversationStyle.Tone) -> UIElement {
         let grid = Grid()
-        grid.columnSpacing = 16
-        grid.rowSpacing = 6
+        grid.padding = Thickness(left: tableInset, top: tableInset, right: tableInset, bottom: tableInset)
+        grid.columnSpacing = Double(TranscriptTableWidths.columnSpacing)
+        grid.rowSpacing = Double(TranscriptTableWidths.rowSpacing)
+        grid.horizontalAlignment = .left
         let columns = max(headers.count, rows.map(\.count).max() ?? 0)
         for _ in 0..<columns {
             let column = ColumnDefinition()
             column.width = GridLength(value: 0, gridUnitType: .auto)
             grid.columnDefinitions.append(column)
         }
+        let sizes = TableSizes(columns: columns)
         for (rowIndex, cells) in ([headers] + rows).enumerated() {
             let row = RowDefinition()
             row.height = GridLength(value: 0, gridUnitType: .auto)
             grid.rowDefinitions.append(row)
             for (column, cell) in cells.enumerated() {
-                let text = text(cell, tone: tone)
-                if rowIndex == 0 { text.fontWeight = UWP.FontWeight(weight: 600) }
-                try? Grid.setRow(text, Int32(rowIndex))
-                try? Grid.setColumn(text, Int32(column))
-                grid.children.append(text)
+                let text = text(cell, size: ConversationStyle.calloutSize, tone: tone)
+                text.textAlignment = switch alignments.indices.contains(column) ? alignments[column] : .leading {
+                case .leading: .left
+                case .center: .center
+                case .trailing: .right
+                }
+                let holder = Border()
+                if rowIndex == 0 {
+                    text.fontWeight = UWP.FontWeight(weight: 600)
+                    holder.padding = Thickness(left: 0, top: 0, right: 0, bottom: 8)
+                    holder.borderBrush = WindowsTheme.separator.brush
+                    holder.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+                }
+                sizes.add(text, showing: cell, column: column, isHeader: rowIndex == 0)
+                holder.child = text
+                try? Grid.setRow(holder, Int32(rowIndex))
+                try? Grid.setColumn(holder, Int32(column))
+                grid.children.append(holder)
             }
         }
         let scroller = ScrollViewer()
@@ -154,11 +174,65 @@ enum MarkdownView {
         scroller.verticalScrollBarVisibility = .disabled
         scroller.verticalScrollMode = .disabled
         scroller.content = grid
-        return scroller
+        scroller.sizeChanged.addHandler { _, change in
+            guard let change, change.newSize.width != change.previousSize.width else { return }
+            fit(grid, sizes: sizes, into: CGFloat(change.newSize.width))
+        }
+        let card = Border()
+        card.background = WindowsTheme.subtleFill.brush
+        card.borderBrush = WindowsTheme.separator.brush
+        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        card.cornerRadius = ConversationStyle.corners(8)
+        card.child = scroller
+        return card
+    }
+
+    private static func fit(_ table: Grid, sizes: TableSizes, into width: CGFloat) {
+        let content = sizes.content
+        let available = width - 2 * CGFloat(tableInset) - TranscriptTableWidths.spacing(content.count)
+        let widths = if content.reduce(0, +) <= available {
+            content
+        } else if TranscriptTableWidths.fits(content: content, available: available) {
+            TranscriptTableWidths.fitting(content: content, words: sizes.words, available: available)
+        } else {
+            TranscriptTableWidths.scrolling(content: content, words: sizes.words)
+        }
+        for (column, width) in zip(table.columnDefinitions, widths) {
+            column?.width = GridLength(value: Double(width), gridUnitType: .pixel)
+        }
+    }
+
+    @MainActor
+    private final class TableSizes {
+        private(set) var content: [CGFloat]
+        private var cells: [[(text: TranscriptInlineContent, isHeader: Bool)]]
+        private(set) lazy var words: [CGFloat] = cells.map { $0.map { Self.longestWord(in: $0.text, isHeader: $0.isHeader) }.max() ?? 0 }
+
+        init(columns: Int) {
+            content = Array(repeating: 0, count: columns)
+            cells = Array(repeating: [], count: columns)
+        }
+
+        func add(_ text: TextBlock, showing cell: TranscriptInlineContent, column: Int, isHeader: Bool) {
+            content[column] = max(content[column], Self.width(of: text))
+            cells[column].append((cell, isHeader))
+        }
+
+        private static func longestWord(in cell: TranscriptInlineContent, isHeader: Bool) -> CGFloat {
+            let words = cell.plainText.split(whereSeparator: \.isWhitespace)
+            func room(_ word: Substring) -> Int { word.reduce(0) { $0 + ($1.isASCII ? 1 : 2) } }
+            guard let longest = words.max(by: { room($0) < room($1) }) else { return 0 }
+            return width(of: ConversationStyle.text(String(longest), size: ConversationStyle.calloutSize, semibold: isHeader))
+        }
+
+        private static func width(of text: TextBlock) -> CGFloat {
+            try? text.measure(.init(width: .infinity, height: .infinity))
+            return CGFloat(text.desiredSize.width).rounded(.up) + 1
+        }
     }
 
     static func codeBlock(language: String?, code: String) -> UIElement {
-        let title = ConversationStyle.text(language ?? L10n.string("Code"), size: ConversationStyle.captionSize,
+        let title = ConversationStyle.text(language ?? L10n.string("Code"), size: ConversationStyle.codeTitleSize,
                                            tone: .secondary, selectable: false, wraps: false)
         title.fontFamily = ConversationStyle.codeFont()
         title.verticalAlignment = .center

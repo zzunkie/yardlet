@@ -582,7 +582,7 @@ final class NewTaskPane {
     }
 
     private func showSendable() {
-        ComposerParts.setEnabled(sendButton, draft.canCreate(runtimeURL: runtimeURL))
+        ComposerParts.enableSend(sendButton, draft.canCreate(runtimeURL: runtimeURL))
     }
 
     private func textChanged() {

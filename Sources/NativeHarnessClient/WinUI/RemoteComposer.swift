@@ -299,7 +299,7 @@ final class RemoteComposer {
     private var canSend: Bool { shown?.isConnected == true && !isSending && hasMessage }
 
     private func showSendable() {
-        ComposerParts.setEnabled(sendButton, canSend)
+        ComposerParts.enableSend(sendButton, canSend)
     }
 
     private func redrawQueue() {

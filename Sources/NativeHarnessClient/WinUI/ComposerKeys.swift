@@ -11,7 +11,7 @@ enum ComposerKeys {
                         alternate: (@MainActor () -> Bool)? = nil, escape: (@MainActor () -> Bool)? = nil) {
         field.textWrapping = .wrap
         field.acceptsReturn = true
-        field.maxHeight = maximumHeight
+        if field.maxHeight == .infinity { field.maxHeight = maximumHeight }
         field.previewKeyDown.addHandler { _, args in
             guard let args else { return }
             switch args.key {

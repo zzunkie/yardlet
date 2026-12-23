@@ -22,6 +22,10 @@ enum ConversationStyle {
     static let bodySize: Double = 14
     static let codeSize: Double = 12.5
     static let smallCodeSize: Double = 12
+    static let codeTitleSize: Double = 10
+
+    static func lineHeight(_ size: Double) -> Double { (size * 4 / 3).rounded() }
+    static func proseLineHeight(_ size: Double) -> Double { lineHeight(size) + proseLineSpacing }
 
     static func codeFont() -> FontFamily { FontFamily("Cascadia Mono, Consolas") }
 

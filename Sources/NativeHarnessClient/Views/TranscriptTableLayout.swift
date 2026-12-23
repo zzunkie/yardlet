@@ -4,9 +4,9 @@ import SwiftUI
 struct TranscriptTableLayout: Layout {
     let columns: Int
     var maximumColumnWidth: CGFloat?
-    var minimumColumnWidth: CGFloat = 120
-    private let columnSpacing: CGFloat = 18
-    private let rowSpacing: CGFloat = 8
+    var minimumColumnWidth = TranscriptTableWidths.minimumColumn
+    private let columnSpacing = TranscriptTableWidths.columnSpacing
+    private let rowSpacing = TranscriptTableWidths.rowSpacing
 
     struct LongestWord: LayoutValueKey {
         static let defaultValue: CGFloat = 0
@@ -56,7 +56,7 @@ struct TranscriptTableLayout: Layout {
     }
 
     private func spacing(_ count: Int) -> CGFloat {
-        CGFloat(max(0, count - 1)) * columnSpacing
+        TranscriptTableWidths.spacing(count)
     }
 
     private func measure(_ subviews: Subviews, width: CGFloat?, cache: inout Cache) -> Measurements {
@@ -76,10 +76,10 @@ struct TranscriptTableLayout: Layout {
             cache.columns = (widest, longest)
         }
         let widths = if let width {
-            Self.columnWidths(content: content, words: words, available: width - spacing(columns),
-                              minimum: minimumColumnWidth)
+            TranscriptTableWidths.fitting(content: content, words: words, available: width - spacing(columns),
+                                          minimum: minimumColumnWidth)
         } else if let maximumColumnWidth {
-            zip(content, words).map { min($0, max($1, maximumColumnWidth)) }
+            TranscriptTableWidths.scrolling(content: content, words: words, widest: maximumColumnWidth)
         } else {
             content.map { min($0, minimumColumnWidth) }
         }
@@ -98,29 +98,6 @@ struct TranscriptTableLayout: Layout {
         if cache.measurements.count >= 8 { cache.measurements.removeAll() }
         cache.measurements[width] = measured
         return measured
-    }
-
-    static func columnWidths(content: [CGFloat], words: [CGFloat], available: CGFloat,
-                             minimum: CGFloat) -> [CGFloat] {
-        guard content.reduce(0, +) > available else { return content }
-        let whole = zip(content, words).map { min($0, max($1, minimum)) }
-        if whole.reduce(0, +) <= available { return level(from: whole, to: content, filling: available) }
-        let narrowest = content.map { min($0, minimum) }
-        guard narrowest.reduce(0, +) < available else { return narrowest }
-        return level(from: narrowest, to: content, filling: available)
-    }
-
-    private static func level(from floors: [CGFloat], to ceilings: [CGFloat], filling total: CGFloat) -> [CGFloat] {
-        func widths(at level: CGFloat) -> [CGFloat] {
-            zip(floors, ceilings).map { floor, ceiling in min(ceiling, max(floor, level)) }
-        }
-        var low: CGFloat = 0
-        var high = ceilings.max() ?? 0
-        for _ in 0..<32 {
-            let middle = (low + high) / 2
-            if widths(at: middle).reduce(0, +) > total { high = middle } else { low = middle }
-        }
-        return widths(at: low)
     }
 
     static func longestWord(in text: AttributedString, size: CGFloat, weight: NSFont.Weight) -> CGFloat {
