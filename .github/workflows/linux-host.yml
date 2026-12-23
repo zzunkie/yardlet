@@ -16,6 +16,7 @@ on:
       - '!Sources/NativeHarnessClient/Development/**'
       - '!Sources/NativeHarnessClient/Platform/macOS/**'
       - '!Sources/NativeHarnessClient/Platform/Windows/**'
+      - '!Sources/NativeHarnessClient/Platform/Terminal/**'
       - '!Sources/NativeHarnessClient/WinUI/**'
       - '!Sources/NativeHarnessClient/NativeHarnessClientApp.swift'
       - '!Sources/NativeHarnessClient/Resources/Mermaid/**'

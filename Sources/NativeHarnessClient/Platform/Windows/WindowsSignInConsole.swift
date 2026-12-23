@@ -30,11 +30,7 @@ final class WindowsSignInConsole {
             ?? (command.executableURL, command.arguments)
         let program = lookup.nativePath(launch.executable)
         var line = Array(WindowsCommandLine.joined([program] + launch.arguments).utf16) + [0]
-        var block: [UInt16] = []
-        for name in environment.keys.sorted(by: { $0.uppercased() < $1.uppercased() }) {
-            block += Array("\(name)=\(environment[name] ?? "")".utf16) + [0]
-        }
-        block += [0]
+        var block = WindowsEnvironmentBlock.words(environment)
         var startup = STARTUPINFOW()
         startup.cb = DWORD(MemoryLayout<STARTUPINFOW>.size)
         var information = PROCESS_INFORMATION()

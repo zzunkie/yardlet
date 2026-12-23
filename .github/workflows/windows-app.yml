@@ -26,6 +26,8 @@ on:
       - '!Sources/NativeHarnessClient/Platform/Portable/PortableNotifications.swift'
       - '!Sources/NativeHarnessClient/Platform/Portable/PortableAccounts.swift'
       - '!Sources/NativeHarnessClient/Platform/Portable/PortableScopedFiles.swift'
+      - '!Sources/NativeHarnessClient/Platform/Portable/PortableShell.swift'
+      - '!Sources/NativeHarnessClient/Platform/Portable/PortableTerminalSession.swift'
       - '!Sources/NativeHarnessClient/Platform/Portable/PortableWorkspaceFileReplacement.swift'
       - 'Sources/CSQLiteWindows/**'
       - 'Sources/YardletAgentTools/**'

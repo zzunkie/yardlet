@@ -152,6 +152,24 @@ enum WindowsProcessAncestry {
         return false
     }
 
+    static func hasConsoleChild(_ process: Int32) -> Bool {
+        let parent = DWORD(bitPattern: process)
+        guard let parentCreated = creationTime(of: parent) else { return false }
+        return snapshot().contains { child, of in
+            of == parent && creationTime(of: child).map { $0 >= parentCreated } == true && !hasOwnWindows(child)
+        }
+    }
+
+    private static func hasOwnWindows(_ process: DWORD) -> Bool {
+        guard let handle = OpenProcess(DWORD(PROCESS_QUERY_LIMITED_INFORMATION), false, process) else { return false }
+        defer { CloseHandle(handle) }
+        var path = [WCHAR](repeating: 0, count: 32_768)
+        var length = DWORD(path.count)
+        guard QueryFullProcessImageNameW(handle, 0, &path, &length) else { return false }
+        let kind = SHGetFileInfoW(path, 0, nil, 0, UINT(SHGFI_EXETYPE))
+        return kind != 0 && kind >> 16 != 0
+    }
+
     private static func snapshot() -> [DWORD: DWORD] {
         guard let handle = CreateToolhelp32Snapshot(DWORD(TH32CS_SNAPPROCESS), 0), handle != INVALID_HANDLE_VALUE else {
             return [:]

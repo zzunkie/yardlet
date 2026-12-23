@@ -19,7 +19,8 @@ in the official source or a build is marked "confirmed"; the rest is "not confir
   WebKit preview), `Development/` (visual fixtures and QA), `Platform/` and `NativeHarnessClientApp.swift`.
 - Engine code names the platform's parts directly, and each platform defines them under the same names in its own
   folder: `Platform/macOS/` for the Mac app, `Platform/Windows/` for the Windows app, `Platform/Linux/` for the Linux
-  host, `Platform/POSIX/` for what the Mac app and the Linux host build from the same POSIX calls, and
+  host, `Platform/POSIX/` for what the Mac app and the Linux host build from the same POSIX calls,
+  `Platform/Terminal/` for what the Mac and Windows apps share on top of SwiftTerm, and
   `Platform/Portable/` for a build of the engine on its own and for what the Windows and Linux layers do not
   provide yet. Some parts
   are protocols the engine owns with a platform's implementation (`LocalSystemNotificationCenter` implements
@@ -35,7 +36,7 @@ YARDLET_ENGINE_ONLY=1 swift build --build-system native --target NativeHarnessCl
 ```
 
 With `YARDLET_ENGINE_ONLY=1`, `Package.swift` turns the app target into a library that leaves out `Views/`, `WinUI/`,
-`Browser/`, `Development/`, `Platform/macOS/`, `Platform/Windows/`, `Platform/Linux/`, `Platform/POSIX/` and
+`Browser/`, `Development/`, `Platform/macOS/`, `Platform/Windows/`, `Platform/Linux/`, `Platform/POSIX/`, `Platform/Terminal/` and
 `NativeHarnessClientApp.swift`, and drops the
 SwiftTerm and Sparkle packages and the test target. This is the build a platform other than macOS makes, and on a Mac it checks that the engine still
 stands without the screens. `--force-resolved-versions` keeps `Package.resolved` as the full build pins it; without
@@ -68,10 +69,13 @@ platform, with its keys behind `RemoteIdentityStoring`: the Keychain on the Mac,
 The Windows layer provides `NativeProcessTree` (`Platform/Windows/NativeProcessTree.swift`),
 `RemoteHostPlatform.current` (`Platform/Windows/WindowsRemoteHost.swift`), `LocalSystemNotificationCenter`
 (`Platform/Windows/WindowsNotifications.swift`), `HarnessAccountBroker.antigravityCredentialState`
-(`Platform/Windows/WindowsAccounts.swift`), `ScopedFiles` (`Platform/Windows/WindowsScopedFiles.swift`) and
-`WorkspaceFileReplacement` (`Platform/Windows/WindowsWorkspaceFileReplacement.swift`), so the Windows app leaves
+(`Platform/Windows/WindowsAccounts.swift`), `ScopedFiles` (`Platform/Windows/WindowsScopedFiles.swift`),
+`WorkspaceFileReplacement` (`Platform/Windows/WindowsWorkspaceFileReplacement.swift`), `NativeTerminalSession`
+(`Platform/Windows/WindowsTerminalSession.swift`) and `ShellLaunchEnvironment.userLoginShell`
+(`Platform/Windows/WindowsShell.swift`), so the Windows app leaves
 `PortableProcesses.swift`, `PortableRemoteHost.swift`, `PortableNotifications.swift`, `PortableAccounts.swift`,
-`PortableScopedFiles.swift` and `PortableWorkspaceFileReplacement.swift` out (`portableFilesWindowsReplaces` in
+`PortableScopedFiles.swift`, `PortableWorkspaceFileReplacement.swift`, `PortableTerminalSession.swift` and
+`PortableShell.swift` out (`portableFilesWindowsReplaces` in
 `Package.swift`).
 
 `Platform/POSIX/` holds `ScopedFiles` and `WorkspaceFileReplacement`, written once on the calls Darwin and Glibc share,
@@ -1007,7 +1011,7 @@ notification posted must be gone too.
 | --- | --- | --- |
 | `NativeProcessTree` | Collects descendants with `proc_listchildpids` and ends the tree with `kill` (also on the process group), `waitpid` and `usleep`. Every harness transport, Git, the account commands and the protocol process host start processes with `run(_:)` and end them with `terminate(process:)` | Provided (`Platform/Windows/NativeProcessTree.swift`). Foundation's `Process` creates no job object on Windows, and `terminate()` ends only the root with `TerminateProcess`, so grandchildren such as node and MCP servers would stay behind (confirmed: [swift-corelibs-foundation `Process.swift`](https://github.com/swiftlang/swift-corelibs-foundation/blob/main/Sources/Foundation/Process.swift)). `run(_:)` puts each process in a job object of its own (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) right after it starts, `terminate(process:)` ends it with `TerminateJobObject`, and a job is closed once a completion port reports its last process ended. Foundation's `Process` takes no creation flags, so a process the child starts in the moment before it is in the job stays outside it |
 | `AccountLoginController` | A `LocalProcessTerminalViewDelegate` driving a PTY through SwiftTerm, `NSWorkspace.open`, URL detection with `NSDataDetector`. The engine keeps the output parsing (`Account/AccountLoginOutput.swift`: `stripANSI`, device codes, input prompts) | A ConPTY (`CreatePseudoConsole`) host with the members the portable one has. Find URLs with a regular expression, because `NSDataDetector` does not exist in Foundation outside Apple platforms (confirmed: [swift-corelibs-foundation #4305](https://github.com/swiftlang/swift-corelibs-foundation/issues/4305)) |
-| `NativeTerminalSession`, `TaskShellProcess` | SwiftTerm `LocalProcess` and a PTY | ConPTY and a Windows terminal view |
+| `NativeTerminalSession`, `TaskShellProcess` | SwiftTerm `LocalProcess` and a PTY | `NativeTerminalSession` is provided (`Platform/Windows/WindowsTerminalSession.swift`): a ConPTY (`WindowsPseudoConsole`) with a thread reading its output, one waiting for the shell to end and writes in order on a queue. Closing the console ends the shell and what runs in it, and a shell still there after three seconds is ended. A program counts as running while the shell has a child process attached to a console. `TaskShellProcess` still needs one |
 | `ScopedFiles` | No-follow descriptors | Provided (`Platform/Windows/WindowsScopedFiles.swift`, on the engine's `WindowsScopedFolder` in `YardletRemote/WindowsScopedFolder.swift`, which the host's file reads below share). The root is opened as it is, links included, as on the Mac; each name beneath it is opened as itself (`FILE_FLAG_OPEN_REPARSE_POINT`), one at a time below the root's final path (`GetFinalPathNameByHandleW`), and refused when it is a reparse point of any kind: a symbolic link, a junction, or a cloud file's placeholder. Each one opened is checked again by its handle's final path, which must be a direct child of the folder before it, so a folder turned into a junction after it was opened (`FSCTL_SET_REPARSE_POINT`) cannot carry the walk elsewhere. The folders on the way stay open without `FILE_SHARE_DELETE` until the next name is open, so none can be renamed or replaced by a link meanwhile; a file is opened sharing everything, so Claude Code goes on appending to it, or removes it, while it is read. A folder is listed through its own handle (`GetFileInformationByHandleEx`), and a name that is not a plain one (a separator, a drive, a stream, a pattern, `..`, or a name Windows reads as another: `CON`, `NUL.txt`, a trailing dot or space) is refused. A volume's root keeps its final backslash (`\\?\D:\`), and names are joined to it without another |
 | `WorkspaceFileReplacement` | No-follow descriptors, `renameat` | Provided (`Platform/Windows/WindowsWorkspaceFileReplacement.swift`). The folders down to the file's are held by `ScopedFiles`' walk, and the file is opened as itself, refused when it is a reparse point, and shared for reading and removing only: a program writing to it makes the save fail, and none can write to it from the digest check until it is replaced. A new file is written beside it with its creation time and its hidden, system and not-indexed attributes (`FileBasicInfo`; Windows marks it for archiving, as any changed file) and its access list (`GetKernelObjectSecurity`, `SetKernelObjectSecurity`; a read-only file is refused, and alternate data streams are not carried over), so that, as on the Mac, only its modification time is the save's. The name is checked to hold the same file, and the new file is renamed over it through its own handle (`SetFileInformationByHandle`, `FileRenameInfoEx` with replace and POSIX semantics). Another program reading the file and sharing its removal goes on reading the old bytes; one reading it without sharing its removal makes the save fail and leaves the file as it was. A volume without POSIX renames (FAT, some network shares) gets a plain replacing rename, for which Yardlet's own handle on the old file closes just before |
 | `CanonicalPath` (`Files/CanonicalPath.swift`) | `realpath(3)` | An opened file's final path (`GetFinalPathNameByHandleW`); for now Foundation resolves the links |

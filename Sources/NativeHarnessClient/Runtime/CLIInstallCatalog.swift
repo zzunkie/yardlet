@@ -153,11 +153,11 @@ enum CLIInstallCatalog {
         case "powershell":
             return folder("SystemRoot", "System32/WindowsPowerShell/v1.0/powershell")
                 .flatMap { lookup.program(at: $0, fileManager: fileManager) }
-        case "winget":
+        case "pwsh", "winget":
             guard let aliases = folder("LOCALAPPDATA", "Microsoft/WindowsApps"),
                   let names = try? fileManager.contentsOfDirectory(atPath: aliases.path(percentEncoded: false))
             else { return nil }
-            return names.first { $0.lowercased() == "winget.exe" }.map { aliases.appending(path: $0) }
+            return names.first { $0.lowercased() == name + ".exe" }.map { aliases.appending(path: $0) }
         default:
             return nil
         }

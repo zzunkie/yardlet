@@ -46,13 +46,15 @@ let simulatorHost = false
 let macOSLayers = ["Views", "Browser", "Development", "Platform/macOS", "NativeHarnessClientApp.swift", "Resources/Mermaid"]
 let windowsLayers = ["WinUI", "Platform/Windows"]
 let linuxLayers = ["Platform/Linux"]
+let terminalLayers = ["Platform/Terminal"]
 let posixLayers = ["Platform/POSIX"]
 let otherPlatformLayers = ["Platform/Portable"]
 let portableFilesWindowsReplaces = ["Platform/Portable/PortableProcesses.swift", "Platform/Portable/PortableRemoteHost.swift",
                                     "Platform/Portable/PortableNotifications.swift", "Platform/Portable/PortableAccounts.swift",
                                     "Platform/Portable/PortableScopedFiles.swift", "Platform/Portable/PortableFileLinks.swift",
                                     "Platform/Portable/PortableTrash.swift", "Platform/Portable/PortableSearchPath.swift",
-                                    "Platform/Portable/PortableWorkspaceFileReplacement.swift"]
+                                    "Platform/Portable/PortableWorkspaceFileReplacement.swift",
+                                    "Platform/Portable/PortableShell.swift", "Platform/Portable/PortableTerminalSession.swift"]
 let portableFilesLinuxReplaces = ["Platform/Portable/PortableProcesses.swift", "Platform/Portable/PortableRemoteHost.swift",
                                   "Platform/Portable/PortableScopedFiles.swift", "Platform/Portable/PortableFileLinks.swift",
                                   "Platform/Portable/PortableWorkspaceFileReplacement.swift"]
@@ -88,6 +90,7 @@ let appTarget: Target = windowsApp
             .product(name: "Crypto", package: "swift-crypto"),
             .product(name: "Markdown", package: "swift-markdown"),
             .product(name: "WinUIBindings", package: "Bindings"),
+            .product(name: "SwiftTerm", package: "SwiftTerm"),
             qrCode
         ],
         exclude: macOSLayers + linuxLayers + posixLayers + portableFilesWindowsReplaces,
@@ -113,7 +116,7 @@ let appTarget: Target = windowsApp
             .product(name: "Markdown", package: "swift-markdown"),
             qrCode
         ],
-        exclude: macOSLayers + windowsLayers + portableFilesLinuxReplaces,
+        exclude: macOSLayers + windowsLayers + terminalLayers + portableFilesLinuxReplaces,
         resources: [
             .process("Resources")
         ]
@@ -129,7 +132,7 @@ let appTarget: Target = windowsApp
             .product(name: "Markdown", package: "swift-markdown"),
             qrCode
         ],
-        exclude: macOSLayers + windowsLayers + linuxLayers + posixLayers,
+        exclude: macOSLayers + windowsLayers + linuxLayers + posixLayers + terminalLayers,
         resources: [
             .process("Resources")
         ]
@@ -199,11 +202,12 @@ let package = Package(
         )
     ] + (windowsApp ? [
         .package(path: "Windows/Bindings")
-    ] : []) + (engineOnly || windowsApp || linuxHost ? [] : [
+    ] : []) + (engineOnly || linuxHost ? [] : [
         .package(
             url: "https://github.com/migueldeicaza/SwiftTerm.git",
             exact: "1.18.0"
-        ),
+        )
+    ]) + (engineOnly || windowsApp || linuxHost ? [] : [
         .package(
             url: "https://github.com/sparkle-project/Sparkle",
             exact: "2.10.1"
@@ -287,7 +291,8 @@ let package = Package(
     ] : []) + (windowsTests ? [
         .testTarget(
             name: "YardletWindowsTests",
-            dependencies: ["NativeHarnessClient", "YardletRemote", "YardletAgentTools"]
+            dependencies: ["NativeHarnessClient", "YardletRemote", "YardletAgentTools",
+                           .product(name: "SwiftTerm", package: "SwiftTerm")]
         )
     ] : []) + (engineOnly || windowsApp || linuxHost ? [] : [
         .testTarget(
