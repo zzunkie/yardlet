@@ -667,7 +667,7 @@ struct TaskSidebar: View {
             let subtitle = activity.subtitle(session)
             SidebarTaskEntry(
                 session: session,
-                title: activityTitle(for: session),
+                title: SidebarProjection.taskTitle(of: session, in: allGroups),
                 subtitle: subtitle.isEmpty ? nil : subtitle,
                 projectName: projectName(of: session),
                 isSelected: section == .tasks && activity.selectedSessionID == session.id,
@@ -692,13 +692,6 @@ struct TaskSidebar: View {
             .id(WindowItem.session(session.id))
             .accessibilitySortPriority(ParityAccessibility.sidebarPrimary - 2)
         }
-    }
-
-    private func activityTitle(for session: SessionRecord) -> String {
-        if let group = allGroups.first(where: { $0.sessions.contains { $0.id == session.id } }) {
-            return SidebarProjection.rowTitle(for: session, under: group)
-        }
-        return SidebarProjection.chatRowTitle(for: SidebarRow(content: .session(session)))
     }
 }
 

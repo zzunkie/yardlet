@@ -6,6 +6,7 @@ struct CommandPaletteCommands {
     let source: TaskSource
     let actions: TaskActions
     let splitter: SidebarSplitter
+    let sidebar: TaskSidebar
     var shown: SessionRecord?
     var panel: TaskSidePanel?
     var rail: RailFrame?
@@ -27,6 +28,11 @@ struct CommandPaletteCommands {
                                         title: L10n.string(splitter.isShown ? "Hide sidebar" : "Show sidebar"),
                                         subtitle: L10n.string("Change the task navigation layout."),
                                         systemName: "sidebar.left", keys: "Ctrl+B", action: { splitter.toggle() }))
+        items.append(CommandPaletteItem(
+            id: "toggle-activity",
+            title: ActivityViewToggle.title(isShown: splitter.isShown && sidebar.isShowingActivity),
+            subtitle: L10n.string("Turn the sidebar activity view on or off"), systemName: "bell", keys: "Ctrl+Alt+U",
+            action: { sidebar.toggleActivity(in: splitter) }))
         if let rail, shown != nil {
             items.append(CommandPaletteItem(
                 id: "toggle-session-rail", title: rail.toggleTitle,

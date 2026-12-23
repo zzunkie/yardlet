@@ -241,19 +241,6 @@ struct WindowTabTitle: View {
     }
 }
 
-struct ActivityViewToggle {
-    var isOn: Bool
-    var needsAttention: Bool
-    var toggle: () -> Void
-
-    var accessibilityLabel: String {
-        if isOn { return L10n.string("Turn off activity view") }
-        return L10n.string(needsAttention ? "View activity, needs attention" : "View activity")
-    }
-
-    var help: String { TaskCommandTitle.activity(isShown: isOn) }
-}
-
 struct ActivityViewButton: View {
     let toggle: ActivityViewToggle
     @State private var isHovering = false

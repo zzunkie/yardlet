@@ -34,6 +34,16 @@ enum TaskSource {
         }
     }
 
+    func placeNames() -> (SessionRecord) -> String {
+        switch self {
+        case let .local(model):
+            return model.taskPlaceNames()
+        case let .remote(model):
+            let mirror = model.sidebar
+            return { mirror.place(of: $0) }
+        }
+    }
+
     func members(ofSplit id: UUID) -> Set<UUID> {
         guard case let .local(model) = self else { return [] }
         return Set(model.splits.splits.first { $0.id == id }?.sessionIDs ?? [])

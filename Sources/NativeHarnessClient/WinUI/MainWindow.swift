@@ -21,6 +21,7 @@ final class MainWindow {
     private var chrome: WindowChrome?
     private let tabRow = WindowTabRow()
     private let history = HistoryButtons()
+    private var activityButton: ActivityButton?
     private var tabsGeneration = 0
     private var showsTabs = false
     private var shownItem: WindowItem?
@@ -228,11 +229,13 @@ final class MainWindow {
             case .newTask, .other: return false
             }
         }
-        keys.install(on: root)
         WebPageKeys.window = { [weak keys] press in keys?.take(press) ?? false }
         self.keys = keys
         WindowsAgentToolService.shared.confirmsSignIn = { [weak self] in await self?.confirmConnectorSignIn($0) ?? false }
-        chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, content: root)
+        let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
+        activityButton = bell
+        chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, sidebarButton: bell.view, content: root,
+                     keys: keys)
         window.activated.addHandler { [weak self] _, args in
             guard let self else { return }
             self.model.resourceMonitor.setApplicationActive(args?.windowActivationState != .deactivated)
@@ -632,8 +635,9 @@ final class MainWindow {
     }
 
     private func showPalette(from focused: Control?) {
-        guard let splitter else { return }
+        guard let splitter, let sidebar else { return }
         var commands = CommandPaletteCommands(source: .local(model), actions: actions, splitter: splitter,
+                                              sidebar: sidebar,
                                               showTask: { [weak self] id in self?.show(.task(id)) })
         commands.shown = shown == .task ? selectedSession : nil
         commands.panel = surface.sidePanel

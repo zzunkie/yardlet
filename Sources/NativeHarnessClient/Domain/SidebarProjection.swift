@@ -487,6 +487,13 @@ enum SidebarProjection {
         }
     }
 
+    static func taskTitle(of session: SessionRecord, in groups: [WorkspaceGroup]) -> String {
+        if let group = groups.first(where: { $0.sessions.contains { $0.id == session.id } }) {
+            return rowTitle(for: session, under: group)
+        }
+        return chatRowTitle(for: SidebarRow(content: .session(session)))
+    }
+
     static func listedPlace(of row: SidebarRow, in groups: [WorkspaceGroup]) -> SidebarListedPlace? {
         switch row.project {
         case nil:

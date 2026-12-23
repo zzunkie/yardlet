@@ -28,6 +28,7 @@ final class RemoteHostWindow {
     private var loggedTaskCount: Int?
     var onClose: (() -> Void)?
     var onRemove: (() -> Void)?
+    private var activityButton: ActivityButton?
 
     init(model: RemoteHostModel, directory: RemoteHostDirectory, drafts: RemoteComposerDrafts, log: QAEventLog) {
         self.model = model
@@ -82,7 +83,10 @@ final class RemoteHostWindow {
         let splitter = SidebarSplitter(root: root, sidebar: sidebar.view, content: content, chrome: chrome)
         self.splitter = splitter
         installKeys(sidebar: sidebar, splitter: splitter, actions: actions)
-        chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: sidebar.view, content: root)
+        let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
+        activityButton = bell
+        chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: sidebar.view, sidebarButton: bell.view,
+                     content: root, keys: keys)
         window.activated.addHandler { _, _ in SidebarBlink.shared.refresh() }
         QABackground.open(window)
         placement.finishOpening()
@@ -119,12 +123,13 @@ final class RemoteHostWindow {
         keys.isCovered = { [weak self] in self?.palette.isShown == true }
         keys.findOnPage = { [weak self] in self?.detail?.openFind() ?? false }
         keys.findNext = { [weak self] backward in self?.detail?.findNext(backward: backward) ?? false }
-        keys.install(on: root)
         self.keys = keys
     }
 
     private func showPalette(actions: TaskActions, splitter: SidebarSplitter, from focused: Control?) {
+        guard let sidebar else { return }
         var commands = CommandPaletteCommands(source: .remote(model), actions: actions, splitter: splitter,
+                                              sidebar: sidebar,
                                               showTask: { [weak self] id in self?.show(.task(id)) })
         commands.shown = detail?.shownSession
         commands.panel = detail?.panel

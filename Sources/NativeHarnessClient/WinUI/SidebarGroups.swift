@@ -21,6 +21,13 @@ final class SidebarGroupingStore {
 @MainActor
 final class SidebarGroupingButton {
     let view = Button()
+    var isAvailable = true {
+        didSet {
+            guard isAvailable != oldValue else { return }
+            view.isEnabled = isAvailable
+            view.opacity = isAvailable ? 1 : 0.5
+        }
+    }
 
     init() {
         SidebarStyle.stylePlain(view)

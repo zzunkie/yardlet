@@ -80,6 +80,10 @@ final class TaskSidebar {
     private var summaries: [UUID: SidebarFamilySummaryRow] = [:]
 
     private let groupingButton = SidebarGroupingButton()
+    private let activityList = SidebarActivityList()
+    private(set) var isShowingActivity = false
+    private var activityPlaces: [UUID: TaskAttentionPlace] = [:]
+    var onActivityChange: () -> Void = {}
     private let orderHold = SidebarOrderHold()
     private var isPointerOverList = false
     private var isListAtTop = true
@@ -117,9 +121,33 @@ final class TaskSidebar {
             for: WorkspaceGroup(workspaceURL: project.primaryRoot, sessions: [], project: project)))
     }
 
+    func toggleActivity(in splitter: SidebarSplitter) {
+        let shows = !(splitter.isShown && isShowingActivity)
+        activityPlaces = shows ? attentionPlaces(kept: isShowingActivity ? activityPlaces : [:]) : [:]
+        isShowingActivity = shows
+        if shows { splitter.show() }
+        QAEventLog.shared.write("activity view: \(shows ? "on" : "off")")
+        follow()
+        onActivityChange()
+    }
+
+    private func attentionPlaces(of ids: Set<UUID>? = nil, kept: [UUID: TaskAttentionPlace]) -> [UUID: TaskAttentionPlace] {
+        let lists = source.lists(), sessions = lists.groups.flatMap(\.sessions) + lists.chats
+        return TaskAttentionProjection.places(of: ids.map { ids in sessions.filter { ids.contains($0.id) } } ?? sessions,
+                                              details: lists.details, shellBusy: lists.shellBusy, kept: kept)
+    }
+
+    private func markActivityRead() {
+        activityPlaces = attentionPlaces(kept: activityPlaces)
+        for id in activityList.unread { actions.markRead(id) }
+    }
+
     func choose(_ place: SidebarPlace?) {
         let isNew = place != chosen
         chosen = place
+        if isShowingActivity, case let .task(id) = place, activityPlaces[id] == nil {
+            activityPlaces = attentionPlaces(of: [id], kept: activityPlaces)
+        }
         markChosen()
         guard isNew else { return }
         switch place {
@@ -141,6 +169,7 @@ final class TaskSidebar {
         let rowKey: String? = if case let .remoteTask(hostID, id) = chosen { Self.remoteKey(hostID, id) }
             else { chosen?.item.flatMap(SidebarRowKey.key) }
         pinned.choose(rowKey)
+        activityList.list.choose(rowKey)
         searchList.choose(rowKey)
         local.choose(chosen?.item)
         for (hostID, section) in hostSections {
@@ -201,6 +230,7 @@ final class TaskSidebar {
         statusLine.children.append(status)
         lists.children.append(statusLine)
         pinnedTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: 8, bottom: 2)
+        lists.children.append(activityList.view)
         lists.children.append(pinnedTitle)
         lists.children.append(pinned.view)
         searchList.view.visibility = .collapsed
@@ -212,6 +242,8 @@ final class TaskSidebar {
         lists.children.append(hostsPanel)
         makeConnectAnother()
         lists.children.append(connectAnother)
+        activityList.list.onPick = { [weak self] key in self?.pickRow(key) }
+        activityList.onMarkAllRead = { [weak self] in self?.markActivityRead() }
         pinned.onPick = { [weak self] key in self?.pickRow(key) }
         searchList.onPick = { [weak self] key in self?.pickRow(key) }
         local.onPick = { [weak self] item in
@@ -393,6 +425,7 @@ final class TaskSidebar {
         var remoteHosts: [RemoteHostDrawing] = []
         var remotePinned: [(key: String, host: String, id: UUID, state: SidebarTaskRow.State)] = []
         var search: [(key: String, host: String?, id: UUID, state: SidebarTaskRow.State)]?
+        var activity: SidebarActivityList.Drawing?
 
         var showsHosts: Bool { localHost != nil }
     }
@@ -440,6 +473,15 @@ final class TaskSidebar {
             archivedParents: lists.archivedParents, state: state)
 
         var drawing = Drawing(layout: layout, isRestoring: lists.isRestoring, showsHome: source.startsTasks)
+        if isShowingActivity {
+            let active = TaskAttentionProjection.activityList(in: listed, details: details, shellBusy: shellBusy,
+                                                              kept: activityPlaces)
+            let shown = query.map {
+                TaskNavigationProjection.filteredSessions(active, query: $0, conversationMatches: noConversation)
+            } ?? active
+            drawing.activity = SidebarActivityList.Drawing(shown, in: groups, places: source.placeNames(),
+                                                           details: details, shellBusy: shellBusy)
+        }
         drawing.pinned = SidebarTaskBody.entries(layout.pinned, details: details, shellBusy: shellBusy, title: \.title)
         drawing.local = SidebarTaskBody.drawing(layout, details: details, shellBusy: shellBusy, groups: groups)
         if let hosts {
@@ -505,9 +547,12 @@ final class TaskSidebar {
     }
 
     private func draw(_ drawing: Drawing) {
-        layout = drawing.layout
+        let showsActivity = drawing.activity != nil
+        layout = drawing.activity?.layout ?? drawing.layout
         places.view.visibility = drawing.showsHome ? .visible : .collapsed
         let searching = drawing.search != nil
+        activityList.show(drawing.activity, actions: actions)
+        groupingButton.isAvailable = !showsActivity
 
         var listedPinned = Set<String>()
         var summarized = Set<UUID>()
@@ -569,17 +614,21 @@ final class TaskSidebar {
         local.draw(drawing.local, filtering: query != nil)
         drawHosts(drawing)
 
-        let showsLocal = !drawing.showsHosts || (!searching && drawing.localHost?.isCollapsed != true)
-        local.view.visibility = showsLocal ? .visible : .collapsed
-        localHeader.view.visibility = drawing.showsHosts && !searching ? .visible : .collapsed
-        hostsPanel.visibility = drawing.showsHosts && !searching ? .visible : .collapsed
-        connectAnother.visibility = drawing.showsHosts && !searching ? .visible : .collapsed
-        searchList.view.visibility = searching ? .visible : .collapsed
-        pinnedTitle.visibility = pinnedItems.isEmpty ? .collapsed : .visible
-        pinned.view.visibility = pinnedItems.isEmpty ? .collapsed : .visible
-        let isEmpty = searching ? searchItems.isEmpty : pinnedItems.isEmpty && drawing.local.isEmpty
+        func set(_ element: UIElement, shown: Bool) {
+            element.visibility = shown && !showsActivity ? .visible : .collapsed
+        }
+        set(local.view, shown: !drawing.showsHosts || (!searching && drawing.localHost?.isCollapsed != true))
+        for part in [localHeader.view, hostsPanel, connectAnother] as [UIElement] {
+            set(part, shown: drawing.showsHosts && !searching)
+        }
+        set(searchList.view, shown: searching)
+        set(pinnedTitle, shown: !pinnedItems.isEmpty)
+        set(pinned.view, shown: !pinnedItems.isEmpty)
+        let isEmpty = drawing.activity.map(\.rows.isEmpty)
+            ?? (searching ? searchItems.isEmpty : pinnedItems.isEmpty && drawing.local.isEmpty)
         let note = drawing.isRestoring && isEmpty && !searching ? L10n.string("Restoring tasks…")
-            : query != nil && isEmpty ? L10n.string("No matching tasks.") : ""
+            : query != nil && isEmpty ? L10n.string("No matching tasks.")
+            : showsActivity && isEmpty ? L10n.string("Nothing needs attention") : ""
         showStatus(note, isRestoring: drawing.isRestoring && !searching)
         markChosen()
     }

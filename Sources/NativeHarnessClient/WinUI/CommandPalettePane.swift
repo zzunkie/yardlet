@@ -216,7 +216,7 @@ final class CommandPalettePane {
 @MainActor
 enum CommandPaletteGlyphs {
     private static let glyphs: [String: String] = [
-        "square.and.pencil": "\u{E70F}", "sidebar.left": "\u{E89F}", "archivebox": "\u{E7B8}",
+        "square.and.pencil": "\u{E70F}", "sidebar.left": "\u{E89F}", "archivebox": "\u{E7B8}", "bell": "\u{EA8F}",
         "square.and.arrow.down": "\u{E8B5}", "square.grid.2x2": "\u{E81E}", "gearshape.2": "\u{E713}",
         "doc.text.magnifyingglass": "\u{E8A5}", "folder": "\u{E8B7}", "folder.badge.plus": "\u{E8F4}",
         "slider.horizontal.3": "\u{E9E9}", "stop.circle": "\u{E71A}", "play.circle": "\u{E768}",

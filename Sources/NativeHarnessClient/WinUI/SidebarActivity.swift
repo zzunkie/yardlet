@@ -1,0 +1,158 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+
+@MainActor
+final class SidebarActivityList {
+    struct Row: Equatable {
+        let id: UUID
+        let state: SidebarTaskRow.State
+    }
+
+    struct Drawing {
+        let layout: SidebarProjection.Layout
+        let rows: [Row]
+
+        init(_ sessions: [SessionRecord], in groups: [WorkspaceGroup], places: (SessionRecord) -> String,
+             details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>) {
+            layout = .list(sessions.map { SidebarRow(content: .session($0)) })
+            rows = sessions.map { session in
+                let place = places(session)
+                return Row(id: session.id, state: SidebarTaskRow.State(
+                    title: SidebarProjection.taskTitle(of: session, in: groups), subtitle: place.isEmpty ? nil : place,
+                    mark: .harness(session.harness), isUnread: session.hasUnreadUpdate,
+                    status: SidebarTaskIndicatorProjection.status(of: session, detail: details[session.id],
+                                                                  isShellBusy: shellBusy.contains(session.id))))
+            }
+        }
+    }
+
+    let view = StackPanel()
+    let list = SidebarList()
+    var onMarkAllRead: () -> Void = {}
+    private let header = Grid()
+    private var rows: [UUID: SidebarTaskRow] = [:]
+    private var drawn: [Row] = []
+
+    var unread: [UUID] { drawn.filter(\.state.isUnread).map(\.id) }
+
+    init() {
+        SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
+        header.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap - 4, right: 8, bottom: 2)
+        header.children.append(SidebarStyle.label(L10n.string("Priority"), size: SidebarStyle.sectionFontSize, semibold: true))
+        let title = L10n.string("Activity view options")
+        let options = ComposerParts.iconButton("\u{E712}", name: title, size: 11, foreground: WindowsTheme.secondaryText,
+                                               fill: nil, radius: 6)
+        options.width = 22
+        options.height = 22
+        let menu = MenuFlyout()
+        fill(menu)
+        menu.opening.addHandler { [weak self] sender, _ in
+            if let menu = sender as? MenuFlyout { self?.fill(menu) }
+        }
+        options.flyout = menu
+        try? Grid.setColumn(options, 1)
+        header.children.append(options)
+        view.children.append(header)
+        view.children.append(list.view)
+        view.visibility = .collapsed
+    }
+
+    private func fill(_ menu: MenuFlyout) {
+        menu.items.clear()
+        let item = TaskActions.item(L10n.string("Mark all as read")) { [weak self] in self?.onMarkAllRead() }
+        item.isEnabled = !unread.isEmpty
+        menu.items.append(item)
+    }
+
+    func show(_ drawing: Drawing?, actions: TaskActions) {
+        view.visibility = drawing == nil ? .collapsed : .visible
+        drawn = drawing?.rows ?? []
+        let items = drawn.map { shown -> (key: String, item: SidebarItem) in
+            let row = rows[shown.id] ?? SidebarTaskRow(id: shown.id, actions: actions) { nil }
+            rows[shown.id] = row
+            row.show(shown.state)
+            return (key: SidebarRowKey.task(shown.id), item: row.entry)
+        }
+        if list.differs(items.map(\.key)) {
+            list.empty()
+            list.fill(items)
+        }
+        let kept = Set(drawn.map(\.id))
+        rows = rows.filter { kept.contains($0.key) }
+    }
+}
+
+@MainActor
+final class ActivityButton {
+    let view: Button
+    private let dot = Ellipse()
+    private let sidebar: TaskSidebar
+    private let splitter: SidebarSplitter
+    private let needsAttention: @MainActor () -> Bool
+    private var needs = false
+    private var withholdsHint = false
+
+    init(sidebar: TaskSidebar, splitter: SidebarSplitter, needsAttention: @escaping @MainActor () -> Bool) {
+        self.sidebar = sidebar
+        self.splitter = splitter
+        self.needsAttention = needsAttention
+        view = ComposerParts.iconButton("\u{EA8F}", name: ActivityViewToggle.title(isShown: false), size: 14,
+                                        foreground: WindowsTheme.text, fill: nil, radius: 15)
+        view.width = 30
+        view.height = 30
+        let mark = Grid(), bell = view.content as? FrameworkElement
+        view.content = nil
+        if let bell { mark.children.append(bell) }
+        dot.width = 7
+        dot.height = 7
+        dot.fill = WindowsTheme.accent.brush
+        dot.horizontalAlignment = .right
+        dot.verticalAlignment = .top
+        dot.margin = Thickness(left: 0, top: -2, right: -3, bottom: 0)
+        mark.children.append(dot)
+        view.content = mark
+        view.click.addHandler { [weak self] _, _ in
+            if let self { self.sidebar.toggleActivity(in: self.splitter) }
+        }
+        view.gettingFocus.addHandler { [weak self] _, args in
+            if let args, args.direction == .none, args.focusState != .pointer { self?.withholdHint() }
+        }
+        sidebar.onActivityChange = { [weak self] in self?.draw() }
+        follow()
+    }
+
+    private func withholdHint() {
+        withholdsHint = true
+        try? ToolTipService.setToolTip(view, nil)
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            self?.withholdsHint = false
+            self?.showHint()
+        }
+    }
+
+    private func showHint() {
+        guard !withholdsHint else { return }
+        let toggle = ActivityViewToggle(isOn: sidebar.isShowingActivity, needsAttention: needs, toggle: {})
+        try? ToolTipService.setToolTip(view, toggle.help + " (Ctrl+Alt+U)")
+    }
+
+    private func follow() {
+        needs = withObservationTracking {
+            needsAttention()
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.follow() }
+        }
+        draw()
+    }
+
+    private func draw() {
+        let toggle = ActivityViewToggle(isOn: sidebar.isShowingActivity, needsAttention: needs, toggle: {})
+        dot.visibility = needs ? .visible : .collapsed
+        view.background = toggle.isOn ? WindowsTheme.selectedFill.brush : SidebarStyle.clear
+        try? AutomationProperties.setName(view, toggle.accessibilityLabel)
+        showHint()
+    }
+}

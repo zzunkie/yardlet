@@ -54,7 +54,7 @@ enum TaskCommandTitle {
     }
 
     static func activity(isShown: Bool) -> String {
-        L10n.string(isShown ? "Turn off activity view" : "View activity")
+        ActivityViewToggle.title(isShown: isShown)
     }
 
     static func sidePanel(isShown: Bool) -> String {

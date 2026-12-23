@@ -96,6 +96,11 @@ final class TaskKeys {
                 case nil: break
                 }
             }
+        case (UWP.VirtualKey.u.rawValue, true, false, true):
+            return { [weak self] in
+                guard let self else { return }
+                self.sidebar.toggleActivity(in: self.splitter)
+            }
         case (UWP.VirtualKey.u.rawValue, true, true, false) where source.managesTasks:
             return { [weak self] in
                 guard let self, let id = self.targets().markUnread else { return }

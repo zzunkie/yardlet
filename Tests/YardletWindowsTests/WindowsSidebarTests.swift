@@ -49,6 +49,20 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertNil(state.subtitle)
     }
 
+    func testTheActivityListNamesTheTaskAndItsPlace() throws {
+        let unread = session("Read me", minutesAgo: 5, unread: true), seen = session("Seen", minutesAgo: 6)
+        let kept = TaskAttentionProjection.places(of: [seen, unread], details: [:], shellBusy: [], kept: [:])
+        XCTAssertEqual(Set(kept.keys), [unread.id])
+        let active = TaskAttentionProjection.activityList(in: [seen, unread], details: [:], shellBusy: [], kept: kept)
+        let drawing = SidebarActivityList.Drawing(
+            active, in: [WorkspaceGroup(workspaceURL: folder, sessions: [seen, unread])],
+            places: { $0.id == unread.id ? "yardlet" : "" }, details: [:], shellBusy: [])
+        XCTAssertEqual(drawing.rows.map(\.id), [unread.id])
+        XCTAssertEqual(drawing.rows.first?.state.title, "Read me")
+        XCTAssertEqual(drawing.rows.first?.state.subtitle, "yardlet")
+        XCTAssertEqual(drawing.rows.first?.state.isUnread, true)
+    }
+
     func testTheGroupingIsKept() throws {
         let suite = "yardlet-sidebar-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
