@@ -1,11 +1,5 @@
 import SwiftUI
 
-struct FileTaskServices {
-    let currentTaskID: UUID?
-    let lookup: @MainActor (URL) async -> FileTasks
-    let open: @MainActor (FileTasks.Item) -> Void
-}
-
 struct ConversationPlace {
     let request: ConversationPlaceRequest
     let done: @MainActor () -> Void
@@ -60,8 +54,6 @@ private struct FileTasksLoader: ViewModifier {
 
 struct FileTasksLine: View {
     let tasks: FileTasks
-    static let lineLimit = 2
-    static let menuLimit = 10
 
     @Environment(\.fileTaskServices) private var services
 
@@ -70,15 +62,12 @@ struct FileTasksLine: View {
             HStack(spacing: 6) {
                 if !tasks.edited.isEmpty {
                     Text(L10n.string("Edited in")).foregroundStyle(.secondary).fixedSize()
-                    ForEach(Array(tasks.edited.prefix(Self.lineLimit).enumerated()), id: \.element.id) { offset, item in
+                    ForEach(Array(tasks.edited.prefix(FileTasks.lineLimit).enumerated()), id: \.element.id) { offset, item in
                         if offset > 0 { Text(verbatim: "·").foregroundStyle(.tertiary) }
                         taskButton(item, services: services)
                     }
                 }
-                let rest = Array(tasks.edited.dropFirst(Self.lineLimit))
-                if !rest.isEmpty || !tasks.readOnly.isEmpty {
-                    moreMenu(rest: rest, services: services)
-                }
+                if let title = tasks.moreTitle { moreMenu(title, services: services) }
                 Spacer(minLength: 0)
             }
             .font(.caption)
@@ -89,34 +78,31 @@ struct FileTasksLine: View {
     private func taskButton(_ item: FileTasks.Item, services: FileTaskServices) -> some View {
         Button { services.open(item) } label: {
             HStack(spacing: 4) {
-                Text(name(item, services: services)).foregroundStyle(ParityTheme.accentText).truncationMode(.tail)
-                Text(Self.day(item.at)).foregroundStyle(.secondary).fixedSize()
+                Text(item.name(in: services.currentTaskID)).foregroundStyle(ParityTheme.accentText).truncationMode(.tail)
+                Text(RelativeTime.day(item.at)).foregroundStyle(.secondary).fixedSize()
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .parityPointer()
-        .help(help(item))
-        .accessibilityLabel("\(name(item, services: services)), \(Self.day(item.at))")
+        .help(item.help)
+        .accessibilityLabel("\(item.name(in: services.currentTaskID)), \(RelativeTime.day(item.at))")
     }
 
-    private func moreMenu(rest: [FileTasks.Item], services: FileTaskServices) -> some View {
-        let count = rest.count + tasks.readOnly.count
-        return Menu {
-            if !rest.isEmpty {
+    private func moreMenu(_ title: String, services: FileTaskServices) -> some View {
+        Menu {
+            if !tasks.more.isEmpty {
                 Section(L10n.string("Edited in")) {
-                    ForEach(rest.prefix(Self.menuLimit)) { item in menuItem(item, services: services) }
+                    ForEach(tasks.more.prefix(FileTasks.menuLimit)) { item in menuItem(item, services: services) }
                 }
             }
             if !tasks.readOnly.isEmpty {
                 Section(L10n.string("Only read in")) {
-                    ForEach(tasks.readOnly.prefix(Self.menuLimit)) { item in menuItem(item, services: services) }
+                    ForEach(tasks.readOnly.prefix(FileTasks.menuLimit)) { item in menuItem(item, services: services) }
                 }
             }
         } label: {
-            Text(tasks.edited.isEmpty ? L10n.format("Read in %d tasks", tasks.readOnly.count)
-                                      : L10n.format("%d more", count))
-                .font(.caption)
+            Text(title).font(.caption)
         }
         .menuStyle(.borderlessButton)
         .menuIndicator(.visible)
@@ -127,28 +113,6 @@ struct FileTasksLine: View {
     }
 
     private func menuItem(_ item: FileTasks.Item, services: FileTaskServices) -> some View {
-        Button("\(name(item, services: services)) · \(Self.day(item.at))") { services.open(item) }
-    }
-
-    private func name(_ item: FileTasks.Item, services: FileTaskServices) -> String {
-        item.id == services.currentTaskID ? L10n.string("This task") : item.title
-    }
-
-    private func help(_ item: FileTasks.Item) -> String {
-        "\(item.title) · \(item.harness.displayName) · \(item.at.formatted(date: .abbreviated, time: .shortened))"
-    }
-
-    static func day(_ date: Date, now: Date = Date(), calendar: Calendar = .current, locale: Locale = .current) -> String {
-        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: date),
-                                           to: calendar.startOfDay(for: now)).day ?? 0
-        guard (0..<7).contains(days) else {
-            return date.formatted(Date.FormatStyle(locale: locale, calendar: calendar).month(.abbreviated).day())
-        }
-        let formatter = RelativeDateTimeFormatter()
-        formatter.locale = locale
-        formatter.calendar = calendar
-        formatter.dateTimeStyle = .named
-        formatter.unitsStyle = .full
-        return formatter.localizedString(from: DateComponents(day: -days))
+        Button("\(item.name(in: services.currentTaskID)) · \(RelativeTime.day(item.at))") { services.open(item) }
     }
 }

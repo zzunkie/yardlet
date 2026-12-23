@@ -85,6 +85,7 @@ final class TaskSidePanel {
     var taskTitle: @MainActor (UUID) -> String = { _ in "" }
     var lastTurn: @MainActor (UUID) -> ReviewLastTurn = { _ in .notOffered }
     var reviewNotes: @MainActor (UUID) -> DiffLinesView.Notes? = { _ in nil }
+    var fileTasks: @MainActor (UUID) -> FileTaskServices? = { _ in nil }
     private var remoteReviews: [String: DiffReviewPreferences] = [:]
     private let grip: SidePanelGrip
     private var separator: Border { grip.view }
@@ -379,11 +380,11 @@ final class TaskSidePanel {
         case let (.review, .local(_, workspace, roots)):
             content = .review(DiffReviewPane(source: .local(workspace: workspace, additionalRoots: roots),
                                              context: reviewContext(target), log: log, onClose: close))
-        case let (.files, .local(_, workspace, _)):
+        case let (.files, .local(id, workspace, _)):
             var openPage: (@MainActor (URL) -> Void)?
             if browserWorkspace != nil { openPage = { [weak self] in self?.openPage($0) } }
-            content = .files(WorkspaceFilesPane(source: .local(workspace: workspace), log: log,
-                                                openPage: openPage, onClose: close))
+            content = .files(WorkspaceFilesPane(source: .local(workspace: workspace), log: log, openPage: openPage,
+                                                fileTasks: fileTasks(id), onClose: close))
         case let (.browser, .local(id, _, _)):
             content = browserContent(id, onClose: close)
         case let (.sideChat, .local(id, _, _)):
@@ -426,7 +427,7 @@ final class TaskSidePanel {
                                       keep: { workspace?.review = $0 },
                                       lastTurn: { [lastTurn] in lastTurn(id) },
                                       openFile: { [weak self] in self?.openFile($0) }, notes: reviewNotes(id),
-                                      openPage: openPage)
+                                      openPage: openPage, fileTasks: fileTasks(id))
     }
 
     private func browserContent(_ id: UUID, onClose: @escaping @MainActor () -> Void) -> Content? {

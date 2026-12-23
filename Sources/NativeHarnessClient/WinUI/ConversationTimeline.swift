@@ -136,13 +136,26 @@ final class ConversationTimeline {
         if let active { show(active) }
     }
 
-    private func show(_ match: ConversationFindMatch) {
-        guard let shown else { return }
-        while window.hides(match.scrollID, in: shown.presentation) { window = window.widened() }
-        if drawn[match.scrollID] == nil {
+    func show(call callID: String) -> Bool {
+        guard let turnID = shown?.presentation.turnID(holding: callID), let element = element(of: turnID) else { return false }
+        try? view.updateLayout()
+        guard let top = try? element.view.transformToVisual(stack)?.transformPoint(Point(x: 0, y: 0)).y else { return false }
+        scroll(to: max(0, Double(top) - ConversationStyle.topPadding), animated: false)
+        try? view.updateLayout()
+        return true
+    }
+
+    private func element(of turnID: String) -> ConversationTurnElement? {
+        guard let shown else { return nil }
+        while window.hides(turnID, in: shown.presentation) { window = window.widened() }
+        if drawn[turnID] == nil {
             show(shown.presentation, conversationID: conversationID, requestNote: shown.requestNote)
         }
-        guard let element = drawn[match.scrollID] else { return }
+        return drawn[turnID]
+    }
+
+    private func show(_ match: ConversationFindMatch) {
+        guard let element = element(of: match.scrollID) else { return }
         let place = element.place(of: match)
         try? view.updateLayout()
         let target: FrameworkElement = place?.block ?? element.view

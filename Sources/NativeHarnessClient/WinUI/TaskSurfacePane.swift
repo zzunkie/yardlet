@@ -127,6 +127,10 @@ final class TaskSurfacePane {
         sidePanel.lastTurn = { [model] id in
             model.store.sessions.first { $0.id == id }.map { AppModelRemoteBridge.lastTurn(of: $0, in: model) } ?? .notOffered
         }
+        sidePanel.fileTasks = { [weak self, model] id in
+            FileTaskServices(currentTaskID: id, lookup: { await model.tasks(touching: $0) },
+                             open: { [weak self] in self?.openFileTask($0) })
+        }
         terminal.windowHandle = window.handle
         sidePanel.windowHandle = window.handle
         terminal.onLeave = { [weak self] in self?.composer.focus() }
@@ -154,6 +158,15 @@ final class TaskSurfacePane {
             case .sidePanel, nil: window.openTask(task.id)
             }
         }
+    }
+
+    private func openFileTask(_ item: FileTasks.Item) {
+        if TaskKeys.isControlDown, let openInNewTab = window.actions()?.openInNewTab {
+            openInNewTab(item.id)
+        } else {
+            window.openTask(item.id)
+        }
+        Task { [model] in await model.revealCall(item.callID, in: item.id) }
     }
 
     private func connectRail() {

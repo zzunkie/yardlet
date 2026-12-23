@@ -18,6 +18,7 @@ final class DiffReviewPane {
         var openFile: (@MainActor (URL) -> Void)?
         var notes: DiffLinesView.Notes?
         var openPage: (@MainActor (URL) -> Void)?
+        var fileTasks: FileTaskServices?
     }
 
     private struct Shown {
@@ -54,7 +55,9 @@ final class DiffReviewPane {
     private let fileScroller = ScrollViewer()
     private let rule = SidePanelParts.rule()
     private let fileArea = Grid()
+    private let fileTop = StackPanel()
     private let fileHead = Grid()
+    private let fileTasks: FileTasksRow
     private let fileNote = Border()
     private let diffSlot = Border()
     private let limited = SidePanelParts.notice(L10n.string("Preview limited. Some changes are not shown."))
@@ -85,6 +88,7 @@ final class DiffReviewPane {
         self.context = context
         self.log = log
         review = context.review
+        fileTasks = FileTasksRow(context.fileTasks, log: log)
         switch source {
         case let .local(workspace, _):
             reading = GitDiffService()
@@ -105,6 +109,7 @@ final class DiffReviewPane {
         ticket += 1
         loadTask?.cancel()
         loadTask = nil
+        fileTasks.show(nil)
         forgetLines()
     }
 
@@ -219,11 +224,14 @@ final class DiffReviewPane {
         SidebarStyle.columns(fileHead, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         fileHead.columnSpacing = 10
         fileHead.padding = Thickness(left: 12, top: 6, right: 8, bottom: 6)
-        fileHead.borderBrush = WindowsTheme.separator.brush
-        fileHead.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        fileTasks.view.padding = Thickness(left: 12, top: 0, right: 8, bottom: 6)
+        fileTasks.onChange = { [weak self] in self?.fitTop() }
+        fileTop.borderBrush = WindowsTheme.separator.brush
+        fileTop.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        for element in [fileHead, fileTasks.view] as [UIElement] { fileTop.children.append(element) }
         fileNote.background = WindowsTheme.subtleFill.brush
         fileNote.visibility = .collapsed
-        for (row, element) in ([fileHead, fileNote, diffSlot] as [FrameworkElement]).enumerated() {
+        for (row, element) in ([fileTop, fileNote, diffSlot] as [FrameworkElement]).enumerated() {
             try? Grid.setRow(element, Int32(row))
             fileArea.children.append(element)
         }
@@ -506,6 +514,7 @@ final class DiffReviewPane {
     }
 
     private func show(_ read: DiffReviewReading, as shown: Shown) {
+        let isNew = isLoading
         self.shown = shown
         snapshot = read.snapshot
         isLoading = false
@@ -524,7 +533,7 @@ final class DiffReviewPane {
             review.selectedPath = snapshot.files.first?.path
         }
         drawFiles()
-        drawDiff()
+        drawDiff(isNew: isNew)
     }
 
     private func drawFiles() {
@@ -575,10 +584,25 @@ final class DiffReviewPane {
         return file.url(in: root)
     }
 
+    private func tasksFile(_ file: DiffFile) -> URL? {
+        guard !reading.isRemote, let root = shown?.root ?? workspace else { return nil }
+        return PathRules.current.isRelative(file.path) ? root.appending(path: file.path) : URL(filePath: file.path)
+    }
+
+    private func fitTop() {
+        let isAlone = fileHead.visibility == .collapsed
+        fileTop.visibility = isAlone && !fileTasks.isShown ? .collapsed : .visible
+        fileTasks.view.padding = Thickness(left: 12, top: isAlone ? 6 : 0, right: 8, bottom: 6)
+    }
+
     private var chosenFile: DiffFile? { snapshot.files.first { $0.path == review.selectedPath } }
 
-    private func drawDiff() {
-        guard let file = chosenFile else { return forgetLines() }
+    private func drawDiff(isNew: Bool = false) {
+        guard let file = chosenFile else {
+            fileTasks.show(nil)
+            return forgetLines()
+        }
+        fileTasks.show(tasksFile(file), refresh: isNew)
         drawHead(file)
         if review.rendersMarkdown == true, let place = markdownPlace(of: file) {
             showMarkdown(file, at: place)
@@ -596,6 +620,7 @@ final class DiffReviewPane {
         let counts = SidePanelParts.counts(added: file.additionCount, removed: file.deletionCount)
         try? Grid.setColumn(counts, 1)
         fileHead.children.append(counts)
+        fitTop()
         guard offersMarkdown else { return }
         let isRendered = review.rendersMarkdown == true
         let toggle = SidePanelParts.segment(L10n.string("Rendered preview"), isOn: isRendered) { [weak self] in

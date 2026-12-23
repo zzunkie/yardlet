@@ -31,6 +31,8 @@ final class WorkspaceFilesPane {
     private var indexTask: Task<Void, Never>?
     private var isStopped = false
     private var shown: ShownFile?
+    private let fileTasks: FileTasksRow
+    private var fileTasksPlace: Border?
 
     private struct ListedKey: Equatable {
         let paths: [String]
@@ -47,8 +49,10 @@ final class WorkspaceFilesPane {
         let place: Place
     }
 
-    init(source: Source, log: QAEventLog, openPage: (@MainActor (URL) -> Void)? = nil,
+    init(source: Source, log: QAEventLog, openPage: (@MainActor (URL) -> Void)? = nil, fileTasks: FileTaskServices? = nil,
          onClose: @escaping @MainActor () -> Void) {
+        self.fileTasks = FileTasksRow(fileTasks, log: log)
+        self.fileTasks.view.padding = Thickness(left: 10, top: 0, right: 10, bottom: 6)
         self.source = source
         self.openPage = openPage
         self.log = log
@@ -74,6 +78,7 @@ final class WorkspaceFilesPane {
         generation += 1
         indexTask?.cancel()
         indexTask = nil
+        fileTasks.show(nil)
     }
 
     private var workspace: URL {
@@ -187,6 +192,11 @@ final class WorkspaceFilesPane {
     private func draw(_ next: Drawn) {
         let changed = next != drawn
         drawn = next
+        switch next.place {
+        case let .media(path): fileTasks.show(localFile(path))
+        case .file: fileTasks.show(state.document.flatMap { localFile($0.path) })
+        default: fileTasks.show(nil)
+        }
         switch next.place {
         case let .unavailable(error):
             guard changed else { return }
@@ -343,7 +353,7 @@ final class WorkspaceFilesPane {
 
     private func fileFrame(path: String, notice: String?, body: UIElement) -> Grid {
         let grid = Grid()
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
             grid.rowDefinitions.append(row)
@@ -383,9 +393,15 @@ final class WorkspaceFilesPane {
             try? Grid.setRow(line, 1)
             grid.children.append(line)
         }
+        fileTasksPlace?.child = nil
+        let tasks = Border()
+        tasks.child = fileTasks.view
+        fileTasksPlace = tasks
+        try? Grid.setRow(tasks, 2)
+        grid.children.append(tasks)
         let content = Border()
         content.child = body
-        try? Grid.setRow(content, 2)
+        try? Grid.setRow(content, 3)
         grid.children.append(content)
         return grid
     }

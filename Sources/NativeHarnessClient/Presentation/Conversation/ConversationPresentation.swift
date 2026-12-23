@@ -20,6 +20,21 @@ struct ConversationPresentation: Equatable, Sendable {
         guard case let .usageLimit(_, entryID)? = turns.last?.outcome else { return nil }
         return entryID
     }
+
+    func turnID(holding callID: String) -> String? {
+        turns.first { turn in
+            [turn.prompt, turn.notices, turn.work, turn.answers].contains { items in
+                items.contains { item in
+                    switch item.source {
+                    case let .codex(codexItem, _): return codexItem.id == callID
+                    case let .transcript(entry):
+                        if case let .activity(activity, _) = entry.content { return activity.id == callID }
+                        return false
+                    }
+                }
+            }
+        }?.id
+    }
 }
 
 enum ConversationEarlierTurns: Equatable, Sendable {

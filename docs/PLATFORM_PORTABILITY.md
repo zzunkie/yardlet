@@ -248,7 +248,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   not UTF-8 file. A picture is drawn, and Markdown and tables (`WorkspaceFilePreview`, `WinUI/FilePreviews.swift`) as
   the Mac reads them, a part at a time, with their source one press away; a PDF's pages are drawn by Windows' own reader
   as they come into view (`WinUI/PDFPages.swift`), and film and sound play in Windows' player. What has no preview offers
-  the app the file belongs to and File Explorer. Side chat (`WinUI/SideChatPane.swift`), the last of the header's panels and Codex's `/side`, draws the
+  the app the file belongs to and File Explorer. In both panels a line names the tasks that edited or read the file
+  (`FileTasks`, `WinUI/FileTasksRow.swift`) and opens one at that turn; how a tool wrote the path, its letters' case
+  included, makes no difference (`FileRepositoryKey`). Side chat (`WinUI/SideChatPane.swift`), the last of the header's panels and Codex's `/side`, draws the
   temporary task beside its task with the same timeline and message box (`WinUI/TaskConversationPane.swift`), without a
   rail, terminal or side panel of its own: files, pages and commands its answers name open at the task it stands beside.
   Pressing its button again, or opening another panel, hides it and keeps it; the panel's close button ends it, as

@@ -144,7 +144,7 @@ struct ConversationTimeline: View {
             .task(id: place?.request.id) {
                 guard placement == .task, let place else { return }
                 defer { place.done() }
-                guard let targetTurnID = Self.turn(holding: place.request.callID, in: loaded.whole) else { return }
+                guard let targetTurnID = loaded.whole.turnID(holding: place.request.callID) else { return }
                 reveal.end()
                 readingTracker.cancelRestoration()
                 scrollState.isFollowing = false
@@ -314,21 +314,6 @@ struct ConversationTimeline: View {
     private var historySelection: CodexHistorySearchSelection? {
         if case let .codex(_, _, selection) = source { return selection }
         return nil
-    }
-
-    static func turn(holding callID: String, in presentation: ConversationPresentation) -> String? {
-        presentation.turns.first { turn in
-            [turn.prompt, turn.notices, turn.work, turn.answers].contains { items in
-                items.contains { item in
-                    switch item.source {
-                    case let .codex(codexItem, _): return codexItem.id == callID
-                    case let .transcript(entry):
-                        if case let .activity(activity, _) = entry.content { return activity.id == callID }
-                        return false
-                    }
-                }
-            }
-        }?.id
     }
 
     static func firstHistoryMatch(in presentation: ConversationPresentation) -> String? {

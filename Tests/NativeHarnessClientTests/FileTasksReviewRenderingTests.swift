@@ -162,8 +162,8 @@ final class FileTasksReviewRenderingTests: XCTestCase {
         defer { host.close() }
         await host.settle(until: { self.texts(host).contains("Tuesday") && self.texts(host).contains(Self.edited[1].title) })
 
-        let own = "\(L10n.string("This task")), \(FileTasksLine.day(Self.edited[0].at))"
-        let second = "\(Self.edited[1].title), \(FileTasksLine.day(Self.edited[1].at))"
+        let own = "\(L10n.string("This task")), \(RelativeTime.day(Self.edited[0].at))"
+        let second = "\(Self.edited[1].title), \(RelativeTime.day(Self.edited[1].at))"
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: second), texts(host))
         XCTAssertEqual(opened.items.map(\.callID), ["call_cookies"])
         XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: own), texts(host))
