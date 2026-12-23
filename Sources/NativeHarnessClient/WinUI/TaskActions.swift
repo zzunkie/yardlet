@@ -34,6 +34,21 @@ final class TaskActions {
         session(id).flatMap { source.pullRequest(of: $0) }
     }
 
+    var startsNestedTasks: Bool { model != nil }
+
+    func rowFacts(of ids: [UUID], isTask: Bool) -> SidebarRowFacts {
+        guard let model else { return SidebarRowFacts() }
+        var facts = SidebarRowFacts(cpuPercent: SidebarTaskIndicatorProjection.cpuPercent(
+            for: ids, busyCPU: model.resourceMonitor.busyCPU(of: ids)))
+        guard isTask, let id = ids.first else { return facts }
+        facts.isScheduledRun = model.scheduledTasks.scheduledTaskIDs.contains(id)
+        facts.isRenaming = model.renamingFromConversationIDs.contains(id)
+        facts.pullRequest = model.pullRequests.pullRequest(for: id).flatMap(TaskPullRequestRowMark.init)
+        return facts
+    }
+
+    func readAhead(_ id: UUID) { model?.prefetchSavedConversation(of: id) }
+
     private var model: AppModel? {
         if case let .local(model) = source { model } else { nil }
     }
@@ -161,7 +176,7 @@ final class TaskActions {
         }
     }
 
-    private func startNested(under id: UUID) {
+    func startNested(under id: UUID) {
         guard let session = session(id) else { return }
         log.write("nested draft: under \(session.title)")
         onNewNestedTask(session)

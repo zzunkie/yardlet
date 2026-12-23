@@ -833,14 +833,14 @@ private struct ProjectTaskHeader: View {
     private var helpText: String {
         var lines = [summary]
         if let collapsedStatus { lines.append(collapsedStatus.help) }
-        if let collapsedCPUPercent { lines.append(SidebarCPUIndicatorView.help(collapsedCPUPercent)) }
+        if let collapsedCPUPercent { lines.append(SidebarCPUWords.help(collapsedCPUPercent)) }
         return lines.joined(separator: "\n")
     }
 
     private var accessibilityStatus: String {
         var parts = [L10n.string(isCollapsed ? "Collapsed" : "Expanded"), taskSummary]
         if let collapsedStatus { parts.append(collapsedStatus.accessibilityName) }
-        if let collapsedCPUPercent { parts.append(L10n.format("CPU %lld%%", collapsedCPUPercent)) }
+        if let collapsedCPUPercent { parts.append(SidebarCPUWords.spoken(collapsedCPUPercent)) }
         return parts.joined(separator: ", ")
     }
 
@@ -1023,11 +1023,7 @@ struct SidebarCPUIndicatorView: View {
         .fixedSize()
         .padding(.horizontal, 2)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(L10n.format("CPU %lld%%", percent))
-    }
-
-    static func help(_ percent: Int) -> String {
-        L10n.format("Processes are using %lld%% CPU (10-second average)", percent)
+        .accessibilityLabel(SidebarCPUWords.spoken(percent))
     }
 }
 
@@ -1674,13 +1670,13 @@ private struct SidebarSplitEntry: View {
             ([member.title, member.harness.displayName] + [memberStatus(member)?.accessibilityName].compactMap { $0 })
                 .joined(separator: " · ")
         }
-        if let cpuPercent { lines.append(SidebarCPUIndicatorView.help(cpuPercent)) }
+        if let cpuPercent { lines.append(SidebarCPUWords.help(cpuPercent)) }
         return lines.joined(separator: "\n")
     }
 
     private var accessibilityStatus: String {
         var parts = members.map { memberStatus($0)?.accessibilityName ?? $0.status.displayName }
-        if let cpuPercent { parts.append(L10n.format("CPU %lld%%", cpuPercent)) }
+        if let cpuPercent { parts.append(SidebarCPUWords.spoken(cpuPercent)) }
         return parts.joined(separator: ", ")
     }
 
@@ -1850,7 +1846,7 @@ private struct TaskRow<Options: View>: View {
         if familyPlace != nil { parts.append(L10n.string("Nested session")) }
         if let worktreeDetail { parts.append(L10n.format("Worktree %@", worktreeDetail)) }
         if let pullRequestMark { parts.append(pullRequestMark.accessibilityName) }
-        if let cpuPercent { parts.append(L10n.format("CPU %lld%%", cpuPercent)) }
+        if let cpuPercent { parts.append(SidebarCPUWords.spoken(cpuPercent)) }
         return parts.joined(separator: ", ")
     }
 

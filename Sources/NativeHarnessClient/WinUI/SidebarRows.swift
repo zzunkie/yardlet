@@ -276,9 +276,11 @@ final class SidebarTaskRow {
         var place: SidebarFamilyPlace?
         var hostBadge: String?
         var isOffline = false
+        var worktree: String?
         var members: [Member] = []
 
         struct Member: Equatable {
+            var id: UUID
             var title: String
             var help: String
         }
@@ -291,12 +293,18 @@ final class SidebarTaskRow {
     private let title = TextBlock()
     private let subtitle = SidebarStyle.label("", size: 11)
     private let badge = TextBlock()
-    private let end = Grid()
+    private lazy var end = SidebarRowEnd { [weak self] in
+        guard let self, let actions = self.actions else { return SidebarRowFacts() }
+        return actions.rowFacts(of: self.isSplit ? self.drawn?.members.map(\.id) ?? [] : [self.id], isTask: !self.isSplit)
+    }
     private var drawn: State?
     private weak var actions: TaskActions?
-    private let isSplit: Bool
+    private var readingAhead: Task<Void, Never>?
+    let id: UUID
+    let isSplit: Bool
 
     init(id: UUID, isSplit: Bool = false, actions: TaskActions?, family: @escaping @MainActor () -> TaskActions.Family?) {
+        self.id = id
         self.isSplit = isSplit
         grid.height = SidebarStyle.rowHeight
         SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
@@ -330,14 +338,16 @@ final class SidebarTaskRow {
         badge.visibility = .collapsed
         try? Grid.setColumn(badge, 2)
         grid.children.append(badge)
-        end.width = 14
-        end.height = 14
-        end.margin = Thickness(left: 3, top: 0, right: 0, bottom: 0)
-        end.verticalAlignment = .center
-        try? Grid.setColumn(end, 3)
-        grid.children.append(end)
+        try? Grid.setColumn(end.view, 3)
+        grid.children.append(end.view)
+        end.onFacts = { [weak self] in self?.describe() }
         item.content = grid
         grid.background = SidebarStyle.clear
+        item.pointerEntered.addHandler { [weak self] _, args in
+            if args?.pointer?.pointerDeviceType != .touch { self?.hover(true) }
+        }
+        item.pointerExited.addHandler { [weak self] _, _ in self?.hover(false) }
+        item.unloaded.addHandler { [weak self] _, _ in self?.hover(false) }
         grid.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args, let open = isSplit ? self.actions?.openSplitInNewTab : self.actions?.openInNewTab,
                   let pressed = try? args.getCurrentPoint(self.grid).properties,
@@ -352,7 +362,23 @@ final class SidebarTaskRow {
                    family: @escaping @MainActor () -> TaskActions.Family? = { nil }) {
         guard self.actions == nil, let actions else { return }
         self.actions = actions
-        entry.view.contextFlyout = isSplit ? actions.splitRowMenu(for: id) : actions.rowMenu(for: id, family: family)
+        let menu = isSplit ? actions.splitRowMenu(for: id) : actions.rowMenu(for: id, family: family)
+        entry.view.contextFlyout = menu
+        var startNested: (@MainActor () -> Void)?
+        if !isSplit, actions.startsNestedTasks { startNested = { [weak actions] in actions?.startNested(under: id) } }
+        end.offer(menu: menu, startNested: startNested)
+    }
+
+    func hover(_ isOver: Bool) {
+        end.hover(isOver)
+        readingAhead?.cancel()
+        readingAhead = nil
+        guard isOver, !isSplit, !entry.plate.isChosen else { return }
+        readingAhead = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, let self else { return }
+            self.actions?.readAhead(self.id)
+        }
     }
 
     func show(_ state: State) {
@@ -379,18 +405,28 @@ final class SidebarTaskRow {
         if before?.isUnread != state.isUnread {
             title.fontWeight = UWP.FontWeight(weight: state.isUnread ? 600 : 400)
         }
-        if before?.status != state.status {
-            end.children.clear()
-            if let status = state.status { end.children.append(SidebarStatusMark.view(status)) }
+        if before == nil || before?.status != state.status || before?.worktree != state.worktree {
+            end.show(status: state.status, isWorktree: state.worktree != nil)
         }
+        if let before, before.members.map(\.id) != state.members.map(\.id) { end.follow() }
         if before?.hostBadge != state.hostBadge {
             badge.text = state.hostBadge ?? ""
             badge.visibility = state.hostBadge == nil ? .collapsed : .visible
         }
         if before?.isOffline != state.isOffline { grid.opacity = state.isOffline ? 0.55 : 1 }
+        describe()
+    }
+
+    private func describe() {
+        guard let state = drawn else { return }
         let status = state.members.isEmpty ? state.status.map { [$0.help] } ?? [] : state.members.map(\.help)
-        let help = ([state.title] + [state.subtitle, state.hostBadge].compactMap(\.self) + status).joined(separator: "\n")
-        try? ToolTipService.setToolTip(entry.view, help)
+        var help = [state.title]
+        help += [state.subtitle, state.hostBadge].compactMap(\.self)
+        help += status
+        help += end.facts.help(worktree: state.worktree)
+        try? ToolTipService.setToolTip(entry.view, help.joined(separator: "\n"))
+        let spoken = [state.status?.accessibilityName].compactMap(\.self) + end.facts.spoken(worktree: state.worktree)
+        try? AutomationProperties.setItemStatus(entry.view, spoken.joined(separator: ", "))
     }
 
     private static func icon(_ mark: Mark) -> UIElement? {

@@ -283,7 +283,7 @@ struct SidebarHoverCardView: View {
                 line(Image(systemName: "clock")) { Text(L10n.string("Scheduled task")) }
             }
             if let cpuPercent = content.cpuPercent {
-                line(Image(systemName: "cpu")) { Text(SidebarCPUIndicatorView.help(cpuPercent)) }
+                line(Image(systemName: "cpu")) { Text(SidebarCPUWords.help(cpuPercent)) }
             }
             if let pullRequest = content.pullRequest {
                 Button { onOpenPullRequest(pullRequest.url) } label: {

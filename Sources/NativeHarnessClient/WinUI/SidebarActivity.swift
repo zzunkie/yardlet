@@ -23,7 +23,8 @@ final class SidebarActivityList {
                     title: SidebarProjection.taskTitle(of: session, in: groups), subtitle: place.isEmpty ? nil : place,
                     mark: .harness(session.harness), isUnread: session.hasUnreadUpdate,
                     status: SidebarTaskIndicatorProjection.status(of: session, detail: details[session.id],
-                                                                  isShellBusy: shellBusy.contains(session.id))))
+                                                                  isShellBusy: shellBusy.contains(session.id)),
+                    worktree: SidebarWorktreeProjection.detail(for: session)))
             }
         }
     }
@@ -32,7 +33,7 @@ final class SidebarActivityList {
     let list = SidebarList()
     var onMarkAllRead: () -> Void = {}
     private let header = Grid()
-    private var rows: [UUID: SidebarTaskRow] = [:]
+    private(set) var rows: [UUID: SidebarTaskRow] = [:]
     private var drawn: [Row] = []
 
     var unread: [UUID] { drawn.filter(\.state.isUnread).map(\.id) }
