@@ -199,6 +199,7 @@ final class TaskSurfacePane {
         sidePanel.terminal = terminal
         terminal.windowHandle = window.handle
         terminal.onLeave = { [weak self] in self?.composer.focus() }
+        sidePanel.onLeave = { [weak self] in self?.composer.focus() }
         timeline.links = ConversationLinks(runInTerminal: { [weak self] in self?.terminal.run($0) },
                                            openInPanel: { [weak self] in self?.sidePanel.openPage($0) })
         terminal.attachSelection = { [weak self] selection, title in self?.composer.attach(selection, from: title) }
@@ -206,6 +207,8 @@ final class TaskSurfacePane {
 
     private func connectRail() {
         rail.isPanelOpen = { [weak self] in self?.sidePanel.state.mode != nil }
+        rail.onToggle = { [weak self] in self?.sidePanel.fit() }
+        sidePanel.keepsRail = { [weak self] in self?.rail.isWanted ?? false }
         let details = TaskDetailPanes(model: model, controls: agentControls) { [conversations] request, response, session in
             conversations.answer(request, response, in: session)
         }

@@ -218,8 +218,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/TaskHeader.swift`) is the Mac's: the title, which opens the task's menu, the harness, and a progress ring
   while it works. At the header's right end, left of the window's caption buttons, Review (±) and Files open a read-only
   panel at the conversation's right (`WinUI/TaskSidePanel.swift`), one at a time; pressing the open one, or the panel's
-  close button, closes it. The panel takes about 45% of the task's width, between 300 and 560 pixels, leaving the
-  conversation at least 340; a window too narrow for both shows the panel alone until it is closed. Each window
+  close button, closes it. The panel is as wide as the Mac's (`SidePanelWidth`): it leaves the session
+  rail its room where there is any, is dragged by the line beside it, closes when dragged past half its least width,
+  and a double click gives it its first width back; the width is kept as a share for every task. Where the Mac floats
+  the panel over a narrow conversation, Windows keeps it 320 wide beside it, and a window too narrow for both shows the
+  panel alone until it is closed. Each window
   remembers which panel each task had open while it runs. Review (`WinUI/DiffReviewPane.swift`) reads the Mac's Review
   (`GitDiffReading`: `GitDiffService` for this computer's tasks, `RemoteGitDiffReading` for a host's) as the Mac's
   Unstaged and Staged scopes, in the repository the Mac's Review picks (`DiffReviewPreferences`): the changed files

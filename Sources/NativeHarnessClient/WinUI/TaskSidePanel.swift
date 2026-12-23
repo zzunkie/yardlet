@@ -46,6 +46,7 @@ final class TaskSidePanel {
 
     let view = Grid()
     var onState: @MainActor () -> Void = {}
+    var onLeave: @MainActor () -> Void = {}
     var terminal: TaskTerminalPanel? {
         didSet {
             terminal?.onState = { [weak self] in self?.apply() }
@@ -56,7 +57,11 @@ final class TaskSidePanel {
     private let host: RemoteHostModel?
     private let workspaces: TaskWorkspaceStore?
     private let log: QAEventLog
-    private let separator = Border()
+    var keepsRail: @MainActor () -> Bool = { false }
+    private let grip: SidePanelGrip
+    private var separator: Border { grip.view }
+    private var remoteLayout = TaskWorkspacePreferences()
+    private var layoutBeforeDrag: TaskWorkspacePreferences?
     private let slot = Border()
     private let conversationColumn = ColumnDefinition()
     private var target: Target?
@@ -65,6 +70,7 @@ final class TaskSidePanel {
     private var behindDetail: [String: Mode] = [:]
     private var offeredByHost: [Mode] = []
     private var content: Content?
+    private var hasKeyboard = false
     private var generation = 0
     private var browserReads = 0
     private var isBrowserShown = false
@@ -99,19 +105,28 @@ final class TaskSidePanel {
         self.host = host
         self.workspaces = workspaces
         self.log = log
+        grip = SidePanelGrip(in: view)
         conversationColumn.width = SidebarStyle.star
         view.columnDefinitions.append(conversationColumn)
         SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.auto])
         view.children.append(conversation)
-        separator.width = 1
-        separator.background = WindowsTheme.separator.brush
         try? Grid.setColumn(separator, 1)
         view.children.append(separator)
         try? Grid.setColumn(slot, 2)
         view.children.append(slot)
         separator.visibility = .collapsed
         slot.visibility = .collapsed
+        slot.gotFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = true }
+        slot.lostFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = false }
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
+        grip.width = { [weak self] in self?.slot.width ?? 0 }
+        grip.onDrag = { [weak self] in self?.dragged(to: $0) }
+        grip.onEnd = { [weak self] in self?.layoutBeforeDrag = nil }
+        grip.onReset = { [weak self] in
+            self?.preferences.panelWidthRatio = nil
+            self?.preferences.panelWidth = TaskWorkspaceSizes.defaultPanelWidth
+            self?.fit()
+        }
     }
 
     func show(_ target: Target?) {
@@ -257,11 +272,10 @@ final class TaskSidePanel {
     }
 
     private var placedTarget: Target?
-    private var showsBrowser: Bool {
-        if case .browser = content { true } else { false }
-    }
 
     private func place(_ mode: Mode?) {
+        let hadKeyboard = hasKeyboard
+        defer { if hadKeyboard, mode != .browser { onLeave() } }
         content?.stop()
         content = nil
         slot.child = nil
@@ -302,43 +316,64 @@ final class TaskSidePanel {
         if case let .browser(panel) = content { panel.start() }
     }
 
-    private func fit() {
+    private var preferences: TaskWorkspacePreferences {
+        get {
+            guard case let .local(id, _, _) = target, let workspaces else { return remoteLayout }
+            return workspaces.state(for: id).layout
+        }
+        set {
+            guard case let .local(id, _, _) = target, let workspaces else { return remoteLayout = newValue }
+            workspaces.state(for: id).layout = newValue
+        }
+    }
+
+    private func dragged(to width: Double) {
+        let before = layoutBeforeDrag ?? preferences
+        guard width >= SidePanelWidth.closingWidth else {
+            preferences = before
+            grip.cancel()
+            return closeAll()
+        }
+        layoutBeforeDrag = before
+        let area = view.actualWidth
+        let fitting = SidePanelWidth.clamped(width, areaWidth: area)
+        var next = preferences
+        next.panelWidthRatio = SidePanelWidth.ratio(width: fitting, areaWidth: area)
+        next.panelWidth = Double(fitting)
+        preferences = next
+        fit()
+    }
+
+    func fit() {
         guard slot.visibility == .visible else {
             conversationColumn.width = SidebarStyle.star
             return
         }
         let width = view.actualWidth
         guard width > 0 else { return }
-        let layout = TaskSidePanelLayout(width: width, isBrowser: showsBrowser)
+        let layout = TaskSidePanelLayout(area: width, height: view.actualHeight, preferences: preferences,
+                                         keepsRail: keepsRail())
+        grip.isEnabled = layout.isResizable
         slot.width = layout.panel
         conversationColumn.width = layout.conversationShown ? SidebarStyle.star : SidebarStyle.pixels(0)
         separator.visibility = layout.conversationShown ? .visible : .collapsed
     }
 }
 
-private struct TaskSidePanelLayout: Equatable {
-    static let preferredShare = 0.45
-    static let minimumPanel: Double = 300
-    static let maximumPanel: Double = 560
-    static let browserShare = 0.55
-    static let maximumBrowser: Double = 960
-    static let minimumConversation: Double = 340
-
+struct TaskSidePanelLayout: Equatable {
     let panel: Double
+    let isResizable: Bool
     let conversationShown: Bool
 
-    init(width: Double, isBrowser: Bool = false) {
-        let preferred = min(isBrowser ? Self.maximumBrowser : Self.maximumPanel,
-                            max(Self.minimumPanel, width * (isBrowser ? Self.browserShare : Self.preferredShare)))
-        if width - preferred - 1 >= Self.minimumConversation {
-            panel = preferred
-            conversationShown = true
-        } else if width - Self.minimumPanel - 1 >= Self.minimumConversation {
-            panel = width - Self.minimumConversation - 1
-            conversationShown = true
+    init(area: Double, height: Double, preferences: TaskWorkspacePreferences, keepsRail: Bool) {
+        isResizable = area >= SidePanelWidth.besideConversation
+        conversationShown = area >= SidePanelWidth.conversationInView
+        panel = if isResizable {
+            Double(SidePanelWidth.resolve(preferences, areaWidth: area, windowHeight: height, keepsRail: keepsRail))
+        } else if conversationShown {
+            Double(SidePanelWidth.minimum)
         } else {
-            panel = max(0, width)
-            conversationShown = false
+            max(0, area)
         }
     }
 }

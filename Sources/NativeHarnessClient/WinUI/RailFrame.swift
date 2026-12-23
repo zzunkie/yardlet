@@ -13,6 +13,7 @@ final class RailFrame {
     let view = Grid()
     var onState: @MainActor () -> Void = {}
     var isPanelOpen: @MainActor () -> Bool = { false }
+    var onToggle: @MainActor () -> Void = {}
     private(set) var state = State()
 
     private enum Place { case hidden, beside, raised }
@@ -55,6 +56,7 @@ final class RailFrame {
     }
 
     var toggleTitle: String { window.toggleTitle(for: taskID) }
+    var isWanted: Bool { taskID.map(window.isShown) ?? false }
 
     func show(_ id: UUID?) {
         guard id != taskID else { return }
@@ -74,6 +76,7 @@ final class RailFrame {
         guard let taskID else { return }
         window.toggle(for: taskID)
         UserDefaults.yardlet.set(window.visibility.defaultShown, forKey: Self.shownKey)
+        onToggle()
         fit()
         log.write("session rail: \(place == .hidden ? "hidden" : place == .beside ? "beside" : "raised")")
     }

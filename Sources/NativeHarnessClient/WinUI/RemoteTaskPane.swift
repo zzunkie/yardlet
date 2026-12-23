@@ -108,6 +108,8 @@ final class RemoteTaskPane {
         follow()
     }
 
+    func focus() { composer.focus() }
+
     func openFind() -> Bool {
         timeline.openFind { [weak self] in self?.composer.focus() }
     }
