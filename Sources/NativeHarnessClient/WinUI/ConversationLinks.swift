@@ -10,6 +10,7 @@ struct ConversationLinks {
     var openFile: (@MainActor (URL) -> Void)?
     var openInPanel: (@MainActor (URL) -> Void)?
     var pages = EmbeddedPageActions()
+    var webImages: TranscriptWebImages?
 
     static func isPage(_ url: URL) -> Bool { ConversationLinkKind(url) == .web }
 

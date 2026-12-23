@@ -51,11 +51,6 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
     private var outcome: Result<URL, Error>?
     private var waiters: [Foundation.UUID: CheckedContinuation<URL, Error>] = [:]
 
-    private static let winsockStarted: Bool = {
-        var data = WSADATA()
-        return WSAStartup(0x0202, &data) == 0
-    }()
-
     private init(listening: SOCKET, port: UInt16, state: String, onCallback: @escaping @MainActor @Sendable () -> Void) {
         self.listening = listening
         self.state = state
@@ -65,7 +60,7 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
 
     static func start(port fixedPort: UInt16? = nil, state: String,
                       onCallback: @escaping @MainActor @Sendable () -> Void = {}) throws -> WindowsOAuthLoopback {
-        guard winsockStarted else { throw Failure(call: "WSAStartup", code: WSAGetLastError()) }
+        guard WindowsSockets.isStarted else { throw Failure(call: "WSAStartup", code: WSAGetLastError()) }
         let socket = WSASocketW(AF_INET, SOCK_STREAM, IPPROTO_TCP.rawValue, nil, 0, DWORD(WSA_FLAG_NO_HANDLE_INHERIT))
         guard socket != INVALID_SOCKET else { throw Failure(call: "socket", code: WSAGetLastError()) }
         func failure(_ call: String) -> Failure {

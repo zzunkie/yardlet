@@ -23,6 +23,8 @@ the `.pictures` block of `TranscriptMarkdownDocument`). Images separated only by
   response whose type is an image other than SVG, at most 20 MB. The bytes stay in memory
   (`TranscriptMemoryImages`, read by the picture path as a file is) while the conversation's view is kept, and are
   never written to disk or Yardlet's index. A load that fails says so, with "Try again". Plain `http` stays a link.
+  The Windows app does the same through WinHTTP (`WindowsWebImageFetch`): each redirect is checked and followed by
+  Yardlet, and it connects directly, never through a proxy, so the address reached is always the one checked.
 - **Size.** One image is as wide as the message at most, never larger than its own size (its DPI counted, so a
   Retina screenshot is half its pixels) and at most 480 points tall. Several share rows: each row's images take one
   height that fills the width together, at most 240 points, and a row wraps where they would be under 140 points.
@@ -36,7 +38,6 @@ the `.pictures` block of `TranscriptMarkdownDocument`). Images separated only by
   read. The bitmap is decoded off the main thread at up to 1,600 pixels on its long side only while it is on
   screen, and let go when it leaves; decoded images share the 48 MB image cache. A long conversation holds only the
   pictures in view.
-- The Windows app shows the alt text.
 
 ## Videos and sounds
 

@@ -1,95 +1,13 @@
 import Foundation
-import SwiftUI
 
-private struct TranscriptWebImagesKey: EnvironmentKey {
-    static let defaultValue: TranscriptWebImages? = nil
-}
-
-extension EnvironmentValues {
-    var transcriptWebImages: TranscriptWebImages? {
-        get { self[TranscriptWebImagesKey.self] }
-        set { self[TranscriptWebImagesKey.self] = newValue }
+extension TranscriptWebImages {
+    convenience init() {
+        TranscriptMemoryImages.shared.whenForgotten { TranscriptImageThumbnails.shared.forget($0) }
+        self.init(fetch: { await TranscriptWebImageLoader.load($0) })
     }
 }
 
-@MainActor @Observable
-final class TranscriptWebImages {
-    enum Phase: Equatable {
-        case loading
-        case loaded(URL)
-        case failed
-    }
-
-    private(set) var phases: [URL: Phase] = [:]
-    @ObservationIgnored private let owner = TranscriptMemoryImages.Owner()
-    @ObservationIgnored private var loads: [URL: Task<Void, Never>] = [:]
-    @ObservationIgnored private let fetch: @Sendable (URL) async -> Data?
-
-    init(fetch: @escaping @Sendable (URL) async -> Data? = { await TranscriptWebImageLoader.load($0) }) {
-        self.fetch = fetch
-    }
-
-    func phase(_ url: URL) -> Phase? { phases[url] }
-
-    func loaded(_ url: URL) -> URL? {
-        if case let .loaded(memory)? = phases[url] { return memory }
-        return nil
-    }
-
-    func load(_ url: URL) {
-        guard phases[url] == nil || phases[url] == .failed else { return }
-        phases[url] = .loading
-        let fetch = fetch, owner = owner
-        loads[url] = Task { [weak self] in
-            let data = await fetch(url)
-            guard let self, !Task.isCancelled else { return }
-            self.loads[url] = nil
-            self.phases[url] = data.map { .loaded(TranscriptMemoryImages.shared.keep($0, for: owner)) } ?? .failed
-        }
-    }
-
-    isolated deinit {
-        loads.values.forEach { $0.cancel() }
-    }
-}
-
-final class TranscriptMemoryImages: @unchecked Sendable {
-    static let shared = TranscriptMemoryImages()
-    static let scheme = "yardlet-memory-image"
-
-    final class Owner: Sendable {
-        let id = UUID()
-        deinit { TranscriptMemoryImages.shared.forget(owner: id) }
-    }
-
-    private let lock = NSLock()
-    private var entries: [String: (owner: UUID, data: Data)] = [:]
-
-    func keep(_ data: Data, for owner: Owner) -> URL {
-        let url = URL(string: "\(Self.scheme):\(UUID().uuidString.lowercased())")!
-        lock.withLock { entries[url.absoluteString] = (owner.id, data) }
-        return url
-    }
-
-    func data(for url: URL) -> Data? {
-        lock.withLock { entries[url.absoluteString]?.data }
-    }
-
-    private func forget(owner: UUID) {
-        let gone = lock.withLock {
-            let keys = entries.filter { $0.value.owner == owner }.map(\.key)
-            keys.forEach { entries.removeValue(forKey: $0) }
-            return keys
-        }
-        for key in gone {
-            if let url = URL(string: key) { TranscriptImageThumbnails.shared.forget(url) }
-        }
-    }
-}
-
-enum TranscriptWebImageLoader {
-    static let maximumBytes = 20 * 1_048_576
-
+extension TranscriptWebImageLoader {
     @concurrent static func load(_ url: URL) async -> Data? {
         guard isAllowed(url) else { return nil }
         let configuration = URLSessionConfiguration.ephemeral
@@ -101,7 +19,7 @@ enum TranscriptWebImageLoader {
         configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
         configuration.timeoutIntervalForRequest = 20
         configuration.timeoutIntervalForResource = 30
-        configuration.httpAdditionalHeaders = ["Accept": "image/avif,image/webp,image/png,image/jpeg,image/gif,image/*;q=0.8"]
+        configuration.httpAdditionalHeaders = ["Accept": accepted]
         let fetch = Fetch()
         let session = URLSession(configuration: configuration, delegate: fetch, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
@@ -119,8 +37,7 @@ enum TranscriptWebImageLoader {
     }
 
     static func isAllowed(_ url: URL) -> Bool {
-        guard url.scheme?.lowercased() == "https", let host = url.host(percentEncoded: false), !host.isEmpty else { return false }
-        return resolvesPublicly(host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")))
+        host(url).map(resolvesPublicly) ?? false
     }
 
     static func resolvesPublicly(_ host: String) -> Bool {
@@ -146,38 +63,6 @@ enum TranscriptWebImageLoader {
         return String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
     }
 
-    static func isPublic(address text: String) -> Bool {
-        var v4 = in_addr()
-        if inet_pton(AF_INET, text, &v4) == 1 {
-            return isPublic(v4: [UInt8](withUnsafeBytes(of: &v4.s_addr) { Array($0) }))
-        }
-        var v6 = in6_addr()
-        guard inet_pton(AF_INET6, text, &v6) == 1 else { return false }
-        let bytes = [UInt8](withUnsafeBytes(of: &v6) { Array($0) })
-        let embeddedV4 = Array(bytes[12...])
-        if bytes[0..<10].allSatisfy({ $0 == 0 }), bytes[10] == 0xff, bytes[11] == 0xff { return isPublic(v4: embeddedV4) }
-        if bytes[0..<12].allSatisfy({ $0 == 0 }) { return false }
-        if bytes[0..<12] == [0x00, 0x64, 0xff, 0x9b, 0, 0, 0, 0, 0, 0, 0, 0] { return isPublic(v4: embeddedV4) }
-        if bytes[0] == 0xff { return false }
-        if bytes[0] & 0xfe == 0xfc { return false }
-        if bytes[0] == 0xfe, bytes[1] & 0xc0 == 0x80 || bytes[1] & 0xc0 == 0xc0 { return false }
-        return true
-    }
-
-    private static func isPublic(v4 bytes: [UInt8]) -> Bool {
-        let (a, b, c) = (bytes[0], bytes[1], bytes[2])
-        switch a {
-        case 0, 10, 127: return false
-        case 100 where b & 0xc0 == 64: return false
-        case 169 where b == 254: return false
-        case 172 where b & 0xf0 == 16: return false
-        case 192 where b == 168 || (b == 0 && c == 0): return false
-        case 198 where b & 0xfe == 18: return false
-        case 224...: return false
-        default: return true
-        }
-    }
-
     private final class Fetch: NSObject, URLSessionDataDelegate, @unchecked Sendable {
         private let lock = NSLock()
         private var continuation: CheckedContinuation<Data?, Never>?
@@ -192,7 +77,7 @@ enum TranscriptWebImageLoader {
         func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
                         completionHandler: @escaping @Sendable (URLSession.ResponseDisposition) -> Void) {
             guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode),
-                  let type = http.mimeType?.lowercased(), type.hasPrefix("image/"), !type.hasPrefix("image/svg"),
+                  TranscriptWebImageLoader.isImage(type: http.mimeType),
                   http.expectedContentLength <= Int64(TranscriptWebImageLoader.maximumBytes) else {
                 lock.withLock { refused = true }
                 return completionHandler(.cancel)

@@ -48,6 +48,10 @@ public enum RemoteAddressSelection {
         return isTailscale(unmapped) ? .tailscale : .local
     }
 
+    public static func numbers(of address: String) -> [UInt8]? {
+        bytes(of: address, family: AF_INET, count: 4) ?? bytes(of: address, family: AF_INET6, count: 16)
+    }
+
     private static func bytes(of address: String, family: Int32, count: Int) -> [UInt8]? {
         var bytes = [UInt8](repeating: 0, count: count)
         let read = bytes.withUnsafeMutableBytes { inet_pton(family, address, $0.baseAddress) }

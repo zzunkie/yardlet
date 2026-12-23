@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import UWP
 @preconcurrency import WindowsFoundation
 import WinUI
@@ -75,8 +76,9 @@ final class AnswerPictures {
     private struct Place {
         let picture: TranscriptMarkdownPicture
         let target: TranscriptPictureTarget
-        let reading: AnswerPictureReading?
         let holder = Border()
+        var image: URL?
+        var reading: AnswerPictureReading?
         var item = TranscriptPicturePlacement.Item(natural: .zero, scales: false)
     }
 
@@ -102,22 +104,47 @@ final class AnswerPictures {
         placement = TranscriptPicturePlacement(maximumHeight: highest)
         places = pictures.map { picture in
             let target = Self.shown(TranscriptPictureTarget(picture.source, workspace: links.workspace), links: links)
-            let reading: AnswerPictureReading? = if case let .image(url) = target { .of(url, in: links.workspace) } else { nil }
-            return Place(picture: picture, target: target, reading: reading)
+            return Place(picture: picture, target: target)
         }
         for index in places.indices {
             places[index].holder.horizontalAlignment = .left
             places[index].holder.verticalAlignment = .top
+            switch places[index].target {
+            case let .image(url): read(url, at: index)
+            case let .web(url): follow(url, at: index)
+            default: break
+            }
             fill(index)
-            places[index].reading?.follow { [weak self] in
-                self?.fill(index)
-                self?.arrange()
+        }
+    }
+
+    private func read(_ url: URL, at index: Int) {
+        places[index].image = url
+        places[index].reading = .of(url, in: links.workspace)
+        places[index].reading?.follow { [weak self] in self?.refill(index) }
+    }
+
+    private func follow(_ url: URL, at index: Int) {
+        guard let web = links.webImages, places[index].image == nil else { return }
+        if let loaded = web.loaded(url) { return read(loaded, at: index) }
+        withObservationTracking { _ = web.phase(url) } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.follow(url, at: index)
+                self.refill(index)
             }
         }
     }
 
     static func shown(_ target: TranscriptPictureTarget, links: ConversationLinks) -> TranscriptPictureTarget {
         target.isLocalFile && links.openFile == nil ? .none : target
+    }
+
+    private func refill(_ index: Int) {
+        links.pages.change(places[index].holder) {
+            fill(index)
+            arrange()
+        }
     }
 
     private func fit(_ width: CGFloat) {
@@ -160,9 +187,9 @@ final class AnswerPictures {
     }
 
     private func drawn(_ bitmap: BitmapImage, _ place: Place) -> UIElement {
-        guard case let .image(url) = place.target else { return chip(place) }
+        guard let url = place.image else { return chip(place) }
         let picture = ConversationPicture(key: url.absoluteString, name: place.picture.label, source: .url(url))
-        return Self.button(bitmap, picture, link: link(place.picture), links: links) { [weak self] root in
+        return Self.button(bitmap, picture, link: destination(place), links: links) { [weak self] root in
             self?.open(url, over: root)
         }
     }
@@ -170,7 +197,7 @@ final class AnswerPictures {
     private func open(_ url: URL, over root: XamlRoot?) {
         var items: [ImageViewer.Item] = [], index = 0
         for place in places {
-            guard case let .image(shown) = place.target, case .shown? = place.reading?.state else { continue }
+            guard let shown = place.image, case .shown? = place.reading?.state else { continue }
             if shown == url { index = items.count }
             let picture = ConversationPicture(key: shown.absoluteString, name: place.picture.label, source: .url(shown))
             items.append(ImageViewer.Item(picture))
@@ -207,8 +234,11 @@ final class AnswerPictures {
         return button
     }
 
-    private func link(_ picture: TranscriptMarkdownPicture) -> URL? {
-        picture.target(in: links.openFile == nil ? nil : links.workspace).flatMap(links.target)
+    private func destination(_ place: Place) -> URL? {
+        let workspace = links.openFile == nil ? nil : links.workspace
+        if let link = place.picture.target(in: workspace).flatMap(links.target) { return link }
+        guard case let .web(url) = place.target else { return nil }
+        return links.target(url)
     }
 
     private static func menu(for picture: ConversationPicture, link: URL?, links: ConversationLinks,
@@ -243,13 +273,41 @@ final class AnswerPictures {
             return Self.chip(name, glyph: ComposerParts.Glyph.file, help: help) { links.open(url) }
         case let .web(url):
             let links = links
-            guard let destination = link(place.picture) ?? links.target(url) else { fallthrough }
-            return Self.chip(name, glyph: "\u{E774}", detail: destination.host(), help: url.absoluteString) {
+            guard let destination = destination(place) else { fallthrough }
+            let chip = Self.chip(name, glyph: "\u{E774}", detail: destination.host(), help: url.absoluteString) {
                 links.open(destination)
             }
+            guard let web = links.webImages, url.scheme?.lowercased() == "https" else { return chip }
+            let row = ConversationStyle.row([chip] + Self.loading(url, from: web), spacing: 8)
+            for piece in row.children { (piece as? FrameworkElement)?.verticalAlignment = .center }
+            return row
         case .none:
             return Self.chip(name, glyph: ConversationStyle.Glyph.picture, help: place.picture.source)
         }
+    }
+
+    private static func loading(_ url: URL, from web: TranscriptWebImages) -> [UIElement] {
+        switch web.phase(url) {
+        case .loading?:
+            let ring = ConversationStyle.spinner(size: 14)
+            try? AutomationProperties.setName(ring, L10n.string("Loading"))
+            return [ring]
+        case .failed?:
+            let words = ConversationStyle.text(L10n.string("Couldn't load the image."), size: ConversationStyle.captionSize,
+                                               tone: .secondary, selectable: false, wraps: false)
+            return [words, load(L10n.string("Try again"), url, from: web)]
+        default:
+            let button = load(L10n.string("Load image"), url, from: web)
+            let help = L10n.format("Loads it from %@, without cookies.", url.host() ?? url.absoluteString)
+            try? ToolTipService.setToolTip(button, help)
+            return [button]
+        }
+    }
+
+    private static func load(_ title: String, _ url: URL, from web: TranscriptWebImages) -> Button {
+        let words = ConversationStyle.text(title, size: ConversationStyle.captionSize, selectable: false, wraps: false)
+        words.foreground = WindowsTheme.accent.brush
+        return ConversationStyle.plainButton(words, name: title) { web.load(url) }
     }
 
     private static func chip(_ name: String, glyph: String, detail: String? = nil, help: String,

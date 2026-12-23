@@ -15,6 +15,7 @@ struct ConversationPicture: Equatable, Sendable {
         case let .data(data)?: data
         case let .url(url)? where url.scheme == "data":
             InlineImageInput.image(from: url).flatMap { Data(base64Encoded: $0.base64Data) }
+        case let .url(url)? where url.scheme == TranscriptMemoryImages.scheme: TranscriptMemoryImages.shared.data(for: url)
         default: nil
         }
     }

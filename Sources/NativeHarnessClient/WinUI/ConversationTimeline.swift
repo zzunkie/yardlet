@@ -48,11 +48,13 @@ final class ConversationTimeline {
         links.pages.keepPlace = { [weak self] block, change in
             if let self { self.keepPlace(around: block, change) } else { change() }
         }
+        links.webImages = webImages
         return links
     }
     var suggestions: TaskSuggestionActions? { didSet { actionsChanged = true } }
     var agents: ConversationAgentActions? { didSet { actionsChanged = true } }
     var connectorViews: ConnectorViewHost?
+    private var webImages = TranscriptWebImages()
     private var actionsChanged = false
     private var wheel: (target: Double, turned: ContinuousClock.Instant)?
     var notices: TaskProviderNotices?
@@ -185,6 +187,7 @@ final class ConversationTimeline {
             questionCards = [:]
             useFind(of: conversationID)
             topLoading = TranscriptTopLoading()
+            webImages = TranscriptWebImages()
             lastSeen = nil
         }
         guard let presentation, !presentation.turns.isEmpty else {
