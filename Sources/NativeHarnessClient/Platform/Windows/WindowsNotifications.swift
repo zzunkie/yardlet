@@ -81,7 +81,10 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
     }
 
     private func invoked(_ argument: String) {
-        guard let response = SystemNotificationResponse(argument: argument) else { return }
+        guard let response = SystemNotificationResponse(argument: argument) else {
+            QAEventLog.shared.write("notification clicked: open Yardlet")
+            return WindowsAgentToolService.shared.bringsForward()
+        }
         QAEventLog.shared.write("notification clicked: \(response.action == .allowOnce ? "allow once" : "open")")
         responseHandler?(response)
     }

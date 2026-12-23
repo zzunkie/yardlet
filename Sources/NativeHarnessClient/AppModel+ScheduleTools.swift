@@ -448,7 +448,7 @@ extension AppModel: ScheduleToolHandling {
             eachRun: isNew ? "new task" : "continues a task",
             continuesTaskId: isNew ? nil : destination.targetTaskID?.uuidString,
             harness: destination.harness.rawValue,
-            folder: isNew ? destination.workspacePath ?? "(a new chat folder)" : nil,
+            folder: isNew ? destination.workspacePath.map { PathRules.current.nativePath($0) } ?? "(a new chat folder)" : nil,
             project: isNew ? projects.project(id: destination.projectID)?.name : nil,
             useWorktree: isNew && destination.workspacePath != nil ? destination.startsInNewWorktree : nil,
             nestedUnderTaskId: isNew ? destination.parentTaskID?.uuidString : nil,

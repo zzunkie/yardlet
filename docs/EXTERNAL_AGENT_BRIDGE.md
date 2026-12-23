@@ -1,8 +1,9 @@
 # External agent bridge
 
-The external agent bridge lets agents that run on the same Mac but outside Yardlet, such as Claude Desktop,
+The external agent bridge lets agents that run on the same computer but outside Yardlet, such as Claude Desktop,
 Hermes or OpenClaw, read the person's Yardlet tasks and hand work to Yardlet through standard stdio MCP. It is
-off by default and leaves nothing behind when it is turned off.
+off by default and leaves nothing behind when it is turned off. The Mac and Windows apps have it; what Windows does
+differently is in [On Windows](#on-windows).
 
 ## Turning it on
 
@@ -97,6 +98,27 @@ their approval for anything it asks.
 `CredentialText.scrub` (API keys, bearer tokens, JWTs, private key blocks and the like) and `VaultSetupText.scrub`
 (`otpauth://` setup secrets), regardless of the Hide keys and tokens setting.
 
+## On Windows
+
+The switch reads "Let agents on this PC use Yardlet", in the same place. The command names
+`%LOCALAPPDATA%\YardletApp\current\yardlet-mcp.exe`, which stays where it is when Yardlet updates. A part that
+needs quotes gets double quotes.
+
+- **Folder.** `%USERPROFILE%\.yardlet\external-agents\` belongs to the user and has an access list that names the user
+  alone and takes nothing from the folder above it. `WindowsPrivateFolder` makes it that way, puts the list back when it
+  finds another one, and refuses a junction, a link or a folder someone else owns. `token` and `bridge.pipe` are written
+  beside their place with the same list and moved over the old file. A token is kept across launches only while its
+  owner and list are still the user's alone.
+- **Connection.** Yardlet listens on a named pipe instead of a socket. The pipe gets a new, random name each time the
+  bridge opens, and `bridge.pipe` holds that name, so nobody can take the name beforehand. The pipe refuses other
+  computers, and its access list names the user alone, which also keeps out apps that run in a sandbox of their own.
+- **The helper checks who listens.** Pipe names can be listed by everyone on the computer, so after a crash another
+  account could open a pipe with the name left in `bridge.pipe` and wait for the token. Before the helper sends anything
+  it reads the pipe's owner and leaves when that is not the user. It also ignores a name that is not one of Yardlet's.
+- **Hanging up** or sending anything after the one request withdraws the card, as on the Mac.
+- **The card** is a dialog in the main window. Windows shows one dialog at a time, so while another one is open the card
+  waits for it. Clicking the notification brings Yardlet to the front.
+
 ## Code and tests
 
 - Catalog, name check, paths and invoker: `Sources/YardletAgentTools/ExternalAgentToolCatalog.swift`.
@@ -111,4 +133,7 @@ listener keeps running calls whose client left.
   `SessionToolCaller` whose `externalClient` is set.
 - Settings view: `Sources/NativeHarnessClient/Views/AppShell/ExternalAgentBridgeSettings.swift`; card:
   `MainWindow`.
+- Windows: `Sources/YardletAgentTools/Platform/WindowsExternalAgentPipe.swift` and `WindowsPrivateFolder.swift`,
+  `WindowsAgentToolService.makeExternalAgentBridge`, `WinUI/ExternalAgentSettings.swift` and
+  `WinUI/ExternalAgentApprovals.swift`; tests: `WindowsExternalAgentTests`.
 - Tests: `ExternalAgentBridgeTests` and `SessionToolTests.testExternalAgentsReadEveryProjectAndStartOnlyTopLevelChats`.

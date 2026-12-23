@@ -18,15 +18,19 @@ extension AppModel {
         var note: String
     }
 
+    static func toolPath(_ folder: URL) -> String {
+        PathRules.current.nativePath(ProjectSidebarPresentation.normalizedPath(for: folder))
+    }
+
     func listProjects(caller: SessionToolCaller) -> AgentToolResult {
         let shown = projects.visibleGroups(sessions: store.sessions).compactMap(\.project)
         let hidden = caller.externalClient == nil ? projects.projects.filter(\.isHidden) : []
         let counts = Dictionary(grouping: store.sessions.compactMap { project(for: $0)?.id }) { $0 }.mapValues(\.count)
         let entries = (shown + hidden).map { project in
-            let others = project.additionalRoots.map { ProjectSidebarPresentation.normalizedPath(for: $0) }
+            let others = project.additionalRoots.map(Self.toolPath)
             return ProjectToolEntry(
                 projectId: project.id.uuidString, name: project.name,
-                folder: ProjectSidebarPresentation.normalizedPath(for: project.primaryRoot),
+                folder: Self.toolPath(project.primaryRoot),
                 otherFolders: others.isEmpty ? nil : others, tasks: counts[project.id] ?? 0,
                 pinned: project.isPinned ? true : nil, hidden: project.isHidden ? true : nil,
                 containsThisTask: project.id == caller.projectID ? true : nil)

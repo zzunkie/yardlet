@@ -4588,6 +4588,8 @@
 "%@ (external agent)" = "%@（外部エージェント）";
 "External agents" = "外部エージェント";
 "Let agents on this Mac use Yardlet" = "このMacのエージェントにYardletの使用を許可";
+"Let agents on this PC use Yardlet" = "この PC のエージェントに Yardlet の使用を許可";
+"external agents, MCP bridge, Claude Desktop, Hermes, OpenClaw, local agent" = "外部エージェント, MCP ブリッジ, Claude Desktop, Hermes, OpenClaw, ローカルエージェント";
 "Agents such as Claude Desktop, Hermes or OpenClaw can list and read your tasks through MCP. Starting a task or sending a message waits until you allow it once." = "Claude Desktop、Hermes、OpenClawなどのエージェントがMCPでタスクの一覧と内容を読めます。タスクの開始やメッセージの送信は、そのつど許可するまで待ちます。";
 "Agent name" = "エージェント名";
 "Shown on the approval card. Give each agent its own name." = "承認カードに表示されます。エージェントごとに別の名前を付けてください。";

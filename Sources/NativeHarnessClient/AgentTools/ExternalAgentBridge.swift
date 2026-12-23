@@ -57,6 +57,8 @@ protocol ExternalAgentListening: AnyObject {
 
 #if canImport(Darwin) || canImport(Glibc)
 extension UnixSocketListener: ExternalAgentListening {}
+#elseif os(Windows)
+extension WindowsExternalAgentListener: ExternalAgentListening {}
 #endif
 
 @MainActor
@@ -155,8 +157,13 @@ final class ExternalAgentBridge {
     }
 
     private static func shellQuoted(_ text: String) -> String {
+        #if os(Windows)
+        guard text.contains(where: { !($0.isLetter || $0.isNumber || #"\/:._-"#.contains($0)) }) else { return text }
+        return "\"\(text)\""
+        #else
         guard text.contains(where: { !($0.isLetter || $0.isNumber || "/._-".contains($0)) }) else { return text }
         return "'" + text.replacingOccurrences(of: "'", with: "'\\''") + "'"
+        #endif
     }
 
     private func open(keepingToken: Bool = false) {
@@ -209,6 +216,8 @@ final class ExternalAgentBridge {
         var path = directory.path(percentEncoded: false)
         while path.count > 1, path.hasSuffix("/") { path.removeLast() }
         try UnixDomainSocket.preparePrivateDirectory(path)
+        #elseif os(Windows)
+        try WindowsPrivateFolder.prepare(directory.path(percentEncoded: false))
         #else
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         #endif
@@ -218,24 +227,30 @@ final class ExternalAgentBridge {
         let path = url.path(percentEncoded: false)
         guard let attributes = try? FileManager.default.attributesOfItem(atPath: path),
               attributes[.type] as? FileAttributeType == .typeRegular,
-              (attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600,
-              ownedByThisUser(attributes),
+              isPrivate(path, attributes),
               let text = try? String(contentsOfFile: path, encoding: .utf8) else { return nil }
         let token = text.trimmingCharacters(in: .whitespacesAndNewlines)
         return token.count == 64 && token.allSatisfy(\.isHexDigit) ? token : nil
     }
 
-    private static func ownedByThisUser(_ attributes: [FileAttributeKey: Any]) -> Bool {
+    private static func isPrivate(_ path: String, _ attributes: [FileAttributeKey: Any]) -> Bool {
         #if canImport(Darwin) || canImport(Glibc)
-        return (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid()
+        return (attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600
+            && (attributes[.ownerAccountID] as? NSNumber)?.uint32Value == getuid()
+        #elseif os(Windows)
+        return WindowsPrivateFolder.isPrivate(path)
         #else
-        return true
+        return false
         #endif
     }
 
     static func writeNewToken(to url: URL, directory: URL) throws -> String {
         let token = AgentToolBroker.newToken()
         let path = url.path(percentEncoded: false)
+        #if os(Windows)
+        try WindowsPrivateFolder.write(Data((token + "\n").utf8), to: path)
+        return token
+        #else
         let staged = directory.appending(path: ".\(ExternalAgentToolCatalog.tokenName)-\(UUID().uuidString)")
         let stagedPath = staged.path(percentEncoded: false)
         guard FileManager.default.createFile(atPath: stagedPath, contents: Data((token + "\n").utf8),
@@ -262,6 +277,7 @@ final class ExternalAgentBridge {
             throw error
         }
         return token
+        #endif
     }
 
     func respond(to body: Data, peer: Int32? = nil) async -> Data {

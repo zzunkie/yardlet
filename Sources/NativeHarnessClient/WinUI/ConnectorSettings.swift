@@ -8,6 +8,7 @@ import WinUI
 final class ConnectorSettings {
     let view = StackPanel()
     private let center: ConnectorCenter
+    private let externalAgents: ExternalAgentSettings?
     private let log = QAEventLog.shared
     private var generation = 0
     private var drawn: Drawn?
@@ -38,8 +39,9 @@ final class ConnectorSettings {
         var entries: [UUID: ConnectorSettingsProjection.Entry]
     }
 
-    init(center: ConnectorCenter) {
+    init(center: ConnectorCenter, externalAgents: ExternalAgentBridge?) {
         self.center = center
+        self.externalAgents = externalAgents.map { ExternalAgentSettings(bridge: $0) }
         view.spacing = 8
         follow()
     }
@@ -137,6 +139,10 @@ final class ConnectorSettings {
                                                              control: toggle).row)
         claude.view.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
         view.children.append(claude.view)
+        if let externalAgents {
+            view.children.append(externalAgents.view)
+            places[WindowsSettingsSearch.externalAgents] = externalAgents.view
+        }
         log.write("settings connectors: \(state.rows.map { "\($0.name) \($0.state.word)" }.joined(separator: ", "))")
     }
 

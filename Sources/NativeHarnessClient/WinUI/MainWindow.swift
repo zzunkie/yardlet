@@ -22,6 +22,7 @@ final class MainWindow {
     private let tabRow = WindowTabRow()
     private let history = HistoryButtons()
     private var activityButton: ActivityButton?
+    private var externalAgentApprovals: ExternalAgentApprovals?
     private var tabsGeneration = 0
     private var showsTabs = false
     private var shownItem: WindowItem?
@@ -232,6 +233,9 @@ final class MainWindow {
         WebPageKeys.window = { [weak keys] press in keys?.take(press) ?? false }
         self.keys = keys
         WindowsAgentToolService.shared.confirmsSignIn = { [weak self] in await self?.confirmConnectorSignIn($0) ?? false }
+        externalAgentApprovals = WindowsAgentToolService.shared.externalAgents.map { bridge in
+            ExternalAgentApprovals(bridge: bridge) { [weak self] in self?.root }
+        }
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
         chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, sidebarButton: bell.view, content: root,

@@ -307,7 +307,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                                             state: run.state.word, asks: asks.isEmpty ? nil : asks)
         }
         var head = SessionToolText.json(ReadTaskDetails(
-            task: details, folder: session.workspaceURL.path(percentEncoded: false),
+            task: details, folder: session.workspaceURL.nativePath,
             createdAt: SessionToolText.iso(session.createdAt),
             archivedAt: archivedRecord?.archivedAt.map(SessionToolText.iso),
             childTaskIds: children.isEmpty ? nil : children,
@@ -878,7 +878,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         if !chat, sessionToolPlaceReachesPast(folder: place.folder, project: place.project, caller: caller),
            sessionToolAsksPerson(caller) {
             let detail = L10n.format("%@ → %@", caller.title,
-                                     place.project?.name ?? place.folder.path(percentEncoded: false))
+                                     place.project?.name ?? place.folder.nativePath)
                 + "\n\n" + Self.cardPreview(prompt)
             guard await askPerson(title: L10n.string("Create a task in another project"), detail: detail,
                                   caller: caller) else {

@@ -10,9 +10,12 @@ package enum WindowsNamedPipe {
     }
 
     package static func exchange(path: String, request: Data, timeout: TimeInterval, maximumReplyLength: Int,
-                                 server: Int32? = nil) throws -> Data {
+                                 server: Int32? = nil, isOwn: Bool = false) throws -> Data {
         let pipe = try connect(path: path, timeout: timeout)
         defer { pipe.close() }
+        guard !isOwn || WindowsPrivateFolder.isOwnedByThisUser(pipe.handle) else {
+            throw UnixSocketError.unexpectedPeer(path)
+        }
         if let server {
             var holder: ULONG = 0
             guard GetNamedPipeServerProcessId(pipe.handle, &holder), Int32(bitPattern: holder) == server else {
@@ -119,16 +122,18 @@ final class PipeHandle: @unchecked Sendable {
         return data
     }
 
-    func waitForHangUp(timeout: DWORD, until stop: HANDLE? = nil) -> Bool {
-        guard let operation = PendingOperation() else { return false }
+    enum ClientMove {
+        case none, spoke, hungUp
+    }
+
+    func nextMove(timeout: DWORD, until stop: HANDLE? = nil) -> ClientMove {
+        guard let operation = PendingOperation() else { return .none }
         defer { operation.release() }
         let byte = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
         defer { byte.deallocate() }
-        if ReadFile(handle, byte, 1, nil, operation.overlapped) {
-            return false
-        }
+        if ReadFile(handle, byte, 1, nil, operation.overlapped) { return .spoke }
         let code = GetLastError()
-        guard code == DWORD(ERROR_IO_PENDING) else { return Self.meansHungUp(code) }
+        guard code == DWORD(ERROR_IO_PENDING) else { return Self.meansHungUp(code) ? .hungUp : .none }
         var events: [HANDLE?] = [operation.event]
         if let stop { events.append(stop) }
         let woke = events.withUnsafeBufferPointer {
@@ -138,8 +143,8 @@ final class PipeHandle: @unchecked Sendable {
             CancelIoEx(handle, operation.overlapped)
         }
         var done: DWORD = 0
-        if GetOverlappedResult(handle, operation.overlapped, &done, true) { return false }
-        return Self.meansHungUp(GetLastError())
+        if GetOverlappedResult(handle, operation.overlapped, &done, true) { return .spoke }
+        return Self.meansHungUp(GetLastError()) ? .hungUp : .none
     }
 
     static func meansHungUp(_ code: DWORD) -> Bool {
@@ -208,7 +213,7 @@ package final class WindowsNamedPipeListener: @unchecked Sendable {
             throw UnixSocketError.system("security", Int32(bitPattern: GetLastError()))
         }
         var descriptor: PSECURITY_DESCRIPTOR?
-        let made = "D:P(A;;GA;;;\(sid))".withCString(encodedAs: UTF16.self) {
+        let made = "O:\(sid)D:P(A;;GA;;;\(sid))".withCString(encodedAs: UTF16.self) {
             ConvertStringSecurityDescriptorToSecurityDescriptorW($0, 1, &descriptor, nil)
         }
         guard made, let descriptor else { throw UnixSocketError.system("security", Int32(bitPattern: GetLastError())) }
@@ -329,7 +334,7 @@ package final class WindowsNamedPipeListener: @unchecked Sendable {
                 let reply = await work.value
                 await watch?.end()
                 try? pipe.write(AgentToolFraming.frame(body: reply), timeout: 30_000)
-                _ = pipe.waitForHangUp(timeout: 30_000)
+                _ = pipe.nextMove(timeout: 30_000)
                 pipe.close()
             }
         }
@@ -348,7 +353,7 @@ private final class PipeHangUpWatch: @unchecked Sendable {
         finished.enter()
         let stopEvent = UncheckedHandle(value: stop)
         DispatchQueue.global(qos: .userInitiated).async {
-            if pipe.waitForHangUp(timeout: PipeHandle.forever, until: stopEvent.value) { onHangUp() }
+            if pipe.nextMove(timeout: PipeHandle.forever, until: stopEvent.value) != .none { onHangUp() }
             finished.leave()
         }
     }

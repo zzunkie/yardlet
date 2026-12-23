@@ -4796,6 +4796,8 @@
 "%@ (external agent)" = "%@ (external agent)";
 "External agents" = "External agents";
 "Let agents on this Mac use Yardlet" = "Let agents on this Mac use Yardlet";
+"Let agents on this PC use Yardlet" = "Let agents on this PC use Yardlet";
+"external agents, MCP bridge, Claude Desktop, Hermes, OpenClaw, local agent" = "external agents, MCP bridge, Claude Desktop, Hermes, OpenClaw, local agent";
 "Agents such as Claude Desktop, Hermes or OpenClaw can list and read your tasks through MCP. Starting a task or sending a message waits until you allow it once." = "Agents such as Claude Desktop, Hermes or OpenClaw can list and read your tasks through MCP. Starting a task or sending a message waits until you allow it once.";
 "Agent name" = "Agent name";
 "Shown on the approval card. Give each agent its own name." = "Shown on the approval card. Give each agent its own name.";

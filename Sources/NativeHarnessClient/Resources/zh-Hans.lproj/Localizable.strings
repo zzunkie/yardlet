@@ -4588,6 +4588,8 @@
 "%@ (external agent)" = "%@（外部代理）";
 "External agents" = "外部代理";
 "Let agents on this Mac use Yardlet" = "允许这台 Mac 上的代理使用 Yardlet";
+"Let agents on this PC use Yardlet" = "允许此电脑上的代理使用 Yardlet";
+"external agents, MCP bridge, Claude Desktop, Hermes, OpenClaw, local agent" = "外部代理, MCP 桥接, Claude Desktop, Hermes, OpenClaw, 本地代理";
 "Agents such as Claude Desktop, Hermes or OpenClaw can list and read your tasks through MCP. Starting a task or sending a message waits until you allow it once." = "Claude Desktop、Hermes、OpenClaw 等代理可以通过 MCP 列出并读取你的任务。开始任务或发送消息时，需要你每次允许后才会执行。";
 "Agent name" = "代理名称";
 "Shown on the approval card. Give each agent its own name." = "显示在批准卡片上。请为每个代理使用不同的名称。";

@@ -4588,6 +4588,8 @@
 "%@ (external agent)" = "%@ (외부 에이전트)";
 "External agents" = "외부 에이전트";
 "Let agents on this Mac use Yardlet" = "이 Mac의 에이전트가 Yardlet 사용";
+"Let agents on this PC use Yardlet" = "이 PC의 에이전트가 Yardlet 사용";
+"external agents, MCP bridge, Claude Desktop, Hermes, OpenClaw, local agent" = "외부 에이전트, MCP 브리지, Claude Desktop, Hermes, OpenClaw, 로컬 에이전트";
 "Agents such as Claude Desktop, Hermes or OpenClaw can list and read your tasks through MCP. Starting a task or sending a message waits until you allow it once." = "Claude Desktop, Hermes, OpenClaw 같은 에이전트가 MCP로 작업 목록을 보고 읽을 수 있습니다. 작업을 시작하거나 메시지를 보낼 때는 매번 허용해야 진행됩니다.";
 "Agent name" = "에이전트 이름";
 "Shown on the approval card. Give each agent its own name." = "승인 카드에 표시됩니다. 에이전트마다 다른 이름을 쓰세요.";

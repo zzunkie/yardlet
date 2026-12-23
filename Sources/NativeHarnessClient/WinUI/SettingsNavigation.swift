@@ -293,6 +293,7 @@ enum WindowsSettingsSearch {
     static let yardletAccount = "yardlet_account"
     static let connectToMac = "connect_to_mac"
     static let windowsNotifications = "windows_notifications"
+    static let externalAgents = "external_agents_windows"
 
     static let pageItems = SettingsSearch.pageItems + [
         .pageItem(appVersion, in: .general, title: "Check for Updates", keywords: YardletSetting.checkForUpdates.keywords),
@@ -300,7 +301,9 @@ enum WindowsSettingsSearch {
         .pageItem(connectToMac, in: .remote, title: "Connect to a Mac",
                   keywords: "another computer, connection link, paired Macs"),
         .pageItem(windowsNotifications, in: .notifications, title: "Windows notifications",
-                  keywords: "allow notifications, notification permission, Windows Settings")
+                  keywords: "allow notifications, notification permission, Windows Settings"),
+        .pageItem(externalAgents, in: .connectors, title: "Let agents on this PC use Yardlet",
+                  keywords: "external agents, MCP bridge, Claude Desktop, Hermes, OpenClaw, local agent")
     ]
 
     static func items(sections: [SettingsSection], places: Set<String>, context: YardletSettingsContext) -> [SettingsSearchItem] {

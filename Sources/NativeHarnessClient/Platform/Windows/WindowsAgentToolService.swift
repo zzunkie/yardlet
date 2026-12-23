@@ -9,6 +9,7 @@ final class WindowsAgentToolService {
     let broker: AgentToolBroker
     private let tabs: BrowserAgentTabs
     let connectors: ConnectorCenter
+    private(set) var externalAgents: ExternalAgentBridge?
     var confirmsSignIn: (@MainActor (ConnectorSignInConfirmation) async -> Bool)?
     var bringsForward: @MainActor () -> Void = {}
     private let directory: URL
@@ -95,9 +96,24 @@ final class WindowsAgentToolService {
             NativeMCPHome.all(connections: model?.connections.connections ?? [])
         }
         bringsForward = { [weak model] in model?.bringForwardFromMenuBar() }
+        if !QABackground.isOn || ProcessInfo.processInfo.environment[ExternalAgentToolCatalog.directoryVariable] != nil {
+            makeExternalAgentBridge(host: model)
+        }
 #if DEBUG
         connectors.followQARequest()
 #endif
+    }
+
+    private func makeExternalAgentBridge(host: any ExternalAgentHosting) {
+        guard externalAgents == nil else { return }
+        let bridge = ExternalAgentBridge(environment: ExternalAgentBridge.Environment(
+            directory: ExternalAgentToolCatalog.directory(environment: ProcessInfo.processInfo.environment),
+            helperPath: Self.executableURL?.nativePath,
+            listen: { try WindowsExternalAgentListener(nameFile: $0, handler: $1) }))
+        bridge.host = host
+        bridge.vaultValues = { [weak broker] in broker?.vaultValues ?? VaultScrubList() }
+        externalAgents = bridge
+        bridge.start()
     }
 
     private static func connectorEnvironment() -> ConnectorCenter.Environment {
@@ -133,6 +149,7 @@ final class WindowsAgentToolService {
     }
 
     func shutDown() {
+        externalAgents?.shutDown()
         connectors.finishSaving()
         listener?.stop()
         listener = nil

@@ -59,7 +59,9 @@ final class SettingsPane {
         harnesses = HarnessSettings(model: model, log: log, windowHandle: windowHandle)
         cliUpdates = CLIUpdateSettings(model: model, log: log, context: context)
         usage = TokenUsageSettings(model: model, log: log, context: context)
-        connectors = model.connectorCenter.map { ConnectorSettings(center: $0) }
+        connectors = model.connectorCenter.map {
+            ConnectorSettings(center: $0, externalAgents: WindowsAgentToolService.shared.externalAgents)
+        }
         browser = AppBrowser.isAvailable
             ? CatalogSettingRows(YardletSettingCatalog.rows(in: .browser, context: context()), log: log, context: context) : nil
         browserProfiles = AppBrowser.isAvailable ? BrowserProfileSettings(browser: .shared, log: log) : nil
