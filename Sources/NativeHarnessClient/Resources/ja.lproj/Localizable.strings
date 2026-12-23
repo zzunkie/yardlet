@@ -2056,6 +2056,8 @@
 "Pairing QR code" = "ペアリング用 QR コード";
 "Keep this Mac awake on power" = "電源接続中は Mac をスリープさせない";
 "While plugged in, this Mac doesn't sleep on its own. The display can still turn off." = "電源に接続している間、この Mac は自動でスリープしません。ディスプレイはオフになります。";
+"Keep this computer awake on power" = "電源接続中はこのコンピュータをスリープさせない";
+"While plugged in, this computer doesn't sleep on its own. The display can still turn off." = "電源に接続している間、このコンピュータは自動でスリープしません。ディスプレイはオフになります。";
 "On another computer, copy the link and open it in Yardlet there." = "別のコンピュータでリンクをコピーし、そのコンピュータの Yardlet で開いてください。";
 "%@ couldn't do that." = "%@ で実行できませんでした。";
 "This task's folder on %@ no longer exists." = "%@ 上のこのタスクのフォルダはもう存在しません。";
@@ -4280,6 +4282,7 @@
 "new password, save password" = "新しいパスワード, パスワードを保存";
 "2FA, OTP, verification code, authenticator" = "2FA, OTP, 確認コード, 認証アプリ";
 "QR code, phone, pairing link" = "QR コード, スマートフォン, ペアリングリンク";
+"another computer, connection link, paired Macs" = "別のコンピュータ, 接続リンク, ペアリング済みの Mac";
 "remove device, device permissions" = "デバイスを削除, デバイス権限";
 "sign in, log in, another account" = "サインイン, ログイン, 別のアカウント";
 "CLI version, update now, use newest version" = "CLI バージョン, 今すぐアップデート, 最新バージョンを使用";

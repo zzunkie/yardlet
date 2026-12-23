@@ -208,7 +208,7 @@ extension YardletSetting {
     }
 
     func target(in context: YardletSettingsContext) -> YardletSetting? {
-        guard offered?(context) ?? true else { return nil }
+        guard !YardletSettingCatalog.withoutEffectHere.contains(id), offered?(context) ?? true else { return nil }
         if case let .app(read, _) = storage, read(context) == nil { return nil }
         guard let parent = shownWhileOn.flatMap(YardletSettingCatalog.setting) else { return self }
         guard let parentTarget = parent.target(in: context) else { return nil }

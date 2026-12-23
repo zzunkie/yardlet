@@ -56,6 +56,7 @@ final class SurfaceParityLintTests: XCTestCase {
         "RemoteTaskProjection",
         "RemoteTurnProjection",
         "ScheduledTaskDetailProjection",
+        "SettingsSectionNavigationProjection",
         "SidebarProjection",
         "SidebarTaskIndicatorProjection",
         "TaskAttentionProjection",
@@ -70,7 +71,6 @@ final class SurfaceParityLintTests: XCTestCase {
         "RemoteRailProjection",
         "RemoteTaskSettingsProjection",
         "SessionTitleProjection",
-        "SettingsSectionNavigationProjection",
         "SidebarWorktreeProjection",
         "TaskSurfaceNavigationProjection",
         "WindowTabProjection"

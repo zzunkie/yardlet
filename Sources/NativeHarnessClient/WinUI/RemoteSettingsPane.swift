@@ -13,6 +13,7 @@ final class RemoteSettingsPane {
     private let log = QAEventLog.shared
     private let enabledSwitch = SettingsGroup.toggle(named: L10n.string("Allow remote connections"))
     private let keepAwakeSwitch = SettingsGroup.toggle(named: L10n.string("Keep this computer awake on power"))
+    private var enabledRow = Border()
     private var keepAwakeRow = Border()
     private var reachRow = Border()
     private var reachLine = TextBlock()
@@ -37,7 +38,7 @@ final class RemoteSettingsPane {
 
     init(service: RemoteControlService) {
         self.service = service
-        view.spacing = 16
+        view.spacing = SettingsStyle.groupSpacing
         enabledSwitch.isOn = service.isEnabled
         enabledSwitch.toggled.addHandler { [weak self] _, _ in
             guard let self, self.enabledSwitch.isOn != self.service.isEnabled else { return }
@@ -45,10 +46,10 @@ final class RemoteSettingsPane {
             self.log.write("remote host: \(self.enabledSwitch.isOn ? "on" : "off")")
         }
         let (enabled, _) = SettingsGroup.row(
-            title: L10n.string("Allow remote connections"),
-            description: L10n.string("Follow and drive this computer's tasks from Yardlet on your phone or another computer."),
+            title: YardletSetting.remoteConnections.title, description: YardletSetting.remoteConnections.detail,
             control: enabledSwitch)
-        let connections = SettingsGroup([enabled])
+        let connections = SettingsGroup()
+        enabledRow = connections.append(enabled)
         keepAwakeSwitch.isOn = service.keepsAwakeOnPower
         keepAwakeSwitch.toggled.addHandler { [weak self] _, _ in
             guard let self, self.keepAwakeSwitch.isOn != self.service.keepsAwakeOnPower else { return }
@@ -56,8 +57,7 @@ final class RemoteSettingsPane {
             self.log.write("remote host keep awake: \(self.keepAwakeSwitch.isOn ? "on" : "off")")
         }
         let (keepAwake, _) = SettingsGroup.row(
-            title: L10n.string("Keep this computer awake on power"),
-            description: L10n.string("While plugged in, this computer doesn't sleep on its own. The display can still turn off."),
+            title: YardletSetting.keepAwakeOnPower.title, description: YardletSetting.keepAwakeOnPower.detail,
             control: keepAwakeSwitch)
         keepAwakeRow = connections.append(keepAwake)
         let (reach, reachLine) = SettingsGroup.row(title: L10n.string("Connections"))
@@ -73,6 +73,12 @@ final class RemoteSettingsPane {
         view.children.append(devicesPanel)
         follow()
         followKeepAwake()
+    }
+
+    var places: [String: FrameworkElement] {
+        [YardletSetting.remoteConnections.id: enabledRow, YardletSetting.keepAwakeOnPower.id: keepAwakeRow,
+         SettingsSearch.Anchor.pairDevice: pairingCard.visibility == .visible ? pairingCard : enabledRow,
+         SettingsSearch.Anchor.pairedDevices: devicesPanel]
     }
 
     private func followKeepAwake() {
@@ -449,7 +455,7 @@ final class RemoteSettingsPane {
         permissionSwitches = [:]
         accessControls = [:]
         devicesPanel.children.clear()
-        devicesPanel.children.append(SettingsGroup.groupTitle(L10n.string("Paired devices")))
+        devicesPanel.children.append(SettingsGroup.groupTitle(L10n.string("Paired devices"), isFirst: true))
         let group = SettingsGroup()
         devicesPanel.children.append(group.view)
         let devices = rows.compactMap(\.device)

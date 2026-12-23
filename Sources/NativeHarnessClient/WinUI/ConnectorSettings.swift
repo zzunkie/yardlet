@@ -14,6 +14,7 @@ final class ConnectorSettings {
     private var entries: [UUID: ConnectorSettingsProjection.Entry] = [:]
     private var typed: [String: String] = [:]
     private var adding: ConnectorAddDialog?
+    private(set) var places: [String: FrameworkElement] = [:]
 
     private struct Row: Equatable {
         var id: UUID
@@ -102,6 +103,7 @@ final class ConnectorSettings {
             header.children.append(add)
         }
         view.children.append(header)
+        places[SettingsSearch.Anchor.addConnector] = header
 
         if state.rows.isEmpty {
             let empty = StackPanel()
@@ -130,7 +132,9 @@ final class ConnectorSettings {
             guard let toggle = sender as? ToggleSwitch else { return }
             UserDefaults.yardlet.set(toggle.isOn, forKey: ClaudeAIConnectorPreference.key)
         }
-        let claude = SettingsGroup([SettingsGroup.row(title: setting.title, description: setting.detail, control: toggle).row])
+        let claude = SettingsGroup()
+        places[setting.id] = claude.append(SettingsGroup.row(title: setting.title, description: setting.detail,
+                                                             control: toggle).row)
         claude.view.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
         view.children.append(claude.view)
         log.write("settings connectors: \(state.rows.map { "\($0.name) \($0.state.word)" }.joined(separator: ", "))")

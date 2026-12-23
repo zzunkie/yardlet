@@ -293,10 +293,20 @@ extension YardletSetting {
                       }),
         keywords: "locale, Korean, English")
 
+#if os(Windows)
+    private static let showInMenuBarWords = (
+        title: "Show in notification area",
+        detail: "Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there.",
+        control: "Show in notification area")
+#else
+    private static let showInMenuBarWords = (
+        title: "Show in menu bar", detail: "Lists running, unread and recent tasks and your usage from the menu bar.",
+        control: "Show Yardlet in the menu bar")
+#endif
+
     static let showInMenuBar = YardletSetting(
-        id: "show_in_menu_bar", section: .general, generalGroup: .app, symbol: "menubar.rectangle", title: L10n.string("Show in menu bar"),
-        detail: L10n.string("Lists running, unread and recent tasks and your usage from the menu bar."),
-        controlLabel: L10n.string("Show Yardlet in the menu bar"),
+        id: "show_in_menu_bar", section: .general, generalGroup: .app, symbol: "menubar.rectangle", title: L10n.string(showInMenuBarWords.title),
+        detail: L10n.string(showInMenuBarWords.detail), controlLabel: L10n.string(showInMenuBarWords.control),
         values: .onOff, storage: .flag(key: MenuBarPreference.key, defaultValue: true),
         keywords: "status bar, menu bar icon, tray")
 
@@ -703,10 +713,22 @@ extension YardletSetting {
         asksEveryTime: true,
         keywords: "address, credit card, payment, autofill")
 
+#if os(Windows)
+    private static let remoteConnectionsDetail = "Follow and drive this computer's tasks from Yardlet on your phone or another computer."
+    private static let keepAwakeOnPowerWords = (
+        title: "Keep this computer awake on power",
+        detail: "While plugged in, this computer doesn't sleep on its own. The display can still turn off.")
+#else
+    private static let remoteConnectionsDetail = "Follow and drive this Mac's tasks from Yardlet on your phone or another computer."
+    private static let keepAwakeOnPowerWords = (
+        title: "Keep this Mac awake on power",
+        detail: "While plugged in, this Mac doesn't sleep on its own. The display can still turn off.")
+#endif
+
     static let remoteConnections = YardletSetting(
         id: "remote_connections", section: .remote, symbol: "iphone.radiowaves.left.and.right",
         title: L10n.string("Allow remote connections"),
-        detail: L10n.string("Follow and drive this Mac's tasks from Yardlet on your phone or another computer."),
+        detail: L10n.string(remoteConnectionsDetail),
         values: .onOff,
         storage: appSwitch({ $0.remote?.isEnabled }, { context, isOn in
             context.remote?.setEnabled(isOn)
@@ -727,8 +749,8 @@ extension YardletSetting {
         keywords: "relay, outside network, cellular")
 
     static let keepAwakeOnPower = YardletSetting(
-        id: "keep_awake_on_power", section: .remote, symbol: "powerplug", title: L10n.string("Keep this Mac awake on power"),
-        detail: L10n.string("While plugged in, this Mac doesn't sleep on its own. The display can still turn off."),
+        id: "keep_awake_on_power", section: .remote, symbol: "powerplug", title: L10n.string(keepAwakeOnPowerWords.title),
+        detail: L10n.string(keepAwakeOnPowerWords.detail),
         values: .onOff,
         storage: appSwitch({ $0.remote?.keepsAwakeOnPower }, { context, keepsAwake in
             context.remote?.setKeepsAwakeOnPower(keepsAwake)

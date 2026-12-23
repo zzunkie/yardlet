@@ -11,6 +11,7 @@ final class CatalogSettingRows {
     private var toggles: [String: ToggleSwitch] = [:]
     private var choices: [String: (holder: Border, shown: String)] = [:]
     private var details: [String: TextBlock] = [:]
+    private(set) var places: [String: FrameworkElement] = [:]
 
     init(_ settings: [YardletSetting], log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
         self.settings = settings
@@ -18,7 +19,7 @@ final class CatalogSettingRows {
         self.log = log
         let group = SettingsGroup()
         view = group.view
-        for setting in settings { group.append(row(for: setting)) }
+        for setting in settings { places[setting.id] = group.append(row(for: setting)) }
         refresh()
     }
 

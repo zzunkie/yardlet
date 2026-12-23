@@ -71,9 +71,7 @@ final class HarnessAccountSettings {
         let grouped = Dictionary(grouping: state.choices, by: \.harness)
         for harness in state.harnesses {
             guard let choices = grouped[harness], !choices.isEmpty else { continue }
-            let heading = SettingsGroup.groupTitle(harness.displayName)
-            if view.children.size == 0 { heading.margin = Thickness(left: 0, top: 8, right: 0, bottom: 8) }
-            view.children.append(heading)
+            view.children.append(SettingsGroup.groupTitle(harness.displayName, isFirst: view.children.size == 0))
             let group = SettingsGroup()
             for choice in choices { group.append(row(choice, phase: state.phases[harness])) }
             view.children.append(group.view)

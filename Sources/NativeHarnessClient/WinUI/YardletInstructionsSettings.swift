@@ -12,6 +12,7 @@ final class YardletInstructionsSettings {
     private let editor = TextBox()
     private let evaluationToggle: ToggleSwitch
     private let last = StackPanel()
+    private(set) var places: [String: FrameworkElement] = [:]
     private var shownReport: URL?
     private var drawn: Shown?
     private let log = QAEventLog.shared
@@ -41,8 +42,10 @@ final class YardletInstructionsSettings {
             self.store.isEnabled = self.toggle.isOn
             self.log.write("instructions: \(self.toggle.isOn ? "on" : "off")")
         }
-        view.children.append(SettingsGroup([SettingsGroup.row(title: setting.title, description: setting.detail,
-                                                              control: toggle).row]).view)
+        let group = SettingsGroup()
+        places[setting.id] = group.append(SettingsGroup.row(title: setting.title, description: setting.detail,
+                                                            control: toggle).row)
+        view.children.append(group.view)
 
         editor.acceptsReturn = true
         editor.textWrapping = .wrap
@@ -97,7 +100,9 @@ final class YardletInstructionsSettings {
             guard let self, let evaluation = self.evaluation, evaluation.isEnabled != self.evaluationToggle.isOn else { return }
             evaluation.isEnabled = self.evaluationToggle.isOn
         }
-        return SettingsGroup([content]).view
+        let group = SettingsGroup()
+        places[setting.id] = group.append(content)
+        return group.view
     }
 
     private func showLast(_ shown: Shown) {

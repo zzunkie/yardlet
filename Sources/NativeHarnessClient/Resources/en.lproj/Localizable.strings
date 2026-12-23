@@ -4485,6 +4485,7 @@
 "new password, save password" = "new password, save password";
 "2FA, OTP, verification code, authenticator" = "2FA, OTP, verification code, authenticator";
 "QR code, phone, pairing link" = "QR code, phone, pairing link";
+"another computer, connection link, paired Macs" = "another computer, connection link, paired Macs";
 "remove device, device permissions" = "remove device, device permissions";
 "sign in, log in, another account" = "sign in, log in, another account";
 "CLI version, update now, use newest version" = "CLI version, update now, use newest version";

@@ -238,18 +238,7 @@ final class TaskSidebar {
         search.fontSize = SidebarStyle.titleFontSize
         search.minHeight = SidebarStyle.rowHeight
         search.padding = Thickness(left: SidebarStyle.gutterWidth, top: 6, right: 8, bottom: 5)
-        search.cornerRadius = CornerRadius(topLeft: SidebarStyle.rowCornerRadius, topRight: SidebarStyle.rowCornerRadius,
-                                           bottomRight: SidebarStyle.rowCornerRadius,
-                                           bottomLeft: SidebarStyle.rowCornerRadius)
-        let resources = search.resources
-        for key in ["TextControlBackground", "TextControlBackgroundPointerOver"] {
-            _ = resources?.insert(key, WindowsTheme.searchFill.brush)
-        }
-        _ = resources?.insert("TextControlBorderBrush", WindowsTheme.separator.brush)
-        _ = resources?.insert("TextControlBorderBrushPointerOver", WindowsTheme.strongSeparator.brush)
-        _ = resources?.insert("TextControlBorderBrushFocused", WindowsTheme.strongSeparator.brush)
-        search.borderBrush = WindowsTheme.separator.brush
-        search.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        SidebarStyle.styleSearch(search, cornerRadius: SidebarStyle.rowCornerRadius, fill: WindowsTheme.searchFill)
         search.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
             let words = self.search.text.trimmingCharacters(in: .whitespacesAndNewlines)

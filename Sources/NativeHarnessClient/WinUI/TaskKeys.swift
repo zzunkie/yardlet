@@ -10,6 +10,7 @@ final class TaskKeys {
     var newTask: () -> Void = {}
     var openModelMenu: (() -> Void)?
     var openSettings: (() -> Void)?
+    var findOnPage: () -> Bool = { false }
 
     private let source: TaskSource
     private let sidebar: TaskSidebar
@@ -70,8 +71,9 @@ final class TaskKeys {
             return { [weak self] in self?.splitter.toggle() }
         case (UWP.VirtualKey.f.rawValue, true, false, false):
             return { [weak self] in
-                self?.splitter.show()
-                self?.sidebar.focusSearch()
+                guard let self, !self.findOnPage() else { return }
+                self.splitter.show()
+                self.sidebar.focusSearch()
             }
         case (188, true, false, false):
             guard openSettings != nil else { return nil }

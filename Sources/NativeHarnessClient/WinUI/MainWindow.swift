@@ -163,6 +163,11 @@ final class MainWindow {
             }
         }
         keys.openSettings = { [weak self] in self?.showSettings() }
+        keys.findOnPage = { [weak self] in
+            guard let settings = self?.settings, settings.view.isLoaded else { return false }
+            settings.focusSearch()
+            return true
+        }
         composer.onManageConnectors = { [weak self] adding in
             self?.showSettings()
             self?.settings?.revealConnectors(adding: adding)

@@ -2056,6 +2056,8 @@
 "Pairing QR code" = "연결 QR 코드";
 "Keep this Mac awake on power" = "전원이 연결된 동안 이 Mac을 깨어 있게 유지";
 "While plugged in, this Mac doesn't sleep on its own. The display can still turn off." = "전원에 연결되어 있는 동안 이 Mac이 스스로 잠들지 않습니다. 화면은 꺼질 수 있습니다.";
+"Keep this computer awake on power" = "전원이 연결된 동안 이 컴퓨터를 깨어 있게 유지";
+"While plugged in, this computer doesn't sleep on its own. The display can still turn off." = "전원에 연결되어 있는 동안 이 컴퓨터가 스스로 잠들지 않습니다. 화면은 꺼질 수 있습니다.";
 "On another computer, copy the link and open it in Yardlet there." = "다른 컴퓨터에서는 링크를 복사해 그 컴퓨터의 Yardlet에서 여세요.";
 "%@ couldn't do that." = "%@에서 그 작업을 하지 못했습니다.";
 "This task's folder on %@ no longer exists." = "%@에서 이 작업의 폴더가 더 이상 없습니다.";
@@ -4280,6 +4282,7 @@
 "new password, save password" = "새 비밀번호, 비밀번호 저장";
 "2FA, OTP, verification code, authenticator" = "2단계 인증, OTP, 인증 번호, 인증 앱";
 "QR code, phone, pairing link" = "QR 코드, 휴대폰, 연결 링크";
+"another computer, connection link, paired Macs" = "다른 컴퓨터, 연결 링크, 연결된 Mac";
 "remove device, device permissions" = "기기 삭제, 기기 권한";
 "sign in, log in, another account" = "로그인, 다른 계정";
 "CLI version, update now, use newest version" = "CLI 버전, 지금 업데이트, 최신 버전 사용";

@@ -9,21 +9,27 @@ import YardletRemote
 final class SettingsPane {
     let view = Grid()
     private let log: QAEventLog
-    private let nav = SidebarList()
-    private let page = StackPanel()
+    private let context: @MainActor () -> YardletSettingsContext
+    private let page = Grid()
     private let title = TextBlock()
     private let body = Border()
     private let scroller = ScrollViewer()
+    private let highlight = SettingsHighlight()
     private let sections: [SettingsSection]
     private var panels: [SettingsSection: UIElement] = [:]
     private(set) var section: SettingsSection
     private let general: GeneralSettings
+    private let appearance = AppearanceSettings()
     private let accounts: HarnessAccountSettings
     private let connectors: ConnectorSettings?
     private let instructions: YardletInstructionsSettings?
     private let remote: RemoteSettingsPane?
     private let yardletAccount: YardletAccountSettings?
     private let connect: ConnectToMacSection
+    private lazy var navigation = SettingsNavigation(sections: sections, section: section) { [weak self] in
+        guard let self else { return [] }
+        return WindowsSettingsSearch.items(sections: self.sections, places: Set(self.places.keys), context: self.context())
+    }
     private static let sectionKey = "Yardlet.windows.settingsSection"
 
     var onTrayPreferenceChange: () -> Void {
@@ -34,7 +40,9 @@ final class SettingsPane {
     init(model: AppModel, directory: RemoteHostDirectory, signIn: HarnessSignIn, updater: WindowsUpdater?,
          log: QAEventLog) {
         self.log = log
-        general = GeneralSettings(updater: updater, log: log) { model.settingsContext }
+        let context = { @MainActor in model.settingsContext }
+        self.context = context
+        general = GeneralSettings(updater: updater, log: log, context: context)
         accounts = HarnessAccountSettings(model: model, signIn: signIn)
         connectors = model.connectorCenter.map { ConnectorSettings(center: $0) }
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
@@ -46,33 +54,24 @@ final class SettingsPane {
             + (connectors == nil ? [] : [.connectors]) + (service == nil ? [] : [.remote]) + [.accounts]
         section = SettingsSection.initial(UserDefaults.yardlet.string(forKey: Self.sectionKey), available: sections)
 
-        SidebarStyle.columns(view, [SidebarStyle.pixels(Self.navWidth), SidebarStyle.star])
-        let side = StackPanel()
-        side.padding = Thickness(left: 4, top: 20, right: 4, bottom: 12)
-        let heading = TextBlock()
-        heading.text = L10n.string("Settings")
-        heading.fontSize = 20
-        heading.fontWeight = UWP.FontWeight(weight: 600)
-        heading.foreground = WindowsTheme.text.brush
-        heading.margin = Thickness(left: SidebarStyle.labelLeading, top: 0, right: 8, bottom: 12)
-        side.children.append(heading)
-        nav.fill(sections.map { (key: $0.rawValue, item: SidebarList.actionRow(glyph: Self.glyph($0), title: $0.title)) })
-        try? AutomationProperties.setName(nav.view, L10n.string("Settings"))
-        nav.onPick = { [weak self] key in
-            guard let section = SettingsSection(rawValue: key) else { return }
-            self?.show(section)
-        }
-        side.children.append(nav.view)
-        view.children.append(side)
+        SidebarStyle.columns(view, [SidebarStyle.pixels(SettingsStyle.listWidth), SidebarStyle.star])
+        navigation.onOpen = { [weak self] in self?.open($0) }
+        view.children.append(navigation.view)
 
-        page.padding = Thickness(left: 36, top: 24, right: 36, bottom: 36)
-        page.maxWidth = 860
-        title.fontSize = 28
+        let column = StackPanel()
+        column.padding = Thickness(left: SettingsStyle.pageInset, top: SettingsStyle.pageInset,
+                                   right: SettingsStyle.pageInset, bottom: 2 * SettingsStyle.pageInset)
+        title.fontSize = SettingsStyle.titleFontSize
+        title.lineHeight = SettingsStyle.titleHeight
         title.fontWeight = UWP.FontWeight(weight: 600)
         title.foreground = WindowsTheme.text.brush
-        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 4)
-        page.children.append(title)
-        page.children.append(body)
+        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: SettingsStyle.headerSpacing)
+        try? AutomationProperties.setHeadingLevel(title, .level1)
+        column.children.append(title)
+        column.children.append(body)
+        page.maxWidth = 860
+        page.children.append(column)
+        page.children.append(highlight.layer)
         scroller.content = page
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
@@ -80,17 +79,26 @@ final class SettingsPane {
         view.children.append(scroller)
     }
 
-    private static let navWidth: Double = 216
-
-    private static func glyph(_ section: SettingsSection) -> String {
-        switch section {
-        case .appearance: "\u{E790}"
-        case .accounts: "\u{E77B}"
-        case .connectors: "\u{E71B}"
-        case .instructions: "\u{E8A5}"
-        case .remote: "\u{E703}"
-        default: "\u{E713}"
+    private var places: [String: FrameworkElement] {
+        var places: [String: FrameworkElement] = [WindowsSettingsSearch.connectToMac: connect.view]
+        if let yardletAccount { places[WindowsSettingsSearch.yardletAccount] = yardletAccount.view }
+        for more in [general.places, appearance.places, instructions?.places, connectors?.places, remote?.places] {
+            places.merge(more ?? [:]) { first, _ in first }
         }
+        return places
+    }
+
+    func focusSearch() { navigation.focusSearch() }
+
+    private func open(_ destination: SettingsDestination) {
+        show(destination.section)
+        guard section == destination.section, let place = destination.anchor.flatMap({ places[$0] }) else {
+            highlight.hide()
+            return
+        }
+        try? view.updateLayout()
+        highlight.show(place, in: scroller)
+        log.write("settings found: \(destination.anchor ?? "")")
     }
 
     var onOpenHost: (String) -> Void {
@@ -136,7 +144,8 @@ final class SettingsPane {
         guard sections.contains(section), force || section != self.section || body.child == nil else { return }
         self.section = section
         UserDefaults.yardlet.set(section.rawValue, forKey: Self.sectionKey)
-        nav.choose(section.rawValue)
+        navigation.choose(section)
+        highlight.hide()
         title.text = section.title
         body.child = panel(for: section)
         _ = try? scroller.changeView(nil, 0, nil, true)
@@ -148,7 +157,7 @@ final class SettingsPane {
         let panel = StackPanel()
         switch section {
         case .appearance:
-            panel.children.append(AppearanceSettings.make())
+            panel.children.append(appearance.view)
         case .accounts:
             panel.children.append(accounts.view)
         case .connectors:
@@ -175,11 +184,12 @@ final class SettingsPane {
 final class GeneralSettings {
     let view = StackPanel()
     var onTrayPreferenceChange: () -> Void = {}
-    private let trayToggle = SettingsGroup.toggle(named: L10n.string("Show in notification area"))
-    private let activeCountToggle = SettingsGroup.toggle(named: L10n.string("Send anonymous usage counts"))
+    private let trayToggle = SettingsGroup.toggle(named: YardletSetting.showInMenuBar.title)
+    private let activeCountToggle = SettingsGroup.toggle(named: YardletSetting.anonymousActiveCounts.title)
     private let updater: WindowsUpdater?
     private let log: QAEventLog
     private let tasks: CatalogSettingRows
+    private var appPlaces: [String: FrameworkElement] = [:]
     private let checkButton = Button()
     private var updateLine = TextBlock()
     private var isChecking = false
@@ -194,9 +204,8 @@ final class GeneralSettings {
             UserDefaults.yardlet.set(self.trayToggle.isOn, forKey: MenuBarPreference.key)
             self.onTrayPreferenceChange()
         }
-        let tray = SettingsGroup.row(title: L10n.string("Show in notification area"), description: L10n.string(
-            "Lists running, unread and recent tasks and your usage. Closing the window keeps Yardlet and its tasks running there."),
-                                     control: trayToggle).row
+        let tray = SettingsGroup.row(title: YardletSetting.showInMenuBar.title,
+                                     description: YardletSetting.showInMenuBar.detail, control: trayToggle).row
         let language = SettingsGroup.row(title: L10n.string("Language"),
                                          description: L10n.string("Applies the next time you open Yardlet"),
                                          control: Self.languageChoice()).row
@@ -206,8 +215,8 @@ final class GeneralSettings {
             ActiveCountPreference.setOn(self.activeCountToggle.isOn)
             self.log.write("settings: anonymous usage counts \(self.activeCountToggle.isOn ? "on" : "off")")
         }
-        let activeCounts = SettingsGroup.row(title: L10n.string("Send anonymous usage counts"), description: L10n.string(
-            "At most once a day, sends the platform, architecture and Yardlet version, and whether this is the first use of the day, week or month. No device ID, IP address, account or conversation is recorded."),
+        let activeCounts = SettingsGroup.row(title: YardletSetting.anonymousActiveCounts.title,
+                                             description: YardletSetting.anonymousActiveCounts.detail,
                                              control: activeCountToggle).row
         checkButton.content = L10n.string("Check for Updates")
         try? AutomationProperties.setName(checkButton, L10n.string("Check for Updates"))
@@ -216,10 +225,17 @@ final class GeneralSettings {
         let (row, line) = SettingsGroup.row(title: version, description: Self.updateText(updater),
                                            control: updater == nil ? nil : checkButton)
         updateLine = line
-        view.children.append(SettingsGroup([tray, language, row, activeCounts]).view)
+        let app = SettingsGroup()
+        for (id, content) in [(YardletSetting.showInMenuBar.id, tray), (YardletSetting.language.id, language),
+                              (WindowsSettingsSearch.appVersion, row), (YardletSetting.anonymousActiveCounts.id, activeCounts)] {
+            appPlaces[id] = app.append(content)
+        }
+        view.children.append(app.view)
         view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.tasks.title))
         view.children.append(tasks.view)
     }
+
+    var places: [String: FrameworkElement] { appPlaces.merging(tasks.places) { first, _ in first } }
 
     static func taskSettings(in context: YardletSettingsContext) -> [YardletSetting] {
         YardletSettingCatalog.rows(in: .general, context: context)
@@ -278,15 +294,19 @@ final class GeneralSettings {
 }
 
 @MainActor
-enum AppearanceSettings {
-    static func make() -> UIElement {
+final class AppearanceSettings {
+    let view: UIElement
+    let places: [String: FrameworkElement]
+
+    init() {
         let theme = SettingsGroup.choice(named: L10n.string("Theme"),
                                          options: YardletAppearancePreference.allCases.map { ($0.rawValue, $0.title) },
                                          selected: WindowsTheme.preference.rawValue) { value in
             if let preference = YardletAppearancePreference(rawValue: value) { WindowsTheme.choose(preference) }
         }
-        let row = SettingsGroup.row(title: L10n.string("Theme"), control: theme).row
-        return SettingsGroup([row]).view
+        let group = SettingsGroup()
+        places = [YardletSetting.theme.id: group.append(SettingsGroup.row(title: L10n.string("Theme"), control: theme).row)]
+        view = group.view
     }
 }
 
@@ -318,13 +338,15 @@ final class SettingsGroup {
         return row
     }
 
-    static func groupTitle(_ words: String) -> TextBlock {
+    static func groupTitle(_ words: String, isFirst: Bool = false) -> TextBlock {
         let block = TextBlock()
         block.text = words
         block.fontSize = 13
         block.fontWeight = UWP.FontWeight(weight: 600)
         block.foreground = WindowsTheme.text.brush
-        block.margin = Thickness(left: 0, top: 20, right: 0, bottom: 8)
+        block.margin = Thickness(left: 0, top: isFirst ? 0 : SettingsStyle.groupSpacing, right: 0,
+                                 bottom: SettingsStyle.groupTitleSpacing)
+        try? AutomationProperties.setHeadingLevel(block, .level2)
         return block
     }
 

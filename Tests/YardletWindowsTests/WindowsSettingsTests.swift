@@ -33,6 +33,37 @@ final class WindowsSettingsTests: XCTestCase {
         for id in YardletSettingCatalog.withoutEffectHere { XCTAssertNotNil(YardletSettingCatalog.setting(id), id) }
     }
 
+    func testSettingsSearchFindsOnlyTheRowsWindowsHas() {
+        let context = YardletSettingsContext(defaults: defaults, hasConnectors: true, hasUsage: true)
+        let task = GeneralSettings.taskSettings(in: context).map(\.id)
+        let places = Set(task + ["language", "show_in_menu_bar", "theme", SettingsSearch.Anchor.addConnector,
+                                 WindowsSettingsSearch.appVersion, WindowsSettingsSearch.connectToMac])
+        let items = WindowsSettingsSearch.items(sections: [.general, .appearance, .connectors, .remote], places: places,
+                                                context: context)
+        XCTAssertEqual(Set(items.map(\.id)).count, items.count)
+        XCTAssertEqual(Set(items.compactMap(\.destination.anchor)), places)
+
+        func first(_ query: String) -> String? { SettingsSearch.results(query, in: items).first?.id }
+        for (query, expected) in [
+            ("dark", "setting:theme"), ("다크 모드", "setting:theme"), ("언어", "setting:language"),
+            ("tray", "setting:show_in_menu_bar"), ("알림 영역", "setting:show_in_menu_bar"),
+            ("context limit", "setting:claude_code_context_limit"), ("lock screen", "setting:keep_screen_unlocked"),
+            ("new version", "item:app_version:Check for Updates"), ("연결 링크", "item:connect_to_mac:Connect to a Mac"),
+            ("원격", "section:remote")
+        ] {
+            XCTAssertEqual(first(query), expected, query)
+        }
+        for query in ["mailbox", "notification sound", "code mode", "menu bar icon size"] { XCTAssertNil(first(query), query) }
+    }
+
+    func testTheCatalogNamesThisComputerRatherThanAMac() {
+        for setting in [YardletSetting.showInMenuBar, .remoteConnections, .keepAwakeOnPower, .keepScreenUnlocked] {
+            for words in [setting.title, setting.detail ?? "", setting.controlLabel ?? ""] {
+                XCTAssertFalse(words.contains("Mac") || words.contains("menu bar"), words)
+            }
+        }
+    }
+
     func testATaskSettingIsReadBackAsItWasSet() async throws {
         let context = YardletSettingsContext(defaults: defaults)
         for setting in GeneralSettings.taskSettings(in: context) {

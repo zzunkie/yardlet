@@ -62,6 +62,19 @@ enum SidebarStyle {
         button.horizontalContentAlignment = .stretch
     }
 
+    static func styleSearch(_ field: TextBox, cornerRadius: Double, fill: ThemeColor) {
+        field.cornerRadius = ConversationStyle.corners(cornerRadius)
+        let resources = field.resources
+        for key in ["TextControlBackground", "TextControlBackgroundPointerOver"] {
+            _ = resources?.insert(key, fill.brush)
+        }
+        _ = resources?.insert("TextControlBorderBrush", WindowsTheme.separator.brush)
+        _ = resources?.insert("TextControlBorderBrushPointerOver", WindowsTheme.strongSeparator.brush)
+        _ = resources?.insert("TextControlBorderBrushFocused", WindowsTheme.strongSeparator.brush)
+        field.borderBrush = WindowsTheme.separator.brush
+        field.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+    }
+
     static func label(_ words: String, size: Double = labelFontSize, color: ThemeColor = WindowsTheme.secondaryText,
                       semibold: Bool = false) -> TextBlock {
         let block = TextBlock()
@@ -183,8 +196,9 @@ final class SidebarList {
         return SidebarItem(view: item, plate: plate)
     }
 
-    static func shape(_ item: ListViewItem, around content: Grid) -> SidebarRowPlate {
-        let plate = SidebarRowPlate()
+    static func shape(_ item: ListViewItem, around content: Grid, cornerRadius: Double = SidebarStyle.rowCornerRadius,
+                      isOutlined: Bool = true) -> SidebarRowPlate {
+        let plate = SidebarRowPlate(cornerRadius: cornerRadius, isOutlined: isOutlined)
         try? Grid.setColumnSpan(plate.view, Int32(max(content.columnDefinitions.count, 1)))
         content.children.append(plate.view)
         plate.follow(item)
@@ -192,9 +206,7 @@ final class SidebarList {
         item.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
         item.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 1)
         item.horizontalContentAlignment = .stretch
-        item.cornerRadius = CornerRadius(topLeft: SidebarStyle.rowCornerRadius, topRight: SidebarStyle.rowCornerRadius,
-                                         bottomRight: SidebarStyle.rowCornerRadius,
-                                         bottomLeft: SidebarStyle.rowCornerRadius)
+        item.cornerRadius = ConversationStyle.corners(cornerRadius)
         return plate
     }
 }
@@ -208,18 +220,21 @@ struct SidebarItem {
 final class SidebarRowPlate {
     let view = Border()
     private var isHovering = false
+    var onChosen: (Bool) -> Void = { _ in }
     var isChosen = false {
-        didSet { if isChosen != oldValue { draw() } }
+        didSet {
+            guard isChosen != oldValue else { return }
+            draw()
+            onChosen(isChosen)
+        }
     }
 
-    init() {
+    init(cornerRadius: Double = SidebarStyle.rowCornerRadius, isOutlined: Bool = true) {
         view.isHitTestVisible = false
         view.margin = Thickness(left: 0, top: 0, right: -SidebarStyle.rowTrailingPadding, bottom: 0)
-        view.cornerRadius = CornerRadius(topLeft: SidebarStyle.rowCornerRadius, topRight: SidebarStyle.rowCornerRadius,
-                                         bottomRight: SidebarStyle.rowCornerRadius,
-                                         bottomLeft: SidebarStyle.rowCornerRadius)
-        view.borderThickness = Thickness(left: SidebarStyle.outlineThickness, top: SidebarStyle.outlineThickness,
-                                         right: SidebarStyle.outlineThickness, bottom: SidebarStyle.outlineThickness)
+        view.cornerRadius = ConversationStyle.corners(cornerRadius)
+        let thickness = isOutlined ? SidebarStyle.outlineThickness : 0
+        view.borderThickness = Thickness(left: thickness, top: thickness, right: thickness, bottom: thickness)
         draw()
     }
 

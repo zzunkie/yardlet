@@ -227,6 +227,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Ctrl+Shift+[ and ], Ctrl+Alt+A, Ctrl+Alt+P, Ctrl+Shift+U, Ctrl+Shift+A and Ctrl+Shift+M, the Mac's Control+Shift+M
   for the model menu of the task's composer or New task's, and F2 renames the shown task as Windows renames what is
   chosen, unless the focus is in a text field. Ctrl+, opens Settings, Ctrl+F shows the sidebar and moves to its search,
+  or to the settings search while Settings is shown,
   and Ctrl+B or Ctrl+\ hides or shows the sidebar. A host's window takes the same keys, except Ctrl+, and the model
   menu's, with its own tasks while one is shown; F2 and Ctrl+Shift+U only where the host lets this computer change
   tasks, and F2 not while the focus is in a password field either. Ctrl+Alt keys pressed with AltGr are left to typing. Below the conversation is the task's
@@ -459,6 +460,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   is on power again. Both show in `powercfg /requests` and end with the app. The notification area's menu says that the
   screen is kept on and can turn it off. They cannot stop a lock an organization's inactivity limit asks for, a closed
   lid, or the sleep Windows starts on battery on computers with Modern Standby.
+- **Settings.** The list of sections and the page beside it have the Mac's measurements (`SettingsMetrics`,
+  `WinUI/SettingsNavigation.swift`): a 220-point list grouped as Personal, Integrations and Harnesses, and an 18-point
+  page title. Its search is the Mac's (`SettingsSearch`), over the settings that have a row in the Windows app: each
+  panel names its rows by the setting's id (`places`), and a setting without one is not found. Opening a result scrolls
+  to its row and tints it for two seconds; Windows' Animation effects setting off leaves out the scroll and the fade.
+  Up and Down move through the results, or the sections while the search is empty, and Escape clears it.
 - **Task settings.** Settings › General › Tasks draws its rows from `YardletSettingCatalog`, as the Mac's does
   (`WinUI/CatalogSettingRows.swift`): messages sent while a task works, the context limit for Claude Code tasks, idle
   compaction, continuing after a restart, and keeping the screen unlocked. `YardletSettingCatalog.withoutEffectHere`
