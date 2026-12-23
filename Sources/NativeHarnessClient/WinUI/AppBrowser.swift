@@ -33,14 +33,21 @@ final class AppBrowser {
         client.onSessionClosed = { [unowned self] in self.profiles.forgetChoice(of: $0) }
         client.externalApps = WindowsExternalApps()
         client.addressHistory = addressHistory
-        client.mutesAgentTabs = BrowserAgentMutePreference.isOn()
+        client.isMemoryCritical = { MacConditionReader.memoryPressure() == .critical }
+        Self.follow(client)
         preferences = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: nil, queue: nil
         ) { [weak client] _ in
-            Task { @MainActor in client?.mutesAgentTabs = BrowserAgentMutePreference.isOn() }
+            Task { @MainActor in client.map(Self.follow) }
         }
         started = client
         return client
+    }
+
+    private static func follow(_ client: BrowserHostClient) {
+        client.mutesAgentTabs = BrowserAgentMutePreference.isOn()
+        client.memorySaverLevel = MemorySaverPreference.level()
+        client.isMemorySaverOn = MemorySaverPreference.isOn()
     }
 
     func chooseProfile(_ choice: BrowserTaskProfiles.Choice, for session: UUID) {

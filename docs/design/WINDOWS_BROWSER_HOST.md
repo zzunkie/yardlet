@@ -24,6 +24,7 @@ How the Windows app runs the browser, for people and for agents ([PLATFORM_PORTA
 | `WebPageHost.swift` | The connection: makes the environment, opens and closes pages, opens the windows pages ask for |
 | `WebPage.swift` | One tab: turns the control's events into the protocol's and carries out its commands |
 | `WebPageParking.swift` | The window that holds the pages no panel shows |
+| `WebPageMemory.swift` | What keeps a page from being let go by the memory saver |
 | `WebPageRules.swift` | The names, codes and rules the page uses, as plain functions |
 | `WebPageSiteChoices.swift` | What each site may do, by profile: open windows and other apps, and use the location, camera and the like |
 | `BrowserPanel.swift` | The panel beside a conversation: shows the tab the task's workspace names, and turns its events into the bars, covers and rows around the page |
@@ -66,6 +67,17 @@ the control takes the size, and the panel shrinks it to fit and centers it (`Web
 touch and a phone's name as on the Mac. The site's zoom waits until the page fills the panel again, since both use the same
 DevTools setting.
 
+**Memory saver.** Which tabs to let go, and when, is the client's choice, as on the Mac. A page stays, for the same reasons,
+while it loads, uses the camera, the microphone or the screen, has played sound (unless it is muted), answers a sent form
+itself (not after a redirect), is a PDF, or may send notifications (unless the PC is out of memory). WebView2 tells no page's state as a whole, so Yardlet asks the
+page whether something plays or a field was filled in. The page also looks into the frames it may read, and counts those it
+may not, which are asked themselves (`CoreWebView2Frame`). A page stays if it does not answer within three seconds, or if
+fewer frames answered than it counted. It also stays once its developer tools were
+opened, since WebView2 does not say when they close. Only the page's own
+frames are asked: WebView2 ends the app when a frame is let go that anything had listened to for the frames inside it
+(`frameCreated`), even after that listener was removed. So a page with another site's frame inside another site's frame
+stays. When the last page is closed, the runtime ends its browser process too.
+
 ## 3. Protocol mapping
 
 ### Commands
@@ -86,7 +98,7 @@ DevTools setting.
 | `popupPermission`, `allowExternalApp` | Written to `SiteChoices.json` in the browser's folder |
 | `drivenByAgent` | DevTools' `Page.setInterceptFileChooserDialog`, so that a chooser an agent opens is told instead of shown; a kept Allow asks again |
 | `fileDialogResult` | DevTools' `DOM.setFileInputFiles` on the field the chooser is for |
-| `prepareDemotion`, `discard` | Refused: the memory saver is not built on Windows yet |
+| `prepareDemotion`, `releaseBrowser` | The memory saver ([BROWSER_HOST](../BROWSER_HOST.md) section 3): the page says whether it can go, then its control is closed |
 | `close`, `shutdown` | The control is closed. At shutdown every page and the parking window close, and the runtime ends its processes |
 | `mouse`, `wheel`, `key`, `composition`, `edit`, `drag`, `contextMenuResult`, `accessibility` | Not used: the control takes the input itself |
 
@@ -143,5 +155,4 @@ frame of another site or with `showOpenFilePicker`, which DevTools does not hold
 
 ## 7. Not built yet
 
-- The memory saver.
 - Turning passkeys off for a named profile, and bringing sign-ins from another browser into one.

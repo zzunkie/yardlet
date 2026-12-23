@@ -32,13 +32,16 @@ final class WindowsSettingsTests: XCTestCase {
     func testTheBrowserPageHasTheSettingsWindowsFollows() {
         let context = YardletSettingsContext(defaults: defaults)
         XCTAssertEqual(YardletSettingCatalog.rows(in: .browser, context: context).map(\.id), [
-            "agent_browser_tools", "search_suggestions", "page_suggestions", "mute_agent_tabs"
+            "agent_browser_tools", "search_suggestions", "page_suggestions", "mute_agent_tabs", "memory_saver"
         ])
+        XCTAssertTrue(YardletSetting.memorySaverLevel.isShown(in: context))
+        defaults.set(false, forKey: MemorySaverPreference.key)
+        XCTAssertFalse(YardletSetting.memorySaverLevel.isShown(in: context))
     }
 
     func testASettingWithoutEffectOnWindowsHasNoValueAnywhere() throws {
         let context = YardletSettingsContext(defaults: defaults, hasConnectors: true, hasUsage: true)
-        for id in ["mailbox", "send_shortcut", "agent_code_mode", "terminal_location", "memory_saver"] {
+        for id in ["mailbox", "send_shortcut", "agent_code_mode", "terminal_location"] {
             let setting = try XCTUnwrap(YardletSettingCatalog.setting(id), id)
             XCTAssertFalse(setting.isShown(in: context), id)
             XCTAssertNil(setting.value(in: context), id)

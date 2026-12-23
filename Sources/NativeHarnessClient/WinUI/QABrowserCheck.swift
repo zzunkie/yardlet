@@ -68,6 +68,7 @@ final class QABrowserCheck {
             await closes(tab)
             await QABrowserAgentCheck(client: client, folder: folder) { [weak self] in self?.report($0, $1, $2) }.run()
             await recovers(tab)
+            await QABrowserMemoryCheck(client: client, folder: folder) { [weak self] in self?.report($0, $1, $2) }.run()
             await startsAgain()
         } catch {
             report("the check ran", false, "\(error)")

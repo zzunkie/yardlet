@@ -91,7 +91,11 @@ final class QABrowserAgentCheck {
         let phone = await call(AgentToolCatalog.resize, ["preset": .string("mobile")])
         let width = await value("innerWidth")
         _ = await call(AgentToolCatalog.resize, ["preset": .string("desktop")])
-        let back = await value("innerWidth")
+        var back = await value("innerWidth")
+        for _ in 0..<20 where back == "375" {
+            try? await Task.sleep(for: .milliseconds(100))
+            back = await value("innerWidth")
+        }
         report("an agent tries a phone's size", width == "375" && back != "375", "\(width), then \(back) \(phone.isError ? Self.short(phone) : "")")
     }
 

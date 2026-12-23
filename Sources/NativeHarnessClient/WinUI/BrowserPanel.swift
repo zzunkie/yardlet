@@ -231,14 +231,18 @@ final class BrowserPanel {
         }
         hold.show(tab.isAgentHolding)
         client.attachPanel(to: tab, occluded: isCovered)
-        AppBrowser.shared.host?.show(tab.id, in: stage) { [weak self, weak tab] use in
-            guard let self, let tab, self.tab === tab else { return }
-            self.used(use, on: tab)
-        }
+        showPage(of: tab)
         let shown = tab.currentURL ?? key.flatMap { workspace.browserTabs.tab($0)?.address } ?? ""
         address.show(shown)
         isBlankPage = BrowserTabAddress.isBlank(shown)
         log.write("browser: showing tab \(tab.id)")
+    }
+
+    private func showPage(of tab: BrowserTab) {
+        AppBrowser.shared.host?.show(tab.id, in: stage) { [weak self, weak tab] use in
+            guard let self, let tab, self.tab === tab else { return }
+            self.used(use, on: tab)
+        }
     }
 
     private func release(_ tab: BrowserTab) {
@@ -331,6 +335,8 @@ final class BrowserPanel {
 
     private func handle(_ event: BrowserHostEvent) {
         switch event {
+        case .opened:
+            if let tab { showPage(of: tab) }
         case .statusText(_, let text):
             statusText = BrowserPanelText.status(text, carriesFilledValue: client.carriesFilledValue)
         case .address(_, let url):

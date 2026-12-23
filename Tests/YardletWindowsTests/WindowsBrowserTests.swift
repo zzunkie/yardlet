@@ -45,6 +45,35 @@ final class WindowsBrowserTests: XCTestCase {
         }
     }
 
+    func testAPageInUseIsNotLetGo() {
+        XCTAssertNil(WebPageSignals().refusal(urgent: false))
+        XCTAssertEqual(WebPageSignals(isLoading: true, isPosted: true).refusal(urgent: true), "loading")
+        XCTAssertEqual(WebPageSignals(isCapturing: true).refusal(urgent: true), "capturing")
+        XCTAssertEqual(WebPageSignals(hasPlayedSound: true).refusal(urgent: true), "audible")
+        XCTAssertNil(WebPageSignals(hasPlayedSound: true, isMuted: true).refusal(urgent: false))
+        XCTAssertEqual(WebPageSignals(isPosted: true).refusal(urgent: true), "post")
+        XCTAssertEqual(WebPageSignals(mayNotify: true).refusal(urgent: false), "notifications")
+        XCTAssertNil(WebPageSignals(mayNotify: true).refusal(urgent: true))
+    }
+
+    func testEveryFrameIsAskedBeforeAPageIsLetGo() {
+        func refusal(_ page: String, _ frames: [String] = [], isMuted: Bool = false, allowsForm: Bool = false) -> String? {
+            WebPageAnswer.refusal(WebPageAnswer(page), frames: frames.map(WebPageAnswer.init), isMuted: isMuted, allowsForm: allowsForm)
+        }
+        XCTAssertNil(refusal("0"))
+        XCTAssertNil(refusal("0", ["8", "null"]), "the page read its own frames")
+        XCTAssertNil(refusal("32", ["16", "0", "0", "8"]))
+        XCTAssertEqual(refusal("32", ["0", "8"]), "unread")
+        XCTAssertEqual(refusal("16", ["null"]), "unread")
+        XCTAssertEqual(refusal("null", ["0"]), "unread")
+        XCTAssertEqual(refusal("16", ["2"]), "form")
+        XCTAssertEqual(refusal("2"), "form")
+        XCTAssertNil(refusal("16", ["2"], allowsForm: true))
+        XCTAssertEqual(refusal("16", ["1"], allowsForm: true), "media")
+        XCTAssertNil(refusal("1", isMuted: true))
+        XCTAssertEqual(refusal("20", isMuted: true, allowsForm: true), "pdf")
+    }
+
     func testLoadErrorsHaveChromiumsCodes() {
         XCTAssertEqual(WebPageRules.loadError(.operationCanceled, httpStatus: 0).code, -3)
         XCTAssertEqual(WebPageRules.loadError(.hostNameNotResolved, httpStatus: 0).code, -105)

@@ -811,8 +811,7 @@ enum YardletSettingCatalog {
         .sendShortcut, .agentCodeMode, .autoFixFailingCI, .showTaskServers,
         .terminalLocation,
         .codeFontSize,
-        .personalAgentMessages, .notificationSound,
-        .memorySaver, .memorySaverLevel
+        .personalAgentMessages, .notificationSound
     ].map(\.id))
 #else
     static let withoutEffectHere: Set<String> = []

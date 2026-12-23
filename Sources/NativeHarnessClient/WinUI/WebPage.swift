@@ -64,6 +64,12 @@ final class WebPage {
     private var isEmulated = false
     private var isUnresponsive = false
     private var isMiddlePress = false
+    private let frames = WebPageFrames()
+    private var signals = WebPageSignals()
+    private var startsWithPost = false
+    private var openedDevTools = false
+    private var releaseQuestions = 0
+    private var releaseQuestion: Int?
     private var onUse: (Use) -> Void = { _ in }
 
     init(tab: BrowserTabID, profile: BrowserTabProfile?, viewport: BrowserViewport, owner: any WebPageOwner) {
@@ -168,7 +174,9 @@ final class WebPage {
         case .resize(_, let viewport):
             parkedSize = (viewport.width, viewport.height)
             if isParked { applyParkedSize() }
-        case .visibility(_, let isHidden): setHidden(isHidden)
+        case .visibility(_, let isHidden):
+            setHidden(isHidden)
+            if !isHidden, releaseQuestion != nil { refuseRelease("shown") }
         case .focus(_, let isFocused): if isFocused { _ = try? view.focus(.programmatic) }
         case .audioMuted(_, let isMuted): core.isMuted = isMuted
         case .zoom(_, let action): zoom(action)
@@ -176,7 +184,9 @@ final class WebPage {
             find(core, text, forward: forward, matchCase: matchCase, next: findNext)
         case .stopFinding: stopFinding()
         case .print: try? core.showPrintUI(.browser)
-        case .showDevTools: try? core.openDevToolsWindow()
+        case .showDevTools:
+            openedDevTools = true
+            try? core.openDevToolsWindow()
         case .devTools(_, let message): devTools(core, message)
         case .javaScriptDialogResult(_, let id, let accepted, let text): answerDialog(id, accepted: accepted, text: text)
         case .permissionResult(_, let prompt, let result): answerPermission(prompt, result)
@@ -189,7 +199,8 @@ final class WebPage {
         case .refuseDownloads(_, let isRefused): refusesDownloads = isRefused
         case .drivenByAgent(_, let isDriven): setDrivenByAgent(isDriven, core)
         case .fileDialogResult(_, let id, let paths): answerFileChooser(id, paths, core)
-        case .prepareDemotion, .discard: tell(.discardRefused(tab: tab, reason: "unsupported"))
+        case .prepareDemotion(_, let urgent, let allowAgentForm): askForRelease(core, urgent: urgent, allowsForm: allowAgentForm)
+        case .discard: refuseRelease("unsupported")
         case .requestClose: requestClose(core)
         default: break
         }
@@ -213,6 +224,7 @@ final class WebPage {
         forgetQuestions()
         waiting = []
         receivers = []
+        frames.forget()
         finder = nil
         downloads = [:]
         core = nil
@@ -239,6 +251,7 @@ final class WebPage {
     }
 
     private func follow(_ core: CoreWebView2) {
+        frames.follow(core)
         core.navigationStarting.addHandler { [weak self] _, args in
             if let args { self?.navigationStarting(args) }
         }
@@ -264,8 +277,10 @@ final class WebPage {
         }
         core.isDocumentPlayingAudioChanged.addHandler { [weak self] _, _ in
             guard let self, self.core?.isDocumentPlayingAudio == true else { return }
+            self.signals.hasPlayedSound = true
             self.tell(.audible(tab: self.tab))
         }
+        core.screenCaptureStarting.addHandler { [weak self] _, _ in self?.signals.isCapturing = true }
         core.newWindowRequested.addHandler { [weak self] _, args in
             if let args { self?.newWindowRequested(args) }
         }
@@ -331,6 +346,7 @@ extension WebPage {
         case .page:
             navigation = args.navigationId
             navigationAddress = address
+            startsWithPost = !args.isRedirected && (try? args.requestHeaders?.contains("Content-Type")) == true
             isErrorPage = false
             isLoading = true
             tellLoading()
@@ -359,6 +375,7 @@ extension WebPage {
 
     private func showDocument() {
         forgetQuestions()
+        signals = WebPageSignals(isPosted: startsWithPost)
         blockedPopups = [:]
         if let heldAddress { tell(.address(tab: tab, url: heldAddress)) }
         heldAddress = nil
@@ -496,6 +513,7 @@ extension WebPage {
         let kept = owner.choices.permission(name, of: args.uri, profile: profile)
         if let kept, !kept || !isDrivenByAgent {
             args.state = kept ? .allow : .deny
+            if kept { noteCapture([name]) }
             return
         }
         let prompt = BrowserPermissionPrompt(id: owner.nextID(), origin: args.uri, permissions: [name])
@@ -507,6 +525,7 @@ extension WebPage {
         guard let asked = permissions.first, asked.prompt.id == id else { return }
         permissions.removeFirst()
         asked.args.state = result == .allow ? .allow : .deny
+        if result == .allow { noteCapture(asked.prompt.permissions) }
         if result == .block || result == .allow && !asked.isAgents, let name = asked.prompt.permissions.first {
             owner?.choices.setPermission(name, allowed: result == .allow, of: asked.prompt.origin, profile: profile)
         }
@@ -587,6 +606,51 @@ extension WebPage {
             self.isUnresponsive = false
             self.tell(.responsiveness(tab: self.tab, isResponsive: true))
         }
+    }
+}
+
+extension WebPage {
+    private static let releaseAnswerWait: Duration = .seconds(3)
+
+    private func askForRelease(_ core: CoreWebView2, urgent: Bool, allowsForm: Bool) {
+        guard releaseQuestion == nil else { return }
+        if let reason = signalsNow(core).refusal(urgent: urgent) { return refuseRelease(reason) }
+        releaseQuestions += 1
+        let question = releaseQuestions
+        releaseQuestion = question
+        Task { [weak self] in
+            guard let answers = await self?.frames.answers(from: core), let self, self.releaseQuestion == question else { return }
+            let now = self.signalsNow(core)
+            if let reason = now.refusal(urgent: urgent)
+                ?? WebPageAnswer.refusal(answers.page, frames: answers.frames, isMuted: now.isMuted, allowsForm: allowsForm) {
+                return self.refuseRelease(reason)
+            }
+            self.releaseQuestion = nil
+            self.tell(.demotionReady(tab: self.tab))
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.releaseAnswerWait)
+            guard let self, self.releaseQuestion == question else { return }
+            self.refuseRelease("unanswered")
+        }
+    }
+
+    private func refuseRelease(_ reason: String) {
+        releaseQuestion = nil
+        tell(.discardRefused(tab: tab, reason: reason))
+    }
+
+    private func signalsNow(_ core: CoreWebView2) -> WebPageSignals {
+        var now = signals
+        now.isLoading = isLoading
+        now.isMuted = core.isMuted
+        now.hasDevTools = openedDevTools
+        now.mayNotify = owner?.choices.permission("notifications", of: address, profile: profile) == true
+        return now
+    }
+
+    private func noteCapture(_ permissions: [String]) {
+        if !Set(permissions).isDisjoint(with: ["camera", "microphone"]) { signals.isCapturing = true }
     }
 }
 
