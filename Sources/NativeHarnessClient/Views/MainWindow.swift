@@ -644,64 +644,6 @@ struct MainWindow: View {
         showNewTask()
     }
 
-    private func taskSuggestionOptions(_ suggestion: ConversationTaskSuggestion,
-                                       from session: SessionRecord) -> TaskSuggestionOptionsContext? {
-        let source = sessionRecord(session.id) ?? session
-        let start: SuggestedTaskStart
-        switch model.suggestedTaskStart(for: suggestion, from: source) {
-        case let .success(value): start = value
-        case let .failure(failure):
-            model.taskSuggestions.setProgress(.failed(failure.message), of: suggestion.id, in: source.id)
-            return nil
-        }
-        let parent = start.parent
-        let connections = model.connections, runtimes = model.runtimeSelections
-        return TaskSuggestionOptionsContext(
-            choice: { model.suggestedTaskChoice(for: suggestion, start: start, in: source.id) },
-            parentLabel: parent.id == source.id ? nil : model.suggestedTaskPlaceLabel(for: suggestion, start: start, from: source),
-            projects: projects.visibleGroups(sessions: model.store.sessions).compactMap(\.project),
-            harnesses: runtimes.newTaskDescriptors,
-            models: NewTaskModelSource(catalogs: model.modelCatalogs) {
-                await model.refreshModelsIfStale(harness: $0, runtimeURL: $1, connection: $2, workspaceURL: $3)
-            },
-            accounts: { connections.choices(for: [$0]) },
-            checkAccounts: { await connections.checkNewTaskAccounts(for: $0, runtimeSelections: runtimes) },
-            runtimeURL: { runtimes.selectedURL(for: $0) },
-            defaults: { model.suggestedTaskOptions(harness: $0, parent: parent) },
-            connection: { model.suggestedTaskConnection(harness: $0, parent: parent) },
-            isRepository: SuggestedTaskPlace.isInRepository,
-            asksForWorktree: suggestion.startsInNewWorktree,
-            save: { model.taskSuggestions.setChoice($0, of: suggestion.id, in: source.id) },
-            start: { choice in
-                model.taskSuggestions.setChoice(choice, of: suggestion.id, in: source.id)
-                Task { await model.startTaskSuggestion(suggestion, from: source.id) }
-            })
-    }
-
-    private func taskSuggestionActions(for session: SessionRecord) -> TaskSuggestionActions {
-        TaskSuggestionActions(
-            resolution: { model.taskSuggestions.resolution(of: $0, in: session.id) },
-            progress: { model.taskSuggestions.progress(of: $0, in: session.id) },
-            start: { suggestion in Task { await model.startTaskSuggestion(suggestion, from: session.id) } },
-            doHere: { suggestion in Task { await model.doTaskSuggestionHere(suggestion, in: session.id) } },
-            optionsContext: { taskSuggestionOptions($0, from: session) },
-            startPlace: { suggestion in
-                let source = sessionRecord(session.id) ?? session
-                guard case let .success(start) = model.suggestedTaskStart(for: suggestion, from: source) else {
-                    return TaskSuggestionStartPlace(startsInWorktree: false)
-                }
-                let choice = model.suggestedTaskChoice(for: suggestion, start: start, in: source.id)
-                return TaskSuggestionStartPlace(
-                    label: model.suggestedTaskPlaceLabel(for: suggestion, start: start, choice: choice, from: source),
-                    startsInWorktree: choice.place.folder != nil && choice.place.startsInNewWorktree,
-                    settings: model.suggestedTaskSettingsLabel(choice, for: suggestion))
-            },
-            dismiss: { model.dismissTaskSuggestion($0, in: session.id) },
-            openTask: { activateTask($0) },
-            canOpenTask: { id in model.store.sessions.contains { $0.id == id } }
-        )
-    }
-
     private func focusCurrentContent() {
         if let id = model.store.selectedSessionID {
             let workspace = model.taskWorkspaces.state(for: id, initialSurface: model.initialTaskSurface)
@@ -1710,7 +1652,8 @@ struct MainWindow: View {
             openLinkedTask(link, url: url, from: session, conversationOnly: conversationOnly, place: place, sidePanelOwnerID: filePanelOwnerID ?? session.id)
         }))
         .environment(\.startSuggestedTask, { prompt in startSuggestedTask(prompt, from: session) })
-        .environment(\.taskSuggestionActions, taskSuggestionActions(for: session))
+        .environment(\.taskSuggestionActions, model.taskSuggestionActions(
+            for: session, askForFolder: { NewTaskDestination.askForFolder() }, openTask: { activateTask($0) }))
         .environment(\.scheduledTaskRowActions, scheduledTaskRowActions)
         .environment(\.openSettings, { presentSettings($0) })
         .environment(\.agentRunActions, agentRunActions(for: session, opensInPanel: !conversationOnly))

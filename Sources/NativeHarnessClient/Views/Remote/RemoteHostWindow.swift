@@ -1710,29 +1710,9 @@ struct RemoteTaskView: View {
     }
 
     private var suggestionActions: TaskSuggestionActions {
-        let taskID = conversation.taskID
-        let model = model, conversation = conversation
-        func act(_ id: String, _ action: RemoteSuggestionAction) {
-            model.send(.actOnSuggestion(taskID: taskID, suggestionID: id, action: action))
+        model.suggestionActions(in: conversation) { [model, open = titleBar.openTask] id in
+            if let open { open(id.uuidString) } else { model.select(.task(id.uuidString)) }
         }
-        let offersOptions = model.offersSuggestionOptions
-        return TaskSuggestionActions(
-            resolution: { conversation.suggestions[$0].flatMap(RemoteSuggestionState.resolution) },
-            progress: { id in conversation.suggestions[id].flatMap { RemoteSuggestionState.progress($0, host: model.name) } },
-            start: { act($0.id, .start) },
-            doHere: { act($0.id, .here) },
-            optionsContext: { suggestion in
-                guard offersOptions else { return nil }
-                let options = RemoteSuggestionOptions(host: model, taskID: taskID, suggestion: suggestion)
-                Task { await options.read() }
-                return options
-            },
-            optionsUnavailable: offersOptions ? nil : L10n.format("It starts with the choices set on %@.", model.name),
-            dismiss: { act($0, .dismiss) },
-            openTask: { [open = titleBar.openTask] id in
-                if let open { open(id.uuidString) } else { model.select(.task(id.uuidString)) }
-            },
-            canOpenTask: { model.task($0.uuidString) != nil })
     }
 
     private func openLink(_ url: URL) -> OpenURLAction.Result {

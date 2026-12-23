@@ -1,26 +1,5 @@
 import SwiftUI
 
-struct TaskSuggestionActions {
-    var resolution: @MainActor (String) -> TaskSuggestionResolution?
-    var progress: @MainActor (String) -> TaskSuggestionStore.Progress? = { _ in nil }
-    var start: @MainActor (ConversationTaskSuggestion) -> Void
-    var doHere: @MainActor (ConversationTaskSuggestion) -> Void = { _ in }
-    var optionsContext: @MainActor (ConversationTaskSuggestion) -> (any TaskSuggestionOptionsSource)? = { _ in nil }
-    var optionsUnavailable: String? = nil
-    var startPlace: @MainActor (ConversationTaskSuggestion) -> TaskSuggestionStartPlace = {
-        TaskSuggestionStartPlace(startsInWorktree: $0.startsInNewWorktree)
-    }
-    var dismiss: @MainActor (String) -> Void
-    var openTask: (@MainActor (UUID) -> Void)?
-    var canOpenTask: @MainActor (UUID) -> Bool = { _ in false }
-}
-
-struct TaskSuggestionStartPlace: Equatable {
-    var label: String? = nil
-    var startsInWorktree: Bool
-    var settings: String? = nil
-}
-
 private struct TaskSuggestionActionsKey: EnvironmentKey {
     static let defaultValue: TaskSuggestionActions? = nil
 }
@@ -48,7 +27,7 @@ struct TaskSuggestionCard: View {
     }
 
     var body: some View {
-        let rows = Self.shownRows(suggestions.map { ($0, actions?.resolution($0.id)) })
+        let rows = TaskSuggestionList.shownRows(suggestions.map { ($0, actions?.resolution($0.id)) })
         if !rows.isEmpty {
             let started = rows.filter { $0.1?.outcome == .started }.count
             VStack(alignment: .leading, spacing: 0) {
@@ -78,13 +57,13 @@ struct TaskSuggestionCard: View {
             .padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(Self.countText(rows.count))
+            .accessibilityLabel(TaskSuggestionList.countText(rows.count))
         }
     }
 
     private func band(count: Int, started: Int) -> some View {
         HStack(spacing: 8) {
-            Text(count == 1 ? L10n.string("New session") : Self.countText(count))
+            Text(count == 1 ? L10n.string("New session") : TaskSuggestionList.countText(count))
                 .lineLimit(1)
             if count > 1, started > 0 {
                 Text(L10n.format("%lld started", started))
@@ -98,17 +77,6 @@ struct TaskSuggestionCard: View {
         .padding(.vertical, 9)
         .background(ParityTheme.subtleFill)
         .overlay(alignment: .bottom) { Rectangle().fill(ParityTheme.separator).frame(height: 1) }
-    }
-
-    static func countText(_ count: Int) -> String {
-        count == 1 ? L10n.string("1 suggested task") : L10n.format("%lld suggested tasks", count)
-    }
-
-    static func shownRows(
-        _ rows: [(ConversationTaskSuggestion, TaskSuggestionResolution?)]
-    ) -> [(ConversationTaskSuggestion, TaskSuggestionResolution?)] {
-        let shown = rows.filter { $0.1?.outcome != .dismissed }
-        return shown.count == 1 && shown[0].1?.outcome == .sentHere ? [] : shown
     }
 }
 
@@ -214,14 +182,9 @@ private struct TaskSuggestionRow: View {
         actions?.startPlace(suggestion) ?? TaskSuggestionStartPlace(startsInWorktree: suggestion.startsInNewWorktree)
     }
 
-    private var placeWords: [String] {
-        let place = startPlace
-        return [place.label, place.startsInWorktree ? L10n.string("In a worktree") : nil].compactMap { $0 }
-    }
+    private var placeWords: [String] { startPlace.words }
 
-    private var summaryWords: String {
-        (placeWords + [startPlace.settings, suggestion.tldr].compactMap { $0 }).joined(separator: " · ")
-    }
+    private var summaryWords: String { startPlace.summary(tldr: suggestion.tldr) }
 
     private var summary: Text? {
         let parts = [placeWords.isEmpty ? nil : Text(placeWords.joined(separator: " · ")).foregroundStyle(.primary),
@@ -390,14 +353,9 @@ struct TaskSuggestionRailRow: View {
         actions?.startPlace(suggestion) ?? TaskSuggestionStartPlace(startsInWorktree: suggestion.startsInNewWorktree)
     }
 
-    private var placeWords: [String] {
-        let place = startPlace
-        return [place.label, place.startsInWorktree ? L10n.string("In a worktree") : nil].compactMap { $0 }
-    }
+    private var placeWords: [String] { startPlace.words }
 
-    private var summaryWords: String {
-        (placeWords + [startPlace.settings, suggestion.tldr].compactMap { $0 }).joined(separator: " · ")
-    }
+    private var summaryWords: String { startPlace.summary(tldr: suggestion.tldr) }
 
     private var summary: Text? {
         let parts = [placeWords.isEmpty ? nil : Text(placeWords.joined(separator: " · ")).foregroundStyle(.secondary),

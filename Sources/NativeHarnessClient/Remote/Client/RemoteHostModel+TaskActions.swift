@@ -63,4 +63,28 @@ extension RemoteHostModel {
             await loadArchivedTasks()
         }
     }
+
+    func suggestionActions(in conversation: RemoteConversationModel,
+                           openTask: @escaping @MainActor (UUID) -> Void) -> TaskSuggestionActions {
+        let taskID = conversation.taskID
+        func act(_ id: String, _ action: RemoteSuggestionAction) {
+            send(.actOnSuggestion(taskID: taskID, suggestionID: id, action: action))
+        }
+        let offersOptions = offersSuggestionOptions
+        return TaskSuggestionActions(
+            resolution: { conversation.suggestions[$0].flatMap(RemoteSuggestionState.resolution) },
+            progress: { id in conversation.suggestions[id].flatMap { RemoteSuggestionState.progress($0, host: self.name) } },
+            start: { act($0.id, .start) },
+            doHere: { act($0.id, .here) },
+            optionsContext: { suggestion in
+                guard offersOptions else { return nil }
+                let options = RemoteSuggestionOptions(host: self, taskID: taskID, suggestion: suggestion)
+                Task { await options.read() }
+                return options
+            },
+            optionsUnavailable: offersOptions ? nil : L10n.format("It starts with the choices set on %@.", name),
+            dismiss: { act($0, .dismiss) },
+            openTask: openTask,
+            canOpenTask: { self.task($0.uuidString) != nil })
+    }
 }

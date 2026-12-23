@@ -20,6 +20,8 @@ final class NewTaskHomeReplyPane {
     private let composer: TaskComposer
     private let presentation: (SessionRecord) -> ConversationPresentation?
     private let answer: (ConversationRequest, ConversationRequestResponse, SessionRecord) -> Void
+    private let askForFolder: () -> URL?
+    private var offersSuggestionsIn: SessionRecord.ID?
     private var generation = 0
     private var shownHeader: Header?
     private var place = ""
@@ -32,11 +34,13 @@ final class NewTaskHomeReplyPane {
 
     init(model: AppModel, log: QAEventLog, signIn: HarnessSignIn,
          presentation: @escaping (SessionRecord) -> ConversationPresentation?,
-         answer: @escaping (ConversationRequest, ConversationRequestResponse, SessionRecord) -> Void) {
+         answer: @escaping (ConversationRequest, ConversationRequestResponse, SessionRecord) -> Void,
+         askForFolder: @escaping () -> URL?) {
         self.model = model
         self.log = log
         self.presentation = presentation
         self.answer = answer
+        self.askForFolder = askForFolder
         composer = TaskComposer(model: model, log: log, answersInHome: true)
         timeline.signIn = signIn
         make()
@@ -129,6 +133,12 @@ final class NewTaskHomeReplyPane {
         if line != shownHeader {
             shownHeader = line
             drawHeader(line)
+        }
+        if session.id != offersSuggestionsIn {
+            offersSuggestionsIn = session.id
+            timeline.suggestions = model.taskSuggestionActions(for: session, askForFolder: askForFolder) { [weak self] id in
+                self?.model.revealTask(id)
+            }
         }
         timeline.workspaceURL = session.workspaceURL
         timeline.show(conversation, conversationID: session.id.uuidString)

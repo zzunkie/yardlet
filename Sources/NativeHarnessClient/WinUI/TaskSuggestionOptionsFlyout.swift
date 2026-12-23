@@ -1,0 +1,283 @@
+import Foundation
+import Observation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+final class TaskSuggestionOptionsFlyout {
+    var onClosed: () -> Void = {}
+    private let source: any TaskSuggestionOptionsSource
+    private let flyout = Flyout()
+    private let content = StackPanel()
+    private let card: FrameworkElement
+    private let place: Point
+    private var generation = 0
+    private var modelsRead: AnyHashable?
+    private var accountsChecked: AnyHashable?
+    private var isAsking = false
+
+    init(source: any TaskSuggestionOptionsSource, card: FrameworkElement, place: Point) {
+        self.source = source
+        self.card = card
+        self.place = place
+        content.spacing = 10
+        content.width = TaskSuggestionCard.popoverWidth
+        flyout.placement = .bottomEdgeAlignedLeft
+        flyout.content = content
+        flyout.closed.addHandler { [weak self] _, _ in
+            guard let self, !self.isAsking, !self.flyout.isOpen else { return }
+            self.generation += 1
+            self.onClosed()
+        }
+    }
+
+    func show() {
+        follow()
+        let options = FlyoutShowOptions()
+        options.position = place
+        options.placement = .bottomEdgeAlignedLeft
+        try? flyout.showAt(card, options)
+    }
+
+    private func follow() {
+        generation += 1
+        let current = generation
+        let menus = withObservationTracking { source.menus() } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.follow()
+            }
+        }
+        draw(menus)
+        prepare(menus)
+    }
+
+    private func prepare(_ menus: TaskSuggestionOptionsMenus) {
+        if let models = menus.loadModels, models.id != modelsRead {
+            modelsRead = models.id
+            Task { await models.run() }
+        }
+        if let accounts = menus.checkAccounts, accounts.id != accountsChecked {
+            accountsChecked = accounts.id
+            Task { await accounts.run() }
+        }
+    }
+
+    private func draw(_ menus: TaskSuggestionOptionsMenus) {
+        content.children.clear()
+        if let parent = menus.parentLabel {
+            content.children.append(ConversationStyle.text(parent, size: 12, tone: .secondary, selectable: false))
+        }
+        row(L10n.string("Harness"), value: menus.harness.displayName, menu: menus.harnesses.map { harness in
+            Choice(harness.displayName) { [weak self] in self?.source.menus().chooseHarness(harness) }
+        })
+        if let account = menus.account {
+            row(L10n.string("Account"), value: account.title, glyph: "\u{E77B}", menu: account.items.map { item in
+                let id = item.id
+                return Choice(item.title, isChosen: item.isChosen, isEnabled: item.isEnabled) { [weak self] in
+                    self?.source.menus().chooseAccount(id)
+                }
+            })
+        }
+        placeRow(menus)
+        runRow(menus)
+        if let model = menus.options.model {
+            for selector in [model.menu.model, model.menu.effort, model.menu.speed].compactMap({ $0 }) {
+                row(selector.name, value: ProviderCapabilityAccessibility.selectedChoiceName(for: selector),
+                    isEnabled: model.menu.canChoose, menu: selector.choices.map { option in
+                        let value = option.value, id = selector.id
+                        return Choice(option.name, isChosen: value == selector.currentValue) { [weak self] in
+                            self?.pick { $0.options.model?.apply.choice(id: id, value: value) }
+                        }
+                    })
+            }
+        }
+        if let permission = menus.options.permission { permissionRow(permission) }
+        let start = ConversationStyle.prominentButton(L10n.string("Start")) { [weak self] in self?.start() }
+        start.horizontalAlignment = .right
+        start.isEnabled = menus.canStart
+        start.fontSize = 12
+        start.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
+        content.children.append(start)
+    }
+
+    private struct Choice {
+        let title: String
+        let isChosen: Bool
+        let isEnabled: Bool
+        let choose: @MainActor () -> Void
+
+        init(_ title: String, isChosen: Bool = false, isEnabled: Bool = true, choose: @escaping @MainActor () -> Void) {
+            self.title = title
+            self.isChosen = isChosen
+            self.isEnabled = isEnabled
+            self.choose = choose
+        }
+    }
+
+    private func pick(_ choice: (TaskSuggestionOptionsMenus) -> ComposerSessionChoice?) {
+        let menus = source.menus()
+        if let picked = choice(menus) { menus.pick(picked) }
+    }
+
+    private func row(_ name: String, value: String, glyph: String? = nil, tint: ThemeColor = WindowsTheme.secondaryText,
+                     isEnabled: Bool = true, menu choices: [Choice]) {
+        let menu = MenuFlyout()
+        append(choices, to: menu)
+        row(name, value: value, glyph: glyph, tint: tint, isEnabled: isEnabled, flyout: menu)
+    }
+
+    private func append(_ choices: [Choice], to menu: MenuFlyout) {
+        for choice in choices {
+            let item = ToggleMenuFlyoutItem()
+            item.text = choice.title
+            item.isChecked = choice.isChosen
+            item.isEnabled = choice.isEnabled
+            let choose = choice.choose
+            item.click.addHandler { _, _ in choose() }
+            menu.items.append(item)
+        }
+    }
+
+    private func row(_ name: String, value: String, glyph: String? = nil, tint: ThemeColor = WindowsTheme.secondaryText,
+                     isEnabled: Bool = true, flyout menu: MenuFlyout?) {
+        let line = Grid()
+        line.columnSpacing = 12
+        line.minHeight = 28
+        SidebarStyle.columns(line, [SidebarStyle.pixels(92), SidebarStyle.star])
+        let label = ConversationStyle.text(name, size: ConversationStyle.calloutSize, tone: .secondary, selectable: false,
+                                           wraps: false)
+        label.verticalAlignment = .center
+        line.children.append(label)
+        let control = ComposerParts.control(title: value, glyph: glyph, chevron: menu != nil, tint: tint,
+                                            name: L10n.format("%@: %@", name, value)) { $0.title.maxWidth = 260 }
+        control.horizontalAlignment = .left
+        control.isEnabled = isEnabled && menu != nil
+        if let menu {
+            menu.placement = .bottomEdgeAlignedLeft
+            control.flyout = menu
+        }
+        try? Grid.setColumn(control, 1)
+        line.children.append(control)
+        content.children.append(line)
+    }
+
+    private func placeRow(_ menus: TaskSuggestionOptionsMenus) {
+        let place = menus.place
+        let menu = MenuFlyout()
+        if menus.chooseFolder != nil {
+            menu.items.append(ComposerParts.menuItem(L10n.string("Choose folder…")) { [weak self] in self?.chooseFolder() })
+        }
+        append([Choice(L10n.string("Chat (no project)"), isChosen: place.startsAsChat) { [weak self] in
+            self?.source.menus().choosePlace(nil)
+        }], to: menu)
+        if !place.projects.isEmpty {
+            menu.items.append(MenuFlyoutSeparator())
+            append(place.projects.map { project in
+                let id = project.id
+                return Choice(project.title, isChosen: project.isChosen) { [weak self] in self?.source.menus().choosePlace(id) }
+            }, to: menu)
+        }
+        row(L10n.string("taskSuggestion.where"), value: place.title,
+            glyph: place.startsAsChat ? "\u{E8BD}" : ComposerParts.Glyph.folder, flyout: menu)
+    }
+
+    private func runRow(_ menus: TaskSuggestionOptionsMenus) {
+        let name = L10n.string("Where to run")
+        switch menus.run {
+        case let .choosable(inWorktree)?:
+            row(name, value: L10n.string(inWorktree ? "New worktree" : "Local"), menu: [
+                Choice(L10n.string("Work locally"), isChosen: !inWorktree) { [weak self] in
+                    self?.source.menus().chooseWorktree(false)
+                },
+                Choice(L10n.string("New worktree"), isChosen: inWorktree) { [weak self] in
+                    self?.source.menus().chooseWorktree(true)
+                }
+            ])
+        case .localOnly?:
+            row(name, value: L10n.string("Local"), flyout: nil)
+            content.children.append(ConversationStyle.text(
+                L10n.string("The folder isn't in a Git repository, so it can't have a worktree."), size: 12,
+                tone: .tertiary, selectable: false))
+        case nil:
+            break
+        }
+    }
+
+    private func choosePermission(_ value: String) {
+        guard let slot = source.menus().options.permission, let id = slot.selector?.id else { return }
+        guard let confirmation = slot.confirmations[value] else { return pickPermission(value, id: id) }
+        confirm(confirmation) { [weak self] in
+            self?.pickPermission(value, id: id)
+            self?.reopen()
+        } cancelled: { [weak self] in self?.reopen() }
+    }
+
+    private func pickPermission(_ value: String, id: String) {
+        pick { $0.options.permission?.apply.choice(id: id, value: value) }
+    }
+
+    private func permissionRow(_ slot: ComposerPermissionSlot) {
+        let choices = (slot.selector?.choices ?? []).map { option in
+            let value = option.value, isChosen = value == slot.selector?.currentValue
+            return Choice(option.name, isChosen: isChosen) { [weak self] in
+                guard !isChosen else { return }
+                self?.choosePermission(value)
+            }
+        }
+        row(L10n.string("Permissions"), value: slot.title, glyph: ComposerParts.Glyph.shield,
+            tint: slot.isElevated ? ComposerParts.orange : WindowsTheme.secondaryText,
+            isEnabled: slot.canChoose && slot.showsChoices, menu: choices)
+    }
+
+    private func start() {
+        let menus = source.menus()
+        guard let confirmation = menus.startConfirmation else {
+            menus.start(false)
+            try? flyout.hide()
+            return
+        }
+        confirm(confirmation) { [weak self] in
+            self?.source.menus().start(true)
+            self?.finish()
+        } cancelled: { [weak self] in self?.reopen() }
+    }
+
+    private func chooseFolder() {
+        isAsking = true
+        try? flyout.hide()
+        source.menus().chooseFolder?()
+        reopen()
+    }
+
+    private func reopen() {
+        isAsking = false
+        guard card.xamlRoot != nil else { return finish() }
+        show()
+    }
+
+    private func finish() {
+        isAsking = false
+        generation += 1
+        onClosed()
+    }
+
+    private func confirm(_ confirmation: ComposerPermissionSlot.Confirmation,
+                         confirmed: @escaping @MainActor () -> Void, cancelled: @escaping @MainActor () -> Void) {
+        guard let root = card.xamlRoot else { return }
+        isAsking = true
+        try? flyout.hide()
+        let dialog = ContentDialog()
+        dialog.title = confirmation.title
+        dialog.content = confirmation.message
+        dialog.primaryButtonText = confirmation.confirm
+        dialog.closeButtonText = L10n.string("Cancel")
+        dialog.defaultButton = .close
+        dialog.xamlRoot = root
+        dialog.requestedTheme = card.actualTheme
+        Task {
+            if let result = try? await dialog.showAsync()?.get(), result == .primary { confirmed() } else { cancelled() }
+        }
+    }
+}

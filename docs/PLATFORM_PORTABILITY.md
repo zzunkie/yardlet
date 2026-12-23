@@ -377,6 +377,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   hovered or selected option has a fill. Plans take a change request and MCP forms show their fields and validation.
   An answer follows the route the engine makes from the form input. Its result stays in the turn as a muted line,
   with the answers to a question or form underneath. A streaming update preserves the draft in the current card.
+- **Suggested tasks.** Tasks an agent suggests stand in the turn as the Mac's card (`WinUI/TaskSuggestionCard.swift`):
+  a click on one shows its prompt, Start starts it, Do it here sends it to this task, and Options
+  (`WinUI/TaskSuggestionOptionsFlyout.swift`) chooses the harness, account, place, model and permissions first. What
+  each does and says is the Mac's (`AppModel.taskSuggestionActions`, and `RemoteHostModel.suggestionActions` for a
+  host's task, whose host starts it). A started one opens its task.
 - **Sign-in.** Each harness keeps its own login, and Yardlet runs its own sign-in and reads the result
   (`WinUI/HarnessSignIn.swift`). New task says when the chosen harness's account reads signed out and offers Sign
   in, by the reading the Mac's new task uses, and a turn that failed for its sign-in offers it too. Codex signs in in

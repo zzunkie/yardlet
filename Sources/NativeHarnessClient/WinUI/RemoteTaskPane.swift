@@ -22,8 +22,14 @@ final class RemoteTaskPane {
     private var shownNotices: RemoteTaskNotices??
     private var offersRetry: Bool?
     private var offersEdit: Bool?
+    private var offersSuggestions: SuggestionPlace?
     private var offersAnswerWhileWorking: Bool?
     private var loggedAnswer: String?
+
+    private struct SuggestionPlace: Equatable {
+        let taskID: String
+        let options: Bool
+    }
 
     private struct Shown {
         let conversation: RemoteConversationModel
@@ -33,6 +39,7 @@ final class RemoteTaskPane {
         let retries: Bool
         let edits: Bool
         let answersWhileWorking: Bool
+        let suggestionOptions: Bool
         let limit: TaskProviderNotices?
     }
 
@@ -109,6 +116,7 @@ final class RemoteTaskPane {
                       retries: model.offersRetry(in: conversation, isEditing: drafts.edits[taskID] != nil),
                       edits: model.taskControls,
                       answersWhileWorking: model.nextSteps && model.isConnected,
+                      suggestionOptions: model.offersSuggestionOptions,
                       limit: model.limitNotices(for: conversation))
             }
         } onChange: { [weak self] in
@@ -143,6 +151,13 @@ final class RemoteTaskPane {
                 }
             } else {
                 timeline.answerQuestionWhileWorking = nil
+            }
+        }
+        let suggestions = SuggestionPlace(taskID: conversation.taskID, options: shown.suggestionOptions)
+        if suggestions != offersSuggestions {
+            offersSuggestions = suggestions
+            timeline.suggestions = model.suggestionActions(in: conversation) { [weak self] id in
+                self?.model.select(.task(id.uuidString))
             }
         }
         if shown.edits != offersEdit {

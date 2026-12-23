@@ -105,7 +105,8 @@ final class MainWindow {
         newTask.reply = NewTaskHomeReplyPane(
             model: model, log: log, signIn: signIn,
             presentation: { [weak self] session in self?.presentation(of: session) },
-            answer: { [weak self] request, response, session in self?.answer(request, response, in: session) })
+            answer: { [weak self] request, response, session in self?.answer(request, response, in: session) },
+            askForFolder: { [weak self] in self?.askForTaskFolder() })
         self.newTask = newTask
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
         timeline.retry = { [weak self] turnID in self?.retry(turnID) }
@@ -519,6 +520,10 @@ final class MainWindow {
         showHome()
     }
 
+    private func askForTaskFolder() -> URL? {
+        WindowsFolderPicker.chooseFolder(window: windowHandle, title: L10n.string("Choose project"))?.standardizedFileURL
+    }
+
     private func addProject() {
         Task { @MainActor in
             guard let folder = WindowsFolderPicker.chooseFolder(window: windowHandle, title: L10n.string("Add project"))
@@ -577,6 +582,10 @@ final class MainWindow {
             shownSessionID = session?.id
             if let session { log.write("showing: \(session.title)") }
             composer.show(session?.id)
+            timeline.suggestions = session.map { session in
+                model.taskSuggestionActions(for: session, askForFolder: { [weak self] in self?.askForTaskFolder() },
+                                            openTask: { [weak self] in self?.model.revealTask($0) })
+            }
         }
         let placeholder = session != nil ? (error ?? (loading ? L10n.string("Loading…") : nil)) : hasTasks ? L10n.string("Choose a task") : L10n.string("No tasks")
         timeline.workspaceURL = session?.workspaceURL

@@ -18,6 +18,7 @@ struct ConversationTurnContext {
     var showHarnessSettings: (@MainActor () -> Void)? = nil
     var notices: TaskProviderNotices? = nil
     var limitCardEntryID: UUID? = nil
+    var suggestions: TaskSuggestionActions? = nil
 }
 
 private extension ConversationTurnContext {
@@ -48,6 +49,8 @@ final class ConversationTurnElement {
     private var shownChildren: [UIElement] = []
     private var nextChildren: [UIElement] = []
     private var heldFocus: [HeldFocus] = []
+    private var suggestionCards: [String: TaskSuggestionCard] = [:]
+    private var drawnSuggestions: Set<String> = []
 
     init(turn: ConversationTurn, context: ConversationTurnContext) {
         self.turn = turn
@@ -73,6 +76,7 @@ final class ConversationTurnElement {
     private func draw() {
         nextChildren = []
         heldFocus = []
+        drawnSuggestions = []
         liveDetail = nil
         limitReset?.cancel()
         limitReset = nil
@@ -120,6 +124,7 @@ final class ConversationTurnElement {
         nextChildren = []
         for held in heldFocus { held.restore() }
         heldFocus = []
+        suggestionCards = suggestionCards.filter { drawnSuggestions.contains($0.key) }
         followTime()
     }
 
@@ -161,12 +166,31 @@ final class ConversationTurnElement {
             put(pieces.message(item, text: text, isCommentary: false, isStreaming: isStreaming, harness: context.harness))
         case let .commentary(text, isStreaming):
             put(pieces.message(item, text: text, isCommentary: true, isStreaming: isStreaming, harness: context.harness))
+        case .taskSuggestion:
+            offer(.suggestions([item]))
         case let .proposedPlan(text, _):
             put("item:" + item.id, from: item) {
                 MarkdownView.element(text, dialect: TranscriptMarkdownDialect(messagesOf: context.harness))
             }
         default:
             put("item:" + item.id, from: item) { ConversationWorkLines.line(for: item, context: lineContext) }
+        }
+    }
+
+    private func offer(_ run: ConversationWorkGrouping.Run) {
+        guard case let .suggestions(items) = run else { return }
+        let suggestions = items.compactMap { item -> ConversationTaskSuggestion? in
+            if case let .taskSuggestion(suggestion) = item.kind { return suggestion }
+            return nil
+        }
+        drawnSuggestions.insert(run.id)
+        if let card = suggestionCards[run.id] {
+            card.update(suggestions, actions: context.suggestions)
+            put(card.view)
+        } else {
+            let card = TaskSuggestionCard(suggestions, actions: context.suggestions)
+            suggestionCards[run.id] = card
+            put(card.view)
         }
     }
 
@@ -189,7 +213,7 @@ final class ConversationTurnElement {
                 }
             }
         case .suggestions:
-            break
+            offer(run)
         }
     }
 

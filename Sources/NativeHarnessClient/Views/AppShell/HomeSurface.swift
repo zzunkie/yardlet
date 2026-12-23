@@ -1,11 +1,6 @@
 import AppKit
 import SwiftUI
 
-struct NewTaskModelSource {
-    let catalogs: HarnessModelCatalogStore
-    let load: (HarnessKind, URL, ProviderConnection?, URL?) async -> Void
-}
-
 struct NewTaskAccountSource {
     let preview: @MainActor (HarnessKind, String?) -> AccountAssignment?
     let pick: @MainActor (HarnessKind, String?) async -> AppModel.AccountStart?
