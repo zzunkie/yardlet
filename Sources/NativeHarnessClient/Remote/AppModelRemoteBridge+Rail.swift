@@ -109,8 +109,9 @@ extension AppModelRemoteBridge {
                     self.railStates[currentID]?.watching = false
                     guard self.watchedRails.contains(currentID) else { return }
                     self.railStates[currentID]?.debounce?.cancel()
+                    let pause = self.railBurstPause
                     self.railStates[currentID]?.debounce = Task { [weak self] in
-                        try? await Task.sleep(for: .milliseconds(500))
+                        await pause()
                         guard !Task.isCancelled, let self,
                               self.watchedRails.contains(currentID) else { return }
                         self.railMayHaveChanged(currentID)

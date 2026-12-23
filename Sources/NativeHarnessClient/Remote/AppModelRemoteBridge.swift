@@ -41,6 +41,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         var subagentCache: (at: Date, stateKey: String, subagents: [AntigravityConversationStore.Subagent])?
     }
     var railStates: [UUID: RailState] = [:]
+    var railBurstPause: @MainActor () async -> Void = { try? await Task.sleep(for: .milliseconds(500)) }
     var remoteFilePreviews: [String: FileRewindPreview] = [:]
     var answeredSettings: [UUID: [RemoteSetting]] = [:]
     var watchesSettings: Set<UUID> = []

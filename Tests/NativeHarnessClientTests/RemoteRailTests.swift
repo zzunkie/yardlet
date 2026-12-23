@@ -101,6 +101,11 @@ final class RemoteRailTests: XCTestCase {
         final class Counter: @unchecked Sendable { var value = 0 }
         let railCount = Counter()
         bridge.setChangeHandler { if case .taskRail = $0 { railCount.value += 1 } }
+        final class Burst: @unchecked Sendable { var isOver = false }
+        let burst = Burst()
+        bridge.railBurstPause = {
+            while !burst.isOver, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+        }
         let id = session.id.uuidString
 
         await bridge.setWatchedRailTasks(Set([id]))
@@ -118,6 +123,7 @@ final class RemoteRailTests: XCTestCase {
 
         XCTAssertNotNil(bridge.railStates[session.id]?.debounce, "Debounce should be pending during the window")
         XCTAssertEqual(railCount.value, 0, "No notification should fire while debounce is pending")
+        burst.isOver = true
 
         try await waitUntil(message: "Exactly one coalesced notification after debounce") {
             railCount.value == 1
