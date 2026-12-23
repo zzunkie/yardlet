@@ -206,7 +206,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   state changes is redrawn in place and a list is filled again only when its rows change. A task's and a project's
   menus are the Mac's, with Show in File Explorer for Show in Finder and the row menu's Hide or Show nested sessions
   and moves among the families (`WinUI/TaskActions.swift`, `TaskNesting`); the search narrows by titles and project
-  names. With no task the window opens New task, as the Mac opens its home. Above a task's conversation, its header
+  names. The foot of the sidebar is the Mac's (`WinUI/SidebarAccountFooter.swift`): the person's name with the account
+  menu (`SidebarAccountMenu`, without the lines for what only the Mac has), and a gear that opens Settings. With no
+  task the window opens New task, as the Mac opens its home. Above a task's conversation, its header
   (`WinUI/TaskHeader.swift`) is the Mac's: the title, which opens the task's menu, the harness, and a progress ring
   while it works. At the header's right end, left of the window's caption buttons, Review (±) and Files open a read-only
   panel at the conversation's right (`WinUI/TaskSidePanel.swift`), one at a time; pressing the open one, or the panel's
@@ -281,7 +283,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   login reads signed out says so in the card with Sign in, and its account chip says it too. Choosing a task
   reads its saved history as the Mac does (`refreshConversationStatus`, which starts no turn), and its conversation
   draws from the projection the Mac's timeline reads; a change to files opens to each file's diff.
-- **Archived tasks.** Archived tasks, above Settings at the foot of the sidebar, lists this computer's archived tasks
+- **Archived tasks.** Archived tasks, in the account menu at the foot of the sidebar, lists this computer's archived tasks
   (`WinUI/ArchivedTasksPane.swift`, `AppModel.loadArchivedTasks()`) with their project and harness, and
   a search over their titles, earlier titles, projects and harnesses, as the Mac's list. Choosing one reads its
   conversation from the harness's own history without starting it (`ArchivedTaskReading`,

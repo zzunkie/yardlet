@@ -179,7 +179,7 @@ try {
     $listItem = New-Object System.Windows.Automation.PropertyCondition(
         [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)
     $sessionItems = @($automation.FindAll([System.Windows.Automation.TreeScope]::Descendants, $listItem) |
-        Where-Object { $_.Current.Name -notin @('Home', 'Archived tasks', 'Settings') })
+        Where-Object { $_.Current.Name -ne 'Home' })
     $summary.sidebarItems = $sessionItems.Count
     $summary.sidebarNames = @($sessionItems | ForEach-Object { $_.Current.Name }) -join ' / '
     $summary.sidebarUnnamed = @($sessionItems | Where-Object { $_.Current.Name -in @('NavigationViewItem', 'ListViewItem', '') }).Count
@@ -275,6 +275,15 @@ function Invoke-Exact($root, [string] $text, $type) {
     return $true
 }
 
+function Invoke-AccountMenu([string] $text) {
+    $account = @($automation.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $button))) |
+        Where-Object { $_.Current.Name -like 'Account menu, *' }) | Select-Object -First 1
+    if (-not $account) { return $false }
+    $account.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
+    Wait-For { Invoke-Exact $automation $text $menuItem } 5
+}
+
 function Seen([string] $line) { @(Read-Events | Where-Object { $_ -eq $line }).Count -gt 0 }
 
 $button = [System.Windows.Automation.ControlType]::Button
@@ -294,7 +303,7 @@ try {
         $archivedTitle = (Read-Events | Where-Object { $_ -like 'archived: *' } | Select-Object -Last 1).Substring(10)
     }
     $summary.archivedTask = "$archivedTitle"
-    if (-not (Wait-For { Select-Exact $automation 'Archived tasks' } 10)) { throw 'no Archived tasks item' }
+    if (-not (Wait-For { Invoke-AccountMenu 'Archived tasks' } 15)) { throw 'no Archived tasks item' }
     if (-not (Wait-For { Seen 'showing archived tasks' } 10)) { throw 'archived tasks not shown' }
     [void](Wait-For { Read-Events | Where-Object { $_ -like 'archived tasks: *' } } 15)
     $summary.archivedTasks = "$(Read-Events | Where-Object { $_ -like 'archived tasks: *' } | Select-Object -Last 1)"
@@ -320,7 +329,7 @@ try {
         Save-Screen 'unarchived'
     }
 
-    if (-not (Wait-For { Select-Exact $automation 'Settings' } 10)) { throw 'no Settings item' }
+    if (-not (Wait-For { Invoke-Exact $automation 'Settings' $button } 10)) { throw 'no Settings item' }
     if (-not (Wait-For { Seen 'showing settings' } 10)) { throw 'settings not shown' }
     foreach ($section in @(@('General', 'general'), @('Appearance', 'appearance'), @('Harness Accounts', 'accounts'), @('Remote', 'remote'))) {
         if (-not (Wait-For { Select-Exact $automation $section[0] } 10)) { throw "no $($section[0]) section" }

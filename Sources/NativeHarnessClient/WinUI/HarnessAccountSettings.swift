@@ -30,6 +30,7 @@ final class HarnessAccountSettings {
     private var clock: Task<Void, Never>?
     private var drawnFilters: FilterState?
     private var drawnFound: [DiscoveredAccountHome] = []
+    private var addsOnAppearance = false
     private var slots: [Slot] = []
 
     private struct FilterState: Equatable {
@@ -108,6 +109,13 @@ final class HarnessAccountSettings {
         return header
     }
 
+    func reveal(_ harness: HarnessKind?, adding: Bool) {
+        if let harness { choose(.harness(harness)) }
+        guard adding else { return }
+        if view.isLoaded { return addAccount() }
+        addsOnAppearance = true
+    }
+
     private func appear() {
         guard !isShown else { return }
         isShown = true
@@ -117,6 +125,10 @@ final class HarnessAccountSettings {
             withTasks: Set(model.store.sessions.map(\.harness)), chosenForNewTask: chosenHarness(),
             withSubagents: AccountHarnessScope.SubagentUse.harnesses(in: model.preferences))
         follow()
+        if addsOnAppearance {
+            addsOnAppearance = false
+            addAccount()
+        }
         clock = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(30))

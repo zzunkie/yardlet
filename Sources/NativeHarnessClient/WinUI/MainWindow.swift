@@ -120,7 +120,7 @@ final class MainWindow {
         let hosts = SidebarHostSource(
             directory: directory, localName: ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows",
             actions: { [weak self] hostID in self?.hostTaskActions(hostID) })
-        let sidebar = TaskSidebar(source: .local(model), actions: actions, hosts: hosts)
+        let sidebar = TaskSidebar(source: .local(model), actions: actions, account: accountSource(), hosts: hosts)
         sidebar.onChoose = { [weak self] place in self?.show(place) }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
         sidebar.onAddProject = { [weak self] in self?.addProject() }
@@ -273,6 +273,46 @@ final class MainWindow {
         sidebar?.choose(.schedules)
         show(.schedules)
         schedules?.select(id)
+    }
+
+    private func showArchived() {
+        sidebar?.choose(.archived)
+        show(.archived)
+    }
+
+    private func accountSource() -> SidebarAccountSource {
+        SidebarAccountSource(menu: { [model, updater] in
+            SidebarAccountMenu.make(
+                settingsSections: SettingsPane.sections(model: model), usage: model.connections.usageLines(),
+                checksForUpdates: true, refreshing: model.isFollowingSessionLists
+            ).offering { destination in
+                switch destination {
+                case .taskResourceUsage, .importFromOtherApps: false
+                case .checkForUpdates: updater != nil
+                default: true
+                }
+            }
+        }, checkUsage: { [model] in await model.checkUsageAccounts() },
+        onSelect: { [weak self] in self?.open($0) })
+    }
+
+    private func open(_ destination: SidebarAccountMenu.Destination) {
+        switch destination {
+        case .settings: showSettings()
+        case let .settingsSection(section):
+            showSettings()
+            settings?.show(section)
+        case .usage, .addAccount, .accountUsage:
+            showSettings()
+            settings?.revealAccounts(of: destination.harness, adding: destination == .addAccount)
+        case .archivedTasks: showArchived()
+        case .importConversation: importPane?.present(over: root.xamlRoot)
+        case .refreshFromOtherApps: Task { await model.followSessionListsNow() }
+        case .checkForUpdates:
+            showSettings()
+            settings?.checkForUpdates()
+        case .taskResourceUsage, .importFromOtherApps, .installUpdate, .updateWaiting, .cancelUpdateWait: break
+        }
     }
 
     private func showSettings(connecting: Bool = false) {

@@ -159,13 +159,8 @@ $field = $null
 $deadline = (Get-Date).AddSeconds(30)
 while (-not $field -and (Get-Date) -lt $deadline) {
     $summary.connectTries += 1
-    $chosen = Wait-For { $found = Find-Item $main 'Settings'; if ($found) {
-        if ($summary.connectTries % 2 -eq 0) {
-            $found.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        } else {
-            Select-Item $found
-        }
-        $true } } 10
+    $chosen = Wait-For { $found = Find-Named $main 'Settings' ([System.Windows.Automation.ControlType]::Button)
+        if ($found) { Select-Item $found; $true } } 10
     if (-not $chosen) { Finish 'no Settings item' }
     [void](Wait-For { Select-Section $main 'Remote' } 5)
     $field = Wait-For { Find-Named $main 'Connection link' ([System.Windows.Automation.ControlType]::Edit) } 4
@@ -382,13 +377,8 @@ $tries = 0
 $deadline = (Get-Date).AddSeconds(30)
 while (-not $remove -and (Get-Date) -lt $deadline) {
     $tries += 1
-    [void](Wait-For { $found = Find-Item $main 'Settings'; if ($found) {
-        if ($tries % 2 -eq 0) {
-            $found.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-        } else {
-            Select-Item $found
-        }
-        $true } } 10)
+    [void](Wait-For { $found = Find-Named $main 'Settings' ([System.Windows.Automation.ControlType]::Button)
+        if ($found) { Select-Item $found; $true } } 10)
     [void](Wait-For { Select-Section $main 'Remote' } 5)
     $remove = Wait-For { Find-Named $main $removeName ([System.Windows.Automation.ControlType]::Button) } 4
 }
@@ -410,8 +400,8 @@ $closed = Wait-For { -not $UIA::RootElement.FindFirst($Scope::Children, (New-Obj
     (New-Object System.Windows.Automation.PropertyCondition($UIA::NameProperty, $hostName)))))) } 10
 if (-not $closed) { Finish 'host window still open' }
 if (-not (Wait-For { -not (Find-Named $main $removeName ([System.Windows.Automation.ControlType]::Button)) } 15)) { Finish 'host still listed' }
-$summary.connectChosen = [bool](Wait-For { $item = Find-Item $main 'Settings'
-    $item -and $item.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Current.IsSelected } 10)
+$summary.connectChosen = [bool](Wait-For { $item = Find-Named $main 'Settings' ([System.Windows.Automation.ControlType]::Button)
+    $item -and $item.Current.ItemStatus -eq 'Selected' } 10)
 if (-not $summary.connectChosen) { Finish 'Settings no longer chosen' }
 $summary.removed = $true
 Save-Screen 'removed'

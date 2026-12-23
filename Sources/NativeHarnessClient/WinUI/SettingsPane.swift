@@ -51,8 +51,7 @@ final class SettingsPane {
         remote = service.map { RemoteSettingsPane(service: $0) }
         connect = ConnectToMacSection(directory: directory, log: log)
         yardletAccount = service.map { YardletAccountSettings(service: $0, directory: directory, log: log) }
-        sections = [.general, .appearance] + (instructions == nil ? [] : [.instructions])
-            + (connectors == nil ? [] : [.connectors]) + (service == nil ? [] : [.remote]) + [.accounts]
+        sections = Self.sections(model: model)
         section = SettingsSection.initial(UserDefaults.yardlet.string(forKey: Self.sectionKey), available: sections)
 
         SidebarStyle.columns(view, [SidebarStyle.pixels(SettingsStyle.listWidth), SidebarStyle.star])
@@ -78,6 +77,11 @@ final class SettingsPane {
         scroller.horizontalScrollBarVisibility = .disabled
         try? Grid.setColumn(scroller, 1)
         view.children.append(scroller)
+    }
+
+    static func sections(model: AppModel) -> [SettingsSection] {
+        [.general, .appearance] + (model.yardletInstructions == nil ? [] : [.instructions])
+            + (model.connectorCenter == nil ? [] : [.connectors]) + (model.remoteControl == nil ? [] : [.remote]) + [.accounts]
     }
 
     private var places: [String: FrameworkElement] {
@@ -120,6 +124,17 @@ final class SettingsPane {
         show(.connectors)
         try? view.updateLayout()
         if adding { connectors?.add() }
+    }
+
+    func revealAccounts(of harness: HarnessKind?, adding: Bool) {
+        show(.accounts)
+        try? view.updateLayout()
+        accounts.reveal(harness, adding: adding)
+    }
+
+    func checkForUpdates() {
+        show(.general)
+        general.check()
     }
 
     func revealConnect() {
@@ -260,7 +275,7 @@ final class GeneralSettings {
         return L10n.string("Yardlet checks for updates every four hours.")
     }
 
-    private func check() {
+    func check() {
         guard let updater, !isChecking else { return }
         isChecking = true
         checkButton.isEnabled = false

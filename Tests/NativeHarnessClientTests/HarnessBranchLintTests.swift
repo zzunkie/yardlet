@@ -20,7 +20,6 @@ final class HarnessBranchLintTests: XCTestCase {
         "Remote/Client/RemoteSuggestionOptions.swift": 1,
         "Views/AccountCenterView.swift": 3,
         "Views/AppShell/HomeSurface.swift": 1,
-        "Views/AppShell/SidebarAccountMenu.swift": 1,
         "Views/AppShell/TaskHeader.swift": 1,
         "Views/AppShell/TaskSurface.swift": 6,
         "Views/ImportConversationSheet.swift": 3,

@@ -39,10 +39,9 @@ final class TaskSidebar {
     private let pinnedTitle = SidebarStyle.label(L10n.string("Pinned"), size: SidebarStyle.sectionFontSize, semibold: true)
     private let pinned = SidebarList()
     private let local: SidebarTaskBody
-    private let footer = SidebarList()
+    private var footer: SidebarAccountFooter?
     private var pinnedRows: [String: SidebarTaskRow] = [:]
     private var summaries: [UUID: SidebarFamilySummaryRow] = [:]
-    private var footerPlaces: [String: SidebarPlace] = [:]
 
     private let searchList = SidebarList()
     private var searchRows: [String: SidebarTaskRow] = [:]
@@ -55,7 +54,7 @@ final class TaskSidebar {
     private var collapsedHosts: [String: Bool]
     private static let collapsedHostsKey = "Yardlet.sidebar.collapsedHosts"
 
-    init(source: TaskSource, actions: TaskActions, footer: FrameworkElement? = nil, hosts: SidebarHostSource? = nil) {
+    init(source: TaskSource, actions: TaskActions, footer: FrameworkElement, hosts: SidebarHostSource? = nil) {
         self.source = source
         self.actions = actions
         self.hosts = hosts
@@ -65,6 +64,12 @@ final class TaskSidebar {
             : (UserDefaults.yardlet.dictionary(forKey: Self.collapsedHostsKey) as? [String: Bool] ?? [:])
         make(footer: footer)
         follow()
+    }
+
+    convenience init(source: TaskSource, actions: TaskActions, account: SidebarAccountSource, hosts: SidebarHostSource) {
+        let footer = SidebarAccountFooter(source: account)
+        self.init(source: source, actions: actions, footer: footer.view, hosts: hosts)
+        self.footer = footer
     }
 
     func choose(_ place: SidebarPlace?) {
@@ -102,7 +107,7 @@ final class TaskSidebar {
                 section.body.choose(nil)
             }
         }
-        footer.choose(footerPlaces.first { $0.value == chosen }?.key)
+        footer?.choose(chosen)
     }
 
     private func pick(_ place: SidebarPlace) {
@@ -116,7 +121,7 @@ final class TaskSidebar {
     private static func key(_ id: UUID) -> String { "task:" + id.uuidString }
     private static func remoteKey(_ hostID: String, _ id: UUID) -> String { "remote:\(hostID)|\(id.uuidString)" }
 
-    private func make(footer custom: FrameworkElement?) {
+    private func make(footer: FrameworkElement) {
         for height in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 0, gridUnitType: .auto),
                        GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
             let row = RowDefinition()
@@ -181,21 +186,11 @@ final class TaskSidebar {
         try? Grid.setRow(scroller, 2)
         view.children.append(scroller)
 
-        footer.fill([
-            (key: "archived", item: SidebarList.actionRow(glyph: "\u{E7B8}", title: L10n.string("Archived tasks"))),
-            (key: "settings", item: SidebarList.actionRow(glyph: "\u{E713}", title: L10n.string("Settings"))),
-        ])
-        footerPlaces["archived"] = .archived
-        footerPlaces["settings"] = .settings
-        footer.onPick = { [weak self] key in
-            guard let self, let place = self.footerPlaces[key] else { return }
-            self.pick(place)
-        }
         let footerFrame = Border()
         footerFrame.borderBrush = WindowsTheme.separator.brush
         footerFrame.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
         footerFrame.padding = Thickness(left: 0, top: 4, right: 0, bottom: 4)
-        footerFrame.child = custom ?? footer.view
+        footerFrame.child = footer
         try? Grid.setRow(footerFrame, 3)
         view.children.append(footerFrame)
     }
