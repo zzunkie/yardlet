@@ -39,10 +39,12 @@ final class RemoteHostWindow {
     func open() {
         placement.restore()
         window.closed.addHandler { [weak self] _, _ in
-            self?.placement.save()
-            self?.drafts.save()
-            self?.detail?.hide()
-            self?.onClose?()
+            guard let self else { return }
+            placement.save()
+            drafts.save()
+            detail?.hide()
+            onClose?()
+            Task { @MainActor in withExtendedLifetime(self) {} }
         }
         let windowHandle: () -> UInt64 = { [weak self] in self?.window.appWindow.id.value ?? 0 }
 
