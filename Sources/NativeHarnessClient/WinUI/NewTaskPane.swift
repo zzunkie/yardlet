@@ -324,7 +324,8 @@ final class NewTaskPane {
     }
 
     private func titleShown() -> [String] {
-        [draft.startsChat ? "chat" : "", draft.workspaceURL?.path ?? "", draft.projectID?.uuidString ?? ""]
+        [draft.startsChat ? "chat" : "", draft.workspaceURL?.path ?? "", draft.projectID?.uuidString ?? "",
+         draft.parentTask?.id.uuidString ?? "", draft.parentTask?.title ?? ""]
             + visibleProjects.map { "\($0.id) \($0.name)" }
     }
 
@@ -377,8 +378,7 @@ final class NewTaskPane {
         case let .chooseProject(id):
             if replyTaskID != nil { showReply(nil) }
             guard let project = visibleProjects.first(where: { $0.id == id }) else { return }
-            draft.projectID = project.id
-            draft.workspaceURL = project.primaryRoot
+            draft.choose(project)
             log.write("new task place: \(project.name)")
             refreshSettings()
             _ = try? card.field.focus(.programmatic)
@@ -460,6 +460,7 @@ final class NewTaskPane {
             : draft.startsChat ? (L10n.string("Chat (no project)"), "\u{E8BD}")
             : (L10n.string("Choose project"), ComposerParts.Glyph.folder)
         heroTitle.show(kind, chip: chip) { [weak self] in self?.destinationMenu() ?? MenuFlyout() }
+        heroTitle.showParent(draft.parentTask?.title) { [weak self] in self?.draft.parentTask = nil }
         fitTitle()
     }
 
@@ -494,8 +495,7 @@ final class NewTaskPane {
                 item.isChecked = project.id == current
                 item.click.addHandler { [weak self] _, _ in
                     guard let self else { return }
-                    self.draft.projectID = project.id
-                    self.draft.workspaceURL = project.primaryRoot
+                    self.draft.choose(project)
                     self.log.write("new task place: \(project.name)")
                     self.refreshSettings()
                 }

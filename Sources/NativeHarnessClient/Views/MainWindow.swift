@@ -2153,9 +2153,7 @@ struct MainWindow: View {
                         onActivate: activateRow,
                         onNewTaskInProject: { workspaceURL in
                             guard let project = projects.project(containingRoot: workspaceURL) else { return }
-                            newTaskDraft.parentTask = nil
-                            newTaskDraft.projectID = project.id
-                            newTaskDraft.workspaceURL = project.primaryRoot
+                            newTaskDraft.choose(project)
                             showNewTask()
                         },
                         onAddProject: addProject,
@@ -2180,10 +2178,7 @@ struct MainWindow: View {
                         onMakeProject: makeProject,
                         onNest: { task, parent in Task { await model.nest(task, under: parent) } },
                         onNewNestedTask: { session in
-                            let isChat = projects.isChat(session)
-                                && (session.isMovedToChats || projects.isChatFolder(session.workspaceURL))
-                            let project = model.project(for: session)
-                            newTaskDraft.startNested(under: session, project: project, isChat: isChat)
+                            model.startNestedDraft(under: session)
                             showNewTask()
                         },
                         mergedNestedArchive: SidebarMergedNestedArchive(

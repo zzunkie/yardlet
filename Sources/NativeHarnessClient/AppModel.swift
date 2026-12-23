@@ -460,6 +460,12 @@ final class AppModel {
         projects.project(for: session)
     }
 
+    func startNestedDraft(under session: SessionRecord) {
+        let isChat = projects.isChat(session)
+            && (session.isMovedToChats || projects.isChatFolder(session.workspaceURL))
+        composerDrafts.home.startNested(under: session, project: project(for: session), isChat: isChat)
+    }
+
     func instructionSources(for session: SessionRecord) -> TaskInstructionSources {
         InstructionSourceProjection.sources(
             providerReported: instructionSourcesBySessionID[session.id],

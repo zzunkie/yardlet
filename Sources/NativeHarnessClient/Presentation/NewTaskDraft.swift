@@ -26,6 +26,12 @@ final class NewTaskDraft {
 
     var parentTask: ParentTask?
 
+    func choose(_ project: Project) {
+        parentTask = nil
+        projectID = project.id
+        workspaceURL = project.primaryRoot
+    }
+
     func chooseChat() {
         parentTask = nil
         workspaceURL = nil

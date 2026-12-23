@@ -7,6 +7,7 @@ final class NewTaskTitle {
     let view = StackPanel()
     private let title = StackPanel()
     private let destination = Grid()
+    private let parent = Border()
     private var texts: [TextBlock] = []
     private var width: Double = 0
 
@@ -14,6 +15,14 @@ final class NewTaskTitle {
         title.orientation = .horizontal
         title.horizontalAlignment = .center
         view.children.append(title)
+        parent.horizontalAlignment = .center
+        parent.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
+        parent.padding = Thickness(left: 10, top: 2, right: 4, bottom: 2)
+        parent.maxWidth = 420
+        parent.cornerRadius = ConversationStyle.corners(12)
+        parent.background = WindowsTheme.subtleFill.brush
+        parent.visibility = .collapsed
+        view.children.append(parent)
         destination.horizontalAlignment = .center
         destination.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
         view.children.append(destination)
@@ -55,6 +64,27 @@ final class NewTaskTitle {
         } else {
             destination.visibility = .collapsed
         }
+    }
+
+    func showParent(_ name: String?, onClear: @escaping @MainActor () -> Void) {
+        parent.visibility = name == nil ? .collapsed : .visible
+        guard let name else { return }
+        let row = Grid()
+        row.columnSpacing = 6
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        let arrow = SidebarStyle.label("\u{21B3}", size: 12)
+        row.children.append(arrow)
+        let words = SidebarStyle.label(L10n.format("Nested under %@", name), size: 12)
+        try? Grid.setColumn(words, 1)
+        row.children.append(words)
+        let clear = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: L10n.string("Clear parent task"), size: 9,
+                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 8)
+        clear.width = 18
+        clear.height = 18
+        clear.click.addHandler { _, _ in onClear() }
+        try? Grid.setColumn(clear, 2)
+        row.children.append(clear)
+        parent.child = row
     }
 
     func fit(width: Double) {

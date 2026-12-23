@@ -573,9 +573,7 @@ enum NewTaskDestination {
 
     @MainActor
     static func select(_ project: Project, draft: NewTaskDraft) {
-        draft.parentTask = nil
-        draft.projectID = project.id
-        draft.workspaceURL = project.primaryRoot
+        draft.choose(project)
     }
 
     @MainActor

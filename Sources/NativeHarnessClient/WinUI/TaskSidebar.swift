@@ -676,11 +676,12 @@ final class SidebarTaskBody {
     func family(of id: UUID, in shown: SidebarProjection.Layout? = nil) -> TaskActions.Family {
         let layout = shown ?? self.layout
         let key = SidebarProjection.familyKey(for: id)
-        let hasFamily = layout.rows.contains { $0.id == .session(id) && $0.hasFamily }
+        let row = layout.rows.first { $0.id == .session(id) }
+        let hasFamily = row?.hasFamily == true
         return TaskActions.Family(
             isCollapsed: hasFamily ? disclosure.isCollapsed(key) : nil,
             toggle: { [weak self] in self?.disclosure.toggle(key) },
-            nesting: TaskNesting.options(for: id, in: layout))
+            nesting: TaskNesting.options(for: id, in: layout), nested: row?.nestedSessions.map(\.id) ?? [])
     }
 
     private func titleMargin(top: Double) -> Thickness {

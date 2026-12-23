@@ -126,6 +126,11 @@ final class MainWindow {
             actions: { [weak self] hostID in self?.hostTaskActions(hostID) })
         let sidebar = TaskSidebar(source: .local(model), actions: actions, account: accountSource(), hosts: hosts)
         sidebar.onChoose = { [weak self] place in self?.show(place) }
+        actions.onNewNestedTask = { [weak self] session in
+            guard let self else { return }
+            self.model.startNestedDraft(under: session)
+            self.showHome()
+        }
         actions.onMovedToProject = { [weak sidebar] project in sidebar?.expand(project) }
         actions.onBackToConversation = { [weak self] id in
             guard let self else { return }
@@ -510,9 +515,7 @@ final class MainWindow {
 
     private func showNewTask(in folder: URL) {
         guard let project = model.projects.project(containingRoot: folder) else { return }
-        let draft = model.composerDrafts.home
-        draft.projectID = project.id
-        draft.workspaceURL = project.primaryRoot
+        model.composerDrafts.home.choose(project)
         showHome()
     }
 

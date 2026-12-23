@@ -11,6 +11,7 @@ final class TaskActions {
     private let host: () -> UIElement?
     private let windowHandle: () -> UInt64
     var onMovedToProject: (Project) -> Void = { _ in }
+    var onNewNestedTask: (SessionRecord) -> Void = { _ in }
     var onBackToConversation: (UUID) -> Void = { _ in }
 
     init(source: TaskSource, log: QAEventLog, host: @escaping () -> UIElement?,
@@ -33,11 +34,16 @@ final class TaskActions {
         var isCollapsed: Bool?
         var toggle: @MainActor () -> Void = {}
         var nesting = TaskNesting.Options.none
+        var nested: [UUID] = []
     }
 
     func rowMenu(for id: UUID, family: @escaping @MainActor () -> Family?) -> MenuFlyout {
         menu { [weak self] menu in
             guard let self, let session = self.session(id) else { return }
+            if self.model != nil {
+                menu.items.append(Self.item(L10n.string("New nested task")) { [weak self] in self?.startNested(under: id) })
+                menu.items.append(MenuFlyoutSeparator())
+            }
             menu.items.append(Self.item(L10n.string(session.isPinned ? "Unpin" : "Pin")) { [weak self] in
                 self?.togglePinned(id)
             })
@@ -50,7 +56,8 @@ final class TaskActions {
             } else if manages {
                 menu.items.append(Self.item(L10n.string("Mark task as unread")) { [weak self] in self?.markUnread(id) })
             }
-            if var family = family() {
+            let family = family()
+            if var family {
                 if !manages { family.nesting = .none }
                 self.appendFamily(family, of: id, to: menu)
             }
@@ -60,6 +67,9 @@ final class TaskActions {
             self.appendProjectMoves(of: session, to: menu)
             menu.items.append(MenuFlyoutSeparator())
             menu.items.append(Self.item(L10n.string("Archive")) { [weak self] in self?.archive(id) })
+            if let merged = self.mergedTasks(among: family?.nested ?? []) {
+                menu.items.append(Self.item(merged.title) { [weak self] in self?.archiveMerged(merged.taskIDs) })
+            }
             if manages {
                 menu.items.append(Self.item(L10n.string("Delete task")) { [weak self] in self?.delete(id) })
             }
@@ -132,6 +142,35 @@ final class TaskActions {
                 menu.items.append(MenuFlyoutSeparator())
                 menu.items.append(Self.item(title) { [weak self] in self?.resume(id) })
             }
+        }
+    }
+
+    private func startNested(under id: UUID) {
+        guard let session = session(id) else { return }
+        log.write("nested draft: under \(session.title)")
+        onNewNestedTask(session)
+    }
+
+    private func mergedTasks(among nested: [UUID]) -> SidebarMergedNestedTasks? {
+        guard let model, !nested.isEmpty else { return nil }
+        return SidebarMergedNestedTasks(nested: nested, pullRequest: { model.pullRequests.pullRequest(for: $0) },
+                                        isHeld: { model.isArchiveHeld($0) })
+    }
+
+    private func archiveMerged(_ ids: [UUID]) {
+        guard let model else { return }
+        let tasks = ids.compactMap { session($0) }
+        guard !tasks.isEmpty else { return }
+        let content = StackPanel()
+        content.spacing = 8
+        content.children.append(Self.text(SidebarMergedNestedTasks.confirmationList(tasks.map(\.title))))
+        if model.containsAttachedCodexTask(tasks) {
+            content.children.append(Self.text(L10n.string("Archive attached Codex tasks confirmation")))
+        }
+        ask(title: L10n.string("Archive tasks with merged pull requests?"), content: content,
+            confirm: L10n.string("Archive tasks")) { [weak self] in
+            self?.log.write("archived merged: \(tasks.count) tasks")
+            await model.archiveUnlessHeld(tasks)
         }
     }
 

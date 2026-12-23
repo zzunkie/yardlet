@@ -206,8 +206,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   state changes is redrawn in place and a list is filled again only when its rows change. A task's and a project's
   menus are the Mac's, with Show in File Explorer for Show in Finder and the row menu's Hide or Show nested sessions
   and moves among the families (`WinUI/TaskActions.swift`, `TaskNesting`), and without opening in a tab, a split view
-  or the side panel, a new nested task and archiving nested tasks whose pull requests merged. New project, in Move to
-  project, names the project and its folders first (`WinUI/NewProjectDialog.swift`); the search narrows by titles and project
+  or the side panel, or dragging a row onto another. New project, in Move to project, names the project and its
+  folders first (`WinUI/NewProjectDialog.swift`); the search narrows by titles and project
   names. The foot of the sidebar is the Mac's (`WinUI/SidebarAccountFooter.swift`): the person's name with the account
   menu (`SidebarAccountMenu`, without the lines for what only the Mac has), and a gear that opens Settings. With no
   task the window opens New task, as the Mac opens its home. Above a task's conversation, its header
