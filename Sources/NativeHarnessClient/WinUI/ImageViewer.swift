@@ -1,0 +1,425 @@
+import Foundation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+final class ImageViewer {
+    struct Item {
+        let name: String
+        var file: URL?
+        var pixelsPerPoint: Double?
+        let load: @MainActor () async -> Data?
+
+        init(name: String, file: URL? = nil, pixelsPerPoint: Double? = nil, load: @escaping @MainActor () async -> Data?) {
+            self.name = name
+            self.file = file
+            self.pixelsPerPoint = pixelsPerPoint
+            self.load = load
+        }
+
+        init(_ picture: ConversationPicture) {
+            self.init(name: picture.name, file: picture.file) { await picture.originalData() }
+        }
+    }
+
+    private static let headerHeight = 52.0
+    private static let footerHeight = 60.0
+    private static let dialogPadding = 24.0
+    private static let scrollBar = 16.0
+    private static let ink = SolidColorBrush(UWP.Color(a: 255, r: 255, g: 255, b: 255))
+    private static let clear = SolidColorBrush(UWP.Color(a: 0, r: 255, g: 255, b: 255))
+    private static func shade(_ opacity: Double) -> SolidColorBrush {
+        SolidColorBrush(UWP.Color(a: UInt8(opacity * 255), r: 255, g: 255, b: 255))
+    }
+
+    private static var isOpen = false
+
+    private let items: [Item]
+    private let root: XamlRoot
+    private var index: Int
+    private let dialog = ContentDialog()
+    private let frame = Grid()
+    private let scroller = ScrollViewer()
+    private let image = Image()
+    private let ring = ProgressRing()
+    private let note = ConversationStyle.text("", size: 13, selectable: false)
+    private let title = ConversationStyle.text("", size: 13, semibold: true, selectable: false, wraps: false)
+    private let count = ConversationStyle.text("", size: 12, selectable: false, wraps: false)
+    private var copyButton = Button()
+    private var saveButton = Button()
+    private var previousButton: Button?
+    private var nextButton: Button?
+    private var percentButton = Button()
+    private let percent = ConversationStyle.text("", size: 12, semibold: true, selectable: false, wraps: false)
+    private let zoomBar = Border()
+    private var data: Data?
+    private var size: CGSize?
+    private var zoom: ImageZoom?
+    private var fitsWindow = true
+    private var loading: Task<Void, Never>?
+    private var drag: (x: Double, y: Double)?
+
+    static func open(_ items: [Item], at index: Int = 0, over root: XamlRoot?) {
+        guard !isOpen, let root, items.indices.contains(index) else { return }
+        isOpen = true
+        let viewer = ImageViewer(items, index: index, root: root)
+        Task {
+            await viewer.show()
+            isOpen = false
+        }
+    }
+
+    private init(_ items: [Item], index: Int, root: XamlRoot) {
+        self.items = items
+        self.index = index
+        self.root = root
+        build()
+    }
+
+    private func show() async {
+        resize()
+        let changed = root.changed.addHandler { [weak self] _, _ in self?.resize() }
+        load()
+        _ = try? await dialog.showAsync()?.get()
+        changed.dispose()
+        loading?.cancel()
+        image.source = nil
+        QAEventLog.shared.write("image preview: closed")
+    }
+
+    private func build() {
+        let rows = [GridLength(value: Self.headerHeight, gridUnitType: .pixel), GridLength(value: 1, gridUnitType: .star),
+                    GridLength(value: Self.footerHeight, gridUnitType: .pixel)]
+        for height in rows {
+            let row = RowDefinition()
+            row.height = height
+            frame.rowDefinitions.append(row)
+        }
+        let margin = -Self.dialogPadding
+        frame.margin = Thickness(left: margin, top: margin, right: margin, bottom: margin)
+        for (row, element) in [header(), canvas(), footer()].enumerated() {
+            try? Grid.setRow(element, Int32(row))
+            frame.children.append(element)
+        }
+        frame.previewKeyDown.addHandler { [weak self] _, args in
+            guard let args, self?.take(Int(args.key.rawValue)) == true else { return }
+            args.handled = true
+        }
+        dialog.content = frame
+        dialog.xamlRoot = root
+        dialog.requestedTheme = .dark
+        dialog.fullSizeDesired = true
+        dialog.background = SolidColorBrush(UWP.Color(a: 230, r: 0, g: 0, b: 0))
+        dialog.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        dialog.cornerRadius = ConversationStyle.corners(0)
+        for name in ["ContentDialogMaxWidth", "ContentDialogMaxHeight"] { _ = dialog.resources?.insert(name, 100_000.0) }
+        _ = dialog.resources?.insert("ContentDialogTopOverlay", Self.clear)
+        try? AutomationProperties.setName(dialog, L10n.string("Image preview"))
+        dialog.opened.addHandler { [weak self] _, _ in _ = try? self?.scroller.focus(.programmatic) }
+    }
+
+    private func header() -> Grid {
+        title.foreground = Self.ink
+        title.textTrimming = .characterEllipsis
+        title.maxWidth = 480
+        count.foreground = Self.shade(0.6)
+        let words = ConversationStyle.row([title, count], spacing: 8)
+        words.horizontalAlignment = .center
+        words.verticalAlignment = .center
+        copyButton = Self.button(ConversationStyle.Glyph.copy, Self.title(L10n.string("Copy Image"), "Ctrl+C")) { [weak self] in self?.copy() }
+        saveButton = Self.button("\u{E74E}", L10n.string("Save Image…")) { [weak self] in self?.save() }
+        let close = Self.button(ConversationStyle.Glyph.cancel, Self.title(L10n.string("Close image preview"), "Esc")) { [weak self] in
+            try? self?.dialog.hide()
+        }
+        try? AutomationProperties.setAutomationId(close, "CloseButton")
+        let actions = ConversationStyle.row([copyButton, saveButton, close], spacing: 6)
+        actions.horizontalAlignment = .right
+        actions.verticalAlignment = .center
+        actions.margin = Thickness(left: 0, top: 0, right: 14, bottom: 0)
+        let header = Grid()
+        header.children.append(words)
+        header.children.append(actions)
+        return header
+    }
+
+    private func canvas() -> Grid {
+        image.stretch = .fill
+        image.contextFlyout = menu()
+        image.doubleTapped.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.step(self.fitsWindow ? .actualSize : .fit)
+        }
+        image.tapped.addHandler { _, args in args?.handled = true }
+        followDrag()
+        scroller.background = Self.clear
+        scroller.zoomMode = .enabled
+        scroller.horizontalScrollMode = .enabled
+        scroller.horizontalScrollBarVisibility = .auto
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.horizontalContentAlignment = .center
+        scroller.verticalContentAlignment = .center
+        image.horizontalAlignment = .center
+        image.verticalAlignment = .center
+        scroller.isTabStop = true
+        scroller.content = image
+        scroller.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
+        scroller.viewChanged.addHandler { [weak self] _, _ in self?.report() }
+        scroller.tapped.addHandler { [weak self] _, args in
+            guard let self, !self.isOnScrollBar(try? args?.getPosition(self.scroller)) else { return }
+            try? self.dialog.hide()
+        }
+        ring.width = 24
+        ring.height = 24
+        note.foreground = Self.shade(0.7)
+        note.horizontalAlignment = .center
+        note.verticalAlignment = .center
+        note.isHitTestVisible = false
+        let canvas = Grid()
+        let arrow = items.count > 1 ? 64.0 : 24.0
+        for width in [GridLength(value: arrow, gridUnitType: .pixel), GridLength(value: 1, gridUnitType: .star),
+                      GridLength(value: arrow, gridUnitType: .pixel)] {
+            let column = ColumnDefinition()
+            column.width = width
+            canvas.columnDefinitions.append(column)
+        }
+        var parts: [(FrameworkElement, Int32)] = [(scroller, 1), (ring, 1), (note, 1)]
+        if items.count > 1 {
+            let previous = Self.button(ConversationStyle.Glyph.chevronLeft, Self.title(L10n.string("Previous image"), "←"), side: 36) { [weak self] in
+                self?.turn(by: -1)
+            }
+            let next = Self.button(ConversationStyle.Glyph.chevronRight, Self.title(L10n.string("Next image"), "→"), side: 36) { [weak self] in
+                self?.turn(by: 1)
+            }
+            for button in [previous, next] {
+                button.horizontalAlignment = .center
+                button.verticalAlignment = .center
+            }
+            previousButton = previous
+            nextButton = next
+            parts += [(previous, 0), (next, 2)]
+        }
+        for (part, column) in parts {
+            try? Grid.setColumn(part, column)
+            canvas.children.append(part)
+        }
+        return canvas
+    }
+
+    private func isOnScrollBar(_ point: Point?) -> Bool {
+        guard let point else { return false }
+        return scroller.scrollableHeight > 0 && Double(point.x) > scroller.actualWidth - Self.scrollBar
+            || scroller.scrollableWidth > 0 && Double(point.y) > scroller.actualHeight - Self.scrollBar
+    }
+
+    private func footer() -> Border {
+        let out = Self.button("\u{E738}", Self.title(L10n.string("Zoom Out"), "Ctrl+−"), isFilled: false) { [weak self] in self?.step(.out) }
+        let plus = Self.button("\u{E710}", Self.title(L10n.string("Zoom In"), "Ctrl++"), isFilled: false) { [weak self] in self?.step(.in) }
+        percent.foreground = Self.ink
+        percent.minWidth = 48
+        percent.textAlignment = .center
+        percentButton = ConversationStyle.plainButton(percent, name: L10n.string("Actual Size")) { [weak self] in
+            guard let self else { return }
+            self.step(self.fitsWindow ? .actualSize : .fit)
+        }
+        percentButton.verticalAlignment = .center
+        percentButton.height = 28
+        zoomBar.background = Self.shade(0.12)
+        zoomBar.cornerRadius = ConversationStyle.corners(16)
+        zoomBar.padding = Thickness(left: 4, top: 0, right: 4, bottom: 0)
+        zoomBar.horizontalAlignment = .center
+        zoomBar.verticalAlignment = .center
+        zoomBar.child = ConversationStyle.row([out, percentButton, plus], spacing: 2)
+        return zoomBar
+    }
+
+    private static func title(_ words: String, _ keys: String) -> String { "\(words) (\(keys))" }
+
+    private static func button(_ glyph: String, _ name: String, side: Double = 30, isFilled: Bool = true,
+                               action: @escaping @MainActor () -> Void) -> Button {
+        let button = Button()
+        button.content = ConversationStyle.icon(glyph, size: 13, brush: ink)
+        button.width = side
+        button.height = side
+        button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        button.horizontalContentAlignment = .center
+        button.verticalContentAlignment = .center
+        button.cornerRadius = ConversationStyle.corners(side / 2)
+        button.borderThickness = button.padding
+        let fill = isFilled ? 0.12 : 0
+        for (state, opacity) in [("", fill), ("PointerOver", 0.24), ("Pressed", 0.3), ("Disabled", fill)] {
+            _ = button.resources?.insert("ButtonBackground" + state, shade(opacity))
+        }
+        button.background = shade(fill)
+        try? AutomationProperties.setName(button, name)
+        try? ToolTipService.setToolTip(button, name)
+        button.click.addHandler { _, _ in action() }
+        return button
+    }
+
+    private static func enable(_ button: Button?, _ isEnabled: Bool) {
+        button?.isEnabled = isEnabled
+        button?.opacity = isEnabled ? 1 : 0.35
+    }
+
+    private func menu() -> MenuFlyout {
+        let menu = MenuFlyout()
+        menu.items.append(TaskActions.item(L10n.string("Copy Image")) { [weak self] in self?.copy() })
+        menu.items.append(TaskActions.item(L10n.string("Save Image…")) { [weak self] in self?.save() })
+        if items.contains(where: { $0.file != nil }) {
+            menu.items.append(TaskActions.item(L10n.string("Show in File Explorer")) { [weak self] in
+                guard let self, let file = self.items[self.index].file else { return }
+                WindowsFileExplorer.reveal(file)
+            })
+        }
+        menu.items.append(MenuFlyoutSeparator())
+        menu.items.append(TaskActions.item(L10n.string("Actual Size")) { [weak self] in self?.step(.actualSize) })
+        menu.items.append(TaskActions.item(L10n.string("Zoom to Fit")) { [weak self] in self?.step(.fit) })
+        return menu
+    }
+
+    private func resize() {
+        frame.width = Double(root.size.width)
+        frame.height = Double(root.size.height)
+    }
+
+    private func turn(by step: Int) {
+        guard items.indices.contains(index + step) else { return }
+        index += step
+        load()
+    }
+
+    private func load() {
+        let item = items[index]
+        title.text = item.name
+        count.text = items.count > 1 ? "\(index + 1) / \(items.count)" : ""
+        try? AutomationProperties.setName(count, L10n.format("Image %lld of %lld", index + 1, items.count))
+        Self.enable(previousButton, index > 0)
+        Self.enable(nextButton, index < items.count - 1)
+        data = nil
+        size = nil
+        zoom = nil
+        fitsWindow = true
+        image.source = nil
+        image.visibility = .collapsed
+        note.text = ""
+        ring.visibility = .visible
+        ring.isActive = true
+        update()
+        loading?.cancel()
+        loading = Task { [weak self] in await self?.read(item) }
+    }
+
+    private func read(_ item: Item) async {
+        let data = await item.load()
+        guard !Task.isCancelled else { return }
+        let bitmap = BitmapImage()
+        let pixels = data.flatMap { ImagePixelSize(head: $0) }
+        if let pixels { bitmap.decodePixelWidth = Int32(ImageZoom.decodedWidth(of: pixels)) }
+        let isRead = if let data { await PackagedImage.read(data, into: bitmap) } else { false }
+        guard !Task.isCancelled else { return }
+        ring.visibility = .collapsed
+        ring.isActive = false
+        let shown = pixels ?? ImagePixelSize(width: Int(bitmap.pixelWidth), height: Int(bitmap.pixelHeight))
+        guard isRead, let data, shown.width > 0, shown.height > 0 else {
+            note.text = L10n.string("The image could not be opened.")
+            QAEventLog.shared.write("image preview: \(item.name) not opened")
+            return
+        }
+        let scale = item.pixelsPerPoint ?? DisplayScale.atLeastOne(Double(root.rasterizationScale))
+        self.data = data
+        size = CGSize(width: Double(shown.width) / scale, height: Double(shown.height) / scale)
+        image.source = bitmap
+        image.visibility = .visible
+        try? AutomationProperties.setName(image, item.name)
+        fit()
+        QAEventLog.shared.write("image preview: \(item.name), \(shown.width)x\(shown.height)")
+    }
+
+    private var shownZoom: Double { Double(scroller.zoomFactor) * (zoom?.fit ?? 1) }
+
+    private func fit() {
+        guard let size, scroller.actualWidth > 0, scroller.actualHeight > 0 else { return }
+        let shown = shownZoom
+        let zoom = ImageZoom(picture: size, viewport: CGSize(width: scroller.actualWidth, height: scroller.actualHeight))
+        self.zoom = zoom
+        image.width = Double(size.width) * zoom.fit
+        image.height = Double(size.height) * zoom.fit
+        scroller.minZoomFactor = Float(zoom.smallest / zoom.fit)
+        scroller.maxZoomFactor = Float(zoom.largest / zoom.fit)
+        _ = try? scroller.changeView(nil, nil, Float((fitsWindow ? zoom.fit : shown) / zoom.fit), true)
+        update()
+    }
+
+    private func step(_ step: ImageZoom.Step) {
+        guard let zoom else { return }
+        let old = shownZoom, new = zoom.next(step, from: old)
+        let place = zoom.offset(from: CGPoint(x: scroller.horizontalOffset, y: scroller.verticalOffset), zoom: old, to: new)
+        fitsWindow = zoom.isFit(new)
+        _ = try? scroller.changeView(Double(place.x), Double(place.y), Float(new / zoom.fit), true)
+        update()
+    }
+
+    private func report() {
+        guard let zoom else { return }
+        fitsWindow = zoom.isFit(shownZoom)
+        update()
+    }
+
+    private func update() {
+        let has = data != nil
+        Self.enable(copyButton, has)
+        Self.enable(saveButton, has)
+        zoomBar.opacity = has ? 1 : 0.35
+        zoomBar.isHitTestVisible = has
+        percent.text = shownZoom.formatted(.percent.precision(.fractionLength(0)))
+        let name = fitsWindow ? L10n.string("Actual Size") : Self.title(L10n.string("Zoom to Fit"), "Ctrl+0")
+        try? AutomationProperties.setName(percentButton, "\(name), \(percent.text)")
+        try? ToolTipService.setToolTip(percentButton, name)
+    }
+
+    private func copy() {
+        guard let data else { return }
+        Task { [weak self] in
+            guard await ImageActions.copy(data), let icon = self?.copyButton.content as? FontIcon else { return }
+            icon.glyph = ConversationStyle.Glyph.check
+            try? await Task.sleep(for: .seconds(1.5))
+            icon.glyph = ConversationStyle.Glyph.copy
+        }
+    }
+
+    private func save() {
+        guard let data, let error = ImageActions.save(data, name: items[index].name, over: root) else { return }
+        note.text = error.localizedDescription
+    }
+
+    private func take(_ key: Int) -> Bool {
+        switch (key, TaskKeys.isControlDown) {
+        case (0x25, false) where items.count > 1: turn(by: -1)
+        case (0x27, false) where items.count > 1: turn(by: 1)
+        case (0x43, true): copy()
+        case (0x6B, true), (0xBB, true): step(.in)
+        case (0x6D, true), (0xBD, true): step(.out)
+        case (0x30, true), (0x60, true): step(.fit)
+        default: return false
+        }
+        return true
+    }
+
+    private func followDrag() {
+        image.pointerPressed.addHandler { [weak self] sender, args in
+            guard let self, let args, let point = try? args.getCurrentPoint(self.scroller), point.properties.isLeftButtonPressed else { return }
+            self.drag = (Double(point.position.x) + self.scroller.horizontalOffset, Double(point.position.y) + self.scroller.verticalOffset)
+            _ = try? (sender as? UIElement)?.capturePointer(args.pointer)
+        }
+        image.pointerMoved.addHandler { [weak self] _, args in
+            guard let self, let drag = self.drag, let args, let point = try? args.getCurrentPoint(self.scroller) else { return }
+            _ = try? self.scroller.changeView(max(0, drag.x - Double(point.position.x)), max(0, drag.y - Double(point.position.y)), nil, true)
+        }
+        image.pointerReleased.addHandler { [weak self] sender, args in
+            self?.drag = nil
+            try? (sender as? UIElement)?.releasePointerCapture(args?.pointer)
+        }
+        image.pointerCaptureLost.addHandler { [weak self] _, _ in self?.drag = nil }
+    }
+}

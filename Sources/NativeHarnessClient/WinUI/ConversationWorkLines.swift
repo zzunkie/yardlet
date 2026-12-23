@@ -354,15 +354,15 @@ enum ConversationWorkLines {
                 if let own = ConversationImages.details(Array(pictures.prefix(tool.images.count))) {
                     stack.children.append(own)
                 }
-                let resultPictures = pictures.dropFirst(tool.images.count)
+                let resultPictures = Array(pictures.dropFirst(tool.images.count))
                 for block in mcpBlocks {
                     switch block {
                     case let .text(_, text):
                         stack.children.append(outputBox(text))
                     case let .image(id, data, _):
                         let key = CodexMCPResultProjection.previewKey(block: id, data: data)
-                        if let picture = resultPictures.first(where: { $0.key == key }) {
-                            stack.children.append(ConversationImages.tile(picture, isOneOfSeveral: resultPictures.count > 1))
+                        if let index = resultPictures.firstIndex(where: { $0.key == key }) {
+                            stack.children.append(ConversationImages.tile(at: index, of: resultPictures))
                         }
                     case .resourceLink:
                         break

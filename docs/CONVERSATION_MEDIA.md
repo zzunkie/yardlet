@@ -30,7 +30,8 @@ the `.pictures` block of `TranscriptMarkdownDocument`). Images separated only by
   image's (`ImageContextMenu`): View the image, Copy Image and Save Image…, and for a file on disk Open in its app,
   Show in Finder and Copy path; a linked image adds Open Link. A sent message's thumbnails, a call's images, the
   session rail's screen preview and an image in the Files panel have the same menu, and the preview's own canvas
-  answers Edit › Copy.
+  answers Edit › Copy. On Windows the preview is `ImageViewer` and the menu's actions are `ImageActions`; Copy Image
+  offers the picture as a bitmap and, for a PNG, the file's own bytes.
 - **Cost.** The size comes from the file's header (a small cache), so the row has its height before the image is
   read. The bitmap is decoded off the main thread at up to 1,600 pixels on its long side only while it is on
   screen, and let go when it leaves; decoded images share the 48 MB image cache. A long conversation holds only the
@@ -89,8 +90,7 @@ draw one (the `.mermaid` block of `TranscriptMarkdownDocument`, `TranscriptMerma
   holds pages no panel shows, off every screen. It shares the browser's WebView2 processes but has an InPrivate profile
   of its own. The document states its policy itself, Mermaid runs in an isolated world made through DevTools, and
   Chromium's own screenshot gives the picture. `DiagramBlock` asks for a diagram a little before it comes into view and
-  lets go of the bitmap once it is out of it. Without the WebView2 Runtime the code block stays. Copy Image is not there
-  yet.
+  lets go of the bitmap once it is out of it. Without the WebView2 Runtime the code block stays.
 - **Leaving nothing behind.** There is no setting. The pictures are in memory only, and the web view is gone once
   no diagram is being drawn.
 

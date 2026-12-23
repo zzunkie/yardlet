@@ -60,11 +60,11 @@ private final class MermaidRenderer: NSObject, MermaidRendering, WKNavigationDel
     private var loading: Task<WKWebView?, Never>?
     private var loaded: CheckedContinuation<Bool, Never>?
 
-    func draw(_ source: String, isDark: Bool) async -> MermaidDiagrams.Result {
+    func draw(_ key: MermaidDiagrams.Key) async -> MermaidDiagrams.Result {
         guard let webView = await ready(), let world else { return .failed }
         do {
             webView.frame = NSRect(origin: .zero, size: MermaidPage.layoutSize)
-            let reply = try await webView.callAsyncJavaScript(MermaidPage.renderScript, arguments: ["source": source, "dark": isDark],
+            let reply = try await webView.callAsyncJavaScript(MermaidPage.renderScript, arguments: ["source": key.source, "dark": key.isDark],
                                                               in: nil, contentWorld: world)
             guard let measured = MermaidPage.Measured(reply as? [String: Any]), let pixelScale = measured.pictureScale(),
                   self.webView === webView else { return .failed }
@@ -82,7 +82,11 @@ private final class MermaidRenderer: NSObject, MermaidRendering, WKNavigationDel
                 MermaidDiagrams.png(bitmap.image, scale: CGFloat(bitmap.image.width) / size.width)
             }.value
             guard let png else { return .failed }
-            return .diagram(MermaidDiagram(png: png, size: size))
+            let diagram = MermaidDiagram(png: png, size: size)
+            guard key.isOpaque else { return .diagram(diagram) }
+            guard let opaque = await diagram.opaquePNG(isDark: key.isDark) else { return .failed }
+            let margin = 2 * MermaidPage.opaqueMargin
+            return .diagram(MermaidDiagram(png: opaque, size: CGSize(width: size.width + margin, height: size.height + margin)))
         } catch {
             return .failed
         }

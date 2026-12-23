@@ -162,11 +162,24 @@ final class AnswerPictures {
     private func drawn(_ bitmap: BitmapImage, _ place: Place) -> UIElement {
         guard case let .image(url) = place.target else { return chip(place) }
         let picture = ConversationPicture(key: url.absoluteString, name: place.picture.label, source: .url(url))
-        return Self.button(bitmap, picture, link: link(place.picture), links: links)
+        return Self.button(bitmap, picture, link: link(place.picture), links: links) { [weak self] root in
+            self?.open(url, over: root)
+        }
+    }
+
+    private func open(_ url: URL, over root: XamlRoot?) {
+        var items: [ImageViewer.Item] = [], index = 0
+        for place in places {
+            guard case let .image(shown) = place.target, case .shown? = place.reading?.state else { continue }
+            if shown == url { index = items.count }
+            let picture = ConversationPicture(key: shown.absoluteString, name: place.picture.label, source: .url(shown))
+            items.append(ImageViewer.Item(picture))
+        }
+        ImageViewer.open(items, at: index, over: root)
     }
 
     static func button(_ bitmap: BitmapImage, _ picture: ConversationPicture, link: URL? = nil,
-                       links: ConversationLinks = ConversationLinks()) -> Button {
+                       links: ConversationLinks = ConversationLinks(), open: @escaping @MainActor (XamlRoot?) -> Void) -> Button {
         let image = Image()
         image.source = bitmap
         image.stretch = .uniform
@@ -189,8 +202,8 @@ final class AnswerPictures {
         button.verticalContentAlignment = .stretch
         try? AutomationProperties.setName(button, picture.name)
         try? ToolTipService.setToolTip(button, L10n.string("View the image"))
-        button.click.addHandler { sender, _ in ConversationImages.preview(picture, over: (sender as? UIElement)?.xamlRoot) }
-        button.contextFlyout = menu(for: picture, link: link, links: links)
+        button.click.addHandler { sender, _ in open((sender as? UIElement)?.xamlRoot) }
+        button.contextFlyout = menu(for: picture, link: link, links: links, open: open)
         return button
     }
 
@@ -198,16 +211,16 @@ final class AnswerPictures {
         picture.target(in: links.openFile == nil ? nil : links.workspace).flatMap(links.target)
     }
 
-    private static func menu(for picture: ConversationPicture, link: URL?, links: ConversationLinks) -> MenuFlyout {
+    private static func menu(for picture: ConversationPicture, link: URL?, links: ConversationLinks,
+                             open: @escaping @MainActor (XamlRoot?) -> Void) -> MenuFlyout {
         let menu = MenuFlyout()
+        let root = ImageActions.root(of: menu)
         if let link {
             menu.items.append(TaskActions.item(L10n.string("Open Link")) { links.open(link) })
             menu.items.append(MenuFlyoutSeparator())
         }
-        let view = MenuFlyoutItem()
-        view.text = L10n.string("View the image")
-        view.click.addHandler { sender, _ in ConversationImages.preview(picture, over: (sender as? UIElement)?.xamlRoot) }
-        menu.items.append(view)
+        menu.items.append(TaskActions.item(L10n.string("View the image")) { open(root()) })
+        ImageActions.add(to: menu, name: picture.name, root: root) { await picture.originalData() }
         guard let file = picture.file else { return menu }
         menu.items.append(MenuFlyoutSeparator())
         let rest: [(String, @MainActor () -> Void)] = [

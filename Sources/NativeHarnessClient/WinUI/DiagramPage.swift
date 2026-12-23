@@ -11,12 +11,12 @@ extension MermaidDiagrams {
 private final class DiagramRenderer: MermaidRendering {
     private var page: DiagramPage?
 
-    func draw(_ source: String, isDark: Bool) async -> MermaidDiagrams.Result {
+    func draw(_ key: MermaidDiagrams.Key) async -> MermaidDiagrams.Result {
         let page = page.flatMap { $0.isClosed ? nil : $0 } ?? DiagramPage()
         self.page = page
         let started = ContinuousClock.now
         do {
-            let diagram = try await page.draw(source, isDark: isDark)
+            let diagram = try await page.draw(key)
             let size = diagram.map {
                 "\(Int(saturating: $0.size.width))x\(Int(saturating: $0.size.height)), \($0.png.count) bytes"
             } ?? "not one"
@@ -46,29 +46,42 @@ private final class DiagramPage {
     private let parking = WebPageParking()
     private var core: CoreWebView2?
     private var world: Int?
+    private var isOpaque = false
     private var loaded: CheckedContinuation<Bool, Never>?
     private(set) var isClosed = false
 
-    func draw(_ source: String, isDark: Bool) async throws -> MermaidDiagram? {
+    func draw(_ key: MermaidDiagrams.Key) async throws -> MermaidDiagram? {
         if world == nil { try await open() }
         guard let core, let world else { throw WebPageHostError.noPage }
         let layout = MermaidPage.layoutSize
         try await setSize(layout, scale: MermaidPage.pictureScale, of: core)
         let reply = try await call(core, "Runtime.callFunctionOn", [
             "functionDeclaration": "async function(source, dark) {\(MermaidPage.renderScript)}",
-            "arguments": [["value": source], ["value": isDark]],
+            "arguments": [["value": key.source], ["value": key.isDark]],
             "executionContextId": world, "awaitPromise": true, "returnByValue": true
         ])
         let result = Self.fields(reply)["result"] as? [String: Any]
         guard let measured = MermaidPage.Measured(result?["value"] as? [String: Any]),
               let scale = measured.pictureScale(longestSide: Self.longestSide) else { return nil }
-        let size = measured.size
+        let margin = key.isOpaque ? MermaidPage.opaqueMargin : 0
+        let size = CGSize(width: measured.size.width + 2 * margin, height: measured.size.height + 2 * margin)
+        if key.isOpaque || isOpaque { try await setBackground(key, of: core, in: world) }
         try await setSize(CGSize(width: max(layout.width, size.width), height: max(layout.height, size.height)), scale: scale, of: core)
         let shot = try await call(core, "Page.captureScreenshot", [
             "format": "png", "captureBeyondViewport": true,
             "clip": ["x": 0, "y": 0, "width": Double(size.width), "height": Double(size.height), "scale": 1]
         ])
         return await Self.picture(in: shot).map { MermaidDiagram(png: $0, size: size) }
+    }
+
+    private func setBackground(_ key: MermaidDiagrams.Key, of core: CoreWebView2, in world: Int) async throws {
+        isOpaque = key.isOpaque
+        _ = try await call(core, "Runtime.callFunctionOn", [
+            "functionDeclaration": "function(margin, color) {\(MermaidPage.backgroundScript)}",
+            "arguments": [["value": Double(key.isOpaque ? MermaidPage.opaqueMargin : 0)],
+                          ["value": key.isOpaque ? MermaidPage.background(isDark: key.isDark) : "transparent"]],
+            "executionContextId": world, "returnByValue": true
+        ])
     }
 
     func close() {

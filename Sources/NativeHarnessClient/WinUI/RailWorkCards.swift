@@ -274,7 +274,7 @@ extension RailCards {
         guard case let .computer(frame) = preview.source else { return nil }
         let picture = ConversationPicture(key: frame.id, name: preview.title, source: .data(frame.data))
         let image = Border()
-        image.child = ConversationImages.tile(picture, isOneOfSeveral: true)
+        image.child = ConversationImages.tile(at: 0, of: [picture])
         image.maxHeight = 156
         let caption = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.circleFill, size: 6,
                                                                     brush: SidebarStyle.green.brush),

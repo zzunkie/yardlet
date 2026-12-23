@@ -10,13 +10,13 @@ final class WindowsDiagramTests: XCTestCase {
         var isBusy = false
         var delay: Duration = .milliseconds(20)
 
-        func draw(_ source: String, isDark: Bool) async -> MermaidDiagrams.Result {
+        func draw(_ key: MermaidDiagrams.Key) async -> MermaidDiagrams.Result {
             XCTAssertFalse(isBusy, "one diagram at a time")
             isBusy = true
-            drawn.append(source)
+            drawn.append(key.source)
             try? await Task.sleep(for: delay)
             isBusy = false
-            guard source != "broken" else { return .failed }
+            guard key.source != "broken" else { return .failed }
             return .diagram(MermaidDiagram(png: Data(count: 100), size: CGSize(width: 10, height: 5)))
         }
 

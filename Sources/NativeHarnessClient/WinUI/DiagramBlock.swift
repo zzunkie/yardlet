@@ -119,6 +119,9 @@ final class DiagramBlock {
         menu.items.append(TaskActions.item(L10n.string("Expand diagram")) { [weak self] in self?.expand() })
         menu.items.append(TaskActions.item(L10n.string("Show source")) { [weak self] in self?.showSource() })
         menu.items.append(TaskActions.item(L10n.string("Copy code")) { [source] in ConversationStyle.copy(source) })
+        ImageActions.add(to: menu, name: L10n.string("Diagram"), root: { [weak self] in self?.frame.xamlRoot }) { [weak self] in
+            await self?.opaque()()
+        }
         return menu
     }
 
@@ -128,9 +131,18 @@ final class DiagramBlock {
     }
 
     private func expand() {
-        guard let diagram else { return }
-        ConversationImages.preview(ConversationPicture(key: source, name: L10n.string("Diagram"), source: .data(diagram.png)),
-                                   over: frame.xamlRoot)
+        guard diagram != nil else { return }
+        let item = ImageViewer.Item(name: L10n.string("Diagram"), pixelsPerPoint: Double(MermaidPage.pictureScale), load: opaque())
+        ImageViewer.open([item], over: frame.xamlRoot)
+    }
+
+    private func opaque() -> @MainActor () async -> Data? {
+        var key = key
+        key.isOpaque = true
+        return { [key] in
+            guard case let .diagram(diagram)? = await MermaidDiagrams.shared.result(for: key) else { return nil }
+            return diagram.png
+        }
     }
 
     private func moved(isNear: Bool) {

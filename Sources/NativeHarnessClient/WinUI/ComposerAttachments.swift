@@ -277,6 +277,7 @@ final class ComposerAttachments {
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.child = image
+        ConversationImages.opensViewer(frame, [ConversationPicture(key: url.absoluteString, name: name, source: .url(url))], at: 0)
         let tile = Grid()
         tile.width = side
         tile.height = side

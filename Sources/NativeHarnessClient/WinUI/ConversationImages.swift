@@ -11,7 +11,7 @@ enum ConversationImages {
                                 source: image.url.map { .url($0) })
         }
         let side = 80.0
-        let tiles: [UIElement] = pictures.map { picture in
+        let tiles: [UIElement] = pictures.enumerated().map { index, picture in
             guard let bitmap = bitmap(for: picture, decodeHeight: Int32(side * 2)) else { return nameChip(picture.name) }
             let image = Image()
             image.source = bitmap
@@ -20,7 +20,7 @@ enum ConversationImages {
             let frame = framed(image, corner: 8, name: picture.name)
             frame.width = side
             frame.height = side
-            opensPreview(frame, picture)
+            opensViewer(frame, pictures, at: index)
             return frame
         }
         let rows = StackPanel()
@@ -66,65 +66,44 @@ enum ConversationImages {
         guard !pictures.isEmpty else { return nil }
         let stack = StackPanel()
         stack.spacing = 8
-        for picture in pictures { stack.children.append(tile(picture, isOneOfSeveral: pictures.count > 1)) }
+        for index in pictures.indices { stack.children.append(tile(at: index, of: pictures)) }
         return stack
     }
 
-    static func tile(_ picture: ConversationPicture, isOneOfSeveral: Bool) -> UIElement {
+    static func tile(at index: Int, of pictures: [ConversationPicture]) -> UIElement {
+        let picture = pictures[index]
         guard let bitmap = bitmap(for: picture, decodeHeight: nil) else { return nameChip(picture.name) }
         let image = Image()
         image.source = bitmap
         image.stretch = .uniform
-        image.maxHeight = isOneOfSeveral ? 240 : 320
+        image.maxHeight = pictures.count > 1 ? 240 : 320
         image.imageOpened.addHandler { sender, _ in
             guard let shown = sender as? Image, bitmap.pixelWidth > 0 else { return }
             shown.maxWidth = Double(bitmap.pixelWidth)
         }
         let frame = framed(image, corner: 8, name: picture.name)
         frame.horizontalAlignment = .left
-        opensPreview(frame, picture)
+        opensViewer(frame, pictures, at: index)
         return frame
     }
 
-    private static func opensPreview(_ frame: Border, _ picture: ConversationPicture) {
+    static func opensViewer(_ frame: Border, _ pictures: [ConversationPicture], at index: Int) {
+        let picture = pictures[index]
         frame.tapped.addHandler { sender, args in
             args?.handled = true
-            preview(picture, over: (sender as? UIElement)?.xamlRoot)
+            view(pictures, at: index, over: (sender as? UIElement)?.xamlRoot)
         }
+        let menu = MenuFlyout()
+        let root = ImageActions.root(of: menu)
+        menu.items.append(TaskActions.item(L10n.string("View the image")) { view(pictures, at: index, over: root()) })
+        ImageActions.add(to: menu, name: picture.name, root: root) { await picture.originalData() }
+        frame.contextFlyout = menu
     }
 
-    private static var isPreviewing = false
-
-    static func preview(_ picture: ConversationPicture, over root: XamlRoot?) {
-        guard !isPreviewing, let root, let bitmap = bitmap(for: picture, decodeHeight: nil) else { return }
-        isPreviewing = true
-        let width = Double(root.size.width), height = Double(root.size.height)
-        let scale = DisplayScale.atLeastOne(Double(root.rasterizationScale))
-        let image = Image()
-        image.source = bitmap
-        image.stretch = .uniform
-        image.horizontalAlignment = .center
-        image.verticalAlignment = .center
-        image.maxWidth = max(240, width - 160)
-        image.maxHeight = max(200, height - 220)
-        image.imageOpened.addHandler { sender, _ in
-            guard let shown = sender as? Image, bitmap.pixelWidth > 0, bitmap.pixelHeight > 0 else { return }
-            shown.maxWidth = min(shown.maxWidth, Double(bitmap.pixelWidth) / scale)
-            shown.maxHeight = min(shown.maxHeight, Double(bitmap.pixelHeight) / scale)
-        }
-        try? AutomationProperties.setName(image, picture.name)
-        let dialog = ContentDialog()
-        dialog.title = picture.name
-        dialog.content = image
-        dialog.closeButtonText = L10n.string("Close")
-        dialog.xamlRoot = root
-        _ = dialog.resources?.insert("ContentDialogMaxWidth", max(548, width - 96))
-        _ = dialog.resources?.insert("ContentDialogMaxHeight", max(400, height - 64))
-        QAEventLog.shared.write("image preview: \(picture.name)")
-        Task {
-            _ = try? await dialog.showAsync()?.get()
-            isPreviewing = false
-        }
+    private static func view(_ pictures: [ConversationPicture], at index: Int, over root: XamlRoot?) {
+        let shown = pictures.indices.filter { pictures[$0].canShow }
+        guard let start = shown.firstIndex(of: index) else { return }
+        ImageViewer.open(shown.map { ImageViewer.Item(pictures[$0]) }, at: start, over: root)
     }
 
     private static func centerCrop(_ image: Image) {

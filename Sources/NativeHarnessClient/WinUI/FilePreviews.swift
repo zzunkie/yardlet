@@ -27,7 +27,7 @@ enum FilePreviews {
         case .failed: place.child = unavailable()
         case let .shown(bitmap, size):
             let picture = ConversationPicture(key: url.absoluteString, name: name, source: .url(url))
-            let button = AnswerPictures.button(bitmap, picture)
+            let button = AnswerPictures.button(bitmap, picture) { root in ImageViewer.open([ImageViewer.Item(picture)], over: root) }
             button.maxWidth = Double(size.width)
             button.maxHeight = Double(size.height)
             button.horizontalAlignment = .center

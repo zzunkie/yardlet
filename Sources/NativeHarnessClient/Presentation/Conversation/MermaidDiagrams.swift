@@ -12,7 +12,7 @@ final class MermaidDiagram: Sendable {
 
 @MainActor
 protocol MermaidRendering: AnyObject {
-    func draw(_ source: String, isDark: Bool) async -> MermaidDiagrams.Result
+    func draw(_ key: MermaidDiagrams.Key) async -> MermaidDiagrams.Result
     func tearDown()
 }
 
@@ -21,6 +21,7 @@ final class MermaidDiagrams {
     struct Key: Hashable, Sendable {
         let source: String
         let isDark: Bool
+        var isOpaque = false
     }
 
     enum Result: Sendable {
@@ -168,7 +169,7 @@ extension MermaidDiagrams {
         let outcome = Outcome()
         return await withCheckedContinuation { continuation in
             outcome.continuation = continuation
-            let drawing = Task { outcome.finish(await renderer.draw(key.source, isDark: key.isDark)) }
+            let drawing = Task { outcome.finish(await renderer.draw(key)) }
             outcome.watchdog = Task { [limit = limits.render] in
                 try? await Task.sleep(for: limit)
                 guard !Task.isCancelled else { return }
@@ -185,6 +186,9 @@ enum MermaidPage {
     static let layoutSize = CGSize(width: 768, height: 600)
     static let pictureScale: CGFloat = 2
     static let maximumPixels: CGFloat = 16_000_000
+    static let opaqueMargin: CGFloat = 16
+
+    static func background(isDark: Bool) -> String { isDark ? "#131313" : "#fefefe" }
 
     struct Measured: Equatable {
         let size: CGSize
@@ -226,6 +230,12 @@ enum MermaidPage {
         <body><div id="diagram"></div></body></html>
         """
     }
+
+    static let backgroundScript = """
+    const out = document.getElementById('diagram');
+    document.documentElement.style.background = color;
+    out.style.left = out.style.top = margin + 'px';
+    """
 
     static let renderScript = """
     const out = document.getElementById('diagram');
