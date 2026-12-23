@@ -7,25 +7,28 @@ final class ConversationPieces {
     private struct Piece {
         let source: any Equatable
         let element: UIElement
+        let texts: FindableTexts
         var message: ConversationAgentMessage? = nil
     }
 
     private var kept: [String: Piece] = [:]
     private var used: [String: Piece] = [:]
 
-    func element<Source: Equatable>(_ id: String, from source: Source, make: () -> UIElement?) -> UIElement? {
+    func element<Source: Equatable>(_ id: String, from source: Source,
+                                    make: (FindableTexts) -> UIElement?) -> (element: UIElement, texts: FindableTexts)? {
         let id = unused(id)
         if let piece = kept[id], piece.source as? Source == source {
             used[id] = piece
-            return piece.element
+            return (piece.element, piece.texts)
         }
-        guard let element = make() else { return nil }
-        used[id] = Piece(source: source, element: element)
-        return element
+        let texts = FindableTexts()
+        guard let element = make(texts) else { return nil }
+        used[id] = Piece(source: source, element: element, texts: texts)
+        return (element, texts)
     }
 
     func message(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool,
-                 harness: HarnessKind) -> UIElement {
+                 harness: HarnessKind) -> ConversationAgentMessage {
         let id = unused("message:" + item.id)
         let label = ConversationAgentMessage.label(item, isCommentary: isCommentary)
         let message: ConversationAgentMessage
@@ -35,8 +38,8 @@ final class ConversationPieces {
         } else {
             message = ConversationAgentMessage(text, label: label, isStreaming: isStreaming, harness: harness)
         }
-        used[id] = Piece(source: label, element: message.view, message: message)
-        return message.view
+        used[id] = Piece(source: label, element: message.view, texts: message.texts, message: message)
+        return message
     }
 
     func finishDrawing() {
@@ -58,6 +61,7 @@ final class ConversationPieces {
 @MainActor
 final class ConversationAgentMessage {
     let view = Grid()
+    let texts: FindableTexts
     private let copy: Button
     private let markdown: GrowingMarkdown
     private let shown: Shown
@@ -73,7 +77,8 @@ final class ConversationAgentMessage {
         let dialect = TranscriptMarkdownDialect(messagesOf: harness)
         let shown = Shown(text)
         self.shown = shown
-        markdown = GrowingMarkdown(text, dialect: dialect)
+        texts = FindableTexts()
+        markdown = GrowingMarkdown(text, dialect: dialect, texts: texts)
         copy = ConversationStyle.copyButton(L10n.string("Copy response")) { dialect.copyText(shown.text) }
         copy.visibility = isStreaming ? .collapsed : .visible
         let body = StackPanel()

@@ -124,6 +124,14 @@ final class RemoteHostDetail {
         if !followsModel { ownSelection = .none }
     }
 
+    func openFind() -> Bool {
+        showing == .task && pane.openFind()
+    }
+
+    func findNext(backward: Bool) -> Bool {
+        showing == .task && pane.findNext(backward: backward)
+    }
+
     func showNewTask(projectID: String?) {
         guard model.newTask != nil else { return }
         if showing == .newTask, selection == .newTask {

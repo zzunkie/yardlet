@@ -81,7 +81,7 @@ struct ConversationFindBar: View {
                                shortcut: MacShortcut.nextResult.binding, action: find.next)
                         .disabled(!find.hasMatches)
                     Spacer(minLength: 8)
-                    Text(statusText)
+                    Text(find.statusText)
                         .font(.system(size: 12 * interfaceScale))
                         .monospacedDigit()
                         .foregroundStyle(.secondary)
@@ -115,16 +115,6 @@ struct ConversationFindBar: View {
                 editor.selectAll(nil)
             }
         }
-    }
-
-    private var statusText: String {
-        guard let result = find.currentResult else { return "" }
-        guard !result.matches.isEmpty else { return L10n.string("0 results") }
-        let active = Int64((find.activeIndex ?? 0) + 1)
-        let count = Int64(result.matches.count)
-        return result.isCapped
-            ? L10n.format("%lld / %lld+ results", active, count)
-            : L10n.format("%lld / %lld results", active, count)
     }
 
     private var fieldHasMarkedText: Bool {
@@ -181,18 +171,9 @@ enum ConversationFindStyle {
             let isCurrent = index == current
             text[marked][AttributeScopes.SwiftUIAttributes.BackgroundColorAttribute.self] =
                 isCurrent ? activeColor(scheme) : matchColor(scheme)
-            if isCurrent { fraction = position(of: range, in: plain as NSString, byLine: byLine) }
+            if isCurrent { fraction = ConversationFindEngine.position(of: range, in: plain as NSString, byLine: byLine) }
         }
         return fraction
-    }
-
-    private static func position(of range: NSRange, in text: NSString, byLine: Bool) -> Double {
-        guard text.length > 0 else { return 0.5 }
-        guard byLine else { return (Double(range.location) + Double(range.length) / 2) / Double(text.length) }
-        let before = text.substring(to: range.location)
-        let line = before.reduce(0) { $1.isNewline ? $0 + 1 : $0 }
-        let lines = (text as String).reduce(1) { $1.isNewline ? $0 + 1 : $0 }
-        return (Double(line) + 0.5) / Double(lines)
     }
 }
 

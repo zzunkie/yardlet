@@ -5,6 +5,13 @@ enum ConversationFindSegmentKey: Hashable, Sendable {
     case text
     case block([Int])
     case cell([Int], row: Int?, column: Int)
+
+    var block: Int? {
+        switch self {
+        case .text: nil
+        case let .block(path), let .cell(path, _, _): path.first
+        }
+    }
 }
 
 struct ConversationFindSegment: Equatable, Sendable {
@@ -139,6 +146,15 @@ enum ConversationFindEngine {
             location = NSMaxRange(found)
         }
         return ranges
+    }
+
+    static func position(of range: NSRange, in text: NSString, byLine: Bool = false) -> Double {
+        guard text.length > 0 else { return 0.5 }
+        guard byLine else { return (Double(range.location) + Double(range.length) / 2) / Double(text.length) }
+        let before = text.substring(to: range.location)
+        let line = before.reduce(0) { $1.isNewline ? $0 + 1 : $0 }
+        let lines = (text as String).reduce(1) { $1.isNewline ? $0 + 1 : $0 }
+        return (Double(line) + 0.5) / Double(lines)
     }
 
     static func segments(for body: ConversationFindUnit.Body) -> [ConversationFindSegment] {
@@ -281,6 +297,16 @@ final class ConversationFindModel {
     }
 
     var hasMatches: Bool { !(result?.matches.isEmpty ?? true) }
+
+    var statusText: String {
+        guard let result = currentResult else { return "" }
+        guard !result.matches.isEmpty else { return L10n.string("0 results") }
+        let active = Int64((activeIndex ?? 0) + 1)
+        let count = Int64(result.matches.count)
+        return result.isCapped
+            ? L10n.format("%lld / %lld+ results", active, count)
+            : L10n.format("%lld / %lld results", active, count)
+    }
 
     func open(selection: String? = nil, returnFocus: (@MainActor () -> Bool)? = nil) {
         if !isPresented {

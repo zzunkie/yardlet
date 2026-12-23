@@ -1,4 +1,6 @@
 import Foundation
+import Observation
+@preconcurrency import WindowsFoundation
 import WinUI
 
 @MainActor
@@ -35,6 +37,11 @@ final class ConversationTimeline {
     private var actionsChanged = false
     var notices: TaskProviderNotices?
     private var limitState: LimitState?
+    private let findBar = ConversationFindBar()
+    private var finds: [String: ConversationFindModel] = [:]
+    private var find = ConversationFindModel()
+    private var findGeneration = 0
+    private var scrolledTo: ConversationFindScrollRequest?
 
     init(answersFromComposer: Bool = false) {
         self.answersFromComposer = answersFromComposer
@@ -47,6 +54,7 @@ final class ConversationTimeline {
         view.children.append(history)
         try? Grid.setRow(dock.view, 1)
         view.children.append(dock.view)
+        view.children.append(findBar.view)
         stack.spacing = ConversationStyle.turnSpacing
         stack.padding = Thickness(left: WindowsTheme.conversationInset, top: ConversationStyle.topPadding,
                                   right: WindowsTheme.conversationInset, bottom: ConversationStyle.bottomPadding)
@@ -65,6 +73,65 @@ final class ConversationTimeline {
         stack.children.append(loadMore)
         stack.children.append(turnsPanel)
         history.content = stack
+        followFind()
+    }
+
+    func openFind(returnFocus: @escaping @MainActor () -> Void) -> Bool {
+        guard conversationID != nil, let shown else { return false }
+        find.open {
+            returnFocus()
+            return true
+        }
+        find.updateSource(.conversation(shown.presentation))
+        return true
+    }
+
+    func findNext(backward: Bool) -> Bool {
+        guard find.isPresented else { return false }
+        if backward { find.previous() } else { find.next() }
+        return true
+    }
+
+    private func useFind(of conversationID: String?) {
+        find = conversationID.map { id in
+            let find = finds[id] ?? ConversationFindModel()
+            finds[id] = find
+            return find
+        } ?? ConversationFindModel()
+        followFind()
+    }
+
+    private func followFind() {
+        findBar.show(find)
+        findGeneration += 1
+        let current = findGeneration
+        let (query, active, scroll) = withObservationTracking {
+            (find.result?.query, find.activeMatch, find.scrollRequest)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.findGeneration == current else { return }
+                self.followFind()
+            }
+        }
+        for element in drawn.values { element.mark(query, active: active) }
+        guard scroll != scrolledTo else { return }
+        scrolledTo = scroll
+        if let active { show(active) }
+    }
+
+    private func show(_ match: ConversationFindMatch) {
+        guard let shown else { return }
+        while window.hides(match.scrollID, in: shown.presentation) { window = window.widened() }
+        if drawn[match.scrollID] == nil {
+            show(shown.presentation, conversationID: conversationID, requestNote: shown.requestNote)
+        }
+        guard let element = drawn[match.scrollID] else { return }
+        let place = element.place(of: match)
+        try? view.updateLayout()
+        let target: FrameworkElement = place?.block ?? element.view
+        let inside = Point(x: 0, y: Float(target.actualHeight * (place?.fraction ?? 0)))
+        guard let top = try? target.transformToVisual(stack)?.transformPoint(inside).y else { return }
+        _ = try? history.changeView(nil, max(0, Double(top) - history.viewportHeight / 2), nil, false)
     }
 
     func show(_ presentation: ConversationPresentation?, conversationID: String?, placeholder: String? = nil,
@@ -80,6 +147,7 @@ final class ConversationTimeline {
             order = []
             cards = [:]
             questionCards = [:]
+            useFind(of: conversationID)
         }
         guard let presentation, !presentation.turns.isEmpty else {
             shown = nil
@@ -108,6 +176,7 @@ final class ConversationTimeline {
         let windowed = window.apply(to: presentation)
         loadMore.visibility = windowed.earlier != .none && (loadEarlier != nil || windowed.earlier.isLocal) ? .visible : .collapsed
         draw(windowed, requestNote: requestNote)
+        if find.isPresented { find.updateSource(.conversation(presentation)) }
     }
 
     private func fitColumn() {
@@ -160,7 +229,9 @@ final class ConversationTimeline {
                 }
                 next[turn.id] = element
             } else {
-                next[turn.id] = ConversationTurnElement(turn: turn, context: context)
+                let element = ConversationTurnElement(turn: turn, context: context)
+                if let query = find.result?.query { element.mark(query, active: find.activeMatch) }
+                next[turn.id] = element
             }
         }
         questionCards = questionCards.filter { activeQuestionKeys.contains($0.key) }

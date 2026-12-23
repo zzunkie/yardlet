@@ -6,10 +6,12 @@ import WinUI
 final class GrowingMarkdown {
     let view = StackPanel()
     private let dialect: TranscriptMarkdownDialect
+    private let place: MarkdownView.Place
     private var shown: [(block: TranscriptMarkdownBlock, element: UIElement?)] = []
 
-    init(_ markdown: String, dialect: TranscriptMarkdownDialect) {
+    init(_ markdown: String, dialect: TranscriptMarkdownDialect, texts: FindableTexts) {
         self.dialect = dialect
+        place = MarkdownView.Place(texts: texts)
         view.spacing = WindowsTheme.proseBlockSpacing
         show(markdown)
     }
@@ -19,8 +21,9 @@ final class GrowingMarkdown {
         let same = zip(blocks, shown).prefix { $0 == $1.block }.count
         for old in shown[same...] where old.element != nil { view.children.removeAtEnd() }
         shown.removeSubrange(same...)
-        for block in blocks[same...] {
-            let element = MarkdownView.element(block, tone: .primary)
+        place.texts?.removeBlocks(from: same)
+        for (index, block) in blocks.enumerated().dropFirst(same) {
+            let element = MarkdownView.element(block, tone: .primary, at: place.inside(index))
             if let element { view.children.append(element) }
             shown.append((block, element))
         }
@@ -29,24 +32,39 @@ final class GrowingMarkdown {
 
 @MainActor
 enum MarkdownView {
-    static func element(_ markdown: String, dialect: TranscriptMarkdownDialect = .standard) -> StackPanel {
-        stack(TranscriptMarkdownDocument(markdown, dialect: dialect).blocks, tone: .primary)
+    fileprivate struct Place {
+        var texts: FindableTexts?
+        var path: [Int] = []
+
+        func inside(_ index: Int) -> Place { Place(texts: texts, path: path + [index]) }
+
+        @MainActor
+        func mark(_ block: TextBlock, _ text: String, byLine: Bool = false) {
+            texts?.add(block, at: .block(path), showing: text, byLine: byLine)
+        }
+    }
+
+    static func element(_ markdown: String, dialect: TranscriptMarkdownDialect = .standard,
+                        texts: FindableTexts? = nil) -> StackPanel {
+        stack(TranscriptMarkdownDocument(markdown, dialect: dialect).blocks, tone: .primary, at: Place(texts: texts))
     }
 
     private static func stack(_ blocks: [TranscriptMarkdownBlock], tone: ConversationStyle.Tone,
-                              spacing: Double = WindowsTheme.proseBlockSpacing) -> StackPanel {
+                              spacing: Double = WindowsTheme.proseBlockSpacing, at place: Place) -> StackPanel {
         let panel = StackPanel()
         panel.spacing = spacing
-        for block in blocks {
-            if let element = element(block, tone: tone) { panel.children.append(element) }
+        for (index, block) in blocks.enumerated() {
+            if let element = element(block, tone: tone, at: place.inside(index)) { panel.children.append(element) }
         }
         return panel
     }
 
-    fileprivate static func element(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone) -> UIElement? {
+    fileprivate static func element(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone, at place: Place) -> UIElement? {
         switch block {
         case let .paragraph(content):
-            return text(content, tone: tone)
+            let words = text(content, tone: tone)
+            place.mark(words, content.plainText)
+            return words
         case let .heading(level, content):
             let (size, weight): (Double, UInt16) = switch level {
             case 1: (17, 600)
@@ -56,25 +74,27 @@ enum MarkdownView {
             }
             let heading = text(content, size: size, tone: tone)
             heading.fontWeight = UWP.FontWeight(weight: weight)
+            place.mark(heading, content.plainText)
             if level <= 2 { heading.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0) }
             return heading
         case let .unorderedList(items, isLoose):
-            return list(items.map { ($0.checked.map { $0 ? "☑" : "☐" } ?? "•", $0) }, isLoose: isLoose, tone: tone)
+            return list(items.map { ($0.checked.map { $0 ? "☑" : "☐" } ?? "•", $0) }, isLoose: isLoose, tone: tone, at: place)
         case let .orderedList(start, items, isLoose):
-            return list(items.enumerated().map { ("\(start + $0.offset).", $0.element) }, isLoose: isLoose, tone: tone)
+            return list(items.enumerated().map { ("\(start + $0.offset).", $0.element) }, isLoose: isLoose, tone: tone,
+                        at: place)
         case let .blockQuote(blocks):
             let quote = Border()
             quote.borderThickness = Thickness(left: 3, top: 0, right: 0, bottom: 0)
             quote.borderBrush = WindowsTheme.strongSeparator.brush
             quote.padding = Thickness(left: 13, top: 0, right: 0, bottom: 0)
-            quote.child = stack(blocks, tone: .secondary)
+            quote.child = stack(blocks, tone: .secondary, at: place)
             return quote
         case let .code(language, code):
-            return codeBlock(language: language, code: code)
+            return codeBlock(language: language, code: code, at: place)
         case let .mermaid(code):
-            return codeBlock(language: "mermaid", code: code)
+            return codeBlock(language: "mermaid", code: code, at: place)
         case let .table(headers, rows, alignments):
-            return table(headers: headers, rows: rows, alignments: alignments, tone: tone)
+            return table(headers: headers, rows: rows, alignments: alignments, tone: tone, at: place)
         case .divider:
             let rule = Border()
             rule.height = 1
@@ -83,8 +103,10 @@ enum MarkdownView {
         case let .details(summary, _, blocks):
             let panel = StackPanel()
             panel.spacing = 6
-            panel.children.append(ConversationStyle.text(summary, tone: tone, semibold: true))
-            panel.children.append(stack(blocks, tone: tone))
+            let heading = ConversationStyle.text(summary, tone: tone, semibold: true)
+            place.mark(heading, summary)
+            panel.children.append(heading)
+            panel.children.append(stack(blocks, tone: tone, at: place))
             return panel
         case let .pictures(pictures):
             return text(TranscriptInlineContent(plainText: pictures.map(\.label).joined(separator: " ")), tone: .secondary)
@@ -126,7 +148,7 @@ enum MarkdownView {
     }
 
     private static func list(_ items: [(mark: String, item: TranscriptMarkdownListItem)], isLoose: Bool,
-                             tone: ConversationStyle.Tone) -> Grid {
+                             tone: ConversationStyle.Tone, at place: Place) -> Grid {
         let grid = Grid()
         grid.rowSpacing = isLoose ? WindowsTheme.proseBlockSpacing : ConversationStyle.proseLineSpacing
         let markColumn = ColumnDefinition()
@@ -144,7 +166,8 @@ enum MarkdownView {
             mark.margin = Thickness(left: 4, top: 0, right: 10, bottom: 0)
             try? Grid.setRow(mark, Int32(index))
             grid.children.append(mark)
-            let content = stack(entry.item.blocks, tone: tone, spacing: ConversationStyle.proseLineSpacing)
+            let content = stack(entry.item.blocks, tone: tone, spacing: ConversationStyle.proseLineSpacing,
+                                at: place.inside(index))
             try? Grid.setRow(content, Int32(index))
             try? Grid.setColumn(content, 1)
             grid.children.append(content)
@@ -155,7 +178,7 @@ enum MarkdownView {
     private static let tableInset: Double = 10
 
     private static func table(headers: [TranscriptInlineContent], rows: [[TranscriptInlineContent]],
-                              alignments: [TranscriptTableAlignment], tone: ConversationStyle.Tone) -> UIElement {
+                              alignments: [TranscriptTableAlignment], tone: ConversationStyle.Tone, at place: Place) -> UIElement {
         let grid = Grid()
         grid.padding = Thickness(left: tableInset, top: tableInset, right: tableInset, bottom: tableInset)
         grid.columnSpacing = Double(TranscriptTableWidths.columnSpacing)
@@ -174,6 +197,8 @@ enum MarkdownView {
             grid.rowDefinitions.append(row)
             for (column, cell) in cells.enumerated() {
                 let text = text(cell, size: ConversationStyle.calloutSize, tone: tone)
+                place.texts?.add(text, at: .cell(place.path, row: rowIndex == 0 ? nil : rowIndex - 1, column: column),
+                                 showing: cell.plainText)
                 text.textAlignment = switch alignments.indices.contains(column) ? alignments[column] : .leading {
                 case .leading: .left
                 case .center: .center
@@ -257,6 +282,10 @@ enum MarkdownView {
     }
 
     static func codeBlock(language: String?, code: String) -> UIElement {
+        codeBlock(language: language, code: code, at: Place())
+    }
+
+    private static func codeBlock(language: String?, code: String, at place: Place) -> UIElement {
         let title = ConversationStyle.text(language ?? L10n.string("Code"), size: ConversationStyle.codeTitleSize,
                                            tone: .secondary, selectable: false, wraps: false)
         title.fontFamily = ConversationStyle.codeFont()
@@ -276,6 +305,7 @@ enum MarkdownView {
 
         let window = TranscriptCodeWindow(code)
         let body = highlighted(window.text, language: language)
+        place.mark(body, window.text, byLine: true)
         let scroller = ScrollViewer()
         scroller.horizontalScrollBarVisibility = .auto
         scroller.horizontalScrollMode = .enabled
@@ -294,7 +324,9 @@ enum MarkdownView {
             more.fontSize = ConversationStyle.captionSize
             more.margin = Thickness(left: 6, top: 2, right: 6, bottom: 6)
             more.click.addHandler { sender, _ in
-                scroller.content = highlighted(code, language: language)
+                let whole = highlighted(code, language: language)
+                place.mark(whole, window.text, byLine: true)
+                scroller.content = whole
                 (sender as? HyperlinkButton)?.visibility = .collapsed
             }
             stack.children.append(rule())

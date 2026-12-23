@@ -183,9 +183,24 @@ final class MainWindow {
         }
         keys.openSettings = { [weak self] in self?.showSettings() }
         keys.findOnPage = { [weak self] in
-            guard let settings = self?.settings, settings.view.isLoaded else { return false }
-            settings.focusSearch()
-            return true
+            guard let self else { return false }
+            if let settings = self.settings, settings.view.isLoaded {
+                settings.focusSearch()
+                return true
+            }
+            switch self.shown {
+            case .task: return self.timeline.openFind { [weak self] in self?.composer.focus() }
+            case .remote: return self.shownHost.flatMap { self.hostDetails[$0] }?.openFind() ?? false
+            case .newTask, .other: return false
+            }
+        }
+        keys.findNext = { [weak self] backward in
+            guard let self else { return false }
+            switch self.shown {
+            case .task: return self.timeline.findNext(backward: backward)
+            case .remote: return self.shownHost.flatMap { self.hostDetails[$0] }?.findNext(backward: backward) ?? false
+            case .newTask, .other: return false
+            }
         }
         composer.onManageConnectors = { [weak self] adding in
             self?.showSettings()

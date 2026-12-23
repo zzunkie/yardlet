@@ -1,0 +1,84 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class FindableTexts {
+    static let match = ThemeColor(light: .rgba(1, 0.80, 0, 0.42), dark: .rgba(1, 0.84, 0.04, 0.34))
+    static let activeMatch = ThemeColor(light: .rgba(1, 0.58, 0, 0.62), dark: .rgba(1, 0.62, 0.04, 0.78))
+
+    private struct Entry {
+        let block: TextBlock
+        let shown: @MainActor () -> String
+        let unfold: (@MainActor () -> Void)?
+        let byLine: Bool
+    }
+
+    private var entries: [ConversationFindSegmentKey: Entry] = [:]
+    private var marked: Set<ConversationFindSegmentKey> = []
+    private var query: String?
+    private var active: ConversationFindLocation?
+
+    func add(_ block: TextBlock, at key: ConversationFindSegmentKey, showing shown: @autoclosure @escaping @MainActor () -> String,
+             byLine: Bool = false, unfold: (@MainActor () -> Void)? = nil) {
+        entries[key] = Entry(block: block, shown: shown, unfold: unfold, byLine: byLine)
+        marked.remove(key)
+        draw(key)
+    }
+
+    func removeBlocks(from index: Int) {
+        for key in entries.keys where key.block.map({ $0 >= index }) == true {
+            entries[key] = nil
+            marked.remove(key)
+        }
+    }
+
+    func mark(_ query: String?, active: ConversationFindLocation?) {
+        guard query != self.query || active != self.active else { return }
+        let changed = query == self.query ? [self.active?.key, active?.key].compactMap { $0 } : Array(entries.keys)
+        self.query = query
+        self.active = active
+        for key in Set(changed) { draw(key) }
+    }
+
+    func redraw() {
+        for key in entries.keys { draw(key) }
+    }
+
+    func place(of location: ConversationFindLocation) -> (block: TextBlock, fraction: Double)? {
+        guard let query, let entry = entries[location.key] else { return nil }
+        if let unfold = entry.unfold {
+            unfold()
+            draw(location.key)
+        }
+        let text = entry.shown()
+        let ranges = ConversationFindEngine.occurrences(of: query, in: text)
+        guard ranges.indices.contains(location.occurrence) else { return (entry.block, 0.5) }
+        return (entry.block, ConversationFindEngine.position(of: ranges[location.occurrence], in: text as NSString,
+                                                             byLine: entry.byLine))
+    }
+
+    private func draw(_ key: ConversationFindSegmentKey) {
+        guard let entry = entries[key] else { return }
+        if marked.remove(key) != nil { entry.block.textHighlighters?.clear() }
+        guard let query, !query.isEmpty else { return }
+        var others = ConversationFindEngine.occurrences(of: query, in: entry.shown())
+        guard !others.isEmpty else { return }
+        marked.insert(key)
+        if active?.key == key, let occurrence = active?.occurrence, others.indices.contains(occurrence) {
+            Self.highlight([others.remove(at: occurrence)], in: entry.block, color: Self.activeMatch)
+        }
+        Self.highlight(others, in: entry.block, color: Self.match)
+    }
+
+    private static func highlight(_ ranges: [NSRange], in block: TextBlock, color: ThemeColor) {
+        guard !ranges.isEmpty else { return }
+        let highlighter = TextHighlighter()
+        highlighter.background = color.brush
+        highlighter.foreground = WindowsTheme.text.brush
+        for range in ranges {
+            highlighter.ranges.append(TextRange(startIndex: Int32(range.location), length: Int32(range.length)))
+        }
+        block.textHighlighters?.append(highlighter)
+    }
+}

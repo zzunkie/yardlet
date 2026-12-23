@@ -51,6 +51,8 @@ final class ConversationTurnElement {
     private var heldFocus: [HeldFocus] = []
     private var suggestionCards: [String: TaskSuggestionCard] = [:]
     private var drawnSuggestions: Set<String> = []
+    private var findable: [String: FindableTexts] = [:]
+    private var found: (query: String?, active: ConversationFindMatch?) = (nil, nil)
 
     init(turn: ConversationTurn, context: ConversationTurnContext) {
         self.turn = turn
@@ -77,6 +79,7 @@ final class ConversationTurnElement {
         nextChildren = []
         heldFocus = []
         drawnSuggestions = []
+        findable = [:]
         liveDetail = nil
         limitReset?.cancel()
         limitReset = nil
@@ -125,7 +128,27 @@ final class ConversationTurnElement {
         for held in heldFocus { held.restore() }
         heldFocus = []
         suggestionCards = suggestionCards.filter { drawnSuggestions.contains($0.key) }
+        markFound()
         followTime()
+    }
+
+    func mark(_ query: String?, active: ConversationFindMatch?) {
+        found = (query, active)
+        markFound()
+    }
+
+    private func markFound() {
+        for (id, texts) in findable {
+            texts.mark(found.query, active: found.active?.unitID == id ? found.active?.location : nil)
+        }
+    }
+
+    func place(of match: ConversationFindMatch) -> (block: TextBlock, fraction: Double)? {
+        if match.revealID != nil, turn.foldsWork, !showsWorkDetails, findable[match.unitID] == nil {
+            showsWorkDetails = true
+            draw()
+        }
+        return findable[match.unitID]?.place(of: match.location)
     }
 
     private func put(_ element: UIElement) {
@@ -133,7 +156,20 @@ final class ConversationTurnElement {
     }
 
     private func put<Source: Equatable>(_ id: String, from source: Source, make: () -> UIElement?) {
-        if let element = pieces.element(id, from: source, make: make) { put(element) }
+        if let piece = pieces.element(id, from: source, make: { _ in make() }) { put(piece.element) }
+    }
+
+    private func put<Source: Equatable>(_ item: ConversationItem, from source: Source, make: (FindableTexts) -> UIElement?) {
+        guard let piece = pieces.element("item:" + item.id, from: source, make: make) else { return }
+        findable[item.id] = piece.texts
+        put(piece.element)
+    }
+
+    private func put(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool) {
+        let message = pieces.message(item, text: text, isCommentary: isCommentary, isStreaming: isStreaming,
+                                     harness: context.harness)
+        findable[item.id] = message.texts
+        put(message.view)
     }
 
     private func place(_ card: CodexQuestionCard) {
@@ -155,17 +191,17 @@ final class ConversationTurnElement {
             put(outcomeCard(outcome, isTurnOutcome: false))
         case let .userMessage(text, images):
             let edit = offersEdit ? editMessage : nil
-            put("item:" + item.id, from: SentSource(item: item, offersEdit: edit != nil)) {
-                ConversationMessages.sent(item, text: text, images: images, edit: edit)
+            put(item, from: SentSource(item: item, offersEdit: edit != nil)) { texts in
+                ConversationMessages.sent(item, text: text, images: images, edit: edit, texts: texts)
             }
         case let .compaction(compaction):
             put("item:" + item.id, from: item) { ConversationNotices.compaction(compaction) }
         case let .scheduledTaskMessage(message):
-            put("item:" + item.id, from: item) { ConversationMessages.scheduled(message) }
+            put(item, from: item) { texts in ConversationMessages.scheduled(message, texts: texts) }
         case let .answer(text, isStreaming):
-            put(pieces.message(item, text: text, isCommentary: false, isStreaming: isStreaming, harness: context.harness))
+            put(item, text: text, isCommentary: false, isStreaming: isStreaming)
         case let .commentary(text, isStreaming):
-            put(pieces.message(item, text: text, isCommentary: true, isStreaming: isStreaming, harness: context.harness))
+            put(item, text: text, isCommentary: true, isStreaming: isStreaming)
         case .taskSuggestion:
             offer(.suggestions([item]))
         case let .proposedPlan(text, _):

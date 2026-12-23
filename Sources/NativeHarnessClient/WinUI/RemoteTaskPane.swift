@@ -98,6 +98,14 @@ final class RemoteTaskPane {
         follow()
     }
 
+    func openFind() -> Bool {
+        timeline.openFind { [weak self] in self?.composer.focus() }
+    }
+
+    func findNext(backward: Bool) -> Bool {
+        timeline.findNext(backward: backward)
+    }
+
     private func follow() {
         pace.draw { draw() }
     }

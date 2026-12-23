@@ -51,6 +51,7 @@ enum ComposerKeys {
     }
 
     static var isControlDown: Bool { isDown(VK_CONTROL) }
+    static var isShiftDown: Bool { isDown(VK_SHIFT) }
 
     private static func isDown(_ key: Int32) -> Bool {
         GetKeyState(key) < 0

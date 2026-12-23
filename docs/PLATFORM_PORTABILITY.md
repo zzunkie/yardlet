@@ -230,9 +230,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   field included, as they are read before the field (`WinUI/TaskKeys.swift`): Ctrl+N,
   Ctrl+Shift+[ and ], Ctrl+Alt+A, Ctrl+Alt+P, Ctrl+Shift+U, Ctrl+Shift+A and Ctrl+Shift+M, the Mac's Control+Shift+M
   for the model menu of the task's composer or New task's, and F2 renames the shown task as Windows renames what is
-  chosen, unless the focus is in a text field. Ctrl+, opens Settings, Ctrl+F shows the sidebar and moves to its search,
-  or to the settings search while Settings is shown,
-  and Ctrl+B or Ctrl+\ hides or shows the sidebar. A host's window takes the same keys, except Ctrl+, and the model
+  chosen, unless the focus is in a text field. Ctrl+, opens Settings. Ctrl+F opens find in the shown task's
+  conversation, moves to the settings search while Settings is shown, and otherwise shows the sidebar and moves to its
+  search, as Ctrl+Shift+F does everywhere. F3 and Shift+F3 go to the next and previous match. Ctrl+B or Ctrl+\ hides
+  or shows the sidebar. A host's window takes the same keys, except Ctrl+, and the model
   menu's, with its own tasks while one is shown; F2 and Ctrl+Shift+U only where the host lets this computer change
   tasks, and F2 not while the focus is in a password field either. Ctrl+Alt keys pressed with AltGr are left to typing. Below the conversation is the task's
   composer as the Mac's (`WinUI/TaskComposer.swift`, `WinUI/ComposerParts.swift`): a
@@ -377,6 +378,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   hovered or selected option has a fill. Plans take a change request and MCP forms show their fields and validation.
   An answer follows the route the engine makes from the form input. Its result stays in the turn as a muted line,
   with the answers to a question or form underneath. A streaming update preserves the draft in the current card.
+- **Find in a conversation.** The find bar (`WinUI/ConversationFindBar.swift`) stands at the top right of a task's
+  conversation, a host's task included, with the Mac's count of matches and its order (`ConversationFindModel`).
+  Enter and Shift+Enter go to the next and previous match, which scrolls into view and opens the folded turn or
+  message it stands in, and Esc closes the bar. Matches are marked in the text with WinUI's `TextHighlighter`
+  (`WinUI/FindableTexts.swift`).
 - **Suggested tasks.** Tasks an agent suggests stand in the turn as the Mac's card (`WinUI/TaskSuggestionCard.swift`):
   a click on one shows its prompt, Start starts it, Do it here sends it to this task, and Options
   (`WinUI/TaskSuggestionOptionsFlyout.swift`) chooses the harness, account, place, model and permissions first. What

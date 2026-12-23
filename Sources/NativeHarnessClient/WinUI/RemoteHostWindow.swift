@@ -113,6 +113,8 @@ final class RemoteHostWindow {
             }
         }
         keys.newTask = { [weak self] in self?.show(.home) }
+        keys.findOnPage = { [weak self] in self?.detail?.openFind() ?? false }
+        keys.findNext = { [weak self] backward in self?.detail?.findNext(backward: backward) ?? false }
         keys.install(on: root)
         self.keys = keys
     }

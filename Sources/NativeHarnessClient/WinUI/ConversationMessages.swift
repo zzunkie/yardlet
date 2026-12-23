@@ -6,7 +6,7 @@ import WinUI
 enum ConversationMessages {
 
     static func sent(_ item: ConversationItem, text: String, images: [TranscriptImageAttachment],
-                     edit: (@MainActor () -> Void)? = nil) -> UIElement {
+                     edit: (@MainActor () -> Void)? = nil, texts: FindableTexts? = nil) -> UIElement {
         if let notice = item.backgroundTaskNotice {
             let line = ConversationStyle.row([
                 ConversationStyle.icon(ConversationStyle.Glyph.gear, size: 12),
@@ -16,10 +16,9 @@ enum ConversationMessages {
             return line
         }
         if item.isSystemNotice {
-            let line = ConversationStyle.row([
-                ConversationStyle.icon(ConversationStyle.Glyph.info, size: 12),
-                ConversationStyle.text(text, size: ConversationStyle.calloutSize, tone: .secondary)
-            ])
+            let words = ConversationStyle.text(text, size: ConversationStyle.calloutSize, tone: .secondary)
+            texts?.add(words, at: .text, showing: text)
+            let line = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.info, size: 12), words])
             try? AutomationProperties.setName(line, L10n.string("Yardlet notice"))
             return line
         }
@@ -33,34 +32,34 @@ enum ConversationMessages {
             ], spacing: 4)
             label.margin = Thickness(left: 4, top: 2, right: 4, bottom: 2)
             stack.children.append(label)
-            stack.children.append(received(text, clip: .sentMessage))
+            stack.children.append(received(text, clip: .sentMessage, texts: texts))
             for quote in message.quotes { stack.children.append(quoted(quote)) }
             try? AutomationProperties.setName(stack, message.senderLabel)
             return stack
         }
         return bubble(text, images: images, clip: .sentMessage, label: nil, accessibleName: L10n.string("You"),
-                      edit: edit)
+                      edit: edit, texts: texts)
     }
 
-    static func scheduled(_ message: ConversationScheduledTaskMessage) -> UIElement {
+    static func scheduled(_ message: ConversationScheduledTaskMessage, texts: FindableTexts? = nil) -> UIElement {
         if let kind = message.claudeSchedule {
             let stack = StackPanel()
             stack.spacing = 4
             stack.children.append(scheduleLabel(kind.label))
             if !message.instructions.isEmpty {
-                stack.children.append(received(message.instructions, clip: .scheduledTaskMessage))
+                stack.children.append(received(message.instructions, clip: .scheduledTaskMessage, texts: texts))
             }
             try? AutomationProperties.setName(stack, kind.label)
             return stack
         }
         return bubble(message.instructions, images: [], clip: .scheduledTaskMessage,
                       label: scheduleLabel(L10n.string("Sent by scheduled task")),
-                      accessibleName: L10n.string("Scheduled task"))
+                      accessibleName: L10n.string("Scheduled task"), texts: texts)
     }
 
     private static func bubble(_ text: String, images: [TranscriptImageAttachment], clip: ConversationMessageClip,
                                label: UIElement?, accessibleName: String,
-                               edit: (@MainActor () -> Void)? = nil) -> UIElement {
+                               edit: (@MainActor () -> Void)? = nil, texts: FindableTexts? = nil) -> UIElement {
         let column = StackPanel()
         column.spacing = 6
         column.horizontalAlignment = .right
@@ -79,7 +78,7 @@ enum ConversationMessages {
             bubble.padding = ConversationStyle.sentBubblePadding
             bubble.maxWidth = ConversationStyle.sentBubbleMaximumWidth
             bubble.horizontalAlignment = .right
-            bubble.child = clipped(text, clip: clip)
+            bubble.child = clipped(text, clip: clip, texts: texts)
             column.children.append(bubble)
         }
         let area = Grid()
@@ -104,14 +103,14 @@ enum ConversationMessages {
         return area
     }
 
-    private static func received(_ text: String, clip: ConversationMessageClip) -> UIElement {
+    private static func received(_ text: String, clip: ConversationMessageClip, texts: FindableTexts?) -> UIElement {
         let box = Border()
         box.background = WindowsTheme.subtleFill.brush
         box.borderBrush = WindowsTheme.separator.brush
         box.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         box.cornerRadius = ConversationStyle.corners(ConversationStyle.sentBubbleCornerRadius)
         box.padding = ConversationStyle.sentBubblePadding
-        box.child = clipped(text, clip: clip)
+        box.child = clipped(text, clip: clip, texts: texts)
         return box
     }
 
@@ -138,7 +137,7 @@ enum ConversationMessages {
         return label
     }
 
-    private static func clipped(_ text: String, clip: ConversationMessageClip) -> UIElement {
+    private static func clipped(_ text: String, clip: ConversationMessageClip, texts: FindableTexts?) -> UIElement {
         let words = ConversationStyle.text(text)
         words.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
         let prefix = clip.prefix(of: text)
@@ -161,7 +160,14 @@ enum ConversationMessages {
             label.text = L10n.string(folded ? "Show more" : "Show less")
         }
         fold(true)
-        toggle.click.addHandler { _, _ in fold(!state.isFolded) }
+        texts?.add(words, at: .text, showing: state.isFolded ? prefix.text : text) {
+            if state.isFolded, !prefix.isWhole || words.isTextTrimmed { fold(false) }
+        }
+        let redraw = { [weak texts] in texts?.redraw() }
+        toggle.click.addHandler { _, _ in
+            fold(!state.isFolded)
+            _ = redraw()
+        }
         words.isTextTrimmedChanged.addHandler { sender, _ in
             guard let sender, state.isFolded, prefix.isWhole else { return }
             toggle.visibility = sender.isTextTrimmed ? .visible : .collapsed

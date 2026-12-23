@@ -11,6 +11,7 @@ final class TaskKeys {
     var openModelMenu: (() -> Void)?
     var openSettings: (() -> Void)?
     var findOnPage: () -> Bool = { false }
+    var findNext: (_ backward: Bool) -> Bool = { _ in false }
 
     private let source: TaskSource
     private let sidebar: TaskSidebar
@@ -75,6 +76,13 @@ final class TaskKeys {
                 self.splitter.show()
                 self.sidebar.focusSearch()
             }
+        case (UWP.VirtualKey.f.rawValue, true, true, false):
+            return { [weak self] in
+                self?.splitter.show()
+                self?.sidebar.focusSearch()
+            }
+        case (UWP.VirtualKey.f3.rawValue, false, _, false):
+            return { [weak self] in _ = self?.findNext(shift) }
         case (188, true, false, false):
             guard openSettings != nil else { return nil }
             return { [weak self] in self?.openSettings?() }
