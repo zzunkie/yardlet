@@ -20,6 +20,7 @@ final class TaskComposer {
     private let chips = ComposerOptionChips()
     private let attachments: ComposerAttachments
     private let commandList = ComposerCommandList()
+    private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
     private var isPreparingCommands = false
     private let sendButton: Button
     private let stopButton: Button
@@ -101,8 +102,16 @@ final class TaskComposer {
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
         field.gotFocus.addHandler { [weak self] _, _ in self?.showCommands() }
         field.lostFocus.addHandler { [weak self] _, _ in self?.showCommands() }
-        card.suggestions.child = commandList.view
+        card.suggestions.children.append(commandList.view)
+        card.suggestions.children.append(mentionList.view)
         commandList.choose = { [weak self] in self?.insert($0) }
+        mentionList.isCovered = { [weak self] in self?.commandList.query != nil }
+        mentionList.source = { [weak self] in
+            guard let self, let session = self.session, let shown = self.shown, shown.id == session.id,
+                  shown.options.input.showsMentionControl else { return nil }
+            return ComposerMentionList.Source(draft: self.model.composerDrafts.tasks.draft(for: session.id),
+                                              roots: [session.workspaceURL] + session.additionalRootURLs)
+        }
         attachments.canStartCommand = { [weak self] in
             guard let self, self.commandSource != nil else { return nil }
             return !ComposerKeys.canSend(self.card.field.text)
@@ -125,7 +134,11 @@ final class TaskComposer {
         }
         attachments.onConnectorSignIn = { [weak self] id in self?.signInConnector(id) }
         attachments.onManageConnectors = { [weak self] adding in self?.onManageConnectors?(adding) }
-        ComposerKeys.prepare(field, list: { [weak self] in self?.commandList.take($0) ?? false },
+        let lists: @MainActor (ComposerListKey) -> Bool = { [weak self] key in
+            guard let self else { return false }
+            return self.commandList.take(key) || self.mentionList.take(key)
+        }
+        ComposerKeys.prepare(field, list: lists,
                              send: { [weak self] in self?.enter() },
                              alternate: { [weak self] in self?.alternate() ?? false },
                              escape: { [weak self] in self?.escape() ?? false })
@@ -440,6 +453,7 @@ final class TaskComposer {
             model.composerDrafts.tasks.draft(for: sessionID).text = text
         }
         showCommands()
+        mentionList.update()
         showSendable()
     }
 

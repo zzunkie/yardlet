@@ -15,6 +15,8 @@ final class RemoteNewTaskPane {
     private let log: QAEventLog
     private var form: RemoteNewTaskForm?
     private let card = ComposerCard(metrics: .newTask)
+    private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
+    private let mentionIndex = RemoteComposerMentionIndex()
     private let chips = ComposerOptionChips()
     private let attachments: ComposerAttachments
     private let over = StackPanel()
@@ -82,6 +84,7 @@ final class RemoteNewTaskPane {
         var controls: Controls
         var text: String
         var carried: [CodexUserInput]
+        var mentions: [WorkspaceFileMatch]
         var lists: NewTaskHomeListsView.Reading
         var recent: [SessionRecord]
         var refusal: String?
@@ -146,7 +149,22 @@ final class RemoteNewTaskPane {
         }
 
         let field = card.field
-        ComposerKeys.prepare(field, send: { [weak self] in self?.start() })
+        ComposerKeys.prepare(field, list: { [weak self] in self?.mentionList.take($0) ?? false },
+                             send: { [weak self] in self?.start() })
+        card.suggestions.children.append(mentionList.view)
+        mentionList.source = { [weak self] in
+            guard let self, self.model.composerExtensions, let form = self.form, !form.isChat,
+                  let projectID = form.projectID else { return nil }
+            return ComposerMentionList.Source(draft: self.drafts.newTask, search: { [weak self] query in
+                guard let self else { return WorkspaceFileSearchResult() }
+                return await self.mentionIndex.search(query, key: projectID) { [model = self.model] in
+                    await model.response(to: .projectWorkspaceFiles(projectID: projectID))
+                }
+            })
+        }
+        attachments.removeMention = { [weak self] match in
+            self?.drafts.newTask.hostMentions.removeAll { $0.id == match.id }
+        }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         card.attachments.child = attachments.chipRow
@@ -272,7 +290,7 @@ final class RemoteNewTaskPane {
             shownControls = reading.controls
             showControls()
         }
-        attachments.redraw(reading.carried)
+        attachments.redraw(reading.carried, mentions: reading.mentions)
         ComposerParts.enableSend(sendButton, reading.canStart)
         if reading.refusal != shownRefusal {
             shownRefusal = reading.refusal
@@ -304,7 +322,7 @@ final class RemoteNewTaskPane {
                                startsChat: form.isChat, replyTaskID: nil, columns: listsSize.columns,
                                rowLimit: listsSize.rowLimit)
         return Reading(title: title, controls: controls, text: form.draft.text, carried: form.draft.attachments,
-                       lists: listed, recent: activity.sessions.sorted { $0.updatedAt > $1.updatedAt },
+                       mentions: form.draft.hostMentions, lists: listed, recent: activity.sessions.sorted { $0.updatedAt > $1.updatedAt },
                        refusal: model.commandError, canStart: form.canStart, key: form.optionsKey,
                        confirmation: form.startConfirmation)
     }
@@ -492,6 +510,7 @@ final class RemoteNewTaskPane {
     }
 
     private func textChanged() {
+        defer { mentionList.update() }
         let text = card.field.text
         guard text != textInDraft else { return }
         textInDraft = text

@@ -28,6 +28,8 @@ final class RemoteComposer {
     private var generation = 0
     private var commands: [RemoteComposerCommand]?
     private let commandList = ComposerCommandList()
+    private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
+    private let mentionIndex = RemoteComposerMentionIndex()
     private var readFor: (task: String, state: String)?
     private var queuedEdit: QueuedEdit?
     private var isSending = false {
@@ -90,8 +92,21 @@ final class RemoteComposer {
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
         field.gotFocus.addHandler { [weak self] _, _ in self?.showCommands() }
         field.lostFocus.addHandler { [weak self] _, _ in self?.showCommands() }
-        card.suggestions.child = commandList.view
+        card.suggestions.children.append(commandList.view)
+        card.suggestions.children.append(mentionList.view)
         commandList.choose = { [weak self] in self?.insert($0) }
+        mentionList.isCovered = { [weak self] in self?.commandList.query != nil }
+        mentionList.source = { [weak self] in
+            guard let self, let taskID = self.taskID, self.model.offersWorkspaceFiles else { return nil }
+            return ComposerMentionList.Source(draft: self.drafts.draft(for: taskID), search: { [weak self] query in
+                guard let self else { return WorkspaceFileSearchResult() }
+                return await self.mentionIndex.search(query, model: self.model, taskID: taskID)
+            })
+        }
+        attachments.removeMention = { [weak self] match in
+            guard let self, let taskID = self.taskID else { return }
+            self.drafts.draft(for: taskID).hostMentions.removeAll { $0.id == match.id }
+        }
         attachments.canStartCommand = { [weak self] in
             guard let self, self.commands?.isEmpty == false else { return nil }
             return !ComposerKeys.canSend(self.card.field.text)
@@ -110,7 +125,11 @@ final class RemoteComposer {
                   shown.acceptsAttachments else { return nil }
             return (self.drafts.draft(for: taskID), shown.inputPolicy)
         }
-        ComposerKeys.prepare(field, list: { [weak self] in self?.commandList.take($0) ?? false },
+        let lists: @MainActor (ComposerListKey) -> Bool = { [weak self] key in
+            guard let self else { return false }
+            return self.commandList.take(key) || self.mentionList.take(key)
+        }
+        ComposerKeys.prepare(field, list: lists,
                              send: { [weak self] in self?.enter() },
                              alternate: { [weak self] in self?.alternate() ?? false },
                              escape: { [weak self] in self?.escape() ?? false })
@@ -164,8 +183,8 @@ final class RemoteComposer {
             return
         }
         let draft = drafts.draft(for: taskID)
-        let (state, text, notice, carried, editing, fromHost) = withObservationTracking {
-            (read(taskID), draft.text, draft.notice, draft.attachments, drafts.edits[taskID],
+        let (state, text, notice, carried, mentions, editing, fromHost) = withObservationTracking {
+            (read(taskID), draft.text, draft.notice, draft.attachments, draft.hostMentions, drafts.edits[taskID],
              model.composerStates[taskID]?.notice)
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -187,7 +206,7 @@ final class RemoteComposer {
             card.showNotice(notice)
             if let notice, !notice.isEmpty { log.write("remote notice: \(notice)") }
         }
-        attachments.redraw(carried)
+        attachments.redraw(carried, mentions: mentions)
         edit.show(canCancel: editing == nil ? nil : true)
         let previous = shown
         shown = state
@@ -416,6 +435,7 @@ final class RemoteComposer {
             }
         }
         showCommands()
+        mentionList.update()
         showSendable()
     }
 

@@ -255,7 +255,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   focus. Codex's commands run as on the Mac (`CodexComposerCommands`), without the side chat, which has no place on
   Windows yet; Status opens the Mac's status panel over the composer (`WinUI/CodexStatusTray.swift`), and Code review,
   or a sent `/review`, asks what to review first (`WinUI/CodexReviewDialog.swift`): the uncommitted changes, or the
-  work since a branch, with the repository's base branch chosen (`CodexReviewBranches`). The composer
+  work since a branch, with the repository's base branch chosen (`CodexReviewBranches`). "@" and a name list the
+  files and folders of the task's folders the same way (`WinUI/ComposerMentionList.swift`), in New task's composer and
+  a host's window too, where the host lists its own; the search, its order and what a choice adds to the draft are the
+  Mac's (`ComposerFileMentionSearch`, `WorkspaceFileSearchIndex`, `RemoteComposerMentionIndex`). Both lists draw their
+  rows with `WinUI/ComposerListRows.swift`. The composer
   holds the task's draft, the one the Mac's composer edits,
   and Send sends that draft (`AppModel.sendDraft`), taking the message as the Mac's composer takes it
   (`TaskComposerDraft.takeMessage`) and sending it as the person's message, which also declines a request the task
@@ -814,8 +818,8 @@ commands; and a browser host. Until the app is installed with a Start menu short
 executable's name. A
 connector's program gets a POSIX environment (`Connectors/ConnectorProgram.swift`), and npm's `npx.cmd`, which is not
 one of npm's shims, is refused. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
-host's schedules, archived tasks, activity view, tabs or splits, and its composer has no @ mentions or connectors in "+". The
-task composer has its connectors in "+" but no @ mentions, and New task's no slash commands.
+host's schedules, archived tasks, activity view, tabs or splits, and its composer has no connectors in "+".
+New task's composer has no slash commands.
 
 ## Installing and updating the Windows app
 

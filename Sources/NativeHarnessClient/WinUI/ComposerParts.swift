@@ -241,7 +241,7 @@ final class ComposerCard {
     let field = TextBox()
     let top = StackPanel()
     let attachments = Border()
-    let suggestions = Border()
+    let suggestions = StackPanel()
     let leading = StackPanel()
     let trailing = StackPanel()
     let extras = StackPanel()

@@ -11,6 +11,7 @@ final class ComposerAttachments {
     var offersFolders = true
     var canStartCommand: () -> Bool? = { nil }
     var onStartCommand: () -> Void = {}
+    var removeMention: (WorkspaceFileMatch) -> Void = { _ in }
     var connectors: () -> ComposerConnectorList? = { nil }
     var onConnectorSwitch: (UUID, Bool) -> Void = { _, _ in }
     var onConnectorSignIn: (UUID) -> Void = { _ in }
@@ -19,6 +20,7 @@ final class ComposerAttachments {
     private let chips = StackPanel()
     private let log: QAEventLog
     private var shown: [CodexUserInput]?
+    private var shownMentions: [WorkspaceFileMatch] = []
     private var menuCarriesImages: Bool?
 
     private static let thumbnailSide: Double = 48
@@ -44,6 +46,9 @@ final class ComposerAttachments {
         plusButton.visibility = policy?.showsMentionControl == true ? .visible : .collapsed
         guard let policy, policy.carriesImages != menuCarriesImages else { return }
         menuCarriesImages = policy.carriesImages
+        if offersFolders {
+            try? ToolTipService.setToolTip(plusButton, L10n.string("Add files and more · Type @ to mention a file"))
+        }
         let menu = MenuFlyout()
         menu.placement = .topEdgeAlignedLeft
         menu.items.append(ComposerParts.menuItem(
@@ -134,12 +139,20 @@ final class ComposerAttachments {
         return toggle
     }
 
-    func redraw(_ attachments: [CodexUserInput]) {
-        guard attachments != shown else { return }
+    func redraw(_ attachments: [CodexUserInput], mentions: [WorkspaceFileMatch] = []) {
+        guard attachments != shown || mentions != shownMentions else { return }
         shown = attachments
+        shownMentions = mentions
         chips.children.clear()
-        for (index, input) in attachments.enumerated() { chips.children.append(chip(input, at: index)) }
-        chipRow.visibility = attachments.isEmpty ? .collapsed : .visible
+        for match in mentions {
+            chips.children.append(chip(.mention(name: match.name, path: match.url)) { [weak self] in
+                self?.removeMention(match)
+            })
+        }
+        for (index, input) in attachments.enumerated() {
+            chips.children.append(chip(input) { [weak self] in self?.remove(at: index) })
+        }
+        chipRow.visibility = attachments.isEmpty && mentions.isEmpty ? .collapsed : .visible
     }
 
     func paste(_ args: TextControlPasteEventArgs?) {
@@ -176,10 +189,10 @@ final class ComposerAttachments {
         target.draft.removeAttachment(at: index)
     }
 
-    private func chip(_ input: CodexUserInput, at index: Int) -> FrameworkElement {
+    private func chip(_ input: CodexUserInput, remove: @escaping @MainActor () -> Void) -> FrameworkElement {
         let name = input.chipLabel
         if case let .localImage(url, _) = input, url.isFileURL {
-            return thumbnail(url, name: name, at: index)
+            return thumbnail(url, name: name, remove: remove)
         }
         let row = StackPanel()
         row.orientation = .horizontal
@@ -188,7 +201,7 @@ final class ComposerAttachments {
         let words = ComposerParts.label(name, size: 11, weight: 400)
         words.maxWidth = 220
         row.children.append(words)
-        row.children.append(removeButton(at: index, size: 16))
+        row.children.append(removeButton(size: 16, action: remove))
         let chip = Border()
         chip.height = 24
         chip.padding = Thickness(left: 7, top: 0, right: 3, bottom: 0)
@@ -200,7 +213,7 @@ final class ComposerAttachments {
         return chip
     }
 
-    private func thumbnail(_ url: URL, name: String, at index: Int) -> FrameworkElement {
+    private func thumbnail(_ url: URL, name: String, remove: @escaping @MainActor () -> Void) -> FrameworkElement {
         let side = Self.thumbnailSide
         let image = Image()
         image.source = PackagedImage.thumbnail(of: url, height: Int32(side * 2))
@@ -217,25 +230,25 @@ final class ComposerAttachments {
         tile.width = side
         tile.height = side
         tile.children.append(frame)
-        let remove = removeButton(at: index, size: 18)
-        remove.horizontalAlignment = .right
-        remove.verticalAlignment = .top
-        remove.margin = Thickness(left: 0, top: 2, right: 2, bottom: 0)
-        remove.background = WindowsTheme.input.brush
-        _ = remove.resources?.insert("ButtonBackground", WindowsTheme.input.brush)
-        tile.children.append(remove)
+        let button = removeButton(size: 18, action: remove)
+        button.horizontalAlignment = .right
+        button.verticalAlignment = .top
+        button.margin = Thickness(left: 0, top: 2, right: 2, bottom: 0)
+        button.background = WindowsTheme.input.brush
+        _ = button.resources?.insert("ButtonBackground", WindowsTheme.input.brush)
+        tile.children.append(button)
         try? AutomationProperties.setName(tile, "\(L10n.string("Attached input")): \(name)")
         try? ToolTipService.setToolTip(frame, name)
         return tile
     }
 
-    private func removeButton(at index: Int, size: Double) -> Button {
+    private func removeButton(size: Double, action: @escaping @MainActor () -> Void) -> Button {
         let button = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: L10n.string("Remove attachment"),
                                               size: 8, foreground: WindowsTheme.secondaryText, fill: nil,
                                               radius: size / 2)
         button.width = size
         button.height = size
-        button.click.addHandler { [weak self] _, _ in self?.remove(at: index) }
+        button.click.addHandler { _, _ in action() }
         return button
     }
 

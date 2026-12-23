@@ -21,6 +21,7 @@ final class NewTaskPane {
     private let signIn: HarnessSignIn
     private let windowHandle: () -> UInt64
     private let card = ComposerCard(metrics: .newTask)
+    private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
     private let chips = ComposerOptionChips()
     private let attachments: ComposerAttachments
     private let over = StackPanel()
@@ -131,7 +132,13 @@ final class NewTaskPane {
         }
 
         let field = card.field
-        ComposerKeys.prepare(field, send: { [weak self] in self?.startTask() })
+        ComposerKeys.prepare(field, list: { [weak self] in self?.mentionList.take($0) ?? false },
+                             send: { [weak self] in self?.startTask() })
+        card.suggestions.children.append(mentionList.view)
+        mentionList.source = { [weak self] in
+            guard let self, self.optionsNow()?.input.showsMentionControl == true else { return nil }
+            return ComposerMentionList.Source(draft: self.draft, roots: self.mentionRoots)
+        }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         card.attachments.child = attachments.chipRow
@@ -591,7 +598,14 @@ final class NewTaskPane {
             textInDraft = text
             draft.text = text
         }
+        mentionList.update()
         showSendable()
+    }
+
+    private var mentionRoots: [URL] {
+        guard let folder = draft.workspaceURL else { return [] }
+        let project = visibleProjects.first { $0.contains(root: folder) }
+        return [folder] + (project?.roots.filter { !Project.isSamePath($0, folder) } ?? [])
     }
 
     private func refreshSettings() {
