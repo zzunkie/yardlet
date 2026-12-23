@@ -13,6 +13,7 @@ final class NewTaskHomeReplyPane {
 
     private let model: AppModel
     private let log: QAEventLog
+    private let pace = RedrawPace()
     private let header = Grid()
     private let body = Grid()
     private let timeline = ConversationTimeline()
@@ -104,6 +105,10 @@ final class NewTaskHomeReplyPane {
     }
 
     private func follow() {
+        pace.draw { draw() }
+    }
+
+    private func draw() {
         guard let id = sessionID else { return }
         let current = generation
         let (session, conversation, status) = withObservationTracking {
@@ -116,7 +121,7 @@ final class NewTaskHomeReplyPane {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
-                self.follow()
+                self.pace.drawSoon { [weak self] in self?.follow() }
             }
         }
         guard let session else { return }

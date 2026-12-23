@@ -17,6 +17,7 @@ final class RemoteTaskPane {
     private let refusal = TextBlock()
     private var taskID: String?
     private var generation = 0
+    private let pace = RedrawPace()
     private var shownNotices: RemoteTaskNotices??
     private var offersRetry: Bool?
     private var offersEdit: Bool?
@@ -90,6 +91,10 @@ final class RemoteTaskPane {
     }
 
     private func follow() {
+        pace.draw { draw() }
+    }
+
+    private func draw() {
         generation += 1
         let current = generation
         guard let taskID else {
@@ -108,7 +113,7 @@ final class RemoteTaskPane {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
-                self.follow()
+                self.pace.drawSoon { [weak self] in self?.follow() }
             }
         }
         guard let shown else {

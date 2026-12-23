@@ -173,34 +173,6 @@ enum ConversationMessages {
         var isFolded = true
     }
 
-    static func agent(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool,
-                      harness: HarnessKind) -> UIElement {
-        let dialect = TranscriptMarkdownDialect(messagesOf: harness)
-        let stack = StackPanel()
-        stack.spacing = 8
-        let body = StackPanel()
-        body.spacing = 4
-        if isCommentary || item.isSummary {
-            var words: [String] = []
-            if isCommentary { words.append(L10n.string("Commentary")) }
-            if item.isSummary { words.append(L10n.string("Summarized")) }
-            body.children.append(ConversationStyle.text(words.joined(separator: " · "), size: ConversationStyle.captionSize,
-                                                        tone: .secondary))
-        }
-        body.children.append(MarkdownView.element(text, dialect: dialect))
-        stack.children.append(body)
-        let area = Grid()
-        area.background = ConversationStyle.clear.brush
-        area.children.append(stack)
-        if !isStreaming {
-            let copy = ConversationStyle.copyButton(L10n.string("Copy response")) { dialect.copyText(text) }
-            stack.children.append(copy)
-            ConversationStyle.revealOnHover(copy, in: area)
-        }
-        try? AutomationProperties.setName(area, harness.displayName)
-        return area
-    }
-
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
                           editRequest: (@MainActor () -> Void)? = nil, signIn: SignInRow?, notices: TaskProviderNotices? = nil) -> UIElement {
         let heading = ConversationStyle.text(

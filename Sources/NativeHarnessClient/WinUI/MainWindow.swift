@@ -27,6 +27,7 @@ final class MainWindow {
     private var projectionCaches: [SessionRecord.ID: ConversationProjectionCache] = [:]
     private var preparedSessionIDs: Set<SessionRecord.ID> = []
     private var conversationGeneration = 0
+    private let pace = RedrawPace()
     private var shownSessionID: SessionRecord.ID?
     private var loggedAnswer: String?
     private let taskPane = Grid()
@@ -474,6 +475,10 @@ final class MainWindow {
     }
 
     private func showConversation() {
+        pace.draw { drawConversation() }
+    }
+
+    private func drawConversation() {
         conversationGeneration += 1
         let generation = conversationGeneration
         let (session, presentation, error, loading, hasTasks, notices) = withObservationTracking {
@@ -484,7 +489,7 @@ final class MainWindow {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, generation == self.conversationGeneration else { return }
-                self.showConversation()
+                self.pace.drawSoon { [weak self] in self?.showConversation() }
             }
         }
         if session == nil, shown == .task {

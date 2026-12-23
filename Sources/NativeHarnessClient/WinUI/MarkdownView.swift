@@ -3,6 +3,31 @@ import UWP
 import WinUI
 
 @MainActor
+final class GrowingMarkdown {
+    let view = StackPanel()
+    private let dialect: TranscriptMarkdownDialect
+    private var shown: [(block: TranscriptMarkdownBlock, element: UIElement?)] = []
+
+    init(_ markdown: String, dialect: TranscriptMarkdownDialect) {
+        self.dialect = dialect
+        view.spacing = WindowsTheme.proseBlockSpacing
+        show(markdown)
+    }
+
+    func show(_ markdown: String) {
+        let blocks = TranscriptMarkdownDocument(markdown, dialect: dialect, readings: .shared).blocks
+        let same = zip(blocks, shown).prefix { $0 == $1.block }.count
+        for old in shown[same...] where old.element != nil { view.children.removeAtEnd() }
+        shown.removeSubrange(same...)
+        for block in blocks[same...] {
+            let element = MarkdownView.element(block, tone: .primary)
+            if let element { view.children.append(element) }
+            shown.append((block, element))
+        }
+    }
+}
+
+@MainActor
 enum MarkdownView {
     static func element(_ markdown: String, dialect: TranscriptMarkdownDialect = .standard) -> StackPanel {
         stack(TranscriptMarkdownDocument(markdown, dialect: dialect).blocks, tone: .primary)
@@ -18,7 +43,7 @@ enum MarkdownView {
         return panel
     }
 
-    private static func element(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone) -> UIElement? {
+    fileprivate static func element(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone) -> UIElement? {
         switch block {
         case let .paragraph(content):
             return text(content, tone: tone)

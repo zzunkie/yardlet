@@ -19,6 +19,15 @@ struct ConversationTurnContext {
     var limitCardEntryID: UUID? = nil
 }
 
+private extension ConversationTurnContext {
+    struct Surroundings: Equatable {
+        let harness: HarnessKind
+        let workspaceURL: URL?
+    }
+
+    var surroundings: Surroundings { Surroundings(harness: harness, workspaceURL: workspaceURL) }
+}
+
 @MainActor
 final class ConversationTurnElement {
     let view = StackPanel()
@@ -28,6 +37,8 @@ final class ConversationTurnElement {
     private var openedStretches: Set<String> = []
     private let choices = ConversationDisclosureChoices()
     private let firstObservedAt = Date()
+    private let pieces = ConversationPieces()
+    private var liveShown: LiveShown?
     private var liveDetail: (text: TextBlock, steps: Int)?
     private var ticker: Task<Void, Never>?
     private var limitReset: Task<Void, Never>?
@@ -44,6 +55,10 @@ final class ConversationTurnElement {
     }
 
     func update(_ turn: ConversationTurn, context: ConversationTurnContext) {
+        if context.surroundings != self.context.surroundings {
+            pieces.forget()
+            liveShown = nil
+        }
         self.turn = turn
         self.context = context
         draw()
@@ -65,12 +80,12 @@ final class ConversationTurnElement {
 
         for item in turn.prompt { add(item, offersEdit: true) }
         for item in turn.notices { add(item) }
-        if turn.drawsHeader(foldsWork: foldsWork) { put(header(foldsWork: foldsWork)) }
+        if turn.drawsHeader(foldsWork: foldsWork) { putHeader(foldsWork: foldsWork) }
         if workShows {
-            if let plan = turn.plan { put(planCard(plan)) }
+            if let plan = turn.plan { put("plan", from: plan) { planCard(plan) } }
             for run in ConversationLiveWork.listedRuns(turn) { add(run, foldsWork: foldsWork, stretchWasOpened: false) }
         } else {
-            if turn.status == .running, let plan = turn.plan { put(planCard(plan)) }
+            if turn.status == .running, let plan = turn.plan { put("plan", from: plan) { planCard(plan) } }
             for stretch in ConversationWorkGrouping.stretchesWhenFolded(turn, live: live) { add(stretch, foldsWork: foldsWork) }
         }
         for item in turn.answers { add(item) }
@@ -85,8 +100,9 @@ final class ConversationTurnElement {
         }
         if let live {
             put(liveLine(live))
-        } else if workShows, let line = statusLine(turn.progress) {
-            put(line)
+        } else {
+            liveShown = nil
+            if workShows { put("progress", from: turn.progress) { statusLine(turn.progress) } }
         }
         if let outcome = turn.outcome { put(outcomeCard(outcome, isTurnOutcome: true)) }
         if !turn.status.isTerminal, case let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer),
@@ -96,6 +112,7 @@ final class ConversationTurnElement {
             if let answer = context.answerQuestionWhileWorking { send = { text in answer(turnID, text) } }
             place(make(turn, waiting, nil, send))
         }
+        pieces.finishDrawing()
         view.keepChildren(nextChildren, shown: shownChildren)
         shownChildren = nextChildren
         nextChildren = []
@@ -106,6 +123,10 @@ final class ConversationTurnElement {
 
     private func put(_ element: UIElement) {
         nextChildren.append(element)
+    }
+
+    private func put<Source: Equatable>(_ id: String, from source: Source, make: () -> UIElement?) {
+        if let element = pieces.element(id, from: source, make: make) { put(element) }
     }
 
     private func place(_ card: CodexQuestionCard) {
@@ -126,22 +147,24 @@ final class ConversationTurnElement {
         case let .outcome(outcome):
             put(outcomeCard(outcome, isTurnOutcome: false))
         case let .userMessage(text, images):
-            put(ConversationMessages.sent(item, text: text, images: images,
-                                                           edit: offersEdit ? editMessage : nil))
+            let edit = offersEdit ? editMessage : nil
+            put("item:" + item.id, from: SentSource(item: item, offersEdit: edit != nil)) {
+                ConversationMessages.sent(item, text: text, images: images, edit: edit)
+            }
         case let .compaction(compaction):
-            put(ConversationNotices.compaction(compaction))
+            put("item:" + item.id, from: item) { ConversationNotices.compaction(compaction) }
         case let .scheduledTaskMessage(message):
-            put(ConversationMessages.scheduled(message))
+            put("item:" + item.id, from: item) { ConversationMessages.scheduled(message) }
         case let .answer(text, isStreaming):
-            put(ConversationMessages.agent(item, text: text, isCommentary: false,
-                                                            isStreaming: isStreaming, harness: context.harness))
+            put(pieces.message(item, text: text, isCommentary: false, isStreaming: isStreaming, harness: context.harness))
         case let .commentary(text, isStreaming):
-            put(ConversationMessages.agent(item, text: text, isCommentary: true,
-                                                            isStreaming: isStreaming, harness: context.harness))
+            put(pieces.message(item, text: text, isCommentary: true, isStreaming: isStreaming, harness: context.harness))
         case let .proposedPlan(text, _):
-            put(MarkdownView.element(text, dialect: TranscriptMarkdownDialect(messagesOf: context.harness)))
+            put("item:" + item.id, from: item) {
+                MarkdownView.element(text, dialect: TranscriptMarkdownDialect(messagesOf: context.harness))
+            }
         default:
-            if let line = ConversationWorkLines.line(for: item, context: lineContext) { put(line) }
+            put("item:" + item.id, from: item) { ConversationWorkLines.line(for: item, context: lineContext) }
         }
     }
 
@@ -152,13 +175,17 @@ final class ConversationTurnElement {
         case let .group(items):
             let key = ConversationDisclosureChoices.runKey(items)
             let choices = self.choices
-            let startsOpen = ConversationWorkDisclosure.groupStartsOpen(
-                items, turnIsRunning: !turn.status.isTerminal,
-                workWasOpened: foldsWork && (showsWorkDetails || stretchWasOpened), choice: choices.choice(key)
-            )
-            put(ConversationWorkLines.group(items, context: lineContext, startsOpen: startsOpen) { open in
-                choices.record(key, isOpen: open)
-            })
+            let startsOpen = { [turn, showsWorkDetails] (choice: Bool?) in
+                ConversationWorkDisclosure.groupStartsOpen(
+                    items, turnIsRunning: !turn.status.isTerminal,
+                    workWasOpened: foldsWork && (showsWorkDetails || stretchWasOpened), choice: choice
+                )
+            }
+            put(key ?? "run", from: GroupSource(items: items, opens: startsOpen(nil))) {
+                ConversationWorkLines.group(items, context: lineContext, startsOpen: startsOpen(choices.choice(key))) { open in
+                    choices.record(key, isOpen: open)
+                }
+            }
         case .suggestions:
             break
         }
@@ -170,29 +197,39 @@ final class ConversationTurnElement {
         if let message = stretch.message { add(message) }
         if folds {
             let id = stretch.id
-            let fold = workDetailsFold(title: stretch.foldTitle(harness: context.harness), isOpen: isOpen) { [weak self] open in
-                guard let self else { return }
-                if open { self.openedStretches.insert(id) } else { self.openedStretches.remove(id) }
-                self.draw()
+            let title = stretch.foldTitle(harness: context.harness)
+            put("fold:" + id, from: FoldSource(title: title, isOpen: isOpen, isInset: stretch.opensWithAnswer)) {
+                let fold = workDetailsFold(title: title, isOpen: isOpen) { [weak self] open in
+                    guard let self else { return }
+                    if open { self.openedStretches.insert(id) } else { self.openedStretches.remove(id) }
+                    self.draw()
+                }
+                if stretch.opensWithAnswer {
+                    let inset = -ConversationStyle.itemSpacing / 2
+                    fold.margin = Thickness(left: 0, top: inset, right: 0, bottom: inset)
+                }
+                return fold
             }
-            if stretch.opensWithAnswer {
-                let inset = -ConversationStyle.itemSpacing / 2
-                fold.margin = Thickness(left: 0, top: inset, right: 0, bottom: inset)
-            }
-            put(fold)
         }
         for run in ConversationWorkGrouping.runs(isOpen ? Array(stretch.work) : stretch.kept) {
             add(run, foldsWork: foldsWork, stretchWasOpened: isOpen)
         }
     }
 
-    private func header(foldsWork: Bool) -> UIElement {
+    private func putHeader(foldsWork: Bool) {
         let canExpand = foldsWork && turn.opensFoldedWork
+        let time = turn.showsWorkTime ? turn.workTimeTitle : nil
+        put("header", from: FoldSource(title: time, isOpen: showsWorkDetails, canExpand: canExpand)) {
+            header(time: time, canExpand: canExpand)
+        }
+    }
+
+    private func header(time: String?, canExpand: Bool) -> UIElement {
         let isOpen = showsWorkDetails
-        guard turn.showsWorkTime else {
+        guard let time else {
             return workDetailsFold(isOpen: isOpen) { [weak self] open in self?.showWork(open) }
         }
-        let title = ConversationStyle.text(turn.workTimeTitle, size: ConversationStyle.captionSize, tone: .secondary,
+        let title = ConversationStyle.text(time, size: ConversationStyle.captionSize, tone: .secondary,
                                            selectable: false, wraps: false)
         title.verticalAlignment = .center
         guard canExpand else {
@@ -201,7 +238,7 @@ final class ConversationTurnElement {
         }
         let label = ConversationStyle.row([title, ConversationStyle.caret(isOpen: isOpen)])
         label.minHeight = 20
-        return ConversationStyle.disclosure(label, name: turn.workTimeTitle, isOpen: isOpen) { [weak self] open in
+        return ConversationStyle.disclosure(label, name: time, isOpen: isOpen) { [weak self] open in
             self?.showWork(open)
         }
     }
@@ -224,26 +261,34 @@ final class ConversationTurnElement {
     }
 
     private func liveLine(_ live: ConversationLiveWork) -> UIElement {
-        let detail = TextBlock()
-        liveDetail = (detail, live.steps)
+        let shown = if let liveShown, liveShown.shows(live) { liveShown } else { makeLiveLine(live) }
+        liveShown = shown
+        liveDetail = (shown.detail, live.steps)
         showLiveDetail()
+        return shown.element
+    }
+
+    private func makeLiveLine(_ live: ConversationLiveWork) -> LiveShown {
+        let detail = TextBlock()
         let key = ConversationDisclosureChoices.runKey(live.items)
         let choices = self.choices
         let single = live.items.count == 1 ? live.items[0].id : nil
-        return ConversationWorkLines.liveLine(
+        let element = ConversationWorkLines.liveLine(
             live, detail: detail, context: lineContext,
             startsOpen: ConversationWorkDisclosure.liveLineStartsOpen(live.items, choice: choices.choice(key))
         ) { open in
             choices.record(key, isOpen: open)
             if let single { choices.record(single, isOpen: open) }
         }
+        return LiveShown(activity: live.activity, items: live.items, detail: detail, element: element)
     }
 
     private func showLiveDetail() {
         guard let liveDetail else { return }
         let elapsed = BackgroundTasksProjection.elapsedText(since: turn.timing.startedAt ?? firstObservedAt, now: Date())
         let detail = ConversationLiveWork.detail(steps: liveDetail.steps, elapsed: elapsed)
-        liveDetail.text.text = detail.isEmpty ? "" : "· " + detail
+        let words = detail.isEmpty ? "" : "· " + detail
+        if liveDetail.text.text != words { liveDetail.text.text = words }
     }
 
     private func followTime() {
@@ -310,9 +355,11 @@ final class ConversationTurnElement {
     private var editMessage: (@MainActor () -> Void)? {
         let actions = turn.actions
         guard (actions.editsTurnInComposer && actions.canEdit) || actions.editLatest != nil,
-              let edit = context.editMessage else { return nil }
-        let turn = self.turn
-        return { edit(turn) }
+              context.editMessage != nil else { return nil }
+        return { [weak self] in
+            guard let self else { return }
+            self.context.editMessage?(self.turn)
+        }
     }
 
     private func planCard(_ plan: ConversationPlan) -> UIElement {
@@ -340,5 +387,33 @@ final class ConversationTurnElement {
         frame.child = stack
         try? AutomationProperties.setName(frame, L10n.string("Plan"))
         return frame
+    }
+
+    private struct SentSource: Equatable {
+        let item: ConversationItem
+        let offersEdit: Bool
+    }
+
+    private struct GroupSource: Equatable {
+        let items: [ConversationItem]
+        let opens: Bool
+    }
+
+    private struct FoldSource: Equatable {
+        let title: String?
+        let isOpen: Bool
+        var isInset = false
+        var canExpand = true
+    }
+
+    private struct LiveShown {
+        let activity: ConversationLiveWork.Activity
+        let items: [ConversationItem]
+        let detail: TextBlock
+        let element: UIElement
+
+        func shows(_ live: ConversationLiveWork) -> Bool {
+            activity == live.activity && items == live.items
+        }
     }
 }
