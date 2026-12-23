@@ -115,8 +115,7 @@ struct AppStoreConnectSetupPage: View {
                         Text(reason).font(.caption).foregroundStyle(.red).lineLimit(2).help(reason)
                     }
                     Spacer(minLength: 6)
-                    Button(L10n.string("Remove"), role: .destructive) { center.remove(record.id) }
-                        .controlSize(.small)
+                    ConnectorManageButtons(center: center, record: record)
                 }
                 .padding(.vertical, 8)
             }

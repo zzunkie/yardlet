@@ -2927,7 +2927,10 @@ leaves those sections out of a remote host's Settings. Phones may ignore the fla
     (`oauth`, `token`, `none`, `unknown`), `enabled` (whether the connector is turned on for the
     host), `toolCount`, and optional display metadata (`subtitle`, `source`, `presetId`,
     `localService`, `account`, `serverHost`, `programSummary`, `usesRegisteredClient`, `activity`,
-    `failure`). Full server URLs, OAuth client secrets, tokens and program environment variables
+    `failure`). Optional `actions` lists what `hostConnectorAction` may do to the connector now
+    (`disconnect`, `remove`), and `removalKeepsSignIn: true` says that removing it leaves its account
+    signed in for the account's other services. A client offers only the actions listed, and ignores
+    names it does not know, so a host that sends no `actions` gets neither. Full server URLs, OAuth client secrets, tokens and program environment variables
     are not included in this shared snapshot.
   - `picksNewTaskAccount`, `continuesAtUsageLimit`, `movesTasksToAccountWithRoom`,
     `claudeAIConnectors`, optional `cannotReadConnectors`, optional `xcodeDescription`, optional
@@ -2949,14 +2952,20 @@ leaves those sections out of a remote host's Settings. Phones may ignore the fla
   filesystem path stays on the host.
 - `setHostConnector` (`id: string`, `enabled: bool`): requires the device's `settings` permission.
   Turns a connected host connector on or off for the host, or toggles `claude_ai_connectors` through
-  the host's settings catalog. New connections and sign-in use `connectorSetup`; removing connectors
-  and editing their saved configuration stay on the host.
-- `setHostAccount`, `setHostHarnessRuntime` and `setHostConnector` are commands and return the
-  updated `hostAccountsState`. The audit log records their kind, device, result and target identifier
-  (`settingId` or `accountId`, `<harness>=<choiceId>`, or connector `id`), never account labels,
-  emails or credentials.
+  the host's settings catalog. New connections and sign-in use `connectorSetup`; editing a
+  connector's saved configuration stays on the host.
+- `hostConnectorAction` (`targetId: string`, `action: "disconnect" | "remove"`, `confirmed?: bool`):
+  requires the device's `settings` permission. Does to the connector what Disconnect and Remove… do in
+  the host's own Settings. An action that is not in the connector's `actions` is refused with
+  `notAllowed`, and so is `remove` without `confirmed: true`, which the client sends once the person
+  has confirmed. An unknown connector is `notFound`.
+- `setHostAccount`, `setHostHarnessRuntime`, `setHostConnector` and `hostConnectorAction` are commands
+  and return the updated `hostAccountsState`. The audit log records their kind, device, result and
+  target identifier (`settingId` or `accountId`, `<harness>:<choiceId>`, connector `id`, or
+  `<action>:<connector id>`), never account labels, emails or credentials.
 - `hostAccountsChanged`: sent to connections watching `hostAccounts` when the host's accounts,
-  runtime selections, connectors, related preferences or the device's `settings` permission change.
+  runtime selections, connectors, related preferences or the device's `settings` permission change,
+  including when another device's command made the change.
 
 #### Connector setup from a remote desktop
 
@@ -3234,7 +3243,8 @@ connect on their own at launch and after sleep unless the person turns that off 
   usage-limit switches, picking a discovered harness runtime, and turning a connected connector on or off act on
   the host. Without the `settings` permission those controls show disabled with a note naming the host's
   Settings › Remote › Paired devices. Signing in, adding, removing or sharing accounts, choosing a custom
-  runtime file, and editing or removing saved connectors stay on the host. Hosts advertising `connectorSetup`
+  runtime file, and editing saved connectors stay on the host. A connector row's `…` menu has Disconnect and
+  Remove… when the host lists them in the connector's `actions`. Hosts advertising `connectorSetup`
   also offer Add connector and Reconnect from the remote desktop, with sign-in in that desktop's browser
   and credentials kept on the host (§15.37). Importing schedules from other apps and
   the other side panels also stay on the host. With `hostCalendar` (§15.38), the sidebar's words under Scheduled

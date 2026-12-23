@@ -560,8 +560,12 @@ not kept.
 ### Connecting from a remote desktop
 
 Settings → Connectors in a remote desktop window offers Add connector and Reconnect when the host
-supports connector setup and the paired device has Change settings permission. Older hosts retain
-the existing display and on/off controls. The remote form adds network MCP presets or a custom HTTP
+supports connector setup and the paired device has Change settings permission. A row's `…` menu has
+Reconnect for a connected sign-in, and Disconnect and Remove… when the host lists them for that connector
+(`ConnectorSettingsProjection.remoteMenu`); Remove… asks first with the same words as on the host. Nothing
+that acts on the host's own screen, such as its System Settings, is in that menu, and without the
+permission it is disabled. The iPhone app's Connectors screen has the same Disconnect and Remove….
+Older hosts retain the existing display and on/off controls. The remote form adds network MCP presets or a custom HTTP
 server, accepts an access token or a registered OAuth client, and can add Google/Microsoft accounts.
 Account providers reuse the host's configured OAuth app when the app fields are left blank. After a
 failed attempt, corrected credentials update the same connector; leaving them blank retries the
@@ -575,8 +579,8 @@ in the remote sheet without replacing the host clipboard.
 
 Closing the sheet, losing the connection or Change settings permission, or reaching the five-minute
 deadline cancels pending setup. Programs, local app connections, macOS data permissions, mail passwords
-and App Store Connect key files are still set up on the host. Editing a connector's destination and
-removing it also remain on the host. The wire contract is in [Remote protocol §15.37](REMOTE_PROTOCOL.md#1537-host-accounts-harness-runtimes-and-connectors).
+and App Store Connect key files are still set up on the host. Editing a connector's destination also
+remains on the host. The wire contract is in [Remote protocol §15.37](REMOTE_PROTOCOL.md#1537-host-accounts-harness-runtimes-and-connectors).
 
 ### Antigravity
 
@@ -683,6 +687,9 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
   - Field checks: Google client ID `<digits>-<alphanumerics>.apps.googleusercontent.com` (entering the secret shows
     "That is the client secret"); the secret is at least 16 characters, has no spaces and is not a client ID; Slack
     client ID `digits.digits`; Slack secret (optional) is 32 hex digits.
+- **What a setup page has added:** the Slack page's sign-in step, each product on the Zoom page, each App Store Connect
+  key and each mail account have Disconnect (when the row's `…` menu has it) and Remove…, which asks first with the
+  row's words (`ConnectorManageButtons`).
 - **The composer's "+" menu (`ComposerPlusMenu`, `ComposerMenuList`):** Add files or photos ("Add files" for a harness
   that cannot take images) · Add folder | Slash commands ▸ · Connectors ▸ (with the number that need reconnecting as a
   hint). A submenu opens in the same popover with a title and back, like "‹ Connectors". Keys: ↑↓ highlight, Return or

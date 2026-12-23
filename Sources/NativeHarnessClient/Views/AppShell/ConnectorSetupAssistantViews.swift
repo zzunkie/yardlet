@@ -110,6 +110,45 @@ struct ConnectorSetupStepRow<Content: View>: View {
     }
 }
 
+struct ConnectorManageButtons: View {
+    let center: ConnectorCenter
+    let record: ConnectorRecord
+    var onAct: () -> Void = {}
+    @State private var confirmsRemoval = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if ConnectorSettingsProjection.menu(record, in: center).contains(.disconnect) {
+                Button(L10n.string("Disconnect")) {
+                    onAct()
+                    center.disconnect(record.id)
+                }
+                    .accessibilityLabel(L10n.format("Disconnect %@", record.displayName))
+            }
+            Button(L10n.string("Remove…"), role: .destructive) { confirmsRemoval = true }
+                .accessibilityLabel(L10n.format("Remove %@", record.displayName))
+        }
+        .controlSize(.small)
+        .fixedSize()
+        .confirmsConnectorRemoval(record, in: center, isPresented: $confirmsRemoval, onRemove: onAct)
+    }
+}
+
+extension View {
+    func confirmsConnectorRemoval(_ record: ConnectorRecord, in center: ConnectorCenter,
+                                  isPresented: Binding<Bool>, onRemove: @escaping () -> Void = {}) -> some View {
+        confirmationDialog(L10n.format("Remove %@?", record.displayName), isPresented: isPresented) {
+            Button(L10n.string("Remove"), role: .destructive) {
+                onRemove()
+                center.remove(record.id)
+            }
+            Button(L10n.string("Cancel"), role: .cancel) {}
+        } message: {
+            Text(ConnectorSettingsProjection.removalMessage(record, in: center))
+        }
+    }
+}
+
 struct ConnectorCopyButton: View {
     let label: String
     let value: String

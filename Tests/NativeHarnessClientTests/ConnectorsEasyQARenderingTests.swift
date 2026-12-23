@@ -110,6 +110,49 @@ final class ConnectorsEasyQARenderingTests: XCTestCase {
         expect([L10n.format("%lld of %lld done", Int64(2), Int64(3)), L10n.string("Sign in to Slack")], in: filled, "filled")
     }
 
+    func testTheSlackAndZoomPagesDisconnectAndRemoveWhatIsAdded() throws {
+        let directory = try WindowlessRender.directory(Self.folder)
+        func record(_ id: String, _ status: ConnectorRecord.Status) throws -> ConnectorRecord {
+            let preset = try XCTUnwrap(ConnectorPreset.preset(id: id))
+            return ConnectorRecord(name: preset.name, slug: id, serverURL: preset.serverURL, authorization: .oauth, status: status,
+                                   tools: [.object(["name": .string("search")])], presetID: id,
+                                   oauthClientID: "1234567890123.9876543210987")
+        }
+        let opened = try defaults(opened: [.slackCreate, .zoomCreate, .zoomScopes])
+        let size = NSSize(width: 580, height: 620)
+        for (name, status, clientID) in [("connected", ConnectorRecord.Status.connected, ""), ("signed-out", .signInRequired, ""),
+                                         ("changing", .connected, "1234567890123.9876543210987")] {
+            let added = center([try record("slack", status)], app: false)
+            try WindowlessRender.hostedInBothAppearances("assistant-slack-\(name)", in: directory, size: size,
+                                                         passes: 10) { appearance in
+                page(SlackSetupPage(center: added, clientID: clientID), size: size, appearance: appearance, defaults: opened)
+            }
+            let text = spoken(page(SlackSetupPage(center: added, clientID: clientID), size: size, appearance: .light,
+                                   defaults: opened), size: size)
+            expect([L10n.format("Remove %@", "Slack")], in: text, name)
+            XCTAssertEqual(text.contains { $0.contains(L10n.format("Disconnect %@", "Slack")) }, status == .connected, name)
+        }
+
+        let slack = center([try record("slack", .connected)], app: false)
+        let host = WindowlessRender.Host(page(SlackSetupPage(center: slack), size: size, appearance: .light, defaults: opened),
+                                         size: size)
+        defer { host.close() }
+        host.settle(passes: 10)
+        XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: L10n.format("Disconnect %@", "Slack")))
+        XCTAssertEqual(slack.connectors.map(\.status), [.notConnected])
+        XCTAssertEqual(slack.connectors.map(\.usesRegisteredClient), [true])
+
+        let zoom = center([try record("zoom-meetings", .connected), try record("zoom-docs", .signInRequired)], app: false)
+        let zoomSize = NSSize(width: 580, height: 760)
+        try WindowlessRender.hostedInBothAppearances("assistant-zoom-added", in: directory, size: zoomSize, passes: 10) { appearance in
+            page(ZoomSetupPage(center: zoom), size: zoomSize, appearance: appearance, defaults: opened)
+        }
+        let products = spoken(page(ZoomSetupPage(center: zoom), size: zoomSize, appearance: .light, defaults: opened), size: zoomSize)
+        expect(zoom.connectors.map { L10n.format("Remove %@", $0.name) } + [L10n.format("Disconnect %@", zoom.connectors[0].name)],
+               in: products, "zoom")
+        XCTAssertFalse(products.contains { $0.contains(L10n.format("Disconnect %@", zoom.connectors[1].name)) })
+    }
+
     func testTheGoogleAccountsShowEachServicePerAccount() throws {
         let directory = try WindowlessRender.directory(Self.folder)
         let saved = center(Self.googleRecords, app: true)

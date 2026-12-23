@@ -186,6 +186,8 @@ final class RemoteProtocolTests: XCTestCase {
             .setHostAccount(settingID: "move_tasks_with_room", enabled: false),
             .setHostHarnessRuntime(harness: "codex", choiceID: "choice-1"),
             .setHostConnector(id: "connector-id", enabled: true),
+            .hostConnectorAction(id: "connector-id", action: .disconnect),
+            .hostConnectorAction(id: "connector-id", action: .remove, confirmed: true),
             .connectorSetup(.init(action: .start, operationID: "00000000-0000-4000-8000-000000000001",
                                   draft: .init(presetID: "github", token: "input-token"))),
             .mailCalendarState(),

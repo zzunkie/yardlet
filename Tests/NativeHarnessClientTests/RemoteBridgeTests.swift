@@ -3241,9 +3241,69 @@ final class RemoteBridgeTests: XCTestCase {
         guard case let .failure(connectorError) = disconnectedToggle else { return XCTFail("Disconnected connector toggled") }
         XCTAssertEqual(connectorError.code, RemoteErrorCode.notAllowed)
 
+        XCTAssertEqual(connectorOff.connectors.map(\.actions), [["disconnect", "remove"], ["remove"], ["disconnect", "remove"]])
+        let disconnected = try await bridge.hostConnectorAction(id: githubID.uuidString, action: .disconnect, confirmed: false).get()
+        XCTAssertEqual(connectorCenter.record(githubID)?.status, .notConnected)
+        XCTAssertEqual(disconnected.connectors.first { $0.id == githubID.uuidString }?.actions, ["remove"])
+        let refused = [
+            await bridge.hostConnectorAction(id: githubID.uuidString, action: .disconnect, confirmed: false),
+            await bridge.hostConnectorAction(id: githubID.uuidString, action: .remove, confirmed: false),
+            await bridge.hostConnectorAction(id: UUID().uuidString, action: .remove, confirmed: true)
+        ].map { result -> RemoteErrorCode? in
+            if case let .failure(error) = result { error.code } else { nil }
+        }
+        XCTAssertEqual(refused, [.notAllowed, .notAllowed, .notFound])
+        XCTAssertNotNil(connectorCenter.record(githubID))
+        let removed = try await bridge.hostConnectorAction(id: githubID.uuidString, action: .remove, confirmed: true).get()
+        XCTAssertEqual(removed.connectors.map(\.name), ["Linear", "Local server"])
+        XCTAssertNil(connectorCenter.record(githubID))
+
         let claudeAIOff = try await bridge.setHostConnector(id: YardletSetting.claudeAIConnectors.id, enabled: false).get()
         XCTAssertFalse(ClaudeAIConnectorPreference.isEnabled(in: defaults))
         XCTAssertFalse(claudeAIOff.claudeAIConnectors)
+
+        await (bridge as any RemoteBridge).setWatchingHostAccounts(false)
+        await model.shutdown()
+    }
+
+    func testAConnectorChangeFromOneDeviceIsAnnouncedOnceToTheOthers() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteBridgeTests")))
+        let github = ConnectorRecord(name: "GitHub", slug: "github", serverURL: URL(string: "https://api.githubcopilot.com/mcp/")!,
+                                     authorization: .oauth, status: .connected, presetID: "github")
+        let center = ConnectorCenter(environment: .init(
+            repository: InMemoryConnectorRepository(records: [github]), credentials: InMemoryConnectorCredentialStore(),
+            http: URLSessionConnectorTransport(), userAgent: nil, sha256: { $0 }, clientVersion: "test"))
+        let model = AppModel(
+            store: SessionStore(repository: InMemorySessionRepository()),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false, candidates: { _ in [] }),
+            connections: ProviderConnectionStore(fileURL: nil, snapshotCacheURL: nil, defaults: defaults),
+            preferences: defaults, restoresIndexOnLaunch: false)
+        model.connectorCenter = center
+        let bridge = AppModelRemoteBridge(model: model)
+        let signals = SignalRecorder()
+        bridge.setChangeHandler { signals.record($0) }
+        func announced() async throws -> Int {
+            try await Task.sleep(for: .milliseconds(200))
+            return signals.changes.filter { $0 == .hostAccounts }.count
+        }
+        let id = github.id.uuidString
+
+        await (bridge as any RemoteBridge).setWatchingHostAccounts(true)
+        _ = try await bridge.hostAccounts(refreshHarnesses: []).get()
+        var count = try await announced()
+        XCTAssertEqual(count, 0, "The first read is an answer, not a change")
+        _ = try await bridge.setHostConnector(id: id, enabled: false).get()
+        count = try await announced()
+        XCTAssertEqual(count, 1)
+        _ = try await bridge.hostConnectorAction(id: id, action: .disconnect, confirmed: false).get()
+        count = try await announced()
+        XCTAssertEqual(count, 2)
+        _ = try await bridge.hostConnectorAction(id: id, action: .remove, confirmed: true).get()
+        count = try await announced()
+        XCTAssertEqual(count, 3)
+        _ = try await bridge.hostAccounts(refreshHarnesses: []).get()
+        count = try await announced()
+        XCTAssertEqual(count, 3)
 
         await (bridge as any RemoteBridge).setWatchingHostAccounts(false)
         await model.shutdown()

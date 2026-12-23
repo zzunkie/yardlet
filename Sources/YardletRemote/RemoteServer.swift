@@ -171,6 +171,7 @@ public protocol RemoteBridge: AnyObject, Sendable {
                         enabled: Bool?) async -> Result<RemoteAccountsState, RemoteError>
     func setHostHarnessRuntime(harness: String, choiceID: String) async -> Result<RemoteAccountsState, RemoteError>
     func setHostConnector(id: String, enabled: Bool) async -> Result<RemoteAccountsState, RemoteError>
+    func hostConnectorAction(id: String, action: RemoteConnectorAction, confirmed: Bool) async -> Result<RemoteAccountsState, RemoteError>
     func connectorSetup(_ request: RemoteConnectorSetupRequest, owner: String) async -> Result<RemoteConnectorSetupState, RemoteError>
     func cancelConnectorSetups(owner: String) async
     func mailCalendarState() async -> RemoteMailCalendarState
@@ -212,6 +213,9 @@ extension RemoteBridge {
         .failure(RemoteError(.unavailable))
     }
     public func setHostConnector(id: String, enabled: Bool) async -> Result<RemoteAccountsState, RemoteError> {
+        .failure(RemoteError(.unavailable))
+    }
+    public func hostConnectorAction(id: String, action: RemoteConnectorAction, confirmed: Bool) async -> Result<RemoteAccountsState, RemoteError> {
         .failure(RemoteError(.unavailable))
     }
     public func connectorSetup(_ request: RemoteConnectorSetupRequest, owner: String) async -> Result<RemoteConnectorSetupState, RemoteError> {
@@ -2058,6 +2062,17 @@ public actor RemoteServer {
             var state: RemoteAccountsState?
             await command(envelope.id, request: request, on: id) {
                 switch await self.bridge.setHostConnector(id: connectorID, enabled: enabled) {
+                case var .success(after):
+                    after.editable = true
+                    state = after
+                    return nil
+                case let .failure(error): return error
+                }
+            } answer: { $0.hostAccountsState = state }
+        case let .hostConnectorAction(connectorID, action, confirmed):
+            var state: RemoteAccountsState?
+            await command(envelope.id, request: request, on: id) {
+                switch await self.bridge.hostConnectorAction(id: connectorID, action: action, confirmed: confirmed) {
                 case var .success(after):
                     after.editable = true
                     state = after
