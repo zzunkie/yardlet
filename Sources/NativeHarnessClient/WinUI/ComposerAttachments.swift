@@ -122,6 +122,7 @@ final class ComposerAttachments {
             let line = ComposerParts.menuItem(row.name, keys: row.reconnectTitle) { [weak self] in
                 self?.onConnectorSignIn(id)
             }
+            line.icon = ConnectorIcon.menuIcon(row.icons, dark: chipRow.actualTheme == .dark)
             return line
         }
         guard row.isSwitchable, let id = row.connectorID else {
@@ -129,10 +130,12 @@ final class ComposerAttachments {
             line.text = row.name
             line.keyboardAcceleratorTextOverride = row.statusText
             line.isEnabled = false
+            line.icon = ConnectorIcon.menuIcon(row.icons, dark: chipRow.actualTheme == .dark)
             return line
         }
         let toggle = ToggleMenuFlyoutItem()
         toggle.text = row.name
+        toggle.icon = ConnectorIcon.menuIcon(row.icons, dark: chipRow.actualTheme == .dark)
         toggle.isChecked = row.isOn
         toggle.keyboardAcceleratorTextOverride = row.statusText
         try? AutomationProperties.setName(toggle, row.name)

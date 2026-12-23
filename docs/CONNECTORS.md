@@ -741,7 +741,7 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
   `ConnectorSetupTile`). The composer's
   "+" has "Connectors" with Manage connectors, Add connectors, the per-task switches, Reconnect or Connect, and the
   harness's own servers, read-only (`WinUI/ComposerAttachments.swift`, from `AppModel.composerConnectorList`). Not there
-  yet: the Google page's Yardlet Calendar and Mailbox part, and icons.
+  yet: the Google page's Yardlet Calendar and Mailbox part.
 
 What the person does (per service):
 
@@ -1192,13 +1192,17 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
   `file://` addresses (`/System/Applications/Calendar.app` and others, `/Applications/Xcode.app`), and
   `ConnectorIconStore` draws the icon macOS gives that app (`NSWorkspace.icon(forFile:)`). It does not use the network,
   and without the app it is the symbol.
-- **Fetching and cache (`ConnectorIconStore`):** an ephemeral `URLSession` without cookies, URL cache or credential
-  storage fetches `https` only, within 15 seconds, up to 1 MB and only images that `NSImage` reads (PNG, ICO, SVG,
-  JPEG). They are kept at `~/Library/Caches/<bundle ID>/ConnectorIcons/<FNV-1a 64>` and read from disk from the next
-  launch. On failure, a marker is kept and the icon is not asked for again for a day. Clearing the cache fetches them
+- **Fetching and cache (`ConnectorIconFiles`, `ConnectorIconLoader`):** an ephemeral `URLSession` without cookies, URL
+  cache or credential storage fetches `https` only, within 15 seconds, up to 1 MB and only images that `NSImage` reads
+  (PNG, ICO, SVG, JPEG). They are kept at `~/Library/Caches/<bundle ID>/ConnectorIcons/<FNV-1a 64>` and read from disk
+  from the next launch. On failure, a marker is kept and the icon is not asked for again for a day. Clearing the cache fetches them
   again (nothing is written to the settings file). The app store in test processes does not use the network.
 - **Drawing (`ConnectorIcon`):** at 20 pt or more, the image at 2/3 of the box's size in a pale box; in tool rows (16
   pt), the image only. Before fetching and on failure, the symbol or first letter.
+- **Windows (`WinUI/ConnectorIcon.swift`):** the same sources, sizes and rules, kept at `%LOCALAPPDATA%\Yardlet\ConnectorIcons`,
+  in Settings › Connectors, the Add connector dialog, the composer's "+", the session rail and tool rows. WinUI reads the
+  first picture of an ICO, so the largest one is taken out first (`WindowsIconFile`), and a drawing (SVG) goes to
+  `SvgImageSource`. Without a picture it is the first letter, since Windows has none of the Mac's symbols.
 
 ## 14. Security and limits
 
@@ -1263,7 +1267,7 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 | `Sources/NativeHarnessClient/Presentation/ConnectorSetupAssistant.swift` | "Set up in one go" step state, console links, values to copy, field checks | presentation |
 | `Sources/NativeHarnessClient/Presentation/Connectors/` | What Settings › Connectors shows, for the Mac and Windows: a connector's state word and order (`ConnectorSettingsState`), its row's detail, action, sign-in step and `…` menu, whether a service is added, and the address check for adding by URL (`ConnectorSettingsProjection`), the Add connector directory's kinds, search and summaries (`ConnectorSetupGuide`), which setup steps were opened (`ConnectorSetupProgress`), an account's row (`ServiceAccountRow`), what the Slack, Zoom and App Store Connect pages do (`ConnectorSetupActions`), what a registry server asks and adding it (`ConnectorRegistryRules`), a program page's texts (`ConnectorProgramWords`), and the "Set up in one go" rows (`ConnectorSetupTile`) | engine |
 | `Sources/NativeHarnessClient/Connectors/OAuthLoopbackRequest.swift` | What the loopback listener answers: the callback path, the redirect URI for a port, reading a request's head, the 404 and the "Connected to Yardlet" page | engine |
-| `Sources/NativeHarnessClient/Platform/macOS/Connectors/` | Keychain store, loopback listener (Network.framework, fixed port choice), opening the browser, SHA-256, icon fetching and cache (`ConnectorIconStore`, including icons of apps on this Mac), the EventKit and Contacts implementation (`MacEventKitStore`; it does not ask without usage descriptions; addresses of the privacy panes in System Settings) | macOS |
+| `Sources/NativeHarnessClient/Platform/macOS/Connectors/` | Keychain store, loopback listener (Network.framework, fixed port choice), opening the browser, SHA-256, icons as `NSImage` (`ConnectorIconStore`, including those of apps on this Mac), the EventKit and Contacts implementation (`MacEventKitStore`; it does not ask without usage descriptions; addresses of the privacy panes in System Settings) | macOS |
 | `Sources/NativeHarnessClient/Platform/Windows/WindowsConnectorCredentialStore.swift`, `WindowsOAuthUserAgent.swift` | DPAPI store, Winsock loopback listener, opening the browser, SHA-256 (swift-crypto) | Windows |
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorSettingsView.swift` | Settings → Connectors, the one-word state (`ConnectorSettingsState`), the "Set up in one go" cards | views |
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorAddSheet.swift` | The "Add connector" sheet, steps and links per service (`ConnectorSetupGuide`) | views |

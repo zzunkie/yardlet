@@ -24,6 +24,8 @@ final class ConnectorSettings {
         var id: UUID
         var name: String
         var displayName: String
+        var presetID: String?
+        var icons: ConnectorIconSources
         var detail: String?
         var state: ConnectorSettingsState
         var note: String?
@@ -85,7 +87,7 @@ final class ConnectorSettings {
         let state = ConnectorSettingsState.make(record, in: center)
         let actionable = [.needsSignIn, .notConnected].contains(state) || { if case .error = state { true } else { false } }()
         return Row(
-            id: record.id, name: record.name, displayName: record.displayName,
+            id: record.id, name: record.name, displayName: record.displayName, presetID: record.presetID, icons: record.iconSources,
             detail: ConnectorSettingsProjection.detail(record, in: center), state: state,
             note: ConnectorSettingsState.note(record, in: center),
             deviceCode: state == .waitingForBrowser ? center.deviceCodes[record.id] : nil,
@@ -200,7 +202,8 @@ final class ConnectorSettings {
         case .client?: words.children.append(clientEntry(row))
         case nil: break
         }
-        grid.children.append(words)
+        grid.children.append(ConnectorIcon.leading(
+            ConnectorIcon.element(row.name, presetID: row.presetID, sources: row.icons, size: 30), words, spacing: 12))
 
         place(status(row.state), in: grid, column: 1)
         if row.showsSwitch {

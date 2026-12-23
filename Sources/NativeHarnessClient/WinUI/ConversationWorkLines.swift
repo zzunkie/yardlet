@@ -330,6 +330,9 @@ enum ConversationWorkLines {
         let mcpBlocks = tool.mcpResult?.blocks ?? []
         let pictures = tool.pictures(in: context.links.workspace)
         var trailing: [UIElement] = []
+        if let connector = tool.connector {
+            trailing.append(ConnectorIcon.element(connector.connector, presetID: connector.presetID, sources: connector.icons, size: 16))
+        }
         if let counts = tool.lineCounts { trailing.append(FileChangeView.counts(counts, size: 13)) }
         if item.phase == .running {
             trailing.append(ConversationStyle.spinner())

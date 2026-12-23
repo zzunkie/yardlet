@@ -318,6 +318,8 @@ struct RailCards {
     private func connector(_ row: ComposerConnectorList.Row) -> UIElement {
         let words = Self.stack([Self.words(row.name), Self.words(
             row.statusText, color: row.needsAttention ? ComposerParts.orange : WindowsTheme.secondaryText)], spacing: 0)
+        let named = ConnectorIcon.leading(ConnectorIcon.element(row.name, presetID: row.presetID, sources: row.icons, size: 20),
+                                          words, spacing: 8)
         var trailing: [FrameworkElement] = []
         if row.canReconnect, let id = row.connectorID {
             let signIn = actions.signInConnector
@@ -334,7 +336,7 @@ struct RailCards {
             }
             trailing.append(toggle)
         }
-        let line = ContextUsageDetails.ends(words, trailing.first)
+        let line = ContextUsageDetails.ends(named, trailing.first)
         line.minHeight = 34
         return line
     }

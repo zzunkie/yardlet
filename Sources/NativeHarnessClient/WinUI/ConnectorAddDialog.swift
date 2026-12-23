@@ -149,14 +149,18 @@ final class ConnectorAddDialog {
     private func open(_ preset: ConnectorPreset) {
         let subtitle = SettingsGroup.text(subtitle(of: preset))
         if preset.signIn == .registeredClient { subtitle.foreground = ComposerParts.orange.brush }
-        show(makePage(preset), title: Self.title(of: preset), subtitle: subtitle)
+        let isGoogle = preset.signIn == .googleAccount
+        show(makePage(preset), title: Self.title(of: preset), subtitle: subtitle,
+             icon: ConnectorIcon.element(isGoogle ? "Google" : preset.name, presetID: preset.id,
+                                         sources: isGoogle ? .google : nil, size: 34))
         log.write("connector add: page \(preset.id)")
     }
 
     private func open(_ draft: ConnectorProgramDraft) {
         let page = ConnectorProgramPage(center: center, draft: draft, onCancel: { [weak self] in self?.leaveProgram() },
                                         onAdded: { [weak self] in self?.hide() })
-        show(page, title: ConnectorProgramWords.question(draft.name), subtitle: ConnectorProgramPage.subtitle(draft))
+        show(page, title: ConnectorProgramWords.question(draft.name), subtitle: ConnectorProgramPage.subtitle(draft),
+             icon: ConnectorIcon.element(draft.name, sources: ConnectorProgramPage.icons(draft), size: 34))
         log.write("connector add: program")
     }
 
@@ -164,7 +168,7 @@ final class ConnectorAddDialog {
         if start == nil { showDirectory() } else { hide() }
     }
 
-    private func show(_ page: any ConnectorServicePage, title words: String, subtitle: FrameworkElement) {
+    private func show(_ page: any ConnectorServicePage, title words: String, subtitle: FrameworkElement, icon: Border) {
         leavePage()
         self.page = page
         let title = SettingsGroup.groupTitle(words, isFirst: true)
@@ -173,7 +177,8 @@ final class ConnectorAddDialog {
         let back = ConnectorSetupParts.link("‹ " + L10n.string("All services")) { [weak self] in self?.openDirectory() }
         try? AutomationProperties.setName(back, L10n.string("All services"))
         stage.child = ConnectorSetupParts.column(spacing: 10, [
-            back, ConnectorSetupParts.column(spacing: 2, [title, subtitle]), Self.scroller(page.view)
+            back, ConnectorIcon.leading(icon, ConnectorSetupParts.column(spacing: 2, [title, subtitle]), spacing: 12),
+            Self.scroller(page.view)
         ])
         follow()
     }
@@ -257,13 +262,15 @@ final class ConnectorAddDialog {
         preset.signIn != .macPermission && center.isAvailable(preset)
     }
 
-    private func setUpRow(_ title: String, summary: String?, preset: ConnectorPreset?, action: String? = nil) -> UIElement {
+    private func setUpRow(_ title: String, summary: String?, preset: ConnectorPreset?, action: String? = nil,
+                          icons: ConnectorIconSources? = nil) -> UIElement {
         let words = action ?? L10n.string("Set up…")
         let button = SettingsGroup.button(words) { [weak self] in
             if let preset { self?.open(preset) }
         }
         try? AutomationProperties.setName(button, title + ", " + words)
-        let row = SettingsGroup.row(title: title, description: summary, control: button).row
+        let row = ConnectorIcon.leading(ConnectorIcon.element(title, presetID: preset?.id, sources: icons),
+                                        SettingsGroup.row(title: title, description: summary, control: button).row)
         row.padding = Thickness(left: 0, top: 6, right: 0, bottom: 6)
         return row
     }
@@ -272,7 +279,8 @@ final class ConnectorAddDialog {
         let words = L10n.string("Review…")
         let button = SettingsGroup.button(words) { [weak self] in self?.open(draft) }
         try? AutomationProperties.setName(button, "\(bridge.name), \(words)")
-        let row = SettingsGroup.row(title: bridge.name, description: bridge.summary, control: button).row
+        let row = ConnectorIcon.leading(ConnectorIcon.element(bridge.name),
+                                        SettingsGroup.row(title: bridge.name, description: bridge.summary, control: button).row)
         row.padding = Thickness(left: 0, top: 6, right: 0, bottom: 6)
         return row
     }
@@ -292,7 +300,8 @@ final class ConnectorAddDialog {
         if ConnectorSetupGuide.matchesGoogle(query: query), let gmail = ConnectorPreset.preset(id: "gmail") {
             rows.append(googleNote())
             rows.append(setUpRow(L10n.string("Google · Gmail, Calendar, Drive"),
-                                 summary: ConnectorSettingsProjection.addSummary(gmail, in: center), preset: gmail))
+                                 summary: ConnectorSettingsProjection.addSummary(gmail, in: center), preset: gmail,
+                                 icons: .google))
         }
         if center.microsoftBuiltInApp == nil, ConnectorSetupGuide.matchesMicrosoft(query: query) { rows.append(microsoftRow()) }
         if let slack = ConnectorPreset.preset(id: "slack"), ConnectorSetupGuide.matches(slack, query: query) {
@@ -382,9 +391,10 @@ final class ConnectorAddDialog {
             }
         }
         try? AutomationProperties.setName(control, "\(preset.name)")
-        panel.children.append(SettingsGroup.row(title: preset.name,
-                                                description: ConnectorSettingsProjection.addSummary(preset, in: center),
-                                                control: control).row)
+        panel.children.append(ConnectorIcon.leading(
+            ConnectorIcon.element(preset.name, presetID: preset.id),
+            SettingsGroup.row(title: preset.name, description: ConnectorSettingsProjection.addSummary(preset, in: center),
+                              control: control).row))
         if isOpen, kind == .key, !isAdded {
             let key = "\(preset.id).token"
             let entry = StackPanel()

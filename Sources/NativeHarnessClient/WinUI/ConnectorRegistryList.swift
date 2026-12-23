@@ -178,7 +178,8 @@ final class ConnectorRegistryList {
         let top = Grid()
         top.columnSpacing = 10
         SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto])
-        top.children.append(words)
+        let icon = ConnectorIcon.element(entry.title, sources: .make(serverURL: entry.remote?.url, serverIcons: entry.icons, preset: nil))
+        top.children.append(ConnectorIcon.leading(icon, words))
         if let control = control(row) {
             control.verticalAlignment = .center
             try? Grid.setColumn(control, 1)

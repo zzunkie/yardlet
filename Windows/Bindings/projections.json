@@ -78,6 +78,7 @@
     "Microsoft.UI.Windowing.OverlappedPresenter",
     "Microsoft.UI.Xaml.Media.MicaBackdrop",
     "Microsoft.UI.Xaml.Media.Imaging.BitmapImage",
+    "Microsoft.UI.Xaml.Media.Imaging.SvgImageSource",
     "Microsoft.UI.Xaml.Controls.ImageIcon",
     "Microsoft.UI.Xaml.Controls.FontIcon",
     "Microsoft.UI.Xaml.Controls.Image",

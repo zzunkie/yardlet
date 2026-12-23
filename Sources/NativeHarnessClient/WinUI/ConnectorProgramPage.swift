@@ -62,6 +62,11 @@ final class ConnectorProgramPage: ConnectorServicePage {
         return ConnectorSetupParts.line(spacing: 8, [origin, ConnectorSetupParts.link(L10n.string("Source"), url: repository)])
     }
 
+    static func icons(_ draft: ConnectorProgramDraft) -> ConnectorIconSources {
+        guard case .registry(let entry, _) = draft.source else { return .none }
+        return .make(serverURL: entry.website, serverIcons: entry.icons, preset: nil)
+    }
+
     func refresh() {}
 
     private func label(_ words: String) -> TextBlock {

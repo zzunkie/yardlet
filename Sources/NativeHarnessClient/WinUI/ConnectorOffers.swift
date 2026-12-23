@@ -29,9 +29,10 @@ final class ConnectorSetupTiles {
                           })
             row.word.textWrapping = .noWrap
             rows[tile.id] = row
-            places[SettingsSearch.Anchor.setUp(tile.id)] = group.append(SettingsGroup.row(
-                title: tile.name, description: tile.detail,
-                control: ConnectorSetupParts.line(spacing: 6, [row.dot, row.word, row.button])).row)
+            let line = SettingsGroup.row(title: tile.name, description: tile.detail,
+                                         control: ConnectorSetupParts.line(spacing: 6, [row.dot, row.word, row.button])).row
+            let icon = ConnectorIcon.element(tile.name, presetID: tile.id, sources: tile.id == "gmail" ? .google : nil, size: 30)
+            places[SettingsSearch.Anchor.setUp(tile.id)] = group.append(ConnectorIcon.leading(icon, line, spacing: 12))
         }
         group.view.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         view.children.append(group.view)
@@ -112,7 +113,7 @@ final class ConnectorImportList {
         places.textWrapping = .noWrap
         places.textTrimming = .characterEllipsis
         try? ToolTipService.setToolTip(places, suggestion.places)
-        return row
+        return ConnectorIcon.leading(ConnectorIcon.element(suggestion.name, presetID: suggestion.preset?.id, size: 20), row)
     }
 
     private func connect(_ suggestion: ConnectorImportSuggestion) {
