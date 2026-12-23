@@ -1,7 +1,7 @@
 import Foundation
 
 enum ConversationActivityProjection {
-    static let claudeShellTools: Set<String> = ["Bash"]
+    static let claudeShellTools: Set<String> = ["Bash", "PowerShell"]
 
     static func kind(
         _ activity: HarnessActivity,

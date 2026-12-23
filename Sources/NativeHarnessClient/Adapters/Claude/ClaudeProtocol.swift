@@ -690,7 +690,7 @@ enum ClaudeProtocol {
             guard let path = input["file_path"]?.stringValue,
                   let content = input["content"]?.stringValue else { return nil }
             return .write(path: path, content: PermissionPreviewText(bounding: content))
-        case "Bash":
+        case "Bash", "PowerShell":
             guard let command = input["command"]?.stringValue, !command.isEmpty else { return nil }
             let description = input["description"]?.stringValue
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -1113,6 +1113,7 @@ struct ClaudeEventProjector: Sendable {
 
     static let toolInputFields: [String: [String]] = [
         "Bash": ["command", "description", "timeout", "run_in_background"],
+        "PowerShell": ["command", "description", "timeout", "run_in_background"],
         "Read": ["file_path", "offset", "limit", "pages"],
         "Write": ["file_path", "content"],
         "Edit": ["file_path", "old_string", "new_string", "replace_all"],

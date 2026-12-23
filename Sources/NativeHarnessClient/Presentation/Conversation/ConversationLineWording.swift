@@ -77,11 +77,49 @@ enum ConversationCommandAction: Equatable, Sendable {
 enum CodexShellCommand {
     private static let shells = ["/bin/zsh", "/bin/bash", "zsh", "bash"]
 
+    private static let powerShells: Set<String> = ["powershell", "powershell.exe", "pwsh", "pwsh.exe"]
+    private static let powerShellOutputPrefix = "try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\n"
+
     static func innerScript(of command: String) -> String? {
         for shell in shells {
             let prefix = shell + " -lc "
             guard command.hasPrefix(prefix) else { continue }
             return literalWord(command.dropFirst(prefix.count))
+        }
+        return powerShellScript(of: command)
+    }
+
+    private static func powerShellScript(of command: String) -> String? {
+        guard let (shell, options) = leadingWord(command[...]),
+              powerShells.contains(shell.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last?.lowercased() ?? "") else {
+            return nil
+        }
+        var rest = options
+        while let (option, following) = leadingWord(rest) {
+            switch option.lowercased() {
+            case "-nologo", "-noprofile":
+                rest = following
+            case "-command", "-c":
+                guard let script = literalWord(following) else { return nil }
+                return script.hasPrefix(powerShellOutputPrefix) ? String(script.dropFirst(powerShellOutputPrefix.count)) : script
+            default:
+                return nil
+            }
+        }
+        return nil
+    }
+
+    private static func leadingWord(_ text: Substring) -> (word: String, rest: Substring)? {
+        var quote: Character?
+        for index in text.indices {
+            let character = text[index]
+            if let open = quote {
+                if character == open { quote = nil }
+            } else if character == "'" || character == "\"" {
+                quote = character
+            } else if character == " " {
+                return literalWord(text[..<index]).map { ($0, text[text.index(after: index)...]) }
+            }
         }
         return nil
     }
