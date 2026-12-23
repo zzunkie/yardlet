@@ -19,6 +19,7 @@ final class ScheduleEditorDialog {
     private let eachPanel = StackPanel()
     private let problem = TextBlock()
     private let calendar = Calendar.autoupdatingCurrent
+    private var choices: ScheduleRunChoices?
 
     init(model: AppModel, draft: ScheduleDraft, existing: ScheduledTask?, log: QAEventLog) {
         self.model = model
@@ -42,14 +43,18 @@ final class ScheduleEditorDialog {
         Task { [weak self] in
             guard let self else { return }
             let result = try? await self.dialog.showAsync()?.get()
-            defer { self.onClose() }
+            defer {
+                self.choices?.close()
+                self.onClose()
+            }
             guard result == .primary, self.problemText() == nil else {
                 self.log.write("schedule editor: closed")
                 return
             }
             let center = self.model.scheduledTasks
-            self.onSave(self.draft.schedule(projects: self.model.projects.projects, existing: self.existing,
-                                            now: center.now(), calendar: self.calendar))
+            self.onSave(self.draft.schedule(
+                projects: self.model.projects.projects, existing: self.existing, now: center.now(), calendar: self.calendar,
+                targetHarness: self.draft.mode == .continueTask ? self.targetTask?.harness : nil))
         }
     }
 
@@ -65,7 +70,6 @@ final class ScheduleEditorDialog {
 
         stack.children.append(Self.caption(L10n.string("Name")))
         name.text = draft.name
-        name.placeholderText = L10n.string("Named after the instructions")
         try? AutomationProperties.setName(name, L10n.string("Name"))
         name.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -145,7 +149,7 @@ final class ScheduleEditorDialog {
         return caption
     }
 
-    private static func row(_ label: String, _ control: FrameworkElement) -> Grid {
+    static func row(_ label: String, _ control: FrameworkElement) -> Grid {
         let row = Grid()
         row.columnSpacing = 12
         SidebarStyle.columns(row, [SidebarStyle.pixels(96), SidebarStyle.star])
@@ -289,19 +293,22 @@ final class ScheduleEditorDialog {
         eachPanel.children.clear()
         switch draft.mode {
         case .continueTask:
-            let sessions = model.store.sessions.sorted { $0.updatedAt > $1.updatedAt }.prefix(60)
-            var options = sessions.map { (value: $0.id.uuidString, title: $0.title) }
+            let sessions = model.sidebarSessions.sorted { $0.updatedAt > $1.updatedAt }.prefix(60)
+            var options = sessions.map { (value: $0.id.uuidString, title: taskTitle($0)) }
             if let target = draft.targetTaskID, !options.contains(where: { $0.value == target.uuidString }),
                let session = model.store.sessions.first(where: { $0.id == target }) {
-                options.insert((value: target.uuidString, title: session.title), at: 0)
+                options.insert((value: target.uuidString, title: taskTitle(session)), at: 0)
             }
             if draft.targetTaskID == nil { options.insert((value: "", title: L10n.string("Choose a task")), at: 0) }
-            eachPanel.children.append(Self.row(L10n.string("Task"), SettingsGroup.choice(
-                named: L10n.string("Task"), options: options, selected: draft.targetTaskID?.uuidString ?? "") { [weak self] value in
-                self?.draft.targetTaskID = UUID(uuidString: value)
-                self?.check()
-            }))
-            let note = SettingsGroup.text(L10n.string("Each run is sent to the task as its next message."))
+            let note = SettingsGroup.text(continueNote())
+            let task = SettingsGroup.choice(named: L10n.string("Task"), options: options,
+                                            selected: draft.targetTaskID?.uuidString ?? "") { [weak self] value in
+                guard let self else { return }
+                self.draft.targetTaskID = UUID(uuidString: value)
+                note.text = self.continueNote()
+                self.check()
+            }
+            eachPanel.children.append(Self.row(L10n.string("Task"), task))
             eachPanel.children.append(note)
         case .newTask:
             var places: [(value: String, title: String)] = model.projects.projects.filter { !$0.isHidden }.map {
@@ -341,10 +348,45 @@ final class ScheduleEditorDialog {
                 self.draft.harness = value.isEmpty ? nil : HarnessKind(rawValue: value)
                 self.draft.accountID = self.draft.harness.flatMap { self.model.connections.selection[$0] }
                 self.draft.modelChoice = nil
+                self.choices?.show(self.picks)
                 self.check()
             }))
+            eachPanel.children.append(runChoices().view)
         }
         check()
+    }
+
+    private var picks: ScheduleRunChoices.Picks { .init(draft, projects: model.projects.projects) }
+
+    private var targetTask: SessionRecord? {
+        draft.targetTaskID.flatMap { id in model.store.sessions.first { $0.id == id } }
+    }
+
+    private func taskTitle(_ session: SessionRecord) -> String {
+        "\(session.title) — \(model.projects.displayName(for: session))"
+    }
+
+    private func continueNote() -> String {
+        targetTask.map {
+            L10n.format("Each run is sent to “%@” as its next message, with its own harness, account and model.", $0.title)
+        } ?? L10n.string("Each run is sent to the task as its next message.")
+    }
+
+    private func runChoices() -> ScheduleRunChoices {
+        if let choices {
+            choices.show(picks)
+            return choices
+        }
+        let choices = ScheduleRunChoices(model: model, picks: picks, log: log)
+        choices.onPick = { [weak self] picks in
+            guard let self else { return }
+            self.draft.accountID = picks.accountID
+            self.draft.modelChoice = picks.modelChoice
+            self.draft.browserProfile = picks.browserProfile
+            self.check()
+        }
+        self.choices = choices
+        return choices
     }
 
     private static func placeKey(_ place: ScheduleDraft.Place) -> String {
@@ -368,6 +410,8 @@ final class ScheduleEditorDialog {
     private func check() {
         let now = model.scheduledTasks.now()
         let issue = problemText()
+        let words = SessionTitleProjection.provisionalTitle(from: draft.prompt)
+        name.placeholderText = words.isEmpty ? L10n.string("Named after the instructions") : words
         problem.text = issue ?? ""
         problem.visibility = issue == nil ? .collapsed : .visible
         dialog.isPrimaryButtonEnabled = issue == nil

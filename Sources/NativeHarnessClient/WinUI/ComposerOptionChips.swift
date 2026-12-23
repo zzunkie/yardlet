@@ -11,6 +11,7 @@ final class ComposerOptionChips {
     var turnOffPlanMode: (() -> Void)?
     var redraw: () -> Void = {}
     var host: () -> FrameworkElement? = { nil }
+    var confirm: ((ComposerPermissionSlot.Confirmation, @escaping @MainActor () -> Void) -> Void)?
 
     private var isPreparing = false
     private var opensAfterPreparing: String?
@@ -220,6 +221,10 @@ final class ComposerOptionChips {
                       confirmation: ComposerPermissionSlot.Confirmation?) {
         guard let confirmation else {
             choose(id, value, apply)
+            return
+        }
+        if let confirm {
+            confirm(confirmation) { [weak self] in self?.choose(id, value, apply) }
             return
         }
         guard let host = host(), let root = host.xamlRoot else {

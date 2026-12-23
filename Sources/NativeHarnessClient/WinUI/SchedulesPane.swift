@@ -352,6 +352,16 @@ final class SchedulesPane {
         return menu
     }
 
+    private func pageContext() -> ScheduledTaskContext {
+        var context = model.scheduledTaskContext()
+        context.browserProfileName = { schedule in
+            guard AppBrowser.isAvailable, let stored = schedule.destination.browserProfile else { return nil }
+            let named = AppBrowser.shared.profiles.namedProfiles.map { (id: $0.id, name: $0.name) }
+            return ScheduleRunChoices.shownProfile(stored, among: ScheduleRunChoices.profiles(named))?.title
+        }
+        return context
+    }
+
     private func drawPage(_ schedule: ScheduledTask?, starting: Set<UUID>, now: Date) {
         page.children.clear()
         guard let schedule else {
@@ -379,7 +389,7 @@ final class SchedulesPane {
         let isStarting = starting.contains(schedule.id)
         page.children.append(header(schedule, nextRun: nextRun, isStarting: isStarting, now: now))
         if let notice = ScheduledTaskDetailProjection.notice(for: schedule) { page.children.append(Self.noticeView(notice)) }
-        let rows = ScheduledTaskDetailProjection.rows(for: schedule, context: model.scheduledTaskContext(), nextRun: nextRun,
+        let rows = ScheduledTaskDetailProjection.rows(for: schedule, context: pageContext(), nextRun: nextRun,
                                                       now: now, calendar: calendar)
         page.children.append(Self.detailCard(rows))
         page.children.append(Self.promptCard(schedule.prompt))
