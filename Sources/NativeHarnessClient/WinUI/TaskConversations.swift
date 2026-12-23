@@ -1,0 +1,55 @@
+import Foundation
+
+@MainActor
+final class TaskConversations {
+    private let model: AppModel
+    private let log: QAEventLog
+    private var caches: [SessionRecord.ID: ConversationProjectionCache] = [:]
+    private var prepared: Set<SessionRecord.ID> = []
+
+    init(model: AppModel, log: QAEventLog) {
+        self.model = model
+        self.log = log
+    }
+
+    func prepare(_ session: SessionRecord) {
+        guard prepared.insert(session.id).inserted else { return }
+        Task { await model.refreshConversationStatus(for: session) }
+    }
+
+    func presentation(of session: SessionRecord) -> ConversationPresentation {
+        let cache = caches[session.id] ?? ConversationProjectionCache()
+        caches[session.id] = cache
+        var presentation = if let state = AppModelRemoteBridge.codexState(of: session, in: model) {
+            cache.codex(state, workspaceURL: session.workspaceURL, historySelection: nil)
+        } else {
+            cache.transcript(model.transcriptBySessionID[session.id] ?? [], harness: session.harness,
+                             status: session.status, latestTurnIsComplete: session.completionState == .completed,
+                             latestTurnWasCutOff: session.completionState == .interrupted)
+        }
+        if model.hasEarlierClaudeHistory(session) { presentation.earlier = .providerFile }
+        presentation.appendHeldRequests(model.heldRequests(in: session.id))
+        return presentation
+    }
+
+    func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse, in session: SessionRecord) {
+        log.write("answered: \(response.title)")
+        Task {
+            switch response.route {
+            case let .decision(decision): await model.respond(to: request.id, decision: decision, in: session)
+            case let .providerAction(action): await model.respond(to: request.id, action: action, in: session)
+            case let .answer(answer): await model.respond(to: request.id, answer: answer, in: session)
+            case let .codex(reply): await model.respondCodex(to: request.id, response: reply, in: session)
+            case .structured: break
+            }
+        }
+    }
+
+    func answerQuestion(_ answer: String, whileWorking: Bool, in session: SessionRecord) {
+        log.write("answered codex question")
+        Task {
+            await model.submitCodex(CodexComposerDraft(inputs: [.text(answer)]),
+                                    action: whileWorking ? .steer : .automatic, to: session)
+        }
+    }
+}
