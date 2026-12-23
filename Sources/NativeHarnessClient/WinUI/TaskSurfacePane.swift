@@ -32,6 +32,7 @@ final class TaskSurfacePane {
     private let signIn: HarnessSignIn
     private lazy var sideChat = makeSideChat()
     private lazy var panelTask = makePanelTask()
+    private var besides: [TaskConversationPane] = []
     private let railChips = ComposerOptionChips()
     private let agentControls = TaskAgentControls()
     private lazy var railFeed = RailFeed(model: model, controls: agentControls)
@@ -62,12 +63,13 @@ final class TaskSurfacePane {
         isResting = false
         rail.setPaused(isPaused)
         conversation.show(id)
+        pauseConversations()
     }
 
     func rest() {
         guard !isResting else { return }
         isResting = true
-        conversation.rest()
+        pauseConversations()
         terminal.show(nil)
         rail.setPaused(true)
     }
@@ -75,6 +77,11 @@ final class TaskSurfacePane {
     func setPaused(_ paused: Bool) {
         isPaused = paused
         rail.setPaused(paused || isResting)
+        pauseConversations()
+    }
+
+    private func pauseConversations() {
+        for conversation in [conversation] + besides { conversation.setPaused(isPaused || isResting) }
     }
 
     func windowChanged(isActive: Bool) {
@@ -115,6 +122,7 @@ final class TaskSurfacePane {
                                           window: window, place: .sideChat)
         beside.timeline.links = timeline.links
         beside.timeline.links.pages.draft = { [weak beside] in beside?.composer.add($0) }
+        besides.append(beside)
         return SideChatPane(model: model, conversation: beside, log: log)
     }
 
@@ -130,6 +138,7 @@ final class TaskSurfacePane {
             },
             openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
             pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
+        besides.append(beside)
         return SidePanelTaskPane(model: model, conversation: beside, openTask: window.openTask)
     }
 

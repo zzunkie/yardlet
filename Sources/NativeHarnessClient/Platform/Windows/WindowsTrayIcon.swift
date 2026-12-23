@@ -361,16 +361,20 @@ final class WindowsCloseToTray {
     private var sessionEnding = false
     private let keepsRunning: @MainActor () -> Bool
     private let onHide: @MainActor () -> Void
+    private let onSeen: @MainActor (Bool) -> Void
+    private var isSeen = true
     private let onSessionEnd: @MainActor () -> Void
     private let onSleep: @MainActor (Bool) -> Void
     private let onPowerChange: @MainActor () -> Void
 
     init(window: HWND, keepsRunning: @escaping @MainActor () -> Bool, onHide: @escaping @MainActor () -> Void,
-         onSessionEnd: @escaping @MainActor () -> Void, onSleep: @escaping @MainActor (Bool) -> Void = { _ in },
+         onSeen: @escaping @MainActor (Bool) -> Void = { _ in }, onSessionEnd: @escaping @MainActor () -> Void,
+         onSleep: @escaping @MainActor (Bool) -> Void = { _ in },
          onPowerChange: @escaping @MainActor () -> Void = {}) {
         self.window = window
         self.keepsRunning = keepsRunning
         self.onHide = onHide
+        self.onSeen = onSeen
         self.onSessionEnd = onSessionEnd
         self.onSleep = onSleep
         self.onPowerChange = onPowerChange
@@ -395,6 +399,12 @@ final class WindowsCloseToTray {
             onSleep(false)
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMPOWERSTATUSCHANGE):
             onPowerChange()
+        case UINT(WM_WINDOWPOSCHANGED):
+            let seen = IsWindowVisible(window) && !IsIconic(window)
+            guard seen != isSeen else { break }
+            isSeen = seen
+            QAEventLog.shared.write("window: \(seen ? "seen" : "not seen")")
+            onSeen(seen)
         case UINT(WM_NCDESTROY):
             _ = SetWindowLongPtrW(window, Self.windowProcedureIndex, original)
             if Self.current === self { Self.current = nil }

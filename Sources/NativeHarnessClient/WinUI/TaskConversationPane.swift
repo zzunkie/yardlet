@@ -21,6 +21,8 @@ final class TaskConversationPane {
     private let pace = RedrawPace()
     private var drawnSessionID: SessionRecord.ID?
     private var loggedAnswer: String?
+    private var isPaused = false
+    private var missedDrawing = false
 
     init(model: AppModel, conversations: TaskConversations, signIn: HarnessSignIn, log: QAEventLog,
          window: TaskSurfacePane.Window, place: TaskComposer.Place = .task) {
@@ -39,13 +41,15 @@ final class TaskConversationPane {
     func show(_ id: SessionRecord.ID?) {
         sessionID = id
         if let session { conversations.prepare(session) }
-        backgroundTasks.show(id)
+        if !isPaused { backgroundTasks.show(id) }
         read()
     }
 
-    func rest() {
-        reads += 1
-        backgroundTasks.show(nil)
+    func setPaused(_ paused: Bool) {
+        guard paused != isPaused else { return }
+        isPaused = paused
+        backgroundTasks.show(paused ? nil : sessionID)
+        if !paused, missedDrawing { read() }
     }
 
     var session: SessionRecord? {
@@ -111,7 +115,17 @@ final class TaskConversationPane {
     }
 
     private func read() {
+        missedDrawing = isPaused
+        guard !isPaused else { return }
+        guard sessionID != nil || place == .task else { return leave() }
         pace.draw { draw() }
+    }
+
+    private func leave() {
+        reads += 1
+        drawnSessionID = nil
+        composer.show(nil)
+        timeline.show(nil, conversationID: nil, placeholder: nil)
     }
 
     private func draw() {

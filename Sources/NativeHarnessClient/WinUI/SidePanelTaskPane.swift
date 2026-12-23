@@ -138,7 +138,6 @@ final class SidePanelTaskPane {
             slot.child = conversation.view
             if next?.isUnread == true { Task { await model.store.markRead(id: task) } }
         } else {
-            conversation.rest()
             slot.child = next == nil ? nil : elsewhere()
         }
         giveKeyboard()

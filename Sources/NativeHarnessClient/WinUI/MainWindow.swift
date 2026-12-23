@@ -72,12 +72,13 @@ final class MainWindow {
     private var shown = Shown.task {
         didSet {
             model.setShowsTasks(showsTasks, inWindow: windowID)
-            panes.setPaused(!showsTasks)
+            pauseUnseen()
             if shown != oldValue { followTabs() }
         }
     }
     private var showsTasks: Bool { shown == .task || (shown == .newTask && panes.drawing != nil) }
     private let windowID = UUID()
+    private var isSeen = true
     var onTrayPreferenceChange: () -> Void = {}
 
     init(model: AppModel, directory: RemoteHostDirectory, updater: WindowsUpdater? = nil) {
@@ -1194,10 +1195,18 @@ final class MainWindow {
         model.setShowsTasks(false, inWindow: windowID)
         model.mailbox.setVisible(false, window: windowID)
         if isShowingCalendar { calendar?.hide() }
-        agentScreen?.windowHidden(true)
-        panes.setPaused(true)
         newTask?.isInTray = true
         saveWindowState()
+    }
+
+    func setSeen(_ isSeen: Bool) {
+        self.isSeen = isSeen
+        pauseUnseen()
+    }
+
+    private func pauseUnseen() {
+        agentScreen?.windowHidden(!isSeen)
+        panes.setPaused(!isSeen || !showsTasks)
     }
 
     func saveBeforeQuit() {
@@ -1243,8 +1252,6 @@ final class MainWindow {
         model.setShowsTasks(showsTasks, inWindow: windowID)
         if isShowingMail { model.mailbox.setVisible(true, window: windowID) }
         if isShowingCalendar { calendar?.show() }
-        agentScreen?.windowHidden(false)
-        panes.setPaused(!showsTasks)
         newTask?.isInTray = false
     }
 

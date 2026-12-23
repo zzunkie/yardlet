@@ -111,6 +111,7 @@ final class YardletApp: XamlApplication {
                     window: handle,
                     keepsRunning: { [weak tray] in tray.map { $0.isShown && !$0.isQuitting } ?? false },
                     onHide: { [weak window] in window?.hiddenToTray() },
+                    onSeen: { [weak window] in window?.setSeen($0) },
                     onSessionEnd: { [weak window, weak tray, weak updater] in
                         window?.saveBeforeQuit()
                         tray?.remove()
