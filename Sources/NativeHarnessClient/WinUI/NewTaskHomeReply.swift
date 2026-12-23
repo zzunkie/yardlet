@@ -82,6 +82,7 @@ final class NewTaskHomeReplyPane {
         timeline.answerQuestionWhileWorking = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: true) }
         composer.onSent = { [weak self] in self?.onReplied() }
         composer.onEscape = { [weak self] in self?.onClose() }
+        composer.onContinueElsewhere = { [weak self] in self?.onOpen($0) }
     }
 
     func setHeight(_ height: Double) {

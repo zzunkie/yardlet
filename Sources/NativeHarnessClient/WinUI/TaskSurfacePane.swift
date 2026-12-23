@@ -140,6 +140,7 @@ final class TaskSurfacePane {
             self?.window.actions()?.showHarnessSettings(id, section: section)
         }
         composer.onRename = { [weak self] id in self?.window.actions()?.rename(id) }
+        composer.onContinueElsewhere = window.openTask
         composer.onBranch = { [weak self] id, point in
             guard let actions = self?.window.actions() else { return }
             Task { await actions.branch(id, at: point) }

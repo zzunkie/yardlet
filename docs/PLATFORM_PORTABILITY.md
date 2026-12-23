@@ -282,8 +282,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   and Send sends that draft (`AppModel.sendDraft`), taking the message as the Mac's composer takes it
   (`TaskComposerDraft.takeMessage`) and sending it as the person's message, which also declines a request the task
   waits on (`AppModel.sendPersonsMessage`, docs/REMOTE_PROTOCOL.md, `sendMessage`): a message the task does not take
-  comes back to it and the card says why, as the line above the card says that the task's folder is gone
-  (`TaskFolderMissing`) once the task is shown or the window comes to the front. The composer redraws its controls
+  comes back to it and the card says why. Once the task is shown or the window comes to the front and its folder is
+  gone, the Mac's notice stands over the card with what can be done about it (`WinUI/FolderMissingLine.swift`,
+  docs/NATIVE_SESSION_STORAGE.md, "Continuing after a task folder is removed"). The composer redraws its controls
   only when what they show changes, not for every event a turn streams. As in the Mac's composer and the harnesses'
   own apps, Enter sends and Shift+Enter starts a new line, unless Send shortcut in Settings asks for Ctrl+Enter, always
   or for a text of more than one line (`WinUI/ComposerKeys.swift`); New task has the same field

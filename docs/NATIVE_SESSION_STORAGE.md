@@ -34,10 +34,11 @@ every read of saved history use the values stored on the task; none of them look
 
 ## Continuing after a task folder is removed
 
-On the Mac, the composer keeps the unsent message when the task folder is missing. If Git can check out the recorded
+On the Mac and on Windows, the composer keeps the unsent message when the task folder is missing. If Git can check out the recorded
 worktree branch at the original path, the banner offers **Recreate worktree** first. For a plain folder or a worktree
 whose branch is gone, **Recreate empty folder** creates the directory inside its existing writable parent. The next
 message resumes the original provider session in that folder. Recovering the directory does not recover deleted files.
+On Windows the directory is made only on a local drive, never inside Windows' own folders or beside the users' folders.
 
 The banner also offers the recorded repository when it exists, a folder picker, and a button to archive this task.
 When Codex confirms it can resume the same thread in the chosen folder, the task keeps its ID, storage scope and account.
@@ -49,7 +50,7 @@ as context. The original task keeps its history and draft.
 **Archive tasks with missing folders** in the command palette checks all listed tasks. The same command in a project's
 sidebar menu checks that project. The confirmation shows the eligible and skipped counts. On approval Yardlet checks
 the candidates again and archives idle tasks whose folders are still missing. It skips folders on disconnected
-volumes. Tasks with active work or schedules stay listed. Archiving this way leaves any surviving part of a
+volumes, on Windows a drive or network share that is not there. Tasks with active work or schedules stay listed. Archiving this way leaves any surviving part of a
 worktree in place.
 
 <picture>

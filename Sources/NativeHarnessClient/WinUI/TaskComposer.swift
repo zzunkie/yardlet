@@ -5,7 +5,8 @@ import WinUI
 
 @MainActor
 final class TaskComposer {
-    let noticeView = TextBlock()
+    private let missingFolder = FolderMissingLine()
+    var noticeView: FrameworkElement { missingFolder.view }
     var accountMoveView: Grid { accountMove.view }
     private let accountMove = AccountMoveLine()
     var statusView: Border { status.view }
@@ -38,6 +39,7 @@ final class TaskComposer {
     var onShowHarnessSettings: ((SessionRecord.ID, HarnessSettingsSection) -> Void)?
     var onRename: ((SessionRecord.ID) -> Void)?
     var onBranch: ((SessionRecord.ID, BranchPoint) -> Void)?
+    var onContinueElsewhere: ((SessionRecord.ID) -> Void)?
 
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
@@ -56,9 +58,15 @@ final class TaskComposer {
         var isHeld: Bool
         var queue: [QueuedFollowUp]
         var isQueuePaused: Bool
-        var missingFolder: String?
+        var missingFolder: MissingFolder?
         var accountMove: String?
         var codexCommands: CodexComposerCommandContext?
+    }
+
+    private struct MissingFolder: Equatable {
+        var missing: TaskFolderMissing
+        var isRecreating: Bool
+        var isWorking: Bool
     }
 
     init(model: AppModel, log: QAEventLog, answersInHome: Bool = false) {
@@ -77,12 +85,7 @@ final class TaskComposer {
     }
 
     private func make() {
-        noticeView.textWrapping = .wrap
-        noticeView.isTextSelectionEnabled = true
-        noticeView.foreground = WindowsTheme.secondaryText.brush
-        noticeView.fontSize = 12
-        WindowsTheme.conversationColumn(noticeView, inset: 15, top: 8)
-        noticeView.visibility = .collapsed
+        WindowsTheme.conversationColumn(noticeView, top: 8)
         WindowsTheme.conversationColumn(accountMove.view, inset: 15, top: 8)
 
         let field = card.field
@@ -218,7 +221,7 @@ final class TaskComposer {
             showEdit(nil)
             showCommands()
             attachments.redraw([])
-            showNotice("")
+            missingFolder.show(nil)
             accountMove.show(nil)
             ComposerParts.enableSend(sendButton, false)
             return
@@ -272,7 +275,7 @@ final class TaskComposer {
             || previous?.options.followUp != state.options.followUp {
             redrawQueue()
         }
-        showNotice(state.missingFolder ?? "")
+        if previous?.id != state.id || previous?.missingFolder != state.missingFolder { showMissingFolder() }
         if previous?.id != state.id || previous?.accountMove != state.accountMove { showAccountMove() }
         readGitFolder()
         showCommands()
@@ -298,7 +301,10 @@ final class TaskComposer {
         return Shown(id: id, options: options, send: ComposerSendKeys.shared.choice, isRunning: isRunning, canSteer: canSteer, isAttached: isAttached,
                      isHeld: model.isHeld(session, by: TaskBlocker.holdingOffActions),
                      queue: model.followUps.queue(for: id), isQueuePaused: model.followUps.isPaused(id),
-                     missingFolder: model.missingTaskFolders[id]?.localizedDescription,
+                     missingFolder: model.missingTaskFolders[id].map {
+                         MissingFolder(missing: $0, isRecreating: model.recoveringTaskFolders.contains(id),
+                                       isWorking: AppModel.isWorking(session))
+                     },
                      accountMove: model.accountMoveNotice(for: session)?.text,
                      codexCommands: options.commands?.selection != .runCodexCommand ? nil : CodexComposerCommandContext(
                          hasThread: session.providerSessionID != nil, isRunning: isRunning,
@@ -334,11 +340,15 @@ final class TaskComposer {
         model.cancelConversationEdit(in: session)
     }
 
-    private func showNotice(_ text: String) {
-        guard noticeView.text != text else { return }
-        noticeView.text = text
-        noticeView.visibility = text.isEmpty ? .collapsed : .visible
-        if !text.isEmpty { log.write("notice: \(text)") }
+    private func showMissingFolder() {
+        guard let session, let state = shown?.missingFolder else { return missingFolder.show(nil) }
+        missingFolder.show(.local(state.missing, for: session, model: model,
+                                  openTask: { [weak self] in self?.onContinueElsewhere?($0) },
+                                  pickFolder: { [weak self] in
+            self.flatMap { WindowsFolderPicker.chooseFolder(window: $0.windowHandle(), title: L10n.string("Choose project")) }?
+                .standardizedFileURL
+        }))
+        log.write("task folder missing: \(state.missing.path)")
     }
 
     private var runningFollowUp: ComposerFollowUpOptions? {

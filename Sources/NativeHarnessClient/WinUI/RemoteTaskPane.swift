@@ -18,6 +18,7 @@ final class RemoteTaskPane {
     private let composer: RemoteComposer
     private let notices = StackPanel()
     private var accountMove: AccountMoveLine?
+    private var missingFolder: FolderMissingLine?
     private let refusal = TextBlock()
     private var taskID: String?
     private var generation = 0
@@ -257,10 +258,11 @@ final class RemoteTaskPane {
                 signIn: nil))
         }
         if let path = shown?.missingFolder {
-            let words = ConversationStyle.text(TaskFolderMissing(path: path, worktreeBranch: shown?.worktreeBranch)
-                .localizedDescription, size: ConversationStyle.captionSize, tone: .secondary)
-            words.margin = Thickness(left: 15, top: 0, right: 15, bottom: 0)
-            notices.children.append(words)
+            let line = FolderMissingLine(TaskFolderMissingNotice(
+                missing: TaskFolderMissing(path: path, worktreeBranch: shown?.worktreeBranch),
+                isRecreating: true, recreateWorktree: {}))
+            missingFolder = line
+            notices.children.append(line.view)
         }
         if let taskID, let move = shown?.accountMoveNotice(cancel: { [model] in
             model.send(.cancelAccountMove(taskID: taskID))
