@@ -177,7 +177,7 @@ final class MainWindow {
             self.composer.refreshFolder()
             SidebarBlink.shared.refresh()
         }
-        try? window.activate()
+        QABackground.open(window)
         placement.finishOpening()
 
         Task {

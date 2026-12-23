@@ -706,6 +706,13 @@ build folder out of reach, checks that XAML loads from the latest compatible sta
 (`windows-app-bin`) with the Windows App Runtime's packages it puts in place, to open on a PC that has no Swift. Last, it packs the app, installs it, updates it and removes it (`Windows/scripts/check-install.ps1`, "Installing
 and updating the Windows app" below), and uploads the first installer it packed (`windows-app-setup`).
 
+**Checking a window while someone uses the PC.** With `YARDLET_QA_BACKGROUND=1`, as on the Mac, the app opens its
+windows to the left of every screen and does not activate them (`WinUI/QABackground.swift`). Whatever drives the app
+must leave the keyboard alone too. UI Automation gives the focus to what it selects or fills in unless
+`IUIAutomation2`'s `AutoSetFocus` is off, and the managed client (`System.Windows.Automation`) has no such switch. A
+console program started without a console, such as a debug build of the app or PowerShell, opens a terminal window in
+front of the others, so start it under `conhost.exe --headless`.
+
 **Why the screens are Swift.** Before the app target, the same window (sidebar, conversation, composer) was built in
 Swift and in C# with WinUI 3 and opened on a GitHub Actions Windows runner. Both held 28–30 MB of private
 memory idle and sent Korean typed through the Microsoft Korean IME as typed. C# with Native AOT shipped 6.6 MB and built

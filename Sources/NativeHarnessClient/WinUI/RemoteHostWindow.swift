@@ -81,7 +81,7 @@ final class RemoteHostWindow {
         installKeys(sidebar: sidebar, splitter: splitter, actions: actions)
         chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: sidebar.view, content: root)
         window.activated.addHandler { _, _ in SidebarBlink.shared.refresh() }
-        try? window.activate()
+        QABackground.open(window)
         placement.finishOpening()
 
         followConnection()
@@ -90,7 +90,7 @@ final class RemoteHostWindow {
     }
 
     func bringForward() {
-        try? window.activate()
+        QABackground.open(window)
     }
 
     func close() {

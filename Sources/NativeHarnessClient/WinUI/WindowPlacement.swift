@@ -65,7 +65,7 @@ final class WindowPlacement {
     func finishOpening() {
         applyMinimum()
         followScale()
-        guard opensMaximized else { return }
+        guard opensMaximized, !QABackground.isOn else { return }
         try? presenter?.maximize()
     }
 
