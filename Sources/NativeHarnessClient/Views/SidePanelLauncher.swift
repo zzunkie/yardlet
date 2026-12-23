@@ -12,8 +12,8 @@ struct SidePanelLauncher: View {
     @State private var query = ""
     @FocusState private var isSearchFocused: Bool
 
-    nonisolated static let recentCount = 6
-    nonisolated static let matchLimit = 30
+    nonisolated static let recentCount = CommandPaletteSelection.recentTaskCount
+    nonisolated static let matchLimit = CommandPaletteSelection.taskLimit
     static let pageCount = 5
 
     static func shown(_ tasks: [WorkSurfaceTab], query: String) -> [WorkSurfaceTab] {

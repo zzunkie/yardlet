@@ -108,7 +108,7 @@ enum DesktopSurfaceRegistry {
                 windowsLocal: .unified, windowsRemote: .pendingWinUI)
         case .commandPalette:
             Row(macOSRemote: .parallelLegacy(files: ["Views/Remote/RemoteCommandPalette.swift"]),
-                windowsLocal: .pendingWinUI, windowsRemote: .pendingWinUI)
+                windowsLocal: .unified, windowsRemote: .unified)
         }
     }
 

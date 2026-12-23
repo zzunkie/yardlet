@@ -20,6 +20,7 @@ final class MainWindow {
     private var chrome: WindowChrome?
     private lazy var notices = WindowNotices(model: model, log: log)
     private var keys: TaskKeys?
+    private lazy var palette = CommandPalettePane(log: log)
     private var splitter: SidebarSplitter?
     private lazy var placement = WindowPlacement(window: window, key: DesktopWindowPlacement.mainWindowKey,
                                                  keepsPosition: true)
@@ -190,6 +191,8 @@ final class MainWindow {
             }
         }
         keys.openSettings = { [weak self] in self?.showSettings() }
+        keys.openPalette = { [weak self] focused in self?.showPalette(from: focused) }
+        keys.isCovered = { [weak self] in self?.palette.isShown == true }
         keys.findOnPage = { [weak self] in
             guard let self else { return false }
             if let settings = self.settings, settings.view.isLoaded {
@@ -372,6 +375,46 @@ final class MainWindow {
         sidebar?.choose(.settings)
         show(.settings)
         if connecting { settings?.revealConnect() }
+    }
+
+    private func showPalette(from focused: Control?) {
+        guard let actions, let splitter else { return }
+        var commands = CommandPaletteCommands(source: .local(model), actions: actions, splitter: splitter,
+                                              showTask: { [weak self] id in self?.show(.task(id)) })
+        commands.shown = shown == .task ? selectedSession : nil
+        commands.panel = localPanel
+        commands.newTask = { [weak self] in self?.showHome() }
+        commands.showArchived = { [weak self] in self?.showArchived() }
+        commands.importConversation = { [weak self] in
+            guard let self else { return }
+            self.importPane?.present(over: self.root.xamlRoot)
+        }
+        commands.showSettings = { [weak self] section in
+            self?.showSettings()
+            if let section { self?.settings?.show(section) }
+        }
+        let tasks = (commands.dated + hostTasks()).sorted { $0.date > $1.date }.map(\.item)
+        palette.show(.init(commands: commands.items, tasks: tasks, settings: { [weak self] query in
+            guard let self else { return [] }
+            let pane = self.settings ?? self.makeSettings()
+            return CommandPaletteItem.settings(pane.found(query, limit: CommandPaletteSelection.settingLimit)) { [weak self] place in
+                self?.showSettings()
+                self?.settings?.open(place)
+            }
+        }), in: root, from: focused)
+    }
+
+    private func hostTasks() -> [(date: Date, item: CommandPaletteItem)] {
+        let open = shown == .remote ? sidebar?.chosen : nil
+        return directory.sidebarHosts.flatMap { host in
+            host.sidebar.sessions.filter { open != .remoteTask(host.id, $0.id) }.map { session in
+                (session.updatedAt, CommandPaletteItem(
+                    id: "remote-task-\(host.id)-\(session.id)", title: session.title,
+                    subtitle: L10n.format("%@ · %@", host.name, host.sidebar.place(of: session)),
+                    systemName: "desktopcomputer", isTask: true,
+                    action: { [weak self] in self?.show(.remoteTask(host.id, session.id)) }))
+            }
+        }
     }
 
     private func setBody(_ element: UIElement, content: UIElement? = nil) {

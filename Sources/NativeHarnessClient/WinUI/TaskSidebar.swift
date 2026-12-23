@@ -26,7 +26,7 @@ final class TaskSidebar {
     private let disclosure: SidebarDisclosureStore
     private let hosts: SidebarHostSource?
     private var query: String?
-    private var chosen: SidebarPlace?
+    private(set) var chosen: SidebarPlace?
     private var generation = 0
 
     private let places = SidebarList()

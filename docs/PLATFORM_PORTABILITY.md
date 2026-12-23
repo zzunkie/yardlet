@@ -232,7 +232,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   for the model menu of the task's composer or New task's, and F2 renames the shown task as Windows renames what is
   chosen, unless the focus is in a text field. Ctrl+, opens Settings. Ctrl+F opens find in the shown task's
   conversation, moves to the settings search while Settings is shown, and otherwise shows the sidebar and moves to its
-  search, as Ctrl+Shift+F does everywhere. F3 and Shift+F3 go to the next and previous match. Ctrl+B or Ctrl+\ hides
+  search, as Ctrl+Shift+F does everywhere. F3 and Shift+F3 go to the next and previous match, and Ctrl+K opens the command palette. Ctrl+B or Ctrl+\ hides
   or shows the sidebar. A host's window takes the same keys, except Ctrl+, and the model
   menu's, with its own tasks while one is shown; F2 and Ctrl+Shift+U only where the host lets this computer change
   tasks, and F2 not while the focus is in a password field either. Ctrl+Alt keys pressed with AltGr are left to typing. Below the conversation is the task's
@@ -381,6 +381,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   hovered or selected option has a fill. Plans take a change request and MCP forms show their fields and validation.
   An answer follows the route the engine makes from the form input. Its result stays in the turn as a muted line,
   with the answers to a question or form underneath. A streaming update preserves the draft in the current card.
+- **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
+  (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
+  (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,
+  settings. The commands are the ones the window has on Windows (`WinUI/CommandPaletteCommands.swift`): Review and
+  Files stand where the Mac has its side panel, and splits, the session rail, the terminal, the activity view, forking
+  and importing from other apps aren't listed yet. Arrow keys move, Enter runs, and Escape or a click outside closes
+  it and gives the focus back.
 - **Find in a conversation.** The find bar (`WinUI/ConversationFindBar.swift`) stands at the top right of a task's
   conversation, a host's task included, with the Mac's count of matches and its order (`ConversationFindModel`).
   Enter and Shift+Enter go to the next and previous match, which scrolls into view and opens the folded turn or

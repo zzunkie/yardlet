@@ -10,6 +10,8 @@ final class TaskKeys {
     var newTask: () -> Void = {}
     var openModelMenu: (() -> Void)?
     var openSettings: (() -> Void)?
+    var openPalette: (_ focused: Control?) -> Void = { _ in }
+    var isCovered: () -> Bool = { false }
     var findOnPage: () -> Bool = { false }
     var findNext: (_ backward: Bool) -> Bool = { _ in false }
 
@@ -27,15 +29,16 @@ final class TaskKeys {
 
     func install(on element: UIElement) {
         element.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args,
-                  let action = self.action(for: args.key, typing: args.originalSource is TextBox
-                                               || args.originalSource is PasswordBox) else { return }
+            guard let self, let args, !self.isCovered() else { return }
+            let focused = args.originalSource as? Control
+            guard let action = self.action(for: args.key, typing: focused is TextBox || focused is PasswordBox,
+                                           focused: focused) else { return }
             args.handled = true
             action()
         }
     }
 
-    private func action(for key: UWP.VirtualKey, typing: Bool) -> (@MainActor () -> Void)? {
+    private func action(for key: UWP.VirtualKey, typing: Bool, focused: Control?) -> (@MainActor () -> Void)? {
         let control = Self.isDown(VK_CONTROL), shift = Self.isDown(VK_SHIFT), alt = Self.isDown(VK_MENU)
         if alt, Self.isDown(VK_RMENU) { return nil }
         switch (key.rawValue, control, shift, alt) {
@@ -68,6 +71,8 @@ final class TaskKeys {
         case (UWP.VirtualKey.m.rawValue, true, true, false):
             guard openModelMenu != nil else { return nil }
             return { [weak self] in self?.openModelMenu?() }
+        case (UWP.VirtualKey.k.rawValue, true, false, false):
+            return { [weak self] in self?.openPalette(focused) }
         case (UWP.VirtualKey.b.rawValue, true, false, false), (220, true, false, false):
             return { [weak self] in self?.splitter.toggle() }
         case (UWP.VirtualKey.f.rawValue, true, false, false):

@@ -240,6 +240,15 @@ final class TaskActions {
         }
     }
 
+    func stop(_ id: UUID) {
+        guard let session = session(id), session.status == .running || session.status == .waitingForApproval else { return }
+        log.write("stop: \(session.title)")
+        switch source {
+        case let .local(model): Task { await model.interrupt(session) }
+        case let .remote(model): model.send(.stopTurn(taskID: session.id.uuidString))
+        }
+    }
+
     func resume(_ id: UUID) {
         guard let session = session(id) else { return }
         log.write("resumed: \(session.title)")
@@ -425,7 +434,7 @@ final class TaskActions {
             menu.items.append(archive)
             if self.model != nil {
                 let missing = Self.item(L10n.string("Archive tasks with missing folders…")) { [weak self] in
-                    self?.archiveMissingFolderTasks(group)
+                    self?.archiveMissingFolderTasks(in: group.sessions)
                 }
                 missing.isEnabled = !group.sessions.isEmpty
                 menu.items.append(missing)
@@ -468,10 +477,10 @@ final class TaskActions {
         }
     }
 
-    func archiveMissingFolderTasks(_ group: WorkspaceGroup) {
+    func archiveMissingFolderTasks(in sessions: [SessionRecord]) {
         guard let model else { return }
         Task {
-            let plan = await model.missingFolderArchivePlan(in: group.sessions)
+            let plan = await model.missingFolderArchivePlan(in: sessions)
             log.write("missing folders: \(plan.tasks.count) tasks, \(plan.skipped) skipped")
             let content = StackPanel()
             content.spacing = 8

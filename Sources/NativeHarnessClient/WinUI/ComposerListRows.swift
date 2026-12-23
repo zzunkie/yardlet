@@ -24,7 +24,6 @@ enum ComposerListKey {
 
 @MainActor
 final class ComposerListRows {
-    private static let maximumHeight: Double = 240
     private static let wordsMargin = Thickness(left: 8, top: 8, right: 8, bottom: 8)
     let view = Border()
     private let scroller = ScrollViewer()
@@ -32,9 +31,9 @@ final class ComposerListRows {
     private var choices: [(button: Button, fill: Border)] = []
     private var highlighted: Int?
 
-    init(name: String) {
+    init(name: String, height: Double? = 240) {
         rows.spacing = 2
-        scroller.maxHeight = Self.maximumHeight
+        if let height { scroller.maxHeight = height }
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.isTabStop = false

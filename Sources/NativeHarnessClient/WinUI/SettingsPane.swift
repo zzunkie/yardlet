@@ -30,8 +30,10 @@ final class SettingsPane {
     private let yardletAccount: YardletAccountSettings?
     private let connect: ConnectToMacSection
     private lazy var navigation = SettingsNavigation(sections: sections, section: section) { [weak self] in
-        guard let self else { return [] }
-        return WindowsSettingsSearch.items(sections: self.sections, places: Set(self.places.keys), context: self.context())
+        self?.searchItems ?? []
+    }
+    private var searchItems: [SettingsSearchItem] {
+        WindowsSettingsSearch.items(sections: sections, places: Set(places.keys), context: context())
     }
     private static let sectionKey = "Yardlet.windows.settingsSection"
 
@@ -104,7 +106,11 @@ final class SettingsPane {
 
     func focusSearch() { navigation.focusSearch() }
 
-    private func open(_ destination: SettingsDestination) {
+    func found(_ query: String, limit: Int) -> [SettingsSearchItem] {
+        SettingsSearch.results(query, in: searchItems, limit: limit)
+    }
+
+    func open(_ destination: SettingsDestination) {
         show(destination.section)
         guard section == destination.section, let place = destination.anchor.flatMap({ places[$0] }) else {
             highlight.hide()

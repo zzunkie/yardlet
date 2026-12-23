@@ -1,0 +1,129 @@
+import Foundation
+import YardletRemote
+
+@MainActor
+struct CommandPaletteCommands {
+    let source: TaskSource
+    let actions: TaskActions
+    let splitter: SidebarSplitter
+    var shown: SessionRecord?
+    var panel: TaskSidePanel?
+    var newTask: (@MainActor () -> Void)?
+    var showTask: @MainActor (UUID) -> Void
+    var showArchived: (@MainActor () -> Void)?
+    var importConversation: (@MainActor () -> Void)?
+    var showSettings: (@MainActor (SettingsSection?) -> Void)?
+
+    var items: [CommandPaletteItem] {
+        var items: [CommandPaletteItem] = []
+        if let newTask {
+            items.append(CommandPaletteItem(id: "new-task", title: L10n.string("New task"),
+                                            subtitle: L10n.string("Choose a project and harness to start a task."),
+                                            systemName: "square.and.pencil", keys: "Ctrl+N", action: { newTask() }))
+        }
+        items.append(CommandPaletteItem(id: "toggle-sidebar",
+                                        title: L10n.string(splitter.isShown ? "Hide sidebar" : "Show sidebar"),
+                                        subtitle: L10n.string("Change the task navigation layout."),
+                                        systemName: "sidebar.left", keys: "Ctrl+B", action: { splitter.toggle() }))
+        if let panel, shown != nil { items += panelItems(panel) }
+        if let showArchived {
+            items.append(CommandPaletteItem(id: "archived-tasks", title: L10n.string("Archived tasks"),
+                                            subtitle: L10n.string("Show archived tasks, read them and restore them."),
+                                            systemName: "archivebox", action: { showArchived() }))
+        }
+        if case let .local(model) = source {
+            items.append(CommandPaletteItem(id: "archive-missing-folders",
+                                            title: L10n.string("Archive tasks with missing folders…"),
+                                            subtitle: L10n.string("Tasks"), systemName: "archivebox",
+                                            action: { actions.archiveMissingFolderTasks(in: model.store.listedSessions) }))
+        }
+        if let importConversation {
+            items.append(CommandPaletteItem(id: "import-conversation", title: L10n.string("Import conversation…"),
+                                            subtitle: L10n.string("Continue a conversation started in another app or CLI."),
+                                            systemName: "square.and.arrow.down", action: { importConversation() }))
+        }
+        if let showSettings {
+            items.append(CommandPaletteItem(id: "harnesses", title: L10n.string("Harnesses"),
+                                            subtitle: L10n.string("Connect harnesses and check account status."),
+                                            systemName: "square.grid.2x2", action: { showSettings(.harnesses) }))
+            items.append(CommandPaletteItem(id: "settings", title: L10n.string("Settings"),
+                                            subtitle: L10n.string("Change appearance, notifications, and app preferences."),
+                                            systemName: "gearshape.2", keys: "Ctrl+,", action: { showSettings(nil) }))
+        }
+        if let shown { items += taskItems(shown) }
+        return items
+    }
+
+    var tasks: [CommandPaletteItem] { dated.sorted { $0.date > $1.date }.map(\.item) }
+
+    var dated: [(date: Date, item: CommandPaletteItem)] {
+        let lists = source.lists()
+        let placed = lists.groups.flatMap { group in group.sessions.map { ($0, group.displayName) } }
+            + lists.chats.map { ($0, L10n.string("Chats")) }
+        return placed.filter { $0.0.id != shown?.id }.map { session, place in
+            (session.updatedAt, CommandPaletteItem(id: "task-\(session.id)", title: session.title, subtitle: place,
+                                                   systemName: "text.bubble", isTask: true,
+                                                   action: { showTask(session.id) }))
+        }
+    }
+
+    private func panelItems(_ panel: TaskSidePanel) -> [CommandPaletteItem] {
+        panel.state.offered.map { mode in
+            let name = L10n.string(mode == .review ? "Review" : "Files")
+            let isOpen = panel.state.mode == mode
+            return CommandPaletteItem(id: mode == .review ? "toggle-review" : "toggle-files",
+                                      title: isOpen ? L10n.string("Hide side panel") : name,
+                                      subtitle: L10n.string("Review, browser, files and side chat beside the conversation."),
+                                      systemName: mode == .review ? "doc.text.magnifyingglass" : "folder",
+                                      action: { panel.toggle(mode) })
+        }
+    }
+
+    private func taskItems(_ session: SessionRecord) -> [CommandPaletteItem] {
+        let id = session.id
+        func item(_ name: String, _ title: String, _ systemName: String, subtitle: String? = nil, keys: String? = nil,
+                  action: @escaping @MainActor () -> Void) -> CommandPaletteItem {
+            CommandPaletteItem(id: "\(name)-\(id)", title: title, subtitle: subtitle ?? session.title,
+                               systemName: systemName, keys: keys, action: { action() })
+        }
+        var items: [CommandPaletteItem] = []
+        if case .local = source {
+            items.append(.harnessSettings(for: session) { actions.showHarnessSettings(id) })
+        }
+        if session.status == .running || session.status == .waitingForApproval {
+            items.append(item("interrupt", L10n.string("Stop"), "stop.circle") { actions.stop(id) })
+        } else if source.resumeTitle(of: session) != nil {
+            items.append(item("resume", L10n.string("Resume task"), "play.circle") { actions.resume(id) })
+        }
+        items.append(item("mark-read", L10n.string("Mark task as read"), "checkmark.circle") { actions.markRead(id) })
+        if source.managesTasks, !session.hasUnreadUpdate {
+            items.append(item("mark-unread", L10n.string("Mark task as unread"), "circlebadge", keys: "Ctrl+Shift+U") {
+                actions.markUnread(id)
+            })
+        }
+        if source.originalConversation(of: session).canOpen {
+            items.append(item("original", L10n.string("Open original conversation"), "arrow.uturn.backward") {
+                actions.openOriginal(id)
+            })
+        }
+        if source.managesProjects {
+            let folder = session.workspaceURL
+            items.append(item("folder", L10n.string("Show in File Explorer"), "folder", subtitle: ProjectSidebarPresentation.displayPath(for: folder)) {
+                WindowsFileExplorer.reveal(folder)
+            })
+        }
+        if source.managesTasks {
+            for command in TaskProjectMove.commands(source.projectMoves(of: session)) {
+                let systemName = switch command.target {
+                case .project: "folder"
+                case .newProject: "folder.badge.plus"
+                case .chats: "bubble.left"
+                }
+                items.append(item(command.id, command.title, systemName) {
+                    if command.target == .newProject { actions.makeProject(from: id) } else { actions.move(id, to: command.destination) }
+                })
+            }
+        }
+        return items
+    }
+}

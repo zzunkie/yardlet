@@ -1,54 +1,10 @@
 import SwiftUI
 
-struct CommandPaletteItem: Identifiable {
-    let id: String
-    let title: String
-    let subtitle: String
-    let systemName: String
-    var isTask = false
-    var isSetting = false
-    var shortcut: KeyboardShortcut? = nil
-    let action: () -> Void
-}
-
 extension CommandPaletteItem {
-    static func harnessSettings(for session: SessionRecord, action: @escaping () -> Void) -> CommandPaletteItem {
-        CommandPaletteItem(
-            id: "harness-settings-\(session.id)",
-            title: L10n.string("Harness settings…"),
-            subtitle: L10n.string("The task's harness controls, skills and plugins."),
-            systemName: "slider.horizontal.3",
-            action: action
-        )
-    }
-}
-
-enum CommandPaletteSelection {
-    static func shown(commands: [CommandPaletteItem], tasks: [CommandPaletteItem],
-                      settings: (String) -> [CommandPaletteItem] = { _ in [] },
-                      query: String) -> [CommandPaletteItem] {
-        let normalized = query.trimmingCharacters(in: .whitespacesAndNewlines).localizedLowercase
-        guard !normalized.isEmpty else { return commands + tasks.prefix(SidePanelLauncher.recentCount) }
-        let matches = { (item: CommandPaletteItem) in
-            item.title.localizedLowercase.contains(normalized) || item.subtitle.localizedLowercase.contains(normalized)
-        }
-        return Array(tasks.filter(matches).prefix(SidePanelLauncher.matchLimit)) + commands.filter(matches)
-            + settings(query).prefix(settingLimit)
-    }
-
-    static let settingLimit = 8
-
-    static func movedIndex(currentIndex: Int?, count: Int, offset: Int) -> Int? {
-        guard count > 0, offset != 0 else { return count > 0 ? currentIndex ?? 0 : nil }
-        let startingIndex = currentIndex ?? (offset > 0 ? -1 : count)
-        return (startingIndex + offset).modulo(count)
-    }
-}
-
-private extension Int {
-    func modulo(_ divisor: Int) -> Int {
-        let remainder = self % divisor
-        return remainder >= 0 ? remainder : remainder + divisor
+    init(id: String, title: String, subtitle: String, systemName: String, shortcut: KeyboardShortcut?,
+         action: @escaping () -> Void) {
+        self.init(id: id, title: title, subtitle: subtitle, systemName: systemName, keys: shortcut?.displayText,
+                  action: action)
     }
 }
 
@@ -94,10 +50,8 @@ struct CommandPaletteView: View {
                     ScrollView {
                         LazyVStack(spacing: 2) {
                             ForEach(Array(filteredItems.enumerated()), id: \.element.id) { index, item in
-                                if item.isTask || item.isSetting,
-                                   index == 0 || filteredItems[index - 1].isTask != item.isTask
-                                    || filteredItems[index - 1].isSetting != item.isSetting {
-                                    Text(L10n.string(item.isTask ? "Tasks" : "Settings"))
+                                if let heading = item.heading(after: index == 0 ? nil : filteredItems[index - 1]) {
+                                    Text(heading)
                                         .font(.caption.weight(.medium))
                                         .foregroundStyle(.secondary)
                                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -126,8 +80,8 @@ struct CommandPaletteView: View {
                                                 .foregroundStyle(.secondary)
                                                 .lineLimit(1)
                                                 .truncationMode(.middle)
-                                        } else if let shortcut = item.shortcut {
-                                            Text(shortcut.displayText)
+                                        } else if let keys = item.keys {
+                                            Text(keys)
                                                 .font(.callout)
                                                 .foregroundStyle(.secondary)
                                                 .fixedSize()
@@ -148,7 +102,7 @@ struct CommandPaletteView: View {
                                     in: RoundedRectangle(cornerRadius: 7)
                                 )
                                 .accessibilityElement(children: .combine)
-                                .accessibilityLabel(item.isTask || item.isSetting ? "\(item.title), \(item.subtitle)" : item.title)
+                                .accessibilityLabel(item.spokenName)
                                 .accessibilityAddTraits(index == selectedIndex ? .isSelected : [])
                             }
                         }

@@ -3172,12 +3172,8 @@ struct MainWindow: View {
             hasYardletAccount: model.remoteControl?.relayURL != nil, hasCLIUpdates: model.cliUpdates != nil,
             hasInstructions: model.yardletInstructions != nil, hasUsage: settingsUsage != nil)
         let items = SettingsSearch.items(sections: sections, settings: settings, pageItems: SettingsSearch.pageItems)
-        return SettingsSearch.results(query, in: items, limit: CommandPaletteSelection.settingLimit).map { item in
-            CommandPaletteItem(id: "settings-\(item.id)", title: item.title,
-                               subtitle: item.kind == .section ? L10n.string("Settings")
-                                   : L10n.format("%@ › %@", L10n.string("Settings"), item.section.title),
-                               systemName: item.section.systemName, isSetting: true,
-                               action: { presentSettings(item.destination) })
+        return CommandPaletteItem.settings(SettingsSearch.results(query, in: items, limit: CommandPaletteSelection.settingLimit)) {
+            presentSettings($0)
         }
     }
 

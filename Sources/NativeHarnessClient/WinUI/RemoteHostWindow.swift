@@ -22,6 +22,7 @@ final class RemoteHostWindow {
     private var chrome: WindowChrome?
     private var splitter: SidebarSplitter?
     private var keys: TaskKeys?
+    private lazy var palette = CommandPalettePane(log: log)
     private lazy var placement = WindowPlacement(window: window, key: DesktopWindowPlacement.remoteWindowKey,
                                                  keepsPosition: false)
     private var loggedTaskCount: Int?
@@ -113,10 +114,21 @@ final class RemoteHostWindow {
             }
         }
         keys.newTask = { [weak self] in self?.show(.home) }
+        keys.openPalette = { [weak self] focused in self?.showPalette(actions: actions, splitter: splitter, from: focused) }
+        keys.isCovered = { [weak self] in self?.palette.isShown == true }
         keys.findOnPage = { [weak self] in self?.detail?.openFind() ?? false }
         keys.findNext = { [weak self] backward in self?.detail?.findNext(backward: backward) ?? false }
         keys.install(on: root)
         self.keys = keys
+    }
+
+    private func showPalette(actions: TaskActions, splitter: SidebarSplitter, from focused: Control?) {
+        var commands = CommandPaletteCommands(source: .remote(model), actions: actions, splitter: splitter,
+                                              showTask: { [weak self] id in self?.show(.task(id)) })
+        commands.shown = detail?.shownSession
+        commands.panel = detail?.panel
+        if model.newTask != nil { commands.newTask = { [weak self] in self?.show(.home) } }
+        palette.show(.init(commands: commands.items, tasks: commands.tasks), in: root, from: focused)
     }
 
     private func followConnection() {
