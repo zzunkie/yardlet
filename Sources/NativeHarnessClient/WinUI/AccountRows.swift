@@ -27,6 +27,7 @@ struct AccountRowState: Equatable {
     var canChoose: Bool
     var freshness: AccountFreshness?
     var usage: [AccountUsageBlock]
+    var resets: [String: AccountChoice] = [:]
     var showsBars = false
     var status: String
     var assignment: Bool?
@@ -71,6 +72,7 @@ struct AccountHeaderState: Equatable {
     var line: String
     var freshness: AccountFreshness
     var usage: [AccountUsageBlock]
+    var resets: [String: AccountChoice] = [:]
     var showsBars = false
     var status: String
 }
@@ -95,6 +97,9 @@ extension AccountListEntry {
                                                              isChecking: store.isChecking)
         let isShared = group.choices.count > 1
         let isManaged = mode == .manage
+        let resets = Dictionary(uniqueKeysWithValues: group.usageBlocks.compactMap { block in
+            group.resetChoice(for: block).map { (block.id, $0) }
+        })
         let rows = group.choices.map { choice in
             var row = AccountRowState(
                 choice: choice, title: isShared ? group.memberTitle(choice) : choice.title,
@@ -104,7 +109,7 @@ extension AccountListEntry {
                 showsHarness: isManaged,
                 canChoose: AccountListProjection.canChoose(choice, mode: mode),
                 freshness: isShared ? nil : freshness,
-                usage: isShared ? [] : group.usageBlocks, showsBars: !isManaged,
+                usage: isShared ? [] : group.usageBlocks, resets: isShared ? [:] : resets, showsBars: !isManaged,
                 status: isShared || choice.duplicateOf != nil ? choice.status : group.usageUnavailableText)
             if mode.session != nil { row.selectedValue = L10n.string("Current account") }
             guard isManaged else { return AccountListEntry.row(row) }
@@ -128,7 +133,7 @@ extension AccountListEntry {
             id: group.id, title: group.identity.displayLabel,
             organization: group.choices.lazy.compactMap(\.organizationTitle).first,
             line: AccountListProjection.groupLine(group), freshness: freshness, usage: group.usageBlocks,
-            showsBars: !isManaged, status: group.usageUnavailableText))] + rows
+            resets: resets, showsBars: !isManaged, status: group.usageUnavailableText))] + rows
     }
 
     @MainActor
@@ -164,13 +169,16 @@ final class AccountEntryView {
     private let onClosed: @MainActor () -> Void
     private var ticks: [@MainActor (Date) -> Void] = []
     private var controls: [Button] = []
+    private var resetButtons: [UsageResetButton] = []
+    private let resetContext: UsageResetContext?
     private var titleLine: (block: TextBlock, leading: Double)?
     private var trailingColumn: StackPanel?
     private var summaries: [UIElement] = []
     private var ideal: (account: Double, trailing: Double, least: Double, rest: Double)?
 
-    init(_ entry: AccountListEntry, onClosed: @escaping @MainActor () -> Void,
+    init(_ entry: AccountListEntry, resetContext: UsageResetContext?, onClosed: @escaping @MainActor () -> Void,
          perform: @escaping @MainActor (AccountRowAction, AccountChoice) -> Void) {
+        self.resetContext = resetContext
         self.onClosed = onClosed
         view.columnSpacing = AccountListStyle.columnSpacing
         view.minHeight = AccountListStyle.rowHeight - 2 * AccountListStyle.rowPadding
@@ -237,15 +245,15 @@ final class AccountEntryView {
         try? AutomationProperties.setName(words, [state.title, state.organization, state.line].compactMap { $0 }
             .joined(separator: ", "))
         place(words, column: 0)
-        place(trailing(usage: state.usage, showsBars: state.showsBars, status: state.status, title: state.title,
-                       organization: state.organization), column: 1)
+        place(trailing(usage: state.usage, resets: state.resets, showsBars: state.showsBars, status: state.status,
+                       title: state.title, organization: state.organization), column: 1)
     }
 
     private func draw(_ state: AccountRowState, perform: @escaping @MainActor (AccountRowAction, AccountChoice) -> Void) {
         let choice = state.choice
         place(identity(state) { perform(.choose, choice) }, column: 0)
 
-        let end = trailing(usage: state.usage, showsBars: state.showsBars,
+        let end = trailing(usage: state.usage, resets: state.resets, showsBars: state.showsBars,
                            status: state.status == state.title ? "" : state.status, title: state.title,
                            organization: state.organization)
         if state.showsRenewal, !state.isSigningIn {
@@ -388,8 +396,8 @@ final class AccountEntryView {
         }
     }
 
-    private func trailing(usage: [AccountUsageBlock], showsBars: Bool, status: String, title: String,
-                          organization: String?) -> StackPanel {
+    private func trailing(usage: [AccountUsageBlock], resets: [String: AccountChoice], showsBars: Bool, status: String,
+                          title: String, organization: String?) -> StackPanel {
         let column = StackPanel()
         column.spacing = 6
         column.maxWidth = showsBars ? AccountListStyle.barsWidth : AccountListStyle.trailingWidth
@@ -403,7 +411,16 @@ final class AccountEntryView {
             return column
         }
         let name = organization.map { "\(title) (\($0))" } ?? title
-        for block in usage { column.children.append(self.usage(block, title: name, showsBars: showsBars)) }
+        for block in usage {
+            let lines = self.usage(block, title: name, showsBars: showsBars)
+            if let choice = resets[block.id], let resetContext {
+                let reset = UsageResetButton(.account(choice, resetContext), placement: .accountLimits)
+                follow(reset.flyout)
+                resetButtons.append(reset)
+                lines.children.append(reset.view)
+            }
+            column.children.append(lines)
+        }
         return column
     }
 
@@ -539,6 +556,7 @@ final class AccountListRows {
 
     let view = Border()
     private let style: Style
+    private let resetContext: UsageResetContext?
     private let onClosed: @MainActor () -> Void
     private let onDrawn: @MainActor ([AccountListEntry]) -> Void
     private let perform: @MainActor (AccountRowAction, AccountChoice) -> Void
@@ -558,10 +576,11 @@ final class AccountListRows {
         var row: AccountEntryView
     }
 
-    init(_ style: Style, onClosed: @escaping @MainActor () -> Void,
+    init(_ style: Style, resetContext: UsageResetContext?, onClosed: @escaping @MainActor () -> Void,
          onDrawn: @escaping @MainActor ([AccountListEntry]) -> Void,
          perform: @escaping @MainActor (AccountRowAction, AccountChoice) -> Void) {
         self.style = style
+        self.resetContext = resetContext
         self.onClosed = onClosed
         self.onDrawn = onDrawn
         self.perform = perform
@@ -627,7 +646,7 @@ final class AccountListRows {
     }
 
     private func makeRow(_ entry: AccountListEntry) -> AccountEntryView {
-        AccountEntryView(entry, onClosed: onClosed, perform: perform)
+        AccountEntryView(entry, resetContext: resetContext, onClosed: onClosed, perform: perform)
     }
 
     private func group(_ rows: [AccountEntryView], _ places: [Place]) -> [Border] {
@@ -721,15 +740,22 @@ enum AccountLimits {
     }
 
     static func bars(_ metrics: [AccountUsageMetric]) -> Grid {
+        bars(metrics.map { metric in
+            let window = AccountLimitWindow(metric: metric)
+            return (window, metric.detail.isEmpty ? window.accountRemainingText : metric.detail)
+        })
+    }
+
+    static func bars(_ windows: [(window: AccountLimitWindow, value: String)]) -> Grid {
         let grid = Grid()
         grid.columnSpacing = 10
         grid.rowSpacing = 4
         SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        for (index, metric) in metrics.enumerated() {
+        for (index, entry) in windows.enumerated() {
             let height = RowDefinition()
             height.height = SidebarStyle.auto
             grid.rowDefinitions.append(height)
-            let window = AccountLimitWindow(metric: metric)
+            let window = entry.window
             let tint = window.isNearlySpent ? ComposerParts.orange : WindowsTheme.secondaryText
             func place(_ element: FrameworkElement, _ column: Int32) {
                 element.verticalAlignment = .center
@@ -748,7 +774,7 @@ enum AccountLimits {
                 level.minWidth = 56
                 place(level, 1)
             }
-            place(words(metric.detail.isEmpty ? window.accountRemainingText : metric.detail, tint), 2)
+            place(words(entry.value, tint), 2)
             if let date = window.resetsAt {
                 place(words(L10n.format("Resets %@", ProviderNoticeText.resetTime(date)), WindowsTheme.secondaryText), 3)
             }

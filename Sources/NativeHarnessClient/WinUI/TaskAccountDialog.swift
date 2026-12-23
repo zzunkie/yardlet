@@ -18,7 +18,8 @@ final class TaskAccountDialog {
     private let problem = SettingsGroup.text("")
     private let empty = SettingsGroup.text("")
     private let loading = ConversationStyle.spinner(size: 20)
-    private lazy var list = AccountListRows(.cards, onClosed: { [weak self] in self?.follow() },
+    private lazy var list = AccountListRows(.cards, resetContext: source.usageResetContext,
+                                            onClosed: { [weak self] in self?.follow() },
                                             onDrawn: { [weak self] in self?.write($0) },
                                             perform: { [weak self] in self?.perform($0, on: $1) })
     private var hostAccounts: [RemoteAccount]?

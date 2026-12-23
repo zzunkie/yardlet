@@ -2,14 +2,17 @@ import Foundation
 
 @MainActor
 extension AppModel {
+    var usageResetContext: UsageResetContext {
+        UsageResetContext(store: connections, runtimeSelections: runtimeSelections)
+    }
+
     func providerNotices(for session: SessionRecord) -> TaskProviderNotices? {
         let resumedAfterRestart = restartResumeNoticeSessionIDs.contains(session.id)
         let reconnecting = connectionResumes[session.id]?.isWaiting == true
         let canContinue = session.status != .running && session.status != .waitingForApproval
             && !isHeld(session, by: TaskBlocker.holdingOffActions)
         let usageReset: @MainActor () -> (choice: AccountChoice, context: UsageResetContext)? = { [self] in
-            (connections.choice(for: session.harness, connection: session.connection),
-             UsageResetContext(store: connections, runtimeSelections: runtimeSelections))
+            (connections.choice(for: session.harness, connection: session.connection), usageResetContext)
         }
         if session.harness == .codex {
             return TaskProviderNotices(

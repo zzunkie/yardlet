@@ -19,7 +19,8 @@ final class HarnessAccountSettings {
     private let filters = WrappingRow(spacing: 4)
     private let problem = SettingsGroup.text("")
     private let empty = SettingsGroup.text("")
-    private lazy var list = AccountListRows(.settings, onClosed: { [weak self] in self?.follow() },
+    private lazy var list = AccountListRows(.settings, resetContext: model.usageResetContext,
+                                            onClosed: { [weak self] in self?.follow() },
                                             onDrawn: { [weak self] in self?.writeList($0) },
                                             perform: { [weak self] in self?.perform($0, on: $1) })
     private let foundHolder = Border()

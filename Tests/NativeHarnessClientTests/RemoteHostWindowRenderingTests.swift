@@ -48,8 +48,8 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
                 .background(ParityTheme.elevated)
         }
         try await render("remote-banked-reset", size: size, titled: false) {
-            UsageResetConfirmationContent(title: remote.title, resets: remote.resets, quotas: remote.quotas,
-                state: remote.localState, close: {}, use: {})
+            UsageResetConfirmationContent(remote.confirmation(isPending: false, hasFailed: false),
+                close: {}, use: {})
                 .frame(width: size.width, height: size.height, alignment: .top)
                 .background(ParityTheme.elevated)
         }

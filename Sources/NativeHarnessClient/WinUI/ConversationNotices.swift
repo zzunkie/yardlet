@@ -58,7 +58,7 @@ enum ConversationNotices {
     }
 
     static func limitCard(_ limit: HarnessRateLimit, entryID: UUID, isLatest: Bool, notices: TaskProviderNotices?,
-                          now: Date = Date()) -> (card: UIElement, resetsAt: Date?) {
+                          now: Date = Date()) -> (card: UIElement, resetsAt: Date?, resets: [UsageResetButton]) {
         let offersActions = isLatest && notices?.canContinue == true
         let isArmed = isLatest && UsageLimitAutoContinue.isSameReset(notices?.autoContinueResetsAt, limit.resetsAt)
         let detail: String?
@@ -74,6 +74,13 @@ enum ConversationNotices {
         if let detail, !detail.isEmpty {
             words.children.append(ConversationStyle.text(detail, size: ConversationStyle.calloutSize, tone: .secondary))
         }
+        let windows = AccountLimitWindow.windows(reportedBy: limit)
+        if !windows.isEmpty {
+            let bars = AccountLimits.bars(windows.map { ($0, $0.accountRemainingText) })
+            bars.horizontalAlignment = .left
+            bars.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
+            words.children.append(bars)
+        }
         let mark = ConversationStyle.icon(ConversationStyle.Glyph.gauge, size: 15, brush: ConversationStyle.orange.solid.brush)
         mark.verticalAlignment = .top
         let head = ConversationStyle.row([mark, words], spacing: 10)
@@ -81,8 +88,15 @@ enum ConversationNotices {
         stack.spacing = 10
         stack.children.append(head)
         var waitsForReset: Date?
+        var resets: [UsageResetButton] = []
         if offersActions, let notices {
-            var actions: [UIElement] = []
+            if let reset = notices.usageReset() {
+                resets.append(UsageResetButton(.account(reset.choice, reset.context), placement: .limitCard))
+            }
+            if let load = notices.hostUsageReset {
+                resets.append(UsageResetButton(.host(load: load, use: notices.useHostUsageReset), placement: .limitCard))
+            }
+            var actions: [UIElement] = resets.map(\.view)
             if let accounts = notices.accounts(), !accounts.others.isEmpty {
                 actions.append(accountMenu(accounts, notices: notices))
             } else if let hostAccounts = notices.hostAccounts {
@@ -114,7 +128,7 @@ enum ConversationNotices {
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.child = stack
         try? AutomationProperties.setName(frame, ProviderNoticeText.limitHeadline(limit))
-        return (frame, waitsForReset)
+        return (frame, waitsForReset, resets)
     }
 
     private static func accountMenu(_ accounts: UsageLimitAccounts, notices: TaskProviderNotices) -> UIElement {

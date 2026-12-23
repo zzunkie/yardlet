@@ -49,6 +49,10 @@ enum TaskSource {
         }
     }
 
+    var usageResetContext: UsageResetContext? {
+        if case let .local(model) = self { model.usageResetContext } else { nil }
+    }
+
     var managesProjects: Bool { capabilities.canManageLocalProjects }
 
     var managesTasks: Bool { capabilities.canManageTasks }

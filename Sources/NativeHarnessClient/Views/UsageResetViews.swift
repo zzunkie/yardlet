@@ -24,10 +24,8 @@ struct UsageResetButton: View {
     @State private var showsConfirmation = false
 
     var body: some View {
-        if let context, let resets = context.store.choice(for: choice.harness, connection: choice.connection)
-            .snapshot?.usageResets,
-           resets.availableCount > 0 || context.store.usageResetStates[choice.id] != nil {
-            UsageResetButtonContent(count: resets.availableCount, placement: placement,
+        if let context, let count = context.offeredCount(of: choice) {
+            UsageResetButtonContent(count: count, placement: placement,
                 showsConfirmation: Binding(get: { showsConfirmation }, set: { shown in
                     showsConfirmation = shown
                     if !shown { context.store.dismissUsageReset(for: choice) }
@@ -74,84 +72,73 @@ struct UsageResetConfirmation: View {
     let context: UsageResetContext
     let close: () -> Void
 
-    private var current: AccountChoice { context.store.choice(for: choice.harness, connection: choice.connection) }
-    private var state: UsageResetState? { context.store.usageResetStates[choice.id] }
-
     var body: some View {
-        UsageResetConfirmationContent(title: current.title + " · " + current.harness.displayName,
-            resets: current.snapshot?.usageResets, quotas: current.quotas, state: state,
-            isChecking: context.store.isChecking(choice), close: close,
+        UsageResetConfirmationContent(context.confirmation(of: choice), close: close,
             use: { Task { await context.store.useUsageReset(choice, runtimeSelections: context.runtimeSelections) } })
             .task { await context.store.check(choice, runtimeSelections: context.runtimeSelections) }
     }
 }
 
 struct UsageResetConfirmationContent: View {
-    let title: String
-    let resets: AccountUsageResets?
-    let quotas: [AccountUsageMetric]
-    let state: UsageResetState?
-    var isChecking = false
+    let shown: UsageResetConfirmationState
     let close: () -> Void
     let use: () -> Void
 
+    init(_ shown: UsageResetConfirmationState, close: @escaping () -> Void, use: @escaping () -> Void) {
+        self.shown = shown
+        self.close = close
+        self.use = use
+    }
+
     var body: some View {
-        let answered: Bool = if case .answered? = state { true } else { false }
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(L10n.string(answered ? "Usage limit reset" : "Use a usage limit reset?")).font(.headline)
-                Text(title)
+                Text(shown.heading).font(.headline)
+                Text(shown.title)
                     .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
             }
-            let restores = resets?.restores ?? []
-            let restored = restores.isEmpty ? quotas : quotas.filter { restores.contains($0.id) }
-            if !restored.isEmpty {
+            if !shown.limits.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text(L10n.string(answered ? "Limits now:" : "Resets these limits now:")).font(.callout)
-                    AccountLimitWindowList(metrics: restored, reset: .time, fontSize: 11.5, rowSpacing: 6)
+                    Text(shown.limitsTitle).font(.callout)
+                    AccountLimitWindowList(metrics: shown.limits, reset: .time, fontSize: 11.5, rowSpacing: 6)
                 }
             }
-            if let resets, !answered {
+            if let left = shown.left {
                 VStack(alignment: .leading, spacing: 3) {
-                    if let next = resets.next { Text(UsageResetText.reset(next)) }
-                    Text(UsageResetText.left(afterUse: resets)).foregroundStyle(.secondary)
+                    if let next = shown.next { Text(next) }
+                    Text(left).foregroundStyle(.secondary)
                 }
                 .font(.callout)
             }
-            if let state, let answer = UsageResetText.answer(state) {
+            if let answer = shown.answer {
                 Text(answer)
                     .font(.callout.weight(.medium))
-                    .foregroundStyle(isTrouble(state) ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
+                    .foregroundStyle(shown.isTrouble ? AnyShapeStyle(Color.orange) : AnyShapeStyle(.primary))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
-                if case .failed = state {
+                if shown.hasFailed {
                     Text(L10n.string("Trying again sends the same request, so no more than one reset is used."))
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
             }
             HStack(spacing: 8) {
-                if let purchaseURL = resets?.purchaseURL {
+                if let purchaseURL = shown.resets?.purchaseURL {
                     Button(L10n.string("Buy an instant reset…")) { NSWorkspace.shared.open(purchaseURL) }
                         .parityLinkButton()
                         .help(L10n.string("Not a banked reset: buying one resets your limits at once. You pay on ChatGPT."))
                 }
                 Spacer(minLength: 12)
-                buttons(resets: resets)
+                buttons
             }
             .controlSize(.regular)
         }
         .padding(18)
         .frame(width: 380)
-        .modalKeyboardScope(isBusy: isUsing, dismiss: close)
+        .modalKeyboardScope(isBusy: shown.isUsing, dismiss: close)
     }
 
-    private var isUsing: Bool {
-        if case .using? = state { return true }
-        return false
-    }
-
-    @ViewBuilder private func buttons(resets: AccountUsageResets?) -> some View {
-        switch state {
+    @ViewBuilder private var buttons: some View {
+        switch shown.state {
         case .using:
             ProgressView().controlSize(.small)
             Text(L10n.string("Resetting your limits…")).font(.callout).foregroundStyle(.secondary)
@@ -164,14 +151,7 @@ struct UsageResetConfirmationContent: View {
             Button(L10n.string("Cancel"), action: close)
             Button(L10n.string("Use Reset"), action: use)
                 .modalConfirm()
-                .disabled((resets?.availableCount ?? 0) == 0 || isChecking)
-        }
-    }
-
-    private func isTrouble(_ state: UsageResetState) -> Bool {
-        switch state {
-        case .answered(.reset, _), .using: false
-        case .answered, .failed: true
+                .disabled(!shown.canUse)
         }
     }
 }

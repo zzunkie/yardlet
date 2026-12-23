@@ -347,9 +347,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   MCP result's) small at the end of its folded line and whole when it opens; one that cannot be read shows its name.
   A click on a sent image or an opened call's picture shows it fitted to the window under its name, closed with Close
   or Esc. A compaction is the Mac's marker between two
-  rules, and a plan limit's card offers what the Mac's does from the same actions (`AppModel.providerNotices`):
-  continuing under another account, continuing on its own when the limit resets, or Resume; the Mac's list of the
-  limit's windows and its banked resets stay on the Mac (`WinUI/ConversationNotices.swift`). A turn's sent message
+  rules, and a plan limit's card (`WinUI/ConversationNotices.swift`) lists the limit's windows and offers what the
+  Mac's does from the same actions (`AppModel.providerNotices`): a banked reset (`WinUI/UsageResetButton.swift`, which
+  Settings › Harness Accounts shows too), continuing under another account, continuing on its own when the limit
+  resets, or Resume. A turn's sent message
   offers Edit message where the turn can be edited (`ConversationTurnActions`), which starts the engine's edit in the
   composer (`AppModel.beginCodexEdit`, `AppModel.beginClaudeEdit`) with the Mac's banner and Cancel edit above it,
   and a failed turn's error card offers Edit request, which puts its request back in the composer. Sizes are the

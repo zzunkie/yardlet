@@ -42,6 +42,7 @@ final class ConversationTurnElement {
     private var liveDetail: (text: TextBlock, steps: Int)?
     private var ticker: Task<Void, Never>?
     private var limitReset: Task<Void, Never>?
+    private var usageResets: [UsageResetButton] = []
     private var signInRow: SignInRow?
     private var shownChildren: [UIElement] = []
     private var nextChildren: [UIElement] = []
@@ -341,6 +342,7 @@ final class ConversationTurnElement {
         case let .usageLimit(limit, entryID):
             let made = ConversationNotices.limitCard(limit, entryID: entryID, isLatest: entryID == context.limitCardEntryID,
                                                      notices: context.notices)
+            usageResets = made.resets
             if let resetsAt = made.resetsAt {
                 limitReset = Task { @MainActor [weak self] in
                     try? await Task.sleep(for: .seconds(max(1, resetsAt.timeIntervalSinceNow)))
