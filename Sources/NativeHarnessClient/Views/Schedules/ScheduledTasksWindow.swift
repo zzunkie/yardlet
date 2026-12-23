@@ -142,7 +142,14 @@ struct ScheduledTasksMain: View {
                     ?? AccountChoice.nativeID(for: harness)
                 return choices.first { $0.id == id }?.title
             },
-            usage: { schedule in model.tokenUsage(ofSchedule: schedule.id) })
+            usage: { schedule in model.tokenUsage(ofSchedule: schedule.id) },
+            browserProfileName: { schedule in
+                guard MacBrowserHost.isAvailable, let profile = schedule.destination.browserProfile else { return nil }
+                if profile == "temporary" { return L10n.string("Private") }
+                guard let id = UUID(uuidString: profile), let named = MacBrowserHost.shared.profiles.namedProfile(id)
+                else { return L10n.string("Shared") }
+                return named.name
+            })
     }
 }
 
