@@ -8,6 +8,21 @@ import YardletRemote
 final class TaskSidePanel {
     enum Mode: Equatable {
         case review, files
+        case detail(TaskSideDetail)
+
+        var isDetail: Bool {
+            if case .detail = self { true } else { false }
+        }
+
+        var word: String {
+            switch self {
+            case .review: "review"
+            case .files: "files"
+            case .detail(.subtask): "child conversation"
+            case .detail(.panel(.claudeTaskOutput)), .detail(.panel(.codexTerminal)): "output"
+            case .detail(.panel): "agent conversation"
+            }
+        }
     }
 
     enum Target: Equatable {
@@ -29,6 +44,7 @@ final class TaskSidePanel {
 
     let view = Grid()
     var onState: @MainActor () -> Void = {}
+    var makeDetail: (@MainActor (TaskSideDetail, Target, _ onClose: @escaping @MainActor () -> Void) -> (any TaskSideDetailPane)?)?
     private let host: RemoteHostModel?
     private let log: QAEventLog
     private let separator = Border()
@@ -36,6 +52,7 @@ final class TaskSidePanel {
     private let conversationColumn = ColumnDefinition()
     private var target: Target?
     private var modes: [String: Mode] = [:]
+    private var behindDetail: [String: Mode] = [:]
     private var offeredByHost: [Mode] = []
     private var content: Content?
     private var generation = 0
@@ -44,11 +61,13 @@ final class TaskSidePanel {
     @MainActor private enum Content {
         case review(DiffReviewPane)
         case files(WorkspaceFilesPane)
+        case detail(any TaskSideDetailPane)
 
         func stop() {
             switch self {
             case let .review(pane): pane.stop()
             case let .files(pane): pane.stop()
+            case let .detail(pane): pane.close()
             }
         }
 
@@ -56,6 +75,7 @@ final class TaskSidePanel {
             switch self {
             case let .review(pane): pane.view
             case let .files(pane): pane.view
+            case let .detail(pane): pane.view
             }
         }
     }
@@ -87,19 +107,30 @@ final class TaskSidePanel {
 
     func toggle(_ mode: Mode) {
         guard let target, state.offered.contains(mode) else { return }
+        behindDetail[target.key] = nil
         modes[target.key] = state.mode == mode ? nil : mode
-        log.write("side panel: \(state.mode == mode ? "closed" : mode == .review ? "review" : "files")")
+        log.write("side panel: \(state.mode == mode ? "closed" : mode.word)")
+        apply()
+    }
+
+    func open(_ detail: TaskSideDetail) {
+        guard let target, makeDetail != nil else { return }
+        if let shown = state.mode, !shown.isDetail { behindDetail[target.key] = shown }
+        modes[target.key] = .detail(detail)
+        log.write("side panel: \(Mode.detail(detail).word)")
         apply()
     }
 
     func close() {
         guard let target else { return }
-        modes[target.key] = nil
+        let behind = behindDetail.removeValue(forKey: target.key)
+        modes[target.key] = state.mode?.isDetail == true ? behind : nil
         apply()
     }
 
     func forgetAll() {
         modes = [:]
+        behindDetail = [:]
         show(nil)
     }
 
@@ -125,7 +156,7 @@ final class TaskSidePanel {
         case .remote: offeredByHost
         case nil: []
         }
-        let wanted = target.flatMap { modes[$0.key] }.flatMap { offered.contains($0) ? $0 : nil }
+        let wanted = target.flatMap { modes[$0.key] }.flatMap { $0.isDetail || offered.contains($0) ? $0 : nil }
         let next = State(offered: offered, mode: wanted)
         let changedContent = next.mode != state.mode || placedTarget != target
         if changedContent { place(next.mode) }
@@ -155,6 +186,8 @@ final class TaskSidePanel {
                                              onClose: close))
         case let (.files, .local(_, workspace, _)):
             content = .files(WorkspaceFilesPane(source: .local(workspace: workspace), log: log, onClose: close))
+        case let (.detail(detail), target):
+            content = makeDetail?(detail, target, close).map { .detail($0) }
         case let (.review, .remote(taskID)):
             content = host.map { .review(DiffReviewPane(source: .remote($0, taskID: taskID), log: log, onClose: close)) }
         case let (.files, .remote(taskID)):

@@ -8,6 +8,9 @@ import YardletRemote
 @MainActor
 final class RemoteTaskPane {
     let view = Grid()
+    var openTask: @MainActor (String) -> Void = { _ in }
+    var openDetail: @MainActor (TaskSideDetail) -> Void = { _ in }
+    private let agentControls = TaskAgentControls()
     private let model: RemoteHostModel
     private let drafts: RemoteComposerDrafts
     private let log: QAEventLog
@@ -23,12 +26,18 @@ final class RemoteTaskPane {
     private var offersRetry: Bool?
     private var offersEdit: Bool?
     private var offersSuggestions: SuggestionPlace?
+    private var offersAgents: AgentPlace?
     private var offersAnswerWhileWorking: Bool?
     private var loggedAnswer: String?
 
     private struct SuggestionPlace: Equatable {
         let taskID: String
         let options: Bool
+    }
+
+    private struct AgentPlace: Equatable {
+        let taskID: String
+        let subtasks: Bool
     }
 
     private struct Shown {
@@ -40,6 +49,7 @@ final class RemoteTaskPane {
         let edits: Bool
         let answersWhileWorking: Bool
         let suggestionOptions: Bool
+        let subtasks: Bool
         let limit: TaskProviderNotices?
     }
 
@@ -124,7 +134,7 @@ final class RemoteTaskPane {
                       retries: model.offersRetry(in: conversation, isEditing: drafts.edits[taskID] != nil),
                       edits: model.taskControls,
                       answersWhileWorking: model.nextSteps && model.isConnected,
-                      suggestionOptions: model.offersSuggestionOptions,
+                      suggestionOptions: model.offersSuggestionOptions, subtasks: model.offersSubtasks,
                       limit: model.limitNotices(for: conversation))
             }
         } onChange: { [weak self] in
@@ -165,8 +175,13 @@ final class RemoteTaskPane {
         if suggestions != offersSuggestions {
             offersSuggestions = suggestions
             timeline.suggestions = model.suggestionActions(in: conversation) { [weak self] id in
-                self?.model.select(.task(id.uuidString))
+                self?.openTask(id.uuidString)
             }
+        }
+        let agents = AgentPlace(taskID: conversation.taskID, subtasks: shown.subtasks)
+        if agents != offersAgents {
+            offersAgents = agents
+            timeline.agents = agentActions(agents)
         }
         if shown.edits != offersEdit {
             offersEdit = shown.edits
@@ -183,6 +198,37 @@ final class RemoteTaskPane {
         refusal.text = error ?? ""
         refusal.visibility = (error ?? "").isEmpty ? .collapsed : .visible
         logAnswer(presentation, title: task?.title)
+    }
+
+    private func agentActions(_ place: AgentPlace) -> ConversationAgentActions {
+        var actions = ConversationAgentActions()
+        actions.openThread = { [weak self] in self?.openTask($0) }
+        guard place.subtasks else { return actions }
+        let controls = agentControls
+        actions.openSubtask = { [weak self] in self?.openDetail(.subtask(activityID: $0.id, title: $0.title)) }
+        actions.stopSubtask = { [weak self] activity in
+            Task { await self?.confirmStop(of: activity, in: place.taskID) }
+        }
+        actions.controlsSubtasks = { true }
+        actions.state = { controls.state(in: place.taskID) }
+        return actions
+    }
+
+    private func confirmStop(of activity: HarnessActivity, in taskID: String) async {
+        let dialog = ContentDialog()
+        dialog.title = L10n.string("Stop task")
+        dialog.content = ConversationStyle.text(activity.title, size: ConversationStyle.bodySize)
+        dialog.primaryButtonText = L10n.string("Stop task")
+        dialog.closeButtonText = L10n.string("Cancel")
+        dialog.defaultButton = .close
+        dialog.xamlRoot = view.xamlRoot
+        dialog.requestedTheme = view.actualTheme
+        guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+        agentControls.stop(activity.id, in: taskID) { [model] in
+            let response = await model.response(to: .subtask(taskID: taskID, activityID: activity.id, stop: true))
+            guard !response.ok else { return }
+            throw HarnessAdapterError.capabilityUnavailable(RemoteHostModel.message(for: response.error, host: model.name))
+        }
     }
 
     private func logAnswer(_ presentation: ConversationPresentation, title: String?) {

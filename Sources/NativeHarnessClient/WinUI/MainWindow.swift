@@ -35,7 +35,8 @@ final class MainWindow {
     private var loggedAnswer: String?
     private let taskPane = Grid()
     private let railChips = ComposerOptionChips()
-    private lazy var railFeed = RailFeed(model: model)
+    private let agentControls = TaskAgentControls()
+    private lazy var railFeed = RailFeed(model: model, controls: agentControls)
     private lazy var railPane = RailPane(
         preferences: model.sessionRailPreferences, workspaces: model.taskWorkspaces, log: log
     ) { [weak self, railChips] reading in self?.railActions(reading) ?? RailActions(chips: railChips) }
@@ -674,6 +675,7 @@ final class MainWindow {
                 model.taskSuggestionActions(for: session, askForFolder: { [weak self] in self?.askForTaskFolder() },
                                             openTask: { [weak self] in self?.model.revealTask($0) })
             }
+            timeline.agents = session.map(agentActions)
             railFeed.suggestions = timeline.suggestions
             rail.show(session?.id)
         }
@@ -692,6 +694,13 @@ final class MainWindow {
 
     private func connectRail() {
         rail.isPanelOpen = { [weak self] in self?.localPanel.state.mode != nil }
+        let details = TaskDetailPanes(model: model, controls: agentControls) { [weak self] request, response, session in
+            self?.answer(request, response, in: session)
+        }
+        localPanel.makeDetail = { detail, target, onClose in
+            guard case let .local(id, _, _) = target else { return nil }
+            return details.make(detail, in: id, onClose: onClose)
+        }
         railFeed.onRead = { [weak self] in self?.railPane.show($0) }
         railChips.host = { [weak self] in self?.root }
         railChips.choose = { [weak self] id, value, apply in self?.composer.choose(id, value, apply) }
@@ -726,6 +735,7 @@ final class MainWindow {
         actions.manageConnectors = { [weak self] in self?.composer.onManageConnectors?($0) }
         actions.suggestions = timeline.suggestions
         actions.openTask = { [weak self] in self?.show(.task($0)) }
+        actions.openDetail = { [weak self] in self?.localPanel.open($0) }
         actions.openSchedule = { [weak self] in self?.showSchedule($0) }
         actions.pullRequest = pullRequestActions(session)
         connectStops(reading, to: &actions)
@@ -764,30 +774,59 @@ final class MainWindow {
         }
     }
 
-    private func connectStops(_ reading: RailFeed.Reading, to actions: inout RailActions) {
-        let session = reading.session, model = model, feed = railFeed
-        let stopSubtask: @MainActor (_ key: String, _ activity: HarnessActivity) -> Void = { key, activity in
-            feed.stop(key) { try await model.stopClaudeSubtask(activityID: activity.id, from: session) }
+    private func agentActions(_ session: SessionRecord) -> ConversationAgentActions {
+        let id = session.id, model = model, controls = agentControls
+        var actions = ConversationAgentActions()
+        actions.openThread = { threadID in
+            Task { await model.openCodexSubagent(threadID: threadID, from: session) }
         }
+        actions.openSubtask = { [weak self] in
+            self?.localPanel.open(.subtask(activityID: $0.id, title: $0.title))
+        }
+        actions.stopSubtask = { [weak self] in self?.stopSubtask($0, in: id) }
+        actions.runInBackground = { activity in
+            controls.moveToBackground(activity.id, in: id.uuidString) {
+                guard let session = model.store.sessions.first(where: { $0.id == id }) else { return }
+                try await model.backgroundClaudeSubtask(activityID: activity.id, from: session)
+            }
+        }
+        actions.controlsSubtasks = { model.isAttached(id) }
+        actions.state = { controls.state(in: id.uuidString) }
+        actions.run = { model.sessionTools.run(agentID: $0, prompt: $1, hostTaskID: id) }
+        actions.openRun = { [weak self] in self?.localPanel.open(.panel(.agentRun($0.id, title: $0.name))) }
+        actions.stopRun = { run in Task { await model.stopAgentRun(run) } }
+        return actions
+    }
+
+    private func stopSubtask(_ activity: HarnessActivity, in id: SessionRecord.ID) {
+        agentControls.stop(activity.id, in: id.uuidString) { [model] in
+            guard let session = model.store.sessions.first(where: { $0.id == id }) else { return }
+            try await model.stopClaudeSubtask(activityID: activity.id, from: session)
+        }
+    }
+
+    private func connectStops(_ reading: RailFeed.Reading, to actions: inout RailActions) {
+        let session = reading.session, model = model, controls = agentControls, task = session.id.uuidString
+        let stopSubtask: @MainActor (HarnessActivity) -> Void = { [weak self] in self?.stopSubtask($0, in: session.id) }
         actions.stopAgent = { agent in
             switch agent.kind {
-            case let .harnessSubtask(activity): stopSubtask(agent.id, activity)
+            case let .harnessSubtask(activity): stopSubtask(activity)
             case let .yardletAgent(id?, _):
                 guard let run = model.sessionTools.run(id) else { return }
-                feed.stop(agent.id) { await model.stopAgentRun(run) }
+                controls.stop(agent.controlKey, in: task) { await model.stopAgentRun(run) }
             default: break
             }
         }
         guard reading.isAttached else { return }
-        actions.stopTask = { stopSubtask($0.id, $0) }
+        actions.stopTask = stopSubtask
         actions.stopTerminal = { terminal in
-            feed.stop(terminal.id) { try await model.stopCodexBackgroundTerminal(terminal.processID, of: session) }
+            controls.stop(terminal.id, in: task) { try await model.stopCodexBackgroundTerminal(terminal.processID, of: session) }
         }
         let rows = (reading.content.backgroundTasks?.rows ?? []).filter(\.canStop)
         let hasTerminals = !reading.content.backgroundTerminals.isEmpty
         actions.stopEverything = { [weak self] in
             self?.confirmStopAll {
-                for row in rows { stopSubtask(row.id, row.activity) }
+                for row in rows { stopSubtask(row.activity) }
                 if hasTerminals { Task { try? await model.stopAllCodexBackgroundTerminals(of: session) } }
             }
         }

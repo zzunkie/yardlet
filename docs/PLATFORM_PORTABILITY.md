@@ -388,8 +388,15 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   when it fits (`SessionRailPlacement`); where it doesn't, it opens over the conversation, and Escape or a click
   outside closes it. The header's button, Ctrl+Alt+I and the command palette show and hide it. A card's menu moves,
   hides and shows cards, and Alt+click folds or opens them all. The Changes card has the pull request's details from
-  `PullRequestDetailCenter`, as on the Mac (`WinUI/RailPullRequest.swift`). An agent's own conversation, a background
-  command's output, dragging cards and a paired computer's rail are missing.
+  `PullRequestDetailCenter`, as on the Mac (`WinUI/RailPullRequest.swift`). An agent opens its conversation beside the task and
+  a background command its output (see below). Dragging cards and a paired computer's rail are missing.
+- **Subagents.** A subagent in a conversation has the Mac's card (`WinUI/ConversationAgentCard.swift`): its state,
+  input and output, and buttons that open its conversation, move it to the background and stop it. Conversations and
+  outputs open in the side panel in place of Review or Files, which come back when they close
+  (`WinUI/TaskDetailPanes.swift`, `ChildConversationPane`, `TaskOutputPane`). What is being stopped is kept per task
+  (`TaskAgentControls`), so the rail and the conversation show the same. In a paired computer's task, the card opens
+  and stops a subagent if that computer offers it. Approval requests of a waiting agent aren't in the rail yet; they
+  are in the agent's own conversation.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,
@@ -983,7 +990,7 @@ notification posted must be gone too.
 | `CanonicalPath` (`Files/CanonicalPath.swift`) | `realpath(3)` | An opened file's final path (`GetFinalPathNameByHandleW`); for now Foundation resolves the links |
 | The file chooser's private copy (`BrowserAgentWorkspaceFile.privateCopy`) | `openat` one folder at a time without following links | The same with reparse points refused; refused on Windows until then |
 | Removing an account folder's links (`ClaudeAccountHome.unlinkShared`) | `unlink(2)`, which never follows the link | `DeleteFileW` for a file link and `RemoveDirectoryW` for a folder link, never a recursive removal; refused on Windows until then |
-| Claude Code's background task output (`ClaudeTaskOutputReader`) | `claude-<uid>` under the temporary folders | Where the CLI keeps it on Windows is not confirmed; nothing is looked up there |
+| Claude Code's background task output (`ClaudeTaskOutputReader`) | `claude-<uid>` under the temporary folders | `claude` under the temporary folder, or under `CLAUDE_CODE_TMPDIR` |
 | SQLite | The macOS SDK's libsqlite3 | Windows's own `winsqlite3` with the Windows SDK's header (`Sources/CSQLiteWindows`), chosen in `Package.swift` when building on Windows |
 
 Other macOS-specific values that the check does not catch:

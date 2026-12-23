@@ -18,6 +18,7 @@ final class RailFeed {
 
     private static let pause = Duration.milliseconds(500)
     private let model: AppModel
+    private let controls: TaskAgentControls
     private var id: SessionRecord.ID?
     private var generation = 0
     private var readAt: ContinuousClock.Instant?
@@ -31,11 +32,11 @@ final class RailFeed {
     private var workKey: String?
     private var work: Task<Void, Never>?
     private var agentCalls = SessionRailAgents.Calls()
-    private var stopping: Set<String> = []
     private var followedPullRequest: URL?
 
-    init(model: AppModel) {
+    init(model: AppModel, controls: TaskAgentControls) {
         self.model = model
+        self.controls = controls
     }
 
     func follow(_ id: SessionRecord.ID?) {
@@ -51,7 +52,6 @@ final class RailFeed {
         terminals = []
         subagents = []
         agentCalls = SessionRailAgents.Calls()
-        stopping = []
         if id != nil { read() }
     }
 
@@ -59,18 +59,6 @@ final class RailFeed {
         guard id != nil else { return }
         gitKey = nil
         read()
-    }
-
-    func stop(_ key: String, _ work: @escaping @MainActor () async throws -> Void) {
-        guard let id, stopping.insert(key).inserted else { return }
-        read()
-        Task {
-            do { try await work() } catch {
-                guard self.id == id else { return }
-                stopping.remove(key)
-                read()
-            }
-        }
     }
 
     func read() {
@@ -141,7 +129,7 @@ final class RailFeed {
         for suggestion in content.suggestions { progress[suggestion.id] = suggestions?.progress(suggestion.id) }
         return Reading(session: session, options: options, content: content,
                        preferences: model.sessionRailPreferences.preferences, isAttached: model.isAttached(id),
-                       suggestionProgress: progress, stopping: stopping)
+                       suggestionProgress: progress, stopping: controls.state(in: id.uuidString).stopping)
     }
 
     private func followPullRequest(of session: SessionRecord) {

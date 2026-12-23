@@ -55,7 +55,7 @@ extension RailCards {
 
     private func agent(_ agent: SessionRailAgents.Agent) -> UIElement {
         let isUnderWay = agent.status.isUnderWay
-        let isStopping = reading.stopping.contains(agent.id)
+        let isStopping = reading.stopping.contains(agent.controlKey)
         var childID: UUID?
         if case let .childTask(id) = agent.kind { childID = id }
         let name = Self.words(agent.title, color: isUnderWay || agent.status == .idle ? WindowsTheme.text : WindowsTheme.secondaryText)
@@ -71,10 +71,9 @@ extension RailCards {
         line.columnSpacing = 8
         line.margin = Thickness(left: Double(agent.depth) * 16, top: 0, right: 0, bottom: 0)
         SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        if let childID {
-            let open = actions.openTask
-            let button = Self.button(title, name: agent.title, help: agent.title) { open(childID) }
-            try? AutomationProperties.setHelpText(button, L10n.string("Open task"))
+        if let open = opening(agent) {
+            let button = Self.button(title, name: agent.title, help: agent.title, action: open)
+            try? AutomationProperties.setHelpText(button, L10n.string(childID == nil ? "Open conversation" : "Open task"))
             line.children.append(button)
         } else {
             try? ToolTipService.setToolTip(title, agent.title)
@@ -91,6 +90,22 @@ extension RailCards {
             line.children.append(button)
         }
         return line
+    }
+
+    private func opening(_ agent: SessionRailAgents.Agent) -> (@MainActor () -> Void)? {
+        if case let .childTask(id) = agent.kind {
+            let open = actions.openTask
+            return { open(id) }
+        }
+        guard agent.opensPanel, let open = actions.openDetail else { return nil }
+        let title = agent.title
+        switch agent.kind {
+        case let .harnessSubtask(activity): return { open(.subtask(activityID: activity.id, title: title)) }
+        case let .codexThread(id): return { open(.panel(.codexThread(id, title: title))) }
+        case let .antigravitySubagent(id): return { open(.panel(.antigravitySubagent(id, title: title))) }
+        case let .yardletAgent(id?, _): return { open(.panel(.agentRun(id, title: title))) }
+        case .yardletAgent(nil, _), .childTask: return nil
+        }
     }
 
     private func status(of agent: SessionRailAgents.Agent, isStopping: Bool) -> TextBlock? {
@@ -188,16 +203,44 @@ extension RailCards {
     private func task(_ row: BackgroundTasksProjection.Row) -> UIElement {
         let isStopping = reading.stopping.contains(row.id)
         let state = isStopping ? Self.words(L10n.string("Stopping…"), color: WindowsTheme.secondaryText) : elapsed(since: row.startedAt)
-        var trailing: [FrameworkElement] = [state]
+        var stopButton: Button?
         if row.canStop, let stop = actions.stopTask {
             let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) { stop(row.activity) }
             button.isEnabled = !isStopping
-            trailing.append(button)
+            stopButton = button
         }
-        let line = Self.row("\u{E9F5}", row.title, trailing: trailing)
-        line.margin = Thickness(left: Double(row.depth) * 16, top: 0, right: 0, bottom: 0)
-        try? ToolTipService.setToolTip(line, row.title)
-        return line
+        let line = Self.row("\u{E9F5}", row.title, trailing: [state])
+        var open: (@MainActor () -> Void)?
+        if let openDetail = actions.openDetail {
+            let id = row.activity.id, title = row.title
+            let detail: TaskSideDetail = row.opensConversation ? .subtask(activityID: id, title: title)
+                : .panel(.claudeTaskOutput(activityID: id, title: title))
+            open = { openDetail(detail) }
+        }
+        let placed = Self.opening(line, name: row.title, hint: row.opensConversation ? "Open conversation" : "View output",
+                                  stop: stopButton, action: open)
+        placed.margin = Thickness(left: Double(row.depth) * 16, top: 0, right: 0, bottom: 0)
+        return placed
+    }
+
+    private static func opening(_ line: Grid, name: String, hint: String, stop: Button?,
+                                action: (@MainActor () -> Void)?) -> Grid {
+        let placed = Grid()
+        placed.columnSpacing = 8
+        SidebarStyle.columns(placed, [SidebarStyle.star, SidebarStyle.auto])
+        if let action {
+            let button = button(line, name: name, help: name, action: action)
+            try? AutomationProperties.setHelpText(button, L10n.string(hint))
+            placed.children.append(button)
+        } else {
+            try? ToolTipService.setToolTip(line, name)
+            placed.children.append(line)
+        }
+        if let stop {
+            try? Grid.setColumn(stop, 1)
+            placed.children.append(stop)
+        }
+        return placed
     }
 
     private func terminal(_ terminal: CodexBackgroundTerminal) -> UIElement {
@@ -206,14 +249,20 @@ extension RailCards {
         var trailing: [FrameworkElement] = []
         let isStopping = reading.stopping.contains(terminal.id)
         if isStopping { trailing.append(Self.words(L10n.string("Stopping…"), color: WindowsTheme.secondaryText)) }
+        var stopButton: Button?
         if let stop = actions.stopTerminal {
             let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) { stop(terminal) }
             button.isEnabled = !isStopping
-            trailing.append(button)
+            stopButton = button
         }
-        let line = Self.row("\u{E756}", title, trailing: trailing)
-        try? ToolTipService.setToolTip(line, terminal.command)
-        return line
+        var open: (@MainActor () -> Void)?
+        if let openDetail = actions.openDetail {
+            let detail = TaskPanelDetail.codexTerminal(processID: terminal.processID, itemID: terminal.itemID,
+                                                       title: terminal.command)
+            open = { openDetail(.panel(detail)) }
+        }
+        return Self.opening(Self.row("\u{E756}", title, trailing: trailing), name: title.text, hint: "View output",
+                            stop: stopButton, action: open)
     }
 
     func preview(_ preview: SessionRailPreview) -> UIElement? {

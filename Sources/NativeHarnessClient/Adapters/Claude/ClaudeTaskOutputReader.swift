@@ -11,10 +11,12 @@ struct ClaudeTaskOutputReader: Sendable {
 
     static var defaultRoots: [URL] {
         #if os(Windows)
-        return []
+        let name = "claude"
+        var bases = [NSTemporaryDirectory()]
         #else
         let name = "claude-\(getuid())"
         var bases = ["/private/tmp", NSTemporaryDirectory()]
+        #endif
         if let configured = ProcessInfo.processInfo.environment["CLAUDE_CODE_TMPDIR"], !configured.isEmpty {
             bases.insert(configured, at: 0)
         }
@@ -24,7 +26,6 @@ struct ClaudeTaskOutputReader: Sendable {
                 .standardizedFileURL.resolvingSymlinksInPath()
             return seen.insert(url.path(percentEncoded: false)).inserted ? url : nil
         }
-        #endif
     }
 
     func file(taskID: String, sessionID: String) -> URL? {

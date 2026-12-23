@@ -19,6 +19,7 @@ struct ConversationTurnContext {
     var notices: TaskProviderNotices? = nil
     var limitCardEntryID: UUID? = nil
     var suggestions: TaskSuggestionActions? = nil
+    var agents: ConversationAgentActions? = nil
     var loadMoreItems: (@MainActor (String) -> Void)? = nil
 }
 
@@ -52,6 +53,8 @@ final class ConversationTurnElement {
     private var heldFocus: [HeldFocus] = []
     private var suggestionCards: [String: TaskSuggestionCard] = [:]
     private var drawnSuggestions: Set<String> = []
+    private var agentCards: [String: ConversationAgentCard] = [:]
+    private var drawnAgents: Set<String> = []
     private var findable: [String: FindableTexts] = [:]
     private var found: (query: String?, active: ConversationFindMatch?) = (nil, nil)
 
@@ -80,6 +83,7 @@ final class ConversationTurnElement {
         nextChildren = []
         heldFocus = []
         drawnSuggestions = []
+        drawnAgents = []
         findable = [:]
         liveDetail = nil
         limitReset?.cancel()
@@ -132,6 +136,7 @@ final class ConversationTurnElement {
         for held in heldFocus { held.restore() }
         heldFocus = []
         suggestionCards = suggestionCards.filter { drawnSuggestions.contains($0.key) }
+        agentCards = agentCards.filter { drawnAgents.contains($0.key) }
         markFound()
         followTime()
     }
@@ -221,12 +226,26 @@ final class ConversationTurnElement {
             put(item, text: text, isCommentary: true, isStreaming: isStreaming)
         case .taskSuggestion:
             offer(.suggestions([item]))
+        case let .subagent(subagent):
+            show(subagent, of: item)
         case let .proposedPlan(text, _):
             put("item:" + item.id, from: item) {
                 MarkdownView.element(text, dialect: TranscriptMarkdownDialect(messagesOf: context.harness))
             }
         default:
             put("item:" + item.id, from: item) { ConversationWorkLines.line(for: item, context: lineContext) }
+        }
+    }
+
+    private func show(_ subagent: ConversationSubagent, of item: ConversationItem) {
+        drawnAgents.insert(item.id)
+        if let card = agentCards[item.id] {
+            card.update(item, subagent, actions: context.agents)
+            put(card.view)
+        } else {
+            let card = ConversationAgentCard(item, subagent, actions: context.agents, choices: choices)
+            agentCards[item.id] = card
+            put(card.view)
         }
     }
 

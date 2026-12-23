@@ -90,7 +90,7 @@ enum ConversationWorkLines {
         return panel
     }
 
-    private static func wordsRow(_ pieces: [(element: UIElement, shrinks: Bool)]) -> Grid {
+    static func wordsRow(_ pieces: [(element: UIElement, shrinks: Bool)]) -> Grid {
         let row = Grid()
         row.horizontalAlignment = .left
         row.columnSpacing = 6
@@ -398,7 +398,7 @@ enum ConversationWorkLines {
         return frame
     }
 
-    private static func section(_ title: String, _ text: String) -> UIElement {
+    static func section(_ title: String, _ text: String) -> UIElement {
         let stack = StackPanel()
         stack.spacing = 5
         stack.children.append(ConversationStyle.text(title, size: ConversationStyle.captionSize, tone: .tertiary,
@@ -407,7 +407,7 @@ enum ConversationWorkLines {
         return stack
     }
 
-    private static func errorText(_ text: String) -> TextBlock {
+    static func errorText(_ text: String) -> TextBlock {
         let block = ConversationStyle.text(text, size: ConversationStyle.captionSize)
         block.foreground = ConversationStyle.red.solid.brush
         return block
@@ -421,7 +421,7 @@ enum ConversationWorkLines {
         return block
     }
 
-    private static func allowedMark() -> UIElement {
+    static func allowedMark() -> UIElement {
         let words = ConversationStyle.text(L10n.string("Allowed"), size: ConversationStyle.captionSize, tone: .secondary,
                                            selectable: false, wraps: false)
         words.verticalAlignment = .center
@@ -432,7 +432,7 @@ enum ConversationWorkLines {
         return mark
     }
 
-    private static func copyDetails(_ details: String?) -> [UIElement] {
+    static func copyDetails(_ details: String?) -> [UIElement] {
         guard let details else { return [] }
         let mark = ConversationStyle.icon(ConversationStyle.Glyph.copy, size: 11, brush: WindowsTheme.tertiaryText.brush)
         let frame = Border()

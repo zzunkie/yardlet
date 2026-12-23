@@ -1,0 +1,313 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+
+@MainActor
+struct ConversationAgentActions {
+    var openThread: (@MainActor (String) -> Void)?
+    var openSubtask: (@MainActor (HarnessActivity) -> Void)?
+    var stopSubtask: (@MainActor (HarnessActivity) -> Void)?
+    var runInBackground: (@MainActor (HarnessActivity) -> Void)?
+    var controlsSubtasks: @MainActor () -> Bool = { false }
+    var state: @MainActor () -> HarnessActivityControlState = { HarnessActivityControlState() }
+    var run: @MainActor (_ agentID: String?, _ prompt: String) -> AgentRun? = { _, _ in nil }
+    var openRun: @MainActor (AgentRun) -> Void = { _ in }
+    var stopRun: @MainActor (AgentRun) -> Void = { _ in }
+}
+
+@MainActor
+final class ConversationAgentCard {
+    let view = Border()
+
+    private enum Action: Equatable {
+        case openThread(String)
+        case openSubtask(HarnessActivity)
+        case runInBackground(HarnessActivity)
+        case stopSubtask(HarnessActivity)
+        case openRun
+        case stopRun
+    }
+
+    private struct Control: Equatable {
+        let route: Int
+        let action: Action
+        let title: String
+        let glyph: String
+        var isEnabled = true
+    }
+
+    private struct Controls: Equatable {
+        var buttons: [Control] = []
+        var progress: String?
+        var needsApproval = false
+        var errors: [String] = []
+    }
+
+    private static let pause = Duration.milliseconds(500)
+    private let id: String
+    private let choices: ConversationDisclosureChoices
+    private let stack = StackPanel()
+    private let head = Border()
+    private let details = StackPanel()
+    private let progress: TextBlock
+    private let buttons = StackPanel()
+    private let errors = StackPanel()
+    private var item: ConversationItem
+    private var subagent: ConversationSubagent
+    private var actions: ConversationAgentActions?
+    private var controls = Controls()
+    private var generation = 0
+
+    init(_ item: ConversationItem, _ subagent: ConversationSubagent, actions: ConversationAgentActions?,
+         choices: ConversationDisclosureChoices) {
+        id = item.id
+        self.item = item
+        self.subagent = subagent
+        self.actions = actions
+        self.choices = choices
+        progress = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary, selectable: false,
+                                          wraps: false)
+        view.background = WindowsTheme.elevated.brush
+        view.borderBrush = WindowsTheme.separator.brush
+        view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        view.padding = Thickness(left: 10, top: 8, right: 10, bottom: 8)
+        view.child = stack
+        stack.spacing = 8
+        details.spacing = 10
+        errors.spacing = 4
+        buttons.orientation = .horizontal
+        buttons.spacing = 12
+        progress.visibility = .collapsed
+        for part in [head, details, progress, buttons, errors] as [FrameworkElement] { stack.children.append(part) }
+        draw()
+        follow()
+    }
+
+    func update(_ item: ConversationItem, _ subagent: ConversationSubagent, actions: ConversationAgentActions?) {
+        let isSame = item == self.item
+        self.item = item
+        self.subagent = subagent
+        self.actions = actions
+        if !isSame { draw() }
+        follow()
+    }
+
+    private var isOpen: Bool { hasDetails && (choices.choice(id) ?? (item.phase == .failed)) }
+
+    private var hasDetails: Bool {
+        [subagent.detail, subagent.input, subagent.output].contains { $0?.isEmpty == false }
+    }
+
+    private func draw() {
+        let caret = ConversationStyle.caret(isOpen: isOpen)
+        let label = header(caret: hasDetails ? caret : nil)
+        let line = Grid()
+        line.columnSpacing = 6
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
+        if hasDetails {
+            let toggle = ConversationStyle.disclosure(label, name: subagent.title, isOpen: isOpen) { [weak self] open in
+                guard let self else { return }
+                self.choices.record(self.id, isOpen: open)
+                caret.glyph = open ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
+                self.drawDetails()
+            }
+            toggle.horizontalAlignment = .stretch
+            toggle.horizontalContentAlignment = .stretch
+            try? AutomationProperties.setItemStatus(toggle, status)
+            line.children.append(toggle)
+        } else {
+            line.children.append(label)
+        }
+        let copy = ConversationStyle.row(ConversationWorkLines.copyDetails(item.copyDetails), spacing: 0)
+        copy.verticalAlignment = .center
+        try? Grid.setColumn(copy, 1)
+        line.children.append(copy)
+        head.child = line
+        try? AutomationProperties.setName(view, "\(subagent.title), \(status)")
+        drawDetails()
+    }
+
+    private var status: String {
+        switch item.phase {
+        case .running: L10n.string("In progress")
+        case .completed: L10n.string("Completed")
+        case .failed: L10n.string("Failed")
+        case .stopped: L10n.string("Stopped")
+        }
+    }
+
+    private func header(caret: FontIcon?) -> Grid {
+        let isRunning = item.phase == .running
+        let mark = Border()
+        mark.width = 26
+        mark.height = 26
+        mark.cornerRadius = ConversationStyle.corners(6)
+        mark.background = WindowsTheme.subtleFill.brush
+        let (glyph, brush): (String, SolidColorBrush) = switch item.phase {
+        case .running: (ConversationStyle.Glyph.gear, WindowsTheme.accent.brush)
+        case .completed: (ConversationStyle.Glyph.check, WindowsTheme.secondaryText.brush)
+        case .failed: (ConversationStyle.Glyph.warning, ConversationStyle.red.solid.brush)
+        case .stopped: (ComposerParts.Glyph.stop, WindowsTheme.secondaryText.brush)
+        }
+        let icon = ConversationStyle.icon(glyph, size: 11, brush: brush)
+        icon.horizontalAlignment = .center
+        mark.child = icon
+
+        func small(_ words: String, _ tone: ConversationStyle.Tone) -> TextBlock {
+            let block = ConversationStyle.text(words, size: ConversationStyle.captionSize, tone: tone, selectable: false,
+                                               wraps: false)
+            block.verticalAlignment = .center
+            return block
+        }
+        let title = ConversationStyle.text(subagent.title, size: ConversationStyle.calloutSize, selectable: false, wraps: false)
+        title.verticalAlignment = .center
+        try? ToolTipService.setToolTip(title, subagent.title)
+        var pieces: [(element: UIElement, shrinks: Bool)] = [(title, true)]
+        let kind = subagent.kind ?? L10n.string("Subagent")
+        if kind != subagent.title { pieces.append((small(kind, .tertiary), false)) }
+        if subagent.isApproved { pieces.append((ConversationWorkLines.allowedMark(), false)) }
+        if let model = subagent.harnessLabel ?? subagent.model, !model.isEmpty { pieces.append((small(model, .tertiary), false)) }
+        if let caret { pieces.append((caret, false)) }
+
+        let line = Grid()
+        line.minHeight = 28
+        line.columnSpacing = 10
+        SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        line.children.append(mark)
+        let words = ConversationWorkLines.wordsRow(pieces)
+        words.verticalAlignment = .center
+        try? Grid.setColumn(words, 1)
+        line.children.append(words)
+        let state = small(status, .secondary)
+        if item.phase == .failed { state.foreground = ConversationStyle.red.solid.brush }
+        let end = ConversationStyle.row((isRunning ? [ConversationStyle.spinner()] : []) + [state])
+        try? Grid.setColumn(end, 2)
+        line.children.append(end)
+        return line
+    }
+
+    private func drawDetails() {
+        details.children.clear()
+        details.visibility = isOpen ? .visible : .collapsed
+        guard isOpen else { return }
+        if let detail = subagent.detail, !detail.isEmpty {
+            let words = ConversationStyle.text(detail, size: ConversationStyle.smallCodeSize, tone: .secondary)
+            words.fontFamily = ConversationStyle.codeFont()
+            details.children.append(words)
+        }
+        for (title, text) in [("Input", subagent.input), ("Output", subagent.output)] {
+            guard let text, !text.isEmpty else { continue }
+            details.children.append(ConversationWorkLines.section(L10n.string(title), text))
+        }
+    }
+
+    private func follow() {
+        generation += 1
+        let current = generation
+        guard actions != nil else { return show(Controls()) }
+        show(withObservationTracking { readControls() } onChange: { [weak self] in
+            Task { @MainActor in
+                try? await Task.sleep(for: Self.pause)
+                guard let self, self.generation == current else { return }
+                self.follow()
+            }
+        })
+    }
+
+    private func readControls() -> Controls {
+        var controls = Controls()
+        guard let actions else { return controls }
+        for (index, route) in subagent.routes.enumerated() {
+            func add(_ action: Action, _ title: String, _ glyph: String, isEnabled: Bool = true) {
+                controls.buttons.append(Control(route: index, action: action, title: L10n.string(title), glyph: glyph,
+                                                isEnabled: isEnabled))
+            }
+            switch route {
+            case let .codexThread(threadID):
+                if actions.openThread != nil { add(.openThread(threadID), "Open child task", Self.openGlyph) }
+            case let .harnessSubtask(reference, activityID):
+                let activity = HarnessActivity(id: activityID, kind: subagent.kind ?? "", title: subagent.title,
+                                               subtask: reference)
+                if reference.hasConversation, actions.openSubtask != nil {
+                    add(.openSubtask(activity), "Open child task", Self.openGlyph)
+                }
+                guard item.phase == .running, reference.taskID != nil, actions.controlsSubtasks() else { continue }
+                let state = actions.state()
+                let isStopping = state.stopping.contains(activityID), isMoving = state.movingToBackground.contains(activityID)
+                if reference.toolUseID?.isEmpty == false, !subagent.isBackground, actions.runInBackground != nil {
+                    add(.runInBackground(activity), isMoving ? "Moving to background" : "Run in background",
+                        ConversationStyle.Glyph.compact, isEnabled: !isMoving && !isStopping)
+                }
+                if actions.stopSubtask != nil {
+                    add(.stopSubtask(activity), isStopping ? "Stop requested" : "Stop task", ComposerParts.Glyph.stop,
+                        isEnabled: !isStopping && !isMoving)
+                }
+                if let error = state.errors[activityID] { controls.errors.append(error) }
+            case let .yardletAgent(agentID, prompt):
+                guard let run = actions.run(agentID, prompt) else { continue }
+                switch run.state {
+                case .waitingForApproval:
+                    controls.progress = L10n.string("Needs approval")
+                    controls.needsApproval = true
+                case .queued:
+                    controls.progress = L10n.string("Pending")
+                default:
+                    controls.progress = run.state.isFinished ? run.answerLine : run.progressLine
+                }
+                add(.openRun, "Open conversation", ConversationStyle.Glyph.message)
+                if !run.state.isFinished { add(.stopRun, "Stop task", ComposerParts.Glyph.stop) }
+            }
+        }
+        return controls
+    }
+
+    private static let openGlyph = "\u{E72A}"
+
+    private func show(_ next: Controls) {
+        progress.text = next.progress ?? ""
+        progress.visibility = next.progress == nil ? .collapsed : .visible
+        progress.foreground = next.needsApproval ? ConversationStyle.orange.solid.brush : WindowsTheme.secondaryText.brush
+        if next.buttons != controls.buttons {
+            buttons.children.clear()
+            for control in next.buttons { buttons.children.append(button(control)) }
+        }
+        buttons.visibility = next.buttons.isEmpty ? .collapsed : .visible
+        if next.errors != controls.errors {
+            errors.children.clear()
+            for error in next.errors { errors.children.append(ConversationWorkLines.errorText(error)) }
+        }
+        errors.visibility = next.errors.isEmpty ? .collapsed : .visible
+        controls = next
+    }
+
+    private func button(_ control: Control) -> Button {
+        let words = ConversationStyle.text(control.title, size: ConversationStyle.captionSize, selectable: false, wraps: false)
+        words.foreground = WindowsTheme.accent.brush
+        words.verticalAlignment = .center
+        let label = ConversationStyle.row([ConversationStyle.icon(control.glyph, size: 11, brush: WindowsTheme.accent.brush), words],
+                                          spacing: 5)
+        label.minHeight = 22
+        let button = ConversationStyle.plainButton(label, name: control.title) { [weak self] in self?.perform(control) }
+        try? AutomationProperties.setHelpText(button, subagent.title)
+        button.isEnabled = control.isEnabled
+        button.opacity = control.isEnabled ? 1 : 0.5
+        return button
+    }
+
+    private func perform(_ control: Control) {
+        guard let actions else { return }
+        switch control.action {
+        case let .openThread(id): actions.openThread?(id)
+        case let .openSubtask(activity): actions.openSubtask?(activity)
+        case let .runInBackground(activity): actions.runInBackground?(activity)
+        case let .stopSubtask(activity): actions.stopSubtask?(activity)
+        case .openRun, .stopRun:
+            guard subagent.routes.indices.contains(control.route),
+                  case let .yardletAgent(agentID, prompt) = subagent.routes[control.route],
+                  let run = actions.run(agentID, prompt) else { return }
+            if control.action == .openRun { actions.openRun(run) } else { actions.stopRun(run) }
+        }
+    }
+}
