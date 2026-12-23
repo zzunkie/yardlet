@@ -30,6 +30,16 @@ final class WindowsFolderWalkTests: XCTestCase {
         XCTAssertNotEqual(TaskWorktreeService.comparablePath(folder), TaskWorktreeService.comparablePath(other))
     }
 
+    func testAFolderInsideARepositoryIsFoundAndOneOutsideIsNot() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-walk-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let inside = root.appending(path: "repository/src/app", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: inside, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: root.appending(path: "repository/.git"), withIntermediateDirectories: true)
+        XCTAssertTrue(CodexComposerCommands.isInsideGitRepository(inside))
+        XCTAssertFalse(CodexComposerCommands.isInsideGitRepository(URL(filePath: "C:\\no-such-folder\\app")))
+    }
+
     func testAWorktreeNameThatNoFolderHasIsNotFound() {
         let folder = URL(filePath: "C:\\work\\app", directoryHint: .isDirectory)
         XCTAssertNil(TaskWorktreeService().worktreeURL(containing: folder, named: "another-tree"))

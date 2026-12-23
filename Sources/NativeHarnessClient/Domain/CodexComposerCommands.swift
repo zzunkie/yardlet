@@ -161,14 +161,12 @@ enum CodexComposerCommands {
     }
 
     static func isInsideGitRepository(_ url: URL) -> Bool {
-        var current = url.standardizedFileURL
-        for _ in 0..<64 {
+        var folder: URL? = url.standardizedFileURL
+        while let current = folder {
             if FileManager.default.fileExists(atPath: current.appending(path: ".git").path(percentEncoded: false)) {
                 return true
             }
-            let parent = current.deletingLastPathComponent()
-            if parent.path(percentEncoded: false) == current.path(percentEncoded: false) { return false }
-            current = parent
+            folder = current.parentFolder
         }
         return false
     }

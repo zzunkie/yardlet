@@ -95,6 +95,21 @@ struct GitReviewScopeTests {
         #expect(try await service.baseBranch(workspaceURL: root) == .missing)
     }
 
+    @Test func testCodexReviewOffersTheRepositorysBranchesAndItsBase() async throws {
+        let root = try makeRepository()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try write("base\n", to: "base.txt", in: root)
+        try commit("Base", in: root)
+        try git(["checkout", "-q", "-b", "feature"], in: root)
+        let branches = await CodexReviewBranches.read(in: root)
+        #expect(branches.names.sorted() == ["feature", "main"])
+        #expect(branches.base == "main")
+
+        #expect(CodexReviewBranches(names: ["work", "origin/main"], base: .found("refs/remotes/origin/main")).base == "origin/main")
+        #expect(CodexReviewBranches(names: ["work"], base: .found("refs/heads/gone")).base == "work")
+        #expect(CodexReviewBranches().base == nil)
+    }
+
     @Test func testBaseBranchPrefersOriginHeadThenMainThenMaster() async throws {
         let root = try makeRepository()
         defer { try? FileManager.default.removeItem(at: root) }

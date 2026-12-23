@@ -42,6 +42,7 @@ final class MainWindow {
     private var hostActions: [String: TaskActions] = [:]
     private var shownHost: String?
     private var hostsGeneration = 0
+    private var shownReviewID: UUID?
     private let hostFrame = Grid()
     private let hostContent = Border()
     private var placedContent: UIElement?
@@ -207,6 +208,7 @@ final class MainWindow {
             model.startPullRequestLookups()
             model.startBackgroundWork(afterFinding: newestRuntimes)
             followRevealRequests()
+            followReviewRequests()
             followPairedHosts()
             if shown == .other {
                 return
@@ -729,6 +731,15 @@ final class MainWindow {
         _ = withObservationTracking { model.taskSurfaceRevealRequest } onChange: { [weak self] in
             Task { @MainActor in self?.revealRequested() }
         }
+    }
+
+    private func followReviewRequests() {
+        let request = withObservationTracking { model.pendingCodexReview } onChange: { [weak self] in
+            Task { @MainActor in self?.followReviewRequests() }
+        }
+        guard let request, request.id != shownReviewID else { return }
+        shownReviewID = request.id
+        actions?.review(request)
     }
 
     private func revealRequested() {

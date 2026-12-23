@@ -196,6 +196,19 @@ final class TaskActions {
                                   fork: { [weak self] in await self?.branch(id) }).show(in: owner)
     }
 
+    func review(_ request: CodexReviewRequest) {
+        guard let model else { return }
+        guard let owner = host() as? FrameworkElement else {
+            model.pendingCodexReview = nil
+            return
+        }
+        CodexReviewDialog(request: request, log: log).show(in: owner) { target in
+            if model.pendingCodexReview?.id == request.id { model.pendingCodexReview = nil }
+            guard let target else { return }
+            Task { await model.startCodexReview(target, in: request.session, submittedDraft: request.draft) }
+        }
+    }
+
     func branch(_ id: UUID, at point: BranchPoint = .latest) async {
         guard let model, let session = session(id), let child = await model.branch(session, at: point) else { return }
         log.write("branched: \(session.title)")

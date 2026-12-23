@@ -5,7 +5,7 @@ struct CodexReviewTargetSheet: View {
     let onCancel: () -> Void
     let onReview: (CodexReviewTarget) -> Void
     @State private var usesBranch = false
-    @State private var branches: [String] = []
+    @State private var branches = CodexReviewBranches()
     @State private var branch = ""
     @FocusState private var isTargetsFocused: Bool
 
@@ -23,8 +23,8 @@ struct CodexReviewTargetSheet: View {
             .modalInitialFocus($isTargetsFocused)
             if usesBranch {
                 Picker(L10n.string("Base branch"), selection: $branch) {
-                    ForEach(branches, id: \.self) { Text($0).tag($0) }
-                }.disabled(branches.isEmpty)
+                    ForEach(branches.names, id: \.self) { Text($0).tag($0) }
+                }.disabled(branches.names.isEmpty)
             }
             HStack {
                 Spacer()
@@ -36,12 +36,8 @@ struct CodexReviewTargetSheet: View {
         }.padding(20).frame(width: 420)
         .modalKeyboardScope(dismiss: onCancel)
         .task {
-            let service = GitDiffService()
-            branches = (try? await service.branches(workspaceURL: request.session.workspaceURL)) ?? []
-            if case let .found(base) = try? await service.baseBranch(workspaceURL: request.session.workspaceURL) {
-                let candidate = base.replacingOccurrences(of: "refs/heads/", with: "").replacingOccurrences(of: "refs/remotes/", with: "")
-                branch = branches.first(where: { $0 == candidate }) ?? branches.first ?? ""
-            } else { branch = branches.first ?? "" }
+            branches = await CodexReviewBranches.read(in: request.session.workspaceURL)
+            branch = branches.base ?? ""
         }
     }
 

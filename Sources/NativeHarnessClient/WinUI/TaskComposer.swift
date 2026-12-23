@@ -43,6 +43,8 @@ final class TaskComposer {
         set { attachments.windowHandle = newValue }
     }
 
+    private var gitFolder: (url: URL, isRepository: Bool)?
+
     private struct Shown: Equatable {
         var id: SessionRecord.ID
         var options: ComposerSessionOptions
@@ -238,6 +240,7 @@ final class TaskComposer {
         }
         showNotice(state.missingFolder ?? "")
         if previous?.id != state.id || previous?.accountMove != state.accountMove { showAccountMove() }
+        readGitFolder()
         showCommands()
         showSendable()
     }
@@ -458,9 +461,23 @@ final class TaskComposer {
     private var commandContext: CodexComposerCommandContext? {
         guard let sessionID, var context = shown?.codexCommands else { return nil }
         let text = card.field.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        context.isGitRepository = gitFolder?.isRepository ?? false
         context.hasDraftContent = model.composerDrafts.tasks.draft(for: sessionID).editState != nil
             || (!text.isEmpty && ComposerCommands.query(in: text) == nil)
         return context
+    }
+
+    private func readGitFolder() {
+        guard let folder = shown?.codexCommands?.workspaceURL, folder != gitFolder?.url else { return }
+        gitFolder = (folder, false)
+        Task {
+            let isRepository = await Task.detached(priority: .utility) {
+                CodexComposerCommands.isInsideGitRepository(folder)
+            }.value
+            guard isRepository, gitFolder?.url == folder else { return }
+            gitFolder = (folder, true)
+            showCommands()
+        }
     }
 
     private func showCommands() {

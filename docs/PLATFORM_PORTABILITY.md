@@ -252,9 +252,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/ComposerCommandList.swift`), a host's window the ones the host runs from elsewhere; "+" starts one too. The
   list, its order and its keys are the Mac's (`ComposerCommands`, `ComposerTypedLists`): the arrows move, Enter and Tab
   take a command, Escape closes the list for that text. It stands in the card, not in a flyout, so the text keeps the
-  focus. Codex's commands run as on the Mac (`CodexComposerCommands`), without Code review and the side chat, which
-  have no place on Windows yet; Status opens the Mac's status panel over the composer (`WinUI/CodexStatusTray.swift`).
-  The composer
+  focus. Codex's commands run as on the Mac (`CodexComposerCommands`), without the side chat, which has no place on
+  Windows yet; Status opens the Mac's status panel over the composer (`WinUI/CodexStatusTray.swift`), and Code review,
+  or a sent `/review`, asks what to review first (`WinUI/CodexReviewDialog.swift`): the uncommitted changes, or the
+  work since a branch, with the repository's base branch chosen (`CodexReviewBranches`). The composer
   holds the task's draft, the one the Mac's composer edits,
   and Send sends that draft (`AppModel.sendDraft`), taking the message as the Mac's composer takes it
   (`TaskComposerDraft.takeMessage`) and sending it as the person's message, which also declines a request the task
