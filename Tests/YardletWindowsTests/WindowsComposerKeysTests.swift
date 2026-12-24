@@ -36,6 +36,15 @@ final class WindowsComposerKeysTests: XCTestCase {
     }
 
     @MainActor
+    func testOnlyAnEmptyDraftAnswersAWaitingRequest() {
+        XCTAssertTrue(ComposerKeys.answersRequest(text: "", draft: CodexComposerDraft()))
+        XCTAssertTrue(ComposerKeys.answersRequest(text: "", draft: CodexComposerDraft(inputs: [.text("")])))
+        XCTAssertFalse(ComposerKeys.answersRequest(text: "a", draft: CodexComposerDraft()))
+        let picture = CodexUserInput.localImage(URL(fileURLWithPath: "C:/made-up/picture.png"))
+        XCTAssertFalse(ComposerKeys.answersRequest(text: "", draft: CodexComposerDraft(inputs: [picture])))
+    }
+
+    @MainActor
     func testTheSettingIsShownWithWindowsKeys() throws {
         let suite = "yardlet-keys-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))

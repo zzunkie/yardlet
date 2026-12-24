@@ -140,6 +140,10 @@ enum ComposerKeys {
         return button
     }
 
+    nonisolated static func answersRequest(text: String, draft: CodexComposerDraft) -> Bool {
+        text.isEmpty && draft.isEmpty
+    }
+
     static func canSend(_ text: String) -> Bool {
         !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }

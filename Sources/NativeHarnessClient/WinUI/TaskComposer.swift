@@ -657,7 +657,9 @@ final class TaskComposer {
     }
 
     private func answersWaitingApproval(allowing: Bool) -> Bool {
-        guard let sessionID, shown?.isRunning == true, card.field.text.isEmpty else { return false }
+        guard let sessionID, shown?.isRunning == true,
+              ComposerKeys.answersRequest(text: card.field.text, draft: model.composerDrafts.tasks.draft(for: sessionID).submission)
+        else { return false }
         return model.answerOldestApproval(in: sessionID, allowing: allowing)
     }
 
