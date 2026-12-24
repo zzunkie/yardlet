@@ -272,8 +272,8 @@ final class ShortcutSettingRow {
 
     private func announce(_ words: String, weight: UInt16 = 400) {
         let text = Self.words(words, weight: weight)
-        try? AutomationProperties.setLiveSetting(text, .polite)
         editing.children.append(text)
+        ScreenReader.say(words, from: keys)
     }
 
     static func words(_ words: String, weight: UInt16 = 400) -> TextBlock {

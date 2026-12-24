@@ -67,6 +67,7 @@
     "Microsoft.UI.Xaml.Controls.Expander",
     "Microsoft.UI.Xaml.Controls.BitmapIcon",
     "Microsoft.UI.Xaml.Automation.AutomationProperties",
+    "Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer",
     "Windows.ApplicationModel.DataTransfer.Clipboard",
     "Windows.ApplicationModel.DataTransfer.DataPackage",
     "Windows.ApplicationModel.DataTransfer.ClipboardContentOptions",

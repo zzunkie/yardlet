@@ -45,7 +45,6 @@ final class ChildConversationPane {
         }
         note.visibility = .collapsed
         note.textAlignment = .center
-        try? AutomationProperties.setLiveSetting(note, .polite)
         view.children.append(note)
         try? Grid.setRow(slot, 1)
         view.children.append(slot)
@@ -124,8 +123,10 @@ final class ChildConversationPane {
     }
 
     private func showNote(_ words: String?) {
+        let isNew = words != note.text || note.visibility == .collapsed
         if let words { note.text = words }
         note.visibility = words == nil ? .collapsed : .visible
+        if isNew, let words { ScreenReader.say(words, from: note) }
     }
 
     private func showEmpty(_ title: String, _ detail: String?) {

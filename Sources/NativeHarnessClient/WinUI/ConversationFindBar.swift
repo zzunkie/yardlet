@@ -79,7 +79,6 @@ final class ConversationFindBar {
         results.children.append(next)
         status.horizontalAlignment = .right
         status.verticalAlignment = .center
-        try? AutomationProperties.setLiveSetting(status, .polite)
         try? Grid.setColumn(status, 2)
         results.children.append(status)
 
@@ -150,7 +149,10 @@ final class ConversationFindBar {
         glass.visibility = isSearching ? .collapsed : .visible
         ConnectorSetupParts.show(searching, when: isSearching)
         results.visibility = find.normalizedQuery.isEmpty ? .collapsed : .visible
-        if status.text != words { status.text = words }
+        if status.text != words {
+            status.text = words
+            ScreenReader.say(words, from: field)
+        }
         previous.isEnabled = hasMatches
         next.isEnabled = hasMatches
         guard isPresented, focus != focused else { return }

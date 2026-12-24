@@ -48,8 +48,9 @@ final class ComposerListRows {
     let view = Border()
     private let scroller = ScrollViewer()
     private let rows = StackPanel()
-    private var choices: [(button: Button, fill: Border)] = []
+    private var choices: [(name: String, button: Button, fill: Border)] = []
     private var waiting: [@MainActor () -> Void] = []
+    private var said: String?
     private var highlighted: Int?
     private let look: Look
 
@@ -76,6 +77,7 @@ final class ComposerListRows {
         choices = []
         waiting = []
         highlighted = nil
+        if !isShown { said = nil }
         view.visibility = isShown ? .visible : .collapsed
     }
 
@@ -149,7 +151,7 @@ final class ComposerListRows {
         try? AutomationProperties.setName(button, name)
         try? AutomationProperties.setHelpText(button, detail)
         button.click.addHandler { _, _ in choose() }
-        choices.append((button, fill))
+        choices.append((name, button, fill))
         rows.children.append(button)
     }
 
@@ -157,10 +159,14 @@ final class ComposerListRows {
         if let highlighted, choices.indices.contains(highlighted) {
             choices[highlighted].fill.background = ComposerParts.clear
         }
+        let moves = highlighted != nil && highlighted != index
         highlighted = index
         if index >= choices.count, build(upTo: index + Self.step) { try? rows.updateLayout() }
         guard choices.indices.contains(index) else { return }
         choices[index].fill.background = WindowsTheme.selectedFill.brush
         if bringsIntoView { try? choices[index].button.startBringIntoView() }
+        guard moves || said != choices[index].name else { return }
+        said = choices[index].name
+        ScreenReader.say(choices[index].name, from: choices[index].button)
     }
 }

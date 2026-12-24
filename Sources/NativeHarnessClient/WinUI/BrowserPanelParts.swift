@@ -257,7 +257,6 @@ final class BrowserFindRow {
         }
         try? Grid.setColumn(field, 1)
         view.children.append(field)
-        try? AutomationProperties.setLiveSetting(result, .polite)
         try? Grid.setColumn(result, 2)
         view.children.append(result)
         let buttons = StackPanel()
@@ -318,6 +317,7 @@ final class BrowserFindRow {
 
     func show(_ found: BrowserFindResult?) {
         result.text = found.map { $0.matches == 0 ? L10n.string("No results") : "\($0.activeMatch)/\($0.matches)" } ?? ""
+        ScreenReader.say(result.text, from: field)
     }
 
     private func drawMatchCase() {
