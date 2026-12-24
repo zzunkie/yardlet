@@ -111,10 +111,14 @@ struct AnswerTable {
 
 @MainActor
 final class FileTableCells {
+    static let narrowest = 72.0
+    static let widest = 320.0
+
     private let table: DelimitedFilePreview
     private var order: [Int]?
     private var shown: [[TextBlock]] = []
     private var marks: [Int: FontIcon] = [:]
+    private var grips: [SidePanelGrip] = []
     private var sorted: (column: Int, ascending: Bool)?
     private var sorting: Task<Void, Never>?
 
@@ -143,13 +147,33 @@ final class FileTableCells {
         mark.visibility = .collapsed
         marks[column] = mark
         let words = ConversationStyle.text(title, size: 12, semibold: true, selectable: false, wraps: false)
-        words.maxWidth = 280
-        let button = ConversationStyle.plainButton(ConversationStyle.row([words, mark], spacing: 5), name: title) {
-            self.sort(by: column)
-        }
+        let content = Grid()
+        content.columnSpacing = 5
+        SidebarStyle.columns(content, [SidebarStyle.star, SidebarStyle.auto])
+        content.children.append(words)
+        try? Grid.setColumn(mark, 1)
+        content.children.append(mark)
+        let button = ConversationStyle.plainButton(content, name: title) { self.sort(by: column) }
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.horizontalAlignment = .stretch
+        button.horizontalContentAlignment = .stretch
         return button
+    }
+
+    func grip(for column: ColumnDefinition) -> Border {
+        let grip = SidePanelGrip(in: nil, name: L10n.string("Resize column"), growsRight: true)
+        grip.width = { column.actualWidth }
+        grip.onDrag = {
+            column.maxWidth = .infinity
+            column.width = SidebarStyle.pixels(max(Self.narrowest, $0))
+        }
+        grip.onReset = {
+            column.width = SidebarStyle.auto
+            column.maxWidth = Self.widest
+        }
+        grip.view.horizontalAlignment = .right
+        grips.append(grip)
+        return grip.view
     }
 
     func value(row: Int, column: Int) -> String {

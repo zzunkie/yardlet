@@ -2246,6 +2246,7 @@
 "Check %@ for updates" = "%@ のアップデートを確認";
 "CLI Updates" = "CLI アップデート";
 "Resize sidebar" = "サイドバーのサイズを変更";
+"Resize column" = "列の幅を変更";
 "Detach to top level" = "最上位へ切り離す";
 "Move up one level" = "1 つ上の階層へ移動";
 "Move under task" = "タスクの下に移動";

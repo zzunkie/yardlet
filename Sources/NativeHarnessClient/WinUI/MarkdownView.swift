@@ -76,7 +76,7 @@ enum MarkdownView {
         case let .block(block, _), let .listItems(block, _, _, _):
             return element(block, tone: .primary, at: Place(links: links)) as? FrameworkElement
         case let .table(table, _):
-            return FilePreviews.rows(of: table)
+            return sideways(FilePreviews.rows(of: table))
         }
     }
 
@@ -237,16 +237,21 @@ enum MarkdownView {
         return grid
     }
 
-    private static let tableInset: Double = 10
-
-    private static func table(_ table: AnswerTable, tone: ConversationStyle.Tone, at place: Place) -> UIElement {
-        let (grid, sizes) = cells(of: table, tone: tone, at: place)
+    private static func sideways(_ content: UIElement) -> ScrollViewer {
         let scroller = ScrollViewer()
         scroller.horizontalScrollBarVisibility = .auto
         scroller.horizontalScrollMode = .enabled
         scroller.verticalScrollBarVisibility = .disabled
         scroller.verticalScrollMode = .disabled
-        scroller.content = grid
+        scroller.content = content
+        return scroller
+    }
+
+    private static let tableInset: Double = 10
+
+    private static func table(_ table: AnswerTable, tone: ConversationStyle.Tone, at place: Place) -> UIElement {
+        let (grid, sizes) = cells(of: table, tone: tone, at: place)
+        let scroller = sideways(grid)
         scroller.sizeChanged.addHandler { _, change in
             guard let change, change.newSize.width != change.previousSize.width else { return }
             fit(grid, sizes: sizes, into: CGFloat(change.newSize.width))

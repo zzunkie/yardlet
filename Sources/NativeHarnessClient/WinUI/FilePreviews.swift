@@ -139,11 +139,12 @@ enum FilePreviews {
         page.padding = Thickness(left: 10, top: 6, right: 16, bottom: 16)
         let grid = Grid()
         grid.horizontalAlignment = .left
-        for _ in 0..<table.columnCount {
+        let columns = (0..<table.columnCount).map { _ in
             let column = ColumnDefinition()
             column.width = SidebarStyle.auto
-            column.maxWidth = 320
+            column.maxWidth = FileTableCells.widest
             grid.columnDefinitions.append(column)
+            return column
         }
         let cells = FileTableCells(table)
         func add(_ words: FrameworkElement, row: Int, column: Int) {
@@ -162,7 +163,12 @@ enum FilePreviews {
             grid.rowDefinitions.append(row)
         }
         addRow()
-        for column in 0..<table.columnCount { add(cells.header(column), row: 0, column: column) }
+        for (index, column) in columns.enumerated() {
+            add(cells.header(index), row: 0, column: index)
+            let grip = cells.grip(for: column)
+            try? Grid.setColumn(grip, Int32(index))
+            grid.children.append(grip)
+        }
         FileTableCells.offerCopy(on: grid, of: cells)
         grid.background = ConversationStyle.clear.brush
         page.children.append(grid)

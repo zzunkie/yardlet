@@ -2246,6 +2246,7 @@
 "Check %@ for updates" = "%@ 업데이트 확인";
 "CLI Updates" = "CLI 업데이트";
 "Resize sidebar" = "사이드바 크기 조절";
+"Resize column" = "열 너비 조절";
 "Detach to top level" = "최상위 레벨로 분리";
 "Move up one level" = "한 단계 위로 이동";
 "Move under task" = "작업 아래로 이동";

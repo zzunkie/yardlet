@@ -2316,6 +2316,7 @@
 
 /* The sidebar: its width, the account button, a row's pull request and detaching a nested task (2026-10-16). */
 "Resize sidebar" = "Resize sidebar";
+"Resize column" = "Resize column";
 "Detach to top level" = "Detach to top level";
 "Move up one level" = "Move up one level";
 "Move under task" = "Move under task";
