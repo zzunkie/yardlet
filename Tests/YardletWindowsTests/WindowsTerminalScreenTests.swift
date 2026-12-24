@@ -125,6 +125,24 @@ final class WindowsTerminalScreenTests: XCTestCase {
         XCTAssertEqual(spans(named, 0, 10), [])
     }
 
+    func testTheCursorTakesTheShapeAProgramAsksFor() {
+        let screen = Self.screen("vim")
+        func look(after text: String) -> TerminalCursorLook {
+            screen.terminal.feed(text: text)
+            return TerminalCursorLook(screen.terminal.options.cursorStyle)
+        }
+        XCTAssertEqual(look(after: ""), TerminalCursorLook(.steadyBlock))
+        let bar = look(after: "\u{1B}[5 q")
+        XCTAssertEqual(bar.shape, .bar)
+        XCTAssertTrue(bar.blinks)
+        XCTAssertTrue(bar.frame(width: 16, height: 16) == (0, 2, 16))
+        let underline = look(after: "\u{1B}[4 q")
+        XCTAssertEqual(underline.shape, .underline)
+        XCTAssertFalse(underline.blinks)
+        XCTAssertTrue(underline.frame(width: 8, height: 16) == (14, 8, 2))
+        XCTAssertTrue(look(after: "\u{1B}[2 q").frame(width: 8, height: 16) == (0, 8, 16))
+    }
+
     func testKeysBecomeWhatAShellReads() {
         func bytes(_ press: TerminalKeys.Press, applicationCursor: Bool = false) -> String? {
             guard case let .send(bytes)? = TerminalKeys.action(for: press, hasSelection: false, applicationCursor: applicationCursor)

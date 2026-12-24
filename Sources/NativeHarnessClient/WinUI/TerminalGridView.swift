@@ -34,6 +34,7 @@ final class TerminalGridView {
     let links = TerminalLinkMarks()
     private let cursor = Border()
     private let cursorText = TextBlock()
+    private let cursorFade = TerminalCursorFade()
     private let composing = Border()
     private let composingText = TextBlock()
     private let input = TextBox()
@@ -110,6 +111,7 @@ final class TerminalGridView {
         focusesWhenLoaded = false
         isSelecting = false
         pointerLeft()
+        cursorFade.show(false, on: cursor)
         session.hide(from: self)
     }
 
@@ -489,18 +491,23 @@ final class TerminalGridView {
             composingText.text = words
             composingText.lineHeight = cell.height
             cursor.visibility = .collapsed
+            cursorFade.show(false, on: cursor)
             return
         }
         let data = terminal.getCharData(col: column, row: place.y)
         cursor.visibility = .visible
-        cursor.width = cell.width * Double(max(1, data?.width ?? 1))
-        cursor.height = cell.height
+        let look = TerminalCursorLook(isFocused ? terminal.options.cursorStyle : .steadyBlock)
+        let frame = look.frame(width: cell.width * Double(max(1, data?.width ?? 1)), height: cell.height)
+        cursor.margin.top += frame.top
+        cursor.width = frame.width
+        cursor.height = frame.height
+        cursorFade.show(look.blinks, on: cursor)
         cursor.background = isFocused ? WindowsTheme.accent.brush : SidebarStyle.clear
         let line = isFocused ? 0.0 : 1.0
         cursor.borderThickness = Thickness(left: line, top: line, right: line, bottom: line)
         cursorText.lineHeight = cell.height
         let character = data.map(terminal.getCharacter(for:)) ?? " "
-        cursorText.text = isFocused && character != "\0" ? String(character) : ""
+        cursorText.text = isFocused && look.shape == .block && character != "\0" ? String(character) : ""
     }
 
     private func makeThumb() {
