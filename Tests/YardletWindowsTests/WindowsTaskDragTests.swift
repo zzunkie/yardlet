@@ -85,4 +85,35 @@ final class WindowsTaskDragTests: XCTestCase {
         XCTAssertEqual(TaskDrag.half(of: pane, at: .up), CGRect(x: 300, y: 80, width: 400, height: 300))
         XCTAssertEqual(TaskDrag.half(of: pane, at: .down), CGRect(x: 300, y: 380, width: 400, height: 300))
     }
+
+    func testTheSidebarScrollsOnlyAtItsEdgesAndFasterTowardsThem() {
+        XCTAssertEqual(SidebarDragScroll.speed(at: 300, in: 600), 0)
+        XCTAssertEqual(SidebarDragScroll.speed(at: 31, in: 600), 0)
+        XCTAssertEqual(SidebarDragScroll.speed(at: 569, in: 600), 0)
+        XCTAssertEqual(SidebarDragScroll.speed(at: 0, in: 600), -700)
+        XCTAssertEqual(SidebarDragScroll.speed(at: 600, in: 600), 700)
+        XCTAssertEqual(SidebarDragScroll.speed(at: 15, in: 600), -390)
+        XCTAssertEqual(SidebarDragScroll.speed(at: 585, in: 600), 390)
+        XCTAssertEqual(SidebarDragScroll.speed(at: -1, in: 600), 0)
+        XCTAssertEqual(SidebarDragScroll.speed(at: 601, in: 600), 0)
+    }
+
+    func testTheMarkOnAHalfHiddenRowStaysInsideTheList() {
+        let list = CGRect(x: 0, y: 100, width: 240, height: 500), id = UUID()
+        func cut(_ frame: CGRect, _ shape: TaskDrag.Spot.Shape = .row) -> CGRect {
+            SidebarDrops.cut(.init(place: .combine(id), frame: frame, shape: shape), to: list).frame
+        }
+        XCTAssertEqual(cut(CGRect(x: 4, y: 90, width: 232, height: 30)), CGRect(x: 4, y: 100, width: 232, height: 20))
+        XCTAssertEqual(cut(CGRect(x: 4, y: 585, width: 232, height: 30)), CGRect(x: 4, y: 585, width: 232, height: 15))
+        XCTAssertEqual(cut(CGRect(x: 4, y: 200, width: 232, height: 30)), CGRect(x: 4, y: 200, width: 232, height: 30))
+        XCTAssertEqual(cut(CGRect(x: 4, y: 95, width: 232, height: 2.5), .line), CGRect(x: 4, y: 100, width: 232, height: 2.5))
+        XCTAssertEqual(cut(CGRect(x: 4, y: 604, width: 232, height: 2.5), .line), CGRect(x: 4, y: 597.5, width: 232, height: 2.5))
+        XCTAssertEqual(cut(CGRect(x: 4, y: 200, width: 232, height: 2.5), .line), CGRect(x: 4, y: 200, width: 232, height: 2.5))
+    }
+
+    func testAShortSidebarKeepsAMiddleThatRests() {
+        XCTAssertEqual(SidebarDragScroll.speed(at: 20, in: 40), 0)
+        XCTAssertEqual(SidebarDragScroll.speed(at: 40, in: 40), 700)
+        XCTAssertEqual(SidebarDragScroll.speed(at: 0, in: 0), 0)
+    }
 }

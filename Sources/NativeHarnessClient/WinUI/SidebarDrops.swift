@@ -19,6 +19,21 @@ struct SidebarDrops {
     func spot(for task: SessionRecord, at point: CGPoint, in root: UIElement,
               moves: () -> TaskProjectMove.Options, makesProjects: Bool) -> TaskDrag.Spot? {
         guard let shown = TaskDrag.frame(of: viewport, in: root), shown.contains(point) else { return nil }
+        return place(for: task, at: point, in: root, moves: moves, makesProjects: makesProjects).map { Self.cut($0, to: shown) }
+    }
+
+    static func cut(_ spot: TaskDrag.Spot, to shown: CGRect) -> TaskDrag.Spot {
+        var part = spot.frame
+        if spot.shape == .line {
+            part.origin.y = max(shown.minY, min(part.minY, shown.maxY - part.height))
+        } else {
+            part = part.intersection(shown)
+        }
+        return part.isEmpty ? spot : .init(place: spot.place, frame: part, shape: spot.shape)
+    }
+
+    private func place(for task: SessionRecord, at point: CGPoint, in root: UIElement,
+                       moves: () -> TaskProjectMove.Options, makesProjects: Bool) -> TaskDrag.Spot? {
         func frame(_ element: FrameworkElement) -> CGRect? {
             TaskDrag.frame(of: element, in: root).flatMap { $0.contains(point) ? $0 : nil }
         }
@@ -59,12 +74,57 @@ struct SidebarDrops {
     }
 }
 
+@MainActor
+final class SidebarDragScroll {
+    private let scroller: ScrollViewer
+    private var offset: Double?
+    private static let drift: Double = 60
+    nonisolated private static let zone: Double = 30
+    nonisolated private static let slowest: Double = 80
+    nonisolated private static let fastest: Double = 700
+
+    init(in scroller: ScrollViewer) {
+        self.scroller = scroller
+    }
+
+    func move(at point: CGPoint, in root: UIElement, seconds: Double) -> Bool {
+        guard let frame = TaskDrag.frame(of: scroller, in: root), frame.contains(point) else { return stop() }
+        let speed = Self.speed(at: point.y - frame.minY, in: frame.height)
+        guard speed != 0 else { return stop() }
+        let shown = scroller.verticalOffset
+        let from = offset.flatMap { abs($0 - shown) < Self.drift ? $0 : nil } ?? shown
+        let next = min(max(0, from + speed * seconds), scroller.scrollableHeight)
+        guard next != from else { return stop() }
+        offset = next
+        _ = try? scroller.changeView(nil, next, nil, true)
+        return true
+    }
+
+    private func stop() -> Bool {
+        offset = nil
+        return false
+    }
+
+    nonisolated static func speed(at y: Double, in height: Double) -> Double {
+        let zone = min(zone, height / 4)
+        guard zone > 0, y >= 0, y <= height else { return 0 }
+        let depth = max(zone - y, y - (height - zone))
+        guard depth > 0 else { return 0 }
+        let speed = slowest + (fastest - slowest) * depth / zone
+        return y < height / 2 ? -speed : speed
+    }
+}
+
 extension TaskSidebar {
     func takeDrags(_ drag: TaskDrag) {
         drag.targets.sidebar = { [weak self, weak drag] task, point in
             guard let self, let drag, let session = self.session(task) else { return nil }
             return self.drops.spot(for: session, at: point, in: drag.root, moves: { self.projectMoves(of: session) },
                                    makesProjects: self.managesProjects)
+        }
+        drag.targets.scroll = { [weak self, weak drag] point, seconds in
+            guard let self, let drag else { return false }
+            return self.scroll(withDragAt: point, in: drag.root, seconds: seconds)
         }
     }
 }

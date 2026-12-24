@@ -46,6 +46,7 @@ final class TaskDrag {
     struct Targets {
         var geometry: @MainActor () -> WindowDropGeometry = { WindowDropGeometry() }
         var sidebar: @MainActor (_ task: UUID, _ point: CGPoint) -> Spot? = { _, _ in nil }
+        var scroll: @MainActor (_ point: CGPoint, _ seconds: Double) -> Bool = { _, _ in false }
         var drop: @MainActor (WindowDragSubject, Place, WindowDropGeometry) -> Void = { _, _, _ in }
     }
 
@@ -66,9 +67,12 @@ final class TaskDrag {
     private var isCapturing = false
     private var offered = 0
     private var spot: Spot?
+    private var held: (start: Start, at: CGPoint)?
+    private var scrolling: Task<Void, Never>?
     private var onStopped: @MainActor () -> Void = {}
     private static let slop: Double = 6
     private static let apart = 0
+    private static let scrollPause = 0.016
 #if DEBUG
     private var offers: [(view: FrameworkElement, start: @MainActor () -> Start?)] = []
     private let checkFile = QABackground.isOn ? ProcessInfo.processInfo.environment["YARDLET_DRAG_QA"] : nil
@@ -149,6 +153,26 @@ final class TaskDrag {
 
     func move(_ start: Start, to point: CGPoint) {
         guard isDragging else { return }
+        show(start, at: point)
+        guard case .listedTask = start.subject else { return }
+        held = (start, point)
+        guard scrolling == nil, targets.scroll(point, Self.scrollPause) else { return }
+        log.write("task drag: the sidebar scrolls")
+        scrolling = Task { [weak self] in
+            var before = ContinuousClock.now, isScrolling = true
+            while isScrolling {
+                try? await Task.sleep(for: .seconds(Self.scrollPause))
+                guard !Task.isCancelled, let self, self.isDragging, let held = self.held else { return }
+                self.show(held.start, at: held.at)
+                let now = ContinuousClock.now
+                isScrolling = self.targets.scroll(held.at, min((now - before) / .seconds(1), 0.05))
+                before = now
+            }
+            self?.scrolling = nil
+        }
+    }
+
+    private func show(_ start: Start, at point: CGPoint) {
         let next = start.inside.map { $0.spot(point, root) } ?? start.subject.flatMap { spot(for: $0, at: point, in: geometry) }
         if next?.place != spot?.place { log.write("task drag over: \(Self.words(next?.place))") }
         spot = next
@@ -180,6 +204,9 @@ final class TaskDrag {
         isDragging = false
         onStopped = {}
         spot = nil
+        held = nil
+        scrolling?.cancel()
+        scrolling = nil
         layer.hide()
         if wasDragging { try? source?.releasePointerCaptures() }
     }

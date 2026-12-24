@@ -83,6 +83,7 @@ final class TaskSidebar {
     private let search = TextBox()
     private let scroller = ScrollViewer()
     private let lists = StackPanel()
+    private lazy var dragScroll = SidebarDragScroll(in: scroller)
     private lazy var reveal = SidebarReveal(in: scroller, content: lists) { [weak self] in self?.chosenRow }
     private let status = TextBlock()
     private let statusLine = StackPanel()
@@ -762,6 +763,10 @@ final class TaskSidebar {
         drops.projects = local.projectHeaders
         drops.projectsTitle = local.projectsTitleRow
         return drops
+    }
+
+    func scroll(withDragAt point: CGPoint, in root: UIElement, seconds: Double) -> Bool {
+        source.managesTasks && column?.page == nil && dragScroll.move(at: point, in: root, seconds: seconds)
     }
 
     private func tasksInView() -> [UUID] {
