@@ -201,6 +201,12 @@ final class GmailMailTransportTests: XCTestCase {
                                 MailAddress(address: "a@example.com")])
         XCTAssertEqual(MailAddressList.parse("undisclosed-recipients:;"), [])
     }
+
+    func testAPastedListOfAddressesIsReadWhole() {
+        XCTAssertEqual(MailAddressList.joined("ana@example.com\nben@example.com;\n\n"), "ana@example.com, ben@example.com")
+        XCTAssertEqual(MailComposition.recipients("ana@example.com\nBen Oh <ben@example.com>"),
+                       ["ana@example.com", "Ben Oh <ben@example.com>"])
+    }
 }
 
 private final class FakeGmailThreads: ConnectorHTTPTransport, @unchecked Sendable {

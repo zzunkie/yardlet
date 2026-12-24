@@ -98,7 +98,7 @@ struct MailComposition: Codable, Equatable, Sendable {
     }
 
     static func recipients(_ field: String) -> [String] {
-        MailAddressList.parse(field).map { address in
+        MailAddressList.parse(MailAddressList.joined(field)).map { address in
             guard let name = address.name, !name.contains(where: { ",;<>@\"".contains($0) }) else { return address.address }
             return "\(name) <\(address.address)>"
         }

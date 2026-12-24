@@ -34,6 +34,17 @@ private final class MailField {
         value = text
         onChange(text)
     }
+
+    func takeLists(window: @escaping @MainActor () -> UInt64) {
+        box.paste.addHandler { [weak self] _, args in
+            guard let self, let args, !args.handled, let text = WindowsClipboard.text(window: window()) else { return }
+            let list = MailAddressList.joined(text)
+            guard list != text, !list.isEmpty else { return }
+            args.handled = true
+            self.box.selectedText = list
+            try? self.box.select(self.box.selectionStart + self.box.selectionLength, 0)
+        }
+    }
 }
 
 @MainActor
@@ -191,6 +202,7 @@ final class MailComposePane {
             entry.onChange = { [weak self] in self?.window.composition?[keyPath: field.path] = $0 }
         }
         body.onChange = { [weak self] in self?.window.composition?.body = $0 }
+        for entry in entries.dropLast() { entry.takeLists(window: windowHandle) }
         attach.click.addHandler { [weak self] _, _ in self?.chooseFiles() }
         discard.click.addHandler { [weak self] _, _ in
             guard let self else { return }

@@ -442,6 +442,21 @@ final class WindowsMailboxTests: XCTestCase {
         XCTAssertTrue(store.kept.isEmpty)
     }
 
+    func testAPastedListOfAddressesIsReadWhole() {
+        XCTAssertEqual(MailAddressList.joined("ana@example.com\r\nben@example.com;\r\n\r\n"), "ana@example.com, ben@example.com")
+        XCTAssertEqual(MailAddressList.joined("ana@example.com ben@example.com, cho@example.com"),
+                       "ana@example.com, ben@example.com, cho@example.com")
+        let named = "\"Lee, Ana\" <ana@example.com>; Ben Oh <ben@example.com>,\nCho\tcho@example.com\n"
+            + "\"dan@example.com\" <dan@example.com>"
+        XCTAssertEqual(MailAddressList.parse(MailAddressList.joined(named)).map(\.address),
+                       ["ana@example.com", "ben@example.com", "cho@example.com", "dan@example.com"])
+        XCTAssertEqual(MailComposition.recipients("ana@example.com\nBen Oh <ben@example.com>"),
+                       ["ana@example.com", "Ben Oh <ben@example.com>"])
+        for whole in ["Ana Lee", "\"dan@example.com\" <dan@example.com>", "a@example.com,b@example.com", "Team: a@example.com"] {
+            XCTAssertEqual(MailAddressList.joined(whole), whole)
+        }
+    }
+
     func testASenderIsMarkedTheSameEveryTime() {
         let named = MailAddress(name: "\"jun Seo\"", address: "Jun@Example.org")
         XCTAssertEqual(MailSenderMark.letter(of: named), "J")

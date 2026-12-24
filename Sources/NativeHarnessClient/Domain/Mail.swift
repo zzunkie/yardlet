@@ -175,6 +175,16 @@ enum MailReadSync {
 }
 
 enum MailAddressList {
+    static func joined(_ text: String) -> String {
+        let ends = CharacterSet(charactersIn: " ,;")
+        return text.split { $0.isNewline || $0 == "\t" }.map { line in
+            let line = line.trimmingCharacters(in: ends)
+            let words = line.split(separator: " ")
+            guard !line.contains(where: { "<\"".contains($0) }), words.allSatisfy({ $0.contains("@") }) else { return line }
+            return words.map { $0.trimmingCharacters(in: ends) }.joined(separator: ", ")
+        }.filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+
     static func parse(_ header: String) -> [MailAddress] {
         var entries: [String] = []
         var current = ""
