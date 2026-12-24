@@ -8,6 +8,7 @@ import WinUI
 final class ConnectorSettings {
     let view = StackPanel()
     private let center: ConnectorCenter
+    private let host: RemoteHostModel?
     private let externalAgents: ExternalAgentSettings?
     private let windowHandle: @MainActor () -> UInt64
     private let log = QAEventLog.shared
@@ -16,7 +17,8 @@ final class ConnectorSettings {
     private var entries: [UUID: ConnectorSettingsProjection.Entry] = [:]
     private var typed: [String: String] = [:]
     private var adding: ConnectorAddDialog?
-    private let imports: ConnectorImportList
+    private var settingUp: RemoteConnectorDialog?
+    private let imports: ConnectorImportList?
     private var tiles: ConnectorSetupTiles?
     private(set) var places: [String: FrameworkElement] = [:]
 
@@ -42,13 +44,23 @@ final class ConnectorSettings {
         var rows: [Row]
         var cannotRead: Bool
         var entries: [UUID: ConnectorSettingsProjection.Entry]
+        var host: HostState?
+    }
+
+    private struct HostState: Equatable {
+        var note: String
+        var isEditable: Bool
+        var setsUp: Bool
+        var claudeAI: Bool
     }
 
     init(center: ConnectorCenter, externalAgents: ExternalAgentBridge?, windowHandle: @escaping @MainActor () -> UInt64) {
         self.center = center
+        host = nil
         self.windowHandle = windowHandle
         self.externalAgents = externalAgents.map { ExternalAgentSettings(bridge: $0) }
-        imports = ConnectorImportList(center: center)
+        let imports = ConnectorImportList(center: center)
+        self.imports = imports
         view.spacing = 8
         imports.onSetUp = { [weak self] in self?.setUp($0) }
         imports.onReview = { [weak self] in self?.add(start: .program($0)) }
@@ -63,39 +75,74 @@ final class ConnectorSettings {
         }
     }
 
+    init(host: RemoteHostModel, windowHandle: @escaping @MainActor () -> UInt64) {
+        center = host.remoteConnectorCenter
+        self.host = host
+        self.windowHandle = windowHandle
+        externalAgents = nil
+        imports = nil
+        view.spacing = 8
+        follow()
+    }
+
     private func follow() {
         generation += 1
         let current = generation
         let (state, offered, services) = withObservationTracking {
             (Drawn(rows: ConnectorSettingsState.ordered(center).map(row), cannotRead: center.cannotReadSavedSettings,
-                   entries: entries),
-             ConnectorImportList.offered(in: center), ConnectorSetupTile.all(in: center))
+                   entries: entries, host: host.map(Self.state)),
+             imports == nil ? [] : ConnectorImportList.offered(in: center),
+             tiles == nil ? [] : ConnectorSetupTile.all(in: center))
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
             }
         }
-        imports.show(offered)
+        imports?.show(offered)
         tiles?.show(services)
         guard state != drawn else { return }
         drawn = state
         draw(state)
     }
 
+    private static func state(of host: RemoteHostModel) -> HostState {
+        HostState(note: host.remoteConnectorsNote, isEditable: host.canEditHostSettings,
+                  setsUp: host.hostAccountsState?.connectorSetup == true,
+                  claudeAI: host.hostAccountsState?.claudeAIConnectors ?? false)
+    }
+
+    private func action(_ record: ConnectorRecord, _ state: ConnectorSettingsState) -> String? {
+        if let host {
+            let reconnects = host.hostAccountsState?.connectorSetup == true && record.status != .connected
+                && ConnectorSettingsProjection.signsInRemotely(record)
+            return reconnects ? L10n.string("Reconnect") : nil
+        }
+        return switch state {
+        case .needsSignIn, .notConnected, .error: ConnectorSettingsProjection.actionTitle(record, in: center)
+        case .connected, .connecting, .waitingForBrowser: nil
+        }
+    }
+
+    private func menu(_ record: ConnectorRecord) -> [ConnectorSettingsProjection.MenuItem] {
+        if let host {
+            return ConnectorSettingsProjection.remoteMenu(record, in: center,
+                                                          canReconnect: host.hostAccountsState?.connectorSetup == true)
+        }
+        return ConnectorSettingsProjection.menu(record, in: center).filter {
+            if case .privacySettings = $0 { false } else { true }
+        }
+    }
+
     private func row(_ record: ConnectorRecord) -> Row {
         let state = ConnectorSettingsState.make(record, in: center)
-        let actionable = [.needsSignIn, .notConnected].contains(state) || { if case .error = state { true } else { false } }()
         return Row(
             id: record.id, name: record.name, displayName: record.displayName, presetID: record.presetID, icons: record.iconSources,
             detail: ConnectorSettingsProjection.detail(record, in: center), state: state,
             note: ConnectorSettingsState.note(record, in: center),
             deviceCode: state == .waitingForBrowser ? center.deviceCodes[record.id] : nil,
             showsSwitch: ConnectorSettingsProjection.showsSwitch(record, in: center), isOn: center.isOn(record.id),
-            action: actionable ? ConnectorSettingsProjection.actionTitle(record, in: center) : nil,
-            menu: ConnectorSettingsProjection.menu(record, in: center).filter {
-                if case .privacySettings = $0 { false } else { true }
-            },
+            action: action(record, state), menu: menu(record),
             asksForKey: record.preset?.tokenQueryParameter != nil, oauthClientID: record.oauthClientID)
     }
 
@@ -104,10 +151,12 @@ final class ConnectorSettings {
         let intro = SettingsGroup.text(L10n.string("Tools of the services you connect here work in every task, whichever harness or account it uses."))
         intro.margin = Thickness(left: 0, top: 0, right: 0, bottom: 4)
         view.children.append(intro)
+        if let host = state.host { view.children.append(SettingsGroup.text(host.note)) }
         if state.cannotRead {
             let warning = SettingsGroup.text(L10n.format(
                 "Yardlet couldn't read %@, so your saved connectors aren't shown. The file is left as it is, and changes made here are lost when Yardlet quits.",
-                FileConnectorRepository.live().fileURL.nativePath))
+                host == nil ? FileConnectorRepository.live().fileURL.nativePath
+                    : "~/\(YardletProduct.storageDirectoryName)/connectors.json"))
             warning.foreground = ComposerParts.orange.brush
             view.children.append(warning)
         }
@@ -118,8 +167,7 @@ final class ConnectorSettings {
         title.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
         title.verticalAlignment = .center
         header.children.append(title)
-        if !state.rows.isEmpty {
-            let add = SettingsGroup.button(L10n.string("Add connector")) { [weak self] in self?.add() }
+        if !state.rows.isEmpty, let add = addButton(state.host) {
             add.verticalAlignment = .bottom
             try? Grid.setColumn(add, 1)
             header.children.append(add)
@@ -135,27 +183,33 @@ final class ConnectorSettings {
             let words = SettingsGroup.text(L10n.string("No connectors yet"), isTitle: true)
             words.horizontalAlignment = .center
             empty.children.append(words)
-            let add = SettingsGroup.button(L10n.string("Add connector")) { [weak self] in self?.add() }
-            add.horizontalAlignment = .center
-            empty.children.append(add)
+            if let add = addButton(state.host) {
+                add.horizontalAlignment = .center
+                empty.children.append(add)
+            }
             view.children.append(SettingsGroup([empty]).view)
         } else {
             let group = SettingsGroup()
-            for row in state.rows { group.append(draw(row, entry: state.entries[row.id])) }
+            for row in state.rows { group.append(draw(row, entry: state.entries[row.id], host: state.host)) }
             view.children.append(group.view)
             view.children.append(SettingsGroup.text(
                 L10n.string("Claude Code tasks get changes from their next turn, and other tasks when they next start or resume.")))
         }
 
-        view.children.append(imports.view)
+        if let imports { view.children.append(imports.view) }
         if let tiles { view.children.append(tiles.view) }
 
         let setting = YardletSetting.claudeAIConnectors
         let toggle = SettingsGroup.toggle(named: setting.title)
-        toggle.isOn = ClaudeAIConnectorPreference.isEnabled()
-        toggle.toggled.addHandler { sender, _ in
+        toggle.isOn = state.host?.claudeAI ?? ClaudeAIConnectorPreference.isEnabled()
+        toggle.isEnabled = state.host?.isEditable != false
+        toggle.toggled.addHandler { [weak self] sender, _ in
             guard let toggle = sender as? ToggleSwitch else { return }
-            UserDefaults.yardlet.set(toggle.isOn, forKey: ClaudeAIConnectorPreference.key)
+            if state.host == nil {
+                UserDefaults.yardlet.set(toggle.isOn, forKey: ClaudeAIConnectorPreference.key)
+            } else {
+                self?.setOnHost(setting.id, to: toggle.isOn)
+            }
         }
         let claude = SettingsGroup()
         places[setting.id] = claude.append(SettingsGroup.row(title: setting.title, description: setting.detail,
@@ -166,10 +220,33 @@ final class ConnectorSettings {
             view.children.append(externalAgents.view)
             places[WindowsSettingsSearch.externalAgents] = externalAgents.view
         }
-        log.write("settings connectors: \(state.rows.map { "\($0.name) \($0.state.word)" }.joined(separator: ", "))")
+        let shown = state.rows.map { "\($0.name) \($0.state.word)" }.joined(separator: ", ")
+        log.write((state.host == nil ? "" : "host ") + "settings connectors: \(shown)")
     }
 
-    private func draw(_ row: Row, entry: ConnectorSettingsProjection.Entry?) -> UIElement {
+    private func setOnHost(_ id: String, to isOn: Bool) {
+        guard let host else { return }
+        Task { [weak self] in
+            guard await !host.performHostAccountMutation(.setHostConnector(id: id, enabled: isOn)), let self else { return }
+            self.log.write("host settings connectors: switch refused")
+            self.drawn = nil
+            self.follow()
+        }
+    }
+
+    private func addButton(_ host: HostState?) -> Button? {
+        guard host?.setsUp != false else { return nil }
+        let add = SettingsGroup.button(L10n.string("Add connector")) { [weak self] in
+            guard let self else { return }
+            if self.host == nil { self.add() } else { self.setUpOnHost() }
+        }
+        add.isEnabled = host?.isEditable != false
+        return add
+    }
+
+    private func draw(_ row: Row, entry: ConnectorSettingsProjection.Entry?, host: HostState?) -> UIElement {
+        let isEditable = host?.isEditable != false
+        let isWorking = row.state == .connecting || row.state == .waitingForBrowser
         let grid = Grid()
         grid.columnSpacing = 10
         SidebarStyle.columns(grid, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto,
@@ -209,19 +286,30 @@ final class ConnectorSettings {
         if row.showsSwitch {
             let toggle = SettingsGroup.toggle(named: row.name)
             toggle.isOn = row.isOn
+            toggle.isEnabled = isEditable
             toggle.toggled.addHandler { [weak self] sender, _ in
                 guard let self, let toggle = sender as? ToggleSwitch else { return }
-                self.center.setConnector(row.id, on: toggle.isOn)
+                if self.host == nil {
+                    self.center.setConnector(row.id, on: toggle.isOn)
+                } else {
+                    self.setOnHost(row.id.uuidString, to: toggle.isOn)
+                }
             }
             place(toggle, in: grid, column: 2)
         }
-        if row.state == .connecting || row.state == .waitingForBrowser {
+        if host == nil, isWorking {
             place(SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.center.cancelConnect(row.id) },
                   in: grid, column: 3)
         } else if let action = row.action, entry == nil {
-            place(SettingsGroup.button(action) { [weak self] in self?.signIn(row.id) }, in: grid, column: 3)
+            let button = SettingsGroup.button(action) { [weak self] in self?.signIn(row.id) }
+            button.isEnabled = isEditable && !isWorking
+            place(button, in: grid, column: 3)
         }
-        place(more(row), in: grid, column: 4)
+        if !row.menu.isEmpty {
+            let more = more(row, canReconnect: !isWorking)
+            more.isEnabled = isEditable
+            place(more, in: grid, column: 4)
+        }
         try? AutomationProperties.setName(grid, row.displayName)
         return grid
     }
@@ -393,7 +481,7 @@ final class ConnectorSettings {
         follow()
     }
 
-    private func more(_ row: Row) -> Button {
+    private func more(_ row: Row, canReconnect: Bool) -> Button {
         let button = Button()
         button.content = ComposerParts.glyph("\u{E712}", size: 14, color: WindowsTheme.text)
         try? AutomationProperties.setName(button, L10n.format("More for %@", row.displayName))
@@ -403,6 +491,7 @@ final class ConnectorSettings {
             let entry = MenuFlyoutItem()
             entry.text = item.title
             if case let .addMicrosoftAccount(enabled) = item { entry.isEnabled = enabled }
+            if host != nil, item == .reconnect { entry.isEnabled = canReconnect }
             entry.click.addHandler { [weak self] _, _ in self?.choose(item, for: row) }
             menu.items.append(entry)
         }
@@ -414,7 +503,8 @@ final class ConnectorSettings {
         log.write("connector menu: \(row.name) \(item.title)")
         switch item {
         case .reloadTools: center.connect(row.id)
-        case .reconnect: center.reconnect(row.id)
+        case .reconnect:
+            if host == nil { center.reconnect(row.id) } else { setUpOnHost(row.id) }
         case .disconnect: center.disconnect(row.id)
         case .accounts: setUp(row.id)
         case .privacySettings: break
@@ -427,6 +517,7 @@ final class ConnectorSettings {
     }
 
     private func signIn(_ id: UUID) {
+        guard host == nil else { return setUpOnHost(id) }
         guard let record = center.connectors.first(where: { $0.id == id }) else { return }
         switch ConnectorSettingsProjection.signIn(record, in: center) {
         case .setUp: setUp(id)
@@ -451,6 +542,15 @@ final class ConnectorSettings {
         } else {
             add(query: preset.name, expanded: preset.id)
         }
+    }
+
+    private func setUpOnHost(_ id: UUID? = nil) {
+        guard let host, settingUp == nil else { return }
+        let record = id.flatMap { id in center.connectors.first { $0.id == id } }
+        guard record != nil || id == nil else { return }
+        let dialog = RemoteConnectorDialog(model: host, reconnecting: record, windowHandle: windowHandle)
+        settingUp = dialog
+        dialog.show(in: view) { [weak self] in self?.settingUp = nil }
     }
 
     private func confirmRemoval(_ row: Row) {

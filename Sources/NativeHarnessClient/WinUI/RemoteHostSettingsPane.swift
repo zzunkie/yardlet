@@ -10,6 +10,7 @@ final class RemoteHostSettingsPane {
     var view: Grid { frame.view }
     private let model: RemoteHostModel
     private let log: QAEventLog
+    private let windowHandle: @MainActor () -> UInt64
     private let frame: SettingsPageFrame
     private let permission = SettingsGroup.text("")
     private let problem = SettingsGroup.text("")
@@ -23,6 +24,7 @@ final class RemoteHostSettingsPane {
     private var watchesAccounts = false
     private var generation = 0
     private lazy var accounts = HarnessAccountSettings(host: model, log: log)
+    private lazy var connectors = ConnectorSettings(host: model, windowHandle: windowHandle)
     private lazy var harnesses: HarnessSettings = {
         let page = HarnessSettings(host: model, log: log)
         page.onShowAccounts = { [weak self] in self?.openAccounts(of: $0) }
@@ -36,9 +38,10 @@ final class RemoteHostSettingsPane {
         var places: @MainActor () -> [String: FrameworkElement]
     }
 
-    init(model: RemoteHostModel, log: QAEventLog) {
+    init(model: RemoteHostModel, log: QAEventLog, windowHandle: @escaping @MainActor () -> UInt64) {
         self.model = model
         self.log = log
+        self.windowHandle = windowHandle
         frame = SettingsPageFrame(notes: [permission, problem])
         for words in [permission, problem] {
             words.margin = Thickness(left: 0, top: 0, right: 0, bottom: SettingsStyle.headerSpacing)
@@ -134,7 +137,7 @@ final class RemoteHostSettingsPane {
     private static func sections(of model: RemoteHostModel) -> [SettingsSection] {
         model.hostSettingsSections.filter { section in
             switch section {
-            case .instructions, .cliUpdates, .accounts, .harnesses, .usage: true
+            case .instructions, .cliUpdates, .accounts, .harnesses, .connectors, .usage: true
             case .general, .browser: model.hostSettings == nil || !rows(in: section, of: model).isEmpty
             default: false
             }
@@ -149,8 +152,9 @@ final class RemoteHostSettingsPane {
 
     private func draw(_ section: SettingsSection, _ settings: RemoteHostSettings) {
         self.section = section
-        watchAccounts(section.isConnectionSection)
-        Self.show(settings.writable || section.isConnectionSection ? nil
+        let hasOwnNote = section.isConnectionSection || section == .connectors
+        watchAccounts(hasOwnNote)
+        Self.show(settings.writable || hasOwnNote ? nil
             : RemoteHostSettingsProjection.permissionNote(hostName: model.name), in: permission)
         let rows = Self.rows(in: section, of: model)
         let ids = rows.map(\.id) + (settings.instructions?.hasEvaluation == true ? ["evaluation"] : [])
@@ -179,6 +183,8 @@ final class RemoteHostSettingsPane {
             return Page(view: accounts.view, settings: ids, refresh: {}, places: { [accounts] in accounts.places })
         case .harnesses:
             return Page(view: harnesses.view, settings: ids, refresh: {}, places: { [:] })
+        case .connectors:
+            return Page(view: connectors.view, settings: ids, refresh: {}, places: { [connectors] in connectors.places })
         case .usage:
             let page = TokenUsageSettings(source: usage, rows: source, log: log)
             return Page(view: page.view, settings: ids, refresh: { page.refresh() }, places: { page.places })
@@ -320,13 +326,17 @@ final class RemoteHostSettingsPane {
     private var searchItems: [SettingsSearchItem] {
         let values = model.hostSettings?.values ?? [:]
         let sections = Self.sections(of: model)
-        let onAccounts = accounts.places
+        let onPages = sections.contains(.accounts) ? accounts.places.merging(connectors.places) { first, _ in first } : [:]
         let settings = YardletSettingCatalog.all.filter {
-            values[$0.id] != nil && value($0) != nil || onAccounts[$0.id]?.visibility == .visible
+            values[$0.id] != nil && value($0) != nil || onPages[$0.id]?.visibility == .visible
         }
         return SettingsSearch.items(sections: sections, settings: settings.map { ($0, $0) },
                                     pageItems: SettingsSearch.pageItems.filter {
-            $0.destination.anchor == SettingsSearch.Anchor.cliVersions
+            switch $0.destination.anchor {
+            case SettingsSearch.Anchor.cliVersions?: true
+            case SettingsSearch.Anchor.addConnector?: model.canSetUpHostConnectors
+            default: false
+            }
         })
     }
 }

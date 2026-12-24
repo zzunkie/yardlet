@@ -219,7 +219,7 @@ final class RemoteHostDetail {
     }
 
     private var settingsPane: RemoteHostSettingsPane {
-        let pane = settings ?? RemoteHostSettingsPane(model: model, log: log)
+        let pane = settings ?? RemoteHostSettingsPane(model: model, log: log, windowHandle: mailWindowHandle)
         settings = pane
         return pane
     }
@@ -466,7 +466,7 @@ final class RemoteHostDetail {
         let pane = CalendarPane(center: model.calendar, doors: .init(
             schedules: { [model] in model.schedules.definitions },
             openSchedule: { [weak self] in self?.showSchedule($0) }, askAgent: { [weak self] in self?.ask($0) },
-            openLink: { WindowsBrowser.openLink($0) }), log: log)
+            openLink: { WindowsBrowser.openLink($0) }, openConnectors: connectorsDoor), log: log)
         calendar = pane
         return pane
     }
@@ -482,7 +482,12 @@ final class RemoteHostDetail {
                 guard let self, let account = center.account(thread.summary.id.accountID) else { return }
                 self.ask(MailText.handoff(thread, account: account, accounts: center.accounts))
             },
-            openLink: { WindowsBrowser.openLink($0) }, windowHandle: mailWindowHandle), log: log)
+            openLink: { WindowsBrowser.openLink($0) }, openConnectors: connectorsDoor, windowHandle: mailWindowHandle), log: log)
+    }
+
+    private var connectorsDoor: (@MainActor () -> Void)? {
+        guard offers(.settings) else { return nil }
+        return { [weak self] in self?.showSettings(.connectors) }
     }
 
     private func ask(_ reference: String) {

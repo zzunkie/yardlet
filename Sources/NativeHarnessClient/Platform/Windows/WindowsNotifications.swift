@@ -223,4 +223,12 @@ enum WindowsForeground {
         _ = GetWindowThreadProcessId(window, &process)
         return process == GetCurrentProcessId()
     }
+
+    @MainActor
+    static func bring(_ handle: UInt64) {
+        guard let window = HWND(bitPattern: UInt(handle)), IsWindow(window),
+              !QABackground.holds("bringing a window to the front") else { return }
+        if IsIconic(window) { _ = ShowWindow(window, SW_RESTORE) }
+        _ = SetForegroundWindow(window)
+    }
 }

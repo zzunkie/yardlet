@@ -573,7 +573,7 @@ not kept.
 
 ### Connecting from a remote desktop
 
-Settings → Connectors in a remote desktop window offers Add connector and Reconnect when the host
+Settings → Connectors in a remote desktop window, on macOS and Windows, offers Add connector and Reconnect when the host
 supports connector setup and the paired device has Change settings permission. A row's `…` menu has
 Reconnect for a connected sign-in, and Disconnect and Remove… when the host lists them for that connector
 (`ConnectorSettingsProjection.remoteMenu`); Remove… asks first with the same words as on the host. Nothing
@@ -584,6 +584,9 @@ server, accepts an access token or a registered OAuth client, and can add Google
 Account providers reuse the host's configured OAuth app when the app fields are left blank. After a
 failed attempt, corrected credentials update the same connector; leaving them blank retries the
 saved sign-in. An omitted token header preserves the saved header when correcting a token.
+Both apps take the form's rules from `RemoteConnectorForm`; on Windows the page is the app's own
+(`ConnectorSettings` over the host's list) and the form a dialog (`WinUI/RemoteConnectorDialog.swift`),
+which asks about an unexpected sign-in page in place, since only one dialog can be open.
 
 The remote desktop opens its own default browser and loopback listener. The host still performs
 discovery, client registration, PKCE, token exchange and secure storage. Browser instructions and

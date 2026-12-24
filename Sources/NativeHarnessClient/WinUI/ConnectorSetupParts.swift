@@ -284,6 +284,13 @@ final class ConnectorField {
         }
     }
 
+    var isEnabled = true {
+        didSet {
+            open?.isEnabled = isEnabled
+            secret?.isEnabled = isEnabled
+        }
+    }
+
     var validation: ConnectorSetupAssistant.Validation { validate(text) }
     var isValid: Bool { validation.isValid }
 

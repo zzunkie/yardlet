@@ -253,7 +253,7 @@ final class TaskResourceWindow {
     private var scaled: ScaledWindowRoot?
 
     static func open(over source: UInt64, monitor: TaskResourceMonitor, onOpen: @escaping @MainActor (UUID) -> Void) {
-        if let opened { return QABackground.open(opened.window) }
+        if let opened { return opened.bringForward() }
         let window = TaskResourceWindow(monitor: monitor, onOpen: onOpen)
         opened = window
         window.open(over: source)
@@ -266,6 +266,11 @@ final class TaskResourceWindow {
     private init(monitor: TaskResourceMonitor, onOpen: @escaping @MainActor (UUID) -> Void) {
         table = TaskResourceTable(monitor: monitor, onOpen: onOpen)
         self.monitor = monitor
+    }
+
+    private func bringForward() {
+        QABackground.open(window)
+        WindowsForeground.bring(window.appWindow.id.value)
     }
 
     private func open(over source: UInt64) {

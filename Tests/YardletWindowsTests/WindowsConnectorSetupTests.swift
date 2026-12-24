@@ -4,6 +4,7 @@ import Foundation
 import FoundationNetworking
 #endif
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 @MainActor
@@ -49,6 +50,60 @@ final class WindowsConnectorSetupTests: XCTestCase {
         } catch {
             XCTAssertEqual(error as? ConnectorSetupProblem, .unreadableKeyFile)
         }
+    }
+
+    func testTheFormForAHostSendsOnlyWhatItsSignInUses() throws {
+        var form = RemoteConnectorForm()
+        XCTAssertFalse(form.canConnect(existingID: nil))
+        form.selectedID = RemoteConnectorForm.customID
+        form.address = " https://mcp.example.com/mcp "
+        XCTAssertTrue(form.canConnect(existingID: nil) && form.mayOpenBrowser)
+        form.auth = .token
+        XCTAssertFalse(form.canConnect(existingID: nil))
+        form.token = "secret\n"
+        form.clientID = "left from another choice"
+        XCTAssertTrue(form.canConnect(existingID: nil))
+        XCTAssertFalse(form.mayOpenBrowser)
+        let draft = try XCTUnwrap(form.draft(existingID: nil))
+        XCTAssertEqual(draft.serverURL, "https://mcp.example.com/mcp")
+        XCTAssertEqual(draft.token, "secret")
+        XCTAssertNil(draft.presetID)
+        XCTAssertNil(draft.clientID)
+        form.clearCredentials()
+        XCTAssertNil(form.draft(existingID: "kept"))
+        XCTAssertTrue(form.canConnect(existingID: "kept"))
+        form.address = "https://user:word@mcp.example.com"
+        form.token = "secret"
+        XCTAssertFalse(form.canConnect(existingID: nil))
+    }
+
+    func testTheFormForAHostLeavesOutWhatIsSetUpThere() {
+        let offered = RemoteConnectorForm.presets(matching: "")
+        XCTAssertTrue(offered.contains { $0.signIn == .googleAccount } && offered.contains { $0.id == "github" })
+        XCTAssertFalse(offered.contains { [.macPermission, .localApp, .mailPassword, .appStoreConnectKey].contains($0.signIn) })
+        var google = RemoteConnectorForm(presetID: "gmail")
+        XCTAssertTrue(google.canConnect(existingID: nil) && google.showsClient && google.offersPersonalMode)
+        google.clientSecret = "secret"
+        XCTAssertFalse(google.canConnect(existingID: nil))
+    }
+
+    func testAHostsConnectorOffersOnlyWhatTheHostListed() throws {
+        let center = center()
+        let id = UUID(), program = UUID()
+        var linear = RemoteConnectorInfo(id: id.uuidString, name: "Linear", slug: "linear", status: "connected",
+                                         authorization: "oauth")
+        linear.actions = [RemoteConnectorAction.disconnect.rawValue, RemoteConnectorAction.remove.rawValue]
+        var notes = RemoteConnectorInfo(id: program.uuidString, name: "Notes", slug: "notes", status: "connected",
+                                        authorization: "none")
+        notes.programSummary = "notes"
+        center.applyRemoteConnectors([linear, notes], cannotRead: false, xcodeDescription: nil)
+        let records = Dictionary(uniqueKeysWithValues: center.connectors.map { ($0.id, $0) })
+        let first = try XCTUnwrap(records[id]), second = try XCTUnwrap(records[program])
+        XCTAssertEqual(ConnectorSettingsProjection.remoteMenu(first, in: center, canReconnect: true),
+                       [.reconnect, .disconnect, .remove])
+        XCTAssertEqual(ConnectorSettingsProjection.remoteMenu(first, in: center, canReconnect: false), [.disconnect, .remove])
+        XCTAssertEqual(ConnectorSettingsProjection.remoteMenu(second, in: center, canReconnect: true), [])
+        XCTAssertFalse(ConnectorSettingsProjection.signsInRemotely(second))
     }
 
     func testStepsKeepWhichOnesWereOpened() {

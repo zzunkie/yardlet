@@ -748,7 +748,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   settings, Ctrl+comma opens this computer's in the main window. Accounts and Harnesses (§15.37) are the settings
   page's own views over the host's account and runtime stores: they choose the account for new tasks, automatic
   assignment, the usage-limit switches and a runtime the host found, and leave signing in, adding and removing to the
-  host. The menu at the sidebar's foot lists the host's accounts with what their limits have left, and today's tokens.
+  host. Connectors turns a host's connectors on and off, adds, reconnects, disconnects and removes them
+  (docs/CONNECTORS.md, "Connecting from a remote desktop"), and the host's mail and calendar open it. The menu at
+  the sidebar's foot lists the host's accounts with what their limits have left, and today's tokens.
 - **Several computers in the main window.** The app starts `RemoteHostDirectory`'s automatic connections at launch
   (docs/ARCHITECTURE.md, "Several computers in one sidebar"). With no paired computer the main window's sidebar is
   the single-machine sidebar above, unchanged. With one or more, `TaskSidebar` draws `MultiHostSidebarProjection`:
@@ -1011,8 +1013,7 @@ DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage")
 adds, sets up, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). A Windows layer for the rest of what `Platform/Portable/` stands in for:
 credential storage for the vault; signing in to a saved account other than the one New task uses; answering the questions Codex asks
 in a message while it works (`request_user_input_async`); and a new task's account and attachments. Until the app is installed with a Start menu shortcut, its notifications carry the
-executable's name. A host's task offers the read-only Review and Files panels where the host does, and the host's terminals below the conversation, but a host's window has none of its other panels (the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
-host's schedules, archived tasks, activity view, tabs or splits, and its composer has no connectors in "+".
+executable's name. A host's window has no tabs or splits, its sidebar none of the host's archived tasks, and its composer no connectors in "+".
 
 ## Installing and updating the Windows app
 
