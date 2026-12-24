@@ -2171,6 +2171,7 @@
 "The message is too long." = "메시지가 너무 깁니다.";
 "This Mac is no longer paired." = "이 Mac은 더 이상 연결되어 있지 않습니다.";
 "This answer stays in effect on %@ after this request." = "이 답은 이번 요청 뒤에도 %@에 계속 적용됩니다.";
+"This changes files on %@." = "%@의 파일이 바뀝니다.";
 "This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other Mac." = "Yardlet 연결 링크가 아닙니다. 다른 Mac의 설정 › 원격 연결에서 다시 복사하세요.";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "이미 쓴 링크이거나 만료된 링크입니다. 다른 Mac의 설정 › 원격 연결에서 새 링크를 만드세요.";
 "This request was already answered." = "이미 답한 요청입니다.";

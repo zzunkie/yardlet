@@ -235,7 +235,7 @@ final class TaskConversationPane {
 
     private func restoreFiles() {
         guard let session = session else { return }
-        FileRestoreDialog(model: model, session: session, log: log).show(in: view)
+        FileRestoreDialog(.here(session, in: model), log: log).show(in: view)
     }
 
     private func editMessage(_ turn: ConversationTurn) {

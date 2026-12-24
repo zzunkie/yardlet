@@ -2171,6 +2171,7 @@
 "The message is too long." = "メッセージが長すぎます。";
 "This Mac is no longer paired." = "この Mac のペアリングが解除されました。";
 "This answer stays in effect on %@ after this request." = "この回答は、このリクエストの後も %@ で有効になります。";
+"This changes files on %@." = "%@ のファイルが変更されます。";
 "This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other Mac." = "Yardlet の接続リンクではありません。接続先の Mac の「設定」›「リモート接続」からもう一度コピーしてください。";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "このリンクはすでに使用されたか、有効期限が切れています。接続先の Mac の「設定」›「リモート接続」で新しいリンクを作成してください。";
 "This request was already answered." = "このリクエストにはすでに回答済みです。";

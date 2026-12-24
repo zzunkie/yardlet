@@ -27,6 +27,7 @@ final class RemoteTaskPane {
     private var shownNotices: RemoteTaskNotices??
     private var offersRetry: Bool?
     private var offersEdit: Bool?
+    private var offersRestore = false
     private var offersSuggestions: SuggestionPlace?
     private var offersAgents: AgentPlace?
     private var offersAnswerWhileWorking: Bool?
@@ -62,6 +63,7 @@ final class RemoteTaskPane {
         let error: String?
         let retries: Bool
         let edits: Bool
+        let restores: Bool
         let answersWhileWorking: Bool
         let suggestionOptions: Bool
         let subtasks: Bool
@@ -155,7 +157,7 @@ final class RemoteTaskPane {
                 Shown(conversation: conversation, presentation: conversation.presentation, task: model.task(taskID),
                       error: model.commandError,
                       retries: model.offersRetry(in: conversation, isEditing: drafts.edits[taskID] != nil),
-                      edits: model.taskControls,
+                      edits: model.taskControls, restores: model.offersFileRewind,
                       answersWhileWorking: model.nextSteps && model.isConnected,
                       suggestionOptions: model.offersSuggestionOptions, subtasks: model.offersSubtasks,
                       limit: model.limitNotices(for: conversation), links: linkPlace)
@@ -220,6 +222,14 @@ final class RemoteTaskPane {
             } else {
                 timeline.editMessage = nil
                 timeline.fork = nil
+            }
+        }
+        if shown.restores != offersRestore {
+            offersRestore = shown.restores
+            if shown.restores {
+                timeline.restoreFiles = { [weak self] in self?.restoreFiles() }
+            } else {
+                timeline.restoreFiles = nil
             }
         }
         timeline.notices = shown.limit
@@ -360,6 +370,13 @@ final class RemoteTaskPane {
         log.write("remote answered codex question: \(turnID)")
         model.send(.nextStep(taskID: taskID, turnID: turnID,
                              action: whileWorking ? .answerWhileWorking : .answer, text: answer))
+    }
+
+    private func restoreFiles() {
+        guard let taskID else { return }
+        let id = RemoteSidebarMirror.sessionID(for: taskID)
+        guard let session = model.sidebar.sessions.first(where: { $0.id == id }) else { return }
+        FileRestoreDialog(.onHost(model, taskID: taskID, session: session), log: log).show(in: view)
     }
 
     private func beginEdit(_ turn: ConversationTurn) {

@@ -6,14 +6,15 @@ import WinUI
 @MainActor
 final class FileRestoreDialog {
     private static let width: Double = 440
-    private let model: AppModel
-    private let session: SessionRecord
+    private let files: Files
     private let log: QAEventLog
     private let dialog = ContentDialog()
     private let picker = ComboBox()
     private let previewButton = Button()
     private let details = StackPanel()
     private let restoreButton = Button()
+    private let question = ConversationStyle.text("", size: ConversationStyle.calloutSize)
+    private let cancel = Button()
     private let problem = ConversationStyle.text("", size: ConversationStyle.calloutSize)
     private var points: [ClaudeConversationPoint] = []
     private var preview: FileRewindPreview?
@@ -21,10 +22,29 @@ final class FileRestoreDialog {
     private var error: String?
     private var isBusy = true
     private var choices = 0
+    private var isAsking = false
 
-    init(model: AppModel, session: SessionRecord, log: QAEventLog) {
-        self.model = model
-        self.session = session
+    struct Files {
+        var host: String?
+        let points: @MainActor () async throws -> [ClaudeConversationPoint]
+        let preview: @MainActor (String) async throws -> FileRewindPreview
+        let restore: @MainActor (FileRewindPreview) async throws -> HarnessFileRewindResult
+
+        @MainActor static func here(_ session: SessionRecord, in model: AppModel) -> Files {
+            Files(points: { try await model.loadClaudeFilePoints(in: session) },
+                  preview: { try await model.previewClaudeFiles(pointID: $0, in: session) },
+                  restore: { try await model.restoreClaudeFiles($0) })
+        }
+
+        @MainActor static func onHost(_ model: RemoteHostModel, taskID: String, session: SessionRecord) -> Files {
+            Files(host: model.name, points: { try await model.filePoints(in: taskID) },
+                  preview: { try await model.previewFiles($0, in: taskID, session: session) },
+                  restore: { try await model.restoreFiles($0, in: taskID) })
+        }
+    }
+
+    init(_ files: Files, log: QAEventLog) {
+        self.files = files
         self.log = log
     }
 
@@ -43,9 +63,13 @@ final class FileRestoreDialog {
         scroller.verticalScrollBarVisibility = .auto
         scroller.content = details
         restoreButton.content = L10n.string("Restore these files")
-        restoreButton.click.addHandler { [weak self] _, _ in self?.restore() }
+        restoreButton.click.addHandler { [weak self] _, _ in self?.askToRestore() }
+        question.text = files.host.map { L10n.format("This changes files on %@.", $0) } ?? ""
+        cancel.content = L10n.string("Cancel")
+        cancel.click.addHandler { [weak self] _, _ in self?.ask(false) }
+        let buttons = ConversationStyle.row([restoreButton, cancel], spacing: 8)
         problem.foreground = ConversationStyle.red.solid.brush
-        for element in [picker, previewButton, scroller, restoreButton, problem] as [UIElement] { content.children.append(element) }
+        for element in [picker, previewButton, scroller, question, buttons, problem] as [UIElement] { content.children.append(element) }
 
         dialog.title = L10n.string("Restore files")
         dialog.content = content
@@ -68,7 +92,7 @@ final class FileRestoreDialog {
 
     private func loadPoints() async {
         do {
-            points = try await model.loadClaudeFilePoints(in: session).reversed()
+            points = try await files.points().reversed()
         } catch {
             self.error = error.localizedDescription
         }
@@ -81,6 +105,7 @@ final class FileRestoreDialog {
 
     private func chosen() {
         choices += 1
+        isAsking = false
         preview = nil
         result = nil
         error = nil
@@ -92,6 +117,7 @@ final class FileRestoreDialog {
         guard !isBusy, points.indices.contains(index) else { return }
         let point = points[index], choice = choices
         isBusy = true
+        isAsking = false
         error = nil
         result = nil
         draw()
@@ -101,7 +127,7 @@ final class FileRestoreDialog {
                 draw()
             }
             do {
-                let next = try await model.previewClaudeFiles(pointID: point.id, in: session)
+                let next = try await files.preview(point.id)
                 guard choice == choices else { return }
                 preview = next
                 log.write("restore files: \(next.result.filesChanged?.count ?? 0) would change")
@@ -111,8 +137,19 @@ final class FileRestoreDialog {
         }
     }
 
+    private func askToRestore() {
+        if files.host == nil || isAsking { restore() } else { ask(true) }
+    }
+
+    private func ask(_ asks: Bool) {
+        isAsking = asks
+        draw()
+        if asks { _ = try? cancel.focus(.programmatic) }
+    }
+
     private func restore() {
         guard !isBusy, let preview else { return }
+        isAsking = false
         isBusy = true
         isRestoring = true
         error = nil
@@ -124,7 +161,7 @@ final class FileRestoreDialog {
                 draw()
             }
             do {
-                result = try await model.restoreClaudeFiles(preview)
+                result = try await files.restore(preview)
                 log.write("restore files: restored")
             } catch {
                 self.error = error.localizedDescription
@@ -148,6 +185,8 @@ final class FileRestoreDialog {
         let canRestore = result == nil && preview?.result.canRewind == true && preview?.result.filesChanged != nil
         restoreButton.visibility = canRestore ? .visible : .collapsed
         restoreButton.isEnabled = !isBusy
+        question.visibility = canRestore && isAsking ? .visible : .collapsed
+        cancel.visibility = question.visibility
         problem.text = error ?? ""
         problem.visibility = error == nil ? .collapsed : .visible
     }

@@ -2171,6 +2171,7 @@
 "The message is too long." = "消息过长。";
 "This Mac is no longer paired." = "此 Mac 已不再处于配对状态。";
 "This answer stays in effect on %@ after this request." = "此请求之后，该回答在 %@ 上仍将保持有效。";
+"This changes files on %@." = "这会更改 %@ 上的文件。";
 "This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other Mac." = "这不是 Yardlet 连接链接。请从另一台 Mac 的“设置”›“远程连接”中重新拷贝。";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "此链接已被使用或已过期。请在另一台 Mac 的“设置”›“远程连接”中生成新链接。";
 "This request was already answered." = "此请求已有回答。";

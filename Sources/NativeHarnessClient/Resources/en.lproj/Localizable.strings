@@ -2239,6 +2239,7 @@
 "The message is too long." = "The message is too long.";
 "This Mac is no longer paired." = "This Mac is no longer paired.";
 "This answer stays in effect on %@ after this request." = "This answer stays in effect on %@ after this request.";
+"This changes files on %@." = "This changes files on %@.";
 "This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other Mac." = "This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other Mac.";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac.";
 "This request was already answered." = "This request was already answered.";

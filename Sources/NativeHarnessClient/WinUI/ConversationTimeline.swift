@@ -37,7 +37,7 @@ final class ConversationTimeline {
     var restoreRequest: (@MainActor (CodexComposerDraft) -> Void)?
     var editMessage: (@MainActor (ConversationTurn) -> Void)? { didSet { actionsChanged = true } }
     var fork: (@MainActor (ConversationTurn) -> Void)? { didSet { actionsChanged = true } }
-    var restoreFiles: (@MainActor () -> Void)?
+    var restoreFiles: (@MainActor () -> Void)? { didSet { actionsChanged = true } }
     var answerQuestion: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var implementPlan: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
