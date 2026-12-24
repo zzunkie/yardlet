@@ -96,6 +96,34 @@ final class WindowsReviewTests: XCTestCase {
         }
     }
 
+    func testAConflictedFileDoesNotRenameTheFileBeforeIt() {
+        let read = UnifiedDiffParser().parse("""
+            diff --git a/a.bin b/a.bin
+            index 111..222 100644
+            Binary files a/a.bin and b/a.bin differ
+            diff --cc b.txt
+            index 2bdf67a,f719efd..0000000
+            --- a/b.txt
+            +++ b/b.txt
+            @@@ -1,1 -1,1 +1,5 @@@
+            ++<<<<<<< HEAD
+             +three
+            ++=======
+            + two
+            ++>>>>>>> main
+            diff --git a/c.txt b/c.txt
+            --- a/c.txt
+            +++ b/c.txt
+            @@ -1 +1 @@
+            -a
+            +b
+
+            """)
+        XCTAssertEqual(read.files.map(\.path), ["a.bin", "c.txt"])
+        XCTAssertEqual(read.files.first?.lines.count, 3)
+        XCTAssertEqual([read.additionCount, read.deletionCount], [1, 1])
+    }
+
     func testManyLongPathsAreChangedInOneGo() async throws {
         let service = GitDiffService(argumentLimit: 60)
         try write("하나\n2\n셋\n", to: "글 하나.txt")

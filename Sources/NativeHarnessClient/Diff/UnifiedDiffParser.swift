@@ -66,7 +66,7 @@ struct UnifiedDiffParser: Sendable {
             var kind: DiffLineKind = .metadata
             var oldNumber: Int?
             var newNumber: Int?
-            if text.hasPrefix("diff --git ") {
+            if text.hasPrefix("diff --git ") || Self.startsConflict(text) {
                 oldLine = nil; newLine = nil
                 kind = .fileHeader
             } else if text.hasPrefix("@@ ") {
@@ -100,7 +100,8 @@ struct UnifiedDiffParser: Sendable {
     static func files(from lines: [DiffLine]) -> [DiffFile] {
         let starts = lines.indices.filter { lines[$0].text.hasPrefix("diff --git ") }
         return starts.enumerated().map { offset, start in
-            let end = offset + 1 < starts.count ? starts[offset + 1] : lines.endIndex
+            let next = offset + 1 < starts.count ? starts[offset + 1] : lines.endIndex
+            let end = lines[start..<next].firstIndex { startsConflict($0.text) } ?? next
             let block = Array(lines[start..<end])
             let header = String(block[0].text.dropFirst("diff --git ".count))
             let paths = headerPaths(header)
@@ -116,6 +117,10 @@ struct UnifiedDiffParser: Sendable {
             }
             return DiffFile(id: start, oldPath: oldPath, newPath: newPath, lines: block)
         }
+    }
+
+    private static func startsConflict(_ line: String) -> Bool {
+        line.hasPrefix("diff --cc ") || line.hasPrefix("diff --combined ")
     }
 
     private static func headerPaths(_ value: String) -> (String?, String?) {
