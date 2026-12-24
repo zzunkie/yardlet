@@ -244,8 +244,9 @@ final class RemoteSettingsPane {
         log.write("remote host pairing shown")
         countdownTask = Task { [weak self] in
             while !Task.isCancelled {
-                self?.countdown?.text = L10n.format("Works once for 5 minutes · %@ left",
-                                                    Self.remaining(until: pairing.expiresAt, now: Date()))
+                guard let self else { return }
+                self.countdown?.text = L10n.format("Works once for 5 minutes · %@ left",
+                                                   Self.remaining(until: pairing.expiresAt, now: Date()))
                 try? await Task.sleep(for: .seconds(1))
             }
         }
