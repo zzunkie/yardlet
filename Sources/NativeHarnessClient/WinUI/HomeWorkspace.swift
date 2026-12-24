@@ -13,7 +13,7 @@ final class HomeWorkspace {
     private let slot = Border()
     private(set) lazy var sidePanel = TaskSidePanel(conversation: slot, workspaces: model.taskWorkspaces, log: log)
     private lazy var terminal = TaskTerminalPanel(above: sidePanel.view, workspaces: model.taskWorkspaces, log: log)
-    private var besides: TaskConversationPane?
+    private var beside: BesideConversation?
     private lazy var panelTask = makePanelTask()
     private var generation = 0
     private var isPaused = false
@@ -73,7 +73,7 @@ final class HomeWorkspace {
 
     func setPaused(_ paused: Bool) {
         isPaused = paused
-        besides?.setPaused(paused)
+        beside?.conversation.setPaused(paused)
     }
 
     private func follow() {
@@ -105,8 +105,11 @@ final class HomeWorkspace {
             pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
         window.offerResults(in: &beside.timeline.links, of: model)
         beside.setPaused(isPaused)
-        besides = beside
-        return SidePanelTaskPane(model: model, conversation: beside, openTask: window.openTask)
+        let agents = TaskAgentDoors(model: model, conversations: beside.conversations, controls: TaskAgentControls(),
+                                    root: { [weak self] in self?.view })
+        let screen = BesideConversation(conversation: beside, agents: agents, log: log)
+        self.beside = screen
+        return SidePanelTaskPane(model: model, conversation: beside, screen: screen.view, openTask: window.openTask)
     }
 
     private var replyTask: SessionRecord? {

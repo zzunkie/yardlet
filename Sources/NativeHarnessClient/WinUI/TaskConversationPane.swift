@@ -11,8 +11,9 @@ final class TaskConversationPane {
     private(set) var sessionID: SessionRecord.ID?
     var onRead: @MainActor (SessionRecord?) -> Void = { _ in }
     var onDraw: @MainActor (SessionRecord?) -> Void = { _ in }
+    var onResume: @MainActor () -> Void = {}
     private let model: AppModel
-    private let conversations: TaskConversations
+    let conversations: TaskConversations
     private let log: QAEventLog
     private let window: TaskSurfacePane.Window
     private let place: TaskComposer.Place
@@ -22,7 +23,7 @@ final class TaskConversationPane {
     private let pace = RedrawPace()
     private var drawnSessionID: SessionRecord.ID?
     private var loggedAnswer: String?
-    private var isPaused = false
+    private(set) var isPaused = false
     private var missedDrawing = false
 
     init(model: AppModel, conversations: TaskConversations, signIn: HarnessSignIn, log: QAEventLog,
@@ -50,7 +51,9 @@ final class TaskConversationPane {
         guard paused != isPaused else { return }
         isPaused = paused
         backgroundTasks.show(paused ? nil : sessionID)
-        if !paused, missedDrawing { read() }
+        guard !paused else { return }
+        if missedDrawing { read() }
+        onResume()
     }
 
     var session: SessionRecord? {

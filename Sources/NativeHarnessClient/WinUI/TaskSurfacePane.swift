@@ -40,9 +40,12 @@ final class TaskSurfacePane {
     private let signIn: HarnessSignIn
     private lazy var sideChat = makeSideChat()
     private lazy var panelTask = makePanelTask()
-    private var besides: [TaskConversationPane] = []
+    private var besides: [BesideConversation] = []
     private let railChips = ComposerOptionChips()
     private let agentControls = TaskAgentControls()
+    private lazy var agents = TaskAgentDoors(model: model, conversations: conversations, controls: agentControls) { [weak self] in
+        self?.view
+    }
     private lazy var railFeed = RailFeed(model: model, controls: agentControls)
     var drag: TaskDrag? {
         didSet {
@@ -95,7 +98,7 @@ final class TaskSurfacePane {
     }
 
     private func pauseConversations() {
-        for conversation in [conversation] + besides { conversation.setPaused(isPaused || isResting) }
+        for conversation in [conversation] + besides.map(\.conversation) { conversation.setPaused(isPaused || isResting) }
     }
 
     func windowChanged(isActive: Bool) {
@@ -120,7 +123,7 @@ final class TaskSurfacePane {
     }
 
     private func drawAround(_ session: SessionRecord?) {
-        timeline.agents = session.map(agentActions)
+        timeline.agents = session.map { agents.actions(for: $0) { [weak self] in self?.sidePanel.open($0) } }
         railFeed.suggestions = timeline.suggestions
         rail.show(session?.id)
     }
@@ -136,8 +139,7 @@ final class TaskSurfacePane {
                                           window: window, place: .sideChat)
         beside.timeline.links = timeline.links
         beside.timeline.links.pages.draft = { [weak beside] in beside?.composer.add($0) }
-        besides.append(beside)
-        return SideChatPane(model: model, conversation: beside, log: log)
+        return SideChatPane(model: model, conversation: beside, screen: self.beside(beside), log: log)
     }
 
     private func makePanelTask() -> SidePanelTaskPane {
@@ -156,8 +158,13 @@ final class TaskSurfacePane {
             },
             pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
         window.offerResults(in: &beside.timeline.links, of: model)
+        return SidePanelTaskPane(model: model, conversation: beside, screen: self.beside(beside), openTask: window.openTask)
+    }
+
+    private func beside(_ conversation: TaskConversationPane) -> FrameworkElement {
+        let beside = BesideConversation(conversation: conversation, agents: agents, log: log)
         besides.append(beside)
-        return SidePanelTaskPane(model: model, conversation: beside, openTask: window.openTask)
+        return beside.view
     }
 
     private func openFile(_ url: URL, of task: SessionRecord) {
@@ -250,16 +257,7 @@ final class TaskSurfacePane {
             guard let self, self.rail.isOnScreen else { return false }
             return !self.model.sessionRailPreferences.preferences.isHidden(card)
         }
-        tray.controls = { [weak self] in
-            guard let self, let id = self.sessionID else { return HarnessActivityControlState() }
-            return self.agentControls.state(in: id.uuidString)
-        }
-        tray.open = { [weak self] in self?.sidePanel.open($0) }
-        tray.stop = { [weak self] activity in
-            guard let self, let id = self.sessionID else { return }
-            self.stopSubtask(activity, in: id)
-        }
-        tray.stopAll = { [weak self] in self?.confirmStopAll($0) }
+        agents.connect(conversation) { [weak self] in self?.sidePanel.open($0) }
         rail.onPlace = { [weak tray] in tray?.read() }
     }
 
@@ -267,9 +265,7 @@ final class TaskSurfacePane {
         rail.isPanelOpen = { [weak self] in self?.sidePanel.state.mode != nil }
         rail.onToggle = { [weak self] in self?.sidePanel.fit() }
         sidePanel.keepsRail = { [weak self] in self?.rail.isWanted ?? false }
-        let details = TaskDetailPanes(model: model, controls: agentControls) { [conversations] request, response, session in
-            conversations.answer(request, response, in: session)
-        }
+        let details = agents.details
         sidePanel.makeDetail = { detail, target in
             guard case let .local(id, _, _) = target else { return nil }
             return details.make(detail, in: id)
@@ -367,40 +363,9 @@ final class TaskSurfacePane {
         }
     }
 
-    private func agentActions(_ session: SessionRecord) -> ConversationAgentActions {
-        let id = session.id, model = model, controls = agentControls
-        var actions = ConversationAgentActions()
-        actions.openThread = { threadID in
-            Task { await model.openCodexSubagent(threadID: threadID, from: session) }
-        }
-        actions.openSubtask = { [weak self] in
-            self?.sidePanel.open(.subtask(activityID: $0.id, title: $0.title))
-        }
-        actions.stopSubtask = { [weak self] in self?.stopSubtask($0, in: id) }
-        actions.runInBackground = { activity in
-            controls.moveToBackground(activity.id, in: id.uuidString) {
-                guard let session = model.store.sessions.first(where: { $0.id == id }) else { return }
-                try await model.backgroundClaudeSubtask(activityID: activity.id, from: session)
-            }
-        }
-        actions.controlsSubtasks = { model.isAttached(id) }
-        actions.state = { controls.state(in: id.uuidString) }
-        actions.run = { model.sessionTools.run(agentID: $0, prompt: $1, hostTaskID: id) }
-        actions.openRun = { [weak self] in self?.sidePanel.open(.panel(.agentRun($0.id, title: $0.name))) }
-        actions.stopRun = { run in Task { await model.stopAgentRun(run) } }
-        return actions
-    }
-
-    private func stopSubtask(_ activity: HarnessActivity, in id: SessionRecord.ID) {
-        agentControls.stop(activity.id, in: id.uuidString) { [model] in
-            guard let session = model.store.sessions.first(where: { $0.id == id }) else { return }
-            try await model.stopClaudeSubtask(activityID: activity.id, from: session)
-        }
-    }
-
     private func connectStops(_ reading: RailFeed.Reading, to actions: inout RailActions) {
-        let session = reading.session, model = model, controls = agentControls, task = session.id.uuidString
-        let stopSubtask: @MainActor (HarnessActivity) -> Void = { [weak self] in self?.stopSubtask($0, in: session.id) }
+        let session = reading.session, model = model, agents = agents, controls = agentControls, task = session.id.uuidString
+        let stopSubtask: @MainActor (HarnessActivity) -> Void = { agents.stopSubtask($0, in: session.id) }
         actions.stopAgent = { agent in
             switch agent.kind {
             case let .harnessSubtask(activity): stopSubtask(activity)
@@ -417,25 +382,11 @@ final class TaskSurfacePane {
         }
         let rows = (reading.content.backgroundTasks?.rows ?? []).filter(\.canStop)
         let hasTerminals = !reading.content.backgroundTerminals.isEmpty
-        actions.stopEverything = { [weak self] in
-            self?.confirmStopAll {
+        actions.stopEverything = {
+            agents.confirmStopAll {
                 for row in rows { stopSubtask(row.activity) }
                 if hasTerminals { Task { try? await model.stopAllCodexBackgroundTerminals(of: session) } }
             }
-        }
-    }
-
-    private func confirmStopAll(_ stop: @escaping @MainActor () -> Void) {
-        let dialog = ContentDialog()
-        dialog.title = L10n.string("Stop all running tasks?")
-        dialog.primaryButtonText = L10n.string("Stop all")
-        dialog.closeButtonText = L10n.string("Keep running")
-        dialog.defaultButton = .close
-        dialog.xamlRoot = view.xamlRoot
-        dialog.requestedTheme = view.actualTheme
-        Task {
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
-            stop()
         }
     }
 }

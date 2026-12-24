@@ -60,6 +60,7 @@ final class SidePanelTaskPane {
     let view = Grid()
     private let model: AppModel
     private let conversation: TaskConversationPane
+    private let screen: FrameworkElement
     private let openTask: @MainActor (SessionRecord.ID) -> Void
     private let identity = StackPanel()
     private let slot = Border()
@@ -72,9 +73,11 @@ final class SidePanelTaskPane {
 
     var headerActions: [FrameworkElement] { [open] }
 
-    init(model: AppModel, conversation: TaskConversationPane, openTask: @escaping @MainActor (SessionRecord.ID) -> Void) {
+    init(model: AppModel, conversation: TaskConversationPane, screen: FrameworkElement,
+         openTask: @escaping @MainActor (SessionRecord.ID) -> Void) {
         self.model = model
         self.conversation = conversation
+        self.screen = screen
         self.openTask = openTask
         for height in [SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
@@ -98,6 +101,7 @@ final class SidePanelTaskPane {
             }
         }
         view.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
+        conversation.onResume = { [weak self] in self?.markRead() }
     }
 
     func show(_ id: SessionRecord.ID?) {
@@ -134,13 +138,18 @@ final class SidePanelTaskPane {
         if next?.identity != before?.identity { drawIdentity(next?.identity) }
         let task = next.flatMap { $0.isElsewhere ? nil : $0.taskID }
         if task != conversation.sessionID { conversation.show(task) }
-        if let task {
-            slot.child = conversation.view
-            if next?.isUnread == true { Task { await model.store.markRead(id: task) } }
+        if task != nil {
+            slot.child = screen
+            markRead()
         } else {
             slot.child = next == nil ? nil : elsewhere()
         }
         giveKeyboard()
+    }
+
+    private func markRead() {
+        guard let shown, shown.isUnread, !shown.isElsewhere, !conversation.isPaused else { return }
+        Task { await model.store.markRead(id: shown.taskID) }
     }
 
     private func drawIdentity(_ next: Reading.Identity?) {

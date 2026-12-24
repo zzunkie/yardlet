@@ -8,6 +8,7 @@ final class SideChatPane {
     let view = Grid()
     private let model: AppModel
     private let conversation: TaskConversationPane
+    private let screen: FrameworkElement
     private let log: QAEventLog
     private let identity = StackPanel()
     private let slot = Border()
@@ -19,9 +20,10 @@ final class SideChatPane {
     private var shown: SideChatReading?
     private var wantsKeyboard = false
 
-    init(model: AppModel, conversation: TaskConversationPane, log: QAEventLog) {
+    init(model: AppModel, conversation: TaskConversationPane, screen: FrameworkElement, log: QAEventLog) {
         self.model = model
         self.conversation = conversation
+        self.screen = screen
         self.log = log
         for height in [SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
@@ -38,6 +40,7 @@ final class SideChatPane {
         start.horizontalAlignment = .center
         start.click.addHandler { [weak self] _, _ in self?.open() }
         view.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
+        conversation.onResume = { [weak self] in self?.markRead() }
     }
 
     func show(_ parent: SessionRecord.ID?) {
@@ -82,13 +85,18 @@ final class SideChatPane {
         shown = next
         drawIdentity(next?.harness)
         if next?.child != before?.child || next == nil { conversation.show(next?.child) }
-        if let child = next?.child {
-            if before?.child == nil { slot.child = conversation.view }
-            if next?.isUnread == true { Task { await model.store.markRead(id: child) } }
+        if next?.child != nil {
+            if before?.child == nil { slot.child = screen }
+            markRead()
         } else {
             slot.child = next.map(placeholder)
         }
         giveKeyboard()
+    }
+
+    private func markRead() {
+        guard let shown, shown.isUnread, let child = shown.child, !conversation.isPaused else { return }
+        Task { await model.store.markRead(id: child) }
     }
 
     private func drawIdentity(_ harness: HarnessKind?) {
