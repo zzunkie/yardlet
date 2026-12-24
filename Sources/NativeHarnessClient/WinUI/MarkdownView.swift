@@ -256,7 +256,7 @@ enum MarkdownView {
         card.borderBrush = WindowsTheme.separator.brush
         card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         card.cornerRadius = ConversationStyle.corners(8)
-        card.child = scroller
+        card.child = EdgeFade.area(scroller, [.left, .right], length: 32, on: .block)
         return table.actions(on: card, links: place.links)
     }
 

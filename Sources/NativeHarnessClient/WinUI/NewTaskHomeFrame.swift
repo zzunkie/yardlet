@@ -24,6 +24,8 @@ final class NewTaskHomeFrame {
     private let mainScroll = ScrollViewer()
     private let finishedScroll = ScrollViewer()
     private let sideScroll = ScrollViewer()
+    private lazy var finishedArea = Self.fading(finishedScroll)
+    private lazy var sideArea = Self.fading(sideScroll)
     private let listed = Grid()
     private let sideColumn = ColumnDefinition()
     private let dayColumn = ColumnDefinition()
@@ -95,11 +97,11 @@ final class NewTaskHomeFrame {
         mainScroll.sizeChanged.addHandler { [weak self] _, _ in self?.fitListed() }
         mainArea.rowDefinitions.append(mainRow)
         mainArea.rowDefinitions.append(finishedRow)
-        mainArea.children.append(mainScroll)
+        mainArea.children.append(Self.fading(mainScroll))
         desk.finished.margin = Thickness(left: 0, top: 8, right: 0, bottom: 16)
         finishedScroll.content = desk.finished
-        try? Grid.setRow(finishedScroll, 1)
-        mainArea.children.append(finishedScroll)
+        try? Grid.setRow(finishedArea, 1)
+        mainArea.children.append(finishedArea)
         for part in [mainArea, desk.main, desk.finished] as [FrameworkElement] {
             part.sizeChanged.addHandler { [weak self] _, _ in self?.fitFinished() }
         }
@@ -114,9 +116,9 @@ final class NewTaskHomeFrame {
 
         desk.side.margin = Thickness(left: 0, top: 0, right: 0, bottom: 16)
         sideScroll.content = desk.side
-        try? Grid.setRow(sideScroll, 1)
-        try? Grid.setColumn(sideScroll, 1)
-        page.children.append(sideScroll)
+        try? Grid.setRow(sideArea, 1)
+        try? Grid.setColumn(sideArea, 1)
+        page.children.append(sideArea)
         try? Grid.setRow(desk.day, 1)
         try? Grid.setColumn(desk.day, 2)
         page.children.append(desk.day)
@@ -225,6 +227,10 @@ final class NewTaskHomeFrame {
         }
     }
 
+    private static func fading(_ scroller: ScrollViewer) -> Grid {
+        EdgeFade.area(scroller, [.bottom], length: 22)
+    }
+
     private func place(_ form: Form) {
         guard form != self.form else { return }
         let changesView = form.isDesk != self.form.isDesk
@@ -239,7 +245,7 @@ final class NewTaskHomeFrame {
         let isWide = form.isWide, isZones = form.isZones, isDesk = form.isDesk
         projects.visibility = isDesk ? .collapsed : .visible
         desk.main.visibility = isDesk ? .visible : .collapsed
-        sideScroll.visibility = isWide ? .visible : .collapsed
+        sideArea.visibility = isWide ? .visible : .collapsed
         desk.day.visibility = isZones ? .visible : .collapsed
 
         let pageWidth = grid + 2 * margin, room = min(view.actualWidth, pageWidth)
@@ -249,9 +255,9 @@ final class NewTaskHomeFrame {
         let side = isZones ? max(280, (room * 0.26).rounded()) : max(300, (room * 0.27).rounded())
         sideColumn.width = SidebarStyle.pixels(isWide ? side + gap : 0)
         dayColumn.width = SidebarStyle.pixels(isZones ? max(280, (room * 0.24).rounded()) + gap : 0)
-        sideScroll.margin = Thickness(left: gap, top: 0, right: 0, bottom: 0)
-        desk.day.margin = sideScroll.margin
-        try? Grid.setRowSpan(sideScroll, isZones ? 1 : 2)
+        sideArea.margin = Thickness(left: gap, top: 0, right: 0, bottom: 0)
+        desk.day.margin = sideArea.margin
+        try? Grid.setRowSpan(sideArea, isZones ? 1 : 2)
         try? Grid.setColumnSpan(bottom, isZones ? 3 : 1)
 
         var top = 14.0, below = 10.0
@@ -282,12 +288,12 @@ final class NewTaskHomeFrame {
     private func fitFinished() {
         let done = desk.finished.actualHeight, room = mainArea.actualHeight
         guard form.isZones, done > 0, room > 0 else {
-            finishedScroll.visibility = form.isZones ? .visible : .collapsed
+            finishedArea.visibility = form.isZones ? .visible : .collapsed
             mainRow.height = SidebarStyle.star
             finishedRow.height = SidebarStyle.auto
             return
         }
-        finishedScroll.visibility = .visible
+        finishedArea.visibility = .visible
         let waiting = desk.main.actualHeight + listed.margin.bottom
         let below = min(done + desk.finished.margin.top + desk.finished.margin.bottom, max(room - waiting, room / 2))
         let height = min(waiting, room - below)

@@ -15,7 +15,7 @@ final class RemoteTaskPane {
     private let model: RemoteHostModel
     private let drafts: RemoteComposerDrafts
     private let log: QAEventLog
-    private let timeline = ConversationTimeline()
+    private let timeline = ConversationTimeline(fadesTop: true)
     private let composer: RemoteComposer
     private let notices = StackPanel()
     private var accountMove: AccountMoveLine?

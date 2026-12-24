@@ -7,6 +7,7 @@ import WinUI
 final class ConversationTimeline {
     let view = Grid()
     private let history = ScrollViewer()
+    private let historyArea: FrameworkElement
     private let dock = ConversationRequestDock()
     private let answersFromComposer: Bool
     private let stack = StackPanel()
@@ -75,7 +76,7 @@ final class ConversationTimeline {
     private let marks = ConversationTurnMarks()
     private let latest = ConversationLatestButton()
     private let planDock = ConversationPlanDock()
-    private lazy var covered = CoveredColumn(in: view, under: [history, marks.view, latest.view])
+    private lazy var covered = CoveredColumn(in: view, under: [historyArea, marks.view, latest.view])
     var cover: Double {
         get { covered.width }
         set { covered.width = newValue }
@@ -89,15 +90,17 @@ final class ConversationTimeline {
     private var dockedPlanTurnID: String?
     var docksPlan = false
 
-    init(answersFromComposer: Bool = false) {
+    init(answersFromComposer: Bool = false, fadesTop: Bool = false) {
         self.answersFromComposer = answersFromComposer
+        history.content = stack
+        historyArea = fadesTop ? EdgeFade.area(history, [.top], length: 16) : history
         let transcriptRow = RowDefinition()
         transcriptRow.height = GridLength(value: 1, gridUnitType: .star)
         let dockRow = RowDefinition()
         dockRow.height = GridLength(value: 0, gridUnitType: .auto)
         view.rowDefinitions.append(transcriptRow)
         view.rowDefinitions.append(dockRow)
-        view.children.append(history)
+        view.children.append(historyArea)
         try? Grid.setRow(dock.view, 1)
         view.children.append(dock.view)
         try? Grid.setRow(planDock.view, 1)
@@ -126,7 +129,6 @@ final class ConversationTimeline {
         loadMore.click.addHandler { [weak self] _, _ in self?.showMore() }
         stack.children.append(loadMore)
         stack.children.append(turnsPanel)
-        history.content = stack
         history.viewChanged.addHandler { [weak self] _, args in self?.scrolled(isMoving: args?.isIntermediate == true) }
         stack.pointerWheelChanged.addHandler { [weak self] _, _ in self?.topLoading.readerBeganScrolling() }
         followFind()

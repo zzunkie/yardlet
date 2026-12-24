@@ -6,7 +6,7 @@ import WinUI
 @MainActor
 final class TaskConversationPane {
     let view = Grid()
-    let timeline = ConversationTimeline(answersFromComposer: true)
+    let timeline: ConversationTimeline
     let composer: TaskComposer
     private(set) var sessionID: SessionRecord.ID?
     var onRead: @MainActor (SessionRecord?) -> Void = { _ in }
@@ -37,6 +37,7 @@ final class TaskConversationPane {
         self.window = window
         self.place = place
         self.signIn = signIn
+        timeline = ConversationTimeline(answersFromComposer: true, fadesTop: place == .task)
         composer = TaskComposer(model: model, log: log, place: place)
         placeParts()
         connectTimeline()

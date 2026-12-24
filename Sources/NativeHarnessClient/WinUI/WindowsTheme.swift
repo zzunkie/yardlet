@@ -23,6 +23,8 @@ enum WindowsTheme {
     static let hoverFill = ThemeColor(light: .ink(0.062), dark: .paper(0.062))
     static let canvas = ThemeColor(light: .paper(0.5), dark: UWP.Color(a: 0x4C, r: 0x3A, g: 0x3A, b: 0x3A))
     static let ground = ThemeColor(light: .paper(0), dark: .paper(0))
+    static let canvasShade = ThemeColor(light: .gray(0.976), dark: .gray(0.157))
+    static let blockShade = ThemeColor(light: .gray(0.942), dark: .gray(0.186))
     static let elevated = ThemeColor(.elevated)
     static let searchFill = ThemeColor(.elevated, alpha: 0.65)
     static let input = ThemeColor(.input)
@@ -116,6 +118,9 @@ enum WindowsTheme {
         canvas.change(light: light.background.map { UWP.Color($0) }, dark: dark.background.map { UWP.Color($0) })
         ground.change(light: light.background.map { _ in UWP.Color(light[.sidebar]) },
                       dark: dark.background.map { _ in UWP.Color(dark[.sidebar]) })
+        canvasShade.change(light: light.background.map { UWP.Color($0) }, dark: dark.background.map { UWP.Color($0) })
+        blockShade.change(light: light.background.map { UWP.Color($0).under(.ink(0.035)) },
+                          dark: dark.background.map { UWP.Color($0).under(.paper(0.035)) })
         for (color, share) in [(text, 1), (secondaryText, 0.62), (tertiaryText, 0.31)] {
             color.change(light: light.text.map { UWP.Color($0.with(alpha: share)) },
                          dark: dark.text.map { UWP.Color($0.with(alpha: share)) })
@@ -204,6 +209,7 @@ final class ThemeColor {
     private let ownDark: UWP.Color
     private var light: UWP.Color
     private var dark: UWP.Color
+    var onApply: (@MainActor () -> Void)?
 
     init(light: UWP.Color, dark: UWP.Color) {
         ownLight = light
@@ -229,6 +235,7 @@ final class ThemeColor {
 
     fileprivate func apply(dark isDark: Bool) {
         brush.color = isDark ? dark : light
+        onApply?()
     }
 }
 
@@ -254,6 +261,14 @@ extension UWP.Color {
     }
     static func rgba(_ red: Double, _ green: Double, _ blue: Double, _ alpha: Double) -> UWP.Color {
         UWP.Color(a: byte(alpha), r: byte(red), g: byte(green), b: byte(blue))
+    }
+
+    func under(_ layer: UWP.Color) -> UWP.Color {
+        let share = Double(layer.a) / 255
+        func mixed(_ below: UInt8, _ above: UInt8) -> UInt8 {
+            UInt8((Double(below) * (1 - share) + Double(above) * share).rounded())
+        }
+        return UWP.Color(a: a, r: mixed(r, layer.r), g: mixed(g, layer.g), b: mixed(b, layer.b))
     }
 
     private static func byte(_ value: Double) -> UInt8 { UInt8((min(max(value, 0), 1) * 255).rounded()) }
