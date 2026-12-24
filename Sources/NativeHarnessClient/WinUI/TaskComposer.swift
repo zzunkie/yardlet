@@ -379,6 +379,7 @@ final class TaskComposer {
     }
 
     private func redrawControls() {
+        guard !chips.holdsForMenu() else { return }
         guard let shown, let session else {
             card.leading.children.clear()
             card.trailing.children.clear()
@@ -407,15 +408,18 @@ final class TaskComposer {
         card.trailing.children.clear()
         if let summary = ComposerContextSummary.make(usage: options.contextUsage,
                                                      reportsContextWindow: options.reportsContextWindow) {
-            card.trailing.children.append(ComposerParts.contextRing(ContextUsageDetails(
+            let ring = ComposerParts.contextRing(ContextUsageDetails(
                 summary: summary, usage: options.contextUsage, breakdowns: options.usageBreakdowns, compact: compact(options),
-                limit: options.contextLimit, chooseLimit: { [weak self] value in self?.chooseContextLimit(value, options) })))
+                limit: options.contextLimit, chooseLimit: { [weak self] value in self?.chooseContextLimit(value, options) }))
+            chips.hold(for: ring.flyout)
+            card.trailing.children.append(ring)
         }
         for control in chips.trailing(options) { card.trailing.children.append(control) }
         if let running = runningFollowUp {
             followUpButton.button.flyout = ComposerFollowUps.menu(
                 policy: running.policy, returnMode: running.policy.steers ? followUpMode : .queue,
                 canSteer: shown.canSteer, keys: keys) { [weak self] mode in self?.submit(mode.action) }
+            chips.hold(for: followUpButton.button.flyout)
             try? ToolTipService.setToolTip(followUpButton.button, "\(L10n.string("Queue or steer")) · "
                 + running.runningPlaceholder(preferred: followUpMode, keys: keys))
             followUpButton.button.visibility = .visible

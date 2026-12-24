@@ -401,7 +401,7 @@ final class RemoteNewTaskPane {
     }
 
     private func showControls() {
-        guard let controls = shownControls else { return }
+        guard let controls = shownControls, !chips.holdsForMenu() else { return }
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: controls.harnessName)
         ComposerKeys.tell(card.field, sending: "Press %@ to start the task", with: controls.send.keys)
         card.leading.children.clear()
@@ -419,7 +419,11 @@ final class RemoteNewTaskPane {
             self?.log.write("remote new task harness: \(kind.rawValue)")
             self?.form?.chooseHarness(kind.rawValue)
         })
-        if !controls.accounts.isEmpty { card.leading.children.append(accountControl(controls)) }
+        if !controls.accounts.isEmpty {
+            let accounts = accountControl(controls)
+            chips.hold(for: accounts.flyout)
+            card.leading.children.append(accounts)
+        }
         if controls.extended {
             for control in chips.leading(controls.options) { card.leading.children.append(control) }
         } else {

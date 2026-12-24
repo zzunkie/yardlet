@@ -16,8 +16,33 @@ final class ComposerOptionChips {
     private var isPreparing = false
     private var opensAfterPreparing: String?
     private var openModel: (() -> Void)?
+    private var menus: [FlyoutBase] = []
+    private var redrawsAfterMenu = false
 
     private(set) var modelLabel: ComposerParts.ControlLabel?
+
+    func holdsForMenu() -> Bool {
+        guard menus.contains(where: \.isOpen) else {
+            menus = []
+            return false
+        }
+        redrawsAfterMenu = true
+        return true
+    }
+
+    func hold(for menu: FlyoutBase?) {
+        guard let menu else { return }
+        menus.append(menu)
+        menu.closed.addHandler { [weak self] _, _ in
+            Task { @MainActor in self?.menuClosed() }
+        }
+    }
+
+    private func menuClosed() {
+        guard redrawsAfterMenu, !menus.contains(where: \.isOpen) else { return }
+        redrawsAfterMenu = false
+        redraw()
+    }
 
     func leading(_ options: ComposerSessionOptions) -> [UIElement] {
         var controls: [UIElement] = [modeControl(options), permissionControl(options)].compactMap { $0 }
@@ -133,10 +158,11 @@ final class ComposerOptionChips {
             }
         }
         control.flyout = made
+        hold(for: made)
         if opensAfterPreparing == key {
-            opensAfterPreparing = nil
-            control.loaded.addHandler { sender, _ in
-                guard let control = sender as? Button else { return }
+            control.loaded.addHandler { [weak self] sender, _ in
+                guard let self, self.opensAfterPreparing == key, let control = sender as? Button else { return }
+                self.opensAfterPreparing = nil
                 try? control.flyout?.showAt(control)
             }
         }

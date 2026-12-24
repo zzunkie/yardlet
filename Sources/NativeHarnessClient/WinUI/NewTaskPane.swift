@@ -593,6 +593,7 @@ final class NewTaskPane {
     }
 
     private func showControls() {
+        guard !chips.holdsForMenu() else { return }
         shownControls = controlsShown()
         let harness = chosenHarness
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: harness?.displayName)
@@ -601,8 +602,10 @@ final class NewTaskPane {
         card.leading.children.clear()
         attachments.show(policy: options?.input)
         card.leading.children.append(attachments.plusButton)
-        card.leading.children.append(harnessControl())
-        if let harness { card.leading.children.append(accountControl(harness)) }
+        for control in [harnessControl(), harness.map(accountControl)].compactMap({ $0 }) {
+            chips.hold(for: control.flyout)
+            card.leading.children.append(control)
+        }
         if let choice = worktreeChoice {
             card.leading.children.append(NewTaskParts.worktreeControl(startsInNew: choice) { [weak self] in
                 self?.startInNewWorktree($0)

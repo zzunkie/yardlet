@@ -75,6 +75,7 @@ final class RailPane {
             let isFolded = folds.isFolded(kind)
             card.show(.init(rollup: content.rollup(kind), meter: content.meter(kind), isFolded: isFolded))
             guard !isFolded, card.drawn.map({ !RailCards.isSame(kind, $0, reading) }) ?? true else { continue }
+            if kind == .settings, actions.chips.holdsForMenu(), card.drawn != nil { continue }
             card.ticks.clear()
             var body = RailCards(reading: reading, actions: actions, ticks: card.ticks, showsAll: showsAll.contains(kind))
             body.showAll = { [weak self] in self?.showAll(kind, $0) }

@@ -261,6 +261,7 @@ final class RemoteComposer {
     }
 
     private func redrawControls() {
+        guard !chips.holdsForMenu() else { return }
         card.field.placeholderText = placeholder
         card.leading.children.clear()
         card.trailing.children.clear()
@@ -291,9 +292,11 @@ final class RemoteComposer {
             }
             if let summary = ComposerContextSummary.make(usage: options.contextUsage,
                                                          reportsContextWindow: options.reportsContextWindow) {
-                card.trailing.children.append(ComposerParts.contextRing(ContextUsageDetails(
+                let ring = ComposerParts.contextRing(ContextUsageDetails(
                     summary: summary, usage: options.contextUsage, breakdowns: options.usageBreakdowns,
-                    compact: compact(shown, taskID: taskID))))
+                    compact: compact(shown, taskID: taskID)))
+                chips.hold(for: ring.flyout)
+                card.trailing.children.append(ring)
             }
             for control in chips.trailing(options) {
                 (control as? Control)?.isEnabled = shown.isConnected
@@ -311,6 +314,7 @@ final class RemoteComposer {
             followUpButton.button.flyout = ComposerFollowUps.menu(
                 policy: shown.policy, returnMode: shown.returnMode, canSteer: true, keys: shown.send.keys, pause: pause
             ) { [weak self] mode in self?.send(mode) }
+            chips.hold(for: followUpButton.button.flyout)
             try? ToolTipService.setToolTip(followUpButton.button, "\(L10n.string("Queue or steer")) · "
                 + shown.policy.runningPlaceholder(preferred: shown.preferred, keys: shown.send.keys))
             followUpButton.button.visibility = .visible

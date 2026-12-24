@@ -147,6 +147,7 @@ final class ScheduleRunChoices {
     }
 
     private func draw() {
+        guard !chips.holdsForMenu() else { return }
         let next = toShow()
         shown = next
         rows[0].visibility = next.accounts.isEmpty ? .collapsed : .visible
