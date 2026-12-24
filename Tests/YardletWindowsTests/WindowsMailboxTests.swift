@@ -5,6 +5,8 @@ import XCTest
 private struct StillMailbox: MailAccountTransport {
     var listed: [MailFolder] = []
     var threads: [MailThreadSummary] = []
+    var junk: [MailThreadSummary] = []
+    var refusesChanges = false
     var failure: MailFailure?
 
     func folders() async throws -> [MailFolder] { listed }
@@ -12,10 +14,14 @@ private struct StillMailbox: MailAccountTransport {
         if let failure { throw failure }
         return MailPage(threads: threads, nextPageToken: nil)
     }
-    func list(_ folder: MailFolder, pageToken: String?) async throws -> MailPage { MailPage(threads: [], nextPageToken: nil) }
+    func list(_ folder: MailFolder, pageToken: String?) async throws -> MailPage {
+        MailPage(threads: folder.role == .spam ? junk : [], nextPageToken: nil)
+    }
     func search(_ query: String, pageToken: String?) async throws -> MailPage { MailPage(threads: [], nextPageToken: nil) }
     func thread(_ threadID: String) async throws -> MailThread { throw MailFailure(kind: .unavailable, message: threadID) }
-    func change(_ threadID: String, _ change: MailThreadChange) async throws {}
+    func change(_ threadID: String, _ change: MailThreadChange) async throws {
+        if refusesChanges { throw MailFailure(kind: .unavailable, message: "The server did not answer.") }
+    }
     func saveDraft(_ composition: MailComposition) async throws -> String { "draft" }
     func sendDraft(_ draftID: String) async throws -> MailSentDraft { throw MailFailure(kind: .unavailable, message: draftID) }
     func discardDraft(_ draftID: String) async throws {}
@@ -112,6 +118,62 @@ final class WindowsMailboxTests: XCTestCase {
         ])
         other.toggledAccounts = [first.id]
         XCTAssertEqual(MailFolderLine.lines(in: two, window: other).first, .account(first, folded: false))
+    }
+
+    func testReadingAndArchivingChangeTheUnreadNumbers() async throws {
+        let listed = [MailFolder(id: "INBOX", name: "Inbox", role: .inbox, unreadCount: 2),
+                      MailFolder(id: "Drafts", name: "Drafts", role: .drafts, unreadCount: 1),
+                      MailFolder(id: "Junk", name: "Junk", role: .spam, unreadCount: 1)]
+        let mail = [thread("one"), thread("two")], junk = [thread("offer")]
+        func numbers(_ center: MailboxCenter) -> [Int?] { center.folders[first.id]?.map(\.unreadCount) ?? [] }
+        let center = await center([(first, StillMailbox(listed: listed, threads: mail, junk: junk))])
+        XCTAssertEqual(center.unreadInInboxes, 2)
+        try await center.apply(.read(true), to: mail[0].id)
+        XCTAssertEqual(center.unreadInInboxes, 1)
+        try await center.apply(.read(true), to: mail[0].id)
+        XCTAssertEqual(center.unreadInInboxes, 1, "Mail that was read already doesn't count twice")
+        try await center.apply(.starred(true), to: mail[1].id)
+        XCTAssertEqual(center.unreadInInboxes, 1)
+        try await center.apply(.archived, to: mail[1].id)
+        XCTAssertEqual(numbers(center), [0, 1, 1])
+        try await center.apply(.read(false), to: mail[0].id)
+        XCTAssertEqual(center.unreadInInboxes, 1)
+        await center.load(.folder(accountID: first.id, folderID: "Junk"))
+        try await center.apply(.read(true), to: junk[0].id)
+        XCTAssertEqual(numbers(center), [1, 1, 0])
+
+        let refusing = await self.center([(first, StillMailbox(listed: listed, threads: mail, junk: junk, refusesChanges: true))])
+        for change in [MailThreadChange.read(true), .archived] {
+            do {
+                try await refusing.apply(change, to: mail[0].id)
+                XCTFail("The change was refused")
+            } catch {}
+            XCTAssertEqual(numbers(refusing), [2, 1, 1])
+        }
+    }
+
+    func testTheNumberOfDraftsIsNotCalledUnread() {
+        XCTAssertEqual(MailText.count(3, in: .drafts), L10n.format("%lld drafts", 3))
+        XCTAssertEqual(MailText.count(3, in: .inbox), L10n.format("%lld unread", 3))
+        XCTAssertEqual(MailText.count(3, in: nil), L10n.format("%lld unread", 3))
+        XCTAssertNil(MailText.count(0, in: .drafts))
+    }
+
+    func testADraftThatAnswersNothingIsANewMessage() async throws {
+        let center = await center([(first, WritingMailbox())])
+        var thread = draftThread()
+        let alone = try await center.composition(editing: thread.messages[0], in: thread)
+        XCTAssertEqual(alone.kind, .new)
+        XCTAssertEqual(alone.draftID, "server-d1")
+        var answering = thread.messages[0]
+        answering.references = "<first@example.org>"
+        let reply = try await center.composition(editing: answering, in: thread)
+        XCTAssertEqual(reply.kind, .reply)
+        thread.messages.insert(MailMessage(id: "m1", from: MailAddress(address: "jun@example.org"), to: [], cc: [],
+                                           date: Date(timeIntervalSince1970: 1_780_000_000), subject: "Offer", snippet: "",
+                                           text: "", html: nil, attachments: [], isDraft: false, isUnread: false), at: 0)
+        let answer = try await center.composition(editing: thread.messages[1], in: thread)
+        XCTAssertEqual(answer.kind, .reply)
     }
 
     func testAnAccountThatCannotBeReadSaysWhy() async {
@@ -401,6 +463,16 @@ final class WindowsMailboxTests: XCTestCase {
         XCTAssertEqual(rows.first, .mail(mail.count, isFirst: true))
         XCTAssertEqual(rows.dropFirst().map(\.id), mail.prefix(DeskLines.mail).map { "mail \(first.id.uuidString)/\($0.id.threadID)" })
         XCTAssertNil(DeskReading(desk, of: activity, layout: .two).sections[.today])
+    }
+
+    func testAMailAccountNamedByItsAddressIsNamedOnce() throws {
+        let url = try XCTUnwrap(URL(string: "imaps://imap.example.org"))
+        func name(_ name: String, _ account: String?) -> String {
+            ConnectorRecord(name: name, slug: "mail", serverURL: url, localService: .imapMail, account: account).displayName
+        }
+        XCTAssertEqual(name("dana@example.com", "Dana@example.com"), "dana@example.com")
+        XCTAssertEqual(name("Example Mail", "dana@example.com"), "Example Mail · dana@example.com")
+        XCTAssertEqual(name("Example Mail", nil), "Example Mail")
     }
 
     func testTheMailboxHasItsSwitchesOnWindows() {

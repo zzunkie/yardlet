@@ -129,7 +129,10 @@ struct ConnectorRecord: Codable, Equatable, Identifiable, Sendable {
 
     var offeredTools: [ToolJSON] { localService?.tools ?? tools }
 
-    var displayName: String { account.map { "\(name) · \($0)" } ?? name }
+    var displayName: String {
+        guard let account, account.caseInsensitiveCompare(name) != .orderedSame else { return name }
+        return "\(name) · \(account)"
+    }
 
     var usesRegisteredClient: Bool { oauthClientID?.isEmpty == false }
 

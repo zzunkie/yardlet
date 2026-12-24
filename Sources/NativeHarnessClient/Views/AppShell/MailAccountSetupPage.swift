@@ -174,7 +174,9 @@ struct MailAccountSetupPage: View {
                 let state = ConnectorSettingsState.make(record, in: center)
                 HStack(spacing: 8) {
                     Text(record.account ?? record.name).font(.callout.weight(.medium))
-                    Text(record.name).font(.caption).foregroundStyle(.secondary)
+                    if record.displayName != record.name {
+                        Text(record.name).font(.caption).foregroundStyle(.secondary)
+                    }
                     Circle().fill(state.color).frame(width: 7, height: 7)
                     Text(state.word).font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     if case .error(let reason) = state {

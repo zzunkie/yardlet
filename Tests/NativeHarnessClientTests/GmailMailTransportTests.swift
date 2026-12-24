@@ -172,6 +172,7 @@ final class GmailMailTransportTests: XCTestCase {
 
         var edited = try await center.composition(editing: draft, in: thread)
         XCTAssertEqual(edited.draftID, "d-q3")
+        XCTAssertEqual(edited.kind, .reply)
         XCTAssertEqual(edited.bcc, "boss@example.com")
         XCTAssertTrue(edited.keepsDraftFiles)
         edited.body = "금요일까지 회신드리겠습니다."

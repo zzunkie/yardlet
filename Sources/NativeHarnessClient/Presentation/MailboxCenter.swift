@@ -292,8 +292,14 @@ final class MailboxCenter {
             case .archived, .notSpam, .untrash:
                 _ = await reread(key.accountID, arrived: [])
                 for selection in folderLists.keys where selection.accountID == key.accountID { await load(selection) }
+                await recount(key.accountID)
             }
             throw Self.failure(error)
+        }
+        guard change == .notSpam || change == .untrash else { return }
+        Task { [weak self] in
+            await self?.reread(key.accountID, arrived: [])
+            await self?.recount(key.accountID)
         }
     }
 
@@ -339,7 +345,8 @@ final class MailboxCenter {
         let line = { (addresses: [MailAddress]) in addresses.map(MailComposition.formatted).joined(separator: ", ") }
         let answered = thread.messages.last { !$0.isDraft && $0.date <= message.date }
         let references = [answered?.references, answered?.messageID].compactMap { $0 }.joined(separator: " ")
-        var composition = MailComposition(accountID: key.accountID, kind: .reply, threadID: key.threadID, draftID: draftID,
+        let kind: MailComposition.Kind = answered == nil && (message.references ?? "").isEmpty ? .new : .reply
+        var composition = MailComposition(accountID: key.accountID, kind: kind, threadID: key.threadID, draftID: draftID,
                                           to: line(message.to), cc: line(message.cc), bcc: line(message.bcc),
                                           subject: message.subject, body: message.text, inReplyTo: answered?.messageID,
                                           references: references.isEmpty ? nil : references)
@@ -391,6 +398,7 @@ final class MailboxCenter {
                         let changes = try await transport.changes(since: cursor)
                         guard !Task.isCancelled else { return }
                         let read = changes.changed ? await self.reread(id, arrived: changes.arrivedThreadIDs) : true
+                        if changes.changed, !Task.isCancelled { await self.recount(id) }
                         if read, !Task.isCancelled { self.setCursor(changes.cursor, for: id) }
                     } else {
                         let cursor = try await transport.changeCursor()
@@ -437,6 +445,13 @@ final class MailboxCenter {
         return true
     }
 
+    private func recount(_ id: UUID) async {
+        guard let transport = transports[id] else { return }
+        let generation = generation
+        guard let list = try? await transport.folders(), generation == self.generation, folders[id] != list else { return }
+        folders[id] = list
+    }
+
     private func cursor(for id: UUID) -> String? {
         guard let defaults else { return memoryCursors[id.uuidString] }
         return (defaults.dictionary(forKey: MailboxPreference.cursorsKey) as? [String: String])?[id.uuidString]
@@ -476,8 +491,17 @@ final class MailboxCenter {
             }
             return list
         }
+        func count(_ list: [MailThreadSummary], as updated: [MailThreadSummary], in isFolder: (MailFolder) -> Bool) {
+            func isUnread(_ list: [MailThreadSummary]) -> Bool { list.first { $0.id == key }?.isUnread == true }
+            guard isUnread(list) != isUnread(updated),
+                  let index = folders[key.accountID]?.firstIndex(where: { $0.role != .drafts && isFolder($0) }),
+                  let unread = folders[key.accountID]?[index].unreadCount else { return }
+            folders[key.accountID]?[index].unreadCount = max(0, unread + (isUnread(updated) ? 1 : -1))
+        }
         if let inbox = inboxes[key.accountID] {
-            inboxes[key.accountID] = changed(inbox, leaves: change == .archived)
+            let updated = changed(inbox, leaves: change == .archived)
+            inboxes[key.accountID] = updated
+            count(inbox, as: updated) { $0.role == .inbox }
             merge()
         }
         for (selection, list) in folderLists where selection.accountID == key.accountID {
@@ -485,7 +509,9 @@ final class MailboxCenter {
             let leaves = (change == .notSpam && role == .spam) || (change == .untrash && role == .trash)
                 || (change == .archived && role == .inbox) || (change == .starred(false) && role == .starred)
             let updated = changed(list, leaves: leaves)
-            if updated != list { folderLists[selection] = updated }
+            guard updated != list else { continue }
+            folderLists[selection] = updated
+            count(list, as: updated) { selection == .folder(accountID: key.accountID, folderID: $0.id) && $0.role != .inbox }
         }
         if var thread = opened[key] {
             switch change {
@@ -496,9 +522,6 @@ final class MailboxCenter {
             case .archived, .notSpam, .untrash: break
             }
             opened[key] = thread
-        }
-        if change == .notSpam || change == .untrash {
-            Task { [weak self] in await self?.reread(key.accountID, arrived: []) }
         }
     }
 

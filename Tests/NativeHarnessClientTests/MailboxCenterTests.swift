@@ -73,6 +73,7 @@ final class MailboxCenterTests: XCTestCase {
         await center.refresh()
         center.startWatching()
         try await waitUntil { defaults.dictionary(forKey: MailboxPreference.cursorsKey)?.isEmpty == false }
+        let unread = center.unreadInInboxes
 
         let arrived = fixture.single(MailFixture.work.id, "thread-new", from: MailAddress(name: "Mina", address: "mina@acme.example"),
                                      date: .now.addingTimeInterval(2 * 86_400), subject: "Lunch on Friday?",
@@ -82,6 +83,9 @@ final class MailboxCenterTests: XCTestCase {
         XCTAssertEqual(told.map { $0.map(\.id.threadID) }, [["thread-new"]], "Only the thread mail arrived in is told")
         XCTAssertEqual(center.threads.first?.id.threadID, "thread-new", "The inbox was read again")
         XCTAssertTrue(center.hasUnseenMail, "No window shows the mailbox, so the Mail word is marked")
+        try await waitUntil { center.unreadInInboxes == unread + 1 }
+        try await center.apply(.read(true), to: arrived.summary.id)
+        XCTAssertEqual(center.unreadInInboxes, unread, "Reading mail takes it off the number")
         try await Task.sleep(for: .milliseconds(100))
         XCTAssertEqual(told.count, 1, "Nothing more arrived, so nothing more is told")
 
