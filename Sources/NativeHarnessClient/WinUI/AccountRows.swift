@@ -449,7 +449,7 @@ final class AccountEntryView {
         button.padding = Thickness(left: Self.usageInset, top: 2, right: Self.usageInset, bottom: 2)
         button.margin = Thickness(left: 0, top: 0, right: -Self.usageInset, bottom: 0)
         let flyout = Flyout()
-        flyout.content = AccountLimits.view(title: title, block: block)
+        InterfaceFonts.shared.fill(flyout, with: AccountLimits.view(title: title, block: block))
         follow(flyout)
         button.flyout = flyout
         controls.append(button)

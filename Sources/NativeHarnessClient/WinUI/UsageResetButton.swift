@@ -37,7 +37,7 @@ final class UsageResetButton {
         try? ToolTipService.setToolTip(button, L10n.string("Use a reset to restore this account's usage limits now"))
         card.width = 360
         card.spacing = 12
-        flyout.content = card
+        InterfaceFonts.shared.fill(flyout, with: card)
         button.flyout = flyout
         view.child = button
         view.horizontalAlignment = placement == .limitCard ? .left : .right

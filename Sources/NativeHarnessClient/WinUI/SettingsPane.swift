@@ -455,6 +455,8 @@ final class AppearanceSettings {
             YardletSetting.accent.id: group.append(SettingsGroup.row(title: YardletSetting.accent.title, control: colors.preset).row),
             setting.id: group.append(SettingsGroup.row(title: setting.title, control: size).row)
         ]
+        let font = PlatformAppearanceSettings.font
+        places[font.id] = group.append(SettingsGroup.row(title: font.title, control: colors.font).row)
         group.append(colors.view)
         places.merge(colors.places) { first, _ in first }
         let code = CodeFontSettings()

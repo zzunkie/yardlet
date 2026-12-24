@@ -24,7 +24,7 @@ final class TaskSuggestionOptionsFlyout {
         content.spacing = 10
         content.width = TaskSuggestionCard.popoverWidth
         flyout.placement = .bottomEdgeAlignedLeft
-        flyout.content = content
+        InterfaceFonts.shared.fill(flyout, with: content)
         flyout.closed.addHandler { [weak self] _, _ in
             guard let self, !self.isAsking, !self.flyout.isOpen else { return }
             self.generation += 1

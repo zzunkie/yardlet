@@ -297,7 +297,7 @@ final class TaskSuggestionCard {
         words.children.append(scroll)
         let flyout = Flyout()
         flyout.placement = .bottomEdgeAlignedLeft
-        flyout.content = words
+        InterfaceFonts.shared.fill(flyout, with: words)
         return flyout
     }
 

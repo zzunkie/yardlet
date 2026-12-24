@@ -14,6 +14,22 @@ enum ColorThemeSettings {
             }), keywords: preset.keywords)
     }()
 
+    static func font(_ choices: [InterfaceFont]) -> YardletSetting {
+        YardletSetting(id: "ui_font", section: .appearance, title: L10n.string("Interface font"),
+            values: .choices(choices.map { .init(value: $0.rawValue, title: $0.title) }),
+            storage: .app(read: {
+                let font = ColorTheme.current(in: $0.defaults).font
+                return (choices.contains(font) ? font : .system).rawValue
+            }, write: { context, raw in
+                guard let font = InterfaceFont(rawValue: raw), choices.contains(font) else {
+                    return L10n.string("Unknown font")
+                }
+                var theme = ColorTheme.current(in: context.defaults)
+                theme.font = font
+                return save(theme, in: context.defaults)
+            }), keywords: "font, typeface, serif")
+    }
+
     static let colors: [YardletSetting] = ThemeMode.allCases.flatMap { mode in
         ThemeField.allCases.map { field in
             YardletSetting(id: "\(mode.rawValue)_\(field.rawValue)_color", section: .appearance,

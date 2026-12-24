@@ -97,6 +97,7 @@ enum WindowsTheme {
         let theme = ColorTheme.current()
         guard always || theme != appliedColors else { return }
         appliedColors = theme
+        InterfaceFonts.shared.use(theme.font)
         let tones = WindowsColorTheme(theme, system: PlatformAppearanceSettings.systemAccent)
         let light = tones.light, dark = tones.dark
         for (color, light, dark) in [(accent, light.accent, dark.accent), (accentText, light.accentText, dark.accentText),
@@ -173,6 +174,14 @@ enum WindowsTheme {
         case .dark: .dark
         }
         if root.requestedTheme != theme { root.requestedTheme = theme }
+    }
+
+    static func readResourcesAgain() {
+        for root in requestedRoots.compactMap(\.root) {
+            let requested = root.requestedTheme
+            root.requestedTheme = root.actualTheme == .dark ? .light : .dark
+            root.requestedTheme = requested
+        }
     }
 
     private static func apply(dark: Bool) {

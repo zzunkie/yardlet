@@ -199,7 +199,7 @@ enum ComposerParts {
         flyout.closed.addHandler { _, _ in shown = nil }
         let content = details.element { try? shown?.hide() }
         content.width = 292
-        flyout.content = content
+        InterfaceFonts.shared.fill(flyout, with: content)
         button.flyout = flyout
         return button
     }
@@ -254,7 +254,6 @@ final class ComposerCard {
     private var modelLabel: ComposerParts.ControlLabel?
     private let metrics: Metrics
     private let shellBadge = Border()
-    private var chatFont: FontFamily?
     private(set) var isShellMode = false
     private static let shellFontSize: Double = 13
 
@@ -401,12 +400,11 @@ final class ComposerCard {
         shellBadge.visibility = isShellMode ? .visible : .collapsed
         var margin = metrics.text
         if isShellMode {
-            chatFont = field.fontFamily
             field.fontFamily = ConversationStyle.codeFont()
             try? shellBadge.measure(.init(width: .infinity, height: .infinity))
             margin.left = Double(shellBadge.desiredSize.width).rounded(.up) - metrics.text.right + 7
-        } else if let chatFont {
-            field.fontFamily = chatFont
+        } else {
+            try? field.clearValue(WinUI.Control.fontFamilyProperty)
         }
         field.margin = margin
         field.fontSize = isShellMode ? Self.shellFontSize : metrics.fontSize

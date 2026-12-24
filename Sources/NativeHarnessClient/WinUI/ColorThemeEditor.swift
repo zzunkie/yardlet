@@ -7,6 +7,7 @@ import WinUI
 @MainActor
 final class ColorThemeEditor {
     let preset: FrameworkElement
+    let font = Border()
     let view: StackPanel
     private(set) var places: [String: FrameworkElement] = [:]
 
@@ -17,6 +18,7 @@ final class ColorThemeEditor {
     private let dot = Ellipse()
     private let dotFill = SolidColorBrush(.paper(0))
     private var listedPreset: YardletAccentPreference?
+    private var listedFont: InterfaceFont?
     private var swatches: [Swatch] = []
     private let failures = StackPanel()
     private let save: Button
@@ -170,6 +172,10 @@ final class ColorThemeEditor {
             choiceTitle.text = draft.selectedPreset?.title ?? L10n.string("Custom")
             choice.flyout = menu(draft)
         }
+        if draft.font != listedFont {
+            listedFont = draft.font
+            font.child = fontChoice(draft.font)
+        }
         dotFill.color = UWP.Color(color(.accent, WindowsTheme.isDark ? .dark : .light))
         for swatch in swatches { swatch.fill.color = UWP.Color(color(swatch.field, swatch.mode)) }
         failures.children.clear()
@@ -181,6 +187,17 @@ final class ColorThemeEditor {
         failures.visibility = model.failures.isEmpty ? .collapsed : .visible
         save.isEnabled = draft != saved
         reset.isEnabled = draft != ColorTheme() || saved != ColorTheme()
+    }
+
+    private func fontChoice(_ font: InterfaceFont) -> FrameworkElement {
+        SettingsGroup.choice(named: PlatformAppearanceSettings.font.title,
+                             options: InterfaceFont.onWindows.map { ($0.rawValue, $0.title) },
+                             selected: font.onWindows.rawValue) { [weak self] value in
+            guard let font = InterfaceFont(rawValue: value) else { return }
+            self?.listedFont = font
+            self?.model.draft.font = font
+            self?.log.write("colors: font \(value)")
+        }
     }
 
     private func menu(_ draft: ColorTheme) -> MenuFlyout {

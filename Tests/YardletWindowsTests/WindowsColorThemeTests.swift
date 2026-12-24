@@ -108,4 +108,25 @@ final class WindowsColorThemeTests: XCTestCase {
         XCTAssertNil(lastProblem)
         XCTAssertNil(defaults.data(forKey: ColorTheme.key))
     }
+
+    func testTheInterfaceFontOffersWhatWindowsHas() async throws {
+        let context = YardletSettingsContext(defaults: defaults)
+        let font = try XCTUnwrap(YardletSettingCatalog.setting("ui_font"))
+        XCTAssertEqual(font.choices.map(\.value), ["system", "serif"])
+        let problem = await font.set("serif", in: context)
+        XCTAssertNil(problem)
+        XCTAssertEqual(ColorTheme.current(in: defaults).font, .serif)
+        let refusal = await font.set("rounded", in: context)
+        XCTAssertNotNil(refusal)
+        XCTAssertEqual(font.value(in: context), "serif")
+        ColorTheme(font: .rounded).persist(in: defaults)
+        XCTAssertEqual(font.value(in: context), "system")
+    }
+
+    func testTheSerifFontBringsTheLettersOfTheShownLanguage() {
+        XCTAssertNil(InterfaceFont.system.windowsFamilies(language: "ko"))
+        XCTAssertNil(InterfaceFont.rounded.windowsFamilies(language: "en"))
+        XCTAssertEqual(InterfaceFont.serif.windowsFamilies(language: "ko"), "Cambria, Batang, Yu Mincho, SimSun")
+        XCTAssertEqual(InterfaceFont.serif.windowsFamilies(language: "zh-Hans"), "Cambria, SimSun, Batang, Yu Mincho")
+    }
 }

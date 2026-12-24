@@ -211,6 +211,9 @@ interface font in a single action. It also clears a preset saved by an earlier v
 is stored in app preferences. The agent can set `light_accent_color`, `light_background_color`,
 `light_text_color` and their `dark_` counterparts to an opaque sRGB `#RRGGBB` or `default`.
 A color set to `default` inherits from the selected preset. The interface font setting is `ui_font`.
+Windows offers **System** and **Serif** (Cambria, with a serif for the language's own letters); it has no rounded
+font of its own. `InterfaceFonts` gives the font to each window's root and to WinUI's controls, so open windows
+change in place. Menus keep the system font, as on the Mac.
 
 The settings page and `update_setting` validate the same candidate palette before writing it.
 Primary text requires 4.5:1 against its background. Accent requires 3:1. These checks include the

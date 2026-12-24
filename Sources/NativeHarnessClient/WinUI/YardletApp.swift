@@ -68,6 +68,7 @@ final class YardletApp: XamlApplication {
     override func launched() {
         let console = WindowsConsole.makeHidden()
         let (window, updater, tray, closeToTray, links, activeCounter, workActivity, quit) = MainActor.assumeIsolated {
+            InterfaceFonts.shared.use(ColorTheme.current().font)
             let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
             PrivateFeedbackContext.installedVersion = updater?.currentVersion
             let attention = WindowsApplicationAttention()

@@ -60,17 +60,34 @@ final class InterfaceScale {
 final class ScaledWindowRoot {
     let view = Grid()
     private let root: FrameworkElement
+    private let host: ContentControl
     private let transform = ScaleTransform()
     private var scale = 1.0
     private var generation = 0
+    private var fontGeneration = 0
     private let onChange: (Double) -> Void
 
     init(root: FrameworkElement, onChange: @escaping (Double) -> Void) {
         self.root = root
         self.onChange = onChange
-        view.children.append(root)
+        host = InterfaceFonts.shared.host(root)
+        view.children.append(host)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
         follow()
+        followFont()
+    }
+
+    private func followFont() {
+        fontGeneration += 1
+        let current = fontGeneration
+        withObservationTracking {
+            InterfaceFonts.shared.give(to: host)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.fontGeneration == current else { return }
+                self.followFont()
+            }
+        }
     }
 
     private func follow() {
