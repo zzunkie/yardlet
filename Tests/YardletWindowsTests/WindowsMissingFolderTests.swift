@@ -57,4 +57,15 @@ final class WindowsMissingFolderTests: XCTestCase {
                                          isRecreating: false, recreateWorktree: none, recreateFolder: none, archiveTask: none)
         XCTAssertEqual(notice.actions.map(\.title), ["Recreate empty folder", "Archive this task"].map { L10n.string($0) })
     }
+
+    func testALongFolderPathKeepsItsOwnName() {
+        func parts(_ path: String) -> [String] {
+            let (start, name) = ProjectFolderList.split(path)
+            return [start, name]
+        }
+        XCTAssertEqual(parts(#"C:\src\yardlet"#), [#"C:\src"#, #"\yardlet"#])
+        XCTAssertEqual(parts(#"C:\src\"#), ["C:", #"\src\"#])
+        XCTAssertEqual(parts(#"C:\"#), [#"C:\"#, ""])
+        XCTAssertEqual(parts("notes"), ["notes", ""])
+    }
 }

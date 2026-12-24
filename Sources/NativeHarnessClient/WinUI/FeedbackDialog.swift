@@ -20,6 +20,8 @@ final class FeedbackDialog {
     private let tooLong = FeedbackDialog.problem()
     private let badEmail = FeedbackDialog.problem(L10n.string("Enter an email address, or leave it empty."))
     private let status = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary)
+    private let sending = ConversationStyle.spinner(size: 14)
+    private lazy var statusRow = ConversationStyle.marked(sending, status, spacing: 0)
     private var reads = 0
     private var discards = false
 
@@ -97,7 +99,8 @@ final class FeedbackDialog {
             editor.children.append(summary)
         }
         makeIncluded()
-        editor.children.append(status)
+        sending.margin = Thickness(left: 0, top: 1, right: 6, bottom: 0)
+        editor.children.append(statusRow)
         editor.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args, let press = TaskKeys.terminalPress(args.key.rawValue), press.control,
                   press.key == UWP.VirtualKey.enter.rawValue else { return }
@@ -196,9 +199,17 @@ final class FeedbackDialog {
             return
         }
         showsEditor = false
-        let line = ConversationStyle.text(words)
+        let line = form.state == .sent ? Self.sentLine(words) : ConversationStyle.text(words)
         line.width = Self.width
         dialog.content = line
+    }
+
+    private static func sentLine(_ words: String) -> FrameworkElement {
+        let mark = ConversationStyle.icon("\u{E930}", size: 16, brush: ConversationStyle.green.solid.brush)
+        mark.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
+        let line = ConversationStyle.marked(mark, ConversationStyle.text(words, tone: .secondary), spacing: 8)
+        line.margin = Thickness(left: 0, top: 24, right: 0, bottom: 24)
+        return line
     }
 
     private var showsEditor = false
@@ -206,7 +217,8 @@ final class FeedbackDialog {
     private func showStatus(_ words: String, failed: Bool) {
         status.text = words
         status.foreground = failed ? ConversationStyle.red.solid.brush : WindowsTheme.secondaryText.brush
-        status.visibility = words.isEmpty ? .collapsed : .visible
+        ConnectorSetupParts.show(statusRow, when: !words.isEmpty)
+        ConnectorSetupParts.show(sending, when: form.state == .sending)
     }
 
     private func primaryPressed(_ args: ContentDialogButtonClickEventArgs?) {

@@ -11,6 +11,7 @@ final class TaskActions {
     private let log: QAEventLog
     private let host: () -> UIElement?
     private let windowHandle: () -> UInt64
+    private var editedFolders: ProjectFolderList?
     var onMovedToProject: (Project) -> Void = { _ in }
     var onNewNestedTask: (SessionRecord) -> Void = { _ in }
     var onBackToConversation: (UUID) -> Void = { _ in }
@@ -664,48 +665,30 @@ final class TaskActions {
 
     func edit(_ group: WorkspaceGroup) {
         guard let model, let id = group.project?.id, let project = model.projects.project(id: id) else { return }
-        let content = StackPanel()
-        content.spacing = 12
-        content.minWidth = 420
         let name = TextBox()
-        name.header = L10n.string("Project name")
+        name.header = SettingsGroup.text(L10n.string("Project name"))
         name.text = project.name
         try? AutomationProperties.setName(name, L10n.string("Project name"))
-        content.children.append(name)
-        let foldersTitle = Self.text(L10n.string("Root folders"))
-        foldersTitle.fontWeight = UWP.FontWeight(weight: 600)
-        content.children.append(foldersTitle)
-        let folders = StackPanel()
-        folders.spacing = 4
-        content.children.append(folders)
-        let note = Self.text(L10n.string("A task runs in the primary folder. The other folders are passed to the harness."))
-        note.foreground = WindowsTheme.secondaryText.brush
-        note.fontSize = 12
-        content.children.append(note)
-        let add = Button()
-        add.content = L10n.string("Add folder…")
-        content.children.append(add)
+        let folders = ProjectFolderList()
+        editedFolders = folders
+        let content = ConnectorSetupParts.column(spacing: ProjectFolderList.spacing, [name, folders.view])
+        content.width = ProjectFolderList.width
         if let instructions = model.yardletInstructions {
             content.children.append(ProjectInstructions.section(instructions, for: id))
         }
-
-        func showFolders() {
-            folders.children.clear()
-            guard let project = model.projects.project(id: id) else { return }
-            for root in project.roots {
-                folders.children.append(folderRow(root, isPrimary: Project.isSamePath(root, project.primaryRoot), project: id,
-                                                  changed: showFolders))
+        folders.onChange = { [weak self] change in
+            switch change {
+            case .add:
+                Task { @MainActor in self?.addFolders(to: id) }
+            case let .makePrimary(folder):
+                _ = self?.model?.projects.setPrimaryRoot(folder, for: id)
+                self?.showFolders(of: id)
+            case let .remove(folder):
+                _ = self?.model?.projects.removeRoot(folder, from: id)
+                self?.showFolders(of: id)
             }
         }
-        add.click.addHandler { [weak self] _, _ in
-            Task { @MainActor in
-                guard let self, let chosen = WindowsFolderPicker.chooseItems(
-                    window: self.windowHandle(), title: L10n.string("Add folder"), folders: true) else { return }
-                for folder in chosen { _ = model.projects.addRoot(folder.standardizedFileURL, to: id) }
-                showFolders()
-            }
-        }
-        showFolders()
+        showFolders(of: id)
         ask(title: L10n.string("Edit project"), content: content, confirm: L10n.string("Done"), isDefault: true,
             cancels: false) {
             let words = name.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -714,47 +697,19 @@ final class TaskActions {
         }
     }
 
-    private func folderRow(_ root: URL, isPrimary: Bool, project id: UUID, changed: @escaping @MainActor () -> Void)
-        -> UIElement {
-        let row = Grid()
-        row.columnSpacing = 8
-        for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto),
-                      GridLength(value: 0, gridUnitType: .auto)] {
-            let column = ColumnDefinition()
-            column.width = width
-            row.columnDefinitions.append(column)
-        }
-        let path = Self.text(root.nativePath)
-        path.textWrapping = .noWrap
-        path.textTrimming = .characterEllipsis
-        path.verticalAlignment = .center
-        row.children.append(path)
-        if isPrimary {
-            let primary = Self.text(L10n.string("Primary folder"))
-            primary.foreground = WindowsTheme.secondaryText.brush
-            primary.fontSize = 12
-            primary.verticalAlignment = .center
-            try? Grid.setColumn(primary, 1)
-            row.children.append(primary)
-        } else {
-            let makePrimary = Button()
-            makePrimary.content = L10n.string("Make primary")
-            makePrimary.click.addHandler { [weak self] _, _ in
-                _ = self?.model?.projects.setPrimaryRoot(root, for: id)
-                changed()
-            }
-            try? Grid.setColumn(makePrimary, 1)
-            row.children.append(makePrimary)
-            let remove = Button()
-            remove.content = L10n.string("Remove folder")
-            remove.click.addHandler { [weak self] _, _ in
-                _ = self?.model?.projects.removeRoot(root, from: id)
-                changed()
-            }
-            try? Grid.setColumn(remove, 2)
-            row.children.append(remove)
-        }
-        return row
+    private func addFolders(to id: UUID) {
+        guard let model, let chosen = WindowsFolderPicker.chooseItems(
+            window: windowHandle(), title: L10n.string("Add folder"), folders: true) else { return }
+        for folder in chosen { _ = model.projects.addRoot(folder.standardizedFileURL, to: id) }
+        showFolders(of: id)
+    }
+
+    private func showFolders(of id: UUID) {
+        guard let project = model?.projects.project(id: id) else { return }
+        editedFolders?.show(project.roots.map { root in
+            let isPrimary = Project.isSamePath(root, project.primaryRoot)
+            return .init(folder: root, isPrimary: isPrimary, canMakePrimary: !isPrimary, canRemove: !isPrimary)
+        })
     }
 
     private func ask(title: String, content: UIElement, confirm: String, isDefault: Bool = false, cancels: Bool = true,

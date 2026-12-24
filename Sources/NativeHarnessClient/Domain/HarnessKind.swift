@@ -35,6 +35,10 @@ struct HarnessKind: RawRepresentable, Codable, Hashable, Identifiable, Sendable 
         HarnessCatalog.descriptor(for: self)?.displayName ?? rawValue
     }
 
+    var shortDisplayName: String {
+        HarnessCatalog.descriptor(for: self)?.shortName ?? displayName
+    }
+
     var symbolName: String {
         HarnessCatalog.descriptor(for: self)?.symbolName ?? "puzzlepiece.extension"
     }

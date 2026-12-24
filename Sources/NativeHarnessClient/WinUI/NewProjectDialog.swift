@@ -5,11 +5,10 @@ import WinUI
 
 @MainActor
 final class NewProjectDialog {
-    private static let width: Double = 460
     private let request: NewProjectRequest
     private let windowHandle: () -> UInt64
     private let name = TextBox()
-    private let folders = StackPanel()
+    private let folders = ProjectFolderList()
     private var otherRoots: [URL]
 
     init(request: NewProjectRequest, windowHandle: @escaping () -> UInt64) {
@@ -19,10 +18,7 @@ final class NewProjectDialog {
     }
 
     func show(in owner: FrameworkElement, create: @escaping @MainActor (String, [URL]) -> Void) {
-        let content = StackPanel()
-        content.spacing = 12
-        content.width = Self.width
-        name.header = L10n.string("Project name")
+        name.header = SettingsGroup.text(L10n.string("Project name"))
         name.text = request.name
         try? AutomationProperties.setName(name, L10n.string("Project name"))
         name.loaded.addHandler { sender, _ in
@@ -30,13 +26,9 @@ final class NewProjectDialog {
             try? field.selectAll()
             _ = try? field.focus(.programmatic)
         }
-        content.children.append(name)
-        content.children.append(SettingsGroup.text(L10n.string("Root folders"), isTitle: true))
-        folders.spacing = 4
-        content.children.append(folders)
-        content.children.append(SettingsGroup.text(
-            L10n.string("A task runs in the primary folder. The other folders are passed to the harness.")))
-        content.children.append(SettingsGroup.button(L10n.string("Add folder…")) { [weak self] in self?.addFolder() })
+        let content = ConnectorSetupParts.column(spacing: ProjectFolderList.spacing, [name, folders.view])
+        content.width = ProjectFolderList.width
+        folders.onChange = { [weak self] in self?.change($0) }
         draw()
 
         let dialog = ContentDialog()
@@ -52,6 +44,15 @@ final class NewProjectDialog {
         }
     }
 
+    private func change(_ change: ProjectFolderList.Change) {
+        switch change {
+        case .add: addFolder()
+        case let .remove(folder): otherRoots.removeAll { Project.isSamePath($0, folder) }
+        case .makePrimary: return
+        }
+        draw()
+    }
+
     private func addFolder() {
         guard let chosen = WindowsFolderPicker.chooseItems(window: windowHandle(), title: L10n.string("Add folder"), folders: true)
         else { return }
@@ -59,40 +60,11 @@ final class NewProjectDialog {
         where !Project.isSamePath(folder, request.primaryRoot) && !otherRoots.contains(where: { Project.isSamePath($0, folder) }) {
             otherRoots.append(folder)
         }
-        draw()
     }
 
     private func draw() {
-        folders.children.clear()
-        folders.children.append(row(request.primaryRoot, end: Self.primaryMark()))
-        for root in otherRoots {
-            let remove = request.canRemove(root) ? SettingsGroup.button(L10n.string("Remove folder")) { [weak self] in
-                self?.otherRoots.removeAll { Project.isSamePath($0, root) }
-                self?.draw()
-            } : nil
-            folders.children.append(row(root, end: remove))
-        }
-    }
-
-    private func row(_ root: URL, end: FrameworkElement?) -> Grid {
-        let row = Grid()
-        row.columnSpacing = 8
-        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
-        let path = SettingsGroup.text(root.nativePath)
-        path.textWrapping = .noWrap
-        path.textTrimming = .characterEllipsis
-        path.verticalAlignment = .center
-        try? ToolTipService.setToolTip(path, root.nativePath)
-        row.children.append(path)
-        if let end {
-            end.verticalAlignment = .center
-            try? Grid.setColumn(end, 1)
-            row.children.append(end)
-        }
-        return row
-    }
-
-    private static func primaryMark() -> TextBlock {
-        SettingsGroup.text(L10n.string("Primary folder"))
+        folders.show([.init(folder: request.primaryRoot, isPrimary: true)] + otherRoots.map {
+            .init(folder: $0, canRemove: request.canRemove($0))
+        })
     }
 }

@@ -3301,16 +3301,6 @@ struct MainWindow: View {
     }
 }
 
-
-
-
-
-extension HarnessKind {
-    var shortDisplayName: String {
-        HarnessCatalog.descriptor(for: self)?.shortName ?? displayName
-    }
-}
-
 extension HarnessTransportKind {
     var displayName: String {
         switch self {

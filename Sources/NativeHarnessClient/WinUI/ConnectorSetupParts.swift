@@ -79,6 +79,17 @@ enum ConnectorSetupParts {
         return line(spacing: 14, links.map { link($0.title, url: $0.url) })
     }
 
+    static func wordButton(_ title: String, weight: UInt16 = 400, action: @escaping @MainActor () -> Void) -> Button {
+        let button = Button()
+        ComposerParts.styleFlat(button)
+        button.content = title
+        button.fontSize = 12
+        button.fontWeight = UWP.FontWeight(weight: weight)
+        button.padding = Thickness(left: 6, top: 3, right: 6, bottom: 4)
+        button.click.addHandler { _, _ in action() }
+        return button
+    }
+
     static func onEnter(_ field: WinUI.Control, _ perform: @escaping @MainActor () -> Bool) {
         field.keyDown.addHandler { _, args in
             guard let args, args.key == .enter, perform() else { return }

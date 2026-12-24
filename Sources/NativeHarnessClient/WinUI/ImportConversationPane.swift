@@ -11,14 +11,17 @@ final class ImportConversationPane {
     private let log: QAEventLog
     private let windowHandle: () -> UInt64
     private let stack = StackPanel()
-    private let harnessRow = StackPanel()
+    private let segments = Border()
     private let pickers = StackPanel()
     private let searchRow = Grid()
     private let searchField = TextBox()
-    private let searchButton = Button()
+    private let searchButton = ConversationStyle.compactButton(L10n.string("Search"))
     private let list = StackPanel()
-    private let loadMoreButton = Button()
-    private let status = TextBlock()
+    private let scroller = ScrollViewer()
+    private let loadMoreButton = ConversationStyle.compactButton(L10n.string("Load more history"))
+    private let status = ImportListParts.warning("")
+    private let openNote = ImportListParts.detail(L10n.string(
+        "A conversation still open in another app can be read here, and continues here once you close it there."))
     private var dialog: ContentDialog?
 
     private var harnesses: [HarnessKind] = []
@@ -56,18 +59,11 @@ final class ImportConversationPane {
     private func make() {
         stack.spacing = 14
         stack.width = 612
-        let explanation = Self.text(L10n.string("Continue a conversation started in another app or CLI. Its history stays where it is."))
-        explanation.foreground = WindowsTheme.secondaryText.brush
-        stack.children.append(explanation)
-
-        let segments = Border()
+        stack.children.append(ImportListParts.introduction(L10n.string(
+            "Continue a conversation started in another app or CLI. Its history stays where it is.")))
         segments.background = WindowsTheme.subtleFill.brush
         segments.cornerRadius = ComposerParts.corners(8)
         segments.padding = Thickness(left: 2, top: 2, right: 2, bottom: 2)
-        segments.horizontalAlignment = .left
-        harnessRow.orientation = .horizontal
-        harnessRow.spacing = 2
-        segments.child = harnessRow
         stack.children.append(segments)
 
         pickers.orientation = .horizontal
@@ -75,21 +71,14 @@ final class ImportConversationPane {
         stack.children.append(pickers)
         makeSearch()
 
-        list.spacing = 2
-        ListKeys.move(in: list, from: searchField)
-        let scroll = ScrollViewer()
-        scroll.height = 300
-        scroll.content = list
-        stack.children.append(scroll)
-        loadMoreButton.content = L10n.string("Load more history")
-        loadMoreButton.visibility = .collapsed
+        ImportListParts.place(list, in: scroller, named: L10n.string("Import conversation"), height: 300, search: searchField)
+        stack.children.append(scroller)
+        loadMoreButton.horizontalAlignment = .center
+        loadMoreButton.margin = Thickness(left: 0, top: 10, right: 0, bottom: 10)
         loadMoreButton.click.addHandler { [weak self] _, _ in self?.loadMore() }
-        stack.children.append(loadMoreButton)
-        status.textWrapping = .wrap
-        status.foreground = ComposerParts.red.brush
+        showProblem(nil)
         stack.children.append(status)
-        let note = Self.detail(L10n.string("A conversation still open in another app can be read here, and continues here once you close it there."))
-        stack.children.append(note)
+        stack.children.append(openNote)
     }
 
     private var searches: Bool { CodexHistorySearchProjection.searches(harness) }
@@ -99,9 +88,7 @@ final class ImportConversationPane {
     private func makeSearch() {
         searchRow.columnSpacing = 8
         SidebarStyle.columns(searchRow, [SidebarStyle.star, SidebarStyle.auto])
-        let name = L10n.string("Search Codex history")
-        searchField.placeholderText = name
-        try? AutomationProperties.setName(searchField, name)
+        let field = SearchRow.style(searchField, words: L10n.string("Search Codex history"))
         try? AutomationProperties.setHelpText(searchField, L10n.string("Searches Codex history when submitted."))
         searchField.textChanged.addHandler { [weak self] _, _ in self?.showSearchable() }
         searchField.keyDown.addHandler { [weak self] _, args in
@@ -117,10 +104,9 @@ final class ImportConversationPane {
             default: break
             }
         }
-        searchButton.content = L10n.string("Search")
         searchButton.click.addHandler { [weak self] _, _ in self?.submitSearch() }
         try? Grid.setColumn(searchButton, 1)
-        searchRow.children.append(searchField)
+        searchRow.children.append(field)
         searchRow.children.append(searchButton)
         stack.children.append(searchRow)
         showSearchable()
@@ -151,6 +137,7 @@ final class ImportConversationPane {
         dialog.title = L10n.string("Import conversation")
         dialog.closeButtonText = L10n.string("Done")
         dialog.place(over: root)
+        scroller.height = min(300, max(140, Double(root.size.height) - 420))
         _ = dialog.resources?.insert("ContentDialogMaxWidth", 700.0)
         dialog.content = stack
         dialog.closed.addHandler { [weak self] _, _ in
@@ -188,8 +175,8 @@ final class ImportConversationPane {
     }
 
     private func showHarnesses() {
-        harnessRow.children.clear()
-        for kind in harnesses {
+        let isLong = harnesses.count > 3
+        let choices = harnesses.map { kind -> Button in
             let chosen = kind == harness
             let button = Button()
             ComposerParts.styleFlat(button, rest: chosen ? WindowsTheme.elevated.brush : nil,
@@ -202,14 +189,17 @@ final class ImportConversationPane {
                 icon.verticalAlignment = .center
                 row.children.append(icon)
             }
-            row.children.append(ComposerParts.label(kind.displayName, size: 13,
+            row.children.append(ComposerParts.label(isLong ? kind.shortDisplayName : kind.displayName, size: 13,
                                                     color: chosen ? WindowsTheme.text : WindowsTheme.secondaryText,
                                                     weight: chosen ? 600 : 400))
             button.content = row
             try? AutomationProperties.setName(button, kind.displayName)
             button.click.addHandler { [weak self] _, _ in self?.choose(kind) }
-            harnessRow.children.append(button)
+            return button
         }
+        segments.horizontalAlignment = isLong ? .stretch : .left
+        segments.child = isLong ? WrappingRow(spacing: 2, choices).view : ConversationStyle.row(choices, spacing: 2)
+        ConnectorSetupParts.show(openNote, when: ImportableConversation.canBeOpenElsewhere(harness))
     }
 
     private func choose(_ kind: HarnessKind) {
@@ -331,7 +321,7 @@ final class ImportConversationPane {
         listGeneration += 1
         let generation = listGeneration
         page = ImportableConversationPage(conversations: [])
-        status.text = ""
+        showProblem(nil)
         guard let folder else {
             isLoading = false
             showRows()
@@ -350,7 +340,7 @@ final class ImportConversationPane {
                 log.write("import conversations: \(found.conversations.map(\.title).joined(separator: " | "))")
             } catch {
                 guard generation == listGeneration else { return }
-                status.text = error.localizedDescription
+                showProblem(error.localizedDescription)
                 log.write("import list failed: \(error.localizedDescription)")
             }
             isLoading = false
@@ -378,53 +368,46 @@ final class ImportConversationPane {
                 showRows()
             } catch {
                 guard generation == listGeneration else { return }
-                status.text = error.localizedDescription
+                showProblem(error.localizedDescription)
             }
         }
+    }
+
+    private func showProblem(_ words: String?) {
+        ConnectorSetupParts.show(words, in: status)
     }
 
     private func showRows() {
         list.children.clear()
         if isLoading {
-            list.children.append(Self.detail(L10n.string("Loading…")))
+            list.children.append(ImportListParts.loading())
         } else if folder != nil, page.conversations.isEmpty, status.text.isEmpty {
-            list.children.append(Self.detail(L10n.string(search.isEmpty ? "No conversations in this folder."
-                                                            : "No matching Codex history")))
+            list.children.append(ImportListParts.empty(L10n.string(search.isEmpty ? "No conversations in this folder."
+                                                                       : "No matching Codex history")))
         }
         let now = Date()
         for conversation in page.conversations { list.children.append(row(conversation, now: now)) }
-        loadMoreButton.visibility = page.nextCursor != nil && !isLoading ? .visible : .collapsed
+        if page.nextCursor != nil, !isLoading { list.children.append(loadMoreButton) }
     }
 
     private func row(_ conversation: ImportableConversation, now: Date) -> Button {
         let words = StackPanel()
         words.spacing = 2
-        words.children.append(ComposerParts.label(conversation.title, size: 14, color: WindowsTheme.text))
+        words.children.append(ComposerParts.label(conversation.title, color: WindowsTheme.text))
         if let snippet = conversation.snippet, !snippet.isEmpty, snippet != conversation.title {
             words.children.append(highlighted(snippet))
         }
         let updated = conversation.updatedAt == .distantPast ? ""
             : now.timeIntervalSince(conversation.updatedAt) < 60 ? RelativeTime.now()
             : RelativeTime.ago(conversation.updatedAt, relativeTo: now)
-        if !updated.isEmpty { words.children.append(Self.detail(updated)) }
+        if !updated.isEmpty { words.children.append(ComposerParts.label(updated, size: 11, weight: 400)) }
         let content = Grid()
         content.columnSpacing = 12
-        let wordsColumn = ColumnDefinition()
-        wordsColumn.width = GridLength(value: 1, gridUnitType: .star)
-        let markColumn = ColumnDefinition()
-        markColumn.width = GridLength(value: 0, gridUnitType: .auto)
-        content.columnDefinitions.append(wordsColumn)
-        content.columnDefinitions.append(markColumn)
+        SidebarStyle.columns(content, [SidebarStyle.star, SidebarStyle.auto])
         content.children.append(words)
-        let imported = model.existingTask(for: conversation, connection: account?.connection) != nil
-        let mark = importingID == conversation.id ? L10n.string("Loading…")
-            : imported ? L10n.string("Open")
-            : conversation.isOpenElsewhere ? L10n.string("Open in another app") : nil
-        if let mark {
-            let text = Self.detail(mark)
-            text.verticalAlignment = .center
-            try? Grid.setColumn(text, 1)
-            content.children.append(text)
+        if let mark = mark(on: conversation) {
+            try? Grid.setColumn(mark, 1)
+            content.children.append(mark)
         }
         let button = Button()
         ComposerParts.styleFlat(button, radius: 8)
@@ -439,8 +422,15 @@ final class ImportConversationPane {
         return button
     }
 
+    private func mark(on conversation: ImportableConversation) -> FrameworkElement? {
+        guard importingID != conversation.id else { return ConversationStyle.spinner(size: 16) }
+        let isImported = model.existingTask(for: conversation, connection: account?.connection) != nil
+        guard isImported || conversation.isOpenElsewhere else { return nil }
+        return ComposerParts.label(L10n.string(isImported ? "Open" : "Open in another app"), size: 11, weight: 400)
+    }
+
     private func highlighted(_ snippet: String) -> TextBlock {
-        let block = Self.detail("")
+        let block = ImportListParts.detail("")
         block.maxLines = 2
         block.textTrimming = .characterEllipsis
         for segment in CodexHistorySearchProjection.segments(snippet, query: search) {
@@ -458,7 +448,7 @@ final class ImportConversationPane {
     private func importConversation(_ conversation: ImportableConversation) {
         guard importingID == nil else { return }
         importingID = conversation.id
-        status.text = ""
+        showProblem(nil)
         showRows()
         let connection = account?.connection
         let selection = search.isEmpty ? nil : CodexHistorySearchSelection(
@@ -472,24 +462,10 @@ final class ImportConversationPane {
                 onImported?()
             } else {
                 let failure = model.bootstrapError ?? L10n.string("The conversation could not be imported.")
-                status.text = failure
+                showProblem(failure)
                 log.write("import failed: \(failure)")
             }
             showRows()
         }
-    }
-
-    private static func text(_ words: String) -> TextBlock {
-        let block = TextBlock()
-        block.text = words
-        block.textWrapping = .wrap
-        return block
-    }
-
-    private static func detail(_ words: String) -> TextBlock {
-        let block = text(words)
-        block.fontSize = 12
-        block.foreground = WindowsTheme.secondaryText.brush
-        return block
     }
 }

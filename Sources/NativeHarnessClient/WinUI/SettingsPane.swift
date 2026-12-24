@@ -640,9 +640,10 @@ final class SettingsGroup {
         return picker(named: name, options: options, selected: selected, pick: pick)
     }
 
-    static func picker(named name: String, options: [(value: String, title: String)], selected: String,
+    static func picker(named name: String, options: [(value: String, title: String)], selected: String, limit: Double = 220,
                        pick: @escaping @MainActor (String) -> Void) -> Button {
-        let (control, title) = choiceControl(named: name, title: options.first { $0.value == selected }?.title ?? "")
+        let (control, title) = choiceControl(named: name, title: options.first { $0.value == selected }?.title ?? "",
+                                             limit: limit)
         let menu = MenuFlyout()
         for option in options {
             let item = RadioMenuFlyoutItem()

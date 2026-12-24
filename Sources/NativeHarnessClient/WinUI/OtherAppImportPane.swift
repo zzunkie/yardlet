@@ -15,6 +15,7 @@ final class OtherAppImportPane {
     private let scroller = ScrollViewer()
     private let list = StackPanel()
     private let errors = StackPanel()
+    private let bar = Border()
     private let status = ImportListParts.detail("")
     private var dialog: ContentDialog?
     private var listing = OtherAppConversations()
@@ -29,6 +30,7 @@ final class OtherAppImportPane {
     private var generation = 0
     private var accounts: [HarnessKind: String] = [:]
     private static let step = 80
+    private static let barWidth: Double = 160
     private static let withAccounts: [HarnessKind] = [.claudeCode, .codex]
 
     private enum Row {
@@ -65,7 +67,11 @@ final class OtherAppImportPane {
         stack.children.append(scroller)
         errors.spacing = 4
         stack.children.append(errors)
-        stack.children.append(status)
+        bar.width = Self.barWidth
+        bar.height = 4
+        bar.cornerRadius = ConversationStyle.corners(2)
+        bar.background = WindowsTheme.selectedFill.brush
+        stack.children.append(ConnectorSetupParts.line(spacing: 10, [bar, status]))
     }
 
     func present(over owner: FrameworkElement) {
@@ -148,15 +154,17 @@ final class OtherAppImportPane {
     private func showPickers() {
         pickers.children.clear()
         let names = [L10n.string("Claude account"), L10n.string("Codex account")]
-        for (harness, name) in zip(Self.withAccounts, names) {
-            let choices = model.connections.importChoices(for: harness)
-            guard choices.count > 1 else { continue }
+        let shown = zip(Self.withAccounts, names).map { ($0, $1, model.connections.importChoices(for: $0)) }
+            .filter { $0.2.count > 1 }
+        for (harness, name, choices) in shown {
             let control = SettingsGroup.picker(named: name, options: choices.map { ($0.id, $0.title) },
-                                               selected: accounts[harness] ?? "") {
+                                               selected: accounts[harness] ?? "", limit: shown.count > 1 ? 130 : 220) {
                 [weak self] id in self?.choose(account: id, for: harness)
             }
             control.isEnabled = progress == nil
-            pickers.children.append(control)
+            pickers.children.append(ConnectorSetupParts.line([
+                ComposerParts.label(name, color: WindowsTheme.text, weight: 400), control
+            ]))
         }
     }
 
@@ -174,8 +182,8 @@ final class OtherAppImportPane {
         boxes = [:]
         drawn = 0
         if rows.isEmpty {
-            list.children.append(ImportListParts.empty(isLoading ? L10n.string("Loading…")
-                : L10n.string("No conversations are open in the Claude or Codex app or Antigravity CLI.")))
+            list.children.append(isLoading ? ImportListParts.loading() : ImportListParts.empty(
+                L10n.string("No conversations are open in the Claude or Codex app or Antigravity CLI.")))
         }
         drawMore()
         errors.children.clear()
@@ -222,7 +230,10 @@ final class OtherAppImportPane {
         if existing == nil { boxes[id] = box }
         var trailing: FrameworkElement?
         if let existing {
-            let open = ComposerParts.control(title: L10n.string("Open in Yardlet"), name: L10n.string("Open in Yardlet"))
+            let open = ComposerParts.control(title: L10n.string("Open in Yardlet")) {
+                $0.title.fontSize = 12
+                $0.title.fontWeight = UWP.FontWeight(weight: 400)
+            }
             open.click.addHandler { [weak self] _, _ in self?.open(existing.id) }
             open.isEnabled = progress == nil
             trailing = open
@@ -255,7 +266,15 @@ final class OtherAppImportPane {
         all.isEnabled = !importable.isEmpty && progress == nil
         all.isChecked = !importable.isEmpty && importable.allSatisfy(selection.contains)
         dialog?.isPrimaryButtonEnabled = !selection.isEmpty && progress == nil && !isLoading
+        status.foreground = (progress == nil && !failures.isEmpty ? ComposerParts.orange : WindowsTheme.secondaryText).brush
+        ConnectorSetupParts.show(bar, when: progress != nil)
         if let progress {
+            let done = Border()
+            done.width = Self.barWidth * Double(progress.done) / Double(max(progress.total, 1))
+            done.horizontalAlignment = .left
+            done.cornerRadius = ConversationStyle.corners(2)
+            done.background = WindowsTheme.accent.brush
+            bar.child = done
             status.text = L10n.format("Importing %lld of %lld", Int64(progress.done), Int64(progress.total))
         } else if !failures.isEmpty {
             status.text = L10n.format("%lld could not be imported", Int64(failures.count))

@@ -54,12 +54,13 @@ enum ImportListParts {
         return block
     }
 
-    static func place(_ list: StackPanel, in scroller: ScrollViewer, named name: String) {
+    static func place(_ list: StackPanel, in scroller: ScrollViewer, named name: String, height: Double = 360,
+                      search: TextBox? = nil) {
         list.spacing = 2
         list.margin = Thickness(left: 4, top: 4, right: 14, bottom: 4)
-        scroller.height = 360
+        scroller.height = height
         scroller.content = list
-        ListKeys.move(in: list)
+        ListKeys.move(in: list, from: search)
         scroller.background = WindowsTheme.subtleFill.brush
         scroller.cornerRadius = ConversationStyle.corners(8)
         try? AutomationProperties.setName(scroller, name)
