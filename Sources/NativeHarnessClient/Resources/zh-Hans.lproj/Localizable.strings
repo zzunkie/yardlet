@@ -1081,7 +1081,7 @@
 "Large file: only its beginning is shown" = "大文件：仅显示开头部分";
 "Outside the task's folder: not editable here" = "位于任务文件夹外：此处不可编辑";
 "Mixed line endings or unusual characters: not editable here" = "换行符混用或含有特殊字符：此处不可编辑";
-"Not UTF-8: what doesn't decode shows as �, not editable here" = "非 UTF-8 编码：无法解码的字符显示为 ，此处不可编辑";
+"Not UTF-8: what doesn't decode shows as �, not editable here" = "非 UTF-8 编码：无法解码的字符显示为 �，此处不可编辑";
 "None" = "无";
 "Minimal" = "极低";
 "Low" = "低";
@@ -2430,7 +2430,7 @@
 "Reset to defaults" = "恢复默认设置";
 "Reorder %@" = "重新排序 %@";
 "Option-click folds or opens every card" = "按住 Option 键点按可折叠或展开所有卡片";
-"Alt+click folds or opens every card" = "按住 Alt 键点按可折叠或展开所有卡片";
+"Alt+click folds or opens every card" = "按住 Alt 键并单击可折叠或展开所有卡片";
 "Move %@ up" = "将 %@ 上移";
 "Move %@ down" = "将 %@ 下移";
 "Copy path" = "拷贝路径";
@@ -3115,13 +3115,13 @@
 "Download multiple files" = "下载多个文件";
 "Use cookies and site data from another site" = "使用其他网站的 Cookie 和网站数据";
 "Use the fonts on this Mac" = "使用此 Mac 上的字体";
-"Use the fonts on this PC" = "使用此 PC 上的字体";
+"Use the fonts on this PC" = "使用此电脑上的字体";
 "Manage windows on all your displays" = "管理所有显示器上的窗口";
 "Connect to devices on your local network" = "连接到本地网络上的设备";
 "Connect to apps on this Mac" = "连接到此 Mac 上的应用";
-"Connect to apps on this PC" = "连接到此 PC 上的应用";
+"Connect to apps on this PC" = "连接到此电脑上的应用";
 "Edit files on this Mac" = "编辑此 Mac 上的文件";
-"Edit files on this PC" = "编辑此 PC 上的文件";
+"Edit files on this PC" = "编辑此电脑上的文件";
 "Use your camera" = "使用你的摄像头";
 "Use your microphone" = "使用你的麦克风";
 "Open %@?" = "要打开 %@ 吗？";
@@ -3135,7 +3135,7 @@
 "Pop-ups were blocked on this page." = "此页面上的弹出式窗口已被阻止。";
 "Control and reprogram your MIDI devices" = "控制和重新编程你的 MIDI 设备";
 "Know when you're using this Mac" = "了解你何时在使用此 Mac";
-"Know when you're using this PC" = "了解你何时在使用此 PC";
+"Know when you're using this PC" = "了解你何时在使用此电脑";
 "On %1$@, %2$@ wants to: %3$@" = "在 %1$@ 上，%2$@ 想要：%3$@";
 "Use its fonts" = "使用其字体";
 "Connect to apps running on it" = "连接到其上运行的应用";
@@ -3379,7 +3379,7 @@
 "The folder Yardlet made for this account goes to the Recycle Bin. Conversations stay in the default folder." = "Yardlet 为此账户创建的文件夹会移到回收站。对话保留在默认文件夹中。";
 "The folder Yardlet made for this account goes to the Recycle Bin, with the conversations kept only there." = "Yardlet 为此账户创建的文件夹会移到回收站，仅保存在其中的对话也会一并移走。";
 "Files this PC cannot link" = "这台电脑无法链接的文件";
-"Windows links single files only when Developer Mode is on. Until then this account has its own settings files, such as settings.json and CLAUDE.md." = "在 Windows 上，只有打开开发者模式才能链接单个文件。在此之前，此账户使用自己的设置文件，例如 settings.json 和 CLAUDE.md。";
+"Windows links single files only when Developer Mode is on. Until then this account has its own settings files, such as settings.json and CLAUDE.md." = "在 Windows 上，只有打开“开发人员模式”才能链接单个文件。在此之前，此账户使用自己的设置文件，例如 settings.json 和 CLAUDE.md。";
 "%@ could not sign out, so nothing was deleted." = "%@ 无法退出登录，因此未删除任何内容。";
 "%lld tasks use this account. The login and its folder stay." = "有 %lld 个任务正在使用此账户。登录状态及其文件夹将保留。";
 "%lld tasks use this account, %lld of them archived. The login and its folder stay." = "有 %lld 个任务正在使用此账户，其中 %lld 个已归档。登录状态及其文件夹将保留。";
@@ -4636,7 +4636,7 @@
 "Rename Browser Profile" = "重命名浏览器配置文件";
 "Delete the profile “%@”?" = "删除配置文件“%@”？";
 "Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared." = "其登录和网站数据会从这台 Mac 上删除。使用它的任务会改用共享配置文件。";
-"Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared." = "其登录和网站数据会从这台 PC 上删除。使用它的任务会改用共享配置文件。";
+"Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared." = "其登录信息和网站数据会从这台电脑上删除。使用它的任务会改用共享配置文件。";
 "Used by 1 task" = "1 个任务正在使用";
 "Used by %lld tasks" = "%lld 个任务正在使用";
 "The sites you choose open signed in, in tasks that use the profile “%@”. Their cookies already in that profile are replaced." = "你选择的网站会在使用配置文件“%@”的任务中以已登录状态打开。该配置文件中这些网站已有的 Cookie 会被替换。";
