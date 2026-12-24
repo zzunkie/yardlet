@@ -2052,9 +2052,10 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   UTF-8: a quarter of the largest frame and far past a key or a page of code; a longer copy is not sent rather than cut.
   Nothing comes from a password field or a field drawn as dots (Chromium does not copy those either), nor text carrying
   a value the password manager filled; a copy of nothing sends nothing, as a local copy then changes nothing. The client
-  puts `text` on its own clipboard, as a copy made there. Yardlet on another computer does so only when such input of its
-  own went to that very tab at most 10 s before (the host's 5 and the way there and back), so a host cannot change the
-  clipboard unasked. A client that does not know the event ignores it.
+  puts `text` on its own clipboard, as a copy made there, but only when such input of its own went to that very tab at
+  most 10 s before (the host's 5 and the way there and back), so a host cannot change the clipboard unasked: Yardlet on
+  another computer and on the iPhone share that rule (`RemoteTabCopyPermit`). A client that does not know the event
+  ignores it.
 - `{"type": "unwatchTab", "taskId": "4C1F…"}`: stops the watch. Closing the connection, removing the device, the remote
   turning off and the tab closing stop it too, input under way included. Not a command.
 - **What the Mac does:** only the listed task's own tabs, as its side panel and the agent's browser tools see them;
@@ -2156,7 +2157,8 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
     a `permission` wait from a host without `tabPermissions`, say what waits on the Mac (§15.19's "Steps that are not
     requests").
   - From a host advertising `tabCopy`, put each `tabCopied`'s `text` on the phone's own clipboard, as a copy made there,
-    and send a Copy (or Cut) on the page's selection as `key` `Meta+c` (`Meta+x`).
+    when the phone's own input to that tab allows it (above), and send a Copy (or Cut) on the page's selection as `key`
+    `Meta+c` (`Meta+x`).
   - While the watched tab has `agentDriving`, show the Mac panel's Agent mark (sparkles, "Agent") with the tab. While it
     has `agentHolding`, lay a soft accent edge over the picture and a pill "The agent is using this tab" with Take
     control (`takeTabControl`), keep taps, drags, scrolling and typing from the page there, put the keyboard away, and

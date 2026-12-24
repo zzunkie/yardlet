@@ -52,7 +52,7 @@ final class RemoteBrowserModel {
     var answersPermissions = false
     var copiesFromPage = false
     @ObservationIgnored var copyText: (String) -> Void = { _ in }
-    @ObservationIgnored private var lastInput: (taskID: String, tabID: String, at: ContinuousClock.Instant)?
+    @ObservationIgnored private var copyPermit = RemoteTabCopyPermit()
     private(set) var answeredPrompt: Int?
     @ObservationIgnored var listsTabs = false
     @ObservationIgnored var takesFramesInFlight = false
@@ -265,21 +265,7 @@ final class RemoteBrowserModel {
         }
     }
 
-    nonisolated static let copyWait: Duration = .seconds(RemoteProtocol.tabCopyWindow * 2)
     nonisolated static let viewportSides: ClosedRange<Double> = 0...100_000
-
-    static func mayCopy(_ input: RemoteTabInput) -> Bool {
-        switch input.kind {
-        case .click, .text, .key: true
-        case .mouse: input.action != "move"
-        case .scroll, .navigate: false
-        }
-    }
-
-    private func asksForCopy(_ event: RemoteEvent, at now: ContinuousClock.Instant) -> Bool {
-        guard copiesFromPage, let lastInput else { return false }
-        return lastInput.taskID == event.taskId && lastInput.tabID == event.tabId && now - lastInput.at <= Self.copyWait
-    }
 
     func receive(_ event: RemoteEvent, at now: ContinuousClock.Instant = .now) {
         if event.event == .tabFrame, let number = event.frame {
@@ -287,7 +273,7 @@ final class RemoteBrowserModel {
         }
         if event.event == .browserTabsChanged, let taskID = event.taskId { remember(event.tabs ?? [], for: taskID) }
         if event.event == .tabCopied {
-            if let text = event.text, !text.isEmpty, asksForCopy(event, at: now) { copyText(text) }
+            if copiesFromPage, let text = copyPermit.text(of: event, at: now) { copyText(text) }
             return
         }
         guard let taskID, event.taskId == taskID else { return }
@@ -400,7 +386,7 @@ final class RemoteBrowserModel {
             scrollFlush?.cancel()
             scrollFlush = nil
         }
-        if Self.mayCopy(input) { lastInput = (taskID, tabID, .now) }
+        copyPermit.note(input, taskID: taskID, tabID: tabID)
         send(.tabInput(taskID: taskID, tabID: tabID, input: input)) { [weak self] response in
             guard let self, !response.ok else { return }
             if response.error?.code == .notAllowed, self.isAgentHolding { return }

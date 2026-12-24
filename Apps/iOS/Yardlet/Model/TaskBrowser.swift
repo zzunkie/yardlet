@@ -41,6 +41,7 @@ final class TaskBrowser {
     private(set) var controlsTabs = false
     private(set) var answersPermissions = false
     @ObservationIgnored private var copiesFromPage = false
+    @ObservationIgnored private var copyPermit = RemoteTabCopyPermit()
     @ObservationIgnored private var takesFramesInFlight = false
 
     @ObservationIgnored var transport: (RemoteRequest, ((RemoteResponse) -> Void)?) -> Void = { _, _ in }
@@ -330,7 +331,7 @@ final class TaskBrowser {
         case .browserTabsChanged:
             tabsChanged(event)
         case .tabCopied:
-            if copiesFromPage, let text = event.text, !text.isEmpty { UIPasteboard.general.string = text }
+            if copiesFromPage, let text = copyPermit.text(of: event) { UIPasteboard.general.string = text }
         default:
             break
         }
@@ -409,6 +410,7 @@ final class TaskBrowser {
             return
         }
         if input.kind != .scroll { flushScroll() }
+        copyPermit.note(input, taskID: taskID, tabID: tabID)
         let parts = input.kind == .text ? Self.textParts(input.text ?? "").map(RemoteTabInput.text) : [input]
         for part in parts {
             send(.tabInput(taskID: taskID, tabID: tabID, input: part)) { [weak self] response in
