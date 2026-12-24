@@ -27,6 +27,7 @@ How the Windows app runs the browser, for people and for agents ([PLATFORM_PORTA
 | `WebPageMemory.swift` | What keeps a page from being let go by the memory saver |
 | `WebPageCookies.swift`, `BrowserLoginImportDialog.swift` | Taking in another browser's sign-ins, and the window that asks which |
 | `WebPageWheel.swift` | Ctrl+wheel: the page first, then the zoom |
+| `WebPageMenu.swift`, `BrowserPageOffers.swift` | Yardlet's entries in a page's context menu: open in a new tab, search the web, import sign-ins |
 | `WebPageRules.swift` | The names, codes and rules the page uses, as plain functions |
 | `WebPageSiteChoices.swift` | What each site may do, by profile: open windows and other apps, and use the location, camera and the like |
 | `BrowserPanel.swift` | The panel beside a conversation: shows the tab the task's workspace names, and turns its events into the bars, covers and rows around the page |
@@ -53,6 +54,9 @@ shortcuts are carried out, then the window's, and the rest goes to the page.
 **Picking an element.** The toolbar's button turns on DevTools' own picker (`BrowserElementPicker`, as on the Mac), and the
 element clicked goes to the task's draft with a picture of it. Esc ends it; the panel takes that key before the page. A click
 on the picture in the message box opens it, and "Mark Up" there, or in its menu, draws on a copy that takes its place.
+
+**A page's context menu** is WebView2's. Yardlet adds what the Mac's has and WebView2's lacks, and its own "Open Link in New Tab",
+which opens behind the page, replaces the one for a new window.
 
 **A window of its own.** The panel's menu moves a task's browser into a window (`BrowserWindow`), and the panel shows where it
 went. Only one of the two shows the task's tabs: `TaskWorkspaceState.isBrowserPoppedOut` says which. Closing the window, or its

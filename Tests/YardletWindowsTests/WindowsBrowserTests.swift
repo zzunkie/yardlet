@@ -381,6 +381,27 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertTrue(left("Default/Cache"))
     }
 
+    func testYardletsPageMenuEntriesHaveTheirPlaces() {
+        let line = WebPageMenu.Entry(name: "", isLine: true)
+        func spots(_ entries: [WebPageMenu.Entry]) -> [Int] { WebPageMenu.spots(in: entries).map(\.index) }
+        func entries(_ names: String...) -> [WebPageMenu.Entry] { names.map { $0 == "-" ? line : WebPageMenu.Entry(name: $0) } }
+        XCTAssertEqual(spots(entries("back", "reload", "-", "print", "-", "inspectElement")), [0, 0, 5])
+        XCTAssertEqual(spots(entries("copy", "print", "-", "inspectElement")), [0, 2, 3])
+        XCTAssertEqual(spots(entries("cut", "copy", "paste")), [0, 3, 3])
+        XCTAssertEqual(spots(entries("copy", "inspectElement")), [0, 1, 1])
+        XCTAssertEqual(spots([]), [0, 0, 0])
+    }
+
+    func testWebView2sOwnPageMenuEntriesAreNotDoubled() {
+        let link = BrowserContextMenu(id: 0, x: 0, y: 0, items: [], linkURL: "https://example.com/a",
+                                      sourceURL: "https://example.com/b.png", selectionText: "some words", isImage: true)
+        let actions = BrowserPageMenuAction.actions(for: link, pageURL: "https://example.com")
+        XCTAssertEqual(actions.filter { BrowserPageOffers.place(of: $0) == .first },
+                       [.openLinkInNewTab("https://example.com/a"), .openImageInNewTab("https://example.com/b.png")])
+        XCTAssertEqual(actions.filter { BrowserPageOffers.place(of: $0) == .afterEditing }, [.searchWeb("some words")])
+        XCTAssertEqual(actions.filter { BrowserPageOffers.place(of: $0) == nil }.count, 3)
+    }
+
     func testAPermissionIsKeptForItsSite() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

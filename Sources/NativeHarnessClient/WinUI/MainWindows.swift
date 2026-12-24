@@ -44,7 +44,11 @@ final class MainWindows {
 
     func start() {
         directory.openHostWindow = { [weak self] in self?.openHost($0) }
-        WebPageKeys.window = { [weak self] press in self?.front?.take(press) ?? false }
+        AppBrowser.shared.openSettings = { [weak self] destination in
+            self?.model.bringForwardFromMenuBar()
+            self?.front?.openSettings(destination)
+        }
+        WebPageKeys.window = { [weak self] press, window in self?.take(press, in: window) ?? false }
         WindowsAgentToolService.shared.confirmsSignIn = { [weak self] in
             await self?.front?.confirmConnectorSignIn($0) ?? false
         }
@@ -63,6 +67,11 @@ final class MainWindows {
             followPairedHosts()
             for window in all { window.follow() }
         }
+    }
+
+    private func take(_ press: TerminalKeys.Press, in window: UInt64) -> Bool {
+        if let host = hostWindows.values.first(where: { $0.windowHandle == window }) { return host.take(press) }
+        return (all.first { $0.windowHandle == window } ?? front)?.take(press) ?? false
     }
 
     private func add(_ splits: SplitStore) {

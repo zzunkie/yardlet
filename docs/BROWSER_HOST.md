@@ -1,7 +1,7 @@
 # In-window browser (macOS browser host)
 
 How the in-window browser works on macOS: the CEF host process, the panel, input, accessibility, build and signing,
-security, known limits and QA. The Windows design, not built yet, is
+security, known limits and QA. How it works on Windows is in
 [WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md).
 
 ## 1. Overview

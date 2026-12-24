@@ -10,6 +10,7 @@ final class BrowserAddressField {
     let list = Border()
     var open: (_ destination: String?, _ typed: String) -> Void = { _, _ in }
     var leave: () -> Void = {}
+    var onChange: () -> Void = {}
     var currentAddress: () -> String = { "" }
     private(set) var hasKeyboard = false
     private let rows = StackPanel()
@@ -98,6 +99,7 @@ final class BrowserAddressField {
     }
 
     private func changed() {
+        onChange()
         let text = field.text
         guard text != placedText else { return }
         placedText = nil

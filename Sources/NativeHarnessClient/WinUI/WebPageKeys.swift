@@ -10,7 +10,7 @@ protocol PageInDialog: AnyObject {
 enum WebPageKeys {
     static weak var panel: BrowserPanel?
     static weak var hostPane: RemoteBrowserPane?
-    static var window: (@MainActor (TerminalKeys.Press) -> Bool)?
+    static var window: (@MainActor (_ press: TerminalKeys.Press, _ window: UInt64) -> Bool)?
     private static weak var view: AnyObject?
 
     static func focusView(_ page: AnyObject?, was old: AnyObject?) {
@@ -25,7 +25,7 @@ enum WebPageKeys {
         guard let panel, panel.hasPageKeyboard,
               let press = TaskKeys.terminalPress(Int32(truncatingIfNeeded: message.wParam)) else { return false }
         if panel.take(press, inPage: true) { return true }
-        if panel.place == .panel, !BrowserPanelCommand.staysInPage(press), window?(press) == true { return true }
+        if panel.place == .panel, !BrowserPanelCommand.staysInPage(press), windowTakes(press, from: message) { return true }
         if panel.holdsKey(press) { return true }
         if !BrowserPanelCommand.isModifier(press) { panel.typed() }
         return false
@@ -39,7 +39,11 @@ enum WebPageKeys {
             close()
             return true
         }
-        return window?(press) == true
+        return windowTakes(press, from: message)
+    }
+
+    private static func windowTakes(_ press: TerminalKeys.Press, from message: MSG) -> Bool {
+        window?(press, UInt64(UInt(bitPattern: GetAncestor(message.hwnd, UINT(GA_ROOT))))) == true
     }
 
     static func takeInPanel(_ press: TerminalKeys.Press) -> Bool {

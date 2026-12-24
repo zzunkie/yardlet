@@ -81,6 +81,8 @@ final class WebPage {
         return [answers.page] + answers.frames
     } zoom: { [weak self] in self?.zoom($0) }
 
+    let menu = WebPageMenu()
+
     init(tab: BrowserTabID, profile: BrowserTabProfile?, viewport: BrowserViewport, owner: any WebPageOwner) {
         self.tab = tab
         self.profile = profile
@@ -163,6 +165,9 @@ final class WebPage {
         self.core = core
         configure(core)
         follow(core)
+        core.contextMenuRequested.addHandler { [menu] _, args in
+            if let args { menu.fill(args, in: environment) }
+        }
         try followDevTools(core)
         followWatch()
     }

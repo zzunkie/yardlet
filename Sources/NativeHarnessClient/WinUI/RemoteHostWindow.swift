@@ -179,6 +179,10 @@ final class RemoteHostWindow {
         try? window.close()
     }
 
+    var windowHandle: UInt64 { window.appWindow?.id.value ?? 0 }
+
+    func take(_ press: TerminalKeys.Press) -> Bool { keys?.take(press) ?? false }
+
     private func installKeys(sidebar: TaskSidebar, splitter: SidebarSplitter, actions: TaskActions) {
         let keys = TaskKeys(source: .remote(model), sidebar: sidebar, splitter: splitter, actions: actions)
         keys.shown = { [weak self] in

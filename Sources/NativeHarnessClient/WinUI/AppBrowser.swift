@@ -11,6 +11,7 @@ final class AppBrowser {
     private(set) lazy var choices = WebPageSiteChoices(file: root.appending(path: "SiteChoices.json"))
     private(set) weak var host: WebPageHost?
     weak var notifications: (any SystemNotificationCenter)?
+    var openSettings: (@MainActor (SettingsDestination) -> Void)?
     let searchSuggest = BrowserSearchSuggestService()
     private var started: BrowserHostClient?
     private var preferences: (any NSObjectProtocol)?

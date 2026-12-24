@@ -1382,6 +1382,8 @@ final class MainWindow {
         windows.saveWindowState()
     }
 
+    func openSettings(_ destination: SettingsDestination) { surfaceWindow.openSettings(destination) }
+
     func setSeen(_ isSeen: Bool) {
         self.isSeen = isSeen
         activity.note(isSeen: isSeen)

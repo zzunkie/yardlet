@@ -40,6 +40,7 @@ final class BrowserPanel {
     private let forward = BrowserPanel.button("\u{E72A}", "Forward")
     private let reload = BrowserPanel.button("\u{E72C}", "Reload")
     private let popups = BrowserPanel.button("\u{E78B}", "Pop-ups were blocked on this page.")
+    private let submit = BrowserPanel.button("\u{E751}", "Open")
     private let more = BrowserPanel.button("\u{E712}", "Browser settings")
     private let pick = BrowserPanel.button("\u{E8B0}", "Select an element")
     private let pickFill = Border()
@@ -82,6 +83,9 @@ final class BrowserPanel {
     private var drawnProfile: String?
     private var drawnStage: WebPageStage?
     private var picker: BrowserElementPicker?
+    private lazy var pageOffers = BrowserPageOffers(client: client) { [weak self] in self?.showNotice($0) } importSignIns: {
+        [weak self] in self?.startLoginImport()
+    }
     private let attach: (@MainActor (BrowserComment) -> Void)?
     var windowHandle: @MainActor () -> UInt64 = { 0 }
     var isInFront: @MainActor () -> Bool = { true }
@@ -278,6 +282,10 @@ final class BrowserPanel {
         AppBrowser.shared.host?.show(tab.id, in: stage) { [weak self, weak tab] use in
             guard let self, let tab, self.tab === tab else { return }
             self.used(use, on: tab)
+        }
+        AppBrowser.shared.host?.menu(of: tab.id)?.offers = { [weak self, weak tab] menu in
+            guard let self, let tab, self.tab === tab else { return [] }
+            return self.pageOffers.offers(on: menu, of: tab)
         }
     }
 
@@ -718,6 +726,8 @@ extension BrowserPanel {
         trailing.verticalAlignment = .center
         popups.visibility = .collapsed
         trailing.children.append(popups)
+        submit.allowFocusOnInteraction = false
+        trailing.children.append(submit)
         pickFill.child = pick
         pickFill.cornerRadius = ComposerParts.corners(7)
         pickFill.visibility = attach == nil ? .collapsed : .visible
@@ -751,6 +761,8 @@ extension BrowserPanel {
         }
         address.open = { [weak self] destination, text in self?.go(to: destination, typed: text) }
         address.leave = { [weak self] in self?.focusPage() }
+        address.onChange = { [weak self] in self?.drawSubmit() }
+        submit.click.addHandler { [weak self] _, _ in self?.address.submit() }
         address.currentAddress = { [weak self] in
             guard let self else { return "" }
             return self.tab?.currentURL ?? self.key.flatMap { self.workspace.browserTabs.tab($0)?.address } ?? ""
@@ -810,6 +822,10 @@ extension BrowserPanel {
         add("Open in External Browser", enabled: BrowserTabAddress.external(address) != nil) { [weak self] in
             guard let self else { return }
             BrowserTabCommands.openOutside(self.key, in: self.workspace)
+        }
+        if let openSettings = AppBrowser.shared.openSettings {
+            menu.items.append(MenuFlyoutSeparator())
+            add("All Browser Settings…") { openSettings(SettingsDestination(.browser)) }
         }
         return menu
     }
@@ -912,6 +928,7 @@ extension BrowserPanel {
         back.isEnabled = tab?.canGoBack ?? false
         forward.isEnabled = tab?.canGoForward ?? false
         reload.isEnabled = tab != nil
+        drawSubmit()
         drawPick()
         let word = L10n.string(isLoading ? "Stop" : "Reload")
         (reload.content as? FontIcon)?.glyph = isLoading ? "\u{E711}" : "\u{E72C}"
@@ -929,6 +946,10 @@ extension BrowserPanel {
         drawDownloads()
         drawDialog()
         if tab?.fileDialog != nil, tab?.fileDialogByAgent == false { chooseFile() }
+    }
+
+    private func drawSubmit() {
+        submit.isEnabled = !address.isEmpty
     }
 
     private func drawPick() {
