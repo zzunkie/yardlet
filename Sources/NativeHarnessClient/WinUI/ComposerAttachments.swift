@@ -361,7 +361,7 @@ final class ComposerAttachments {
         case .text: "\u{E8E4}"
         case .image, .localImage: ComposerParts.Glyph.image
         case .audio, .localAudio: "\u{E8D6}"
-        case .skill: "\u{E945}"
+        case .skill: ComposerParts.Glyph.skill
         case let .mention(_, path): path.hasDirectoryPath ? ComposerParts.Glyph.folder : ComposerParts.Glyph.file
         case .unknown: "\u{E897}"
         }

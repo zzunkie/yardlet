@@ -187,6 +187,11 @@ final class TaskComposer {
         chips.choose = { [weak self] id, value, apply in self?.choose(id, value, apply) }
         chips.prepareModels = { [weak self] in await self?.prepareModels(hasChoices: $0) }
         chips.prepare = { [weak self] in await self?.prepareSettings() }
+        chips.insertSkill = { [weak self] skill in
+            guard let self, let session = self.session else { return }
+            self.log.write("skill: chosen")
+            self.run(.skill(name: skill.name, path: skill.path), in: session)
+        }
     }
 
     func add(_ text: String) {
@@ -413,6 +418,7 @@ final class TaskComposer {
             ComposerKeys.tell(card.field, sending: "Press %@ to send", with: keys)
         }
         chips.turnOffPlanMode = session.harness == .codex ? { [weak self] in self?.runCodexCommand(.planMode) } : nil
+        if onShowHarnessSettings != nil { chips.manageSkills = { [weak self] in self?.manageSkills() } }
         card.leading.children.clear()
         attachments.show(policy: options.input)
         card.leading.children.append(attachments.plusButton)
@@ -684,6 +690,11 @@ final class TaskComposer {
             focus()
             runCodexCommand(command)
         }
+    }
+
+    private func manageSkills() {
+        guard let sessionID else { return }
+        onShowHarnessSettings?(sessionID, .skills)
     }
 
     private func enter() {

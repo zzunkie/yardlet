@@ -34,6 +34,7 @@ enum ComposerParts {
         static let file = "\u{E8A5}"
         static let folder = "\u{E8B7}"
         static let place = "\u{E707}"
+        static let skill = "\u{E945}"
         static let image = "\u{EB9F}"
     }
 

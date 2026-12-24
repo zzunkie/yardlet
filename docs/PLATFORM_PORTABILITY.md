@@ -283,7 +283,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   menu 1 to 9 choose a model (`WinUI/QuestionKeys.swift`). Below the conversation is the task's
   composer as the Mac's (`WinUI/TaskComposer.swift`, `WinUI/ComposerParts.swift`): a
   rounded card at most as wide as the conversation, its text above a bottom row with the task's session controls
-  (the mode or Codex's Plan indicator, the permissions and the model menu, from `ComposerSessionOptionsProjection`,
+  (the mode or Codex's Plan indicator, the permissions, Codex's skills and the model menu, from `ComposerSessionOptionsProjection`,
   `WinUI/ComposerOptionChips.swift`; the model in Windows' own menu, the mode and the permissions with each choice's
   explanation under it as the Mac shows them, `WinUI/ComposerChoicesFlyout.swift`; while a menu's choices are read, a
   spinner stands where it opens, then the menu, or Models unavailable with Retry, and nothing opens once it is closed,

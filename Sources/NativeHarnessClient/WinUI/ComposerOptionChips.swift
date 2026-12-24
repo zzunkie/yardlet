@@ -9,6 +9,8 @@ final class ComposerOptionChips {
     var prepareModels: ((_ hasChoices: Bool) async -> Void)?
     var prepare: () async -> Void = {}
     var turnOffPlanMode: (() -> Void)?
+    var insertSkill: (@MainActor (CodexSkillSummary) -> Void)?
+    var manageSkills: (@MainActor () -> Void)?
     var redraw: () -> Void = {}
     var host: () -> FrameworkElement? = { nil }
     var confirm: ((ComposerPermissionSlot.Confirmation, @escaping @MainActor () -> Void) -> Void)?
@@ -71,7 +73,7 @@ final class ComposerOptionChips {
     }
 
     func leading(_ options: ComposerSessionOptions) -> [UIElement] {
-        var controls: [UIElement] = [modeControl(options), permissionControl(options)].compactMap { $0 }
+        var controls: [UIElement] = [modeControl(options), permissionControl(options), skillsControl(options)].compactMap { $0 }
         if options.isLoadingSettings || isPreparing {
             let ring = ProgressRing()
             ring.isActive = true
@@ -124,6 +126,24 @@ final class ComposerOptionChips {
         try? ToolTipService.setToolTip(control, permission.help ?? permission.accessibilityHint)
         attach(key: "permission", to: control, canChoose: !permission.preparesBeforeOpening) { [weak self] in
             self?.flyout(ComposerChoicesFlyout(permission), apply: permission.apply, confirmations: permission.confirmations)
+        }
+        return control
+    }
+
+    private func skillsControl(_ options: ComposerSessionOptions) -> Button? {
+        guard let skills = options.skills?.skills, let insertSkill else { return nil }
+        let control = ComposerParts.control(title: L10n.string("Skills"), glyph: ComposerParts.Glyph.skill, chevron: true)
+        try? ToolTipService.setToolTip(control, L10n.string("Insert skill"))
+        attach(key: "skills", to: control, canChoose: true) { [manageSkills] in
+            let menu = MenuFlyout()
+            for skill in skills {
+                menu.items.append(ComposerParts.menuItem(skill.displayName) { insertSkill(skill) })
+            }
+            if let manageSkills {
+                if !skills.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
+                menu.items.append(ComposerParts.menuItem(L10n.string("Manage skills…"), action: manageSkills))
+            }
+            return menu
         }
         return control
     }
