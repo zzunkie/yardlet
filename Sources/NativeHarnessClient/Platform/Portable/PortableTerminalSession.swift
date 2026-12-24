@@ -7,6 +7,7 @@ final class NativeTerminalSession {
     private(set) var hasEnded = false
     let hasShell = false
     let isRunning = false
+    let isStarting = false
     let exitCode: Int32? = nil
     let terminationSignal: Int32? = nil
     let bufferText = ""

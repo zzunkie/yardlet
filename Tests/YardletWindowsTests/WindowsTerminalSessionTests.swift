@@ -65,6 +65,34 @@ final class WindowsTerminalSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testAShellOnASlowDriveGetsWhatWasTypedWhileItStarted() async throws {
+        let session = Self.session(launch: ShellLaunchEnvironment(executable: Self.commandPrompt, arguments: ["/d", "/k", "prompt $P$G"]),
+                                   isQuick: false)
+        session.start()
+        XCTAssertTrue(session.isStarting)
+        XCTAssertFalse(session.isRunning)
+        XCTAssertEqual(session.statusText, L10n.string("Starting…"))
+        session.send("echo early-%NUMBER_OF_PROCESSORS%-word\r")
+        let expected = "early-\(ProcessInfo.processInfo.environment["NUMBER_OF_PROCESSORS"] ?? "")-word"
+        await Self.wait { session.bufferText.contains(expected) }
+        XCTAssertTrue(session.bufferText.contains(expected), session.bufferText)
+        XCTAssertFalse(session.isStarting)
+        session.end()
+    }
+
+    @MainActor
+    func testAShellClosedWhileItStartsStaysClosed() async throws {
+        let session = Self.session(launch: ShellLaunchEnvironment(executable: Self.commandPrompt, arguments: ["/d", "/k", "prompt $P$G"]),
+                                   isQuick: false)
+        session.start()
+        session.end()
+        XCTAssertFalse(session.isStarting)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertFalse(session.isRunning)
+        XCTAssertEqual(session.bufferText.trimmingCharacters(in: .whitespacesAndNewlines), "")
+    }
+
+    @MainActor
     func testTheDefaultShellReachesItsPrompt() async throws {
         var launch = ShellLaunchEnvironment.userLoginShell()
         XCTAssertTrue(launch.executable.lowercased().hasSuffix("pwsh.exe") || launch.executable.lowercased().hasSuffix("powershell.exe"))
@@ -126,8 +154,8 @@ final class WindowsTerminalSessionTests: XCTestCase {
     private static let commandPrompt = ProcessInfo.processInfo.environment["ComSpec"] ?? #"C:\Windows\System32\cmd.exe"#
 
     @MainActor
-    private static func session(launch: ShellLaunchEnvironment) -> NativeTerminalSession {
-        NativeTerminalSession(workspaceURL: FileManager.default.temporaryDirectory, launch: launch)
+    private static func session(launch: ShellLaunchEnvironment, isQuick: Bool = true) -> NativeTerminalSession {
+        NativeTerminalSession(workspaceURL: FileManager.default.temporaryDirectory, launch: launch, isQuick: { _ in isQuick })
     }
 
     @MainActor

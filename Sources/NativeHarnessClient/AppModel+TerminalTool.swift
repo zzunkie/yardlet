@@ -49,6 +49,9 @@ extension AppModel {
         if tab.isRunning { return "at its prompt" }
         if let signal = tab.terminationSignal { return "stopped by signal \(signal)" }
         if let code = tab.exitCode { return "exited (\(code))" }
+#if os(Windows)
+        if tab.isStarting { return "starting" }
+#endif
         return tab.hasShell ? "stopped" : "not started"
     }
 }

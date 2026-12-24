@@ -310,7 +310,7 @@ final class TaskTerminalPanel {
         guard runningHandoff != handoff.id, let workspace, let session = session(drawing.shown) else { return }
         runningHandoff = handoff.id
         Task {
-            if !session.isRunning { session.restart() }
+            if !session.isRunning, !session.isStarting { session.restart() }
             let ran = await session.runWhenReady(handoff.command)
             log.write("terminal: command \(ran ? "sent" : "not sent")")
             workspace.finishTerminalHandoff(handoff.id)
@@ -367,7 +367,9 @@ final class TaskTerminalPanel {
     }
 
     private func endFinished(_ workspace: TaskWorkspaceState) {
-        for session in workspace.terminals where session.hasShell && !session.isRunning { session.end() }
+        for session in workspace.terminals where session.hasShell && !session.isRunning && !session.isStarting {
+            session.end()
+        }
     }
 }
 

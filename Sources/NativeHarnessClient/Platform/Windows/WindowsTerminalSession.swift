@@ -13,6 +13,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
     var number = 1
     var dismissedFolderNotice: URL?
     private(set) var isRunning = false
+    private var starting: UUID?
     private(set) var hasEnded = false
     private(set) var exitCode: Int32?
     private(set) var terminationSignal: Int32?
@@ -44,6 +45,8 @@ final class NativeTerminalSession: NativeSurfaceResource {
     @ObservationIgnored private var commandSentAt: ContinuousClock.Instant?
     @ObservationIgnored private var typing: Task<Bool, Never>?
     @ObservationIgnored private var registeredShell: Int32?
+    @ObservationIgnored private var typedEarly: [UInt8] = []
+    @ObservationIgnored private let isQuick: (URL) -> Bool
 
     private static let keyRecordRequest = Array("\u{1B}[?9001h".utf8)
 
@@ -53,8 +56,9 @@ final class NativeTerminalSession: NativeSurfaceResource {
     }
 
     init(workspaceURL: URL, launch: ShellLaunchEnvironment = .userLoginShell(), taskID: UUID? = nil,
-         hosting: (any TerminalHosting)? = nil) {
+         hosting: (any TerminalHosting)? = nil, isQuick: @escaping (URL) -> Bool = { DiskLook.isQuick($0) }) {
         folder = workspaceURL
+        self.isQuick = isQuick
         self.launch = launch
         self.taskID = taskID
         self.hosting = hosting
@@ -73,6 +77,8 @@ final class NativeTerminalSession: NativeSurfaceResource {
 
     var hasShell: Bool { started }
 
+    var isStarting: Bool { starting != nil }
+
     var hostStatus: String? { hosting?.statusMessage }
 
     var foregroundIsUnknown: Bool { isRunning && hosting != nil }
@@ -89,6 +95,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
     var statusText: String {
         if let hostStatus { return hostStatus }
         if isRunning { return L10n.string("Running") }
+        if isStarting { return L10n.string("Starting…") }
         if let terminationSignal { return L10n.format("Stopped by signal %d", terminationSignal) }
         if let exitCode { return L10n.format("Exited (%d)", exitCode) }
         return L10n.string("Stopped")
@@ -174,10 +181,34 @@ final class NativeTerminalSession: NativeSurfaceResource {
             isRunning = hosting.isReady
             return
         }
-        do {
-            let console = try WindowsPseudoConsole(program: launch.executable, arguments: launch.arguments,
-                                                   environment: launch.windowsEnvironment(),
-                                                   folder: ExecutableLookup.current.nativePath(workspaceURL), size: size)
+        let launch = launch, environment = launch.windowsEnvironment(), size = size, place = workspaceURL
+        let open: @Sendable () -> Result<WindowsPseudoConsole, any Error> = {
+            Result {
+                try WindowsPseudoConsole(program: launch.executable, arguments: launch.arguments, environment: environment,
+                                         folder: ExecutableLookup.current.nativePath(place), size: size)
+            }
+        }
+        guard !isRemoteOrigin, !isQuick(place) else { return take(open()) }
+        let key = UUID()
+        starting = key
+        Task {
+            let opened = await DiskLook.wait(at: place, open)
+            guard starting == key else {
+                if case let .success(console) = opened { console.discard() }
+                return
+            }
+            starting = nil
+            take(opened)
+            if self.size != size { console?.resize(self.size) }
+            send(typedEarly)
+            typedEarly = []
+            screenChanged()
+        }
+    }
+
+    private func take(_ opened: Result<WindowsPseudoConsole, any Error>) {
+        switch opened {
+        case let .success(console):
             let output = TerminalOutputBuffer()
             self.console = console
             self.output = output
@@ -189,12 +220,13 @@ final class NativeTerminalSession: NativeSurfaceResource {
             } exit: { [weak self] code in
                 Task { @MainActor in self?.shellEnded(output, code: code) }
             }
-        } catch {
+        case let .failure(error):
             actionError = error.localizedDescription
         }
     }
 
     func send(_ bytes: [UInt8]) {
+        if isStarting { return typedEarly += bytes }
         guard isRunning, !bytes.isEmpty else { return }
         actionError = nil
         if let hosting { hosting.send(bytes[...]) } else { console?.write(bytes) }
@@ -320,6 +352,8 @@ final class NativeTerminalSession: NativeSurfaceResource {
         console?.stop()
         console = nil
         started = false
+        starting = nil
+        typedEarly = []
         isRunning = false
     }
 
@@ -389,8 +423,9 @@ final class NativeTerminalSession: NativeSurfaceResource {
     }
 
     private func waitUntilReady(quietPeriod: Duration = .milliseconds(300), limit: Duration = .seconds(10)) async -> Bool {
-        let deadline = ContinuousClock.now + limit
+        var deadline = ContinuousClock.now + limit
         while ContinuousClock.now < deadline, !Task.isCancelled {
+            if isStarting { deadline = .now + limit }
             if let hosting, await hosting.refreshPromptState() == nil { return false }
             if let lastOutputAt, commandSentAt.map({ $0 < lastOutputAt }) ?? true,
                ContinuousClock.now - lastOutputAt >= quietPeriod, isAtPrompt { return true }

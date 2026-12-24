@@ -107,6 +107,11 @@ final class WindowsPseudoConsole: @unchecked Sendable {
         }
     }
 
+    func discard() {
+        follow(output: { _ in }, exit: { _ in })
+        stop()
+    }
+
     private func close() {
         let console = lock.withLock {
             defer { self.console = nil }
