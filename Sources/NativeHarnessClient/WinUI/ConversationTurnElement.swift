@@ -473,7 +473,7 @@ final class ConversationTurnElement {
             title.margin = Thickness(left: 2, top: 0, right: 2, bottom: 0)
             return title
         }
-        let label = ConversationStyle.row([title, ConversationStyle.caret(isOpen: isOpen)])
+        let label = ConversationStyle.row([title, ConversationStyle.caret(isOpen: isOpen)], shortening: 0)
         label.minHeight = 20
         return ConversationStyle.disclosure(label, name: time, isOpen: isOpen) { [weak self] open in
             self?.showWork(open)
@@ -487,7 +487,7 @@ final class ConversationTurnElement {
                                            selectable: false, wraps: false)
         words.verticalAlignment = .center
         let label = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.list, size: 11), words,
-                                           ConversationStyle.caret(isOpen: isOpen)])
+                                           ConversationStyle.caret(isOpen: isOpen)], shortening: 1)
         label.minHeight = 20
         return ConversationStyle.disclosure(label, name: title, isOpen: isOpen, toggle: toggle)
     }
@@ -554,10 +554,10 @@ final class ConversationTurnElement {
     private func statusLine(_ progress: ConversationTurnProgress) -> UIElement? {
         switch progress {
         case let .reconnecting(status):
-            return ConversationStyle.row([
+            return ConversationStyle.line(
                 ConversationStyle.icon(ConversationStyle.Glyph.sync, size: 11),
-                ConversationStyle.text(status, size: ConversationStyle.captionSize, tone: .secondary)
-            ], spacing: 5)
+                ConversationStyle.text(status, size: ConversationStyle.captionSize, tone: .secondary), spacing: 5
+            )
         case .thinking:
             return ConversationStyle.text(L10n.string("Thinking"), size: ConversationStyle.captionSize, tone: .tertiary)
         case .none:
@@ -679,7 +679,7 @@ final class ConversationTurnElement {
             }
             let words = ConversationStyle.text(step.text, size: ConversationStyle.calloutSize, tone: tone)
             if step.status == .completed { words.textDecorations = .strikethrough }
-            stack.children.append(ConversationStyle.row([ConversationStyle.icon(glyph, size: 11), words], spacing: 8))
+            stack.children.append(ConversationStyle.line(ConversationStyle.icon(glyph, size: 11), words, spacing: 8))
         }
         let frame = Border()
         frame.background = WindowsTheme.elevated.brush

@@ -158,7 +158,7 @@ enum FileChangeView {
         try? AutomationProperties.setName(open, L10n.string("Open in Changes"))
         open.click.addHandler { _, _ in openChanges() }
         block.verticalAlignment = .center
-        let row = ConversationStyle.row([block, open], spacing: 8)
+        let row = ConversationStyle.row([block, open], shortening: 0, spacing: 8)
         row.margin = margin
         return row
     }

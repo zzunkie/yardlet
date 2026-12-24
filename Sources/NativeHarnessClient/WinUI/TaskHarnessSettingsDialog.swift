@@ -317,7 +317,7 @@ final class TaskHarnessSettingsDialog {
         words.verticalAlignment = .center
         let title = SettingsGroup.text(item.title, isTitle: true)
         words.children.append(item.badges.isEmpty ? title
-            : ConversationStyle.row([title as UIElement] + item.badges.map(Self.badge), spacing: 7))
+            : ConversationStyle.row([title as UIElement] + item.badges.map(Self.badge), shortening: 0, spacing: 7))
         if let description = item.description { words.children.append(SettingsGroup.text(description)) }
         words.children.append(SettingsGroup.text(item.detail))
         row.children.append(words)

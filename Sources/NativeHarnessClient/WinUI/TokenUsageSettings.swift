@@ -160,9 +160,10 @@ final class TokenUsageSettings {
             account.spacing = 6
             let name = SettingsGroup.text(line.account, isTitle: true)
             name.textWrapping = .noWrap
+            name.textTrimming = .characterEllipsis
             var title: [UIElement] = [name, SettingsGroup.text(line.harness.displayName)]
             if let logo = HarnessIcon.element(for: line.harness, size: 14) { title.insert(logo, at: 0) }
-            account.children.append(ConversationStyle.row(title, spacing: 8))
+            account.children.append(ConversationStyle.row(title, shortening: title.count - 2, spacing: 8))
             let windows = line.windows.map { AccountLimitWindow(metric: $0) }
             account.children.append(AccountLimits.bars(
                 windows.map { ($0, $0.remainingPercent.map { L10n.format("%.0f%% remaining", $0) } ?? "—") },

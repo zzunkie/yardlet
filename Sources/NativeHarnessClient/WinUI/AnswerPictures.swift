@@ -370,7 +370,7 @@ final class AnswerPictures {
                 links.open(destination)
             }
             guard let web = links.webImages, url.scheme?.lowercased() == "https" else { return chip }
-            let row = ConversationStyle.row([chip] + Self.loading(url, from: web), spacing: 8)
+            let row = ConversationStyle.row([chip] + Self.loading(url, from: web), shortening: 0, spacing: 8)
             for piece in row.children { (piece as? FrameworkElement)?.verticalAlignment = .center }
             return row
         case .none:
@@ -413,7 +413,7 @@ final class AnswerPictures {
             more.maxWidth = 110
             pieces.append(more)
         }
-        let row = ConversationStyle.row(pieces)
+        let row = ConversationStyle.row(pieces, shortening: 1)
         for piece in pieces { (piece as? FrameworkElement)?.verticalAlignment = .center }
         let frame = Border()
         frame.height = 28

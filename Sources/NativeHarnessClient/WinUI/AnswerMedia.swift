@@ -187,7 +187,7 @@ enum AnswerMedia {
         frame.padding = Thickness(left: 8, top: 0, right: 12, bottom: 0)
         frame.background = WindowsTheme.subtleFill.brush
         frame.cornerRadius = ConversationStyle.corners(8)
-        frame.child = ConversationStyle.row(pieces, spacing: 8)
+        frame.child = ConversationStyle.row(pieces, shortening: 1, spacing: 8)
         return button(frame, name: name, play: play)
     }
 

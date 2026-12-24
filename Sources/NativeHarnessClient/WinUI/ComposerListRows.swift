@@ -71,7 +71,7 @@ final class ComposerListRows {
     }
 
     func sayBusy(_ value: String) {
-        let row = ConversationStyle.row([ConversationStyle.spinner(size: 14), SettingsGroup.text(value)], spacing: 8)
+        let row = ConversationStyle.line(ConversationStyle.spinner(size: 14), SettingsGroup.text(value), spacing: 8)
         row.margin = Self.wordsMargin
         rows.children.append(row)
     }

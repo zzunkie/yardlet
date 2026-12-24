@@ -128,7 +128,7 @@ final class HarnessPage {
         if let login = state.defaultLogin {
             let line = SettingsGroup.text(login)
             line.verticalAlignment = .center
-            words.children.append(ConversationStyle.row([line] + [action].compactMap { $0 }, spacing: 8))
+            words.children.append(ConversationStyle.row([line] + [action].compactMap { $0 }, shortening: 0, spacing: 8))
         }
         if let note = state.note { words.children.append(SettingsGroup.text(note)) }
         try? Grid.setColumn(words, 1)
@@ -266,7 +266,7 @@ final class HarnessPage {
         let content = StackPanel()
         content.spacing = 8
         let title = ConversationStyle.row([SettingsGroup.text(L10n.string("Usage"), isTitle: true)]
-            + [state.account].compactMap { $0 }.map { SettingsGroup.text($0) }, spacing: 8)
+            + [state.account].compactMap { $0 }.map { SettingsGroup.text($0) }, shortening: 1, spacing: 8)
         content.children.append(Self.titleRow(nil, title, trailing: SettingsGroup.text(state.freshness ?? "")))
         if !state.quotas.isEmpty { content.children.append(AccountLimits.bars(state.quotas)) }
         for metric in state.totals { content.children.append(AccountLimits.total(metric)) }

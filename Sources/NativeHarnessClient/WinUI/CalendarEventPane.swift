@@ -173,7 +173,8 @@ final class CalendarEventPane {
 
     private func link(_ title: String, name: String, glyph: String?, to url: URL) -> Button {
         let words = SidebarStyle.label(title)
-        let content = ConversationStyle.row([words] + (glyph.map { [ComposerParts.glyph($0, size: 10)] } ?? []), spacing: 5)
+        let content = ConversationStyle.row([words] + (glyph.map { [ComposerParts.glyph($0, size: 10)] } ?? []),
+                                            shortening: 0, spacing: 5)
         let button = ConversationStyle.plainButton(content, name: name) { [doors] in doors.openLink(url) }
         try? ToolTipService.setToolTip(button, url.absoluteString)
         return button

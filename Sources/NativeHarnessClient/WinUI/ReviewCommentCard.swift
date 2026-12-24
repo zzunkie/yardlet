@@ -52,7 +52,7 @@ final class ReviewCommentCard {
         let who = ConversationStyle.text(L10n.string("You"), size: ConversationStyle.captionSize, semibold: true,
                                          selectable: false, wraps: false)
         let place = ConversationStyle.text(title, size: 11, tone: .secondary, selectable: false, wraps: false)
-        let head = ConversationStyle.row([ConversationStyle.icon("\u{E77B}", size: 13), who, place], spacing: 6)
+        let head = ConversationStyle.row([ConversationStyle.icon("\u{E77B}", size: 13), who, place], shortening: 2)
         for block in [who, place] { block.verticalAlignment = .center }
         stack.children.append(head)
 

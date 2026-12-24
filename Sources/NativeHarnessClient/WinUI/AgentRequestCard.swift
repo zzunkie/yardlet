@@ -118,9 +118,7 @@ final class AgentRequestCard {
         let state = ConversationStyle.text(words.state, size: ConversationStyle.captionSize, tone: .secondary, selectable: false)
         let head = StackPanel()
         head.spacing = 2
-        head.children.append(ConversationStyle.row([
-            ComposerParts.glyph(Self.glyph(words.mark), size: 12), state
-        ]))
+        head.children.append(line(state, glyph: Self.glyph(words.mark), color: WindowsTheme.secondaryText))
         head.children.append(ConversationStyle.text(words.title, size: ConversationStyle.calloutSize, semibold: true))
         add(head)
     }
@@ -214,7 +212,7 @@ final class AgentRequestCard {
             }
             drawAnswers(isSending: next.phase == .sending)
         case .loading:
-            add(ConversationStyle.row([ConversationStyle.spinner(size: 12), note(L10n.string("Checking this request…"))]))
+            add(ConversationStyle.line(ConversationStyle.spinner(size: 12), note(L10n.string("Checking this request…"))))
         case .unavailable: add(status(L10n.string("This request can't be answered right now."), next))
         case .unconfirmed: add(status(L10n.string("Couldn't confirm this request's status."), next))
         case .closed: break

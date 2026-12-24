@@ -13,17 +13,17 @@ enum ConversationMessages {
                      edit: (@MainActor () -> Void)? = nil, more: [UIElement] = [],
                      texts: FindableTexts? = nil, sender: Sender? = nil) -> UIElement {
         if let notice = item.backgroundTaskNotice {
-            let line = ConversationStyle.row([
+            let line = ConversationStyle.line(
                 ConversationStyle.icon(ConversationStyle.Glyph.gear, size: 12),
                 ConversationStyle.text(notice.summary, size: ConversationStyle.calloutSize, tone: .secondary)
-            ])
+            )
             try? AutomationProperties.setName(line, L10n.string("Background task"))
             return line
         }
         if item.isSystemNotice {
             let words = ConversationStyle.text(text, size: ConversationStyle.calloutSize, tone: .secondary)
             texts?.add(words, at: .text, showing: text)
-            let line = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.info, size: 12), words])
+            let line = ConversationStyle.line(ConversationStyle.icon(ConversationStyle.Glyph.info, size: 12), words)
             try? AutomationProperties.setName(line, L10n.string("Yardlet notice"))
             return line
         }
@@ -34,7 +34,7 @@ enum ConversationMessages {
                 ConversationStyle.icon(ConversationStyle.Glyph.message, size: 11),
                 ConversationStyle.text(message.senderLabel, size: ConversationStyle.captionSize, tone: .secondary,
                                        selectable: sender == nil, wraps: false)
-            ], spacing: 4)
+            ], shortening: 1, spacing: 4)
             if let sender {
                 stack.children.append(senderButton(label, of: message, to: sender))
             } else {
@@ -159,7 +159,7 @@ enum ConversationMessages {
         let label = ConversationStyle.row([
             ConversationStyle.icon(ConversationStyle.Glyph.clock, size: 11),
             ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary, wraps: false)
-        ], spacing: 4)
+        ], shortening: 1, spacing: 4)
         label.margin = Thickness(left: 4, top: 2, right: 4, bottom: 2)
         return label
     }

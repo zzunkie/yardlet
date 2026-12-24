@@ -110,10 +110,10 @@ enum ConversationWorkLines {
         return (labels, subjects)
     }
 
-    static func wordsRow(_ pieces: [(element: UIElement, shrinks: Bool)]) -> Grid {
+    static func wordsRow(_ pieces: [(element: UIElement, shrinks: Bool)], spacing: Double = 6) -> Grid {
         let row = Grid()
         row.horizontalAlignment = .left
-        row.columnSpacing = 6
+        row.columnSpacing = spacing
         for (index, piece) in pieces.enumerated() {
             let column = ColumnDefinition()
             column.width = piece.shrinks ? GridLength(value: 1, gridUnitType: .star)
@@ -184,7 +184,7 @@ enum ConversationWorkLines {
         if face.opens { pieces.append(caret) }
         let thumbnails = ConversationImages.thumbnails(face.pictures)
         thumbnails?.margin = Thickness(left: 4, top: 0, right: 0, bottom: 0)
-        let label = ConversationStyle.row(pieces)
+        let label = ConversationStyle.row(pieces, shortening: 1)
         label.minHeight = ConversationStyle.statusLineHeight
         return .init(label: label, name: face.activity.text, beside: thumbnails) { open in
             caret.glyph = open ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight

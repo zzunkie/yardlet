@@ -116,7 +116,7 @@ final class BackgroundTasksTray {
         let icon = ComposerParts.glyph("\u{E716}", size: 12)
         icon.verticalAlignment = .center
         count.verticalAlignment = .center
-        toggle.content = ConversationStyle.row([icon, count], spacing: 7)
+        toggle.content = ConversationStyle.row([icon, count], shortening: 1, spacing: 7)
         ComposerParts.styleFlat(toggle)
         toggle.padding = Thickness(left: 6, top: 3, right: 6, bottom: 3)
         toggle.horizontalAlignment = .stretch
@@ -240,17 +240,11 @@ final class BackgroundTasksTray {
         return line
     }
 
-    private static func title(_ line: Line) -> TextBlock {
-        let words = RailCards.words("")
-        for (text, size, color) in [(line.title, RailCards.textSize, WindowsTheme.text),
-                                    (line.model.map { "  " + $0 } ?? "", 11.0, WindowsTheme.tertiaryText)] where !text.isEmpty {
-            let run = Run()
-            run.text = text
-            run.fontSize = size
-            run.foreground = color.brush
-            words.inlines.append(run)
-        }
-        return words
+    private static func title(_ line: Line) -> FrameworkElement {
+        let title = RailCards.words(line.title)
+        guard let model = line.model else { return title }
+        let name = ComposerParts.label(model, size: 11, color: WindowsTheme.tertiaryText, weight: 400)
+        return ConversationStyle.row([title, name], shortening: 0)
     }
 
     private func stopTask(_ id: String) {

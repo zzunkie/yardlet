@@ -134,6 +134,16 @@ enum ConversationStyle {
         return row
     }
 
+    static func row(_ children: [UIElement], shortening index: Int, spacing: Double = 6) -> Grid {
+        ConversationWorkLines.wordsRow(children.enumerated().map { ($0.element, $0.offset == index) }, spacing: spacing)
+    }
+
+    static func line(_ mark: FrameworkElement, _ words: TextBlock, spacing: Double = 6) -> Grid {
+        let size = (mark as? FontIcon)?.fontSize ?? mark.height
+        mark.margin = Thickness(left: 0, top: max(0, (lineHeight(words.fontSize) - size) / 2), right: 0, bottom: 0)
+        return marked(mark, words, spacing: spacing)
+    }
+
     static func marked(_ mark: FrameworkElement, _ words: FrameworkElement, spacing: Double = 10) -> Grid {
         mark.verticalAlignment = .top
         let row = Grid()

@@ -138,7 +138,7 @@ final class CalendarPane {
         today.fontSize = 12
         today.verticalAlignment = .center
         today.margin = Thickness(left: 4, top: 0, right: 4, bottom: 0)
-        let title = ConversationStyle.row([month, dates], spacing: 10)
+        let title = ConversationStyle.row([month, dates], shortening: 1, spacing: 10)
         title.verticalAlignment = .center
         try? AutomationProperties.setHeadingLevel(month, .level2)
         let segments = ConversationStyle.row(spans.map(\.frame), spacing: 2)

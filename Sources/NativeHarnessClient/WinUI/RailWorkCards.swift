@@ -168,8 +168,8 @@ extension RailCards {
         below.textWrapping = .wrap
         below.maxLines = 2
         ticks.add(eachSecond: false) { below.text = detail() }
-        let line = ConversationStyle.row(mark.map { [$0, below] } ?? [below], spacing: 4)
-        let row = Self.row(glyph, Self.stack([Self.words(title, color: color), mark == nil ? below : line], spacing: 1))
+        let line: FrameworkElement = mark.map { ConversationStyle.line($0, below, spacing: 4) } ?? below
+        let row = Self.row(glyph, Self.stack([Self.words(title, color: color), line], spacing: 1))
         if let icon = row.children.first as? FontIcon {
             icon.verticalAlignment = .top
             icon.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
@@ -270,7 +270,8 @@ extension RailCards {
         image.maxHeight = 156
         let caption = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.circleFill, size: 6,
                                                                     brush: SidebarStyle.green.brush),
-                                             Self.words(preview.caption, color: WindowsTheme.secondaryText)], spacing: 8)
+                                             Self.words(preview.caption, color: WindowsTheme.secondaryText)],
+                                            shortening: 1, spacing: 8)
         let stack = Self.stack([image, caption], spacing: 8)
         try? AutomationProperties.setName(stack, L10n.format("%@ preview", preview.title))
         return stack

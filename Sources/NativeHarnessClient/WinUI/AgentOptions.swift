@@ -84,7 +84,7 @@ final class AgentOptionQuestion {
         }
         if next.isSending {
             let words = Self.note(L10n.string("Sending your answer…"))
-            view.children.append(ConversationStyle.row([ConversationStyle.spinner(size: 12), words]))
+            view.children.append(ConversationStyle.line(ConversationStyle.spinner(size: 12), words))
         } else if let problem = next.problem {
             view.children.append(Self.note(problem))
             guard next.waitsHere else { return }

@@ -23,7 +23,7 @@ enum ConversationNotices {
                                               : WindowsTheme.secondaryText.brush)
         }
         let title = words(ProviderNoticeText.compaction(compaction))
-        title.textWrapping = .noWrap
+        title.verticalAlignment = .center
         let middle = ConversationStyle.row([mark, title], spacing: 6)
         middle.verticalAlignment = .center
         middle.margin = Thickness(left: 10, top: 0, right: 10, bottom: 0)
@@ -40,6 +40,9 @@ enum ConversationNotices {
         line.children.append(leading)
         line.children.append(middle)
         line.children.append(trailing)
+        line.sizeChanged.addHandler { _, change in
+            if let width = change.map({ Double($0.newSize.width) }) { title.maxWidth = max(80, width - 90) }
+        }
         let stack = StackPanel()
         stack.spacing = 4
         stack.children.append(line)
@@ -172,7 +175,7 @@ enum ConversationNotices {
         let title = ConversationStyle.text(L10n.string("Continue with another account"), size: ConversationStyle.calloutSize,
                                            selectable: false, wraps: false)
         let caret = ConversationStyle.icon(ConversationStyle.Glyph.chevronDown, size: 8)
-        let button = ConversationStyle.plainButton(ConversationStyle.row([title, caret], spacing: 4),
+        let button = ConversationStyle.plainButton(ConversationStyle.row([title, caret], shortening: 0, spacing: 4),
                                                    name: L10n.string("Continue with another account")) {}
         button.flyout = menu
         return button

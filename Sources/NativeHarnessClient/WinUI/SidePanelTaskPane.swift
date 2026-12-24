@@ -86,8 +86,6 @@ final class SidePanelTaskPane {
             row.height = height
             view.rowDefinitions.append(row)
         }
-        identity.orientation = .horizontal
-        identity.spacing = 6
         identity.margin = Thickness(left: 20, top: 6, right: 20, bottom: 6)
         view.children.append(identity)
         try? Grid.setRow(slot, 1)
@@ -153,14 +151,14 @@ final class SidePanelTaskPane {
     private func drawIdentity(_ next: Reading.Identity?) {
         identity.children.clear()
         guard let next else { return }
-        if let icon = HarnessIcon.element(for: next.harness, size: 14) {
-            icon.verticalAlignment = .center
-            identity.children.append(icon)
+        let icon = HarnessIcon.element(for: next.harness, size: 14)
+        icon?.verticalAlignment = .center
+        let words = [(next.harness.displayName, WindowsTheme.secondaryText), ("·", WindowsTheme.tertiaryText),
+                     (next.projectName, WindowsTheme.secondaryText)].map { words, color in
+            ComposerParts.label(words, size: 12, color: color, weight: 400)
         }
-        for (words, color) in [(next.harness.displayName, WindowsTheme.secondaryText), ("·", WindowsTheme.tertiaryText),
-                               (next.projectName, WindowsTheme.secondaryText)] {
-            identity.children.append(ComposerParts.label(words, size: 12, color: color, weight: 400))
-        }
+        let parts: [FrameworkElement] = (icon.map { [$0] } ?? []) + words
+        identity.children.append(ConversationStyle.row(parts, shortening: parts.count - 1))
     }
 
     private func elsewhere() -> UIElement {
