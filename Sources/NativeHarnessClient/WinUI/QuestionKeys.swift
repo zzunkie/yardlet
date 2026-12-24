@@ -49,10 +49,17 @@ final class QuestionKeys {
         row.children.append(hint)
     }
 
-    func listen(on form: UIElement, goOn: @escaping @MainActor () -> Void) {
+    func listen(on form: UIElement, isStepped: Bool, move: @escaping @MainActor (_ offset: Int) -> Void,
+                goOn: @escaping @MainActor () -> Void) {
         form.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, !(args.originalSource is TextBox), !(args.originalSource is PasswordBox) else { return }
+            guard let self, let args else { return }
             let isHeld = args.keyStatus.wasKeyDown
+            if isStepped, let offset = self.offset(args) {
+                args.handled = true
+                if !isHeld { move(offset) }
+                return
+            }
+            guard !(args.originalSource is TextBox), !(args.originalSource is PasswordBox) else { return }
             if let number = NumberKeys.number(args) {
                 guard self.choices.indices.contains(number - 1) else { return }
                 args.handled = true
@@ -66,7 +73,17 @@ final class QuestionKeys {
         }
     }
 
+    private func offset(_ args: KeyRoutedEventArgs) -> Int? {
+        guard args.key == .left || args.key == .right,
+              !TaskKeys.isControlDown, !TaskKeys.isShiftDown, !TaskKeys.isAltDown else { return nil }
+        let source = args.originalSource
+        let hasNoCaret = source is ButtonBase || (choices.isEmpty
+            && ((source as? TextBox)?.text.isEmpty ?? (source as? PasswordBox)?.password.isEmpty) == true)
+        return hasNoCaret ? args.key == .left ? -1 : 1 : nil
+    }
+
     func focusFirst(or field: Control?) {
-        _ = try? (choices.first?.control ?? field)?.focus(.programmatic)
+        let chosen = choices.first { ($0.control as? ToggleButton)?.isChecked == true } ?? choices.first
+        _ = try? (chosen?.control ?? field)?.focus(.programmatic)
     }
 }

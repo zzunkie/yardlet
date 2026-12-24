@@ -338,7 +338,8 @@ final class RequestCard {
         }
         guard isAnswerable else { return false }
         form.children.append(stepButtons(step, stepper: stepper, steps: steps))
-        keys.listen(on: form) { [weak self] in self?.goOnByKeys(from: step, steps: steps) }
+        keys.listen(on: form, isStepped: stepper.isStepped, move: { [weak self] in self?.moveByKeys($0, among: steps) },
+                    goOn: { [weak self] in self?.goOnByKeys(from: step, steps: steps) })
         return true
     }
 
@@ -457,43 +458,13 @@ final class RequestCard {
         return button
     }
 
-    private func withPreview(_ options: UIElement, step: ConversationQuestionStep) -> UIElement {
-        let grid = Grid()
-        grid.columnSpacing = 12
-        for width in [GridLength(value: 220, gridUnitType: .pixel), GridLength(value: 1, gridUnitType: .star)] {
-            let column = ColumnDefinition()
-            column.width = width
-            grid.columnDefinitions.append(column)
-        }
-        grid.children.append(options)
-        let preview = Border()
-        preview.background = WindowsTheme.elevated.brush
-        preview.borderBrush = WindowsTheme.separator.brush
-        preview.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        preview.cornerRadius = ConversationStyle.corners(8)
-        preview.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
-        preview.minWidth = 160
-        preview.verticalAlignment = .top
-        try? AutomationProperties.setName(preview, L10n.string("Preview"))
-        try? Grid.setColumn(preview, 1)
-        grid.children.append(preview)
-        var shown: String??
+    private func withPreview(_ options: StackPanel, step: ConversationQuestionStep) -> UIElement {
+        let preview = QuestionPreview(options: options, links: links)
         refreshers.append { [unowned self] in
-            let markdown = step.preview(for: self.input.answer(for: step))
-            guard shown != .some(markdown) else { return }
-            shown = .some(markdown)
-            if let markdown {
-                preview.child = MarkdownView.element(markdown, links: links)
-            } else {
-                let none = ConversationStyle.text(L10n.string("No preview"), size: ConversationStyle.captionSize,
-                                                  tone: .tertiary)
-                none.minHeight = 48
-                none.horizontalAlignment = .center
-                none.textAlignment = .center
-                preview.child = none
-            }
+            let answer = self.input.answer(for: step), picked = answer?.options.first
+            preview.show(step.preview(for: answer), under: step.options.firstIndex { $0.label == picked })
         }
-        return grid
+        return preview.view
     }
 
     private func optionControl(_ step: ConversationQuestionStep, _ option: PermissionQuestionOption,
@@ -682,7 +653,17 @@ final class RequestCard {
     private func goOnByKeys(from step: ConversationQuestionStep, steps: [ConversationQuestionStep]) {
         let index = questionIndex
         goOn(from: step, steps: steps)
-        guard questionIndex != index else { return }
+        if questionIndex != index { focusQuestion() }
+    }
+
+    private func moveByKeys(_ offset: Int, among steps: [ConversationQuestionStep]) {
+        let index = ConversationQuestionStepper(steps: steps, index: questionIndex + offset).index
+        guard index != questionIndex else { return }
+        move(to: index)
+        focusQuestion()
+    }
+
+    private func focusQuestion() {
         try? view.updateLayout()
         keys.focusFirst(or: fields.first)
     }
@@ -1094,7 +1075,8 @@ final class CodexQuestionCard {
         }
         if isAnswerable {
             form.children.append(stepButtons(step, stepper: stepper, steps: steps))
-            keys.listen(on: form) { [weak self] in self?.goOnByKeys(from: step, steps: steps) }
+            keys.listen(on: form, isStepped: stepper.isStepped, move: { [weak self] in self?.moveByKeys($0, among: steps) },
+                        goOn: { [weak self] in self?.goOnByKeys(from: step, steps: steps) })
         }
         refresh()
     }
@@ -1242,7 +1224,17 @@ final class CodexQuestionCard {
     private func goOnByKeys(from step: ConversationQuestionStep, steps: [ConversationQuestionStep]) {
         let index = questionIndex
         goOn(from: step, steps: steps)
-        guard questionIndex != index else { return }
+        if questionIndex != index { focusQuestion() }
+    }
+
+    private func moveByKeys(_ offset: Int, among steps: [ConversationQuestionStep]) {
+        let index = ConversationQuestionStepper(steps: steps, index: questionIndex + offset).index
+        guard index != questionIndex else { return }
+        move(to: index)
+        focusQuestion()
+    }
+
+    private func focusQuestion() {
         try? view.updateLayout()
         keys.focusFirst(or: fields.first)
     }
