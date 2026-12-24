@@ -49,6 +49,18 @@ final class TaskConversations {
         }
     }
 
+    func startsCodexTurns(in session: SessionRecord) -> Bool {
+        session.status != .running && session.status != .waitingForApproval
+            && AppModelRemoteBridge.codexState(of: session, in: model)?.activeTurnID == nil
+            && model.composerDrafts.tasks.existingDraft(for: session.id)?.editState == nil
+            && model.followUps.queue(for: session.id).isEmpty
+    }
+
+    func implementPlan(_ plan: String, in session: SessionRecord) {
+        log.write("implementing codex plan")
+        Task { await model.implementCodexPlan(plan, in: session) }
+    }
+
     func answerQuestion(_ answer: String, whileWorking: Bool, in session: SessionRecord) {
         log.write("answered codex question")
         Task {

@@ -39,6 +39,9 @@ final class ConversationTimeline {
     var restoreFiles: (@MainActor () -> Void)?
     var answerQuestion: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
+    var implementPlan: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
+    var startsTurns = true
+    private var drawnStartsTurns = true
     var showHarnessSettings: (@MainActor () -> Void)?
     var links = ConversationLinks()
     private var placedLinks: ConversationLinks {
@@ -388,6 +391,8 @@ final class ConversationTimeline {
         let limit = LimitState(context.notices, card: presentation.limitCardEntryID)
         let limitChanged = limit != limitState
         limitState = limit
+        let latestChanged = limitChanged || startsTurns != drawnStartsTurns
+        drawnStartsTurns = startsTurns
         var next: [String: ConversationTurnElement] = [:]
         var activeQuestionKeys = Set<String>()
         var front: RequestCard?
@@ -405,9 +410,9 @@ final class ConversationTimeline {
             }
             pendingCount += turn.requests.count
             if let element = drawn[turn.id] {
-                let limitRedraws = limitChanged && turn.id == presentation.turns.last?.id
+                let latestRedraws = latestChanged && turn.id == presentation.turns.last?.id
                 let isSame = turn.isUnchanged(from: element.turn) || turn == element.turn
-                if redrawsAll || limitRedraws || undocked.contains(turn.id) || !isSame {
+                if redrawsAll || latestRedraws || undocked.contains(turn.id) || !isSame {
                     element.update(turn, context: context)
                 }
                 next[turn.id] = element
@@ -472,7 +477,8 @@ final class ConversationTimeline {
             },
             retry: retry, signIn: signIn, restoreRequest: restoreRequest, editMessage: editMessage,
             fork: fork, restoreFiles: restoreFiles,
-            answerQuestion: answerQuestion, answerQuestionWhileWorking: answerQuestionWhileWorking,
+            answerQuestion: startsTurns ? answerQuestion : nil, answerQuestionWhileWorking: answerQuestionWhileWorking,
+            implementPlan: startsTurns ? implementPlan : nil,
             showHarnessSettings: showHarnessSettings
         )
     }

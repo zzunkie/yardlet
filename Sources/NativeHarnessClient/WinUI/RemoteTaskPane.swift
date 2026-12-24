@@ -160,9 +160,11 @@ final class RemoteTaskPane {
                 timeline.answerQuestion = { [weak self] turnID, answer in
                     self?.answerQuestion(turnID, answer, whileWorking: false)
                 }
+                timeline.implementPlan = { [weak self] turnID, _ in self?.implementPlan(turnID) }
             } else {
                 timeline.retry = nil
                 timeline.answerQuestion = nil
+                timeline.implementPlan = nil
             }
         }
         if shown.answersWhileWorking != offersAnswerWhileWorking {
@@ -307,6 +309,12 @@ final class RemoteTaskPane {
         guard let taskID else { return }
         log.write("remote retry: \(turnID)")
         model.send(.nextStep(taskID: taskID, turnID: turnID, action: .retry))
+    }
+
+    private func implementPlan(_ turnID: String) {
+        guard let taskID else { return }
+        log.write("remote implementing codex plan: \(turnID)")
+        model.send(.nextStep(taskID: taskID, turnID: turnID, action: .implementPlan))
     }
 
     private func answerQuestion(_ turnID: String, _ answer: String, whileWorking: Bool) {

@@ -17,6 +17,7 @@ struct ConversationTurnContext {
     var restoreFiles: (@MainActor () -> Void)? = nil
     var answerQuestion: (@MainActor (String, String) -> Void)? = nil
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? = nil
+    var implementPlan: (@MainActor (String, String) -> Void)? = nil
     var showHarnessSettings: (@MainActor () -> Void)? = nil
     var notices: TaskProviderNotices? = nil
     var limitCardEntryID: UUID? = nil
@@ -123,6 +124,9 @@ final class ConversationTurnElement {
             for stretch in ConversationWorkGrouping.stretchesWhenFolded(turn, live: live) { add(stretch, foldsWork: foldsWork) }
         }
         for item in turn.answers { add(item) }
+        if let plan = turn.actions.planToImplement, context.implementPlan != nil {
+            put("implement", from: plan) { planPrompt(plan) }
+        }
         if let answered = turn.actions.answeredQuestions, let make = context.questionCard {
             place(make(turn, answered.questions, answered.answers, nil))
         } else if turn.status.isTerminal, case let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer),
@@ -160,6 +164,19 @@ final class ConversationTurnElement {
         shellRows = shellRows.filter { drawnShellRows.contains($0.key) }
         markFound()
         followTime()
+    }
+
+    private func planPrompt(_ plan: String) -> UIElement {
+        let stack = StackPanel()
+        stack.spacing = 8
+        stack.children.append(ConversationStyle.text(L10n.string("Implement this plan?"), size: 13, semibold: true))
+        let button = ConversationStyle.prominentButton(L10n.string("Yes, implement this plan")) { [weak self] in
+            guard let self else { return }
+            self.context.implementPlan?(self.turn.id, plan)
+        }
+        button.horizontalAlignment = .left
+        stack.children.append(button)
+        return stack
     }
 
     private static func moreItems(_ turnID: String, load: @escaping @MainActor (String) -> Void) -> UIElement {
