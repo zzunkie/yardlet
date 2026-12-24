@@ -11,6 +11,8 @@ struct ConversationLineContext {
     let connectorViews: ConnectorViewHost?
     var agents: ConversationAgentActions?
     var loadDetail: (@MainActor (String) -> Void)?
+    var output: CommandOutputBox?
+    var made: ConversationWorkFold.MadeToggle?
 }
 
 @MainActor
@@ -20,31 +22,12 @@ enum ConversationWorkLines {
                            size: Double = ConversationStyle.statusLineSize,
                            startsOpen: Bool, trailing: [UIElement] = [], actions: [UIElement] = [],
                            pictures: [ConversationPicture] = [],
-                           detail: (@MainActor () -> UIElement)?,
+                           detail: (@MainActor () -> UIElement)?, made: ConversationWorkFold.MadeToggle? = nil,
                            onToggle: (@MainActor (Bool) -> Void)? = nil) -> UIElement {
         let lines = words.isEmpty ? [ConversationLineWords(verb: name)] : words
         let isOpen = startsOpen && detail != nil
-        var subjects: [TextBlock] = []
-        let labels = StackPanel()
-        let caret = ConversationStyle.caret(isOpen: isOpen)
-        for (index, line) in lines.enumerated() {
-            var pieces: [(element: UIElement, shrinks: Bool)] = []
-            for (part, isSubject) in [(line.leading, true), (line.verb, false), (line.trailing, true)] where !part.isEmpty {
-                let tone: ConversationStyle.Tone = isSubject ? (isOpen ? .primary : .secondary)
-                    : phase == .running ? .secondary : .tertiary
-                let piece = ConversationStyle.text(part, size: size, tone: tone, selectable: false, wraps: false)
-                piece.verticalAlignment = .center
-                if isSubject { subjects.append(piece) }
-                pieces.append((piece, isSubject))
-            }
-            if index == 0 {
-                pieces += trailing.map { (element: $0, shrinks: false) }
-                if detail != nil { pieces.append((caret, false)) }
-            }
-            let row = wordsRow(pieces)
-            row.minHeight = ConversationStyle.statusLineHeight
-            labels.children.append(row)
-        }
+        let caret = detail.map { _ in ConversationStyle.caret(isOpen: isOpen) }
+        let (labels, subjects) = labels(lines, phase: phase, size: size, trailing: trailing, caret: caret)
         let header = Grid()
         for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
             let column = ColumnDefinition()
@@ -61,7 +44,7 @@ enum ConversationWorkLines {
             detailPanel.margin = Thickness(left: 4, top: 0, right: 0, bottom: 4)
             let drawn = DrawnOnce()
             let show = { (open: Bool) in
-                caret.glyph = open ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
+                caret?.glyph = open ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
                 for subject in subjects { subject.foreground = ConversationStyle.brush(open ? .primary : .secondary) }
                 if open, !drawn.isDrawn {
                     drawn.isDrawn = true
@@ -75,6 +58,7 @@ enum ConversationWorkLines {
                 onToggle?(open)
             }
             header.children.append(toggle)
+            made?.toggle = toggle
             show(isOpen)
             panel.children.append(detailPanel)
         } else {
@@ -92,6 +76,30 @@ enum ConversationWorkLines {
         try? Grid.setColumn(actionRow, 1)
         header.children.append(actionRow)
         return panel
+    }
+
+    private static func labels(_ lines: [ConversationLineWords], phase: ConversationItemPhase, size: Double,
+                               trailing: [UIElement], caret: FontIcon?) -> (view: StackPanel, subjects: [TextBlock]) {
+        var subjects: [TextBlock] = []
+        let labels = StackPanel()
+        for (index, line) in lines.enumerated() {
+            var pieces: [(element: UIElement, shrinks: Bool)] = []
+            for (part, isSubject) in [(line.leading, true), (line.verb, false), (line.trailing, true)] where !part.isEmpty {
+                let tone: ConversationStyle.Tone = isSubject || phase == .running ? .secondary : .tertiary
+                let piece = ConversationStyle.text(part, size: size, tone: tone, selectable: false, wraps: false)
+                piece.verticalAlignment = .center
+                if isSubject { subjects.append(piece) }
+                pieces.append((piece, isSubject))
+            }
+            if index == 0 {
+                pieces += trailing.map { (element: $0, shrinks: false) }
+                if let caret { pieces.append((caret, false)) }
+            }
+            let row = wordsRow(pieces)
+            row.minHeight = ConversationStyle.statusLineHeight
+            labels.children.append(row)
+        }
+        return (labels, subjects)
     }
 
     static func wordsRow(_ pieces: [(element: UIElement, shrinks: Bool)]) -> Grid {
@@ -113,92 +121,70 @@ enum ConversationWorkLines {
         var isDrawn = false
     }
 
-    static func group(_ items: [ConversationItem], context: ConversationLineContext, startsOpen: Bool,
-                      onToggle: @escaping @MainActor (Bool) -> Void) -> UIElement {
-        let title = ConversationWorkSummary.header(for: items, harness: context.harness)
-        let phase = ConversationWorkSummary.phase(of: items)
+    struct GroupFace: Equatable {
+        let title: ConversationLineWords
+        let phase: ConversationItemPhase
+        let pictures: [ConversationPicture]
+
+        @MainActor
+        init(_ items: [ConversationItem], context: ConversationLineContext) {
+            title = ConversationWorkSummary.header(for: items, harness: context.harness)
+            phase = ConversationWorkSummary.phase(of: items)
+            pictures = items.flatMap { $0.toolPictures(in: context.links.workspace) }
+        }
+    }
+
+    static func groupHead(_ face: GroupFace) -> ConversationWorkFold.Head {
         let spinner = ConversationStyle.spinner()
-        let showsSpinner = { (open: Bool) in spinner.visibility = phase == .running && !open ? .visible : .collapsed }
-        showsSpinner(startsOpen)
-        return statusLine(words: [title], phase: phase, name: title.text, startsOpen: startsOpen, trailing: [spinner],
-                          pictures: items.flatMap { $0.toolPictures(in: context.links.workspace) },
-                          detail: { box(items.map { line(for: $0, context: context) }) }) { open in
-            showsSpinner(open)
-            onToggle(open)
+        let caret = ConversationStyle.caret(isOpen: false)
+        let (labels, subjects) = labels([face.title], phase: face.phase, size: ConversationStyle.statusLineSize,
+                                        trailing: [spinner], caret: caret)
+        let thumbnails = ConversationImages.thumbnails(face.pictures)
+        thumbnails?.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
+        return .init(label: labels, name: face.title.text, beside: thumbnails) { open in
+            spinner.visibility = face.phase == .running && !open ? .visible : .collapsed
+            caret.glyph = open ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
+            for subject in subjects { subject.foreground = ConversationStyle.brush(open ? .primary : .secondary) }
+            thumbnails?.visibility = open ? .collapsed : .visible
         }
     }
 
-    static func box(_ cells: [UIElement?]) -> UIElement {
-        let stack = StackPanel()
-        stack.padding = Thickness(left: 0, top: 4, right: 0, bottom: 4)
-        for cell in cells.compactMap({ $0 }) {
-            if stack.children.size > 0 {
-                let rule = Border()
-                rule.height = 1
-                rule.background = WindowsTheme.separator.brush
-                stack.children.append(rule)
-            }
-            let padded = Border()
-            padded.padding = Thickness(left: 8, top: 2, right: 8, bottom: 2)
-            padded.child = cell
-            stack.children.append(padded)
+    struct LiveFace: Equatable {
+        let activity: ConversationLiveWork.Activity
+        let opens: Bool
+        let pictures: [ConversationPicture]
+
+        @MainActor
+        init(_ live: ConversationLiveWork, context: ConversationLineContext) {
+            activity = live.activity
+            opens = !live.items.isEmpty
+            pictures = live.items.flatMap { $0.toolPictures(in: context.links.workspace) }
         }
-        let frame = Border()
-        frame.cornerRadius = ConversationStyle.corners(10)
-        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        frame.borderBrush = WindowsTheme.separator.brush
-        frame.margin = Thickness(left: 0, top: 0, right: 0, bottom: 4)
-        frame.child = stack
-        return frame
     }
 
-    static func liveLine(_ live: ConversationLiveWork, detail: TextBlock, context: ConversationLineContext,
-                         startsOpen: Bool, onToggle: @escaping @MainActor (Bool) -> Void) -> UIElement {
-        let activity = ConversationStyle.text(live.activity.text, size: ConversationStyle.statusLineSize,
+    static func liveHead(_ face: LiveFace, detail: TextBlock) -> ConversationWorkFold.Head {
+        let activity = ConversationStyle.text(face.activity.text, size: ConversationStyle.statusLineSize,
                                               tone: .secondary, selectable: false, wraps: false)
-        if live.activity.isWaitingOnPerson { activity.foreground = ConversationStyle.orange.solid.brush }
+        if face.activity.isWaitingOnPerson { activity.foreground = ConversationStyle.orange.solid.brush }
         activity.verticalAlignment = .center
         detail.fontSize = ConversationStyle.statusLineSize
         detail.foreground = WindowsTheme.tertiaryText.brush
         detail.verticalAlignment = .center
         detail.isTextSelectionEnabled = false
-        let mark = liveMark(live.activity.mark)
-        var pieces: [UIElement] = [mark, activity, detail]
-        let caret = ConversationStyle.caret(isOpen: startsOpen && !live.items.isEmpty)
-        if !live.items.isEmpty { pieces.append(caret) }
-        let pictures = live.items.flatMap { $0.toolPictures(in: context.links.workspace) }
-        let thumbnails = ConversationImages.thumbnails(pictures)
+        var pieces: [UIElement] = [liveMark(face.activity.mark), activity, detail]
+        let caret = ConversationStyle.caret(isOpen: false)
+        if face.opens { pieces.append(caret) }
+        let thumbnails = ConversationImages.thumbnails(face.pictures)
         if let thumbnails {
             thumbnails.margin = Thickness(left: 4, top: 0, right: 0, bottom: 0)
             pieces.append(thumbnails)
         }
         let label = ConversationStyle.row(pieces)
         label.minHeight = ConversationStyle.statusLineHeight
-        guard !live.items.isEmpty else {
-            label.margin = Thickness(left: 2, top: 0, right: 2, bottom: 0)
-            try? AutomationProperties.setName(label, live.activity.text)
-            return label
-        }
-        let panel = StackPanel()
-        panel.spacing = 6
-        let cells = StackPanel()
-        let drawn = DrawnOnce()
-        let show = { (open: Bool) in
+        return .init(label: label, name: face.activity.text) { open in
             caret.glyph = open ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
-            if open, !drawn.isDrawn {
-                drawn.isDrawn = true
-                cells.children.append(box(live.items.map { line(for: $0, context: context) }))
-            }
-            cells.visibility = open ? .visible : .collapsed
             thumbnails?.visibility = open ? .collapsed : .visible
         }
-        panel.children.append(ConversationStyle.disclosure(label, name: live.activity.text, isOpen: startsOpen) { open in
-            show(open)
-            onToggle(open)
-        })
-        panel.children.append(cells)
-        show(startsOpen)
-        return panel
     }
 
     private static func liveMark(_ mark: ConversationLiveWork.Mark) -> UIElement {
@@ -233,11 +219,12 @@ enum ConversationWorkLines {
         let startsOpen = ConversationWorkDisclosure.lineStartsOpen(item, choice: context.choices.choice(item.id))
         let choices = context.choices
         let record: @MainActor (Bool) -> Void = { open in choices.record(item.id, isOpen: open) }
-        let actions = copyDetails(item.copyDetails)
+        let output = context.output ?? CommandOutputBox(item)
+        let actions = item.copyDetails == nil ? [] : copyDetails { output.details }
         switch item.kind {
         case let .command(command):
             let controls = CommandLineControls.make(item, command, context: context)
-            let line = commandLine(item, command, context: context, startsOpen: startsOpen,
+            let line = commandLine(item, command, output: output, context: context, startsOpen: startsOpen,
                                    actions: (controls?.buttons ?? []) + runInTerminal(command, context) + actions, record: record)
             return controls?.under(line) ?? line
         case let .fileChange(change):
@@ -261,13 +248,13 @@ enum ConversationWorkLines {
             }
             return statusLine(words: [ConversationLineWords(verb: title)], phase: isStreaming ? .running : .completed,
                               name: L10n.string("Thought process"), startsOpen: startsOpen, actions: actions,
-                              detail: thought, onToggle: record)
+                              detail: thought, made: context.made, onToggle: record)
         default:
             return nil
         }
     }
 
-    private static func commandLine(_ item: ConversationItem, _ command: ConversationCommand,
+    private static func commandLine(_ item: ConversationItem, _ command: ConversationCommand, output: CommandOutputBox,
                                     context: ConversationLineContext, startsOpen: Bool, actions: [UIElement],
                                     record: @escaping @MainActor (Bool) -> Void) -> UIElement {
         let commandOutput = command.output ?? ""
@@ -278,7 +265,6 @@ enum ConversationWorkLines {
         var trailing: [UIElement] = []
         if item.phase == .running { trailing.append(ConversationStyle.spinner()) }
         if command.isApproved { trailing.append(allowedMark()) }
-        let outputBox = commandOutput.isEmpty ? nil : CommandOutputBox(item)
         var detail: (@MainActor () -> UIElement)?
         if !commandOutput.isEmpty || showsCommand || failedExit {
             detail = {
@@ -289,7 +275,7 @@ enum ConversationWorkLines {
                     text.fontFamily = ConversationStyle.codeFont()
                     stack.children.append(text)
                 }
-                if let outputBox { stack.children.append(outputBox.makeView()) }
+                if !commandOutput.isEmpty { stack.children.append(output.makeView()) }
                 if let exitCode = command.exitCode, exitCode != 0 {
                     let exit = ConversationStyle.text(L10n.format("Exit code %lld", exitCode),
                                                       size: ConversationStyle.captionSize)
@@ -300,7 +286,7 @@ enum ConversationWorkLines {
             }
         }
         return statusLine(words: words, phase: item.phase, name: L10n.string("Command"), startsOpen: startsOpen,
-                          trailing: trailing, actions: actions, detail: detail, onToggle: record)
+                          trailing: trailing, actions: actions, detail: detail, made: context.made, onToggle: record)
     }
 
     private static func fileChangeLine(_ item: ConversationItem, _ change: ConversationFileChange,
@@ -329,7 +315,7 @@ enum ConversationWorkLines {
         return statusLine(words: [ConversationLineWords(verb: rows.first?.verb ?? L10n.string("Edited"),
                                                         trailing: rows.map(\.fileName).joined(separator: ", "))],
                           phase: item.phase, name: L10n.string("File change"), startsOpen: startsOpen,
-                          trailing: trailing, actions: actions, detail: detail, onToggle: record)
+                          trailing: trailing, actions: actions, detail: detail, made: context.made, onToggle: record)
     }
 
     private static func toolLine(_ item: ConversationItem, _ tool: ConversationTool, context: ConversationLineContext,
@@ -402,7 +388,7 @@ enum ConversationWorkLines {
         if tool.drawsView { detail = viewDetail(item, tool, context: context, otherwise: detail) }
         return statusLine(words: words, phase: item.phase, name: tool.name.isEmpty ? tool.kind.label : tool.name,
                           startsOpen: startsOpen, trailing: trailing, actions: actions, pictures: pictures,
-                          detail: detail) { open in
+                          detail: detail, made: context.made) { open in
             record(open)
             if open { loadDetail?(item.id) }
         }
@@ -487,10 +473,13 @@ enum ConversationWorkLines {
     }
 
     static func copyDetails(_ details: String?) -> [UIElement] {
-        guard let details else { return [] }
+        details.map { details in copyDetails { details } } ?? []
+    }
+
+    private static func copyDetails(_ details: @escaping @MainActor () -> String?) -> [UIElement] {
         let mark = mark(ConversationStyle.Glyph.copy)
         return [markButton(mark, title: L10n.string("Copy item details")) {
-            if ConversationStyle.copy(details) { mark.glyph = ConversationStyle.Glyph.check }
+            if let details = details(), ConversationStyle.copy(details) { mark.glyph = ConversationStyle.Glyph.check }
         }]
     }
 

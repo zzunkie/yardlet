@@ -3,7 +3,7 @@ import WinUI
 
 @MainActor
 final class CommandOutputBox {
-    private let item: ConversationItem
+    private var item: ConversationItem
     private var parts: Parts?
     private var showsAll = false
 
@@ -16,9 +16,16 @@ final class CommandOutputBox {
 
     init(_ item: ConversationItem) { self.item = item }
 
+    var details: String? { item.copyDetails }
+
     private var output: String {
         guard case let .command(command) = item.kind else { return "" }
         return command.output ?? ""
+    }
+
+    func show(_ item: ConversationItem) {
+        self.item = item
+        draw()
     }
 
     func makeView() -> UIElement {

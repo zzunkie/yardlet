@@ -541,6 +541,19 @@ struct ConversationItem: Identifiable, Equatable, Sendable, CustomReflectable {
     }
 
     var isNotice: Bool { backgroundTaskNotice != nil || isSystemNotice }
+
+    func differsOnlyInOutput(from other: ConversationItem) -> Bool {
+        guard case var .command(command) = kind, case let .command(next) = other.kind,
+              command.output?.isEmpty == false, next.output?.isEmpty == false,
+              (copyDetails == nil) == (other.copyDetails == nil) else { return false }
+        command.output = next.output
+        command.liveOutputHeadByteCount = next.liveOutputHeadByteCount
+        var item = self
+        item.kind = .command(command)
+        item.copyDetails = other.copyDetails
+        item.source = other.source
+        return item == other
+    }
 }
 
 enum ConversationItemPhase: Equatable, Sendable {

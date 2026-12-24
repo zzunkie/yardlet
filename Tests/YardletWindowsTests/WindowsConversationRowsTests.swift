@@ -68,4 +68,19 @@ final class WindowsConversationRowsTests: XCTestCase {
         XCTAssertFalse(CodexCommandOutputWindow("Build complete\n").isTruncated)
         XCTAssertEqual(CodexCommandOutputWindow(String(repeating: "x", count: 1_000_000)).text.count, 2_400)
     }
+
+    func testNewOutputOfARunningCommandLeavesItsLineInPlace() {
+        func item(_ output: String?, status: String = "running", phase: ConversationItemPhase = .running) -> ConversationItem {
+            var item = ConversationItem(
+                id: "a", kind: .command(ConversationCommand(command: "swift test", workingDirectory: nil, status: status,
+                                                            output: output, exitCode: nil, durationMilliseconds: nil)),
+                phase: phase, source: .transcript(TranscriptEntry(content: .plan(output ?? ""))))
+            item.copyDetails = output
+            return item
+        }
+        XCTAssertTrue(item("one\n").differsOnlyInOutput(from: item("one\ntwo\n")))
+        XCTAssertFalse(item(nil).differsOnlyInOutput(from: item("one\n")))
+        XCTAssertFalse(item("one\n").differsOnlyInOutput(from: item("one\ntwo\n", phase: .completed)))
+        XCTAssertFalse(item("one\n").differsOnlyInOutput(from: item("one\ntwo\n", status: "completed")))
+    }
 }

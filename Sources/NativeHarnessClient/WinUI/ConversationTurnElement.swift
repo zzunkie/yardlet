@@ -58,7 +58,10 @@ final class ConversationTurnElement {
     private let choices = ConversationDisclosureChoices()
     private let firstObservedAt = Date()
     private let pieces = ConversationPieces()
-    private var liveShown: LiveShown?
+    private var folds: [String: ConversationWorkFold] = [:]
+    private var drawnFolds: Set<String> = []
+    private var liveActivity: ConversationLiveWork.Activity?
+    private var liveWords = TextBlock()
     private var liveDetail: (text: TextBlock, steps: Int)?
     private var ticker: Task<Void, Never>?
     private var limitReset: Task<Void, Never>?
@@ -91,7 +94,7 @@ final class ConversationTurnElement {
     func update(_ turn: ConversationTurn, context: ConversationTurnContext) {
         if context.surroundings != self.context.surroundings {
             pieces.forget()
-            liveShown = nil
+            folds = [:]
             agentCards = [:]
             shellRows = [:]
             scheduleRows = [:]
@@ -111,6 +114,7 @@ final class ConversationTurnElement {
     private func draw() {
         nextChildren = []
         heldFocus = []
+        drawnFolds = []
         drawnSuggestions = []
         drawnAgents = []
         drawnShellRows = []
@@ -152,15 +156,14 @@ final class ConversationTurnElement {
             place(make(turn, waiting, nil, send))
         }
         if let live {
-            put(liveLine(live))
-        } else {
-            liveShown = nil
-            if workShows { put("progress", from: turn.progress) { statusLine(turn.progress) } }
+            put(live)
+        } else if workShows {
+            put("progress", from: turn.progress) { statusLine(turn.progress) }
         }
         if workShows, turn.hasMoreItems, let loadMoreItems = context.loadMoreItems {
             put("more", from: turn.id) { Self.moreItems(turn.id, load: loadMoreItems) }
         }
-        if let outcome = turn.outcome { put(outcomeCard(outcome, isTurnOutcome: true)) }
+        if let outcome = turn.outcome { put(outcome, id: "outcome", isTurnOutcome: true) }
         if !turn.status.isTerminal, case let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer),
            !waiting.isEmpty, let make = context.questionCard {
             let turnID = turn.id
@@ -174,6 +177,7 @@ final class ConversationTurnElement {
         nextChildren = []
         for held in heldFocus { held.restore() }
         heldFocus = []
+        folds = folds.filter { drawnFolds.contains($0.key) }
         suggestionCards = suggestionCards.filter { drawnSuggestions.contains($0.key) }
         agentCards = agentCards.filter { drawnAgents.contains($0.key) }
         shellRows = shellRows.filter { drawnShellRows.contains($0.key) }
@@ -274,7 +278,7 @@ final class ConversationTurnElement {
         case let .request(request):
             place(context.card(request, turn))
         case let .outcome(outcome):
-            put(outcomeCard(outcome, isTurnOutcome: false))
+            put(outcome, id: "outcome:" + item.id, isTurnOutcome: false)
         case let .userMessage(text, images):
             let edit = offersEdit ? editMessage : nil, buttons = self.buttons(on: item), sender = sender(of: item)
             let source = SentSource(item: item, offersEdit: edit != nil, buttons: buttons, opensSender: sender != nil)
@@ -378,21 +382,33 @@ final class ConversationTurnElement {
             add(item)
         case let .group(items):
             let key = ConversationDisclosureChoices.runKey(items)
-            let choices = self.choices
+            let choices = self.choices, context = lineContext
             let startsOpen = { [turn, showsWorkDetails] (choice: Bool?) in
                 ConversationWorkDisclosure.groupStartsOpen(
                     items, turnIsRunning: !turn.status.isTerminal,
                     workWasOpened: foldsWork && (showsWorkDetails || stretchWasOpened), choice: choice
                 )
             }
-            put(key ?? "run", from: GroupSource(items: items, opens: startsOpen(nil))) {
-                ConversationWorkLines.group(items, context: lineContext, startsOpen: startsOpen(choices.choice(key))) { open in
-                    choices.record(key, isOpen: open)
-                }
+            let fold = fold(key ?? "run", spacing: 4, inset: 4), opensItself = startsOpen(nil)
+            fold.onToggle = { open in choices.record(key, isOpen: open) }
+            if !fold.shows(items, opensItself: opensItself) {
+                let face = ConversationWorkLines.GroupFace(items, context: context)
+                fold.show(items, context: context, source: face, opensItself: opensItself,
+                          startsOpen: startsOpen(choices.choice(key))) { ConversationWorkLines.groupHead(face) }
             }
+            put(fold.view)
         case .suggestions:
             offer(run)
         }
+    }
+
+    private func fold(_ id: String, spacing: Double, inset: Double) -> ConversationWorkFold {
+        var id = id
+        while drawnFolds.contains(id) { id += "+" }
+        drawnFolds.insert(id)
+        let fold = folds[id] ?? ConversationWorkFold(context: lineContext, spacing: spacing, inset: inset)
+        folds[id] = fold
+        return fold
     }
 
     private func add(_ stretch: ConversationWorkStretch, foldsWork: Bool) {
@@ -464,27 +480,37 @@ final class ConversationTurnElement {
         draw()
     }
 
-    private func liveLine(_ live: ConversationLiveWork) -> UIElement {
-        let shown = if let liveShown, liveShown.shows(live) { liveShown } else { makeLiveLine(live) }
-        liveShown = shown
-        liveDetail = (shown.detail, live.steps)
-        showLiveDetail()
-        return shown.element
-    }
-
-    private func makeLiveLine(_ live: ConversationLiveWork) -> LiveShown {
-        let detail = TextBlock()
-        let key = ConversationDisclosureChoices.runKey(live.items)
-        let choices = self.choices
-        let single = live.items.count == 1 ? live.items[0].id : nil
-        let element = ConversationWorkLines.liveLine(
-            live, detail: detail, context: lineContext,
-            startsOpen: ConversationWorkDisclosure.liveLineStartsOpen(live.items, choice: choices.choice(key))
-        ) { open in
-            choices.record(key, isOpen: open)
-            if let single { choices.record(single, isOpen: open) }
+    private func put(_ live: ConversationLiveWork) {
+        let context = lineContext
+        let head = {
+            self.liveWords = TextBlock()
+            return ConversationWorkLines.liveHead(.init(live, context: context), detail: self.liveWords)
         }
-        return LiveShown(activity: live.activity, items: live.items, detail: detail, element: element)
+        if let key = ConversationDisclosureChoices.runKey(live.items) {
+            let fold = fold("live:" + key, spacing: 6, inset: 0), choices = self.choices
+            let single = live.items.count == 1 ? live.items[0].id : nil
+            fold.onToggle = { open in
+                choices.record(key, isOpen: open)
+                if let single { choices.record(single, isOpen: open) }
+            }
+            let hasFailure = ConversationWorkDisclosure.groupHasFailure(live.items)
+            if liveActivity != live.activity || !fold.shows(live.items, opensItself: hasFailure) {
+                let startsOpen = ConversationWorkDisclosure.liveLineStartsOpen(live.items, choice: choices.choice(key))
+                fold.show(live.items, context: context, source: ConversationWorkLines.LiveFace(live, context: context),
+                          opensItself: hasFailure, startsOpen: startsOpen, head: head)
+            }
+            put(fold.view)
+        } else {
+            put("live", from: live.activity) {
+                let label = head().label
+                label.margin = Thickness(left: 2, top: 0, right: 2, bottom: 0)
+                try? AutomationProperties.setName(label, live.activity.text)
+                return label
+            }
+        }
+        liveActivity = live.activity
+        liveDetail = (liveWords, live.steps)
+        showLiveDetail()
     }
 
     private func showLiveDetail() {
@@ -521,12 +547,10 @@ final class ConversationTurnElement {
         }
     }
 
-    private func outcomeCard(_ outcome: ConversationTurnOutcome, isTurnOutcome: Bool) -> UIElement {
+    private func put(_ outcome: ConversationTurnOutcome, id: String, isTurnOutcome: Bool) {
         switch outcome {
         case let .error(error):
-            let turnID = turn.id
-            var retry: (@MainActor () -> Void)?
-            if isTurnOutcome, turn.actions.canRetry, let retryTurn = context.retry { retry = { retryTurn(turnID) } }
+            let harness = context.harness, canRetry = isTurnOutcome && turn.actions.canRetry
             var row: SignInRow?
             if isTurnOutcome, let signIn = context.signIn, ProviderSignIn.asksToSignIn(error.message),
                !ProviderSignIn.needsSubscriptionPayment(error.message, harness: context.harness) {
@@ -535,15 +559,13 @@ final class ConversationTurnElement {
                 kept.show(context.harness)
                 row = kept
             }
-            var editRequest: (@MainActor () -> Void)?
-            if isTurnOutcome, turn.status.isTerminal, let draft = turn.actions.failedRequestDraft,
-               let restore = context.restoreRequest {
-                editRequest = { restore(draft) }
-            }
-            return ConversationMessages.errorCard(error, harness: context.harness, retry: retry, editRequest: editRequest,
-                                                  showHarnessSettings: error.entryID == nil ? nil : context.showHarnessSettings,
-                                                  signIn: row, notices: isTurnOutcome && turn.actions.canRetry ? context.notices : nil,
-                                                  surface: context.surface)
+            let editsRequest = isTurnOutcome && turn.status.isTerminal && context.restoreRequest != nil
+            let source = ErrorSource(
+                error: error, retries: canRetry && context.retry != nil,
+                draft: editsRequest ? turn.actions.failedRequestDraft : nil,
+                otherAccount: canRetry ? context.notices?.paymentRecovery(for: error.message, harness: harness)?.name : nil,
+                opensSettings: error.entryID != nil && context.showHarnessSettings != nil, asksToSignIn: row != nil)
+            put(id, from: source) { errorCard(source, signIn: row) }
         case let .usageLimit(limit, entryID):
             let made = ConversationNotices.limitCard(limit, entryID: entryID, isLatest: entryID == context.limitCardEntryID,
                                                      notices: context.notices, chooseAccount: context.chooseLimitAccount)
@@ -555,8 +577,25 @@ final class ConversationTurnElement {
                     self.draw()
                 }
             }
-            return made.card
+            put(made.card)
         }
+    }
+
+    private func errorCard(_ source: ErrorSource, signIn: SignInRow?) -> UIElement {
+        let turnID = turn.id, error = source.error, harness = context.harness
+        let retry: @MainActor () -> Void = { [weak self] in self?.context.retry?(turnID) }
+        let settings: @MainActor () -> Void = { [weak self] in self?.context.showHarnessSettings?() }
+        let continueElsewhere: @MainActor () -> Void = { [weak self] in
+            self?.context.notices?.paymentRecovery(for: error.message, harness: harness)?.resume()
+        }
+        let editRequest = source.draft.map { draft -> @MainActor () -> Void in
+            { [weak self] in self?.context.restoreRequest?(draft) }
+        }
+        return ConversationMessages.errorCard(error, harness: harness, retry: source.retries ? retry : nil,
+                                              editRequest: editRequest,
+                                              showHarnessSettings: source.opensSettings ? settings : nil, signIn: signIn,
+                                              continueElsewhere: source.otherAccount == nil ? nil : continueElsewhere,
+                                              surface: context.surface)
     }
 
     private var editMessage: (@MainActor () -> Void)? {
@@ -640,9 +679,13 @@ final class ConversationTurnElement {
         let opensSender: Bool
     }
 
-    private struct GroupSource: Equatable {
-        let items: [ConversationItem]
-        let opens: Bool
+    private struct ErrorSource: Equatable {
+        let error: ConversationTurnError
+        let retries: Bool
+        let draft: CodexComposerDraft?
+        let otherAccount: String?
+        let opensSettings: Bool
+        let asksToSignIn: Bool
     }
 
     private struct FoldSource: Equatable {
@@ -650,16 +693,5 @@ final class ConversationTurnElement {
         let isOpen: Bool
         var isInset = false
         var canExpand = true
-    }
-
-    private struct LiveShown {
-        let activity: ConversationLiveWork.Activity
-        let items: [ConversationItem]
-        let detail: TextBlock
-        let element: UIElement
-
-        func shows(_ live: ConversationLiveWork) -> Bool {
-            activity == live.activity && items == live.items
-        }
     }
 }

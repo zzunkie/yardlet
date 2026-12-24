@@ -400,7 +400,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   lines of its output, with the rest behind Show more once it ended (`WinUI/CommandOutputBox.swift`). A line that opens is a
   toggle, which tells assistive apps whether it is open. A conversation opens at its latest turn and follows its end
   while the view is there. A turn that did not change keeps what it drew, and one that redraws leaves its question and
-  request cards where they are, so an answer being typed keeps the keyboard's focus while the turn streams. As on the Mac,
+  request cards where they are, so an answer being typed keeps the keyboard's focus while the turn streams. An open run of
+  calls and the open live line keep their lines too (`WinUI/ConversationWorkFold.swift`): only a line that changed is drawn
+  again, and new output of a running command goes into the box that is open. As on the Mac,
   only the latest turns are drawn (`ConversationTurnWindow`, 10 at first), so what an update compares and draws in the window is bounded by those
   turns however long the history. Scrolling to the top draws 10 more (`TranscriptTopLoading`), and Load more history
   above them does the same. Past the turns already read, both read earlier ones from the harness
