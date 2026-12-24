@@ -106,6 +106,7 @@ final class TaskSurfacePane {
 
     func setPaused(_ paused: Bool) {
         isPaused = paused
+        terminal.isPaused = paused
         rail.setPaused(paused || isResting)
         pauseConversations()
     }

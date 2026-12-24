@@ -321,6 +321,7 @@ final class RemoteHostDetail {
     private func restUnseen() {
         pane.setPaused(!window.isSeen)
         railFrame.setPaused(!window.isSeen)
+        terminal.isPaused = !window.isSeen
     }
 
     private func showPanels(of taskID: String?) {

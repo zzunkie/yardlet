@@ -82,6 +82,7 @@ final class HomeWorkspace {
 
     func setPaused(_ paused: Bool) {
         isPaused = paused
+        terminal.isPaused = paused
         beside?.conversation.setPaused(paused)
     }
 

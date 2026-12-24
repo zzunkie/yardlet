@@ -19,6 +19,7 @@ final class TerminalGridView {
 
     private static let padding = Thickness(left: 10, top: 0, right: 10, bottom: 8)
     private static let frame: Duration = .milliseconds(16)
+    private static let longestRest: Duration = .milliseconds(200)
     private static let wheelLines = 3.0
     private static let edgePause: Duration = .milliseconds(50)
 
@@ -48,6 +49,13 @@ final class TerminalGridView {
     private(set) var top = 0
     private var followsEnd = true
     private var isDrawPending = false
+    private var rest = ContinuousClock.now
+    var isPaused = false {
+        didSet {
+            guard isPaused != oldValue else { return }
+            if isPaused { cursorFade.show(false, on: cursor) } else { setNeedsDraw() }
+        }
+    }
     private var isFocused = false
     private var focusesWhenLoaded = false
     private var typing = TerminalTyping()
@@ -409,17 +417,21 @@ final class TerminalGridView {
     }
 
     private func setNeedsDraw() {
-        guard !isDrawPending else { return }
+        guard !isPaused, !isDrawPending else { return }
         isDrawPending = true
+        let pause = max(Self.frame, ContinuousClock.now.duration(to: rest))
         Task { [weak self] in
-            try? await Task.sleep(for: Self.frame)
-            self?.isDrawPending = false
-            self?.draw()
+            try? await Task.sleep(for: pause)
+            guard let self else { return }
+            self.isDrawPending = false
+            if !self.isPaused { self.draw() }
         }
     }
 
     private func draw() {
         guard let cell else { return }
+        let began = ContinuousClock.now
+        defer { rest = .now + min(Self.longestRest, began.duration(to: .now) * 3) }
         let terminal = terminal
         let last = lastTop, shown = min(terminal.rows, visibleRows), before = top
         top = followsEnd ? last : min(max(top, firstRow), last)

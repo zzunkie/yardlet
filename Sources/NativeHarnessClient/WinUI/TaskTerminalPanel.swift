@@ -73,6 +73,9 @@ final class TaskTerminalPanel {
         }
     }
     private(set) var isShown = false
+    var isPaused = false {
+        didSet { for grid in grids.values { grid.isPaused = isPaused } }
+    }
     private var isInSidePanel = false
     private var location = TerminalLocation.current()
     nonisolated(unsafe) private var changes: (any NSObjectProtocol)?
@@ -332,6 +335,7 @@ final class TaskTerminalPanel {
         if let grid = grids[id] { return grid }
         guard let session = session(id) else { return nil }
         let grid = TerminalGridView(session: session)
+        grid.isPaused = isPaused
         grid.windowHandle = { [weak self] in self?.windowHandle() ?? 0 }
         grid.canOpenLink = { session.leads(to: $0) }
         grid.openLink = { session.open($0) { _ = WindowsBrowser.openLink($0) } }
