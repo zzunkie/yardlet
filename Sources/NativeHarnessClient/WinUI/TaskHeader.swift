@@ -76,7 +76,6 @@ final class TaskHeader {
         title.horizontalAlignment = .left
         title.cornerRadius = CornerRadius(topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
         title.padding = Thickness(left: 8, top: 4, right: 6, bottom: 4)
-        title.maxWidth = 480
         title.verticalAlignment = .center
         line.children.append(title)
 
