@@ -236,27 +236,34 @@ private final class SidePanelTabView {
     var fill: @MainActor (MenuFlyout) -> Void = { _ in }
     private(set) var naturalWidth: Double = 0
     private let button = Button()
+    private let mute: Button
     private let close: Button
     private let icon = Border()
     private let title = ComposerParts.label("", size: 12)
-    private let marks = StackPanel()
+    private let waits = SidePanelTabMark.dot()
+    private let agent = SidePanelTabMark.sparkles()
     private let menu = MenuFlyout()
     private var drawn: SidePanelStrip.Item?
 
     init() {
         close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close tab"), size: 9,
                                          foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+        mute = ComposerParts.iconButton("\u{E767}", name: L10n.string("Mute Tab"), size: 11,
+                                        foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
         view.height = 26
         view.cornerRadius = ComposerParts.corners(6)
-        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         let words = Grid()
         words.columnSpacing = 6
-        SidebarStyle.columns(words, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(words, [SidebarStyle.auto, SidebarStyle.star])
         icon.width = 16
         icon.height = 16
-        marks.orientation = .horizontal
-        marks.spacing = 4
-        for (column, part) in ([icon, title, marks] as [FrameworkElement]).enumerated() {
+        let marked = Grid()
+        marked.width = 24
+        marked.height = 24
+        marked.margin = Thickness(left: -4, top: -4, right: -4, bottom: -4)
+        for part in [icon, waits, agent] as [FrameworkElement] { marked.children.append(part) }
+        for (column, part) in ([marked, title] as [FrameworkElement]).enumerated() {
             part.verticalAlignment = .center
             try? Grid.setColumn(part, Int32(column))
             words.children.append(part)
@@ -269,11 +276,20 @@ private final class SidePanelTabView {
         button.content = words
         button.click.addHandler { [weak self] _, _ in self?.perform(.show) }
         view.children.append(button)
+        mute.width = 20
+        mute.height = 20
+        mute.visibility = .collapsed
+        mute.click.addHandler { [weak self] _, _ in
+            guard let self, let item = self.drawn, let page = item.page else { return }
+            self.perform(.page(.mute(item.tab.audio != .muted), page.key))
+        }
+        try? Grid.setColumn(mute, 1)
+        view.children.append(mute)
         close.width = 20
         close.height = 20
         close.margin = Thickness(left: 0, top: 0, right: 3, bottom: 0)
         close.click.addHandler { [weak self] _, _ in self?.perform(.close) }
-        try? Grid.setColumn(close, 1)
+        try? Grid.setColumn(close, 2)
         view.children.append(close)
         menu.opening.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -304,22 +320,29 @@ private final class SidePanelTabView {
         title.foreground = (item.isShown ? WindowsTheme.text : WindowsTheme.secondaryText).brush
         close.isEnabled = tab.isClosable
         if before.map({ Self.looks($0.tab) != Self.looks(tab) }) ?? true { icon.child = Self.mark(tab) }
-        marks.children.clear()
-        if tab.audio != nil || tab.isMuted {
-            marks.children.append(ComposerParts.glyph(tab.isMuted ? "\u{E74F}" : "\u{E767}", size: 11))
-        }
-        if tab.waitNote != nil {
-            marks.children.append(ComposerParts.glyph(ComposerParts.Glyph.warning, size: 11, color: ComposerParts.orange))
-        }
+        if before?.tab.audio != tab.audio || before?.tab.title != tab.title { drawMute(tab) }
+        waits.visibility = tab.waitNote == nil ? .collapsed : .visible
+        agent.visibility = tab.isAgentUsing ? .visible : .collapsed
+        let states = [tab.waitNote ?? "", tab.isAgentUsing ? L10n.string("The agent is using this tab") : ""]
         try? AutomationProperties.setName(button, tab.title)
-        try? AutomationProperties.setItemStatus(button, item.isShown ? L10n.string("Selected") : "")
+        try? AutomationProperties.setItemStatus(button, Self.lines([item.isShown ? L10n.string("Selected") : ""] + states, ", "))
         try? AutomationProperties.setName(close, L10n.format("Close tab %@", tab.title))
-        let help = [tab.title, tab.detail ?? item.page?.address ?? "", tab.waitNote ?? "",
-                    tab.isAgentUsing ? L10n.string("The agent is using this tab") : ""]
-        try? ToolTipService.setToolTip(button, help.filter { !$0.isEmpty }.joined(separator: "\n"))
+        try? ToolTipService.setToolTip(button, Self.lines([tab.title, tab.detail ?? item.page?.address ?? ""] + states, "\n"))
         try? title.measure(.init(width: .infinity, height: .infinity))
-        let extra = marks.children.size == 0 ? 0 : 6 + Double(marks.children.size) * 15
-        naturalWidth = 8 + 16 + 6 + Double(title.desiredSize.width).rounded(.up) + extra + 6 + 23
+        naturalWidth = 8 + 16 + 6 + Double(title.desiredSize.width).rounded(.up) + (canMute ? mute.width : 0) + 6 + 23
+    }
+
+    private var canMute: Bool { drawn?.tab.audio != nil && drawn?.page?.isOpen == true }
+
+    private func drawMute(_ tab: WorkSurfaceTab) {
+        let isMuted = tab.audio == .muted
+        (mute.content as? FontIcon)?.glyph = isMuted ? "\u{E74F}" : "\u{E767}"
+        try? AutomationProperties.setName(mute, L10n.format(isMuted ? "Unmute tab %@" : "Mute tab %@", tab.title))
+        try? ToolTipService.setToolTip(mute, L10n.string(isMuted ? "Unmute Tab" : "Mute Tab"))
+    }
+
+    private static func lines(_ texts: [String], _ separator: String) -> String {
+        texts.filter { !$0.isEmpty }.joined(separator: separator)
     }
 
     func fit(_ width: Double) {
@@ -327,7 +350,7 @@ private final class SidePanelTabView {
         let isTitled = width >= min(Double(PanelTabMetrics.titledWidth), naturalWidth) - 0.5
         let shown: Visibility = isTitled ? .visible : .collapsed
         title.visibility = shown
-        marks.visibility = shown
+        mute.visibility = isTitled && canMute ? .visible : .collapsed
         close.visibility = shown
         button.padding = Thickness(left: 8, top: 0, right: isTitled ? 6 : 0, bottom: 0)
     }
@@ -351,6 +374,35 @@ private final class SidePanelTabView {
         mark.verticalAlignment = .center
         mark.opacity = tab.isDiscarded ? 0.55 : 1
         return mark
+    }
+}
+
+@MainActor
+private enum SidePanelTabMark {
+    static func dot() -> FrameworkElement {
+        let dot = Ellipse()
+        dot.fill = ComposerParts.orange.brush
+        return ringed(dot, size: 7, at: .top)
+    }
+
+    static func sparkles() -> FrameworkElement {
+        let mark = ComposerParts.glyph("\u{E945}", size: 8, color: WindowsTheme.accent)
+        return ringed(mark, size: 9, at: .bottom)
+    }
+
+    private static func ringed(_ mark: FrameworkElement, size: Double, at edge: VerticalAlignment) -> FrameworkElement {
+        let ring = Border()
+        ring.width = size + 3
+        ring.height = size + 3
+        ring.cornerRadius = ComposerParts.corners((size + 3) / 2)
+        ring.background = WindowsTheme.canvasShade.brush
+        ring.padding = Thickness(left: 1.5, top: 1.5, right: 1.5, bottom: 1.5)
+        ring.horizontalAlignment = .right
+        ring.verticalAlignment = edge
+        ring.isHitTestVisible = false
+        ring.visibility = .collapsed
+        ring.child = mark
+        return ring
     }
 }
 

@@ -44,6 +44,7 @@ final class BrowserPanel {
     private let more = BrowserPanel.button("\u{E712}", "Browser settings")
     private let pick = BrowserPanel.button("\u{E8B0}", "Select an element")
     private let pickFill = Border()
+    private let agent = BrowserAgentSign()
     private let zoom = Button()
     private let findRow = BrowserFindRow()
     private let barStack = StackPanel()
@@ -252,6 +253,7 @@ final class BrowserPanel {
         let takes = tab.panel == nil || isInFront()
         if takes { take(tab) } else { isPageElsewhere = true }
         client.attachPanel(to: tab, occluded: isCovered)
+        agent.follow(tab)
         if takes { showPage(of: tab) }
         let shown = tab.currentURL ?? key.flatMap { workspace.browserTabs.tab($0)?.address } ?? ""
         address.show(shown)
@@ -307,6 +309,7 @@ final class BrowserPanel {
             tab.onAgentCue = nil
         }
         client.detachPanel(from: tab, occluded: isCovered)
+        agent.follow(nil)
         AppBrowser.shared.host?.park(tab.id, from: stage)
         self.tab = nil
         isPageElsewhere = false
@@ -724,6 +727,9 @@ extension BrowserPanel {
         let trailing = StackPanel()
         trailing.orientation = .horizontal
         trailing.verticalAlignment = .center
+        agent.view.margin = Thickness(left: 0, top: 0, right: 6, bottom: 0)
+        trailing.children.append(agent.view)
+        toolbar.sizeChanged.addHandler { [weak self] _, args in self?.agent.fit(Double(args?.newSize.width ?? 0)) }
         popups.visibility = .collapsed
         trailing.children.append(popups)
         submit.allowFocusOnInteraction = false

@@ -87,6 +87,61 @@ final class BrowserAgentHold {
 }
 
 @MainActor
+final class BrowserAgentSign {
+    let view: FrameworkElement
+    private let word: TextBlock
+    private var tab: BrowserTab?
+    private var observer: UUID?
+    private var fading: Task<Void, Never>?
+    private static let wordedWidth: Double = 420
+
+    init() {
+        let help = L10n.string("The agent is using this browser")
+        word = ComposerParts.label(L10n.string("Agent"), size: 11.5, color: WindowsTheme.accentText, weight: 600)
+        let mark = ComposerParts.glyph("\u{E945}", size: 11, color: WindowsTheme.accent)
+        for part in [word, mark] as [FrameworkElement] { part.verticalAlignment = .center }
+        try? AutomationProperties.setName(mark, help)
+        let row = ConversationStyle.row([mark, word], spacing: 4)
+        row.background = SidebarStyle.clear
+        row.verticalAlignment = .center
+        row.visibility = .collapsed
+        try? ToolTipService.setToolTip(row, help)
+        view = row
+    }
+
+    func show(_ isUsed: Bool) {
+        guard isUsed != (view.visibility == .visible) else { return }
+        view.visibility = isUsed ? .visible : .collapsed
+    }
+
+    func fit(_ width: Double) {
+        let shown: Visibility = width < Self.wordedWidth ? .collapsed : .visible
+        if word.visibility != shown { word.visibility = shown }
+    }
+
+    func follow(_ tab: BrowserTab?) {
+        if let observer { self.tab?.removeAgentObserver(observer) }
+        fading?.cancel()
+        fading = nil
+        self.tab = tab
+        observer = tab?.addAgentObserver { [weak self] in self?.draw() }
+        draw()
+    }
+
+    private func draw() {
+        let left = tab?.agentDrivingRemaining()
+        show(left != nil)
+        guard let left, fading == nil else { return }
+        fading = Task { [weak self] in
+            try? await Task.sleep(for: left)
+            guard !Task.isCancelled, let self else { return }
+            self.fading = nil
+            self.draw()
+        }
+    }
+}
+
+@MainActor
 final class BrowserAgentPointer {
     let view = Grid()
     private let dot = Ellipse()

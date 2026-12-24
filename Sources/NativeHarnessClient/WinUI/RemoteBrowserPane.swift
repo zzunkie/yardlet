@@ -52,7 +52,7 @@ final class RemoteBrowserPane {
     private let cover = Border()
     private let note = Border()
     private let noteText = ConversationStyle.text("", size: ConversationStyle.calloutSize, semibold: true)
-    private let agent: StackPanel
+    private let agent = BrowserAgentSign()
     private var surface: String?
     private var shown: Shown?
     private var drawnCover: Cover?
@@ -69,13 +69,7 @@ final class RemoteBrowserPane {
         self.taskID = taskID
         self.log = log
         page = RemoteBrowserPage(browser: model.browser, log: log)
-        agent = ConversationStyle.row([
-            ComposerParts.glyph("\u{E945}", size: 11, color: WindowsTheme.accent),
-            ComposerParts.label(L10n.string("Agent"), size: 11.5, color: WindowsTheme.accentText, weight: 600)
-        ], spacing: 4)
-        agent.visibility = .collapsed
-        try? ToolTipService.setToolTip(agent, L10n.string("The agent is using this browser"))
-        headerActions = [agent]
+        headerActions = [agent.view]
         layOut()
         connect()
     }
@@ -175,7 +169,7 @@ final class RemoteBrowserPane {
         address.isEnabled = next.canControl
         if before?.tab?.url != next.tab?.url, !isAddressFocused { showAddress() }
         if before?.mode != next.mode { drawMode(next.mode) }
-        agent.visibility = next.tab?.agentDriving == true ? .visible : .collapsed
+        agent.show(next.tab?.agentDriving == true)
         page.isSecret = next.tab?.passwordField == true
         page.isHeld = next.isHolding
         hold.show(next.isHolding)
