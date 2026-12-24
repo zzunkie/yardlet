@@ -360,6 +360,19 @@ final class WindowsRemoteFilesTests: XCTestCase {
         }
     }
 
+    func testAnUploadsNameIsOneWindowsCanHold() throws {
+        for (name, expected) in [("What is this?.png", "What is this_.png"), (#"a "b" <c>|*.txt"#, "a _b_ _c___.txt"),
+                                 ("CON.png", "file-CON.png"), ("nul", "file-nul"), ("Report. .", "Report"),
+                                 ("a b (1).pdf", "a b (1).pdf"), ("???", "___")] {
+            XCTAssertEqual(RemoteUploadStore.safeName(name), expected)
+        }
+        var store = RemoteUploadStore(directory: folder.appending(path: "uploads", directoryHint: .isDirectory))
+        store.freeSpace = { _ in .max }
+        let part = RemoteUploadPart(uploadID: UUID().uuidString, name: "What?.txt", size: 2, offset: 0, data: Data("hi".utf8))
+        XCTAssertEqual(try store.receive(part, from: "phone", now: Date()).get(), 2)
+        XCTAssertEqual(store.uploads.values.first.flatMap { try? Data(contentsOf: $0.file) }, Data("hi".utf8))
+    }
+
     private func makeJunction(_ link: URL, to target: URL) throws {
         let process = Process()
         process.executableURL = URL(filePath: ProcessInfo.processInfo.environment["ComSpec"] ?? #"C:\Windows\System32\cmd.exe"#)

@@ -158,6 +158,11 @@ struct RemoteUploadStore {
             !CharacterSet.controlCharacters.contains($0) && $0 != ":"
         })).trimmingCharacters(in: .whitespaces)
         while cleaned.hasPrefix(".") { cleaned.removeFirst() }
+        #if os(Windows)
+        cleaned = cleaned.components(separatedBy: CharacterSet(charactersIn: "*?\"<>|")).joined(separator: "_")
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        if PathRules.isReadAsAnotherNameOnWindows(cleaned) { cleaned = "file-" + cleaned }
+        #endif
         guard !cleaned.isEmpty else { return "file" }
         guard cleaned.count > 120 || cleaned.utf8.count > 200 else { return cleaned }
         let ext = (cleaned as NSString).pathExtension
