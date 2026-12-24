@@ -31,6 +31,17 @@ final class WindowsConnectorSetupTests: XCTestCase {
         return record
     }
 
+    func testAnAnalyticsPropertyIsNamedByPlainDigits() async throws {
+        let session = OAuthAPISession(id: UUID(), credentials: InMemoryConnectorCredentialStore(), http: Unreachable(),
+                                      now: { Date() })
+        let google = GoogleREST(base: try XCTUnwrap(URL(string: "https://example.invalid/v1beta")), session: session)
+        let runner = GoogleAnalyticsToolRunner(admin: google, data: google)
+        for id in ["１２３", "properties/٣", "½", ""] {
+            let result = try await runner.call(GoogleAnalyticsToolCatalog.getPropertyDetails, .object(["property_id": .string(id)]))
+            XCTAssertTrue(result.isError, id)
+        }
+    }
+
     func testAnAppStoreConnectKeySignsOnWindows() throws {
         let key = P256.Signing.PrivateKey()
         let signer = AppStoreConnectSigner()
