@@ -893,13 +893,13 @@ actor YHPProviderCompatibilityAdapter:
     }
 
     func previewFileRewind(userMessageID: String, in session: HarnessSessionHandle) async throws -> HarnessFileRewindResult {
-        guard let fileRewinding else { throw HarnessAdapterError.capabilityUnavailable("File restore is unavailable") }
+        guard let fileRewinding else { throw HarnessAdapterError.capabilityUnavailable(L10n.string("File restore is unavailable.")) }
         return try await fileRewinding.previewFileRewind(userMessageID: userMessageID, in: session)
     }
 
     func restoreFiles(userMessageID: String, expecting preview: HarnessFileRewindResult,
         in session: HarnessSessionHandle, authorizing: HarnessFileRestoreAuthorization? = nil) async throws -> HarnessFileRewindResult {
-        guard let fileRewinding else { throw HarnessAdapterError.capabilityUnavailable("File restore is unavailable") }
+        guard let fileRewinding else { throw HarnessAdapterError.capabilityUnavailable(L10n.string("File restore is unavailable.")) }
         return try await fileRewinding.restoreFiles(userMessageID: userMessageID, expecting: preview, in: session, authorizing: authorizing)
     }
 

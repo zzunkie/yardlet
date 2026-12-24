@@ -2634,7 +2634,8 @@ A live permit is revoked when the connection ends or file-write permission is re
 adapter checks it after its fresh dry run, immediately before dispatching the actual restore request;
 a restore already dispatched to the provider cannot be undone by revoking permission. A
 missing or changed checkpoint, changed files, unknown file list or out-of-scope target cannot be
-restored through this path. Nothing is written to the client's workspace.
+restored through this path. Nothing is written to the client's workspace. What the host itself refuses or could not
+do is `unavailable` with reason `failed` and a sentence for the person.
 
 ### 15.32 Task and project actions
 

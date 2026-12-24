@@ -7930,7 +7930,9 @@ extension AppModel {
         session = await sessionWithCurrentRuntime(session)
         if handlesBySessionID[session.id] == nil { try await attach(session, resumesExistingSession: true) }
         guard let adapter = adaptersBySessionID[session.id] as? any HarnessFileRewinding,
-              let handle = handlesBySessionID[session.id] else { throw HarnessAdapterError.capabilityUnavailable("File restore is unavailable") }
+              let handle = handlesBySessionID[session.id] else {
+            throw HarnessAdapterError.capabilityUnavailable(L10n.string("File restore is unavailable."))
+        }
         let result = try await adapter.previewFileRewind(userMessageID: point.id, in: handle)
         guard matchingSession(session) != nil else { throw HarnessAdapterError.invalidProviderEvent("Task changed during file preview") }
         let hashes = try await Self.fileFingerprints(result.canRewind ? result.filesChanged ?? [] : [], in: session)

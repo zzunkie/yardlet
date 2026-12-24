@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 final class WindowsMessageActionTests: XCTestCase {
@@ -27,6 +28,18 @@ final class WindowsMessageActionTests: XCTestCase {
         XCTAssertEqual(turn.place(of: turn.prompt[0]), .init(isRequest: true, endsTurn: true, copiesFullResponse: false))
         turn.answers = [answer("only")]
         XCTAssertEqual(turn.place(of: turn.answers[0]), .init(isRequest: false, endsTurn: true, copiesFullResponse: false))
+    }
+
+    @MainActor
+    func testAHostSaysWhyItDidNotRestore() {
+        func words(_ error: RemoteError) -> String { RemoteHostModel.message(for: error, host: "Desk") }
+        let busy = L10n.string("Stop active work before rewinding this conversation.")
+        XCTAssertEqual(words(AppModelRemoteBridge.rewindRefusal(HarnessAdapterError.capabilityUnavailable(busy))), busy)
+        let unavailable = L10n.string("File restore is unavailable.")
+        for error in [HarnessAdapterError.invalidProviderEvent(#"C:\Users\someone\notes.txt"#), .capabilityUnavailable("")] {
+            XCTAssertEqual(words(AppModelRemoteBridge.rewindRefusal(error)), unavailable)
+        }
+        XCTAssertEqual(words(RemoteError(.unavailable)), L10n.format("Can't reach %@ right now.", "Desk"))
     }
 
     func testARestoreSaysWhatItDid() {

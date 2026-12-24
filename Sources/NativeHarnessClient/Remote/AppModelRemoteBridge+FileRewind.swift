@@ -41,8 +41,15 @@ extension AppModelRemoteBridge {
         } catch let error as RemoteError {
             return .failure(error)
         } catch {
-            return .failure(RemoteError(.unavailable))
+            return .failure(Self.rewindRefusal(error))
         }
+    }
+
+    static func rewindRefusal(_ error: any Error) -> RemoteError {
+        guard case let HarnessAdapterError.capabilityUnavailable(words) = error, !words.isEmpty else {
+            return RemoteError(.unavailable, L10n.string("File restore is unavailable."), reason: .failed)
+        }
+        return RemoteError(.unavailable, String(words.prefix(500)), reason: .failed)
     }
 
     private func safeFiles(_ files: [String]?, session: SessionRecord) -> Bool {
