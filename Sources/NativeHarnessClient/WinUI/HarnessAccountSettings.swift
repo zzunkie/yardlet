@@ -520,8 +520,8 @@ final class WrappingRow {
     let view = StackPanel()
     private let lines: WrappedLines
 
-    init(spacing: Double, _ items: [FrameworkElement] = []) {
-        lines = WrappedLines(spacing: spacing)
+    init(spacing: Double, alignment: HorizontalAlignment = .left, _ items: [FrameworkElement] = []) {
+        lines = WrappedLines(spacing: spacing, alignment: alignment)
         view.spacing = spacing
         view.sizeChanged.addHandler { [lines] sender, _ in
             if let view = sender as? StackPanel { lines.arrange(in: view) }
@@ -556,11 +556,13 @@ final class WrappingRow {
 @MainActor
 private final class WrappedLines {
     private let spacing: Double
+    private let alignment: HorizontalAlignment
     private var items: [(element: FrameworkElement, widest: Double)] = []
     private var lines: [Range<Int>] = []
 
-    init(spacing: Double) {
+    init(spacing: Double, alignment: HorizontalAlignment) {
         self.spacing = spacing
+        self.alignment = alignment
     }
 
     func fill(_ items: [FrameworkElement], in view: StackPanel) {
@@ -590,7 +592,7 @@ private final class WrappedLines {
         view.children.clear()
         for line in lines {
             let row = ConversationStyle.row(items[line].map(\.element), spacing: spacing)
-            row.horizontalAlignment = .left
+            row.horizontalAlignment = alignment
             row.sizeChanged.addHandler { [weak self] sender, _ in
                 if let view = (sender as? StackPanel)?.parent as? StackPanel { self?.arrange(in: view) }
             }

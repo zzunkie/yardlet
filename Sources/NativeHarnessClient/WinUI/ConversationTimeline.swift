@@ -13,7 +13,6 @@ final class ConversationTimeline {
     private let answersFromComposer: Bool
     private let stack = StackPanel()
     private let turnsPanel = StackPanel()
-    private let loadMore = Button()
     private var window = ConversationTurnWindow()
     private var conversationID: String?
     private var shown: (presentation: ConversationPresentation, requestNote: String?)?
@@ -131,11 +130,6 @@ final class ConversationTimeline {
         turnsPanel.sizeChanged.addHandler { [weak self] _, _ in self?.contentResized() }
         history.sizeChanged.addHandler { [weak self] _, _ in self?.keepEnd() }
         history.horizontalScrollBarVisibility = .disabled
-        loadMore.content = L10n.string("Load more history")
-        loadMore.visibility = .collapsed
-        loadMore.horizontalAlignment = .center
-        loadMore.click.addHandler { [weak self] _, _ in self?.showMore() }
-        stack.children.append(loadMore)
         stack.children.append(turnsPanel)
         history.viewChanged.addHandler { [weak self] _, args in self?.scrolled(isMoving: args?.isIntermediate == true) }
         stack.pointerWheelChanged.addHandler { [weak self] _, _ in
@@ -256,7 +250,6 @@ final class ConversationTimeline {
         }
         guard let presentation, !presentation.turns.isEmpty else {
             shown = nil
-            loadMore.visibility = .collapsed
             dock.show(nil, count: 0)
             planDock.show(nil, of: nil)
             marks.show([], hasMore: false)
@@ -283,7 +276,6 @@ final class ConversationTimeline {
         shown = (presentation, requestNote)
         let windowed = window.apply(to: presentation)
         let loadsMore = windowed.earlier != .none && (loadEarlier != nil || windowed.earlier.isLocal)
-        loadMore.visibility = loadsMore ? .visible : .collapsed
         earlierKey = loadsMore ? "\(windowed.earlier)|\(windowed.turns.first?.id ?? "")" : nil
         marks.show(windowed.turns.map(ConversationTurnMarks.Mark.init), hasMore: loadsMore)
         if news.arrived(in: presentation, threadID: threadID) {

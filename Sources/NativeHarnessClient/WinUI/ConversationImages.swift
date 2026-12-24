@@ -11,7 +11,7 @@ enum ConversationImages {
                                 source: image.url.map { .url($0) })
         }
         let side = 80.0
-        let tiles: [UIElement] = pictures.enumerated().map { index, picture in
+        let tiles: [FrameworkElement] = pictures.enumerated().map { index, picture in
             guard let bitmap = bitmap(for: picture, decodeHeight: Int32(side * 2)) else { return nameChip(picture.name) }
             let image = Image()
             image.source = bitmap
@@ -23,15 +23,7 @@ enum ConversationImages {
             opensViewer(button, pictures, at: index)
             return button
         }
-        let rows = StackPanel()
-        rows.spacing = 6
-        rows.horizontalAlignment = .right
-        for start in stride(from: 0, to: tiles.count, by: 5) {
-            let row = ConversationStyle.row(Array(tiles[start..<min(start + 5, tiles.count)]), spacing: 6)
-            row.horizontalAlignment = .right
-            rows.children.append(row)
-        }
-        return rows
+        return WrappingRow(spacing: 6, alignment: .right, tiles).view
     }
 
     static func thumbnails(_ pictures: [ConversationPicture]) -> FrameworkElement? {
@@ -66,13 +58,10 @@ enum ConversationImages {
 
     static func details(_ pictures: [ConversationPicture]) -> UIElement? {
         guard !pictures.isEmpty else { return nil }
-        let stack = StackPanel()
-        stack.spacing = 8
-        for index in pictures.indices { stack.children.append(tile(at: index, of: pictures)) }
-        return stack
+        return WrappingRow(spacing: 8, pictures.indices.map { tile(at: $0, of: pictures) }).view
     }
 
-    static func tile(at index: Int, of pictures: [ConversationPicture]) -> UIElement {
+    static func tile(at index: Int, of pictures: [ConversationPicture]) -> FrameworkElement {
         let picture = pictures[index]
         guard let bitmap = bitmap(for: picture, decodeHeight: nil) else { return nameChip(picture.name) }
         let image = Image()
@@ -132,7 +121,7 @@ enum ConversationImages {
         return button
     }
 
-    static func nameChip(_ name: String) -> UIElement {
+    static func nameChip(_ name: String) -> Border {
         let words = ConversationStyle.text(name, size: ConversationStyle.captionSize, tone: .secondary, wraps: false)
         words.maxWidth = 200
         let chip = Border()

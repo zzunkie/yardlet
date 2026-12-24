@@ -84,7 +84,6 @@ enum ConversationMessages {
                                texts: FindableTexts? = nil) -> UIElement {
         let column = StackPanel()
         column.spacing = 6
-        column.horizontalAlignment = .right
         column.margin = Thickness(left: ConversationStyle.sentMessageLeadingSpace, top: 0, right: 0, bottom: 0)
         if let label {
             if let element = label as? FrameworkElement { element.horizontalAlignment = .right }
@@ -169,13 +168,14 @@ enum ConversationMessages {
         words.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
         let prefix = clip.prefix(of: text)
         let stack = StackPanel()
-        stack.spacing = 4
+        stack.spacing = 6
         stack.children.append(words)
-        let label = ConversationStyle.text("", size: ConversationStyle.captionSize, selectable: false, wraps: false)
-        label.foreground = WindowsTheme.accentText.brush
+        let label = ConversationStyle.text("", tone: .secondary, selectable: false, wraps: false)
+        let chevron = ConversationStyle.icon(ConversationStyle.Glyph.chevronDown, size: 9)
         let toggle = HyperlinkButton()
         toggle.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        toggle.content = label
+        toggle.content = ConversationStyle.row([label, chevron], shortening: 0, spacing: 4)
+        try? AutomationProperties.setLabeledBy(toggle, label)
         toggle.visibility = prefix.isWhole ? .collapsed : .visible
         stack.children.append(toggle)
         let state = ClipState()
@@ -185,6 +185,7 @@ enum ConversationMessages {
             words.maxLines = folded ? Int32(clip.lineCount) : 0
             words.textTrimming = folded ? .characterEllipsis : .none
             label.text = L10n.string(folded ? "Show more" : "Show less")
+            chevron.glyph = folded ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronUp
         }
         fold(true)
         texts?.add(words, at: .text, showing: state.isFolded ? prefix.text : text) {
