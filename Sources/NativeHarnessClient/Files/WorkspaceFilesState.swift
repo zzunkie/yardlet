@@ -44,7 +44,7 @@ final class WorkspaceFilesState {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var highlightTask: Task<Void, Never>?
     @ObservationIgnored private var loadID = UUID()
-    @ObservationIgnored private var indexID = UUID()
+    @ObservationIgnored private var indexing: [(id: UUID, workspace: URL)] = []
 
     @ObservationIgnored let provider: any WorkspaceFiles
     var isLocal: Bool { provider.isLocal }
@@ -129,19 +129,23 @@ final class WorkspaceFilesState {
     func loadIndex(in workspace: URL, force: Bool = false) async {
         guard force || indexedWorkspace != workspace else { return }
         let id = UUID()
-        indexID = id
+        indexing.removeAll { $0.workspace != workspace }
+        indexing.append((id, workspace))
         isIndexing = true
         indexError = nil
         do {
             let result = try await provider.index(in: workspace)
             try Task.checkCancellation()
-            guard indexID == id else { return }
+            guard let place = indexing.firstIndex(where: { $0.id == id }) else { return }
+            indexing.removeFirst(place + 1)
+            indexError = nil
             index = result
             resolvedWorkspace = result.workspaceURL ?? (isLocal ? workspace : nil)
             indexedWorkspace = result.workspaceURL ?? workspace
         } catch is CancellationError { }
-        catch { if indexID == id { indexError = error.localizedDescription } }
-        if indexID == id { isIndexing = false }
+        catch { if indexing.last?.id == id { indexError = error.localizedDescription } }
+        indexing.removeAll { $0.id == id }
+        isIndexing = !indexing.isEmpty
     }
 
     func open(_ url: URL, in workspace: URL) {

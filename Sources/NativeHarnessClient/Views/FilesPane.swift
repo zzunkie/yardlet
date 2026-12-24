@@ -79,6 +79,7 @@ struct FilesPane: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width.rounded() } action: { panelWidth = $0 }
         .onChange(of: state.document?.id) { _, id in
             if preview?.documentID != id { preview = nil }
+            confirmsDiscard = false
         }
         .confirmationDialog(L10n.string("Discard unsaved changes?"), isPresented: $confirmsDiscard) {
             Button(L10n.string("Discard changes"), role: .destructive) { state.discard(in: workspaceURL) }

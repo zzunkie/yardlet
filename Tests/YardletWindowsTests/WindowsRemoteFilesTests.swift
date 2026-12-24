@@ -326,6 +326,117 @@ final class WindowsRemoteFilesTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testTwoWindowsShareOneSetOfAHostsOpenFiles() {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let draft = WorkspaceFileDraft(text: "mine", originalText: "theirs", digest: "1", encoding: .utf8)
+        var first: WorkspaceFilesState? = model.filesPanel(for: "task")
+        let second = model.filesPanel(for: "task"), other = model.filesPanel(for: "another task")
+        XCTAssertTrue(first === second)
+        XCTAssertFalse(first === other)
+        first?.preferences.drafts = ["notes.txt": draft]
+        XCTAssertEqual(second.preferences.drafts?["notes.txt"], draft)
+        XCTAssertNil(other.preferences.drafts)
+        first = nil
+        XCTAssertEqual(model.files.panel(for: "task").drafts?["notes.txt"], draft)
+    }
+
+    @MainActor
+    func testFilesStillBeingListedStayWhenTheOtherWindowCloses() async {
+        let host = ListingHost(), state = WorkspaceFilesState(provider: host), root = URL(filePath: "/work")
+        let first = Task { await state.loadIndex(in: root) }
+        await host.waitForRequests(1)
+        let second = Task { await state.loadIndex(in: root) }
+        await host.waitForRequests(2)
+        second.cancel()
+        host.answer(1, ["second.txt"])
+        await second.value
+        XCTAssertEqual(state.index.paths, [])
+        XCTAssertTrue(state.isIndexing, "the window that stays is still reading")
+        host.answer(0, ["first.txt"])
+        await first.value
+        XCTAssertEqual(state.index.paths, ["first.txt"])
+        XCTAssertFalse(state.isIndexing)
+    }
+
+    @MainActor
+    func testAnOlderListOfFilesNeverReplacesANewerOne() async {
+        let host = ListingHost(), state = WorkspaceFilesState(provider: host), root = URL(filePath: "/work")
+        let older = Task { await state.loadIndex(in: root) }
+        await host.waitForRequests(1)
+        let newer = Task { await state.loadIndex(in: root, force: true) }
+        await host.waitForRequests(2)
+        host.answer(1, ["newer.txt"])
+        await newer.value
+        XCTAssertFalse(state.isIndexing)
+        host.answer(0, ["older.txt"])
+        await older.value
+        XCTAssertEqual(state.index.paths, ["newer.txt"])
+
+        let left = Task { await state.loadIndex(in: root, force: true) }
+        await host.waitForRequests(3)
+        let moved = Task { await state.loadIndex(in: URL(filePath: "/moved")) }
+        await host.waitForRequests(4)
+        host.answer(2, ["left.txt"])
+        await left.value
+        XCTAssertEqual(state.index.paths, ["newer.txt"], "the files of a folder that was left aren't shown")
+        XCTAssertTrue(state.isIndexing)
+        host.answer(3, ["moved.txt"])
+        await moved.value
+        XCTAssertEqual(state.index.paths, ["moved.txt"])
+        XCTAssertFalse(state.isIndexing)
+    }
+
+    @MainActor
+    private final class ListingHost: WorkspaceFiles {
+        let isLocal = false
+        private var requests: [CheckedContinuation<[String], Never>] = []
+        private var waiting: (count: Int, continuation: CheckedContinuation<Void, Never>)?
+
+        func waitForRequests(_ count: Int) async {
+            guard requests.count < count else { return }
+            await withCheckedContinuation { waiting = (count, $0) }
+        }
+
+        func answer(_ request: Int, _ paths: [String]) { requests[request].resume(returning: paths) }
+
+        func index(in workspace: URL) async throws -> WorkspaceFileIndex {
+            let paths = await withCheckedContinuation { continuation in
+                requests.append(continuation)
+                if let waiting, requests.count >= waiting.count {
+                    self.waiting = nil
+                    waiting.continuation.resume()
+                }
+            }
+            return WorkspaceFileIndex(paths: paths, isLimited: false)
+        }
+
+        func read(_ location: WorkspaceFileLocation, in workspace: URL) async throws -> WorkspaceFileContent {
+            throw WorkspaceFileError.notAFile
+        }
+
+        func save(path: String, text: String, expectedDigest: String, encoding: WorkspaceFileEncoding,
+                  in workspace: URL) async throws -> WorkspaceFileDocument {
+            throw WorkspaceFileError.notWritable
+        }
+    }
+
+    @MainActor
+    func testAHostsClosedFilesAreLetGoButKeepWhatWasTyped() {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let draft = WorkspaceFileDraft(text: "mine", originalText: "theirs", digest: "1", encoding: .utf8)
+        weak var closed: WorkspaceFilesState?
+        do {
+            let panel = model.filesPanel(for: "task")
+            panel.preferences.drafts = ["notes.txt": draft]
+            closed = panel
+        }
+        XCTAssertNil(closed)
+        XCTAssertEqual(model.filesPanel(for: "task").preferences.drafts?["notes.txt"], draft)
+    }
+
     func testAnAgentsFileIsMarkedInItsPreview() throws {
         let file = try PersonalAgentPreviewFile(download: .init(data: Data("%PDF".utf8), name: "report.pdf"))
         let mark = String(decoding: try readStream(file.url, stream: "Zone.Identifier"), as: UTF8.self)

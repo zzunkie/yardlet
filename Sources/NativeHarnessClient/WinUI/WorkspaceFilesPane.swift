@@ -79,13 +79,7 @@ final class WorkspaceFilesPane {
         case let .explorer(_, state, _), let .file(_, state, _, _):
             self.state = state
         case let .remote(model, taskID):
-            let state = WorkspaceFilesState(preferences: model.files.panel(for: taskID),
-                                            provider: RemoteWorkspaceFiles(model: model, taskID: taskID))
-            state.onChange = { [weak files = model.files, weak state] in
-                guard let files, let state else { return }
-                files.keep(state.preferences, for: taskID)
-            }
-            self.state = state
+            state = model.filesPanel(for: taskID)
         }
         make()
         follow()
@@ -263,9 +257,10 @@ final class WorkspaceFilesPane {
     }
 
     private func askToDiscard() {
-        AgentParts.confirm(L10n.string("Discard unsaved changes?"), state.document?.path ?? "",
+        guard let path = state.document?.path else { return }
+        AgentParts.confirm(L10n.string("Discard unsaved changes?"), path,
                            action: L10n.string("Discard changes"), over: view) { [weak self] in
-            guard let self else { return }
+            guard let self, self.state.document?.path == path else { return }
             self.log.write("files: edits discarded")
             self.state.discard(in: self.workspace)
             self.takeKeyboard()
@@ -470,6 +465,7 @@ final class WorkspaceFilesPane {
     private func drawList() {
         let key = ListedKey(paths: state.index.paths, isLimited: state.index.isLimited, query: state.preferences.query)
         guard key != listedKey else { return }
+        if search.focusState == .unfocused, search.text != key.query { search.text = key.query }
         list.show(state.matches, isLimited: key.isLimited, fromTop: key.query != listedKey?.query)
         listedKey = key
     }
@@ -502,7 +498,7 @@ final class WorkspaceFilesPane {
         guard !state.isLoading else { return }
         defer { giveKeyboard() }
         guard let shown, let wanted = state.requestedLocation else { return }
-        state.didNavigate(state.navigationID)
+        Task { [state, asked = state.navigationID] in state.didNavigate(asked) }
         shown.line = wanted.line
         giveKeyboard()
         guard let line = wanted.line else { return }

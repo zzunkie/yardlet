@@ -19,12 +19,17 @@ final class RemoteHostFiles {
         }
     }
 
+    private struct OpenPanel {
+        weak var state: WorkspaceFilesState?
+    }
+
     private(set) var outputs: [String: [RemoteOutput]] = [:]
     private(set) var reading: String?
     @ObservationIgnored private var panels: [String: WorkspaceFilePreferences]?
     @ObservationIgnored weak var model: RemoteHostModel?
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let panelsFile: URL?
+    @ObservationIgnored private var openPanels: [String: OpenPanel] = [:]
     @ObservationIgnored private var panelsChanged = false
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored static let rateLimitedRetries = 30
@@ -37,6 +42,13 @@ final class RemoteHostFiles {
 
     func panel(for taskID: String) -> WorkspaceFilePreferences {
         loadedPanels()[taskID] ?? .init()
+    }
+
+    func openPanel(for taskID: String) -> WorkspaceFilesState? { openPanels[taskID]?.state }
+
+    func note(openPanel state: WorkspaceFilesState, for taskID: String) {
+        openPanels = openPanels.filter { $0.value.state != nil }
+        openPanels[taskID] = OpenPanel(state: state)
     }
 
     func keep(_ panel: WorkspaceFilePreferences, for taskID: String) {
