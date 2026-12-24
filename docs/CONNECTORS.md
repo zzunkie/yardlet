@@ -121,10 +121,12 @@ do not get tangled (`ConnectorSession`).
   stored only over the value it was made from (it is not stored if a newer value arrived in the meantime or the
   connector was removed).
 - On a refusal (`invalid_grant`, or another 4xx such as an unknown client), Keychain is read again at once and once more
-  1 second later. If another copy has just changed the token, that one is used; only if not does the call become a tool
+  1 second later. Slack answers a refused refresh with HTTP 200 and `{"ok": false, "error": …}`, so `invalid_grant`,
+  `invalid_refresh_token`, `token_revoked`, `token_expired`, `invalid_auth` and `account_inactive` are refusals with a
+  2xx status too. If another copy has just changed the token, that one is used; only if not does the call become a tool
   error saying to sign in again. The connector becomes "Needs sign-in".
 - Temporary failures (transport errors such as no network or a time-out, 5xx, 408, 429, `temporarily_unavailable` and
-  `server_error`, a 2xx without a token) are retried after 1 and 2 seconds (three tries in all). If it still fails, only
+  `server_error`, a 2xx with neither a token nor one of the refusal codes above) are retried after 1 and 2 seconds (three tries in all). If it still fails, only
   that call becomes a tool error saying the sign-in could not be renewed just now, and the connector stays connected.
   The next call refreshes again. This keeps a temporary error right after sleep from turning into "Needs sign-in".
 

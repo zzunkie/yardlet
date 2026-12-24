@@ -478,6 +478,51 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(center.record(record.id)?.status, .signInRequired)
     }
 
+    func testARefusedGrantSignsOutWhateverTheStatusAndAnUnreadableReplyDoesNot() async throws {
+        let refusals = ["invalid_grant", "invalid_refresh_token", "token_revoked", "token_expired", "invalid_auth",
+                        "account_inactive"].map { (200, #"{"ok":false,"error":"\#($0)"}"#) }
+            + [(400, #"{"error":"invalid_grant"}"#), (401, #"{"error":"invalid_grant"}"#)]
+        let temporary = [
+            (200, "<html><body>Sign in to this Wi-Fi network</body></html>"), (200, ""), (200, #"{"ok":true}"#),
+            (200, #"{"ok":false,"error":"internal_error"}"#), (200, #"{"error":"temporarily_unavailable"}"#),
+            (400, #"{"error":"server_error"}"#), (408, ""), (429, #"{"ok":false,"error":"ratelimited"}"#),
+            (503, #"{"error":"invalid_grant"}"#)
+        ]
+        for (replies, signsOut) in [(refusals, true), (temporary, false)] {
+            for (status, body) in replies {
+                let server = FakeConnectorServer()
+                let credentials = InMemoryConnectorCredentialStore()
+                let clock = TestClock()
+                let center = makeCenter(server: server, credentials: credentials, now: { clock.now })
+                let record = try await center.add(name: "Example", serverURL: FakeConnectorServer.mcpURL)
+                center.connect(record.id)
+                await center.waitForConnection(record.id)
+                let credential = try XCTUnwrap(try credentials.load(record.id))
+
+                server.failNextTokenRequests([.reply(status, body)])
+                do {
+                    _ = try await ConnectorOAuth.refresh(credential, http: server, now: clock.now)
+                    XCTFail("\(status) \(body)")
+                } catch ConnectorOAuthError.invalidGrant {
+                    XCTAssertTrue(signsOut, "\(status) \(body)")
+                } catch ConnectorOAuthError.serverUnavailable {
+                    XCTAssertFalse(signsOut, "\(status) \(body)")
+                }
+
+                clock.now = clock.now.addingTimeInterval(3_700)
+                server.validTokens.removeAll()
+                server.failNextTokenRequests(Array(repeating: .reply(status, body), count: 3))
+                let before = server.tokenRequests
+                let result = await center.callConnectorTool(
+                    named: "example_whoami", arguments: .object([:]), for: ConnectorToolContext())
+                XCTAssertEqual(result?.isError, true, "\(status) \(body)")
+                XCTAssertEqual(server.tokenRequests - before, signsOut ? 1 : 3, "\(status) \(body)")
+                XCTAssertEqual(center.record(record.id)?.status, signsOut ? .signInRequired : .connected, "\(status) \(body)")
+                XCTAssertEqual(result?.text.contains("sign in again"), signsOut, result?.text ?? "")
+            }
+        }
+    }
+
     func testACallEndsWithinItsLimitAndOnlyAReadIsSentAgain() async throws {
         let server = FakeConnectorServer()
         let center = makeCenter(server: server, toolCallLimit: .seconds(1))
@@ -1072,6 +1117,7 @@ final class FakeConnectorServer: ConnectorHTTPTransport, @unchecked Sendable {
     enum TokenFailure: Sendable {
         case offline
         case status(Int)
+        case reply(Int, String)
     }
 
     let requiresToken: Bool
@@ -1204,6 +1250,8 @@ final class FakeConnectorServer: ConnectorHTTPTransport, @unchecked Sendable {
             case .status(let code)?:
                 let error = code >= 500 || code == 429 ? "temporarily_unavailable" : "invalid_client"
                 return json(["error": .string(error)], url: url, status: code)
+            case .reply(let code, let body)?:
+                return (Data(body.utf8), response(url, status: code))
             case nil: break
             }
             if Self.form(request)["grant_type"] == "refresh_token", let hook = beforeRefresh { hook() }
