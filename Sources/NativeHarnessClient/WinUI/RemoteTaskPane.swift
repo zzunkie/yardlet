@@ -254,7 +254,10 @@ final class RemoteTaskPane {
             offersEdit = shown.edits
             if shown.edits {
                 timeline.editMessage = { [weak self] turn in self?.beginEdit(turn) }
-                timeline.fork = { [model, taskID = conversation.taskID] turn in model.fork(taskID, turnID: turn.id) }
+                timeline.fork = { [weak self] turn in
+                    guard let self, let taskID = self.taskID else { return }
+                    self.model.fork(taskID, turnID: turn.id)
+                }
             } else {
                 timeline.editMessage = nil
                 timeline.fork = nil
