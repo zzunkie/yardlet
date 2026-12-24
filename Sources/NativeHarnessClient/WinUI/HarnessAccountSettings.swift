@@ -245,10 +245,29 @@ final class HarnessAccountSettings {
         list.show(state.sections)
         drawFound(state.found)
         settings.refresh()
-        let isClaudeCode = filter.harness.map { $0 == .claudeCode } ?? true
+        showSwitches()
+    }
+
+    private func showSwitches() {
+        let isClaudeCode = Self.includesClaudeCode(filter)
         settings.places[YardletSetting.continueAtUsageLimit.id]?.visibility = isClaudeCode ? .visible : .collapsed
         settings.places[YardletSetting.moveTasksToAccountsWithRoom.id]?.visibility =
             isClaudeCode && !connections.connections(for: .claudeCode).isEmpty ? .visible : .collapsed
+    }
+
+    private static func includesClaudeCode(_ filter: AccountHarnessScope.Filter) -> Bool {
+        filter.harness.map { $0 == .claudeCode } ?? true
+    }
+
+    static func filter(showing anchor: String?, from filter: AccountHarnessScope.Filter) -> AccountHarnessScope.Filter {
+        let onlyForClaudeCode = [YardletSetting.continueAtUsageLimit.id, YardletSetting.moveTasksToAccountsWithRoom.id]
+        guard let anchor, onlyForClaudeCode.contains(anchor), !includesClaudeCode(filter) else { return filter }
+        return .inUse
+    }
+
+    func makeVisible(_ anchor: String?) {
+        choose(Self.filter(showing: anchor, from: filter))
+        showSwitches()
     }
 
     private static func show(_ words: String?, in block: TextBlock) {

@@ -134,6 +134,19 @@ final class WindowsSettingsTests: XCTestCase {
         }
     }
 
+    func testFindingASwitchOfClaudeCodeLeavesAnotherHarnesssAccounts() {
+        func filter(_ setting: YardletSetting?, from filter: AccountHarnessScope.Filter) -> AccountHarnessScope.Filter {
+            HarnessAccountSettings.filter(showing: setting?.id, from: filter)
+        }
+        for setting in [YardletSetting.continueAtUsageLimit, .moveTasksToAccountsWithRoom] {
+            XCTAssertEqual(filter(setting, from: .harness(.codex)), .inUse)
+            XCTAssertEqual(filter(setting, from: .harness(.claudeCode)), .harness(.claudeCode))
+            XCTAssertEqual(filter(setting, from: .all), .all)
+        }
+        XCTAssertEqual(filter(.newTaskAccountAutomatically, from: .harness(.codex)), .harness(.codex))
+        XCTAssertEqual(filter(nil, from: .harness(.codex)), .harness(.codex))
+    }
+
     func testAHostsAccountsAreChosenButNotManaged() throws {
         var own = RemoteAccount(id: AccountChoice.nativeID(for: .claudeCode), name: "own@example.test")
         own.harness = HarnessKind.claudeCode.rawValue

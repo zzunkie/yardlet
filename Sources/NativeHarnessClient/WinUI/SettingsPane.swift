@@ -116,6 +116,7 @@ final class SettingsPane {
     func open(_ destination: SettingsDestination) {
         show(destination.section)
         if section == .keyboardShortcuts { shortcuts.search(destination.shortcutQuery ?? "") }
+        if section == .accounts { accounts.makeVisible(destination.anchor) }
         let place = section == destination.section ? destination.anchor.flatMap { places[$0] } : nil
         frame.point(at: place, named: destination.anchor)
         guard place != nil else { return }
