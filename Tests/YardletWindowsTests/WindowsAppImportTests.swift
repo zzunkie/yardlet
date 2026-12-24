@@ -81,6 +81,19 @@ final class WindowsAppImportTests: XCTestCase {
         try JSONSerialization.data(withJSONObject: value).write(to: folder.appending(path: "\(session).json"))
     }
 
+    func testAConversationGoesToTheClosestProjectAboveItsFolder() {
+        let home = URL(filePath: #"C:\Users\person"#, directoryHint: .isDirectory)
+        func folder(_ path: String) -> URL { URL(filePath: #"C:\Users\person\"# + path, directoryHint: .isDirectory) }
+        let roots = [home, folder("Work"), folder(#"work\app"#), folder(#"work\apple"#)]
+        func closest(_ path: String) -> URL? {
+            ConversationImportPlacement.nearestEnclosing(folder(path), in: roots, home: home)
+        }
+        XCTAssertEqual(closest(#"WORK\App\Sources"#), roots[2])
+        XCTAssertEqual(closest(#"work\other"#), roots[1])
+        XCTAssertNil(closest("Work"))
+        XCTAssertNil(closest("elsewhere"))
+    }
+
     func testARunningProcessHoldsItsConversation() throws {
         let me = Int32(bitPattern: GetCurrentProcessId()), config = root.appending(path: "config")
         let start = try XCTUnwrap(ClaudeConversationCatalog.startTicks(of: me))

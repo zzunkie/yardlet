@@ -4402,9 +4402,11 @@ final class AppModel {
         shown: [URL],
         hidden: [URL]
     ) -> [URL] {
+        var seen = Set<[String]>()
         let candidates = conversations.compactMap { conversation -> URL? in
             let folder = ConversationImportPlacement.folder(of: conversation)
-            guard !projects.isChatFolder(conversation.workspaceURL),
+            guard seen.insert([conversation.workspaceURL, folder].map(ProjectSidebarPresentation.folderKey)).inserted,
+                  !projects.isChatFolder(conversation.workspaceURL),
                   !projects.isChatFolder(folder),
                   !hidden.contains(where: {
                       Project.isSamePath($0, folder) || Project.isSamePath($0, conversation.workspaceURL)
@@ -4430,9 +4432,15 @@ final class AppModel {
         let shown = shownProjectRoots()
         let hidden = hiddenProjectRoots()
         let enclosing = importEnclosingRoots(amongResolved: resolved, shown: shown, hidden: hidden)
+        var known: [[String]: ConversationImportDestination] = [:]
         return Dictionary(
-            resolved.map {
-                ($0.id, importDestination(forResolved: $0, shown: shown, enclosing: enclosing, hidden: hidden, origin: origin))
+            resolved.map { conversation in
+                let folders = [conversation.workspaceURL, ConversationImportPlacement.folder(of: conversation)]
+                    .map(ProjectSidebarPresentation.folderKey)
+                let destination = known[folders] ?? importDestination(
+                    forResolved: conversation, shown: shown, enclosing: enclosing, hidden: hidden, origin: origin)
+                known[folders] = destination
+                return (conversation.id, destination)
             },
             uniquingKeysWith: { first, _ in first }
         )
