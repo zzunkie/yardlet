@@ -49,9 +49,17 @@ final class WindowsNewTaskAccountTests: XCTestCase {
         XCTAssertEqual(rows(first).map(\.isSelected), [true, false])
         XCTAssertTrue(rows(first).allSatisfy { $0.showsBars && !$0.usage.isEmpty && $0.freshness?.isChecking == false })
         XCTAssertEqual(rows(first).first?.selectedValue, L10n.string("Selected for new tasks"))
+        XCTAssertEqual(rows(first).first?.usage.first?.metrics.map(\.detail), [L10n.format("%.0f%% remaining", 60.0)])
         let second = NewTaskAccountPicker.State.host(accounts, chosen: "second", harness: .claudeCode, isChecking: true)
         XCTAssertEqual(rows(second).map(\.isSelected), [false, true])
         XCTAssertTrue(rows(second).allSatisfy { $0.freshness?.isChecking == true })
+    }
+
+    func testAHostsLimitMayBeAnyNumber() {
+        var host = account("own")
+        host.usage = [Int.min, 40, .max].map { RemoteAccount.Usage(label: "5h", usedPercent: $0) }
+        XCTAssertEqual(host.choice(harness: .codex).snapshot?.usage.map(\.detail),
+                       [100.0, 60, 0].map { L10n.format("%.0f%% remaining", $0) })
     }
 
     func testAHostsAccountIsChosenByTheRuleOfTheMac() {
