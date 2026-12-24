@@ -604,6 +604,7 @@ final class RemoteHostModel: Identifiable {
             guard let conversation = self?.conversations[taskID] else { return }
             if response.ok {
                 conversation.load(response.items ?? [], cursor: response.cursor, hasOlder: response.hasOlder == true)
+                for itemID in conversation.takeMissedDetails() { self?.loadDetail(taskID, itemID: itemID) }
                 Task { await self?.readTaskSettings(taskID) }
             } else if response.error?.code == .notFound {
                 self?.conversations[taskID] = nil
@@ -629,7 +630,7 @@ final class RemoteHostModel: Identifiable {
     func loadDetail(_ taskID: String, itemID: String) {
         guard let conversation = conversations[taskID], conversation.beginLoadingDetail(itemID) else { return }
         request(.itemDetail(taskID: taskID, itemID: itemID)) { [weak self] response in
-            if response.error?.code == .unavailable {
+            if response.error == Self.notConnected {
                 self?.conversations[taskID]?.cancelLoadingDetail(itemID)
                 return
             }
@@ -705,14 +706,16 @@ final class RemoteHostModel: Identifiable {
     }
 
     private func fail(_ id: String) {
-        pending.removeValue(forKey: id)?(.failure(id, RemoteError(.unavailable, "Not connected")))
+        pending.removeValue(forKey: id)?(.failure(id, Self.notConnected))
     }
 
     private func failPending() {
         let waiting = pending
         pending = [:]
-        for (id, handler) in waiting { handler(.failure(id, RemoteError(.unavailable, "Not connected"))) }
+        for (id, handler) in waiting { handler(.failure(id, Self.notConnected)) }
     }
+
+    nonisolated static let notConnected = RemoteError(.unavailable, "Not connected")
 
     static func message(for error: RemoteError?, host: String) -> String {
         if let error, let reason = error.reason, let words = words(for: reason, message: error.message, host: host) {
