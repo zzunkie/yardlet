@@ -142,7 +142,7 @@ Yardlet reads and stores beside it.
   the relay is in `relay/`.
 - Change the protocol document in the same pull request, and keep older clients working or say why not.
 - For Windows, read [PLATFORM_PORTABILITY](PLATFORM_PORTABILITY.md), "The Windows app", and
-  [Windows/README.md](../Windows/README.md).
+  [Windows/README.md](../Windows/README.md), which has the build and test commands.
 - Remote account and Mac agent-tool observers receive preference changes on the posting thread and
   schedule model updates on the main actor. Synchronously waiting for the main thread here can deadlock
   a background preference writer against a main-thread flush.
@@ -342,6 +342,7 @@ current.
 | [PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md) | Harness, model provider and account connections, and usage per account |
 | [REMOTE_PROTOCOL](REMOTE_PROTOCOL.md) | The remote protocol between hosts, the phone and Windows clients, and the relay |
 | [SIMULATOR](SIMULATOR.md) | iOS simulators, Android emulators and devices in the side panel |
-| [SLEEP_PREVENTION](SLEEP_PREVENTION.md) | Keeping the Mac awake while tasks work, including with the lid closed |
+| [SLEEP_PREVENTION](SLEEP_PREVENTION.md) | Keeping the computer awake while tasks work, and the Mac's lid-closed helper |
 | [TOKEN_USAGE](TOKEN_USAGE.md) | Token counts read from Claude Code and Codex transcripts, with plan limits |
+| [WINDOWS_APP](WINDOWS_APP.md) | The Windows app for the person who uses it: what it does, its data folders, shortcuts and differences from the Mac |
 | [YARDLET_HARNESS_PROTOCOL_V1](YARDLET_HARNESS_PROTOCOL_V1.md) | The request, response and event contract between Yardlet and a harness adapter |

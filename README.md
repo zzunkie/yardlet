@@ -23,6 +23,10 @@ first launch and 214 MiB with ten tasks streaming at once, not counting the agen
 0.11.10 on an M1 Pro MacBook Pro with macOS 15.6, November 2026). It does not replace the agents or
 proxy their accounts: it starts the CLI you already use, with the account you already signed in to.
 
+This page describes the Mac app. The Windows app in this repository has the same engine and screens of its
+own; [Yardlet on Windows](docs/WINDOWS_APP.md) says what it does, where it keeps data, its keyboard shortcuts
+and how it differs.
+
 Most of us will end up with an agent workbench of our own. Yardlet began as one, built for working with
 several agents and accounts every day, and it is shared for anyone who doesn't have one yet.
 
@@ -62,10 +66,10 @@ several agents and accounts every day, and it is shared for anyone who doesn't h
   (see [Personal agents](docs/PERSONAL_AGENTS.md) for current limits).
 - **Scheduled tasks** that run while Yardlet is open, and session tools that let one task read,
   message or start another.
-- **Another Mac's tasks.** Pair Yardlet on another Mac once with a link from Settings › Remote, then
-  follow and drive that Mac's tasks in a window of their own (File › Connect to Mac…), on the same
-  network, over Tailscale or through the end-to-end encrypted relay. Sign-ins and sessions stay on
-  the Mac that runs them.
+- **Another computer's tasks.** Pair Yardlet on another Mac or Windows PC once with a link from Settings ›
+  Remote, then follow and drive its tasks in a window of their own (File › Connect to Mac…), on the same
+  network, over Tailscale or through the end-to-end encrypted relay. Sign-ins and sessions stay on the
+  computer that runs them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
@@ -156,8 +160,8 @@ remove Yardlet's own data as well:
 
 ## Privacy
 
-No server receives your work. The only usage data the app sends is an anonymous active count: a signed release
-that has been open for 5 minutes posts its platform (`macos` or `windows`), architecture, Yardlet version and three
+No server receives your work. The only usage data the app sends is an anonymous active count: a signed Mac release,
+or an installed Windows copy that updates itself, that has been open for 5 minutes posts its platform (`macos` or `windows`), architecture, Yardlet version and three
 yes-or-no flags to `yardlet.app/_p`, at most once per UTC day and only when it is the app's first report of that
 day, ISO week or month. It carries no device or install ID, account or conversation, and the server stores no IP
 address ([relay/README.md](relay/README.md#edge-worker)). The app keeps only the last reported day, week and
@@ -277,7 +281,8 @@ belong to their owners; Yardlet is not affiliated with or endorsed by them.
 
 ## Development
 
-Building needs Xcode 27.1 or later (Swift 6.4); Xcode 26 cannot compile Yardlet.
+Building the Mac app needs Xcode 27.1 or later (Swift 6.4); Xcode 26 cannot compile Yardlet. The Windows
+app builds on Windows, with the commands in [Windows/README.md](Windows/README.md#building-and-testing).
 
 ```bash
 swift build --build-system native

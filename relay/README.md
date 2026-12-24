@@ -81,7 +81,7 @@ binding nothing is counted, and a failed write never fails a request (`src/metri
 | `account.signInFailed` | provider (or `unknown`), error | a provider callback or a code exchange fails |
 | `account.mac` | `added` or `removed` (amount in `double1`) | a Mac is registered to an account or leaves it |
 | `account.deleted` | | an account is deleted |
-| `app.active` | `macos` or `windows`, `arm64` or `x86_64`, Yardlet version; `double1`, `double2`, `double3` are 1 when the ping is the app's first of the UTC day, ISO week or month | a signed release has run for 5 minutes and has a day, week or month it has not reported (`POST /_p`, edge Worker) |
+| `app.active` | `macos` or `windows`, `arm64` or `x86_64`, Yardlet version; `double1`, `double2`, `double3` are 1 when the ping is the app's first of the UTC day, ISO week or month | a signed Mac release, or an installed Windows copy that updates itself, has run for 5 minutes and has a day, week or month it has not reported (`POST /_p`, edge Worker) |
 | `update.check` | Yardlet version, `arm64` or `x86_64` | Sparkle reads an appcast (edge Worker) |
 | `download` | channel, `arm64` or `x86_64`, `latest` or `pinned`, source, landing/referring path | someone follows a download link (edge Worker) |
 | `site.visit` | normalized page path, referring host (`utm:<tag>`, `internal`, or `direct`) | someone opens a `yardlet.app` HTML page (edge Worker) |

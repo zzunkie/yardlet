@@ -193,7 +193,7 @@ Latte and Mocha with their Mauve accents and lightens Latte's Base (`#EFF1F5`).
 Ember and Tidepool are Yardlet palettes. The third-party palette licenses are in
 [Third-party notices](../THIRD_PARTY_NOTICES.md).
 
-Windows has the same presets, columns and Save, without the interface font
+Windows has the same presets, columns and Save
 ([`ColorThemeEditor.swift`](../Sources/NativeHarnessClient/WinUI/ColorThemeEditor.swift)). **System** there is
 Windows' own accent color. `WindowsColorTheme` works out every color from the choice and checks its contrast;
 `WindowsTheme` gives the results to the shared brushes, so open windows change in place, and
@@ -337,6 +337,9 @@ requirement to copy Claude's warm light palette or Codex's every theme override.
    for one provider. Identity options require a separate choice before applying them to product UI.
 
 ## Mac keyboard shortcuts
+
+The Windows app has a table of its own (`WindowsShortcut`); its keys are in
+[WINDOWS_APP](WINDOWS_APP.md#keyboard-shortcuts).
 
 The Mac command registry (`MacShortcut`) gives each application shortcut a stable identifier,
 title, scope and default key. The existing menu, focused view or window monitor dispatches it.

@@ -207,7 +207,7 @@ distribution the host runs on.
 
 ## What it does not have yet
 
-As on Windows, there is no Yardlet MCP server (so no connectors or session tools), terminal panel, browser panel or
+There is no Yardlet MCP server (so no connectors or session tools), terminal panel, browser panel or
 vault.
 
 ## Where it is built

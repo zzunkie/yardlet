@@ -1,14 +1,13 @@
 # Engine portability
 
-Yardlet runs on macOS. Windows is in progress: the engine is kept in cross-platform Swift, and each platform gets its
+Yardlet has an app for macOS and one for Windows. The engine is kept in cross-platform Swift, and each platform gets
+its
 own screens. The engine builds on its own on macOS, Linux and Windows. On Linux it is also a headless host, `yardlet
-host`, which serves the computer's tasks to the other apps over the remote (docs/LINUX_HOST.md). The Windows app, the engine with WinUI 3
-screens ("The Windows app" below), builds and opens its window on Windows, finds, starts and ends harness CLIs by
-Windows' rules, signs in to them, starts tasks of its own with them and reads their saved history, answers
-their requests in the Mac's forms, notifies when a task waits or finishes, follows another computer's Yardlet over the
-remote protocol, and serves its own tasks to other devices from Settings › Remote; what it does not have yet is listed
-at the end of that section. For dependencies and Foundation behavior on Windows, what was checked
-in the official source or a build is marked "confirmed"; the rest is "not confirmed".
+host`, which serves the computer's tasks to the other apps over the remote (docs/LINUX_HOST.md). The Windows app is the
+engine with WinUI 3 screens: "The Windows app" below says how it is built, part by part, and what it does not have is
+listed at the end of that section. What a person needs to know of it (what it does, where it keeps data, its keys and
+how it differs from the Mac) is in [WINDOWS_APP](WINDOWS_APP.md). For dependencies and Foundation behavior on Windows,
+what was checked in the official source or a build is marked "confirmed"; the rest is "not confirmed".
 
 ## Engine and platform layers
 
@@ -66,19 +65,16 @@ platform's layer has to provide:
 The phone remote itself, `RemoteControlService` (`Remote/RemoteControlService.swift`), is engine code on every
 platform, with its keys behind `RemoteIdentityStoring`: the Keychain on the Mac, Credential Manager on Windows.
 
-The Windows layer provides `NativeProcessTree` (`Platform/Windows/NativeProcessTree.swift`),
-`RemoteHostPlatform.current` (`Platform/Windows/WindowsRemoteHost.swift`), `LocalSystemNotificationCenter`
-(`Platform/Windows/WindowsNotifications.swift`), `HarnessAccountBroker.antigravityCredentialState`
-(`Platform/Windows/WindowsAccounts.swift`), `ScopedFiles` (`Platform/Windows/WindowsScopedFiles.swift`),
-`WorkspaceFileReplacement` (`Platform/Windows/WindowsWorkspaceFileReplacement.swift`), `NativeTerminalSession`
-(`Platform/Windows/WindowsTerminalSession.swift`) and `ShellLaunchEnvironment.userLoginShell`
-(`Platform/Windows/WindowsShell.swift`), so the Windows app leaves
-`PortableProcesses.swift`, `PortableProcessTable.swift`, `PortableRemoteHost.swift`, `PortableNotifications.swift`, `PortableAccounts.swift`,
-`PortableScopedFiles.swift`, `PortableWorkspaceFileReplacement.swift`, `PortableTerminalSession.swift`,
-`PortableTaskShell.swift`, `RemoteTerminalBridge.swift` and
-`PortableShell.swift` out (`portableFilesWindowsReplaces` in
-`Package.swift`). `LiveProcessTable` is there too (`Platform/Windows/WindowsProcessTable.swift`): Toolhelp for the
-processes, `GetProcessTimes` and the private working set for what they use, `GetExtendedTcpTable` for the ports they listen
+The Windows layer provides most of them, and the Windows app leaves the portable file of each out
+(`portableFilesWindowsReplaces` in `Package.swift`): `NativeProcessTree` (`Platform/Windows/NativeProcessTree.swift`),
+`RemoteHostPlatform.current` (`WindowsRemoteHost.swift`), `LocalSystemNotificationCenter`
+(`WindowsNotifications.swift`), `HarnessAccountBroker.antigravityCredentialState` (`WindowsAccounts.swift`),
+`ScopedFiles` (`WindowsScopedFiles.swift`), `WorkspaceFileReplacement` (`WindowsWorkspaceFileReplacement.swift`),
+`NativeTerminalSession` (`WindowsTerminalSession.swift`), `TaskShellProcess` (`WindowsTaskShell.swift`) and
+`ShellLaunchEnvironment.userLoginShell` (`WindowsShell.swift`), and others the list in `Package.swift` names, such as
+the Recycle Bin, links in account folders, launch at login and the running Claude Code sessions. `LiveProcessTable` is
+there too (`Platform/Windows/WindowsProcessTable.swift`): Toolhelp for the processes, `GetProcessTimes` and the private
+working set for what they use, `GetExtendedTcpTable` for the ports they listen
 on. Windows does not give a process whose parent ended to another one, so such a process counts as a child of the one Yardlet
 started if it is in its job object. The variables of a process are read from its memory, and only for processes Yardlet
 started: another app's memory is never opened. The memory saver uses the table to keep the runtime of a task whose server
@@ -94,7 +90,7 @@ in what a save keeps beyond the bytes: on the Mac everything `fcopyfile` copies 
 ACL and extended attributes, but not the old times) and the creation date, on Linux the file's permissions. With
 `NativeProcessTree` (`Platform/Linux/NativeProcessTree.swift`) and `RemoteHostPlatform.current`
 (`Platform/Linux/LinuxRemoteHost.swift`), the Linux host leaves
-`PortableProcesses.swift`, `PortableRemoteHost.swift`, `PortableScopedFiles.swift` and
+`PortableProcesses.swift`, `PortableRemoteHost.swift`, `PortableScopedFiles.swift`, `PortableFileLinks.swift` and
 `PortableWorkspaceFileReplacement.swift` out (`portableFilesLinuxReplaces`). The Windows app and the engine-only build
 leave `Platform/POSIX/` out.
 
@@ -140,8 +136,9 @@ WinSDK module has no `winhttp.h`). Foundation's kept a whole Windows process awa
 ended, so Yardlet did that whenever the phone remote was on. The WinHTTP one takes nothing while it is quiet
 (`WindowsWebSocketTests`). It uses no proxy, follows no redirect and keeps no cookies. WinHTTP calls back on its own
 threads, where the socket only copies what it was told onto its queue; each open handle holds the socket until WinHTTP
-says that handle is closing, which is also when the buffers it was given may go. The Hermes and Dots sockets still use
-Foundation's.
+says that handle is closing, which is also when the buffers it was given may go. The Hermes and Dots sockets go the
+same way on Windows (`RemoteRequestWebSocket`, `YardletRemote/RemoteRequestWebSocket.swift`) and use Foundation's
+elsewhere.
 
 **Where it is built.** On Linux in the `swift:6.4-bookworm` image, in GitHub Actions:
 `.github/workflows/linux-engine.yml` makes the build in that image, pinned by digest, for the same pull requests and
@@ -174,7 +171,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 `Platform/Portable/`'s parts, the Windows app leaves that portable file out.
 
 - **Assembly.** `Platform/Windows/AppModel+Live.swift` makes the model with its stores in `%LOCALAPPDATA%\Yardlet`
-  and no browser host. `WinUI/YardletApp.swift` makes it once WinUI has started and opens `WinUI/MainWindow.swift`,
+  and the browser host on WebView2 (`AppBrowser.shared`, [WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md)), or
+  none where the WebView2 Runtime is missing (`AppBrowser.isAvailable`). `WinUI/YardletApp.swift` makes it once WinUI
+  has started and opens `WinUI/MainWindow.swift`,
   framed as Windows 11's own apps frame their windows (`WinUI/WindowChrome.swift`): Mica behind it and a tall title
   bar of Yardlet's own that is one band with the window, as on the Mac. The sidebar and the content run to the
   window's top edge; the band's 48 points over the sidebar hold Yardlet's mark and the window's title (a remote Mac's
@@ -199,8 +198,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   size its last one had and lets Windows place it. Its
   colors and measures are the Mac's (`WinUI/WindowsTheme.swift`, from `ParityTheme`), light or dark as Windows is set,
   or as Settings › Appearance › Theme chooses: the Mac's preference (`YardletPreferenceKeys.appearance`) set as each
-  window's requested theme, which every open window takes at once; the accent is Windows' accent color, as the
-  Mac's System accent is the Mac's (`UISettings`, its darker shade on light and lighter on dark, followed when it
+  window's requested theme, which every open window takes at once; the accent is Windows' accent color unless a color
+  preset is chosen there (docs/DESIGN_SYSTEM.md), as the Mac's System accent is the Mac's (`UISettings`, its darker
+  shade on light and lighter on dark, followed when it
   changes);
   pictures the app carries, such as the harnesses' marks, are read from their files (`WinUI/PackagedImage.swift`),
   since XAML does not load a `file:` URI from a folder whose path holds characters beyond ASCII. The window's sidebar
@@ -228,14 +228,19 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   task the window opens New task, as the Mac opens its home. Above a task's conversation, its header
   (`WinUI/TaskHeader.swift`) is the Mac's: the title, which opens the task's menu, the harness, the address of a server
   the task runs, with a menu of the others where there is room (`WinUI/HeaderServers.swift`; a click shows it in the
-  task's browser), and a progress ring while it works. At the header's right end, left of the window's caption buttons, Review (±) and Files open a read-only
-  panel at the conversation's right (`WinUI/TaskSidePanel.swift`), one at a time; pressing the open one, or the panel's
-  close button, closes it. The panel is as wide as the Mac's (`SidePanelWidth`): it leaves the session
+  task's browser), and a progress ring while it works. At the header's right end, left of the window's caption buttons,
+  stand Find, Session rail, Terminal and Side panel (`WinUI/HeaderPanelButtons.swift`), folded into one More menu where
+  the header is narrow. The side panel (`WinUI/TaskSidePanel.swift`) is the Mac's row of tabs
+  (`WinUI/SidePanelStrip.swift`) at the conversation's right: Review, Files, a tab for each open file and browser page,
+  the side chat, other tasks and the terminal where Settings puts it there. **+** and the New tab page
+  (`WinUI/SidePanelLauncherPane.swift`) open them. The row starts below the window's title bar, where the Mac's stands
+  in the header's row. The panel takes its room by the Mac's rule (`SidePanelRoom`, `WinUI/SidePanelFrame.swift`):
+  beside the conversation, over its edge where that would get too narrow, over the whole of it in a narrower window, or
+  in its place once expanded. It leaves the session
   rail its room where there is any, is dragged by the line beside it, closes when dragged past half its least width,
-  and a double click gives it its first width back; the width is kept as a share for every task. Where the Mac floats
-  the panel over a narrow conversation, Windows keeps it 320 wide beside it, and a window too narrow for both shows the
-  panel alone until it is closed. Each window
-  remembers which panel each task had open while it runs. Review (`WinUI/DiffReviewPane.swift`) reads the Mac's Review
+  and a double click gives it its first width back; the width is kept as a share for every task. A task's tabs are kept
+  with its workspace (`TaskWorkspaceState`) and are there again after a restart. Review (`WinUI/DiffReviewPane.swift`)
+  reads the Mac's Review
   (`GitDiffReading`: `GitDiffService` for this computer's tasks, `RemoteGitDiffReading` for a host's) through the same
   `DiffReviewReading`: what is unstaged or staged, a commit, the branch, or the task's last turn, which follows the turn
   while it runs. The scope, repository, commit and file chosen are kept with the task (`DiffReviewPreferences`). It lists the
@@ -258,11 +263,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   browser panel, where text can be selected and links followed, and film and sound play in Windows' player. What has
   no preview offers the app the file belongs to and File Explorer. In both panels a line names the tasks that edited
   or read the file (`FileTasks`, `WinUI/FileTasksRow.swift`) and opens one at that turn; how a tool wrote the
-  path, its letters' case included, makes no difference (`FileRepositoryKey`). Side chat (`WinUI/SideChatPane.swift`), the last of the header's panels and Codex's `/side`, draws the
+  path, its letters' case included, makes no difference (`FileRepositoryKey`). Side chat (`WinUI/SideChatPane.swift`),
+  which Codex's `/side` opens too, draws the
   temporary task beside its task with the same timeline and message box (`WinUI/TaskConversationPane.swift`), without a
   rail, terminal or side panel of its own: files, pages and commands its answers name open at the task it stands beside.
-  Pressing its button again, or opening another panel, hides it and keeps it; the panel's close button ends it, as
-  closing its tab does on the Mac. A host's task offers each only where the host does (`DesktopHostCapabilities`: `reviewReading` and
+  Hiding the panel or showing another tab keeps it; closing its tab ends it, as on the Mac. A host's task offers Review
+  and Files only where the host does (`DesktopHostCapabilities`: `reviewReading` and
   `workspaceFiles`), and while the host is not connected each says it is available when reconnected and reads again
   once it is. Links in a host's Markdown file open the host's files in Files, also from Review, and its pictures are read
   from the host one after another (`WinUI/HostPictures.swift`). The Mac's Task menu keys work with Ctrl for ⌘ and Alt for ⌥ wherever the focus is, a composer's
@@ -276,8 +282,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Ctrl+W closes its tab while the keyboard is in it. Ctrl+K opens the command palette. Ctrl+\, or Ctrl+B outside a
   message box, hides or shows the sidebar. Ctrl+1 returns to the conversation alone, Ctrl+2 opens or closes Review, Ctrl+3 the terminal, Ctrl+4 the browser and Ctrl+Alt+B the side
   panel, Alt+1 to Alt+9 open the pinned rows, the Mac's Control+1 to 9, and F1 opens Yardlet Help. A host's window takes
-  the same keys, except Ctrl+, and the model
-  menu's, with its own tasks while one is shown; F2 and Ctrl+Shift+U only where the host lets this computer change
+  the same keys, except those of the model menu, a new window and split panes, with its own tasks while one is shown,
+  and Ctrl+, opens the host's settings there; F2 and Ctrl+Shift+U only where the host lets this computer change
   tasks, and F2 not while the focus is in a password field either. Ctrl+Alt keys pressed with AltGr are left to typing.
   In an agent's question 1 to 9 choose an answer, Enter goes on while an answer has the focus and Left and Right go to
   the question before and after, and in the open model
@@ -328,7 +334,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   leave the box anywhere else; each is one step to undo, and none runs while a word is being composed or in shell mode.
   The Mac's live styling needs a rich text box and is not there. New task has the same field
   and Send, and a host's window the same card and chips (`WinUI/RemoteComposer.swift`). New task, under Home (`WinUI/NewTaskPane.swift`), is the Mac's home and starts a task
-  as the Mac's does, from the Mac's home draft. Over it are the projects as the Mac's home lists them
+  as the Mac's does, from the Mac's home draft. Over it is one of the Mac's two views, **Now** until **Projects** is
+  chosen (`NewTaskHomeView`, `WinUI/NewTaskHomeFrame.swift`). Now is the desk (`WinUI/NewTaskHomeDesk.swift`): what
+  waits for the person, what runs, what finished, and today's events and scheduled runs. Projects are as the Mac's home
+  lists them
   (`WinUI/NewTaskHomeListsView.swift`, from the engine's `NewTaskHomeListsProjection` and `NewTaskHomeListsLayout` over
   `AppModel.newTaskHomeActivity`), side by side in as many columns as fit: each project, then the chats, with the
   tasks that wait on the person, run or hold an unread result, then its latest tasks with their latest answer's first
@@ -407,7 +416,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `cwd` as it starts, resumes and lists, its configuration, skills and plugins, and its other roots), which Codex
   resolves as a terminal's `codex` would. Without `CLAUDE_CONFIG_DIR`, Claude Code's
   config folder is `.claude` in the profile folder (`USERPROFILE`), as Node.js's `os.homedir()` finds it on Windows
-  whatever `HOME` says. Codex's history search is the Mac's alone.
+  whatever `HOME` says. For Codex, the search also asks its own history search (`CodexHistorySearchProjection`), as the
+  Mac's does.
   Import Conversations from Other Apps… beside it is the Mac's bulk import (`WinUI/OtherAppImportPane.swift`): what the
   Claude and Codex apps, their CLIs and Antigravity CLI have, by project, with boxes to choose from.
 - **Conversations.** `WinUI/ConversationTimeline.swift` draws the engine's `ConversationPresentation` for a task's
@@ -574,9 +584,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,
-  settings. The commands are the ones the window has on Windows (`WinUI/CommandPaletteCommands.swift`): Review and
-  Files stand where the Mac has its side panel, and the activity view, forking and importing from other apps aren't
-  listed yet. Arrow keys move, Enter runs, and Escape or a click outside closes
+  settings. The commands are the ones the window has on Windows (`WinUI/CommandPaletteCommands.swift`), with their
+  keys. Arrow keys move, Enter runs, and Escape or a click outside closes
   it and gives the focus back.
 - **Find in a conversation.** The find bar (`WinUI/ConversationFindBar.swift`) stands at the top right of a task's
   conversation, a host's task included, with the Mac's count of matches and its order (`ConversationFindModel`).
@@ -770,9 +779,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   to its row and tints it for two seconds; Windows' Animation effects setting off leaves out the scroll and the fade.
   Up and Down move through the results, or the sections while the search is empty, and Escape clears it.
 - **Task settings.** Settings › General › Tasks draws its rows from `YardletSettingCatalog`, as the Mac's does
-  (`WinUI/CatalogSettingRows.swift`): messages sent while a task works, the context limit for Claude Code tasks, idle
-  compaction, whether a new pull request offers to fix its failing checks, continuing after a restart, and keeping the
-  screen unlocked. `YardletSettingCatalog.withoutEffectHere`
+  (`WinUI/CatalogSettingRows.swift`): the send shortcut, messages sent while a task works, the context limit for Claude
+  Code tasks, idle compaction, whether a new pull request offers to fix its failing checks, whether the servers a task
+  starts are shown, continuing after a restart, and keeping the screen unlocked. The terminal's rows stand below them
+  in a group of their own. `YardletSettingCatalog.withoutEffectHere`
   names the settings nothing in the Windows app follows yet; they have no value there, so Settings, the agents'
   `list_settings` and a paired phone leave them out. A setting leaves that list with the feature it belongs to. Next
   message suggestions is followed, since a phone shows them, but has no row while the Windows message box does not.
@@ -817,8 +827,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   kept in the host's cache folder (`RemoteComposerDrafts`). A handoff's card offers no Show Tab, which opens the
   Mac's browser panel (`ConversationPresentation.withoutShowTab`). The client is the
   engine's `RemoteHostDirectory` and `RemoteHostModel`; `Platform/Windows/WindowsRemoteClientKeys.swift` keeps each
-  host's key in Credential Manager and the list and cache under `%LOCALAPPDATA%\Yardlet`. Without Bonjour, a host is
-  reached at the direct addresses it named, on the same network or over Tailscale, and through its relay. A host's
+  host's key in Credential Manager and the list and cache under `%LOCALAPPDATA%\Yardlet`. A host is found on the
+  network with Windows' own DNS-SD (`Platform/Windows/WindowsHostDiscovery.swift`), and reached there, at the direct
+  addresses it named, over Tailscale too, and through its relay. A host's
   sidebar is drawn again only when what it shows changes, not as a task's marks and times change while it streams.
   Settings… there, Ctrl+comma, the command palette and Host settings… in the main window's sidebar show the host's own
   settings in place of its tasks (`WinUI/RemoteHostSettingsPane.swift`, docs/REMOTE_PROTOCOL.md §15.36): General,
@@ -866,10 +877,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `YardletWindowsKeyboardShortcuts`; the Mac keeps its own. Two places may share a key by default, such as Ctrl+T in the
   window and in a page.
 - **Settings.** Settings, at the foot of the sidebar, lists its sections on the left as Windows' own Settings app
-  does (`WinUI/SettingsPane.swift`): General (Show in notification area, Launch at login for an installed copy, Language, and the version with Check for
-  Updates), Appearance (Theme), Keyboard shortcuts, Notifications, Yardlet Instructions (its switch, the text added to the tasks Yardlet starts or
+  does (`WinUI/SettingsPane.swift`): General (Language, Show in notification area, Launch at login for an installed
+  copy, Mailbox, Calendar, the version with Check for Updates, the tasks' and the terminal's settings), Appearance
+  (theme, interface size, colors, interface font and code font), Keyboard shortcuts, Notifications, Yardlet
+  Instructions (its switch, the text added to the tasks Yardlet starts or
   resumes, and the daily evaluation, `WinUI/YardletInstructionsSettings.swift`), Connectors (docs/CONNECTORS.md, "7. UI"),
-  Remote, Harness Accounts, Usage, Harnesses and CLI Updates, in the Mac's order, with the section's title over its page. It
+  Browser where the WebView2 Runtime is there, Remote, Harness Accounts, Usage, Harnesses and CLI Updates, in the Mac's
+  order, with the section's title over its page. It
   opens on the section shown last. Each page draws related settings together in one box with a divider between rows.
   Yardlet Instructions keeps its text in `instructions.md` under `.yardlet/instructions` in the home folder, as the
   Mac does, saved with `\n` line endings although the text box ends its lines with `\r`. The page follows changes made
@@ -897,8 +911,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   its relay as the Mac's does, written from `YARDLET_RELAY_URL` or Packaging/RelayURL (out of git), but in a file
   beside the executable, `YardletRelayURL`, rather than in Info.plist (`Windows/scripts/place-relay.ps1`); a build
   without it has no relay, and the app CI gathers carries `https://relay.yardlet.app`, as a public Mac build does.
-- **The Yardlet account and links.** Settings › Remote › Yardlet Account signs in to the relay's account as the Mac's
-  Settings › Yardlet Account does (`WinUI/YardletAccountSettings.swift`, `RemoteControlService.signIn(with:)`,
+- **The Yardlet account and links.** Settings › Yardlet Account, a page of its own above the list in a build that has a
+  relay, signs in to the relay's account as the Mac's does (`WinUI/YardletAccountSettings.swift`,
+  `RemoteControlService.signIn(with:)`,
   docs/REMOTE_PROTOCOL.md, "12.1 Linking through an account"): Sign in with each provider the relay offers opens the
   browser, Copy link copies its address while the app waits, and the relay's answer comes back to
   `yardlet-remote://auth`. The account's token is kept in Credential Manager (`WindowsRemoteSecret` in
@@ -1105,15 +1120,16 @@ alone, which must fail and so show what the fixes are for, and with the fixes, w
 bindings; fork it and keep only the fixes the app needs; as a last resort, write the screens in C# with WinUI 3 and
 keep the engine in Swift, which needs a layer that carries the engine's state and events to the C# screens.
 
-**What the Windows app does not have yet:** a signature: the installer and what it installs are unsigned.
-Appearance has no interface font, as the Mac's has. Connectors: a Windows task gets Yardlet's MCP server
+**What the Windows app does not have yet:** a signature, unless a release is packed with a certificate ("Installing and
+updating the Windows app" below). Connectors: a Windows task gets Yardlet's MCP server
 (`yardlet-mcp.exe` beside the app, reached over a named pipe, docs/AGENT_BROWSER_TOOLS.md, "Local connection (IPC)")
 with its browser, session, schedule, task suggestion, widget and connector tools, and `read_terminal`, but no vault or code mode tools,
 since the Windows app has no vault yet and no JavaScript engine for code mode. Its connectors keep their credentials sealed with
 DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage"), and Settings › Connectors lists,
 adds, sets up, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). The vault also needs a Windows layer for its
-credential storage, which `Platform/Portable/` stands in for. Until the app is installed with a Start menu shortcut, its notifications carry the
-executable's name.
+credential storage, which `Platform/Portable/` stands in for. A build that was not packed shows its notifications under
+the executable's name. Computer Use, the simulator and Android panel and keeping tasks working with the lid closed are
+the Mac's alone.
 
 ## Installing and updating the Windows app
 
@@ -1193,7 +1209,8 @@ which prepares the Mac's, does not do this part.
 Removing the app takes its notifications with it: before Velopack deletes the app, its uninstall hook clears what
 the app left in Windows' notification center and lets go of its notifications' registration, the
 `HKCU\Software\Classes\AppUserModelId\velopack.YardletApp` entry, the activator's `CLSID` and the notification
-platform's record of the app (`Platform/Windows/WindowsNotifications.swift`), and the `yardlet-remote` link
+platform's record of the app (`Platform/Windows/WindowsNotifications.swift`), its entry for launch at login
+(`Platform/Windows/WindowsLaunchAtLogin.swift`), and the `yardlet-remote` link
 registration and the registration as a browser when they name the app's folder (`Platform/Windows/WindowsLinks.swift`,
 `Platform/Windows/WindowsBrowserRegistration.swift`), since none of it means anything once the
 app is gone. The Windows App SDK offers notifications only to a process that is not elevated, so an app only ever run
@@ -1255,8 +1272,8 @@ notification posted must be gone too.
 | `ScopedFiles` | No-follow descriptors | Provided (`Platform/Windows/WindowsScopedFiles.swift`, on the engine's `WindowsScopedFolder` in `YardletRemote/WindowsScopedFolder.swift`, which the host's file reads below share). The root is opened as it is, links included, as on the Mac; each name beneath it is opened as itself (`FILE_FLAG_OPEN_REPARSE_POINT`), one at a time below the root's final path (`GetFinalPathNameByHandleW`), and refused when it is a reparse point of any kind: a symbolic link, a junction, or a cloud file's placeholder. Each one opened is checked again by its handle's final path, which must be a direct child of the folder before it, so a folder turned into a junction after it was opened (`FSCTL_SET_REPARSE_POINT`) cannot carry the walk elsewhere. The folders on the way stay open without `FILE_SHARE_DELETE` until the next name is open, so none can be renamed or replaced by a link meanwhile; a file is opened sharing everything, so Claude Code goes on appending to it, or removes it, while it is read. A folder is listed through its own handle (`GetFileInformationByHandleEx`), and a name that is not a plain one (a separator, a drive, a stream, a pattern, `..`, or a name Windows reads as another: `CON`, `NUL.txt`, a trailing dot or space) is refused. A volume's root keeps its final backslash (`\\?\D:\`), and names are joined to it without another |
 | `WorkspaceFileReplacement` | No-follow descriptors, `renameat` | Provided (`Platform/Windows/WindowsWorkspaceFileReplacement.swift`). The folders down to the file's are held by `ScopedFiles`' walk, and the file is opened as itself, refused when it is a reparse point, and shared for reading and removing only: a program writing to it makes the save fail, and none can write to it from the digest check until it is replaced. A new file is written beside it with its creation time and its hidden, system and not-indexed attributes (`FileBasicInfo`; Windows marks it for archiving, as any changed file) and its access list (`GetKernelObjectSecurity`, `SetKernelObjectSecurity`; a read-only file is refused, and alternate data streams are not carried over), so that, as on the Mac, only its modification time is the save's. The name is checked to hold the same file, and the new file is renamed over it through its own handle (`SetFileInformationByHandle`, `FileRenameInfoEx` with replace and POSIX semantics). Another program reading the file and sharing its removal goes on reading the old bytes; one reading it without sharing its removal makes the save fail and leaves the file as it was. A volume without POSIX renames (FAT, some network shares) gets a plain replacing rename, for which Yardlet's own handle on the old file closes just before |
 | `CanonicalPath` (`Files/CanonicalPath.swift`) | `realpath(3)` | An opened file's final path (`GetFinalPathNameByHandleW`); for now Foundation resolves the links |
-| The file chooser's private copy (`BrowserAgentWorkspaceFile.privateCopy`) | `openat` one folder at a time without following links | The same with reparse points refused; refused on Windows until then |
-| Removing an account folder's links (`ClaudeAccountHome.unlinkShared`) | `unlink(2)`, which never follows the link | `DeleteFileW` for a file link and `RemoveDirectoryW` for a folder link, never a recursive removal; refused on Windows until then |
+| The file chooser's private copy (`BrowserAgentWorkspaceFile.privateCopy`) | `openat` one folder at a time without following links | Provided: `ScopedFiles` opens the file one folder at a time and refuses reparse points |
+| Removing an account folder's links (`ClaudeAccountHome.unlinkShared`) | `unlink(2)`, which never follows the link | Provided (`Platform/Windows/WindowsFileLinks.swift`): `DeleteFileW` for a file link and `RemoveDirectoryW` for a folder link, never a recursive removal |
 | Claude Code's background task output (`ClaudeTaskOutputReader`) | `claude-<uid>` under the temporary folders | `claude` under the temporary folder, or under `CLAUDE_CODE_TMPDIR` |
 | SQLite | The macOS SDK's libsqlite3 | Windows's own `winsqlite3` with the Windows SDK's header (`Sources/CSQLiteWindows`), chosen in `Package.swift` when building on Windows |
 

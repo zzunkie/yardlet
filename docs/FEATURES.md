@@ -143,7 +143,7 @@ remove its line. Each capability appears once, under the area that owns it.
 - **Yardlet instructions** added to the tasks Yardlet starts ([code](../Sources/NativeHarnessClient/AgentTools/YardletInstructions.swift))
 - **Connectors**: remote MCP servers signed in once and offered to every harness ([CONNECTORS](CONNECTORS.md#1-overview))
   - Connection types ([CONNECTORS](CONNECTORS.md#2-connection-types))
-  - Directory, public registries and programs on this Mac ([CONNECTORS](CONNECTORS.md#3-directory))
+  - Directory, public registries and programs on this computer ([CONNECTORS](CONNECTORS.md#3-directory))
   - What harnesses see, and live tool lists ([seen](CONNECTORS.md#4-what-harnesses-see), [live](CONNECTORS.md#5-tool-lists-of-running-tasks))
   - Harnesses' own servers and claude.ai account connectors ([CONNECTORS](CONNECTORS.md#6-harnesses-own-servers))
   - MCP Code Mode ([CONNECTORS](CONNECTORS.md#mcp-code-mode))
@@ -153,7 +153,7 @@ remove its line. Each capability appears once, under the area that owns it.
   - Slack, GitHub sign-in and mail over IMAP ([Slack](CONNECTORS.md#11-slack), [GitHub](CONNECTORS.md#12-github-sign-in), [IMAP](CONNECTORS.md#18-mail-over-imap))
   - MCP Apps views ([CONNECTORS](CONNECTORS.md#19-mcp-apps))
   - Settings › Connectors and per-task switches ([CONNECTORS](CONNECTORS.md#7-ui))
-- **External agent bridge**: other agents on this Mac use Yardlet through `yardlet-mcp --external-client` ([EXTERNAL_AGENT_BRIDGE](EXTERNAL_AGENT_BRIDGE.md))
+- **External agent bridge**: other agents on this computer use Yardlet through `yardlet-mcp --external-client` ([EXTERNAL_AGENT_BRIDGE](EXTERNAL_AGENT_BRIDGE.md))
 
 ## Computer use and simulators
 
@@ -170,7 +170,7 @@ remove its line. Each capability appears once, under the area that owns it.
 - **Calendar**: Google, Outlook and Mac calendars, off by default ([CALENDAR](CALENDAR.md))
   - Today's events on the home desk ([CALENDAR](CALENDAR.md#on-the-desk))
 - **Scheduled tasks**: run while Yardlet is open, with catch-up of missed runs ([README](../README.md#known-limitations), [screens](../Sources/NativeHarnessClient/Views/Schedules))
-- **Keeping the Mac awake**: while tasks work, screen unlocked, lid closed ([SLEEP_PREVENTION](SLEEP_PREVENTION.md))
+- **Keeping the computer awake**: while tasks work, screen unlocked, and on the Mac lid closed ([SLEEP_PREVENTION](SLEEP_PREVENTION.md))
 
 ## Remote access and platforms
 
@@ -180,15 +180,16 @@ remove its line. Each capability appears once, under the area that owns it.
   - End-to-end encrypted relay ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#14-relay))
   - Push notifications ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#16-push-notifications))
   - What a remote device can do: tasks, approvals, review, files, terminals, schedules, settings, mail and calendar ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#15-v2-requests-and-fields))
-- **Another Mac's tasks** in a window of their own ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#18-yardlet-as-a-client))
+- **Another computer's tasks** in a window of their own ([REMOTE_PROTOCOL](REMOTE_PROTOCOL.md#18-yardlet-as-a-client))
 - **iPhone app** ([README](../README.md#phone-app))
-- **Windows app**, its installer and updates ([PLATFORM_PORTABILITY](PLATFORM_PORTABILITY.md#the-windows-app), [install](PLATFORM_PORTABILITY.md#installing-and-updating-the-windows-app))
+- **Windows app**: what it does, where it keeps data, its shortcuts and how it differs from the Mac ([WINDOWS_APP](WINDOWS_APP.md))
+  - How it is built, installed and updated ([app](PLATFORM_PORTABILITY.md#the-windows-app), [install](PLATFORM_PORTABILITY.md#installing-and-updating-the-windows-app))
 - **Linux host** without screens (`yardlet host`) ([LINUX_HOST](LINUX_HOST.md))
 
 ## App settings
 
 - **Appearance**: theme, accent, color presets, interface and code font size ([DESIGN_SYSTEM](DESIGN_SYSTEM.md#custom-appearance))
-- **Keyboard shortcuts** ([DESIGN_SYSTEM](DESIGN_SYSTEM.md#mac-keyboard-shortcuts)) and the send shortcut ([code](../Sources/NativeHarnessClient/Domain/AppPreferences.swift))
+- **Keyboard shortcuts** ([Mac](DESIGN_SYSTEM.md#mac-keyboard-shortcuts), [Windows](WINDOWS_APP.md#keyboard-shortcuts)) and the send shortcut ([code](../Sources/NativeHarnessClient/Domain/AppPreferences.swift))
 - **Notifications**: turn completion, permission requests, questions, mail and personal agent messages ([code](../Sources/NativeHarnessClient/AppModel+SystemNotifications.swift))
 - **Language, menu bar and launch at login** ([code](../Sources/NativeHarnessClient/Domain/YardletSettings.swift))
 - **App updates** and uninstalling ([README](../README.md#updates), [uninstall](../README.md#uninstall))

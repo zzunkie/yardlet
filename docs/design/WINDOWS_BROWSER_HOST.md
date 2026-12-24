@@ -31,7 +31,7 @@ How the Windows app runs the browser, for people and for agents ([PLATFORM_PORTA
 | `WebPageRules.swift` | The names, codes and rules the page uses, as plain functions |
 | `WebPageSiteChoices.swift` | What each site may do, by profile: open windows and other apps, and use the location, camera and the like |
 | `BrowserPanel.swift` | The panel beside a conversation: shows the tab the task's workspace names, and turns its events into the bars, covers and rows around the page |
-| `BrowserTabStrip.swift`, `BrowserAddressField.swift`, `BrowserStartPageView.swift`, `BrowserPanelParts.swift` | The panel's tabs, address field with its suggestions, start page, and its bars, dialog, find and download rows |
+| `SidePanelStrip.swift`, `BrowserPanelHead.swift`, `BrowserAddressField.swift`, `BrowserStartPageView.swift`, `BrowserPanelParts.swift` | The pages' tabs among the side panel's, the panel's row of buttons, address field with its suggestions, start page, and its bars, dialog, find and download rows |
 | `BrowserPanelCommand.swift`, `WebPageKeys.swift` | Which keys are the browser's, and how they are taken before the page |
 | `BrowserProfileParts.swift` | The profile menu, its button in the panel and the profiles in Settings |
 | `BrowserAgentParts.swift` | What the panel shows while an agent works in a page: the cover with "Take control", and the agent's pointer |
