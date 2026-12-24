@@ -184,18 +184,18 @@ struct MailFolderTree: View {
     private func row(_ folder: MailFolder, of account: MailAccount, depth: Int) -> some View {
         row(title: folder.name, systemName: folder.role == .label && account.provider != .gmail ? "folder"
                 : MailFolderIcon.name(folder.role, all: false), depth: depth,
-            count: folder.unreadCount, tint: folder.role.isSetAside ? .red : nil,
+            count: folder.unreadCount, role: folder.role,
             selection: .folder(accountID: account.id, folderID: folder.id), detail: account.address)
     }
 
-    private func row(title: String, systemName: String, depth: Int, count: Int?, tint: Color? = nil,
+    private func row(title: String, systemName: String, depth: Int, count: Int?, role: MailFolderRole? = nil,
                      selection: MailboxSelection, detail: String? = nil) -> some View {
         let isSelected = window.mailbox == selection
         return Button { window.show(selection, in: center) } label: {
             HStack(spacing: 7) {
                 Image(systemName: systemName)
                     .font(.system(size: 12.5 * scale))
-                    .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+                    .foregroundStyle(role?.isSetAside == true ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
                     .frame(width: 18 * scale)
                 Text(title).font(.system(size: 13 * scale)).lineLimit(1)
                 Spacer(minLength: 4)
@@ -212,7 +212,7 @@ struct MailFolderTree: View {
         .buttonStyle(.plain)
         .parityPointer()
         .accessibilityLabel(title)
-        .accessibilityValue([detail, count.flatMap { $0 > 0 ? L10n.format("%lld unread", $0) : nil }]
+        .accessibilityValue([detail, count.flatMap { MailText.count($0, in: role) }]
             .compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }

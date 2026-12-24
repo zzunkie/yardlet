@@ -65,7 +65,7 @@ final class MailThreadPane {
 
     private func layOut() {
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
-        view.children.append(MailParts.toolbar(owner, [ask, notSpam, restore, archive, read, star, original]))
+        view.children.append(MailParts.toolbar(owner, [ask, notSpam, restore, archive, read, star, original], right: 16))
         note.padding = Thickness(left: 16, top: 9, right: 16, bottom: 9)
         note.borderBrush = WindowsTheme.separator.brush
         note.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
@@ -78,7 +78,7 @@ final class MailThreadPane {
         note.child = line
         try? Grid.setRow(note, 1)
         view.children.append(note)
-        subject.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
+        subject.margin = Thickness(left: 0, top: 0, right: 0, bottom: 14)
         try? AutomationProperties.setHeadingLevel(subject, .level1)
         replies.orientation = .horizontal
         replies.spacing = 8
@@ -214,22 +214,25 @@ final class MailThreadPane {
     }
 
     private static func textButton(_ title: String, glyph: String) -> Button {
-        ComposerParts.control(title: title, glyph: glyph, tint: WindowsTheme.text)
+        let button = ComposerParts.control(title: title, glyph: glyph, tint: WindowsTheme.text) { $0.title.maxWidth = 240 }
+        button.margin = Thickness(left: 0, top: 0, right: 4, bottom: 0)
+        return button
     }
 
     private static func accentButton(_ title: String, glyph: String) -> Button {
-        let button = ComposerParts.control(title: title, glyph: glyph, tint: WindowsTheme.accentText,
-                                           border: WindowsTheme.composerFocusBorder.brush)
-        button.margin = Thickness(left: 0, top: 0, right: 6, bottom: 0)
+        let button = Button()
+        ComposerParts.styleFlat(button, rest: WindowsTheme.accentSoftFill.brush, pointerOver: WindowsTheme.dropFill.brush,
+                                pressed: WindowsTheme.dropFill.brush, border: WindowsTheme.accentSoftBorder.brush)
+        MailParts.dress(button, title: title, glyph: glyph, size: 13, mark: 11.5, color: WindowsTheme.accentText, height: 26,
+                        inset: 9)
+        button.margin = Thickness(left: 0, top: 0, right: 4, bottom: 0)
         return button
     }
 
     private static func replyButton(_ title: String, glyph: String) -> Button {
-        let button = ConversationStyle.grayButton(title) {}
-        button.content = ConnectorSetupParts.line(spacing: 6, [
-            ComposerParts.glyph(glyph, size: 12, color: WindowsTheme.text),
-            ComposerParts.label(title, size: 12.5, color: WindowsTheme.text)
-        ])
+        let button = Button()
+        ComposerParts.styleFlat(button, rest: WindowsTheme.elevated.brush, border: WindowsTheme.strongSeparator.brush)
+        MailParts.dress(button, title: title, glyph: glyph, color: WindowsTheme.text, height: 29, inset: 12)
         return button
     }
 }

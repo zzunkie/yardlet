@@ -3799,6 +3799,7 @@
 "Labels" = "ラベル";
 "No mail here" = "メールはありません";
 "%lld unread" = "%lld 件の未読";
+"%lld drafts" = "%lld 件の下書き";
 "Gmail deletes mail that has been in Spam for 30 days." = "迷惑メールに 30 日間入っていたメールは Gmail によって削除されます。";
 "Gmail deletes mail that has been in the Trash for 30 days." = "ゴミ箱に 30 日間入っていたメールは Gmail によって削除されます。";
 "Mail the service took for spam." = "サービスによって迷惑メールと判定されたメールです。";

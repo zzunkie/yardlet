@@ -3799,6 +3799,7 @@
 "Labels" = "라벨";
 "No mail here" = "메일이 없습니다";
 "%lld unread" = "안 읽음 %lld";
+"%lld drafts" = "초안 %lld개";
 "Gmail deletes mail that has been in Spam for 30 days." = "30일이 지난 스팸은 Gmail⁠이 지웁니다.";
 "Gmail deletes mail that has been in the Trash for 30 days." = "30일이 지난 메일은 Gmail⁠이 지웁니다.";
 "Mail the service took for spam." = "메일 서비스가 스팸으로 분류한 메일입니다.";

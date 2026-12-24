@@ -3799,6 +3799,7 @@
 "Labels" = "标签";
 "No mail here" = "此处没有邮件";
 "%lld unread" = "%lld 封未读";
+"%lld drafts" = "%lld 封草稿";
 "Gmail deletes mail that has been in Spam for 30 days." = "Gmail 会删除在垃圾邮件中保留 30 天的邮件。";
 "Gmail deletes mail that has been in the Trash for 30 days." = "Gmail 会删除在废纸篓中保留 30 天的邮件。";
 "Mail the service took for spam." = "服务判定为垃圾邮件的邮件。";

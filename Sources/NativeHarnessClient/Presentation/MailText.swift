@@ -44,6 +44,10 @@ enum MailText {
         return to + "  " + L10n.format("Mail cc %@", names(message.cc))
     }
 
+    static func count(_ count: Int, in role: MailFolderRole?) -> String? {
+        count > 0 ? L10n.format(role == .drafts ? "%lld drafts" : "%lld unread", count) : nil
+    }
+
     static func title(of kind: MailComposition.Kind) -> String {
         switch kind {
         case .new: L10n.string("New message")

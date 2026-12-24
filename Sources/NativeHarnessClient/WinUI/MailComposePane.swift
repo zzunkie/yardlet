@@ -91,8 +91,10 @@ final class MailComposePane {
         attach = MailParts.iconButton(MailParts.Glyph.attachment, name: L10n.string("Attach files…")) {}
         discard = MailParts.iconButton(MailParts.Glyph.trash, name: L10n.string("Discard message")) {}
         close = MailParts.iconButton("\u{E711}", name: L10n.string("Close and keep as draft"), size: 11) {}
-        send = ConversationStyle.prominentButton(L10n.string("Send")) {}
+        send = MailParts.sendButton(glyph: MailParts.Glyph.sendFilled) {}
         undo = ConnectorSetupParts.link(L10n.string("Undo send")) {}
+        undo.fontSize = 12.5
+        undo.fontWeight = UWP.FontWeight(weight: 500)
         addBcc = ConversationStyle.plainButton(ComposerParts.label(L10n.string("Bcc"), size: 12), name: L10n.string("Bcc")) {}
         bccRow = Grid()
         layOut()
@@ -110,13 +112,14 @@ final class MailComposePane {
 
     private func layOut() {
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
-        send.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
-        status.margin = Thickness(left: 0, top: 0, right: 6, bottom: 0)
+        for button in [attach, discard, close, send] {
+            button.margin = Thickness(left: 4, top: 0, right: 0, bottom: 0)
+        }
         from.verticalAlignment = .center
         let dot = ComposerParts.label("·", color: WindowsTheme.tertiaryText)
         view.children.append(MailParts.toolbar(ConnectorSetupParts.line(spacing: 6, [title, dot, from]),
-                                               [status, attach, discard, close, send]))
-        strip.padding = Thickness(left: 16, top: 6, right: 16, bottom: 6)
+                                               [status, attach, discard, close, send], right: 16))
+        strip.padding = Thickness(left: 16, top: 8, right: 16, bottom: 8)
         strip.background = WindowsTheme.subtleFill.brush
         strip.borderBrush = WindowsTheme.separator.brush
         strip.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
@@ -159,7 +162,7 @@ final class MailComposePane {
             form.children.append(row)
         }
         attachments.spacing = 4
-        attachments.padding = Thickness(left: 0, top: 8, right: 0, bottom: 8)
+        attachments.padding = Thickness(left: 0, top: 8, right: 0, bottom: 0)
         attachments.visibility = .collapsed
         try? Grid.setRow(attachments, 4)
         form.children.append(attachments)
@@ -330,7 +333,13 @@ final class MailComposePane {
         if composition.forwardedMessageID != nil {
             attachments.children.append(ComposerParts.label(L10n.string("The original's files go with it."), size: 12.5, weight: 400))
         }
-        ConnectorSetupParts.show(attachments, when: attachments.children.size > 0)
+        let hasFiles = attachments.children.size > 0
+        if hasFiles {
+            let line = SidePanelParts.rule()
+            line.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
+            attachments.children.append(line)
+        }
+        ConnectorSetupParts.show(attachments, when: hasFiles)
     }
 
     private func chooseFiles() {

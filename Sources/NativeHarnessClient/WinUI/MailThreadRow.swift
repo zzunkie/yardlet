@@ -56,13 +56,15 @@ final class MailThreadRow {
         place.verticalAlignment = .top
         place.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
         place.children.append(avatar)
-        dot.width = 8
-        dot.height = 8
-        dot.cornerRadius = ConversationStyle.corners(4)
+        dot.width = 9
+        dot.height = 9
+        dot.cornerRadius = ConversationStyle.corners(4.5)
+        dot.borderBrush = WindowsTheme.innerRail.brush
+        dot.borderThickness = Thickness(left: 1.5, top: 1.5, right: 1.5, bottom: 1.5)
         dot.background = WindowsTheme.accent.brush
         dot.horizontalAlignment = .left
         dot.verticalAlignment = .top
-        dot.margin = Thickness(left: -2, top: -1, right: 0, bottom: 0)
+        dot.margin = Thickness(left: -2.5, top: -2, right: 0, bottom: 0)
         place.children.append(dot)
         return place
     }

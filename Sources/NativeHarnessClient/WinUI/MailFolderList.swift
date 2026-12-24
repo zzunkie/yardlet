@@ -5,7 +5,7 @@ import WinUI
 @MainActor
 final class MailFolderList {
     enum Row: Equatable {
-        case folder(title: String, glyph: String, isSetAside: Bool, depth: Int, count: Int, place: MailboxSelection,
+        case folder(title: String, glyph: String, role: MailFolderRole?, depth: Int, count: Int, place: MailboxSelection,
                     detail: String?, isChosen: Bool)
         case fold(title: String, isFolded: Bool, depth: Int)
         case failure(String)
@@ -27,7 +27,7 @@ final class MailFolderList {
 
     static func entries(in center: MailboxCenter, window: MailWindowState) -> [Entry] {
         let all = Entry(id: "all", row: .folder(
-            title: L10n.string("All inboxes"), glyph: MailParts.glyph(of: nil, all: true), isSetAside: false, depth: 0,
+            title: L10n.string("All inboxes"), glyph: MailParts.glyph(of: nil, all: true), role: nil, depth: 0,
             count: center.unreadInInboxes, place: .allInboxes, detail: nil, isChosen: window.mailbox == .allInboxes))
         return [all, Entry(id: "all/gap", row: .gap)] + MailFolderLine.lines(in: center, window: window).map { line in
             Entry(id: line.id, row: row(line, window: window))
@@ -44,7 +44,7 @@ final class MailFolderList {
         case let .folder(folder, account, depth):
             let place = MailboxSelection.folder(accountID: account.id, folderID: folder.id)
             return .folder(title: folder.name, glyph: MailParts.glyph(of: folder.role, all: false, provider: account.provider),
-                           isSetAside: folder.role.isSetAside, depth: depth, count: folder.unreadCount ?? 0, place: place,
+                           role: folder.role, depth: depth, count: folder.unreadCount ?? 0, place: place,
                            detail: account.address, isChosen: window.mailbox == place)
         }
     }
@@ -55,12 +55,14 @@ final class MailFolderList {
 
     private func make(_ entry: Entry) -> FrameworkElement {
         switch entry.row {
-        case let .folder(title, glyph, isSetAside, depth, count, place, detail, isChosen):
-            let button = Self.button(leading: 2 + Double(depth) * 14, height: SidebarStyle.rowHeight, isSelected: isChosen)
+        case let .folder(title, glyph, role, depth, count, place, detail, isChosen):
+            let button = Self.button(leading: 8 + Double(depth) * 14, height: SidebarStyle.rowHeight, isSelected: isChosen)
             if isChosen { try? AutomationProperties.setItemStatus(button, L10n.string("Selected")) }
             let row = Grid()
-            SidebarStyle.columns(row, [SidebarStyle.pixels(26), SidebarStyle.star, SidebarStyle.auto])
-            let mark = SidebarStyle.glyph(glyph, size: 13, color: isSetAside ? SidebarStyle.red : WindowsTheme.secondaryText)
+            row.columnSpacing = 7
+            SidebarStyle.columns(row, [SidebarStyle.pixels(18), SidebarStyle.star, SidebarStyle.auto])
+            let mark = SidebarStyle.glyph(glyph, size: 13,
+                                          color: role?.isSetAside == true ? SidebarStyle.red : WindowsTheme.secondaryText)
             mark.horizontalAlignment = .center
             let words = SidebarStyle.label(title, size: SidebarStyle.titleFontSize, color: WindowsTheme.text)
             let number = SidebarStyle.label(count > 0 ? "\(count)" : "", size: 11.5)
@@ -69,7 +71,7 @@ final class MailFolderList {
                 row.children.append(element)
             }
             button.content = row
-            let value = [detail, count > 0 ? L10n.format("%lld unread", count) : nil].compactMap { $0 }
+            let value = [detail, MailText.count(count, in: role)].compactMap { $0 }
             try? AutomationProperties.setName(button, ([title] + value).joined(separator: ", "))
             button.click.addHandler { [weak self] _, _ in
                 guard let self else { return }
@@ -87,6 +89,7 @@ final class MailFolderList {
             row.children.append(words)
             button.content = row
             try? AutomationProperties.setName(button, title + ", " + L10n.string(isFolded ? "Collapsed" : "Expanded"))
+            if depth == 0 { try? ToolTipService.setToolTip(button, title) }
             let id = entry.id
             button.click.addHandler { [weak self] _, _ in self?.toggle(id) }
             return button

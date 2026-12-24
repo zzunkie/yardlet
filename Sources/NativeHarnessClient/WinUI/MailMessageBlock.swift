@@ -30,6 +30,7 @@ final class MailMessageBlock {
     private var page: MailBodyPage?
     private var pictureStrip: Grid?
     private var draftRow: Grid?
+    private var draftShadow: CardShadow?
     private var draftButtons: [Button] = []
     private var pair: (row: Grid, first: TextBlock)?
     private var drawn: State?
@@ -41,7 +42,6 @@ final class MailMessageBlock {
         ComposerParts.styleFlat(header, radius: 8)
         header.horizontalAlignment = .stretch
         header.horizontalContentAlignment = .stretch
-        header.margin = Thickness(left: -8, top: 0, right: -8, bottom: 0)
         header.click.addHandler { [doors] _, _ in doors.toggle() }
         content.spacing = 12
     }
@@ -64,11 +64,11 @@ final class MailMessageBlock {
         content.children.append(header)
         if state.isOpen { fill(state.message) }
         guard state.message.isDraft else {
-            content.margin = Thickness(left: 0, top: state.isOpen ? 10 : 4, right: 0, bottom: state.isOpen ? 16 : 4)
+            content.margin = Thickness(left: 0, top: state.isOpen ? 10 : 6, right: 0, bottom: state.isOpen ? 16 : 6)
             view.child = content
             return
         }
-        content.margin = Thickness(left: 16, top: 10, right: 14, bottom: 14)
+        content.margin = Thickness(left: 16, top: 8, right: 14, bottom: 14)
         view.child = draftCard()
     }
 
@@ -86,23 +86,33 @@ final class MailMessageBlock {
         for button in draftButtons where button.isEnabled != isEnabled { ConnectorSetupParts.enable(button, isEnabled) }
     }
 
-    private func draftCard() -> Border {
-        let bar = Border()
-        bar.width = 3
+    private func draftCard() -> Grid {
+        let radius = WindowsTheme.panelCornerRadius, bar = Border()
+        bar.width = radius + 4
         bar.horizontalAlignment = .left
         bar.background = ConversationStyle.orange.solid.brush
+        bar.cornerRadius = CornerRadius(topLeft: radius - 1, topRight: 0, bottomRight: 0, bottomLeft: radius - 1)
+        let paper = Border()
+        paper.margin = Thickness(left: 3, top: 0, right: 0, bottom: 0)
+        paper.background = WindowsTheme.elevated.brush
+        paper.cornerRadius = CornerRadius(topLeft: radius - 4, topRight: radius - 1, bottomRight: radius - 1,
+                                          bottomLeft: radius - 4)
         let row = Grid()
-        row.children.append(bar)
-        row.children.append(content)
+        for part in [bar, paper, content] as [UIElement] { row.children.append(part) }
         draftRow = row
         let card = Border()
         card.background = WindowsTheme.elevated.brush
         card.borderBrush = WindowsTheme.separator.brush
         card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        card.cornerRadius = ConversationStyle.corners(10)
-        card.margin = Thickness(left: 0, top: 12, right: 0, bottom: 12)
+        card.cornerRadius = ConversationStyle.corners(radius)
         card.child = row
-        return card
+        let shadow = CardShadow(cornerRadius: radius, fill: WindowsTheme.elevated)
+        draftShadow = shadow
+        let raised = Grid()
+        raised.margin = Thickness(left: 0, top: 12, right: 0, bottom: 12)
+        raised.children.append(shadow.view)
+        raised.children.append(card)
+        return raised
     }
 
     private func showHeader(_ state: State) {
@@ -110,6 +120,7 @@ final class MailMessageBlock {
         header.isHitTestVisible = canPress
         header.isTabStop = canPress
         header.padding = Thickness(left: 8, top: 6, right: 8, bottom: 6)
+        header.margin = Thickness(left: -8, top: 0, right: -8, bottom: state.isOpen ? -6 : 0)
         header.content = state.isOpen ? openHeader(message, me: state.me) : foldedHeader(message, me: state.me)
         let name = MailText.name(message.from, me: state.me)
         let rest = state.isOpen ? [MailText.messageTime(message.date), MailText.recipients(of: message, me: state.me)]
@@ -200,9 +211,9 @@ final class MailMessageBlock {
         }
         if message.isDraft {
             draftButtons = [
-                ConversationStyle.prominentButton(L10n.string("Send")) { [doors] in doors.sendDraft() },
-                ConversationStyle.grayButton(L10n.string("Mail edit draft")) { [doors] in doors.editDraft() },
-                ConversationStyle.grayButton(L10n.string("Mail discard draft")) { [doors] in doors.discardDraft() }
+                MailParts.sendButton { [doors] in doors.sendDraft() },
+                Self.draftAction("Mail edit draft") { [doors] in doors.editDraft() },
+                Self.draftAction("Mail discard draft") { [doors] in doors.discardDraft() }
             ]
             parts.append(ConnectorSetupParts.line(spacing: 8, draftButtons))
         }
@@ -210,6 +221,12 @@ final class MailMessageBlock {
             part.margin = Thickness(left: Self.inset, top: 0, right: 0, bottom: 0)
             content.children.append(part)
         }
+    }
+
+    private static func draftAction(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
+        let button = ComposerParts.control(title: L10n.string(title), tint: WindowsTheme.text)
+        button.click.addHandler { _, _ in action() }
+        return button
     }
 
     private func body(of message: MailMessage) -> FrameworkElement {

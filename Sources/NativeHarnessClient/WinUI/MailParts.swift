@@ -11,6 +11,7 @@ enum MailParts {
         static let star = "\u{E734}"
         static let starred = "\u{E735}"
         static let send = "\u{E724}"
+        static let sendFilled = "\u{E725}"
         static let draft = "\u{E8A5}"
         static let archive = "\u{E7B8}"
         static let spam = "\u{F140}"
@@ -93,10 +94,10 @@ enum MailParts {
 
     static let toolbarPadding = Thickness(left: 16, top: 0, right: 10, bottom: 0)
 
-    static func toolbar(_ leading: UIElement, _ trailing: [FrameworkElement]) -> Border {
+    static func toolbar(_ leading: UIElement, _ trailing: [FrameworkElement], right: Double = 10) -> Border {
         let frame = Border()
         frame.height = SidePanelParts.toolbarHeight
-        frame.padding = toolbarPadding
+        frame.padding = Thickness(left: 16, top: 0, right: right, bottom: 0)
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
         let row = Grid()
@@ -111,12 +112,56 @@ enum MailParts {
         return frame
     }
 
+    static func dress(_ button: Button, title: String, glyph: String? = nil, size: Double = 12.5, mark: Double = 12,
+                      color: ThemeColor, height: Double, inset: Double) {
+        let words = ComposerParts.label(title, size: size, color: color)
+        if let glyph {
+            button.content = ConnectorSetupParts.line(spacing: 6, [ComposerParts.glyph(glyph, size: mark, color: color), words])
+        } else {
+            button.content = words
+        }
+        button.minHeight = 0
+        button.height = height
+        button.padding = Thickness(left: inset, top: 0, right: inset, bottom: 0)
+        button.verticalAlignment = .center
+        try? AutomationProperties.setName(button, title)
+    }
+
+    static func sendButton(glyph: String? = nil, action: @escaping @MainActor () -> Void) -> Button {
+        let title = L10n.string("Send"), button = ConversationStyle.prominentButton(title, action: action)
+        dress(button, title: title, glyph: glyph, color: WindowsTheme.onAccent, height: 26, inset: 12)
+        return button
+    }
+
     static func rows(_ grid: Grid, _ heights: [GridLength]) {
         for height in heights {
             let row = RowDefinition()
             row.height = height
             grid.rowDefinitions.append(row)
         }
+    }
+
+    static func emptyPage(glyph: String, title: String, detail: String, action: Button? = nil, isLoading: Bool = false,
+                          markSize: Double = 34, titleSize: Double = 15, spacing: Double = 12) -> StackPanel {
+        let heading = ConversationStyle.text(title, size: titleSize)
+        heading.fontWeight = UWP.FontWeight(weight: 500)
+        let words = ConversationStyle.text(detail, size: 13, tone: .secondary)
+        words.maxWidth = 380
+        var parts: [FrameworkElement] = [ConversationStyle.icon(glyph, size: markSize), heading]
+        if isLoading { parts.append(ConversationStyle.spinner(size: 16)) }
+        parts.append(words)
+        if let action { parts.append(action) }
+        let stack = StackPanel()
+        stack.spacing = spacing
+        stack.margin = Thickness(left: 32, top: 32, right: 32, bottom: 32)
+        stack.horizontalAlignment = .center
+        stack.verticalAlignment = .center
+        for block in [heading, words] { block.textAlignment = .center }
+        for part in parts {
+            part.horizontalAlignment = .center
+            stack.children.append(part)
+        }
+        return stack
     }
 
     static func placeholder(glyph: String, title: String, detail: String, action: Button? = nil) -> StackPanel {

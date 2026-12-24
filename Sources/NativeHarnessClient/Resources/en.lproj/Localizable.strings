@@ -3941,6 +3941,7 @@
 "Labels" = "Labels";
 "No mail here" = "No mail here";
 "%lld unread" = "%lld unread";
+"%lld drafts" = "%lld drafts";
 "Gmail deletes mail that has been in Spam for 30 days." = "Gmail deletes mail that has been in Spam for 30 days.";
 "Gmail deletes mail that has been in the Trash for 30 days." = "Gmail deletes mail that has been in the Trash for 30 days.";
 "Mail the service took for spam." = "Mail the service took for spam.";

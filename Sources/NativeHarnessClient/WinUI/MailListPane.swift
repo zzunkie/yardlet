@@ -29,6 +29,8 @@ final class MailListPane {
         var canWrite: Bool
     }
 
+    private static let headingButton: Double = 22
+
     let view = Grid()
     private let center: MailboxCenter
     private let window: MailWindowState
@@ -66,6 +68,11 @@ final class MailListPane {
         folders = MailFolderList(center: center, window: window)
         refresh = MailParts.iconButton(MailParts.Glyph.refresh, name: L10n.string("Refresh mail"), size: 11) {}
         write = MailParts.iconButton(MailParts.Glyph.write, name: L10n.string("New message"), size: 11, action: doors.newMessage)
+        for button in [refresh, write] {
+            button.width = Self.headingButton
+            button.height = Self.headingButton
+            (button.content as? FontIcon)?.foreground = WindowsTheme.secondaryText.brush
+        }
         layOut()
         listen()
     }
@@ -139,11 +146,11 @@ final class MailListPane {
 
     private func makeHeading() -> StackPanel {
         let back = ConversationStyle.plainButton(
-            ConnectorSetupParts.line(spacing: 4, [SidebarStyle.glyph("\u{E76B}", size: 9, color: WindowsTheme.secondaryText),
+            ConnectorSetupParts.line(spacing: 4, [SidebarStyle.glyph("\u{E76B}", size: 10, color: WindowsTheme.secondaryText),
                                                   SidebarStyle.label(L10n.string("Mailboxes"), semibold: true)]),
             name: L10n.string("Mailboxes")) { [weak self] in self?.showFolders() }
-        back.height = 22
-        busy.width = ComposerParts.buttonSize
+        back.height = Self.headingButton
+        busy.width = Self.headingButton
         busyRing.horizontalAlignment = .center
         busy.child = busyRing
         let top = ConnectorSetupParts.ending(back, [write, refresh, busy])
@@ -159,7 +166,8 @@ final class MailListPane {
         note.maxLines = 0
         let heading = StackPanel()
         heading.spacing = 4
-        heading.margin = Thickness(left: 6, top: 0, right: 2, bottom: 6)
+        heading.margin = Thickness(left: 7, top: 0, right: 9, bottom: 6)
+        for line in [name, note] as [FrameworkElement] { line.margin = Thickness(left: 2, top: 0, right: 0, bottom: 0) }
         for part in [top, name, note] as [UIElement] { heading.children.append(part) }
         return heading
     }
@@ -173,7 +181,10 @@ final class MailListPane {
         googleWords.maxLines = 2
         google.children.append(line)
         google.children.append(googleWords)
-        google.children.append(ConnectorSetupParts.link(L10n.string("Add to Mail…")) { [doors] in doors.addGoogleAccounts() })
+        let add = ConnectorSetupParts.link(L10n.string("Add to Mail…")) { [doors] in doors.addGoogleAccounts() }
+        add.fontSize = 11.5
+        add.fontWeight = UWP.FontWeight(weight: 500)
+        google.children.append(add)
         google.visibility = .collapsed
         return google
     }
