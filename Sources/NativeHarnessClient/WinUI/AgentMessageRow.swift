@@ -299,6 +299,7 @@ enum AgentPictureTiles {
         guard !picture.isLoading else { return }
         Task {
             let bitmap = BitmapImage()
+            bitmap.autoPlay = false
             bitmap.decodePixelHeight = Int32(button.height * 2)
             guard let data = await doors.picture(picture), await PackagedImage.read(data, into: bitmap) else {
                 state.hasFailed = true

@@ -31,7 +31,8 @@ final class AnswerPictureReading {
         let reading = AnswerPictureReading()
         kept[key] = Kept(reading: reading)
         let (width, height) = isLarge ? (3_840, 2_160) : (1_920, 960)
-        reading.read(url, limit: ImagePixelSize(width: width, height: height))
+        reading.read(url, limit: ImagePixelSize(width: width, height: height),
+                     moves: isLarge && UWP.UISettings().animationsEnabled)
         return reading
     }
 
@@ -45,13 +46,14 @@ final class AnswerPictureReading {
 
     func follow(_ change: @escaping @MainActor () -> Void) { followers.append(change) }
 
-    private func read(_ url: URL, limit: ImagePixelSize) {
+    private func read(_ url: URL, limit: ImagePixelSize, moves: Bool) {
         Task {
             let picture = ConversationPicture(key: url.absoluteString, name: "", source: .url(url))
             let data = picture.inlineData
             let size = if let data { ImagePixelSize(head: data) } else { await Self.size(ofFile: url) }
             if let size { state = .reading(size) }
             let bitmap = BitmapImage()
+            bitmap.autoPlay = moves
             if let size {
                 let fitted = size.fitting(width: limit.width, height: limit.height)
                 if fitted != size { bitmap.decodePixelWidth = Int32(fitted.width) }

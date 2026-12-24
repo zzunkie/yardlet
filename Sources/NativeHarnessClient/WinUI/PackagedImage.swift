@@ -39,6 +39,7 @@ enum PackagedImage {
 
     static func thumbnail(of file: URL, height: Int32) -> BitmapImage {
         let bitmap = BitmapImage()
+        bitmap.autoPlay = false
         bitmap.decodePixelHeight = height
         Task { await read(file, into: bitmap) }
         return bitmap

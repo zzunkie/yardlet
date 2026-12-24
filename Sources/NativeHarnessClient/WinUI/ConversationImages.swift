@@ -158,11 +158,13 @@ enum ConversationImages {
             guard picture.canShow else { return nil }
             if let decodeHeight { return PackagedImage.thumbnail(of: file, height: decodeHeight) }
             let bitmap = BitmapImage()
+            bitmap.autoPlay = false
             Task { await PackagedImage.read(file, into: bitmap) }
             return bitmap
         }
         guard let data = picture.inlineData, !data.isEmpty else { return nil }
         let bitmap = BitmapImage()
+        bitmap.autoPlay = false
         if let decodeHeight { bitmap.decodePixelHeight = decodeHeight }
         Task { await PackagedImage.read(data, into: bitmap) }
         return bitmap

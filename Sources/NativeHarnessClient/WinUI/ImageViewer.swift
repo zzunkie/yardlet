@@ -331,6 +331,7 @@ final class ImageViewer {
         let data = await item.load()
         guard !Task.isCancelled else { return }
         let bitmap = BitmapImage()
+        bitmap.autoPlay = UWP.UISettings().animationsEnabled
         let pixels = data.flatMap { ImagePixelSize(head: $0) }
         if let pixels { bitmap.decodePixelWidth = Int32(ImageZoom.decodedWidth(of: pixels)) }
         let isRead = if let data { await PackagedImage.read(data, into: bitmap) } else { false }
