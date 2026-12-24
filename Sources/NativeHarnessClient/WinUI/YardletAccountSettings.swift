@@ -26,6 +26,9 @@ final class YardletAccountSettings {
     private var attempt: Task<Void, Never>?
     private var loadedAccountID: String?
     private var copied: URL?
+    private let copiedWords = SettingsGroup.text(L10n.string("Copied"))
+    private var copies = 0
+    private var drawn: State?
     private var generation = 0
 
     init(service: RemoteControlService, directory: RemoteHostDirectory, log: QAEventLog) {
@@ -34,6 +37,7 @@ final class YardletAccountSettings {
         self.log = log
         accessory.orientation = .horizontal
         accessory.spacing = 6
+        copiedWords.verticalAlignment = .center
         let (row, detail) = SettingsGroup.row(title: L10n.string("Account"), control: accessory)
         self.detail = detail
         let content = StackPanel()
@@ -44,6 +48,7 @@ final class YardletAccountSettings {
         macsPanel.spacing = 8
         content.children.append(macsPanel)
         view.children.append(SettingsGroup([content]).view)
+        view.onLeavingPage { [weak self] in self?.attempt?.cancel() }
         follow()
     }
 
@@ -82,7 +87,10 @@ final class YardletAccountSettings {
                 self.follow()
             }
         }
-        draw(state)
+        if state != drawn {
+            drawn = state
+            draw(state)
+        }
         let summary = state.accountName ?? L10n.string("Not signed in")
         if summary != self.summary {
             self.summary = summary
@@ -125,6 +133,7 @@ final class YardletAccountSettings {
             ring.height = 16
             accessory.children.append(ring)
         }
+        (copiedWords.parent as? StackPanel)?.children.clear()
         notes.children.clear()
         if let url = state.browserURL {
             let row = StackPanel()
@@ -132,11 +141,8 @@ final class YardletAccountSettings {
             row.spacing = 8
             row.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
             row.children.append(SettingsGroup.button(L10n.string("Copy link")) { [weak self] in self?.copy(url) })
-            if copied == url {
-                let words = SettingsGroup.text(L10n.string("Copied"))
-                words.verticalAlignment = .center
-                row.children.append(words)
-            }
+            ConnectorSetupParts.show(copiedWords, when: copied == url)
+            row.children.append(copiedWords)
             notes.children.append(row)
         }
         if let error = state.error {
@@ -188,12 +194,14 @@ final class YardletAccountSettings {
         options.isRoamable = false
         guard (try? Clipboard.setContentWithOptions(package, options)) == true else { return }
         copied = url
-        follow()
+        ConnectorSetupParts.show(copiedWords, when: true)
+        copies += 1
+        let current = copies
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
-            guard let self, self.copied == url else { return }
+            guard let self, self.copies == current else { return }
             self.copied = nil
-            self.follow()
+            ConnectorSetupParts.show(self.copiedWords, when: false)
         }
     }
 
