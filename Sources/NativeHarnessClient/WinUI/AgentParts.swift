@@ -4,6 +4,44 @@ import UWP
 import WinUI
 
 @MainActor
+final class KeyboardPlace {
+    let view = ContentControl()
+    private var isMoving = false
+    private var moving: HeldFocus?
+
+    var hasKeyboard: Bool { view.focusState != .unfocused }
+
+    init(_ content: UIElement) {
+        view.isTabStop = false
+        view.horizontalAlignment = .stretch
+        view.horizontalContentAlignment = .stretch
+        view.content = content
+        view.lostFocus.addHandler { [weak self] _, _ in
+            if let self, !self.hasKeyboard { self.view.isTabStop = false }
+        }
+        view.loaded.addHandler { [weak self] _, _ in
+            guard let self, self.isMoving else { return }
+            let moving = self.moving
+            self.isMoving = false
+            self.moving = nil
+            if let moving { moving.restore() } else { self.hold() }
+        }
+    }
+
+    func move(holding controls: [WinUI.Control]) {
+        let held = HeldFocus(controls)
+        guard held != nil || hasKeyboard else { return }
+        moving = held
+        isMoving = true
+    }
+
+    func hold() {
+        view.isTabStop = true
+        _ = try? view.focus(.programmatic)
+    }
+}
+
+@MainActor
 enum AgentParts {
     static func remedy(for failure: PersonalAgentFailure, isFramed: Bool = false, accounts: @escaping @MainActor () -> Void,
                        retry: @escaping @MainActor () -> Void) -> Button {

@@ -24,6 +24,9 @@ final class AgentOptionQuestion {
 
     let view = Grid()
     private let rows = StackPanel()
+    private lazy var place = KeyboardPlace(rows)
+    private var buttons: [Button] = []
+    private var recovery: [Button] = []
     private(set) var state: PersonalAgentOptionState
     private let messageID: String
     let reply: PersonalAgentOptionReply
@@ -42,7 +45,7 @@ final class AgentOptionQuestion {
         column.maxWidth = Self.widest
         view.columnDefinitions.append(column)
         rows.spacing = 6
-        view.children.append(rows)
+        view.children.append(place.view)
         follow()
     }
 
@@ -54,6 +57,7 @@ final class AgentOptionQuestion {
     }
 
     func claimed(by panel: StackPanel) -> FrameworkElement {
+        if let host, host !== panel { place.move(holding: buttons + recovery) }
         host = ConversationCardPlacement.claim(view, for: panel, from: host)
         return view
     }
@@ -84,24 +88,40 @@ final class AgentOptionQuestion {
         return next
     }
 
+    private var focused: Int? { buttons.firstIndex { $0.focusState != .unfocused } }
+
     private func draw(_ next: Reading) {
+        let index = focused, hadKeyboard = place.hasKeyboard || HeldFocus(buttons + recovery) != nil
+        if hadKeyboard { place.hold() }
+        fill(next)
+        guard hadKeyboard, next.isEnabled, let index = index ?? next.chosen, buttons.indices.contains(index) else { return }
+        try? view.updateLayout()
+        _ = try? buttons[index].focus(.programmatic)
+    }
+
+    private func fill(_ next: Reading) {
+        let options = state.picker.options, chosen = next.chosen.flatMap { options.indices.contains($0) ? options[$0] : nil }
+        try? AutomationProperties.setName(place.view, chosen ?? "")
         rows.children.clear()
-        for (index, option) in state.picker.options.enumerated() {
-            rows.children.append(row(option, index: index, isChosen: next.chosen == index, isEnabled: next.isEnabled))
+        recovery = []
+        buttons = options.enumerated().map { index, option in
+            row(option, index: index, isChosen: next.chosen == index, isEnabled: next.isEnabled)
         }
+        for button in buttons { rows.children.append(button) }
         if next.isSending {
             let words = Self.note(L10n.string("Sending your answer…"))
             rows.children.append(ConversationStyle.line(ConversationStyle.spinner(size: 12), words))
         } else if let problem = next.problem {
             rows.children.append(Self.note(problem))
             guard next.waitsHere else { return }
-            rows.children.append(WrappingRow(spacing: 6, [
+            recovery = [
                 ConversationStyle.grayButton(L10n.string("Send the same answer again")) { [doors] in doors.retry() },
                 ConversationStyle.grayButton(L10n.string("Stop waiting")) { [doors, reply] in
                     guard let id = reply.pending?.requestID else { return }
                     doors.ask(.stopWaiting(id)) { reply.discard(requestID: id) }
                 }
-            ]).view)
+            ]
+            rows.children.append(WrappingRow(spacing: 6, recovery).view)
         }
     }
 

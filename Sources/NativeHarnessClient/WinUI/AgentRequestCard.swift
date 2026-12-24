@@ -29,14 +29,17 @@ final class AgentRequestCard {
     private let doors: Doors
     private let page: URL?
     private let content = StackPanel()
+    private lazy var place = KeyboardPlace(content)
     private let linkProblem = ConnectorSetupParts.problem()
     private var host: StackPanel?
     private var reading: Reading?
     private var form: MCPFormFields?
     private var buttons: [(id: String, button: Button)] = []
+    private var check: Button?
     private var timeLeft: TextBlock?
     private var ticking: Task<Void, Never>?
     private var showsParameters = false
+    private var answered: String?
     private var isClosed = false
 
     private var words: PersonalAgentRequestWords { PersonalAgentRequestWords(item) }
@@ -51,12 +54,13 @@ final class AgentRequestCard {
         view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
         view.padding = Thickness(left: 16, top: 16, right: 16, bottom: 16)
-        view.child = content
+        view.child = place.view
         follow()
         followInput()
     }
 
     func claimed(by panel: StackPanel) -> FrameworkElement {
+        if let host, host !== panel { place.move(holding: controls) }
         host = ConversationCardPlacement.claim(view, for: panel, from: host)
         return view
     }
@@ -92,9 +96,27 @@ final class AgentRequestCard {
         }
     }
 
+    private var controls: [WinUI.Control] {
+        var controls: [WinUI.Control] = form?.controls ?? []
+        controls += buttons.map(\.button)
+        if let check { controls.append(check) }
+        return controls
+    }
+
     private func draw(_ next: Reading) {
+        let hadKeyboard = place.hasKeyboard || HeldFocus(controls) != nil
+        let wanted = buttons.first { $0.button.focusState != .unfocused }?.id ?? answered
+        if hadKeyboard { place.hold() }
+        fill(next)
+        guard hadKeyboard, next.phase == .answerable, let again = buttons.first(where: { $0.id == wanted }) else { return }
+        try? view.updateLayout()
+        _ = try? again.button.focus(.programmatic)
+    }
+
+    private func fill(_ next: Reading) {
         content.children.clear()
         buttons = []
+        check = nil
         form?.takeTyped()
         form = nil
         timeLeft = nil
@@ -114,7 +136,7 @@ final class AgentRequestCard {
 
     private func drawHeader() {
         let words = words
-        try? AutomationProperties.setName(view, words.state)
+        try? AutomationProperties.setName(place.view, words.state)
         let state = ConversationStyle.text(words.state, size: ConversationStyle.captionSize, tone: .secondary, selectable: false)
         let head = StackPanel()
         head.spacing = 2
@@ -243,6 +265,7 @@ final class AgentRequestCard {
         guard item.phase == .answerable else { return }
         form?.takeTyped()
         guard let result = words.answers.first(where: { $0.id == id })?.result else { return }
+        answered = id
         doors.respond(item, result)
     }
 
@@ -268,6 +291,7 @@ final class AgentRequestCard {
             self.doors.check(self.item)
         }
         check.isEnabled = !next.isChecking
+        self.check = check
         let row = Grid()
         row.columnSpacing = 8
         SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
