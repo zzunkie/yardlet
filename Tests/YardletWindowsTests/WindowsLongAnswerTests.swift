@@ -114,4 +114,15 @@ final class WindowsLongAnswerTests: XCTestCase {
         XCTAssertNil(places.answers(of: "two").choice("answer"))
         XCTAssertNil(places.answers(of: nil).choice("answer"))
     }
+
+    func testAMatchChosenAgainIsSoughtOnceBeforeTheOldPlace() {
+        let places = ConversationPlaces()
+        places.keep(.init(turnID: "turn", offset: 40), of: "one")
+        XCTAssertFalse(places.takesSoughtMatch(of: "one"))
+        places.seekMatch(in: "one")
+        XCTAssertNil(places.place(of: "one"))
+        XCTAssertFalse(places.takesSoughtMatch(of: "two"))
+        XCTAssertTrue(places.takesSoughtMatch(of: "one"))
+        XCTAssertFalse(places.takesSoughtMatch(of: "one"))
+    }
 }

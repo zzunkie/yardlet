@@ -459,6 +459,7 @@ final class ImportConversationPane {
             if let task {
                 log.write("imported: \(task.title)")
                 try? dialog?.hide()
+                if selection != nil { ConversationPlaces.shared.seekMatch(in: task.id.uuidString) }
                 onImported?()
             } else {
                 let failure = model.bootstrapError ?? L10n.string("The conversation could not be imported.")

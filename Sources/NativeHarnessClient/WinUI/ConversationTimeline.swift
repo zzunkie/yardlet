@@ -297,7 +297,10 @@ final class ConversationTimeline {
     }
 
     private func showHistoryMatch(in presentation: ConversationPresentation, keepsPlace: Bool) -> Bool {
-        guard let historySelection, let conversationID, shownHistory[conversationID] != historySelection else { return false }
+        guard let historySelection, let conversationID else { return false }
+        let isSought = ConversationPlaces.shared.takesSoughtMatch(of: conversationID)
+        guard isSought || shownHistory[conversationID] != historySelection else { return false }
+        let keepsPlace = keepsPlace && !isSought
         shownHistory[conversationID] = historySelection
         guard !keepsPlace, let turnID = presentation.firstHistoryMatch else { return false }
         show(turn: turnID, animated: false)

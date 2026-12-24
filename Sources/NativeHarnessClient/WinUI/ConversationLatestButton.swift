@@ -46,10 +46,18 @@ final class ConversationPlaces {
     static let shared = ConversationPlaces()
     private var places: [String: Place] = [:]
     private var answers: [String: ConversationDisclosureChoices] = [:]
+    private var soughtMatches: Set<String> = []
 
     func place(of conversationID: String) -> Place? { places[conversationID] }
     func keep(_ place: Place, of conversationID: String) { places[conversationID] = place }
     func forget(_ conversationID: String) { places[conversationID] = nil }
+
+    func seekMatch(in conversationID: String) {
+        forget(conversationID)
+        soughtMatches.insert(conversationID)
+    }
+
+    func takesSoughtMatch(of conversationID: String) -> Bool { soughtMatches.remove(conversationID) != nil }
 
     func answers(of conversationID: String?) -> ConversationDisclosureChoices {
         let choices = conversationID.flatMap { answers[$0] } ?? ConversationDisclosureChoices()
