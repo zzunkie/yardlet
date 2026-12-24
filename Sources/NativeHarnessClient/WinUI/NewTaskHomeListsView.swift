@@ -531,7 +531,7 @@ final class NewTaskHomeListsView {
             let capsule = Border()
             capsule.background = Self.capsuleFill.brush
             capsule.cornerRadius = ComposerParts.corners(9)
-            capsule.height = 18
+            SidebarStyle.least(18, of: capsule)
             capsule.verticalAlignment = .center
             capsule.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
             capsule.child = ComposerParts.label(subtasks, size: 12, weight: 400)

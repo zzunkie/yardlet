@@ -55,7 +55,7 @@ enum SentAttachmentChips {
         chip.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         chip.cornerRadius = ConversationStyle.corners(cornerRadius)
         chip.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
-        chip.height = 24
+        SidebarStyle.least(24, of: chip)
         chip.maxWidth = widest
         chip.child = row
         return chip

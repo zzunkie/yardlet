@@ -149,7 +149,7 @@ final class SidePanelLauncherPane {
         let button = Button()
         ComposerParts.styleFlat(button, radius: 8)
         button.content = line
-        button.height = 34
+        SidebarStyle.least(34, of: button)
         button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch

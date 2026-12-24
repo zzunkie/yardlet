@@ -48,7 +48,7 @@ final class ProjectFolderList {
 
     private func line(_ row: Row, isFirst: Bool) -> Grid {
         let folder = row.folder, line = Grid()
-        line.height = Self.rowHeight
+        SidebarStyle.least(Self.rowHeight, of: line)
         line.columnSpacing = 8
         line.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
         line.borderBrush = WindowsTheme.separator.brush

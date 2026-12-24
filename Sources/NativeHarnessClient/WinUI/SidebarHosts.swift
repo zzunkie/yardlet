@@ -188,7 +188,7 @@ final class SidebarHostHeader {
         SidebarStyle.stylePlain(offline)
         offline.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
         offline.padding = Thickness(left: SidebarStyle.gutterWidth, top: 0, right: 8, bottom: 0)
-        offline.height = SidebarStyle.secondaryLineHeight
+        SidebarStyle.least(SidebarStyle.secondaryLineHeight, of: offline)
         let line = TextBlock()
         line.fontSize = SidebarStyle.titleFontSize
         line.verticalAlignment = .center
@@ -239,7 +239,7 @@ final class SidebarHostHeader {
         subtitle.visibility = state.subtitle == nil ? .collapsed : .visible
         dot.child = state.connection.map { SidebarHostStyle.dot($0) }
         dot.visibility = state.connection == nil ? .collapsed : .visible
-        header.height = state.subtitle == nil ? SidebarStyle.headerHeight : SidebarHostStyle.subtitledHeight
+        SidebarStyle.least(state.subtitle == nil ? SidebarStyle.headerHeight : SidebarHostStyle.subtitledHeight, of: header)
         drawCaret()
         let needsAttention = state.attention > 0
         let count = state.connection == .connected ? (needsAttention ? state.attention : state.unread) : 0

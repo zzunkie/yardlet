@@ -129,7 +129,7 @@ enum ConversationImages {
         chip.background = WindowsTheme.subtleFill.brush
         chip.cornerRadius = ConversationStyle.corners(12)
         chip.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
-        chip.height = 24
+        SidebarStyle.least(24, of: chip)
         chip.horizontalAlignment = .right
         let row = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.picture, size: 12), words], spacing: 4)
         row.verticalAlignment = .center

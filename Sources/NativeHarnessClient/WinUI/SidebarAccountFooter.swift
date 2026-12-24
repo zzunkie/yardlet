@@ -53,7 +53,7 @@ final class SidebarAccountFooter {
 
     private func makeAccount() {
         SidebarStyle.stylePlain(account)
-        account.height = Self.height
+        SidebarStyle.least(Self.height, of: account)
         account.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
         let content = Grid()
         SidebarStyle.columns(content, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star, SidebarStyle.auto])

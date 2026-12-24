@@ -61,7 +61,7 @@ final class PullRequestPill {
         checks.verticalAlignment = .center
         words.children.append(checks)
         pill.child = words
-        pill.height = Self.height
+        SidebarStyle.least(Self.height, of: pill)
         pill.cornerRadius = ConversationStyle.corners(Self.height / 2)
         pill.padding = Thickness(left: 7, top: 0, right: 7, bottom: 0)
         view.content = pill

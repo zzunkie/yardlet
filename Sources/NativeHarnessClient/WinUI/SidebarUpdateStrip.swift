@@ -15,7 +15,7 @@ final class SidebarUpdateStrip {
         self.read = read
         self.onRestart = onRestart
         view.margin = Thickness(left: SidebarStyle.rowInset, top: 2, right: SidebarStyle.rowInset, bottom: 4)
-        view.height = Self.height
+        SidebarStyle.least(Self.height, of: view)
         view.cornerRadius = ConversationStyle.corners(SidebarStyle.rowCornerRadius)
         view.background = WindowsTheme.hoverFill.brush
         view.visibility = .collapsed

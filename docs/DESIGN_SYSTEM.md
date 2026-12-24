@@ -43,7 +43,8 @@ font and size from it (`YardletCodeFont.size(_:scale:)`), so the default draws a
 multiplies the code font's chosen size by the same scale, so code follows the zoom once too. On Windows the
 standard code font is the Cascadia Mono file the app brings along, then Consolas, at 12 pixels; `CodeFont` holds the choice there, gives each view
 its size (`CodeFont.shared.size(_:)`) and tells open conversations, diffs, files, output and terminals
-when it changes. The Connect to Mac and Task Resource Usage windows do not apply the interface size, so their scale stays 1.
+when it changes. Windows' own text size enlarges the words there by itself, so a row or chip with text takes a least
+height (`SidebarStyle.least`) instead of a fixed one. The Connect to Mac and Task Resource Usage windows do not apply the interface size, so their scale stays 1.
 
 | Type token | Size / weight | Current mapping and consolidation |
 | --- | --- | --- |

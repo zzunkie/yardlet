@@ -25,7 +25,7 @@ enum ScheduleFoldHeader {
                      toggle: @escaping @MainActor () -> Void) -> (view: FrameworkElement, button: Button) {
         let button = Button()
         SidebarStyle.stylePlain(button)
-        button.height = SidebarStyle.secondaryLineHeight
+        SidebarStyle.least(SidebarStyle.secondaryLineHeight, of: button)
         button.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
         let line = StackPanel()
         line.orientation = .horizontal

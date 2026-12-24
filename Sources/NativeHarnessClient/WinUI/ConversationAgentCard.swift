@@ -205,7 +205,7 @@ final class ConversationAgentCard {
     private static func capsule(_ words: TextBlock) -> Border {
         words.fontWeight = UWP.FontWeight(weight: 500)
         let capsule = Border()
-        capsule.height = 18
+        SidebarStyle.least(18, of: capsule)
         capsule.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
         capsule.cornerRadius = ConversationStyle.corners(9)
         capsule.background = WindowsTheme.subtleFill.brush

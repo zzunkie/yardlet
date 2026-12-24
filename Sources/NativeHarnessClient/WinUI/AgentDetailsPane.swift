@@ -524,7 +524,7 @@ private final class AgentCard<Value: Equatable> {
     init(_ title: String, make: @escaping @MainActor (Value) -> UIElement?) {
         self.make = make
         let heading = ComposerParts.label(title, size: 12, color: WindowsTheme.text, weight: 600)
-        heading.height = 34
+        SidebarStyle.least(34, of: heading)
         heading.padding = Thickness(left: 12, top: 9, right: 12, bottom: 0)
         try? AutomationProperties.setHeadingLevel(heading, .level3)
         slot.margin = Thickness(left: 12, top: 0, right: 12, bottom: 0)

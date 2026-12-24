@@ -192,7 +192,7 @@ final class CommandPalettePane {
 
     private static func row(_ item: CommandPaletteItem) -> UIElement {
         let row = Grid()
-        row.height = rowHeight
+        SidebarStyle.least(rowHeight, of: row)
         row.columnSpacing = 10
         SidebarStyle.columns(row, [SidebarStyle.pixels(22), SidebarStyle.star, SidebarStyle.auto])
         let icon = ConversationStyle.icon(CommandPaletteGlyphs.glyph(item.systemName), size: 13)

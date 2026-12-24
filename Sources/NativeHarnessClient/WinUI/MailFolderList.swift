@@ -109,7 +109,7 @@ final class MailFolderList {
     private static func button(leading: Double, height: Double, isSelected: Bool = false) -> Button {
         let button = Button()
         SidebarStyle.stylePlain(button, isSelected: isSelected)
-        button.height = height
+        SidebarStyle.least(height, of: button)
         button.padding = Thickness(left: leading, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
         return button
     }

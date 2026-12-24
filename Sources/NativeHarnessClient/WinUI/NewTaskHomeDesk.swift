@@ -162,7 +162,7 @@ final class NewTaskHomeDesk {
             HomeRows.mark(HomeRows.smallGlyph(HomeRows.Glyph.checkmark)),
             ComposerParts.label(L10n.string("Nothing is waiting on you"), size: 13, weight: 400),
         ], spacing: HomeRows.markSpacing)
-        row.height = 32
+        SidebarStyle.least(32, of: row)
         row.margin = Thickness(left: HomeRows.padding, top: 0, right: HomeRows.padding, bottom: 0)
         return row
     }
@@ -308,8 +308,7 @@ final class NewTaskHomeDesk {
 
     private func memberRow(_ member: DeskReading.FamilyRow.Member) -> FrameworkElement {
         let button = button("\(member.id)")
-        button.minHeight = 0
-        button.height = 24
+        SidebarStyle.least(24, of: button)
         button.padding = Thickness(left: 31, top: 0, right: HomeRows.padding, bottom: 0)
         let note = Self.time(member.note ?? "")
         note.maxWidth = 120
@@ -411,7 +410,7 @@ final class NewTaskHomeDesk {
             HomeRows.mark(HomeRows.smallGlyph(MailParts.Glyph.mail)), ComposerParts.label(title, size: 13, color: WindowsTheme.text),
             ComposerParts.label("\(count)", size: 13, weight: 400)
         ], spacing: 6)
-        row.height = 28
+        SidebarStyle.least(28, of: row)
         row.margin = Thickness(left: HomeRows.padding, top: isFirst ? 0 : 8, right: HomeRows.padding, bottom: 0)
         try? AutomationProperties.setName(row, "\(title), \(count)")
         return row
@@ -431,7 +430,7 @@ final class NewTaskHomeDesk {
             try? Grid.setColumn(part, Int32(column))
             row.children.append(part)
         }
-        row.height = 26
+        SidebarStyle.least(26, of: row)
         row.margin = Thickness(left: 22, top: 0, right: HomeRows.padding, bottom: 0)
         try? AutomationProperties.setName(row, "\(name), \(message.subject)")
         return row

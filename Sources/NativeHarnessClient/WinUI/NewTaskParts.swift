@@ -62,7 +62,7 @@ enum NewTaskParts {
                                choose: @escaping @MainActor (HarnessKind) -> Void) -> Button {
         let button = Button()
         ComposerParts.styleFlat(button)
-        button.height = ComposerParts.controlHeight
+        SidebarStyle.least(ComposerParts.controlHeight, of: button)
         button.padding = Thickness(left: 7, top: 0, right: 7, bottom: 0)
         button.verticalAlignment = .center
         let row = StackPanel()

@@ -151,7 +151,7 @@ enum AgentParts {
             if let help { try? AutomationProperties.setHelpText(words, help) }
             chip = frame
         }
-        chip.height = isFile ? 28 : 24
+        SidebarStyle.least(isFile ? 28 : 24, of: chip)
         chip.horizontalAlignment = .left
         try? AutomationProperties.setName(chip, title)
         try? ToolTipService.setToolTip(chip, help ?? title)

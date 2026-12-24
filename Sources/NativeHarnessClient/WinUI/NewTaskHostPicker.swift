@@ -14,7 +14,7 @@ final class NewTaskHostPicker {
 
     init() {
         ComposerParts.styleFlat(view)
-        view.height = 24
+        SidebarStyle.least(24, of: view)
         view.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
         view.margin = Thickness(left: 0, top: 5, right: 0, bottom: 0)
         view.visibility = .collapsed

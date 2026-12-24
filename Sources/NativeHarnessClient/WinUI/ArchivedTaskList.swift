@@ -209,7 +209,7 @@ final class ArchivedTaskLine {
         label.fontWeight = UWP.FontWeight(weight: 500)
         unarchive = ConversationStyle.plainButton(label, name: L10n.format("Unarchive %@", row.title), action: perform)
         unarchive.background = WindowsTheme.hoverFill.brush
-        unarchive.height = 22
+        SidebarStyle.least(22, of: unarchive)
         unarchive.padding = Thickness(left: 7, top: 0, right: 7, bottom: 0)
         unarchive.cornerRadius = ConversationStyle.corners(5)
         unarchive.horizontalAlignment = .right
@@ -217,7 +217,7 @@ final class ArchivedTaskLine {
         unarchive.margin = Thickness(left: 0, top: 0, right: Self.inset, bottom: 0)
 
         plate.cornerRadius = ConversationStyle.corners(6)
-        view.height = 36
+        SidebarStyle.least(36, of: view)
         view.background = SidebarStyle.clear
         view.children.append(plate)
         if let open {
@@ -263,7 +263,7 @@ final class ArchivedTaskLine {
         }
         button.background = SidebarStyle.clear
         button.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        button.height = 36
+        SidebarStyle.least(36, of: button)
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.cornerRadius = ConversationStyle.corners(6)
         button.horizontalAlignment = .stretch

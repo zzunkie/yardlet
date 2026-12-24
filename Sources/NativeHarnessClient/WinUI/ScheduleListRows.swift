@@ -162,7 +162,7 @@ final class ScheduleListRows {
 
     private static func day(_ title: String, isFirst: Bool) -> TextBlock {
         let header = SidebarStyle.label(title)
-        header.height = SidebarStyle.secondaryLineHeight
+        SidebarStyle.least(SidebarStyle.secondaryLineHeight, of: header)
         header.padding = Thickness(left: 0, top: 7, right: 0, bottom: 0)
         header.margin = Thickness(left: SidebarStyle.labelLeading - SidebarStyle.rowInset, top: isFirst ? 0 : 8,
                                   right: 8, bottom: 0)
@@ -205,7 +205,7 @@ final class ScheduleListRows {
     private static func button(icon: FrameworkElement?, isSelected: Bool, top: Grid, bottom: Grid) -> Button {
         let button = Button()
         SidebarStyle.stylePlain(button, isSelected: isSelected)
-        button.height = SidebarStyle.twoLineRowHeight
+        SidebarStyle.least(SidebarStyle.twoLineRowHeight, of: button)
         button.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
         let grid = Grid()
         SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star])

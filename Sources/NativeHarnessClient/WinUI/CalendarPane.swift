@@ -119,9 +119,8 @@ final class CalendarPane {
     private func layOut() {
         view.background = WindowsTheme.canvas.brush
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.star])
-        today.height = ComposerParts.controlHeight
+        SidebarStyle.least(ComposerParts.controlHeight, of: today)
         today.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
-        today.minHeight = 0
         today.fontSize = 12
         today.verticalAlignment = .center
         let title = ConversationStyle.row([month, dates], shortening: 1, spacing: 10)

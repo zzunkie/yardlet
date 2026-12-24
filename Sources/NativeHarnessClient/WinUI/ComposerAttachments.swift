@@ -302,7 +302,7 @@ final class ComposerAttachments {
         row.children.append(words)
         row.children.append(removeButton(size: 16, name: removing, action: remove))
         let chip = Border()
-        chip.height = 24
+        SidebarStyle.least(24, of: chip)
         chip.padding = Thickness(left: 7, top: 0, right: 3, bottom: 0)
         chip.cornerRadius = ComposerParts.corners(12)
         chip.background = WindowsTheme.subtleFill.brush

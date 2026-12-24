@@ -32,7 +32,7 @@ final class RemoteHostFooter {
         view.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
         SidebarStyle.stylePlain(host)
         host.padding = Thickness(left: 0, top: 0, right: 10, bottom: 0)
-        host.height = Self.height
+        SidebarStyle.least(Self.height, of: host)
         view.children.append(host)
         SidebarAccountFooter.dress(feedback, glyph: ConversationStyle.Glyph.message, name: L10n.string("Send Feedback"),
                                    height: Self.height) { [weak self] in self?.sendFeedback() }

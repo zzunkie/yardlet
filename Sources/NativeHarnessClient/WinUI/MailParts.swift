@@ -94,7 +94,7 @@ enum MailParts {
 
     static func toolbar(_ leading: UIElement, _ trailing: [FrameworkElement], right: Double = 10) -> Border {
         let frame = Border()
-        frame.height = SidePanelParts.toolbarHeight
+        SidebarStyle.least(SidePanelParts.toolbarHeight, of: frame)
         frame.padding = Thickness(left: 16, top: 0, right: right, bottom: 0)
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
@@ -118,8 +118,7 @@ enum MailParts {
         } else {
             button.content = words
         }
-        button.minHeight = 0
-        button.height = height
+        SidebarStyle.least(height, of: button)
         button.padding = Thickness(left: inset, top: 0, right: inset, bottom: 0)
         button.verticalAlignment = .center
         try? AutomationProperties.setName(button, title)

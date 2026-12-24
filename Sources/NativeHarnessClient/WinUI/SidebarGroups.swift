@@ -88,7 +88,7 @@ final class SidebarStateGroup {
     init(key: String) {
         self.key = key
         let words = Grid()
-        words.height = SidebarStyle.headerHeight
+        SidebarStyle.least(SidebarStyle.headerHeight, of: words)
         SidebarStyle.columns(words, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
         words.children.append(name)
         caret.margin = Thickness(left: 4, top: 1, right: 0, bottom: 0)

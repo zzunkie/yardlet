@@ -92,6 +92,11 @@ enum SidebarStyle {
         return block
     }
 
+    static func least(_ height: Double, of element: FrameworkElement) {
+        element.minHeight = height
+        if element.verticalAlignment == .stretch { element.verticalAlignment = .center }
+    }
+
     static func splitGlyph(isVertical: Bool) -> String { isVertical ? "\u{E78A}" : "\u{E89F}" }
 
     static func glyph(_ code: String, size: Double = 12, color: ThemeColor = WindowsTheme.text) -> FontIcon {
@@ -203,7 +208,7 @@ final class SidebarList {
                           weight: UInt16 = 400, glyphSize: Double = 14,
                           glyphColor: ThemeColor = WindowsTheme.text, chosenGlyph: String? = nil) -> SidebarItem {
         let grid = Grid()
-        grid.height = height
+        SidebarStyle.least(height, of: grid)
         SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star])
         let item = ListViewItem()
         let plate = SidebarList.shape(item, around: grid)
@@ -349,7 +354,7 @@ final class SidebarTaskRow {
         self.id = id
         self.isSplit = isSplit
         self.family = family
-        grid.height = SidebarStyle.rowHeight
+        SidebarStyle.least(SidebarStyle.rowHeight, of: grid)
         SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         let item = ListViewItem()
         entry = SidebarItem(view: item, plate: SidebarList.shape(item, around: grid))
@@ -487,7 +492,7 @@ final class SidebarTaskRow {
         if before?.mark != state.mark { mark.child = Self.icon(state.mark) }
         let height = state.subtitle == nil ? SidebarStyle.rowHeight : SidebarStyle.twoLineRowHeight
         if before?.subtitle != state.subtitle {
-            grid.height = height
+            SidebarStyle.least(height, of: grid)
             subtitle.text = state.subtitle ?? ""
             subtitle.visibility = state.subtitle == nil ? .collapsed : .visible
         }
@@ -630,7 +635,7 @@ final class SidebarFamilySummaryRow {
     private var drawn: State?
 
     init() {
-        grid.height = SidebarStyle.secondaryLineHeight
+        SidebarStyle.least(SidebarStyle.secondaryLineHeight, of: grid)
         SidebarStyle.columns(grid, [SidebarStyle.star, SidebarStyle.auto])
         let item = ListViewItem()
         entry = SidebarItem(view: item, plate: SidebarList.shape(item, around: grid))

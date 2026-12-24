@@ -52,7 +52,7 @@ enum ChoiceSegments {
         raised.cornerRadius = ConversationStyle.corners(6)
         raised.isHitTestVisible = false
         ComposerParts.styleFlat(button)
-        button.height = 22
+        SidebarStyle.least(22, of: button)
         button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
         button.horizontalAlignment = .stretch
         if let glyph {

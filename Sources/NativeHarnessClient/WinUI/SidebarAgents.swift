@@ -78,7 +78,7 @@ final class SidebarAgents {
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         SidebarStyle.stylePlain(heading)
         _ = heading.resources?.insert("ButtonBackgroundPointerOver", SidebarStyle.clear)
-        heading.height = SidebarStyle.headerHeight
+        SidebarStyle.least(SidebarStyle.headerHeight, of: heading)
         heading.padding = Thickness(left: SidebarStyle.labelLeading - SidebarStyle.rowInset, top: 0, right: 4, bottom: 0)
         caret.verticalAlignment = .center
         unread.margin = Thickness(left: 2, top: 0, right: 0, bottom: 0)
@@ -89,7 +89,7 @@ final class SidebarAgents {
         header.children.append(heading)
 
         ComposerParts.styleFlat(account)
-        account.height = 20
+        SidebarStyle.least(20, of: account)
         account.padding = Thickness(left: 4, top: 0, right: 4, bottom: 0)
         account.verticalAlignment = .center
         accountTitle.maxWidth = 100
@@ -282,7 +282,7 @@ final class SidebarAgentRow {
 
     init(_ places: Places) {
         let grid = Grid()
-        grid.height = SidebarStyle.rowHeight
+        SidebarStyle.least(SidebarStyle.rowHeight, of: grid)
         SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star, SidebarStyle.auto,
                                     SidebarStyle.auto])
         let item = ListViewItem()

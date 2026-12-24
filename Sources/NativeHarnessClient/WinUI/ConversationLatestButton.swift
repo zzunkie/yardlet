@@ -20,7 +20,7 @@ final class ConversationLatestButton {
         pill.borderBrush = WindowsTheme.strongSeparator.brush
         pill.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         pill.cornerRadius = ConversationStyle.corners(15)
-        pill.height = 30
+        SidebarStyle.least(30, of: pill)
         pill.padding = Thickness(left: 11, top: 0, right: 11, bottom: 0)
         pill.child = line
         view.content = pill

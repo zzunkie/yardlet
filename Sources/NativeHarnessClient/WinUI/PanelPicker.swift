@@ -24,7 +24,7 @@ final class PanelPicker {
     init(_ name: String, limit: Double = 160, showsPath: Bool = false, choices: @escaping @MainActor () -> [Choice]) {
         self.name = name
         self.choices = choices
-        button.height = ComposerParts.controlHeight
+        SidebarStyle.least(ComposerParts.controlHeight, of: button)
         button.minWidth = 0
         button.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
         button.verticalAlignment = .center

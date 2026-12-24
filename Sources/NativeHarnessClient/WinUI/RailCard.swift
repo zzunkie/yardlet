@@ -53,7 +53,7 @@ final class RailCard {
         }
         header.content = line
         ComposerParts.styleFlat(header, pointerOver: ComposerParts.clear, pressed: ComposerParts.clear, radius: 8)
-        header.height = 34
+        SidebarStyle.least(34, of: header)
         header.padding = Thickness(left: 12, top: 0, right: 12, bottom: 0)
         header.horizontalAlignment = .stretch
         header.horizontalContentAlignment = .stretch

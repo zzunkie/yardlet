@@ -94,7 +94,7 @@ final class CalendarRunsList {
 
     private func line(_ time: String, _ glyph: String, _ title: String, isPast: Bool) -> Grid {
         let row = Grid()
-        row.height = 28
+        SidebarStyle.least(28, of: row)
         row.columnSpacing = 6
         SidebarStyle.columns(row, [SidebarStyle.pixels(62), SidebarStyle.pixels(15), SidebarStyle.star])
         let parts: [FrameworkElement] = [

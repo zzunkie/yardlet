@@ -203,7 +203,7 @@ final class SettingsNavigation {
     private func accountRow() -> SidebarItem {
         let section = SettingsSection.yardletAccount
         let grid = Grid()
-        grid.height = SettingsStyle.accountRowHeight
+        SidebarStyle.least(SettingsStyle.accountRowHeight, of: grid)
         SidebarStyle.columns(grid, [
             SidebarStyle.pixels(SettingsStyle.accountRowInset + SettingsStyle.accountMarkWidth + SettingsStyle.iconSpacing),
             SidebarStyle.star])

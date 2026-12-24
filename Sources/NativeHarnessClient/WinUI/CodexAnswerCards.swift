@@ -142,7 +142,7 @@ enum CodexAnswerCards {
         }
         button.cornerRadius = ConversationStyle.corners(0)
         button.padding = Thickness(left: side, top: 0, right: side, bottom: 0)
-        button.height = 36
+        SidebarStyle.least(36, of: button)
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
         button.verticalContentAlignment = .center
@@ -177,7 +177,7 @@ enum CodexAnswerCards {
         }
         button.cornerRadius = ConversationStyle.corners(0)
         button.padding = Thickness(left: side, top: 0, right: side, bottom: 0)
-        button.height = 36
+        SidebarStyle.least(36, of: button)
         button.horizontalAlignment = .stretch
         return button
     }

@@ -396,7 +396,7 @@ final class TaskSidebar {
     private func makeConnectAnother() {
         SidebarStyle.stylePlain(connectAnother)
         connectAnother.margin = Thickness(left: SidebarStyle.rowInset, top: SidebarHostStyle.gap, right: SidebarStyle.rowInset, bottom: 0)
-        connectAnother.height = SidebarStyle.headerHeight
+        SidebarStyle.least(SidebarStyle.headerHeight, of: connectAnother)
         connectAnother.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         let row = Grid()
         SidebarStyle.columns(row, [SidebarStyle.pixels(SidebarHostStyle.titleLeading), SidebarStyle.star])
@@ -471,7 +471,7 @@ final class TaskSidebar {
         let words = SidebarStyle.label(L10n.string("Show more"), size: SidebarStyle.titleFontSize)
         SidebarStyle.stylePlain(button)
         _ = button.resources?.insert("ButtonBackgroundPointerOver", SidebarStyle.clear)
-        button.height = SidebarStyle.secondaryLineHeight
+        SidebarStyle.least(SidebarStyle.secondaryLineHeight, of: button)
         button.padding = Thickness(left: SidebarStyle.gutterWidth, top: 0, right: 0, bottom: 0)
         button.content = words
         button.pointerEntered.addHandler { _, _ in words.foreground = WindowsTheme.text.brush }
@@ -1342,7 +1342,7 @@ final class SidebarProjectSection {
         self.facts = facts
         name = SidebarStyle.label("", semibold: !isUnderHost)
         let words = Grid()
-        words.height = SidebarStyle.headerHeight
+        SidebarStyle.least(SidebarStyle.headerHeight, of: words)
         SidebarStyle.columns(words, [SidebarStyle.star, SidebarStyle.auto])
         let top = Grid()
         top.horizontalAlignment = .left

@@ -15,7 +15,7 @@ enum SidePanelParts {
     static func backRow() -> (view: Border, button: Button) {
         let name = L10n.string("Back to conversation"), button = Button()
         ComposerParts.styleFlat(button)
-        button.height = 26
+        SidebarStyle.least(26, of: button)
         button.padding = Thickness(left: 6, top: 0, right: 8, bottom: 0)
         button.horizontalAlignment = .left
         button.content = ConversationStyle.row([
@@ -35,7 +35,7 @@ enum SidePanelParts {
     static func segment(_ title: String, isOn: Bool, action: @escaping @MainActor () -> Void) -> Button {
         let button = Button()
         ComposerParts.styleFlat(button, rest: isOn ? WindowsTheme.selectedFill.brush : nil)
-        button.height = ComposerParts.controlHeight
+        SidebarStyle.least(ComposerParts.controlHeight, of: button)
         button.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
         button.verticalAlignment = .center
         button.content = ComposerParts.label(title, size: 12, color: isOn ? WindowsTheme.text : WindowsTheme.secondaryText)

@@ -73,14 +73,14 @@ final class NewTaskRecentTasks {
                                         color: isAlone ? WindowsTheme.accentText : WindowsTheme.secondaryText,
                                         weight: isAlone ? 500 : 400)
         if isAlone {
-            button.height = 28
+            SidebarStyle.least(28, of: button)
             button.padding = Thickness(left: HomeRows.padding, top: 0, right: HomeRows.padding, bottom: 0)
             button.horizontalAlignment = .left
             let mark = ComposerParts.glyph("\u{E8B5}", size: 13, color: WindowsTheme.accentText)
             button.content = ConversationStyle.marked(mark, words, spacing: 6)
             mark.verticalAlignment = .center
         } else {
-            button.height = 20
+            SidebarStyle.least(20, of: button)
             button.padding = Thickness(left: linkInset, top: 0, right: linkInset, bottom: 0)
             button.content = words
         }

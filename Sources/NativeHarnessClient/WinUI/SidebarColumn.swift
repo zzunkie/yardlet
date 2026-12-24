@@ -80,7 +80,7 @@ final class SidebarPage {
         let button = Button()
         SidebarStyle.stylePlain(button)
         if isFilled { button.background = WindowsTheme.hoverFill.brush }
-        button.height = rowHeight
+        SidebarStyle.least(rowHeight, of: button)
         button.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
         button.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
         let line = Grid()
