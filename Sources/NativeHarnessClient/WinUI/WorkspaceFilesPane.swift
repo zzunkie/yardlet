@@ -13,9 +13,9 @@ final class WorkspaceFilesPane {
     }
 
     let view = Grid()
-    private let source: Source
+    let source: Source
     private let log: QAEventLog
-    private let state: WorkspaceFilesState
+    let state: WorkspaceFilesState
     private let search = TextBox()
     private let refresh = SidePanelParts.headerButton(ConversationStyle.Glyph.sync, "Refresh")
     private let saving = Button()
@@ -39,8 +39,8 @@ final class WorkspaceFilesPane {
     private var find: FileFind?
     private var preview: WinUI.Control?
     private var fileHasKeyboard = false
-    private let fileTasks: FileTasksRow
-    private var fileTasksPlace: Border?
+    let fileTasks: FileTasksRow
+    var fileTasksPlace: Border?
 
     private struct Edits: Equatable {
         var isDirty = false
@@ -55,7 +55,7 @@ final class WorkspaceFilesPane {
         let query: String
     }
 
-    private let openPage: (@MainActor (URL) -> Void)?
+    let openPage: (@MainActor (URL) -> Void)?
 
     private struct Drawn: Equatable {
         enum Place: Equatable {
@@ -97,7 +97,7 @@ final class WorkspaceFilesPane {
         fileTasks.show(nil)
     }
 
-    private var workspace: URL {
+    var workspace: URL {
         switch source {
         case let .explorer(workspace, _, _), let .file(workspace, _, _, _): workspace
         case let .remote(_, taskID):
@@ -362,7 +362,8 @@ final class WorkspaceFilesPane {
         let ready: @MainActor (WinUI.Control) -> Void = { [weak self] in self?.offerKeyboard(to: $0) }
         return switch media.kind {
         case .image: FilePreviews.image(media.url, in: workspace, name: name, ready: ready, unavailable: unavailable)
-        case .pdf: PDFPages.view(media.url, name: name, ready: ready, unavailable: unavailable)
+        case .pdf: PDFPages.view(media.url, name: name, openPage: localFile(path) == nil ? nil : openPage, ready: ready,
+                                  unavailable: unavailable)
         case .movie, .audio: FilePreviews.film(media.url, name: name, unavailable: unavailable)
         }
     }
@@ -372,8 +373,7 @@ final class WorkspaceFilesPane {
         guard let file = path.flatMap(localFile), FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
             return empty
         }
-        let isPDF = file.pathExtension.lowercased() == "pdf"
-        empty.children.append(FilePreviews.elsewhere(file, openPage: isPDF ? openPage : nil))
+        empty.children.append(FilePreviews.elsewhere(file, openPage: FilePreviews.isPDF(file) ? openPage : nil))
         return empty
     }
 
@@ -381,7 +381,7 @@ final class WorkspaceFilesPane {
         if case .explorer = source { true } else { false }
     }
 
-    private func localFile(_ path: String) -> URL? {
+    func localFile(_ path: String) -> URL? {
         if case .remote = source { return nil }
         guard !path.isEmpty else { return nil }
         return WorkspaceFileLocation.url(for: path, in: workspace)
@@ -433,92 +433,6 @@ final class WorkspaceFilesPane {
         listedKey = key
     }
 
-    private func webPage(_ path: String) -> URL? {
-        localFile(path).flatMap { WorkspaceFileLocation.webPage($0, in: workspace) }
-    }
-
-    private func fileMenu(_ path: String) -> MenuFlyout {
-        var items: [(String, @MainActor () -> Void)] = []
-        if let file = localFile(path) {
-            if let openPage, let page = webPage(path) {
-                items.append((L10n.string("Open in the browser panel"), { openPage(page) }))
-            }
-            if !WindowsFileExplorer.runs(file) {
-                items.append((L10n.string("Open in its app"), { WindowsFileExplorer.open(file) }))
-            }
-            items.append((L10n.string("Show in File Explorer"), { WindowsFileExplorer.reveal(file) }))
-            items.append((L10n.string("Copy path"), { ConversationStyle.copy(ConversationLinkMenu.copiedPath(file)) }))
-        }
-        items.append((L10n.string("Copy relative path"), { ConversationStyle.copy(path) }))
-        let menu = MenuFlyout()
-        for (title, action) in items { menu.items.append(TaskActions.item(title, action: action)) }
-        return menu
-    }
-
-    private func offerMenu(on element: UIElement, of path: String) {
-        SidePanelParts.offerMenu(on: element) { [weak self] in self?.fileMenu(path) }
-    }
-
-    private func fileFrame(path: String, notice: String?, body: UIElement) -> Grid {
-        let grid = Grid()
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
-            let row = RowDefinition()
-            row.height = height
-            grid.rowDefinitions.append(row)
-        }
-        let header = Grid()
-        SidebarStyle.columns(header, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        header.columnSpacing = 4
-        header.margin = Thickness(left: 6, top: 0, right: 10, bottom: 4)
-        let list: Button
-        if case let .file(_, _, _, show) = source {
-            list = SidePanelParts.headerButton("\u{E8B7}", "Files")
-            list.click.addHandler { _, _ in show() }
-        } else {
-            list = SidePanelParts.headerButton(ConversationStyle.Glyph.chevronLeft, "Back")
-            list.click.addHandler { [weak self] _, _ in self?.state.showPicker() }
-        }
-        header.children.append(list)
-        let name = SidePanelParts.path(path)
-        try? Grid.setColumn(name, 1)
-        offerMenu(on: name, of: path)
-        header.children.append(name)
-        if let document = state.document, document.path == path, state.previewKind != nil {
-            let views: [(WorkspaceFileView, String)] = [(.preview, L10n.string("Preview")),
-                                                        (.source, L10n.string("File source", fallback: "Source"))]
-            let choice = ConversationStyle.row(views.map { view, title in
-                SidePanelParts.segment(title, isOn: state.fileView == view) { [weak self] in self?.state.selectFileView(view) }
-            }, spacing: 2)
-            try? Grid.setColumn(choice, 2)
-            header.children.append(choice)
-        }
-        if let openPage, let page = webPage(path) {
-            let show = ComposerParts.iconButton("\u{E774}", name: L10n.string("Open in the browser panel"), size: 12,
-                                                foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-            show.click.addHandler { _, _ in openPage(page) }
-            try? Grid.setColumn(show, 3)
-            header.children.append(show)
-        }
-        grid.children.append(header)
-        if let notice {
-            let line = SidePanelParts.notice(notice)
-            line.margin = Thickness(left: 12, top: 0, right: 12, bottom: 6)
-            try? Grid.setRow(line, 1)
-            grid.children.append(line)
-        }
-        fileTasksPlace?.child = nil
-        let tasks = Border()
-        tasks.child = fileTasks.view
-        fileTasksPlace = tasks
-        try? Grid.setRow(tasks, 2)
-        grid.children.append(tasks)
-        let content = Border()
-        content.child = body
-        try? Grid.setRow(content, 3)
-        grid.children.append(content)
-        return grid
-    }
-
     func takeKeyboard() {
         wantsKeyboard = true
         showRequestedLine()
@@ -557,10 +471,10 @@ final class WorkspaceFilesPane {
 
     private func heldBack(_ document: WorkspaceFileDocument) -> String? {
         if document.isPartial { return L10n.string("Large file: only its beginning is shown") }
-        if document.isLossy { return L10n.string("Not UTF-8: what doesn't decode shows as �, not editable here") }
-        if WorkspaceFileLocation(relativePath: document.path).isOutsideWorkspace {
+        if RemoteFileReference.isAbsolute(document.path) {
             return L10n.string("Outside the task's folder: not editable here")
         }
+        if document.isLossy { return L10n.string("Not UTF-8: what doesn't decode shows as �, not editable here") }
         if !document.isEditable { return L10n.string("Large file: shown without syntax highlighting or editing") }
         if EditableFileText.isTooLong(document) { return L10n.string("Large file: not editable here") }
         return L10n.string("Mixed line endings or unusual characters: not editable here")
@@ -587,7 +501,9 @@ final class WorkspaceFilesPane {
         text.view.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
         let spent = Int(Date().timeIntervalSince(started) * 1_000)
         log.write("files: \(document.lineStarts.count) lines to read, laid out in \(spent) ms")
-        return fileFrame(path: document.path, notice: reason ?? heldBack(document), body: page(text))
+        let isElsewhere = document.isPartial || document.isLossy || RemoteFileReference.isAbsolute(document.path)
+        return fileFrame(path: document.path, notice: reason ?? heldBack(document), offersElsewhere: isElsewhere,
+                         body: page(text))
     }
 
     private func page(_ text: any FileTextView) -> Grid {

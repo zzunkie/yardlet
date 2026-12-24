@@ -842,14 +842,12 @@ final class TaskSidePanel {
         case let (.files, .local(_, folder, _)):
             guard let files = localWorkspace?.files else { break }
             let source = WorkspaceFilesPane.Source.explorer(workspace: folder, files) { [weak self] in self?.openFile($0) }
-            content = .files(WorkspaceFilesPane(source: source, log: log))
+            content = .files(WorkspaceFilesPane(source: source, log: log, openPage: pageOpener))
         case let (.file(path), .local(id, folder, _)):
-            var openPage: (@MainActor (URL) -> Void)?
-            if browserWorkspace != nil { openPage = { [weak self] in self?.openPage($0) } }
             guard let reader = localWorkspace?.fileTabs.reader(for: path, in: folder) else { break }
             let source = WorkspaceFilesPane.Source.file(workspace: folder, reader, open: { [weak self] in self?.openFile($0) },
                                                         list: { [weak self] in self?.select("files") })
-            content = .files(WorkspaceFilesPane(source: source, log: log, openPage: openPage, fileTasks: fileTasks(id)))
+            content = .files(WorkspaceFilesPane(source: source, log: log, openPage: pageOpener, fileTasks: fileTasks(id)))
         case let (.browser, .local(id, _, _)):
             content = browserContent(id)
         case (.launcher, _):
@@ -898,13 +896,16 @@ final class TaskSidePanel {
                                           keep: { [weak self] in self?.remoteReviews[target.key] = $0 })
         }
         let workspace = workspaces?.state(for: id)
-        var openPage: (@MainActor (URL) -> Void)?
-        if browserWorkspace != nil { openPage = { [weak self] in self?.openPage($0) } }
         return DiffReviewPane.Context(review: workspace?.review ?? DiffReviewPreferences(),
                                       keep: { workspace?.review = $0 },
                                       lastTurn: { [lastTurn] in lastTurn(id) },
                                       openFile: { [weak self] in self?.openFile($0) }, notes: reviewNotes(id),
-                                      openPage: openPage, fileTasks: fileTasks(id), codexChanges: codexChanges(id))
+                                      openPage: pageOpener, fileTasks: fileTasks(id), codexChanges: codexChanges(id))
+    }
+
+    private var pageOpener: (@MainActor (URL) -> Void)? {
+        guard browserWorkspace != nil else { return nil }
+        return { [weak self] in self?.openPage($0) }
     }
 
     private func attachment(to id: UUID) -> (@MainActor (BrowserComment) -> Void)? {

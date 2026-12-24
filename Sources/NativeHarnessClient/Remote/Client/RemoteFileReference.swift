@@ -34,6 +34,37 @@ enum RemoteFileReference {
         return relative
     }
 
+    static func isAbsolute(_ path: String) -> Bool {
+        path.hasPrefix("/") || isOnADrive(path) || PathRules.current.isAbsolute(path)
+    }
+
+    static func hostPath(_ path: String, in folder: URL?) -> String? {
+        if isAbsolute(path) || path.hasPrefix("~") { return path }
+        guard let folder else { return nil }
+        return joined(path, to: names(written(folder.path(percentEncoded: false))))
+    }
+
+    private static func names(_ path: String) -> [String] {
+        var names = (isOnADrive(path) ? PathRules.windows : .posix).names(path)
+        while names.count > 1, names.last == "" { names.removeLast() }
+        return names
+    }
+
+    private static func joined(_ path: String, to folder: [String]) -> String? {
+        let isWindows = folder.first?.wholeMatch(of: /[A-Za-z]:/) != nil
+        var names = folder
+        for name in (isWindows ? PathRules.windows : .posix).names(path) where !name.isEmpty && name != "." {
+            if name != ".." {
+                names.append(name)
+            } else if names.isEmpty || names == [""] || isWindows && names.count == 1 {
+                return nil
+            } else {
+                names.removeLast()
+            }
+        }
+        return names.joined(separator: isWindows ? "\\" : "/")
+    }
+
     static func file(_ link: URL) -> URL? {
         if isOnADrive(link) { return URL(string: "file:///" + link.absoluteString) }
         guard link.scheme == nil || link.isFileURL, ["", "localhost"].contains(link.host() ?? "") else { return nil }

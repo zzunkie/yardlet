@@ -247,18 +247,18 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   the unchanged ones folded (`MarkdownReviewDiff`, `WinUI/MarkdownReviewPage.swift`). What is listed can be staged,
   unstaged or, once a dialog has named the files, discarded; the service refuses when the files changed since. The
   changes a Codex task reported stand folded above the diff (`WinUI/CodexChangesRow.swift`).
-  Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`,
-  with `LocalWorkspaceFiles` or `RemoteWorkspaceFiles`): a search over the task's folder, every match listed
+  Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`, with
+  `LocalWorkspaceFiles` or `RemoteWorkspaceFiles`): a search over the task's folder, every match listed
   (`WinUI/FileListView.swift` reuses its rows), and the chosen file's text, with the Mac's notes for a large or not
-  UTF-8 file. Up to 3,000 lines and 400,000 bytes it can be edited (`WinUI/FileEditor.swift`); longer files, up to the
-  Mac's 20 MB, are read whole, their lines drawn as they come into view (`WinUI/FileLinesView.swift`), but not edited,
-  as typing would grow slow. A picture is drawn, and Markdown and tables (`WorkspaceFilePreview`,
+  UTF-8 file. Up to 3,000 lines and 400,000 bytes, with no line over 20,000 bytes, it can be edited
+  (`WinUI/FileEditor.swift`); longer files, up to the Mac's 20 MB, are read whole, their lines drawn as they come
+  into view (`WinUI/FileLinesView.swift`), but not edited, as typing would grow slow. A picture is drawn, and Markdown and tables (`WorkspaceFilePreview`,
   `WinUI/FilePreviews.swift`) as the Mac reads them, a part at a time, with their source one press away; a PDF's pages
-  are drawn by Windows' own reader
-  as they come into view (`WinUI/PDFPages.swift`), and film and sound play in Windows' player. What has no preview offers
-  the app the file belongs to and File Explorer. In both panels a line names the tasks that edited or read the file
-  (`FileTasks`, `WinUI/FileTasksRow.swift`) and opens one at that turn; how a tool wrote the path, its letters' case
-  included, makes no difference (`FileRepositoryKey`). Side chat (`WinUI/SideChatPane.swift`), the last of the header's panels and Codex's `/side`, draws the
+  are drawn by Windows' own reader as they come into view (`WinUI/PDFPages.swift`), its header and menu offering the
+  browser panel, where text can be selected and links followed, and film and sound play in Windows' player. What has
+  no preview offers the app the file belongs to and File Explorer. In both panels a line names the tasks that edited
+  or read the file (`FileTasks`, `WinUI/FileTasksRow.swift`) and opens one at that turn; how a tool wrote the
+  path, its letters' case included, makes no difference (`FileRepositoryKey`). Side chat (`WinUI/SideChatPane.swift`), the last of the header's panels and Codex's `/side`, draws the
   temporary task beside its task with the same timeline and message box (`WinUI/TaskConversationPane.swift`), without a
   rail, terminal or side panel of its own: files, pages and commands its answers name open at the task it stands beside.
   Pressing its button again, or opening another panel, hides it and keeps it; the panel's close button ends it, as

@@ -27,6 +27,15 @@ final class WindowsHostLinkTests: XCTestCase {
         XCTAssertEqual(RemoteFileReference.path("/Users/dana/app/A.swift", in: nil), "/Users/dana/app/A.swift")
     }
 
+    func testAHostsFileHasAPathToCopyInTheHostsWriting() {
+        let pc = URL(filePath: "/C:/work/app"), mac = URL(filePath: "/Users/dana/app")
+        XCTAssertEqual(RemoteFileReference.hostPath("Sources/A.swift", in: pc), #"C:\work\app\Sources\A.swift"#)
+        XCTAssertEqual(RemoteFileReference.hostPath("Sources/A.swift", in: mac), "/Users/dana/app/Sources/A.swift")
+        XCTAssertEqual(RemoteFileReference.hostPath(#"D:\notes.md"#, in: mac), #"D:\notes.md"#)
+        XCTAssertEqual(RemoteFileReference.hostPath("/Users/dana/notes.md", in: nil), "/Users/dana/notes.md")
+        XCTAssertNil(RemoteFileReference.hostPath("Sources/A.swift", in: nil))
+    }
+
     func testADriveLinkOfAHostBecomesAFileLink() {
         let answer = TranscriptInlineContent("See [A](C:/work/app/A.swift#L3) and [the page](https://example.com).")
         let links = RemoteFileReference.links(in: answer.attributed).runs.compactMap(\.link)

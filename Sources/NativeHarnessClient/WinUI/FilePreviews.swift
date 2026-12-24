@@ -200,8 +200,13 @@ enum FilePreviews {
         return scroller
     }
 
-    static func menu(for file: URL) -> MenuFlyout {
+    static func isPDF(_ file: URL) -> Bool { file.pathExtension.lowercased() == "pdf" }
+
+    static func menu(for file: URL, openPage: (@MainActor (URL) -> Void)? = nil) -> MenuFlyout {
         let menu = MenuFlyout()
+        if let openPage {
+            menu.items.append(TaskActions.item(L10n.string("Open in the browser panel")) { openPage(file) })
+        }
         for (title, action) in outside(file) { menu.items.append(TaskActions.item(title, action: action)) }
         return menu
     }
@@ -212,19 +217,23 @@ enum FilePreviews {
          (L10n.string("Copy path"), { ConversationStyle.copy(ConversationLinkMenu.copiedPath(file)) })]
     }
 
+    static func places(of file: URL) -> [(title: String, open: @MainActor () -> Void)] {
+        var places: [(title: String, open: @MainActor () -> Void)] = []
+        if !WindowsFileExplorer.runs(file) {
+            places.append((L10n.string("Open in its app"), { WindowsFileExplorer.open(file) }))
+        }
+        places.append((L10n.string("Show in File Explorer"), { WindowsFileExplorer.reveal(file) }))
+        return places
+    }
+
     static func elsewhere(_ url: URL, openPage: (@MainActor (URL) -> Void)?) -> StackPanel {
-        var buttons: [UIElement] = []
-        if let openPage {
-            buttons.append(ConversationStyle.grayButton(L10n.string("Open in the browser panel")) { openPage(url) })
-        }
-        if !WindowsFileExplorer.runs(url) {
-            buttons.append(ConversationStyle.grayButton(L10n.string("Open in its app")) { WindowsFileExplorer.open(url) })
-        }
-        buttons.append(ConversationStyle.grayButton(L10n.string("Show in File Explorer")) { WindowsFileExplorer.reveal(url) })
+        var places = places(of: url)
+        if let openPage { places.insert((L10n.string("Open in the browser panel"), { openPage(url) }), at: 0) }
         let stack = StackPanel()
         stack.spacing = 6
-        for button in buttons {
-            (button as? FrameworkElement)?.horizontalAlignment = .center
+        for (title, open) in places {
+            let button = ConversationStyle.grayButton(title, action: open)
+            button.horizontalAlignment = .center
             stack.children.append(button)
         }
         return stack
