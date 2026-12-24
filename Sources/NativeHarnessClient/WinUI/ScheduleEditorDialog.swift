@@ -144,8 +144,8 @@ final class ScheduleEditorDialog {
         }
         stack.children.append(Self.group(L10n.string("Name"), [name]))
 
-        prompt.text = draft.prompt
         prompt.acceptsReturn = true
+        prompt.text = draft.prompt
         prompt.textWrapping = .wrap
         prompt.minHeight = 96
         prompt.maxHeight = 220
