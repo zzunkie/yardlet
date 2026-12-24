@@ -19,6 +19,7 @@ enum SidebarStyle {
     static let familyGuide = ThemeColor(light: .ink(0.22), dark: .paper(0.22))
     static let secondaryLineHeight: Double = 28
     static let rowTrailingPadding: Double = 8
+    static let hoverButtonsRoom: Double = 58
     static let titleFontSize: Double = 13
     static let labelLeading: Double = 13
     static let labelFontSize: Double = 12

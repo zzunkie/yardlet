@@ -1343,13 +1343,17 @@ final class SidebarProjectSection {
         name = SidebarStyle.label("", semibold: !isUnderHost)
         let words = Grid()
         words.height = SidebarStyle.headerHeight
-        SidebarStyle.columns(words, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        words.children.append(name)
+        SidebarStyle.columns(words, [SidebarStyle.star, SidebarStyle.auto])
+        let top = Grid()
+        top.horizontalAlignment = .left
+        SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto])
+        top.children.append(name)
         caret.margin = Thickness(left: 4, top: 1, right: 0, bottom: 0)
         caret.verticalAlignment = .center
         try? Grid.setColumn(caret, 1)
-        words.children.append(caret)
-        try? Grid.setColumn(end.view, 3)
+        top.children.append(caret)
+        words.children.append(top)
+        try? Grid.setColumn(end.view, 1)
         words.children.append(end.view)
         end.onFacts = { [weak self] in self?.describe() }
         SidebarStyle.stylePlain(header)
@@ -1398,7 +1402,8 @@ final class SidebarProjectSection {
     private func showHoverButtons(_ shown: Bool) {
         isHovering = shown
         hoverButtons.opacity = shown ? 1 : 0
-        end.view.opacity = shown ? 0 : 1
+        end.view.visibility = shown ? .collapsed : .visible
+        header.padding.right = shown ? SidebarStyle.hoverButtonsRoom : SidebarStyle.rowTrailingPadding
         name.foreground = (shown ? WindowsTheme.text : WindowsTheme.secondaryText).brush
         SidebarStyle.showCaret(caret, isCollapsed: drawn?.isCollapsed == true, isHovering: shown)
     }

@@ -213,7 +213,8 @@ final class SidebarHostHeader {
     private func showHoverButtons(_ shown: Bool) {
         isHovering = shown
         hoverButtons.opacity = shown ? 1 : 0
-        counts.opacity = shown ? 0 : 1
+        counts.visibility = shown ? .collapsed : .visible
+        header.padding.right = shown ? SidebarStyle.hoverButtonsRoom : SidebarStyle.rowTrailingPadding
         name.foreground = (shown ? WindowsTheme.text : WindowsTheme.secondaryText).brush
         drawCaret()
     }
