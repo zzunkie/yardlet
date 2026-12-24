@@ -41,7 +41,8 @@ final class CalendarPane {
     private let today: Button
     private let previous: Button
     private let next: Button
-    private let spans: [(span: CalendarSpan, frame: Border, words: TextBlock)]
+    private let spans = Border()
+    private var shownSpan: CalendarSpan?
     private let rail: CalendarListRail
     private let railLine = Border()
     private let grid: CalendarDaysGrid
@@ -62,24 +63,8 @@ final class CalendarPane {
         let window = window
         today = ConversationStyle.grayButton(L10n.string("Today")) { window.showToday() }
         typealias Glyph = CalendarParts.Glyph
-        previous = MailParts.iconButton(Glyph.previous, name: L10n.string("Previous week"), size: 11) { window.move(-1) }
-        next = MailParts.iconButton(Glyph.next, name: L10n.string("Next week"), size: 11) { window.move(1) }
-        let choices: [(CalendarSpan, String)] = [(.day, L10n.string("Calendar day")), (.week, L10n.string("Calendar week"))]
-        spans = choices.map { span, title -> (span: CalendarSpan, frame: Border, words: TextBlock) in
-            let words = ComposerParts.label(title, size: 12)
-            let button = Button()
-            ComposerParts.styleFlat(button)
-            button.height = ComposerParts.controlHeight
-            button.padding = Thickness(left: 9, top: 0, right: 9, bottom: 0)
-            button.content = words
-            try? AutomationProperties.setName(button, title)
-            button.click.addHandler { _, _ in window.span = span }
-            let frame = Border()
-            frame.cornerRadius = ConversationStyle.corners(6)
-            frame.verticalAlignment = .center
-            frame.child = button
-            return (span, frame, words)
-        }
+        previous = MailParts.iconButton(Glyph.previous, name: L10n.string("Previous week")) { window.move(-1) }
+        next = MailParts.iconButton(Glyph.next, name: L10n.string("Next week")) { window.move(1) }
         let showDay: @MainActor (Date) -> Void = { day in
             window.show(day, as: .day)
             window.selection = nil
@@ -137,14 +122,15 @@ final class CalendarPane {
         today.minHeight = 0
         today.fontSize = 12
         today.verticalAlignment = .center
-        today.margin = Thickness(left: 4, top: 0, right: 4, bottom: 0)
         let title = ConversationStyle.row([month, dates], shortening: 1, spacing: 10)
         title.verticalAlignment = .center
         try? AutomationProperties.setHeadingLevel(month, .level2)
-        let segments = ConversationStyle.row(spans.map(\.frame), spacing: 2)
-        segments.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
-        try? AutomationProperties.setName(segments, L10n.string("Calendar span"))
-        view.children.append(MailParts.toolbar(title, [busy, today, previous, next, segments]))
+        busy.visibility = .collapsed
+        spans.verticalAlignment = .center
+        let actions = ConversationStyle.row([busy, today, previous, next, spans], spacing: 10)
+        let bar = MailParts.toolbar(title, [actions])
+        bar.padding = Thickness(left: 12, top: 0, right: 12, bottom: 0)
+        view.children.append(bar)
 
         let columns = Grid()
         SidebarStyle.columns(columns, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
@@ -249,6 +235,7 @@ final class CalendarPane {
             let ring = drawing.isReading ? ConversationStyle.spinner(size: 14) : nil
             if let ring { try? AutomationProperties.setName(ring, L10n.string("Reading the calendar…")) }
             busy.child = ring
+            busy.visibility = ring == nil ? .collapsed : .visible
         }
         if today.isEnabled != drawing.canShowToday { today.isEnabled = drawing.canShowToday }
         if drawing.span != drawn?.span { show(drawing.span) }
@@ -259,12 +246,14 @@ final class CalendarPane {
     }
 
     private func show(_ span: CalendarSpan) {
-        for part in spans {
-            let isOn = part.span == span
-            part.frame.background = isOn ? WindowsTheme.selectedFill.brush : ComposerParts.clear
-            part.words.foreground = (isOn ? WindowsTheme.text : WindowsTheme.secondaryText).brush
-            if let button = part.frame.child {
-                try? AutomationProperties.setItemStatus(button, isOn ? L10n.string("Selected") : "")
+        if span != shownSpan {
+            shownSpan = span
+            let options = [(value: "day", title: L10n.string("Calendar day")), (value: "week", title: L10n.string("Calendar week"))]
+            spans.child = ChoiceSegments.make(named: L10n.string("Calendar span"), options: options,
+                                              selected: span == .day ? "day" : "week") { [weak self] value in
+                let chosen: CalendarSpan = value == "day" ? .day : .week
+                self?.shownSpan = chosen
+                self?.window.span = chosen
             }
         }
         MailParts.change(previous, glyph: CalendarParts.Glyph.previous,
@@ -300,6 +289,7 @@ struct CalendarBlocks {
     var opensSchedules: Bool
 
     private static let roomForTimes: CGFloat = 34
+    private static let roomForTwoLines: CGFloat = 52
 
     func grid(_ days: [Date], today: Date, events: [CalendarEvent], slots: [CalendarScheduleSlot],
               now: Date) -> CalendarDaysGrid.State {
@@ -354,7 +344,8 @@ struct CalendarBlocks {
                 kind: .event, title: title,
                 time: height >= Self.roomForTimes ? CalendarText.time(event.start, calendar: calendar) : nil,
                 name: title + ", " + CalendarText.times(event.start, event.end, calendar: calendar), color: color(event),
-                isSelected: selection == event.id, awaitsAnswer: event.awaitsAnswer, isLow: isLow, isDark: isDark),
+                isSelected: selection == event.id, awaitsAnswer: event.awaitsAnswer, isLow: isLow,
+                lines: height >= Self.roomForTwoLines ? 2 : 1, isDark: isDark),
                 choice: .event(event.id), place: item)
         case let .run(slot):
             return .init(id: item.id, block: .init(

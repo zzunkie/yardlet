@@ -54,6 +54,14 @@ final class WindowsCalendarTests: XCTestCase {
         XCTAssertNil(elsewhere.now)
     }
 
+    func testATitleTakesASecondLineOnlyWhereTheTimeStillFitsBelow() throws {
+        let hour = event("hour", from: at(9), to: at(10)), longer = event("longer", from: at(11), to: at(12.5))
+        let state = blocks().grid([at(0)], today: at(0), events: [hour, longer], slots: [], now: at(8))
+        let shown = try XCTUnwrap(state.days.first).items.map(\.block)
+        XCTAssertEqual(shown.map(\.lines), [1, 2])
+        XCTAssertFalse(shown.contains { $0.time == nil })
+    }
+
     func testTheRowAboveTheHoursHoldsThreeAndCountsTheRest() throws {
         let events = (1...4).map { event("day \($0)", from: at(0), to: at(24), isAllDay: true) }
         let runs = [2.0, 13, 20].map { CalendarScheduleSlot(scheduleID: UUID(), name: "Check", at: at($0), isRecurring: true) }

@@ -25,6 +25,7 @@ final class CalendarEventPane {
     private let content = ConnectorSetupParts.column(spacing: 14)
     private let service = Border()
     private let answers = StackPanel()
+    private let busy = Border()
     private let problem = ConnectorSetupParts.problem()
     private var state: State?
     private var answering: Set<CalendarEventKey> = []
@@ -66,9 +67,9 @@ final class CalendarEventPane {
         if details.children.size > 0 { content.children.append(details) }
         content.children.append(CalendarParts.rule())
         if let account = state.account {
-            content.children.append(ConversationStyle.grayButton(L10n.string("Hand to an agent…")) { [doors] in
+            content.children.append(Self.regular(ConversationStyle.grayButton(L10n.string("Hand to an agent…")) { [doors] in
                 doors.askAgent(state.event, account)
-            })
+            }))
         }
         service.child = state.account.flatMap { CalendarText.webLink(state.event, account: $0) }.map { link in
             self.link(link.title, name: link.title, glyph: CalendarParts.Glyph.outside, to: link.url)
@@ -122,6 +123,7 @@ final class CalendarEventPane {
         if event.response != .declined {
             answers.children.append(answer(.declined, L10n.string("Decline invitation"), isProminent: false))
         }
+        answers.children.append(busy)
         showAnswering()
         (problem.parent as? StackPanel)?.children.clear()
         return ConnectorSetupParts.column(spacing: 8, [
@@ -131,8 +133,14 @@ final class CalendarEventPane {
 
     private func answer(_ response: CalendarResponse, _ title: String, isProminent: Bool) -> Button {
         let action: @MainActor () -> Void = { [weak self] in self?.send(response) }
-        return isProminent ? ConversationStyle.prominentButton(title, action: action)
-            : ConversationStyle.grayButton(title, action: action)
+        return Self.regular(isProminent ? ConversationStyle.prominentButton(title, action: action)
+                            : ConversationStyle.grayButton(title, action: action))
+    }
+
+    private static func regular(_ button: Button) -> Button {
+        button.fontSize = 13
+        button.minHeight = 28
+        return button
     }
 
     private func send(_ response: CalendarResponse) {
@@ -152,6 +160,7 @@ final class CalendarEventPane {
     private func showAnswering() {
         let isBusy = state.map { answering.contains($0.event.id) } ?? false
         for child in answers.children { (child as? Button).map { $0.isEnabled = !isBusy } }
+        busy.child = isBusy ? ConversationStyle.spinner(size: 16) : nil
     }
 
     private func details(_ event: CalendarEvent) -> StackPanel {

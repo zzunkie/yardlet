@@ -138,7 +138,7 @@ final class CalendarListRail {
             let button = CalendarParts.rowButton(
                 name: [title, note, time].compactMap { $0 }.joined(separator: ", "), isSelected: isSelected,
                 status: isSelected ? L10n.string("Selected") : nil) { [doors] in doors.selectEvent(event) }
-            button.content = line(mark, title: title, note: note, time: time)
+            button.content = line(mark, title: title, note: note, time: time, isSelected: isSelected)
             return button
         case let .runs(count, from, time):
             let title = L10n.format("%lld scheduled runs", count)
@@ -190,14 +190,16 @@ final class CalendarListRail {
         return words
     }
 
-    private func line(_ mark: FrameworkElement, title: String, note: String?, time: String) -> Grid {
+    private func line(_ mark: FrameworkElement, title: String, note: String?, time: String, isSelected: Bool = false) -> Grid {
         let row = Grid()
         SidebarStyle.columns(row, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star, SidebarStyle.auto,
                                    SidebarStyle.auto])
         mark.horizontalAlignment = .center
         mark.verticalAlignment = .center
         let words = SidebarStyle.label(title, size: SidebarStyle.titleFontSize, color: WindowsTheme.text)
+        if isSelected { words.fontWeight = UWP.FontWeight(weight: 500) }
         let unanswered = SidebarStyle.label(note ?? "", size: 11, color: SidebarStyle.orange)
+        unanswered.fontWeight = UWP.FontWeight(weight: 500)
         unanswered.margin = Thickness(left: note == nil ? 0 : 6, top: 0, right: 0, bottom: 0)
         let ending = SidebarStyle.label(time)
         ending.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)

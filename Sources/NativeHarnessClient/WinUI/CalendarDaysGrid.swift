@@ -44,6 +44,7 @@ final class CalendarDaysGrid {
     static let perHour: Double = 46
     static let hourNameRoom: Double = 10
     static let shortest: Double = 18
+    static let narrowDay: Double = 44
 
     let view = Grid()
     private let choose: @MainActor (Choice) -> Void
@@ -307,6 +308,10 @@ final class CalendarDayColumn {
 
     private func place() {
         guard let day = drawn, hours.actualWidth > 0 else { return }
+        let isNarrow = hours.actualWidth < CalendarDaysGrid.narrowDay
+        name.orientation = isNarrow ? .vertical : .horizontal
+        name.spacing = isNarrow ? -2 : 5
+        weekday.horizontalAlignment = isNarrow ? .center : .stretch
         for item in day.items {
             guard let place = item.place, let block = blocks[item.id] else { continue }
             let frame = place.frame(width: hours.actualWidth, perHour: CalendarDaysGrid.perHour,

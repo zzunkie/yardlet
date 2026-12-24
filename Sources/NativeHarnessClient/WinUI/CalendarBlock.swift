@@ -39,7 +39,7 @@ final class CalendarBlock {
     private let plate = WinUI.Rectangle()
     private let stripes = WinUI.Rectangle()
     private let bar = WinUI.Rectangle()
-    private let words = StackPanel()
+    private let words: WinUI.Panel
     private let mark: FontIcon
     private let title: TextBlock
     private let time = ComposerParts.label("", size: 11, weight: 400)
@@ -48,6 +48,7 @@ final class CalendarBlock {
     init(kind: Kind) {
         self.kind = kind
         let isRun = kind == .run || kind == .recurring
+        words = isRun ? Grid() : StackPanel()
         mark = ComposerParts.glyph(kind == .run ? CalendarParts.Glyph.clock : CalendarParts.Glyph.recurring,
                                    size: kind == .run ? 9 : 10)
         title = ComposerParts.label("", size: kind == .event ? 12 : kind == .allDay ? 11.5 : kind == .run ? 10.5 : 11,
@@ -76,10 +77,11 @@ final class CalendarBlock {
         bar.visibility = isRun ? .collapsed : .visible
         layers.children.append(bar)
         stripes.visibility = isRun ? .visible : .collapsed
-        if isRun {
-            words.orientation = .horizontal
-            words.spacing = kind == .run ? 3 : 4
-            words.children.append(mark)
+        if let row = words as? Grid {
+            row.columnSpacing = kind == .run ? 3 : 4
+            SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
+            row.children.append(mark)
+            try? Grid.setColumn(title, 1)
         }
         words.children.append(title)
         if kind == .event {
