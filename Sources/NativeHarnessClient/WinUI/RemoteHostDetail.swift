@@ -12,6 +12,8 @@ final class RemoteHostDetail {
     var onUpdate: (Shown) -> Void = { _ in }
     var openInNewTab: @MainActor (UUID) -> Void = { _ in }
     var openElsewhere: (@MainActor (RemoteHostModel.Selection) -> Void)?
+    var openHostWindow: (@MainActor () -> RemoteHostWindow?)?
+    weak var column: SidebarColumn?
     private let directory: RemoteHostDirectory
     private let log: QAEventLog
     private let drafts: RemoteComposerDrafts
@@ -208,7 +210,10 @@ final class RemoteHostDetail {
             if leavesPlace, isShown { follow() }
             return
         }
-        guard selection != ownSelection else { return }
+        guard selection != ownSelection else {
+            if leavesPlace, isShown { follow() }
+            return
+        }
         ownSelection = selection
         model.commandError = nil
         guard isShown else { return }
@@ -238,6 +243,7 @@ final class RemoteHostDetail {
         guard offers(place) else { return }
         over = (place, selection)
         if isShown { follow() }
+        if showing == .place(.schedules), let schedules { column?.show(schedules.list) }
     }
 
     func leavePlace() {
@@ -264,6 +270,10 @@ final class RemoteHostDetail {
 
     func showAccounts(of harness: HarnessKind?) {
         guard offers(.settings) else { return }
+        if let openHostWindow {
+            openHostWindow()?.showAccounts(of: harness)
+            return
+        }
         settingsPane.openAccounts(of: harness)
         show(.settings)
     }
@@ -471,6 +481,7 @@ final class RemoteHostDetail {
             calendar?.hide()
         case .place(.schedules):
             schedules?.hide()
+            if let schedules { column?.close(schedules.list) }
         case .place(.settings):
             settings?.hide()
         case .place(.archived):
@@ -509,6 +520,7 @@ final class RemoteHostDetail {
             let pane = schedules ?? makeSchedules()
             body.child = pane.view
             pane.show()
+            column?.show(pane.list)
         case .settings:
             let pane = settingsPane
             body.child = pane.view
@@ -527,6 +539,13 @@ final class RemoteHostDetail {
             guard let self else { return }
             let taskID = self.model.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString
             self.go(to: .task(taskID))
+        }
+        pane.list.onBack = { [weak self, weak pane] in
+            if let pane { self?.column?.close(pane.list, returns: true) }
+            self?.leavePlace()
+        }
+        pane.list.onReplaced = { [weak self] in
+            if self?.over?.place == .schedules { self?.leavePlace() }
         }
         schedules = pane
         return pane
@@ -557,7 +576,10 @@ final class RemoteHostDetail {
 
     private var connectorsDoor: (@MainActor () -> Void)? {
         guard offers(.settings) else { return nil }
-        return { [weak self] in self?.showSettings(.connectors) }
+        return { [weak self] in
+            guard let openHostWindow = self?.openHostWindow else { return self?.showSettings(.connectors) ?? () }
+            openHostWindow()?.showSettings(.connectors)
+        }
     }
 
     private func ask(_ reference: String) {

@@ -192,7 +192,7 @@ extension RailCards {
         }
         let row = twoLines(schedule.trigger.isRecurring ? ComposerParts.Glyph.retry : ConversationStyle.Glyph.clock,
                            schedule.name, color: schedule.isEnabled ? WindowsTheme.text : WindowsTheme.secondaryText,
-                           mark: SchedulesPane.stateMark(schedule), detail: detail)
+                           mark: ScheduleListRows.stateMark(schedule), detail: detail)
         guard let open = actions.openSchedule else { return row }
         let button = Self.button(row, name: schedule.name, help: L10n.format("Open %@ in Scheduled tasks", schedule.name)) {
             open(schedule.id)

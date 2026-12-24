@@ -20,17 +20,18 @@ enum ScheduleFoldHeader {
         section == .off ? entries.filter(\.schedule.hasStoppedItself).count : 0
     }
 
-    static func view(_ section: ScheduleListSections.Section, _ entries: [ScheduleListSections.Entry], isOpen: Bool,
+    static func make(_ section: ScheduleListSections.Section, _ entries: [ScheduleListSections.Entry], isOpen: Bool,
                      offersDeletion: Bool, deleteAll: @escaping @MainActor () -> Void,
-                     toggle: @escaping @MainActor () -> Void) -> FrameworkElement {
+                     toggle: @escaping @MainActor () -> Void) -> (view: FrameworkElement, button: Button) {
         let button = Button()
         SidebarStyle.stylePlain(button)
         button.height = SidebarStyle.secondaryLineHeight
+        button.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
         let line = StackPanel()
         line.orientation = .horizontal
-        line.spacing = 6
-        line.children.append(SidebarStyle.label(title(section), size: SidebarStyle.labelFontSize,
-                                                color: WindowsTheme.secondaryText))
+        line.spacing = 4
+        let words = SidebarStyle.label(title(section))
+        line.children.append(words)
         line.children.append(SidebarStyle.label("\(entries.count)", size: SidebarStyle.labelFontSize,
                                                 color: WindowsTheme.tertiaryText))
         if stoppedCount(section, entries) > 0 {
@@ -45,13 +46,15 @@ enum ScheduleFoldHeader {
         row.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
         row.background = SidebarStyle.clear
         row.children.append(button)
-        guard offersDeletion else { return row }
+        row.pointerEntered.addHandler { _, _ in words.foreground = WindowsTheme.text.brush }
+        row.pointerExited.addHandler { _, _ in words.foreground = WindowsTheme.secondaryText.brush }
+        guard offersDeletion else { return (row, button) }
         button.contextFlyout = menu(deleteAll)
         let more = moreButton(section, menu(deleteAll))
         row.children.append(more)
         row.pointerEntered.addHandler { _, _ in more.opacity = 1 }
         row.pointerExited.addHandler { _, _ in more.opacity = more.focusState == .keyboard ? 1 : 0 }
-        return row
+        return (row, button)
     }
 
     private static func menu(_ deleteAll: @escaping @MainActor () -> Void) -> MenuFlyout {

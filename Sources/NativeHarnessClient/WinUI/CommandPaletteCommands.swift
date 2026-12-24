@@ -41,7 +41,7 @@ struct CommandPaletteCommands {
                                         systemName: "sidebar.left", keys: WindowsShortcut.toggleSidebar.keys, action: { splitter.toggle() }))
         items.append(CommandPaletteItem(
             id: "toggle-activity",
-            title: ActivityViewToggle.title(isShown: splitter.isShown && sidebar.isShowingActivity),
+            title: ActivityViewToggle.title(isShown: splitter.isShown && sidebar.showsActivity),
             subtitle: L10n.string("Turn the sidebar activity view on or off"), systemName: "bell", keys: WindowsShortcut.toggleActivityView.keys,
             action: { sidebar.toggleActivity(in: splitter) }))
         if let rail, shown != nil {

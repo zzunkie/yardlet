@@ -143,7 +143,7 @@ final class ActivityButton {
 
     private func showHint() {
         guard !withholdsHint else { return }
-        let toggle = ActivityViewToggle(isOn: sidebar.isShowingActivity, needsAttention: needs, toggle: {})
+        let toggle = ActivityViewToggle(isOn: sidebar.showsActivity, needsAttention: needs, toggle: {})
         try? ToolTipService.setToolTip(view, WindowsShortcut.toggleActivityView.named(toggle.help))
     }
 
@@ -157,7 +157,7 @@ final class ActivityButton {
     }
 
     private func draw() {
-        let toggle = ActivityViewToggle(isOn: sidebar.isShowingActivity, needsAttention: needs, toggle: {})
+        let toggle = ActivityViewToggle(isOn: sidebar.showsActivity, needsAttention: needs, toggle: {})
         dot.visibility = needs ? .visible : .collapsed
         view.background = toggle.isOn ? WindowsTheme.selectedFill.brush : SidebarStyle.clear
         try? AutomationProperties.setName(view, toggle.accessibilityLabel)

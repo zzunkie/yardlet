@@ -19,6 +19,7 @@ final class RemoteHostWindow {
     private let drafts: RemoteComposerDrafts
     private var detail: RemoteHostDetail?
     private var sidebar: TaskSidebar?
+    private var column: SidebarColumn?
     private var header: TaskHeader?
     private var chrome: WindowChrome?
     private var splitter: SidebarSplitter?
@@ -76,6 +77,8 @@ final class RemoteHostWindow {
         sidebar.onChoose = { [weak self] place in self?.show(place) }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
         self.sidebar = sidebar
+        let column = SidebarColumn(sidebar)
+        self.column = column
         connectDrag(sidebar, actions)
         let header = TaskHeader(actions: actions)
         self.header = header
@@ -88,6 +91,7 @@ final class RemoteHostWindow {
         let detail = RemoteHostDetail(model: model, directory: directory, drafts: drafts, log: log, followsModel: true,
                                       window: activity, windowHandle: windowHandle)
         detail.drag = drag
+        detail.column = column
         detail.onUnpaired = { [weak self] in self?.splitter?.isAvailable = false }
         detail.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
         detail.onUpdate = { [weak self] shown in
@@ -101,13 +105,14 @@ final class RemoteHostWindow {
         WindowChrome.styleContent(content)
         chrome.body.child = detail.view
         content.child = chrome.surface
-        let splitter = SidebarSplitter(root: root, sidebar: sidebar.view, content: content, chrome: chrome)
+        let splitter = SidebarSplitter(root: root, sidebar: column.view, content: content, chrome: chrome)
         self.splitter = splitter
+        column.onShow = { [weak splitter] in splitter?.show() }
         installKeys(sidebar: sidebar, splitter: splitter, actions: actions)
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
         let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.show(SidebarPlace.home) }
-        chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: sidebar.view, buttons: buttons,
+        chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: column.view, buttons: buttons,
                      content: root, keys: keys)
         window.activated.addHandler { [weak self, activity] _, args in
             activity.note(isActive: args?.windowActivationState != .deactivated)

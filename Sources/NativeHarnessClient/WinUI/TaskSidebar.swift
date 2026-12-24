@@ -97,6 +97,8 @@ final class TaskSidebar {
     private let groupingButton = SidebarGroupingButton()
     private let activityList = SidebarActivityList()
     private(set) var isShowingActivity = false
+    weak var column: SidebarColumn?
+    var showsActivity: Bool { isShowingActivity && column?.page == nil }
     private var activityPlaces: [UUID: TaskAttentionPlace] = [:]
     var onActivityChange: () -> Void = {}
     private let orderHold = SidebarOrderHold()
@@ -149,13 +151,31 @@ final class TaskSidebar {
     }
 
     func toggleActivity(in splitter: SidebarSplitter) {
-        let shows = !(splitter.isShown && isShowingActivity)
+        let shows = !(splitter.isShown && showsActivity)
+        if shows { column?.page?.onBack() }
         activityPlaces = shows ? attentionPlaces(kept: isShowingActivity ? activityPlaces : [:]) : [:]
         isShowingActivity = shows
         if shows { splitter.show() }
         QAEventLog.shared.write("activity view: \(shows ? "on" : "off")")
         follow()
         onActivityChange()
+    }
+
+    func columnChanged() {
+        actions.hoverCard?.dismiss()
+        if isShowingActivity, column?.page?.place == .schedules {
+            isShowingActivity = false
+            activityPlaces = [:]
+            follow()
+        }
+        onActivityChange()
+    }
+
+    func focusRow(of place: SidebarPlace? = nil) {
+        try? view.updateLayout()
+        let rows = [place, chosen].compactMap { place in placeRows.first { $0.place == place }?.item.view }
+        let row = place == .schedules ? rows.first ?? chosenRow : chosenRow ?? rows.first
+        _ = try? row?.focus(.programmatic)
     }
 
     private func attentionPlaces(of ids: Set<UUID>? = nil, kept: [UUID: TaskAttentionPlace]) -> [UUID: TaskAttentionPlace] {
@@ -209,6 +229,10 @@ final class TaskSidebar {
     }
 
     func focusSearch() {
+        if let page = column?.page {
+            guard page.search == nil else { return page.focusSearch() }
+            page.onBack()
+        }
         try? view.updateLayout()
         _ = try? search.focus(.programmatic)
         try? search.selectAll()
@@ -260,10 +284,12 @@ final class TaskSidebar {
                      PlaceRow(key: "schedules", place: .schedules, item: schedules),
                      PlaceRow(key: "mail", place: .mail, item: mailRow.entry),
                      PlaceRow(key: "calendar", place: .calendar, item: calendar)]
+        places.stepsPast = ["schedules"]
         places.onPick = { [weak self] key in
             guard let self, let row = self.placeRows.first(where: { $0.key == key }) else { return }
             self.pick(row.place)
         }
+        SidebarRowSteps.follow(places.view) { [weak self] in self.map { [$0.places] } ?? [] }
         places.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         view.children.append(places.view)
 
@@ -717,7 +743,7 @@ final class TaskSidebar {
 
     var drops: SidebarDrops {
         var drops = SidebarDrops(viewport: scroller, layout: layout)
-        guard source.managesTasks, query == nil else { return drops }
+        guard source.managesTasks, query == nil, column?.page == nil else { return drops }
         guard !isShowingActivity else {
             if splits != nil { drops.combining = Array(activityList.rows.values) }
             return drops
@@ -735,6 +761,7 @@ final class TaskSidebar {
     }
 
     private func tasksInView() -> [UUID] {
+        guard column?.page == nil else { return [] }
         let height = scroller.viewportHeight
         let rows: [SidebarTaskRow] = if isShowingActivity {
             Array(activityList.rows.values)

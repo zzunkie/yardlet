@@ -17,6 +17,7 @@ final class MainWindow {
     private let root = Grid()
     private let content = Border()
     private var sidebar: TaskSidebar?
+    private var column: SidebarColumn?
     private lazy var actions = TaskActions(source: .local(model), splits: splits, log: log, host: { [weak self] in self?.root },
                                            windowHandle: { [weak self] in self?.windowHandle ?? 0 })
     private var header: TaskHeader?
@@ -55,6 +56,7 @@ final class MainWindow {
     private var settings: SettingsPane?
     private var archived: ArchivedTasksPane?
     private var schedules: SchedulesPane?
+    private var isShowingSchedules = false
     private var mail: MailPane?
     private var isShowingMail = false
     private var calendar: CalendarPane?
@@ -189,6 +191,8 @@ final class MainWindow {
             connectAnother: { [weak self] in self?.showSettings(connecting: true) })
         self.sidebar = sidebar
         hostPicker.onPick = { [weak self] host in self?.showNewTask(on: host) }
+        let column = SidebarColumn(sidebar)
+        self.column = column
         let header = makeHeader()
         self.header = header
         let titles = Grid()
@@ -211,8 +215,9 @@ final class MainWindow {
         chrome.footer.child = notices.view
         WindowChrome.styleContent(content)
         content.child = chrome.surface
-        let splitter = SidebarSplitter(root: root, sidebar: sidebar.view, content: content, chrome: chrome)
+        let splitter = SidebarSplitter(root: root, sidebar: column.view, content: content, chrome: chrome)
         self.splitter = splitter
+        column.onShow = { [weak splitter] in splitter?.show() }
         let keys = TaskKeys(source: .local(model), splits: splits, sidebar: sidebar, splitter: splitter, actions: actions)
         keys.shown = { [weak self] in
             guard let self else { return (.home, nil) }
@@ -301,7 +306,7 @@ final class MainWindow {
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
         let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.showHome() }
-        chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, buttons: buttons, content: root, keys: keys)
+        chrome.frame(window, title: YardletProduct.name, sidebar: column.view, buttons: buttons, content: root, keys: keys)
         window.activated.addHandler { [weak self] _, args in
             guard let self, !self.isEnded else { return }
             self.windows.activityChanged(of: self, isActive: args?.windowActivationState != .deactivated)
@@ -371,7 +376,7 @@ final class MainWindow {
             leaveHome()
             let pane = schedules ?? makeSchedules()
             showOther(pane.view)
-            pane.show()
+            column?.show(pane.list)
             log.write("showing scheduled tasks")
         case .mail:
             leaveRemote()
@@ -913,6 +918,7 @@ final class MainWindow {
         showMail(element === mail?.view)
         showCalendar(element === calendar?.view)
         agentTitle.show(element === agentScreen?.view ? agentScreen : nil)
+        showSchedules(element === schedules?.view)
         if element !== agentScreen?.view, !panes.holdsAgent || !isSplitShown { agentScreen?.hide() }
     }
 
@@ -974,6 +980,22 @@ final class MainWindow {
         guard shows != isShowingCalendar, let calendar else { return }
         isShowingCalendar = shows
         if shows, !isInTray { calendar.show() } else { calendar.hide() }
+    }
+
+    private func showSchedules(_ shows: Bool) {
+        guard shows != isShowingSchedules, let schedules else { return }
+        isShowingSchedules = shows
+        if shows {
+            schedules.show()
+        } else {
+            schedules.hide()
+            column?.close(schedules.list)
+        }
+    }
+
+    private func leaveSchedules() {
+        if let schedules { column?.close(schedules.list, returns: true) }
+        if isShowingSchedules { followPanes() }
     }
 
     private func followCalendar() {
@@ -1218,12 +1240,14 @@ final class MainWindow {
                                       followsModel: false, window: activity,
                                       windowHandle: { [weak self] in self?.windowHandle ?? 0 })
         detail.drag = drag
+        detail.column = column
         detail.onUnpaired = { [weak self] in
             Task { @MainActor in self?.windows.forgetHost(hostID) }
         }
         detail.openInNewTab = { [weak self] in
             self?.openInNewTab(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: $0)))
         }
+        detail.openHostWindow = { [weak self] in self?.windows.openHost(hostID) }
         return detail
     }
 
@@ -1566,6 +1590,7 @@ final class MainWindow {
     private func makeSchedules() -> SchedulesPane {
         let pane = SchedulesPane(source: .local(model, log: log), log: log)
         pane.onOpenTask = { [weak self] id in self?.show(.task(id)) }
+        pane.list.onBack = { [weak self] in self?.leaveSchedules() }
         schedules = pane
         return pane
     }
