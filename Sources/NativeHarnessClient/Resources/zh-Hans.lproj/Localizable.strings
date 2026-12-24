@@ -390,7 +390,8 @@
 "Open CLI details to see the error." = "打开 CLI 详情以查看错误。";
 "Nothing was changed." = "未做任何更改。";
 "Verification code" = "验证码";
-"Copy code" = "复制验证码";
+"Copy code" = "复制代码";
+"Copy sign-in code" = "复制验证码";
 "Continue in browser" = "在浏览器中继续";
 "Continue setup" = "继续设置";
 "Back to harness" = "返回引擎";
@@ -2035,7 +2036,7 @@
 "5h" = "5 小时";
 "Weekly" = "每周";
 "Antigravity will change files and run commands without asking." = "Antigravity 将直接修改文件和运行命令，不再提前询问。";
-"Antigravity asks before actions that need approval. Bypass permissions approves every request without asking." = "Antigravity 会在执行需要批准的操作前询问。“跳过权限”将直接批准所有请求，不再询问。";
+"Antigravity asks before actions that need approval. Bypass permissions approves every request without asking." = "Antigravity 会在执行需要批准的操作前询问。“绕过权限”将直接批准所有请求，不再询问。";
 "A step may be waiting for approval. Antigravity asks only while it answers a message, so send a message to continue." = "某个步骤可能正在等待批准。Antigravity 仅在回复消息时询问，因此请发送一条消息以继续。";
 "Waiting for approval or still running" = "等待批准或仍在运行";
 "Antigravity CLI does not offer %@ to Yardlet" = "Antigravity CLI 未向 Yardlet 提供 %@";
@@ -2168,8 +2169,8 @@
 "Continue" = "继续";
 "Change" = "更改";
 "Remove…" = "移除…";
-"Tasks stop using it. The account stays signed in for its other services." = "任务将停止使用该账户。该账户仍会保持登录状态以供其其他服务使用。";
-"Tasks stop using it, and the sign-in and settings Yardlet saved for it are deleted." = "任务将停止使用该账户，且 Yardlet 为其保存的登录信息和设置都将被删除。";
+"Tasks stop using it. The account stays signed in for its other services." = "任务将停止使用该连接器。该账户仍会保持登录状态，以供其他服务使用。";
+"Tasks stop using it, and the sign-in and settings Yardlet saved for it are deleted." = "任务将停止使用该连接器，且 Yardlet 为其保存的登录信息和设置都将被删除。";
 "Slash commands run on %@." = "斜杠命令将在 %@ 上运行。";
 "That isn't offered for this task now." = "此任务当前未提供该选项。";
 "The file is too large to send." = "文件过大，无法发送。";
@@ -2930,7 +2931,7 @@
 "Your message · %@" = "你的消息 · %@";
 "A task" = "某个任务";
 "Not filled on another site" = "未在其他站点自动填充";
-"“%@” asked for “%@” on %@, which is not one of its sites." = "“%@”请求在 %@ 上使用“%@”，但该站点不在其关联站点列表中。";
+"“%@” asked for “%@” on %@, which is not one of its sites." = "“%1$@”请求在 %3$@ 上使用“%2$@”，但该站点不在其关联站点列表中。";
 "Waiting for you to sign in" = "等待你登录";
 "“%@” is waiting to sign in to %@ with “%@”." = "“%@”正在等待在 %@ 上使用“%@”登录。";
 "fill “%@” on %@ for “%@”" = "将“%@”填入 %@（供“%@”使用）";
@@ -3079,7 +3080,7 @@
 "Replaced %@" = "已替换 %@";
 "show the previous passwords" = "显示历史密码";
 "“%@” is waiting to make a password for %@." = "“%@”正在等待为 %@ 生成密码。";
-"make a password for %@ for “%@”, on a page where it ran its own scripts" = "在运行过其自身脚本的页面上为 %@ 的“%@”生成密码";
+"make a password for %@ for “%@”, on a page where it ran its own scripts" = "为 %@ 生成密码（供“%@”使用，该页面运行了任务自身的脚本）";
 "fill “%@” on %@, which is not one of its sites" = "将“%@”填充到 %@（非其关联网站）";
 "This page has no code field, so the code from “%@” is copied. It is cleared from the clipboard in 90 seconds." = "此页面没有验证码字段，因此已拷贝来自“%@”的验证码。90 秒后将从剪贴板清除。";
 "Search passwords" = "搜索密码";
@@ -3450,12 +3451,12 @@
 "Meetings · Chat · Docs" = "Meetings · Chat · Docs";
 "Microsoft accounts and services…" = "Microsoft 账户与服务…";
 "Add another Microsoft account" = "添加其他 Microsoft 账户";
-"Replies to everyone on the message." = "回复此消息中的所有人。";
+"Replies to everyone on the message." = "回复此邮件中的所有人。";
 "Flag: %@" = "旗标：%@";
 "Clears its categories." = "清除其类别。";
 "Categories: %@" = "类别：%@";
 "Moves it to %@." = "将其移至 %@。";
-"Allow Claude to change a message in %@?" = "允许 Claude 更改 %@ 中的消息吗？";
+"Allow Claude to change a message in %@?" = "允许 Claude 更改 %@ 中的邮件吗？";
 "Adds a Teams meeting link." = "添加 Teams 会议链接。";
 "Outlook sends the attendees an invitation." = "Outlook 将向与会者发送邀请。";
 "Outlook sends the attendees an update." = "Outlook 将向与会者发送更新。";
@@ -4451,7 +4452,7 @@
 "Leave blank to keep the saved token header." = "留空以保留已保存的令牌请求头。";
 "MCP Code Mode" = "MCP 代码模式";
 "Agents discover and call tools through gates, keeping upfront schemas small." = "代理通过网关工具发现并调用工具，减少初始加载的模式数量。";
-"Auto uses it in every harness except Codex, which has its own" = "“自动”会在所有框架中使用；Codex 有自己的机制，因此不会使用";
+"Auto uses it in every harness except Codex, which has its own" = "“自动”会在所有引擎中使用；Codex 有自己的机制，因此不会使用";
 "MCP, code mode, JavaScript, tokens, context, connectors, tools, script" = "MCP, 代码模式, JavaScript, 令牌, 上下文, 连接器, 工具, 脚本";
 "Replaces flat connector tool schemas with search_yardlet_tools and a sandboxed JavaScript run_yardlet_script tool to reduce token usage." = "用 search_yardlet_tools 和沙盒 JavaScript 工具 run_yardlet_script 替代平铺的连接器工具模式，以减少令牌消耗。";
 "Another task is using this device." = "另一个任务正在使用此设备。";
@@ -4624,7 +4625,7 @@
 "This task starts with no cookies or site data, and they are gone once its tabs close." = "此任务开始时没有 Cookie 或网站数据，关闭其所有标签页后这些数据也会消失。";
 "This task uses the browser profile “%@”." = "此任务使用浏览器配置文件“%@”。";
 "Profile" = "配置文件";
-"Temporary (Private)" = "临时(隐私)";
+"Temporary (Private)" = "临时（隐私）";
 "New Profile…" = "新建配置文件…";
 "Browser profile" = "浏览器配置文件";
 "Browser profile: %@" = "浏览器配置文件：%@";

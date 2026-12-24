@@ -1201,7 +1201,7 @@ struct ConnectionCenterContent: View {
                             .textSelection(.enabled)
                     }
                     Spacer()
-                    Button(L10n.string("Copy code")) {
+                    Button(L10n.string("Copy sign-in code")) {
                         model.loginController.copyDetectedCode()
                     }
                     .controlSize(.small)

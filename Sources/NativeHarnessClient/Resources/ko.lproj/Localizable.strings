@@ -391,6 +391,7 @@
 "Nothing was changed." = "바뀐 것은 없습니다.";
 "Verification code" = "인증 코드";
 "Copy code" = "코드 복사";
+"Copy sign-in code" = "코드 복사";
 "Continue in browser" = "브라우저에서 계속";
 "Continue setup" = "설정 계속";
 "Back to harness" = "하네스로 돌아가기";

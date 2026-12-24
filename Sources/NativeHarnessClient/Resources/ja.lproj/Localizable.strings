@@ -391,6 +391,7 @@
 "Nothing was changed." = "変更はありませんでした。";
 "Verification code" = "確認コード";
 "Copy code" = "コードをコピー";
+"Copy sign-in code" = "コードをコピー";
 "Continue in browser" = "ブラウザで続行";
 "Continue setup" = "設定を続行";
 "Back to harness" = "ハーネスに戻る";

@@ -18,7 +18,7 @@ final class AccountLoginConsoleRenderingTests: XCTestCase {
              ["Hide CLI details", "Enter", "Continue in browser"]),
             ("cursor-code", .cursorAgent, .connect, .guided,
              #"printf '%s\n' 'Open https://auth.example.test/device' 'Matching code: 123 456' 'Check the same code.' '' 'Press q to quit'; IFS= read -r answer"#,
-             ["Verification code", "Copy code", "123 456"])
+             ["Verification code", "Copy sign-in code", "123 456"])
         ]
         for appearance in WindowlessRender.Appearance.allCases {
             for (name, harness, operation, interaction, script, labels) in cases {
