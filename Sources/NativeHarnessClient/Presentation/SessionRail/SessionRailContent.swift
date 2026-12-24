@@ -318,7 +318,7 @@ struct SessionRailContent: Equatable {
             let measured = (usage?.windows ?? []).filter { $0.usedPercent != nil }
             if measured.count > 1 {
                 return measured.prefix(2).map { window in
-                    "\(Self.shortWindowName(window.name)) \(Int64(window.usedPercent!.rounded()))%"
+                    "\(Self.shortWindowName(window.name)) \(Int64(saturating: window.usedPercent!.rounded()))%"
                 }.joined(separator: " · ")
             }
             guard let window = usage?.windows.first, let used = window.usedPercent else { return nil }

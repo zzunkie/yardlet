@@ -48,8 +48,8 @@ struct CodexAccountRateLimits: Codable, Equatable, Sendable {
         guard let used = value?["usedPercent"]?.doubleValue, used.isFinite else { return nil }
         return CodexRateLimitWindow(
             usedPercent: used,
-            windowDurationMinutes: value?["windowDurationMins"]?.doubleValue.map { Int64($0) },
-            resetsAt: value?["resetsAt"]?.doubleValue.map { Int64($0) })
+            windowDurationMinutes: value?["windowDurationMins"]?.doubleValue.map { Int64(saturating: $0) },
+            resetsAt: value?["resetsAt"]?.doubleValue.map { Int64(saturating: $0) })
     }
 }
 
@@ -178,14 +178,14 @@ struct CodexStatusProjection: Equatable {
 
     static func windowLabel(minutes: Int64?, words: Words = Words()) -> String {
         guard let minutes, minutes > 0 else { return words.string("Rate limit") }
-        func near(_ value: Int64, _ target: Int64) -> Bool {
-            Double(value) >= Double(target) * 0.95 && Double(value) <= Double(target) * 1.05
+        func near(_ target: Double) -> Bool {
+            Double(minutes) >= target * 0.95 && Double(minutes) <= target * 1.05
         }
-        func multiple(of unit: Int64) -> Int64? {
-            let count = max(1, Int64((Double(minutes) / Double(unit)).rounded()))
-            return near(minutes, count * unit) ? count : nil
+        func multiple(of unit: Double) -> Int64? {
+            let count = max(1, (Double(minutes) / unit).rounded())
+            return near(count * unit) ? Int64(saturating: count) : nil
         }
-        if near(minutes, 300) { return words.format("%lldh limit", Int64(5)) }
+        if near(300) { return words.format("%lldh limit", Int64(5)) }
         if let years = multiple(of: 365 * 1_440) { return words.format("%lldy limit", years) }
         if let months = multiple(of: 30 * 1_440) { return words.format("%lldmo limit", months) }
         if minutes % 1_440 == 0 { return words.format("%lldd limit", minutes / 1_440) }

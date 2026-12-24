@@ -305,7 +305,7 @@ struct CodexReviewComment: Equatable, Sendable {
         }
         func integer(_ key: String) -> Int? {
             guard let value = text(key), let number = Double(value), number.isFinite else { return nil }
-            return Int(number.rounded(.towardZero))
+            return Int(exactly: number.rounded(.towardZero))
         }
         guard let title = text("title"), let body = text("body"), let file = text("file") else { return nil }
         let start = max(1, integer("start") ?? 1)

@@ -47,7 +47,7 @@ enum ConnectorToolArguments {
     static func integer(_ value: ToolJSON?) -> Int? {
         switch value {
         case .integer(let number)?: Int(number)
-        case .number(let number)?: Int(number)
+        case .number(let number)?: Int(saturating: number)
         case .string(let text)?: Int(text)
         default: nil
         }

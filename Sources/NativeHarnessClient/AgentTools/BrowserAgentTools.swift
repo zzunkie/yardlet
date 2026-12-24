@@ -1761,7 +1761,7 @@ final class BrowserAgentTools {
         }
         let text = arguments["text"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         let ceiling = sessionID.flatMap { handoffs?.handoffWaitCeiling(for: $0) } ?? .seconds(25 * 60)
-        let asked = arguments["timeout"]?.doubleValue.map { Duration.milliseconds(Int(max(0, $0) * 1000)) } ?? Self.handoffDefaultWait
+        let asked = arguments["timeout"]?.doubleValue.map { Duration.seconds(min(max(0, $0), 86_400)) } ?? Self.handoffDefaultWait
         let timeout = min(asked, ceiling)
         guard let started = page.handOff(String(reason.prefix(500))) else {
             throw BrowserAgentToolError("This browser cannot hand a tab to the person.")
@@ -1927,7 +1927,7 @@ final class BrowserAgentTools {
         }
         var line = "\(request.method) \(request.url) → \(outcome), \(request.resourceType)"
         if request.fromCache { line += ", from cache" }
-        if let duration = request.duration { line += ", \(Int(duration.rounded())) ms" }
+        if let duration = request.duration { line += ", \(Int(saturating: duration.rounded())) ms" }
         return line
     }
 
@@ -2352,6 +2352,6 @@ final class BrowserAgentTools {
     }
 
     static func format(_ value: Double) -> String {
-        value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
+        Int(exactly: value).map { String($0) } ?? String(format: "%.1f", value)
     }
 }

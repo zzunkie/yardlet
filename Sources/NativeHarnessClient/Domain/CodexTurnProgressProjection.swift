@@ -8,7 +8,7 @@ enum CodexTurnProgressProjection {
     }
 
     static func elapsedSeconds(startedAt: Date, now: Date) -> Int64 {
-        max(0, Int64(now.timeIntervalSince(startedAt).rounded(.down)))
+        max(0, Int64(saturating: now.timeIntervalSince(startedAt).rounded(.down)))
     }
 
     static func finishedTitle(status: CodexTurnStatus, duration: CompletedDuration?) -> String {
@@ -51,7 +51,7 @@ enum CodexTurnProgressProjection {
         if let durationMilliseconds, durationMilliseconds >= 0 {
             milliseconds = durationMilliseconds
         } else if let startedAt, let completedAt, completedAt >= startedAt {
-            milliseconds = Int64(completedAt.timeIntervalSince(startedAt) * 1_000)
+            milliseconds = Int64(saturating: completedAt.timeIntervalSince(startedAt) * 1_000)
         } else {
             milliseconds = nil
         }

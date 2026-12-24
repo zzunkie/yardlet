@@ -305,9 +305,9 @@ extension PersonalAgentCenter {
 
     private func watchDeadline(_ item: PersonalAgentInputRequest) {
         guard let deadline = item.deadline, item.lapseTimer == nil else { return }
-        let delay = max(0, deadline.timeIntervalSince(now()))
+        let delay = min(max(0, deadline.timeIntervalSince(now())), 1_000_000_000)
         item.lapseTimer = Task { [weak self, weak item] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let self, let item else { return }
             item.lapseTimer = nil
             item.lapseIfDue(at: max(self.now(), deadline))

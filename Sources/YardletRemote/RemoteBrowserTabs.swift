@@ -36,7 +36,7 @@ public struct RemoteTabViewport: Codable, Hashable, Sendable {
         -> (viewport: RemoteTabViewport, maxWidth: Int, maxHeight: Int)? {
         guard width.isFinite, height.isFinite, scale.isFinite, width >= 1, height >= 1, scale > 0 else { return nil }
         func within(_ value: Double, _ range: ClosedRange<Int>) -> Int {
-            min(max(Int(value.rounded()), range.lowerBound), range.upperBound)
+            Int(min(max(value.rounded(), Double(range.lowerBound)), Double(range.upperBound)))
         }
         let viewportWidth = within(width, RemoteProtocol.tabViewportWidths)
         let viewportHeight = within(height, RemoteProtocol.tabViewportHeights)

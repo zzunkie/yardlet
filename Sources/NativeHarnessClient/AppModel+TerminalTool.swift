@@ -18,7 +18,7 @@ extension AppModel {
         let shown = tabs.firstIndex { $0 === workspace.shownTerminal } ?? 0
         let index: Int
         if let number = Self.integer(arguments["tab"]) {
-            guard tabs.indices.contains(number - 1) else {
+            guard (1...tabs.count).contains(number) else {
                 return .error("This task's terminal has \(tabs.count) tab\(tabs.count == 1 ? "" : "s"); tab \(number) "
                     + "is not one of them.")
             }

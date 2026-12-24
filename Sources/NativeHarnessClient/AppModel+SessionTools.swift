@@ -2246,7 +2246,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     static func integer(_ value: JSONValue?) -> Int? {
         switch value {
         case let .integer(number)?: Int(clamping: number)
-        case let .number(number)? where number.isFinite: Int(number)
+        case let .number(number)?: Int(saturating: number)
         case let .string(text)?: Int(text)
         default: nil
         }

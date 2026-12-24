@@ -1408,7 +1408,7 @@ private final class BrowserHostQARunner {
         func bytes(_ value: JSONValue?) -> Int64 {
             switch value {
             case let .integer(count)?: count
-            case let .number(count)?: Int64(count)
+            case let .number(count)?: Int64(saturating: count)
             default: 0
             }
         }

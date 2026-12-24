@@ -410,7 +410,7 @@ enum TranscriptConversationProjection {
         let milliseconds = max(0, endedAt.timeIntervalSince(startedAt) * 1_000)
         return ConversationTurnTiming(
             startedAt: startedAt, completedAt: endedAt,
-            durationMilliseconds: Int64(milliseconds.rounded()), isApproximate: true
+            durationMilliseconds: Int64(saturating: milliseconds.rounded()), isApproximate: true
         )
     }
 

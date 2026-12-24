@@ -219,11 +219,7 @@ struct StructuredHeadlessEventProjector: Sendable {
     }
 
     private func unsigned(_ value: JSONValue?) -> UInt64? {
-        guard let number = value?.doubleValue,
-              number.isFinite,
-              number >= 0,
-              number <= Double(UInt64.max) else { return nil }
-        return UInt64(number)
+        value?.unsignedCount
     }
 
     private func humanize(_ value: String) -> String {

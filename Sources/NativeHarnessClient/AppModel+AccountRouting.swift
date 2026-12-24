@@ -294,7 +294,7 @@ extension AppModel {
                 checkedAt: choice.snapshot.map { AccountAssignment.iso($0.checkedAt) },
                 limits: choice.quotas.compactMap { metric in
                     metric.usedFraction.map { used in
-                        AccountListing.Limit(name: metric.label, usedPercent: Int((used * 100).rounded()),
+                        AccountListing.Limit(name: metric.label, usedPercent: Int(saturating: (used * 100).rounded()),
                                              resetsAt: metric.resetsAt.map(AccountAssignment.iso),
                                              model: metric.model)
                     }

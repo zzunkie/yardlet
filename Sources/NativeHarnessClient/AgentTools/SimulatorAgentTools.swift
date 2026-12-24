@@ -30,7 +30,7 @@ final class SimulatorAgentTools {
     var handoffPollInterval: Duration = .milliseconds(250)
     var scrub: @MainActor (String) -> String = { CredentialText.scrub($0) }
     var sleep: @Sendable (Double) async -> Void = { seconds in
-        try? await Task.sleep(for: .milliseconds(Int64((seconds * 1000).rounded())))
+        try? await Task.sleep(for: .milliseconds(Int64(saturating: (seconds * 1000).rounded())))
     }
 
     private var snapshots: [UUID: [SimulatorDeviceIdentity: [String: SimulatorSnapshot.Target]]] = [:]

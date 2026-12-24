@@ -1,0 +1,52 @@
+import Foundation
+import XCTest
+import YardletAgentTools
+@testable import NativeHarnessClient
+
+final class WindowsWholeNumberTests: XCTestCase {
+    func testANumberThatDoesNotFitTakesTheNearestOne() {
+        XCTAssertEqual([Int(saturating: 2.9), Int(saturating: -2.9), Int(saturating: 0)], [2, -2, 0])
+        XCTAssertEqual([Int(saturating: 1e300), Int(saturating: -1e300)], [.max, .min])
+        XCTAssertEqual([Int(saturating: .infinity), Int(saturating: -.infinity), Int(saturating: .nan)], [.max, .min, 0])
+        XCTAssertEqual(Int64(saturating: Double(Int64.max)), .max)
+        XCTAssertEqual([UInt64(saturating: Double(UInt64.max)), UInt64(saturating: -5)], [.max, 0])
+    }
+
+    func testACountThatDoesNotFitIsNoCount() {
+        XCTAssertEqual(JSONValue.number(12.7).unsignedCount, 12)
+        XCTAssertEqual(JSONValue.integer(.max).unsignedCount, 9_223_372_036_854_775_808)
+        for value in [JSONValue.number(18_446_744_073_709_551_616), .number(1e300), .number(-1), .integer(-1), .string("5")] {
+            XCTAssertNil(value.unsignedCount)
+        }
+    }
+
+    @MainActor
+    func testAToolsNumbersNeverEndTheApp() {
+        XCTAssertEqual(AppModel.integer(.number(1e300)), .max)
+        XCTAssertEqual(AppModel.integer(.number(-1e300)), .min)
+        XCTAssertEqual(AppModel.integer(.number(3.2)), 3)
+        XCTAssertEqual(ConnectorToolArguments.integer(.number(1e300)), .max)
+        XCTAssertEqual(BrowserAgentTools.format(1e300).prefix(4), "1000")
+        XCTAssertEqual([BrowserAgentTools.format(12), BrowserAgentTools.format(-0.5)], ["12", "-0.5"])
+    }
+
+    func testALimitsWindowMayBeAnyLength() {
+        XCTAssertEqual(CodexStatusProjection.windowLabel(minutes: 300), L10n.format("%lldh limit", Int64(5)))
+        XCTAssertEqual(CodexStatusProjection.windowLabel(minutes: 43_200), L10n.format("%lldmo limit", Int64(1)))
+        XCTAssertFalse(CodexStatusProjection.windowLabel(minutes: .max).isEmpty)
+    }
+
+    func testAReviewCommentsLinesMayBeAnyNumber() throws {
+        func comment(from start: String, to end: String) throws -> [Int] {
+            let written = try XCTUnwrap(CodexReviewComment(attributes: ["title": "Check the end", "body": "It can be empty.",
+                                                                        "file": "a.swift", "start": start, "end": end,
+                                                                        "priority": "1e300"]))
+            return [written.startLine, written.endLine]
+        }
+        XCTAssertEqual(try comment(from: "12", to: "14.0"), [12, 14])
+        for number in ["1e300", "99999999999999999999", "-1e300", "nan", "word"] {
+            XCTAssertEqual(try comment(from: "12", to: number), [12, 12], number)
+            XCTAssertEqual(try comment(from: number, to: "3"), [1, 3], number)
+        }
+    }
+}
