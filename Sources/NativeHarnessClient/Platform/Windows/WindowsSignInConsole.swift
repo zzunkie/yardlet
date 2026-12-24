@@ -25,9 +25,13 @@ final class WindowsSignInConsole {
         let lookup = ExecutableLookup.current
         let environment = lookup.normalized(RuntimeProcessEnvironment.values(
             executableURL: command.executableURL, overrides: command.environment))
-        let launch = try NPMCommandShim.launch(command.executableURL, arguments: command.arguments,
+        var launch = try NPMCommandShim.launch(command.executableURL, arguments: command.arguments,
                                                searchPath: lookup.searchPath(in: environment), lookup: lookup)
             ?? (command.executableURL, command.arguments)
+        if let input = command.initialInput, command.initialInputTrigger == nil,
+           let typed = WindowsTypedCommand.launch(launch.executable, arguments: launch.arguments, typing: input, lookup: lookup) {
+            launch = typed
+        }
         let program = lookup.nativePath(launch.executable)
         var line = Array(WindowsCommandLine.joined([program] + launch.arguments).utf16) + [0]
         var block = WindowsEnvironmentBlock.words(environment)

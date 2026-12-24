@@ -203,10 +203,7 @@ struct AddProviderConnectionView: View {
         guard !isAdding else { return }
         do {
             if let existingChoice {
-                let connection = harness == .pi ? ProviderConnection(id: existingChoice.connection?.id ?? "pi-configured",
-                    name: existingChoice.connection?.name ?? "Pi", harness: .pi, providerID: provider,
-                    homePath: existingChoice.connection?.homePath, credentialSelector: nil) : existingChoice.connection
-                onLogin(harness, connection)
+                onLogin(harness, AccountAddition.connection(signingInTo: provider, for: harness, existingChoice.connection))
                 return
             }
             let isNew = home == nil

@@ -11,7 +11,7 @@ final class HarnessPage {
         case install
         case chooseRuntime
         case chooseHostRuntime(String)
-        case signIn
+        case signIn(provider: String? = nil)
         case cancelSignIn
         case signOut
     }
@@ -41,6 +41,8 @@ final class HarnessPage {
     struct Provider: Equatable {
         var connects = false
         var disconnects = false
+        var choices: [AccountAddition.Provider] = []
+        var chosen: String?
         var note: String?
     }
 
@@ -151,7 +153,7 @@ final class HarnessPage {
 
     private func signInButton(_ kind: SignInButton, of harness: HarnessKind) -> Button {
         switch kind {
-        case .signIn: button(AccountConnectionPresentation.connectAction(for: harness), .signIn)
+        case .signIn: button(AccountConnectionPresentation.connectAction(for: harness), .signIn())
         case .signOut: button(AccountConnectionPresentation.disconnectAction(for: harness), .signOut)
         case .cancel: button(L10n.string("Cancel"), .cancelSignIn)
         }
@@ -192,11 +194,20 @@ final class HarnessPage {
                                               trailing: badge))
         content.children.append(SettingsGroup.text(AccountConnectionPresentation.providerTitle(for: harness)))
         var buttons: [Button] = []
-        if state.connects { buttons.append(signInButton(.signIn, of: harness)) }
+        if state.connects { buttons.append(connectButton(state, of: harness)) }
         if state.disconnects { buttons.append(signInButton(.signOut, of: harness)) }
         if !buttons.isEmpty { content.children.append(ConversationStyle.row(buttons, spacing: 8)) }
         if let note = state.note { content.children.append(SettingsGroup.text(note)) }
         provider.show([content], controls: buttons)
+    }
+
+    private func connectButton(_ state: Provider, of harness: HarnessKind) -> Button {
+        guard !state.choices.isEmpty else { return signInButton(.signIn, of: harness) }
+        let button = SettingsGroup.button(AccountConnectionPresentation.connectAction(for: harness)) {}
+        button.flyout = ProviderMenu.make(state.choices, chosen: state.chosen) { [weak self] in
+            self?.perform(.signIn(provider: $0))
+        }
+        return button
     }
 
     private func draw(_ state: Runtime) {

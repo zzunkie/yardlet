@@ -15,6 +15,37 @@ final class PiAccountConnectionTests: XCTestCase {
         XCTAssertEqual(connection.consoleTitle, "Work · Pi")
     }
 
+    func testOnlyAPiAccountWithoutAProviderAsksForOne() {
+        func account(_ harness: HarnessKind, provider: String?, saved: String? = nil) -> AccountChoice {
+            let connection = saved.map {
+                ProviderConnection(id: "saved", name: "Work", harness: harness, providerID: $0, homePath: "home",
+                                   credentialSelector: nil)
+            }
+            return AccountChoice(harness: harness, connection: connection, snapshot: HarnessAccountSnapshot(
+                id: "test", harness: harness, providerID: provider, state: .unknown, accountLabel: nil, detail: "",
+                credentialOwner: "Test", checkedAt: .distantPast, usage: [], canLogin: true, canLogout: false))
+        }
+        let offered = AccountAddition.piProviders
+        XCTAssertEqual(AccountAddition.providers(toConnect: account(.pi, provider: nil)), offered)
+        XCTAssertEqual(AccountAddition.providers(toConnect: account(.pi, provider: "anthropic")), offered)
+        XCTAssertEqual(AccountAddition.providers(toConnect: account(.pi, provider: "mistral")),
+                       offered + [AccountAddition.Provider(id: "mistral", title: "mistral")])
+        XCTAssertEqual(AccountAddition.providers(toConnect: account(.pi, provider: nil, saved: "openai")), [])
+        XCTAssertEqual(AccountAddition.providers(toConnect: account(.openCode, provider: nil)), [])
+    }
+
+    func testAPiSignInKeepsTheAccountAndTakesTheChosenProvider() {
+        let saved = ProviderConnection(id: "saved", name: "Work", harness: .pi, providerID: nil, homePath: "home",
+                                       credentialSelector: nil)
+        let chosen = AccountAddition.connection(signingInTo: "openrouter", for: .pi, saved)
+        XCTAssertEqual(chosen, ProviderConnection(id: "saved", name: "Work", harness: .pi, providerID: "openrouter",
+                                                  homePath: "home", credentialSelector: nil))
+        XCTAssertEqual(AccountAddition.connection(signingInTo: "google", for: .pi, nil)?.providerID, "google")
+        XCTAssertNil(AccountAddition.connection(signingInTo: "google", for: .pi, nil)?.homePath)
+        XCTAssertEqual(AccountAddition.connection(signingInTo: nil, for: .pi, chosen), chosen)
+        XCTAssertNil(AccountAddition.connection(signingInTo: nil, for: .codex, nil))
+    }
+
     func testFailedPiProbeKeepsTheChosenProviderIdentity() async throws {
         let fixture = try PiAccountFixture()
         defer { fixture.remove() }

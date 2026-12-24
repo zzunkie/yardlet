@@ -237,6 +237,8 @@ final class HarnessSettings {
         let phase = signInPhase(harness)
         return HarnessPage.Provider(connects: snapshot?.canLogin == true && phase?.isRunning != true,
                                     disconnects: snapshot?.canLogout == true && phase?.isRunning != true,
+                                    choices: AccountAddition.providers(toConnect: defaultLogin(harness)),
+                                    chosen: snapshot?.providerID,
                                     note: phase?.note(for: harness))
     }
 
@@ -424,7 +426,7 @@ final class HarnessSettings {
         case let .chooseHostRuntime(id):
             runtimeSelections.onSelectRemoteRuntime?(harness, id)
             log.write("settings harness runtime chosen: \(harness.rawValue)")
-        case .signIn: signIn(harness)
+        case let .signIn(provider): signIn(harness, provider: provider)
         case .cancelSignIn: computer?.signIn.cancel(defaultLogin(harness))
         case .signOut: confirmSignOut(harness)
         }
@@ -434,9 +436,9 @@ final class HarnessSettings {
         connections.choice(for: harness, connection: nil)
     }
 
-    private func signIn(_ harness: HarnessKind) {
+    private func signIn(_ harness: HarnessKind, provider: String? = nil) {
         let choice = defaultLogin(harness)
-        computer?.signIn.start(choice, email: choice.signInEmail)
+        computer?.signIn.start(choice, email: choice.signInEmail, provider: provider)
     }
 
     private func confirmSignOut(_ harness: HarnessKind) {

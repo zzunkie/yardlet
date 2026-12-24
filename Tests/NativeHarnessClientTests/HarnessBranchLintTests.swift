@@ -25,7 +25,7 @@ final class HarnessBranchLintTests: XCTestCase {
         "Views/ImportConversationSheet.swift": 1,
         "Views/MainWindow.swift": 5,
         "Views/OtherAppImportSheet.swift": 1,
-        "Views/ProviderConnectionsView.swift": 2,
+        "Views/ProviderConnectionsView.swift": 1,
         "Views/Remote/RemoteHostWindow.swift": 1,
         "Views/Remote/RemoteSchedules+Editing.swift": 3,
         "Views/Remote/RemoteTaskActionAlerts.swift": 2,

@@ -2,10 +2,31 @@ import Foundation
 
 @MainActor
 struct AccountAddition {
-    static let piProviders: [(id: String, title: String)] = [
-        ("anthropic", "Anthropic"), ("openai-codex", "OpenAI / ChatGPT"), ("github-copilot", "GitHub Copilot"),
-        ("openai", "OpenAI API"), ("google", "Google Gemini"), ("openrouter", "OpenRouter")
+    struct Provider: Identifiable, Equatable, Sendable {
+        let id: String
+        let title: String
+    }
+
+    static let piProviders = [
+        Provider(id: "anthropic", title: "Anthropic"), Provider(id: "openai-codex", title: "OpenAI / ChatGPT"),
+        Provider(id: "github-copilot", title: "GitHub Copilot"), Provider(id: "openai", title: "OpenAI API"),
+        Provider(id: "google", title: "Google Gemini"), Provider(id: "openrouter", title: "OpenRouter")
     ]
+
+    static func providers(toConnect choice: AccountChoice) -> [Provider] {
+        guard choice.harness == .pi, choice.connection?.providerID == nil else { return [] }
+        let chosen = choice.snapshot?.providerID.map { Provider(id: $0, title: $0) }
+        return piProviders + [chosen].compactMap { $0 }.filter { chosen in !piProviders.contains { $0.id == chosen.id } }
+    }
+
+    static func connection(signingInTo provider: String?, for harness: HarnessKind,
+                           _ connection: ProviderConnection?) -> ProviderConnection? {
+        guard harness == .pi, provider != nil || connection?.providerID == nil,
+              let provider = provider ?? HarnessAccountBroker.piConfiguredProvider(homePath: connection?.homePath)
+        else { return connection }
+        return ProviderConnection(id: connection?.id ?? "pi-configured", name: connection?.name ?? "Pi", harness: .pi,
+                                  providerID: provider, homePath: connection?.homePath, credentialSelector: nil)
+    }
 
     var harness: HarnessKind
     var name = ""

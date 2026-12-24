@@ -156,7 +156,7 @@ extension AccountListEntry {
 
 enum AccountRowAction: Equatable {
     case choose
-    case connect
+    case connect(provider: String? = nil)
     case renew
     case cancelSignIn
     case assign(Bool)
@@ -291,7 +291,15 @@ final class AccountEntryView {
         } else if state.connects, !state.isSigningIn {
             let title = choice.needsProvider ? "Choose provider"
                 : AccountConnectionPresentation.usesProviderLanguage(choice.harness) ? "Connect" : "Sign in"
-            let connect = button(L10n.string(title)) { perform(.connect, choice) }
+            let providers = AccountAddition.providers(toConnect: choice)
+            let connect = button(L10n.string(title)) { if providers.isEmpty { perform(.connect(), choice) } }
+            if !providers.isEmpty {
+                let menu = ProviderMenu.make(providers, chosen: choice.snapshot?.providerID) {
+                    perform(.connect(provider: $0), choice)
+                }
+                follow(menu)
+                connect.flyout = menu
+            }
             try? AutomationProperties.setName(connect, L10n.format("Sign in with %@", choice.harness.displayName))
             place(connect, column: 2)
         }

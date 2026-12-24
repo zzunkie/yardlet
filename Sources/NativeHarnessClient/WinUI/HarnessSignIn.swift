@@ -83,14 +83,15 @@ final class HarnessSignIn {
 
     func start(_ harness: HarnessKind) { start(target(harness)) }
 
-    func start(_ choice: AccountChoice, email: String? = nil) {
-        perform(for: choice) { await $0.run(choice, email: email) }
+    func start(_ choice: AccountChoice, email: String? = nil, provider: String? = nil) {
+        let connection = AccountAddition.connection(signingInTo: provider, for: choice.harness, choice.connection)
+        perform(for: choice) { await $0.run(choice, as: connection, email: email) }
     }
 
     func signOut(_ choice: AccountChoice, signsInAfter: Bool = false) {
         perform(for: choice) {
             guard await $0.runSignOut(choice), signsInAfter else { return }
-            await $0.run(choice, email: nil)
+            await $0.run(choice, as: choice.connection, email: nil)
         }
     }
 
@@ -107,8 +108,8 @@ final class HarnessSignIn {
         }
     }
 
-    private func broker(for choice: AccountChoice) -> HarnessAccountBroker {
-        choice.connection.map { HarnessAccountBroker(connection: $0) }
+    private func broker(for connection: ProviderConnection?) -> HarnessAccountBroker {
+        connection.map { HarnessAccountBroker(connection: $0) }
             ?? HarnessAccountBroker(codexEnvironmentManager: model.codexEnvironmentManager)
     }
 
@@ -124,7 +125,8 @@ final class HarnessSignIn {
     private func runSignOut(_ choice: AccountChoice) async -> Bool {
         let harness = choice.harness
         guard let executable = model.runtimeSelections.selectedURL(for: harness),
-              let command = await broker(for: choice).logoutCommand(for: harness, executableURL: executable) else { return false }
+              let command = await broker(for: choice.connection).logoutCommand(for: harness, executableURL: executable)
+        else { return false }
         log.write("sign-out: \(harness.rawValue)")
         guard let console = try? WindowsSignInConsole.open(command) else {
             log.write("sign-out window failed")
@@ -137,7 +139,21 @@ final class HarnessSignIn {
         return !isSignedIn(choice)
     }
 
-    private func run(_ choice: AccountChoice, email: String?) async {
+    private func hasSignedIn(_ choice: AccountChoice, as connection: ProviderConnection?) async -> Bool {
+        let harness = choice.harness, connections = model.connections
+        guard let connection, connection.providerID != choice.connection?.providerID,
+              let descriptor = HarnessCatalog.descriptor(for: harness) else {
+            await recheck(choice)
+            return isSignedIn(choice)
+        }
+        let read = connection.homePath == nil ? connections.beginRead(ofDefault: harness) : nil
+        let snapshot = await connections.readDefault(
+            descriptor, executableURL: model.runtimeSelections.selectedURL(for: harness), connection: connection, authOnly: true)
+        if let read { connections.finishRead(read, with: snapshot) }
+        return snapshot.state == .signedIn
+    }
+
+    private func run(_ choice: AccountChoice, as connection: ProviderConnection?, email: String?) async {
         let harness = choice.harness, id = choice.id
         guard let executable = model.runtimeSelections.selectedURL(for: harness) else {
             phases[id] = .notSignedIn(L10n.format("%@ is not available in Yardlet.", harness.displayName))
@@ -167,7 +183,8 @@ final class HarnessSignIn {
                 log.write("browser sign-in unavailable: \(reason ?? "")")
             }
         }
-        guard let command = await broker(for: choice).loginCommand(for: harness, executableURL: executable, email: email) else {
+        guard let command = await broker(for: connection).loginCommand(for: harness, executableURL: executable,
+                                                                       email: email) else {
             phases[id] = .notSignedIn(nil)
             return
         }
@@ -186,8 +203,7 @@ final class HarnessSignIn {
             try? await Task.sleep(for: .seconds(2))
             let ended = console.hasEnded
             guard ended || staysOpen else { continue }
-            await recheck(choice)
-            if isSignedIn(choice) { return await finish(choice) }
+            if await hasSignedIn(choice, as: connection) { return await finish(choice) }
             if ended {
                 phases[id] = .notSignedIn(nil)
                 return
@@ -199,6 +215,22 @@ final class HarnessSignIn {
         if !isSignedIn(choice) { await recheck(choice) }
         phases[choice.id] = .signedIn
         log.write("signed in: \(choice.harness.rawValue)")
+    }
+}
+
+@MainActor
+enum ProviderMenu {
+    static func make(_ providers: [AccountAddition.Provider], chosen: String?,
+                     choose: @escaping @MainActor (String) -> Void) -> MenuFlyout {
+        let menu = MenuFlyout()
+        for provider in providers {
+            let item = ToggleMenuFlyoutItem()
+            item.text = provider.title
+            item.isChecked = provider.id == chosen
+            item.click.addHandler { _, _ in choose(provider.id) }
+            menu.items.append(item)
+        }
+        return menu
     }
 }
 

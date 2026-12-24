@@ -297,7 +297,7 @@ final class HarnessAccountSettings {
     private func perform(_ action: AccountRowAction, on choice: AccountChoice) {
         switch action {
         case .choose: connections.choose(choice)
-        case .connect: computer?.signIn.start(choice, email: choice.signInEmail)
+        case let .connect(provider): computer?.signIn.start(choice, email: choice.signInEmail, provider: provider)
         case .renew: computer?.signIn.start(choice, email: choice.snapshot?.accountLabel)
         case .cancelSignIn: computer?.signIn.cancel(choice)
         case let .assign(included): connections.setInAutomaticAssignment(included, for: choice)
