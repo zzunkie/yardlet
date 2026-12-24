@@ -276,6 +276,7 @@ final class TaskSurfacePane {
         actions.reveal = { WindowsFileExplorer.reveal($0) }
         actions.openFile = { WindowsFileExplorer.openOrReveal($0) }
         actions.openChanges = { [weak self] in self?.openChanges() }
+        actions.openBrowserTab = { [weak self] in self?.model.showBrowserTab($0, under: session.id) }
         if TaskAccountSwitch.supports(session.harness) {
             actions.chooseAccount = { [weak self] in self?.window.actions()?.chooseAccount(session.id) }
         }

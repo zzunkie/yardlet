@@ -8,6 +8,7 @@ struct RailActions {
     var openFile: @MainActor (URL) -> Void = { _ in }
     var reveal: (@MainActor (URL) -> Void)?
     var openChanges: (@MainActor () -> Void)?
+    var openBrowserTab: (@MainActor (UUID) -> Void)?
     var chooseAccount: (@MainActor () -> Void)?
     var chooseOption: @MainActor (_ id: String, _ value: String, _ apply: ComposerApplyPath) -> Void = { _, _, _ in }
     var compact: ContextUsageDetails.Compact?

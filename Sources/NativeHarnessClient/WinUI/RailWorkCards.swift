@@ -263,7 +263,7 @@ extension RailCards {
     }
 
     func preview(_ preview: SessionRailPreview) -> UIElement? {
-        guard case let .computer(frame) = preview.source else { return nil }
+        guard case let .computer(frame) = preview.source else { return browserPreview(preview) }
         let picture = ConversationPicture(key: frame.id, name: preview.title, source: .data(frame.data))
         let image = Border()
         image.child = ConversationImages.tile(at: 0, of: [picture])
@@ -274,5 +274,14 @@ extension RailCards {
         let stack = Self.stack([image, caption], spacing: 8)
         try? AutomationProperties.setName(stack, L10n.format("%@ preview", preview.title))
         return stack
+    }
+
+    private func browserPreview(_ preview: SessionRailPreview) -> UIElement? {
+        guard let picture = browserPicture, let tab = AppBrowser.shared.agentTab(of: reading.session.id) else { return nil }
+        ticks.add(eachSecond: true) { [weak picture] in picture?.tick() }
+        let key = tab.key
+        var open: (@MainActor () -> Void)?
+        if let openTab = actions.openBrowserTab { open = { openTab(key) } }
+        return picture.show(tab, preview: preview, open: open)
     }
 }

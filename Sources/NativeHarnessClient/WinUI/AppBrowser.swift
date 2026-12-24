@@ -27,6 +27,8 @@ final class AppBrowser {
             self.host = host
             return host
         }
+        client.onAgentActivity = { BrowserAgentUse.shared.noteUse(session: $0, tab: $1) }
+        client.onTabClosed = { BrowserAgentUse.shared.tabClosed($0) }
         client.profileForSession = { [unowned self] in self.profiles.profile(for: $0) }
         client.openingProfileForSession = { [unowned self] in self.profiles.opening(for: $0) }
         client.profileSummary = { [unowned self] in self.profiles.summary(for: $0) }
@@ -49,6 +51,11 @@ final class AppBrowser {
         client.mutesAgentTabs = BrowserAgentMutePreference.isOn()
         client.memorySaverLevel = MemorySaverPreference.level()
         client.isMemorySaverOn = MemorySaverPreference.isOn()
+    }
+
+    func agentTab(of session: UUID) -> BrowserTab? {
+        guard let used = BrowserAgentUse.shared.tabs[session] else { return nil }
+        return client.tabs(forSession: session).first { $0.id == used }
     }
 
     func chooseProfile(_ choice: BrowserTaskProfiles.Choice, for session: UUID) {

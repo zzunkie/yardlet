@@ -25,6 +25,7 @@ final class RailPane {
     private var reading: RailFeed.Reading?
     private var showsAll: Set<SessionRailCardKind> = []
     private let requestCards = RailRequestCards()
+    private let browserPicture = RailBrowserPicture()
     private var clock: (eachSecond: Bool, task: Task<Void, Never>)?
 
     init(preferences: SessionRailPreferenceStore, workspaces: TaskWorkspaceStore, log: QAEventLog,
@@ -77,14 +78,17 @@ final class RailPane {
             card.show(.init(rollup: content.rollup(kind), meter: content.meter(kind), isFolded: isFolded))
             guard !isFolded, card.drawn.map({ !RailCards.isSame(kind, $0, reading) }) ?? true else { continue }
             if kind == .settings, actions.chips.holdsForMenu(), card.drawn != nil { continue }
+            if kind == .preview { card.put(nil, drawing: nil) }
             card.ticks.clear()
             var body = RailCards(reading: reading, actions: actions, ticks: card.ticks, showsAll: showsAll.contains(kind))
             body.showAll = { [weak self] in self?.showAll(kind, $0) }
             body.requestCards = requestCards
+            body.browserPicture = browserPicture
             let held = kind == .agents ? requestCards.heldFocus : []
             card.put(body.element(kind), drawing: reading)
             for focus in held { focus.restore() }
         }
+        if !kinds.contains(.preview) || folds.isFolded(.preview) { browserPicture.hide() }
         if kinds != order {
             order = kinds
             stack.children.clear()
@@ -173,10 +177,18 @@ final class RailPane {
         draw()
     }
 
+    var isPaused = false {
+        didSet {
+            guard isPaused != oldValue else { return }
+            runClock()
+            if !isPaused { tick(halfMinute: true) }
+        }
+    }
+
     private func runClock() {
         let ticks = order.compactMap { cards[$0]?.ticks }
         let eachSecond = ticks.contains { !$0.everySecond.isEmpty }
-        guard view.isLoaded, eachSecond || ticks.contains(where: { !$0.everyHalfMinute.isEmpty }) else { return stopClock() }
+        guard view.isLoaded, !isPaused, eachSecond || ticks.contains(where: { !$0.everyHalfMinute.isEmpty }) else { return stopClock() }
         guard clock?.eachSecond != eachSecond else { return }
         stopClock()
         clock = (eachSecond, Task { [weak self] in

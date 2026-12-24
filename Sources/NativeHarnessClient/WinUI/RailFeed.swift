@@ -123,13 +123,20 @@ final class RailFeed: RailSource {
             childTasks: model.railChildTasks(of: id), backgroundTerminals: terminals,
             sessionJobs: model.sessionJobs(of: id),
             schedules: model.scheduledTasks.schedules(continuing: id),
-            preview: frame.map { SessionRailPreview(source: .computer($0), caption: L10n.string("Computer use")) },
+            preview: browserPreview(of: id, isRunning: isRunning)
+                ?? frame.map { SessionRailPreview(source: .computer($0), caption: L10n.string("Computer use")) },
             suggestionResolution: resolution.map { read in { id in MainActor.assumeIsolated { read(id) } } })
         var progress: [String: TaskSuggestionStore.Progress] = [:]
         for suggestion in content.suggestions { progress[suggestion.id] = suggestions?.progress(suggestion.id) }
         return Reading(session: session, options: options, content: content,
                        preferences: model.sessionRailPreferences.preferences, isAttached: model.isAttached(id),
                        suggestionProgress: progress, stopping: controls.state(in: id.uuidString).stopping)
+    }
+
+    private func browserPreview(of id: SessionRecord.ID, isRunning: Bool) -> SessionRailPreview? {
+        guard AppBrowser.isAvailable, let tab = AppBrowser.shared.agentTab(of: id) else { return nil }
+        let shown = TaskSurfaceNavigationProjection.browserKey(inTab: model.taskWorkspaces.state(for: id).panels.trailingSurfaceID)
+        return .browser(tab: tab.id, title: tab.title, isTurnRunning: isRunning, panelShowsBrowser: shown == tab.key)
     }
 
     private func followPullRequest(of session: SessionRecord) {

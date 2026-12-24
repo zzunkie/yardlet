@@ -76,6 +76,7 @@ final class RailFrame {
     func setPaused(_ paused: Bool) {
         guard paused != isPaused else { return }
         isPaused = paused
+        pane.isPaused = paused
         followTask()
     }
 

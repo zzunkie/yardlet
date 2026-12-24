@@ -451,7 +451,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `PullRequestDetailCenter`, as on the Mac (`WinUI/RailPullRequest.swift`). An agent opens its conversation beside the task and
   a background command its output (see below). While the rail is off screen, or a card of running work is hidden,
   a bar above the message box says how many run and unfolds into their list (`WinUI/BackgroundTasksTray.swift`).
-  A card is dragged by its header onto the card it should stand above.
+  A card is dragged by its header onto the card it should stand above. While an agent uses a tab of the
+  task's browser and the panel doesn't show it, the preview card has the page's picture with a click that opens the tab
+  (`WinUI/RailBrowserPicture.swift`). The Mac draws the tab's own surface there; here Yardlet asks the page for a small
+  picture every two seconds, or six while the agent rests, and none while the window is unseen.
 - **Subagents.** A subagent in a conversation has the Mac's card (`WinUI/ConversationAgentCard.swift`): its state,
   input and output, and buttons that open its conversation, move it to the background and stop it. Conversations and
   outputs open in the side panel in place of Review or Files, which come back when they close
