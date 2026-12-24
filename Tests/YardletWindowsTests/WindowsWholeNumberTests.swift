@@ -30,6 +30,16 @@ final class WindowsWholeNumberTests: XCTestCase {
         XCTAssertEqual([BrowserAgentTools.format(12), BrowserAgentTools.format(-0.5)], ["12", "-0.5"])
     }
 
+    func testTheTokenCountsOfALogMayBeAnyNumber() throws {
+        let line = """
+            {"type":"assistant","timestamp":"2026-12-25T10:00:00Z","message":{"model":"a","usage":{"input_tokens":9e18,\
+            "cache_read_input_tokens":9223372036854775807,"cache_creation_input_tokens":-9e18,"output_tokens":12}}}
+            """
+        let request = try XCTUnwrap(ClaudeUsageReader.requests(in: [Data(line.utf8)]).first)
+        XCTAssertEqual([request.freshInput, request.cacheRead, request.cacheWrite, request.output], [1 << 50, 1 << 50, 0, 12])
+        XCTAssertEqual(request.prompt, 1 << 51)
+    }
+
     func testALimitsWindowMayBeAnyLength() {
         XCTAssertEqual(CodexStatusProjection.windowLabel(minutes: 300), L10n.format("%lldh limit", Int64(5)))
         XCTAssertEqual(CodexStatusProjection.windowLabel(minutes: 43_200), L10n.format("%lldmo limit", Int64(1)))
