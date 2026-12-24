@@ -73,6 +73,8 @@ final class ConversationTimeline {
     private var finds: [String: ConversationFindModel] = [:]
     private var find = ConversationFindModel()
     private var findGeneration = 0
+    private var focusedText: TextBlock?
+    private static let longestSearch = 500
     private var scrolledTo: ConversationFindScrollRequest?
     private let marks = ConversationTurnMarks()
     private let latest = ConversationLatestButton()
@@ -135,6 +137,8 @@ final class ConversationTimeline {
         stack.children.append(turnsPanel)
         history.viewChanged.addHandler { [weak self] _, args in self?.scrolled(isMoving: args?.isIntermediate == true) }
         stack.pointerWheelChanged.addHandler { [weak self] _, _ in self?.topLoading.readerBeganScrolling() }
+        stack.gotFocus.addHandler { [weak self] _, args in self?.focusedText = args?.originalSource as? TextBlock }
+        stack.lostFocus.addHandler { [weak self] _, _ in self?.focusedText = nil }
         followFind()
         CodeFont.shared.follow(self) { [weak self] in
             guard let self, let shown = self.shown else { return }
@@ -145,7 +149,8 @@ final class ConversationTimeline {
 
     func openFind(returnFocus: @escaping @MainActor () -> Void) -> Bool {
         guard conversationID != nil, let shown else { return false }
-        find.open {
+        let words = focusedText?.selectedText ?? ""
+        find.open(selection: words.utf16.count <= Self.longestSearch ? words : nil) {
             returnFocus()
             return true
         }

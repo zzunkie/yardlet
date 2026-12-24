@@ -10,6 +10,8 @@ final class ConversationFindBar {
     private let results = Grid()
     private let status = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary,
                                                 selectable: false, wraps: false)
+    private let glass = ConversationStyle.icon("\u{E721}", size: 12)
+    private let searching = ConversationStyle.spinner()
     private let previous: Button
     private let next: Button
     private var find: ConversationFindModel?
@@ -35,9 +37,11 @@ final class ConversationFindBar {
         top.columnSpacing = 8
         top.padding = Thickness(left: 14, top: 0, right: 8, bottom: 0)
         SidebarStyle.columns(top, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        let glass = ConversationStyle.icon("\u{E721}", size: 12)
         glass.verticalAlignment = .center
         top.children.append(glass)
+        searching.visibility = .collapsed
+        try? AutomationProperties.setName(searching, L10n.string("Searching"))
+        top.children.append(searching)
         SidebarStyle.styleSearch(field, cornerRadius: 6, fill: WindowsTheme.elevated)
         for state in ["", "PointerOver", "Focused"] {
             _ = field.resources?.insert("TextControlBackground\(state)", ComposerParts.clear)
@@ -118,8 +122,8 @@ final class ConversationFindBar {
         guard let find else { return }
         generation += 1
         let current = generation
-        let (isPresented, query, words, hasMatches, focus) = withObservationTracking {
-            (find.isPresented, find.query, find.statusText, find.hasMatches, find.focusRequest)
+        let (isPresented, query, words, hasMatches, focus, isSearching) = withObservationTracking {
+            (find.isPresented, find.query, find.statusText, find.hasMatches, find.focusRequest, find.isSearching)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -128,6 +132,8 @@ final class ConversationFindBar {
         }
         view.visibility = isPresented ? .visible : .collapsed
         if field.text != query { field.text = query }
+        glass.visibility = isSearching ? .collapsed : .visible
+        searching.visibility = isSearching ? .visible : .collapsed
         results.visibility = find.normalizedQuery.isEmpty ? .collapsed : .visible
         if status.text != words { status.text = words }
         previous.isEnabled = hasMatches
