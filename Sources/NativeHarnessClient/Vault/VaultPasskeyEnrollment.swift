@@ -46,7 +46,7 @@ enum VaultPasskeyEnrollment {
         if matching.count == 1, let only = matching.first {
             item = only
             guard let saved = try? await vault.trustedSecret(of: only) else {
-                return .failed(L10n.string("Yardlet could not read this sign-in from the keychain."))
+                return .failed(HostWords.passwordUnreadable)
             }
             secret = saved
         } else {

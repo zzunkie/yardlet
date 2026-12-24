@@ -1306,6 +1306,7 @@
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "エージェントが読み取る内容から、API キー、トークン、秘密鍵のような値を隠します。オフにすると、それらはタスクの履歴にも残ります。";
 "turn off hiding keys and tokens from agents" = "エージェントからキーとトークンを隠す機能をオフにする";
 "Always on in a build that is not team-signed." = "チーム署名のないビルドでは常にオンになります。";
+"Always on until Windows Hello is set up." = "Windows Hello を設定するまでは常にオンになります。";
 "Web content" = "Web コンテンツ";
 "Download finished" = "ダウンロード完了";
 "Chromium could not start: %@" = "Chromium を起動できませんでした: %@";
@@ -2977,6 +2978,7 @@
 "Passwords" = "パスワード";
 "Password manager for agents" = "エージェント用パスワードマネージャ";
 "Available in team-signed builds of Yardlet." = "チーム署名された Yardlet ビルドで利用できます。";
+"Set up Windows Hello in Windows' settings to save passwords." = "パスワードを保存するには、Windows の設定で Windows Hello を設定してください。";
 "Import File…" = "ファイルを読み込む…";
 "Add sign-in" = "サインイン情報を追加";
 "Imported %lld sign-ins." = "%lld 件のサインイン情報を読み込みました。";
@@ -3040,6 +3042,10 @@
 "Refused" = "拒否";
 "Delete “%@”?" = "「%@」を削除しますか？";
 "Yardlet could not read this sign-in from the keychain." = "Yardlet はこのサインイン情報を Keychain から読み取れませんでした。";
+"Yardlet could not read this saved password." = "保存済みのこのパスワードを読み取れませんでした。";
+"Windows Hello was set up again, so the saved passwords can't be opened. Delete all passwords to start over." = "Windows Hello が再設定されたため、保存済みのパスワードを開けません。すべてのパスワードを削除して、最初からやり直してください。";
+"Windows Hello didn't confirm, so your passwords stay locked." = "Windows Hello で確認できなかったため、パスワードはロックされたままです。";
+"Yardlet could not open this sign-in. Try again and confirm with Windows Hello." = "このサインイン情報を開けませんでした。もう一度試して、Windows Hello で確認してください。";
 "Update" = "更新";
 "Yardlet's password manager filled a sign-in for the agent" = "Yardlet のパスワードマネージャがエージェントの代わりにサインイン情報を入力しました";
 "Fill a saved sign-in" = "保存済みのサインイン情報を入力";

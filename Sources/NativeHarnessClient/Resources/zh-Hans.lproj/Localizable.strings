@@ -1306,6 +1306,7 @@
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "在代理读取的内容中隐藏类似 API 密钥、令牌或私钥的值。关闭后，这些值也会保留在任务历史记录中。";
 "turn off hiding keys and tokens from agents" = "关闭对代理隐藏密钥和令牌";
 "Always on in a build that is not team-signed." = "在未经团队签名的构建版本中始终开启。";
+"Always on until Windows Hello is set up." = "在设置 Windows Hello 之前始终开启。";
 "Web content" = "网页内容";
 "Download finished" = "下载已完成";
 "Chromium could not start: %@" = "无法启动 Chromium：%@";
@@ -2977,6 +2978,7 @@
 "Passwords" = "密码";
 "Password manager for agents" = "面向代理的密码管理器";
 "Available in team-signed builds of Yardlet." = "仅在团队签名的 Yardlet 构建版本中可用。";
+"Set up Windows Hello in Windows' settings to save passwords." = "要保存密码，请先在 Windows 设置中设置 Windows Hello。";
 "Import File…" = "导入文件…";
 "Add sign-in" = "添加登录信息";
 "Imported %lld sign-ins." = "已导入 %lld 条登录信息。";
@@ -3040,6 +3042,10 @@
 "Refused" = "已拒绝";
 "Delete “%@”?" = "要删除“%@”吗？";
 "Yardlet could not read this sign-in from the keychain." = "Yardlet 无法从 Keychain 读取此登录信息。";
+"Yardlet could not read this saved password." = "Yardlet 无法读取这个已保存的密码。";
+"Windows Hello was set up again, so the saved passwords can't be opened. Delete all passwords to start over." = "Windows Hello 已重新设置，因此无法打开已保存的密码。请删除所有密码后重新开始。";
+"Windows Hello didn't confirm, so your passwords stay locked." = "Windows Hello 未确认，因此你的密码仍处于锁定状态。";
+"Yardlet could not open this sign-in. Try again and confirm with Windows Hello." = "Yardlet 无法打开此登录信息。请重试并使用 Windows Hello 确认。";
 "Update" = "更新";
 "Yardlet's password manager filled a sign-in for the agent" = "Yardlet 的密码管理器已为代理填充登录信息";
 "Fill a saved sign-in" = "填充已保存的登录信息";

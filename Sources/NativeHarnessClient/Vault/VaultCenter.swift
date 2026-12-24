@@ -6,10 +6,18 @@ protocol VaultSecretStoring: Sendable {
     func save(_ secret: VaultSecret, for id: UUID) throws
     func delete(_ id: UUID) throws
     func deleteAll() throws
+    func deleteAll(keeping wallet: VaultWallet?) throws
     func loadWallet() throws -> VaultWallet?
     func saveWallet(_ wallet: VaultWallet?) throws
     func loadShowsCredentials() throws -> Bool
     func saveShowsCredentials(_ shows: Bool) throws
+}
+
+extension VaultSecretStoring {
+    func deleteAll(keeping wallet: VaultWallet?) throws {
+        try deleteAll()
+        try saveWallet(wallet)
+    }
 }
 
 final class InMemoryVaultSecretStore: VaultSecretStoring, @unchecked Sendable {
@@ -264,6 +272,7 @@ final class VaultCenter: ObservableObject {
         var randomBytes: VaultPasswordGenerator.RandomBytes = VaultPasswordGenerator.systemRandomBytes
         var now: () -> Date = Date.init
         var defaults: UserDefaults = .yardlet
+        var isClosed: @Sendable () -> Bool = { false }
     }
 
     static let enabledKey = "Yardlet.vault.enabled"
@@ -345,6 +354,19 @@ final class VaultCenter: ObservableObject {
         }
         preparation = task
         await task.value
+    }
+
+    var isClosed: Bool { environment.isAllowedBuild && environment.isClosed() }
+
+    func open() async throws {
+        for item in items where isClosed { _ = try await store { try $0.load(item.id) } }
+    }
+
+    func secretsOpened() async {
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
+        await prepare()
+        if visibilityRequest == nil, (try? await store { try $0.loadShowsCredentials() }) == true { publishHiding(false) }
+        await linkCodesToTheirSignIns()
     }
 
     func setHidesCredentials(_ hides: Bool) async {
@@ -492,6 +514,12 @@ final class VaultCenter: ObservableObject {
         let confirmation: VaultUse.Confirmation
         switch item.policy {
         case .always where !request.afterAgentScript:
+            if environment.isClosed() {
+                notify(L10n.string("Waiting for you to sign in"),
+                       L10n.format("“%@” is waiting to sign in to %@ with “%@”.",
+                                   describeTask(request.sessionID)?.title ?? L10n.string("A task"), host, item.name),
+                       request.sessionID)
+            }
             confirmation = .always
         case .whileUnlocked where isUnlocked && !request.afterAgentScript:
             confirmation = .unlocked
@@ -522,7 +550,7 @@ final class VaultCenter: ObservableObject {
             return refuse(request, item: item, "“\(item.name)”'s sites or agent use were changed outside Yardlet, so it fills "
                 + "nothing until the person opens it in Yardlet's settings and saves it again.")
         } catch {
-            return refuse(request, item: item, "Yardlet could not read “\(item.name)” from the keychain.")
+            return refuse(request, item: item, "Yardlet could not read “\(item.name)” from \(HostWords.passwordStore).")
         }
         guard isEnabled, stillMatches(item),
               lockAtStart == lockGeneration else {
@@ -1100,10 +1128,7 @@ final class VaultCenter: ObservableObject {
         defer { endChange() }
         let passkeySites = items.filter(\.hasPasskey).flatMap(\.sites)
         let kept = try await readWallet()
-        try await store { store in
-            try store.deleteAll()
-            try store.saveWallet(kept.isEmpty ? nil : kept)
-        }
+        try await store { try $0.deleteAll(keeping: kept.isEmpty ? nil : kept) }
         environment.repository.removeAll()
         items = []
         lock()

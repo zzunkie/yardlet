@@ -55,6 +55,16 @@ enum HostWords {
     }
 
     static var antigravitySignInOwner: String { L10n.string("Windows Credential Manager (Antigravity CLI)") }
+
+    static let passwordStore = "its password store, which opens with Windows Hello"
+
+    static var passwordUnreadable: String {
+        L10n.string("Yardlet could not open this sign-in. Try again and confirm with Windows Hello.")
+    }
+
+    static var passwordsUnavailable: String { L10n.string("Set up Windows Hello in Windows' settings to save passwords.") }
+
+    static var keyHidingFixed: String { L10n.string("Always on until Windows Hello is set up.") }
 #else
     static let kind = "Mac"
 
@@ -109,5 +119,13 @@ enum HostWords {
     }
 
     static var antigravitySignInOwner: String { L10n.string("macOS Keychain (Antigravity CLI)") }
+
+    static let passwordStore = "the keychain"
+
+    static var passwordUnreadable: String { L10n.string("Yardlet could not read this sign-in from the keychain.") }
+
+    static var passwordsUnavailable: String { L10n.string("Available in team-signed builds of Yardlet.") }
+
+    static var keyHidingFixed: String { L10n.string("Always on in a build that is not team-signed.") }
 #endif
 }

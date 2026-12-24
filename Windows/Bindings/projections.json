@@ -122,6 +122,8 @@
     "Windows.Graphics.Imaging.BitmapTransform",
     "Windows.Networking.HostName",
     "Windows.Networking.Sockets.StreamSocket",
+    "Windows.Security.Credentials.KeyCredentialManager",
+    "Windows.Security.Credentials.UI.UserConsentVerifier",
     "Windows.Data.Pdf.PdfDocument",
     "Windows.Data.Pdf.PdfPageRenderOptions",
     "Windows.Media.Core.MediaSource",

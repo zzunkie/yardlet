@@ -1355,6 +1355,7 @@
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history.";
 "turn off hiding keys and tokens from agents" = "turn off hiding keys and tokens from agents";
 "Always on in a build that is not team-signed." = "Always on in a build that is not team-signed.";
+"Always on until Windows Hello is set up." = "Always on until Windows Hello is set up.";
 
 /* In-window browser */
 "Web content" = "Web content";
@@ -3078,6 +3079,7 @@
 "Passwords" = "Passwords";
 "Password manager for agents" = "Password manager for agents";
 "Available in team-signed builds of Yardlet." = "Available in team-signed builds of Yardlet.";
+"Set up Windows Hello in Windows' settings to save passwords." = "Set up Windows Hello in Windows' settings to save passwords.";
 "Import File…" = "Import File…";
 "Add sign-in" = "Add sign-in";
 "Imported %lld sign-ins." = "Imported %lld sign-ins.";
@@ -3141,6 +3143,10 @@
 "Refused" = "Refused";
 "Delete “%@”?" = "Delete “%@”?";
 "Yardlet could not read this sign-in from the keychain." = "Yardlet could not read this sign-in from the keychain.";
+"Yardlet could not read this saved password." = "Yardlet could not read this saved password.";
+"Windows Hello was set up again, so the saved passwords can't be opened. Delete all passwords to start over." = "Windows Hello was set up again, so the saved passwords can't be opened. Delete all passwords to start over.";
+"Windows Hello didn't confirm, so your passwords stay locked." = "Windows Hello didn't confirm, so your passwords stay locked.";
+"Yardlet could not open this sign-in. Try again and confirm with Windows Hello." = "Yardlet could not open this sign-in. Try again and confirm with Windows Hello.";
 
 /* Vault in the browser panel */
 "Update" = "Update";

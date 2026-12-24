@@ -1,0 +1,261 @@
+import Crypto
+import Foundation
+import WinSDK
+import XCTest
+@testable import NativeHarnessClient
+
+private typealias UUID = Foundation.UUID
+
+final class WindowsVaultTests: XCTestCase {
+    private var directory: URL!
+
+    override func setUpWithError() throws {
+        directory = FileManager.default.temporaryDirectory.appending(path: "yardlet-vault-\(UUID().uuidString)",
+                                                                    directoryHint: .isDirectory)
+    }
+
+    override func tearDownWithError() throws {
+        try? FileManager.default.removeItem(at: directory)
+    }
+
+    private func names() -> [String] {
+        ((try? FileManager.default.contentsOfDirectory(atPath: directory.nativePath)) ?? []).sorted()
+    }
+
+    func testSecretsComeBackOnlyWithTheSameKey() throws {
+        let keys = FakeKeys(), id = UUID()
+        let store = WindowsVaultSecretStore(directory: directory, keys: keys)
+        XCTAssertFalse(store.isOpen)
+        XCTAssertNil(try store.load(id))
+        XCTAssertEqual(keys.asked, [])
+        try store.save(VaultSecret(password: "correct horse"), for: id)
+        XCTAssertEqual(keys.asked, [true])
+        XCTAssertTrue(store.isOpen)
+        XCTAssertEqual(try store.load(id)?.password, "correct horse")
+        XCTAssertEqual(keys.asked, [true])
+        XCTAssertEqual(names(), ["\(id.uuidString).sealed", "key.json"])
+        for name in names() {
+            let data = try Data(contentsOf: directory.appending(path: name))
+            XCTAssertNil(data.range(of: Data("correct horse".utf8)))
+        }
+
+        let later = WindowsVaultSecretStore(directory: directory, keys: keys)
+        XCTAssertEqual(try later.load(id)?.password, "correct horse")
+        XCTAssertEqual(keys.asked, [true, false])
+
+        let other = WindowsVaultSecretStore(directory: directory, keys: FakeKeys())
+        XCTAssertThrowsError(try other.load(id)) { XCTAssertEqual($0 as? WindowsVaultSecretStore.Failure, .otherKey) }
+        XCTAssertThrowsError(try other.save(VaultSecret(password: "new"), for: UUID()))
+        XCTAssertFalse(other.isOpen)
+    }
+
+    func testARefusedConfirmationKeepsTheStoreClosed() throws {
+        let keys = FakeKeys(), id = UUID()
+        try WindowsVaultSecretStore(directory: directory, keys: keys).save(VaultSecret(password: "one"), for: id)
+        keys.refuses = true
+        let store = WindowsVaultSecretStore(directory: directory, keys: keys)
+        XCTAssertThrowsError(try store.load(id)) { XCTAssertEqual($0 as? WindowsVaultSecretStore.Failure, .notConfirmed) }
+        XCTAssertFalse(store.isOpen)
+        keys.refuses = false
+        XCTAssertEqual(try store.load(id)?.password, "one")
+    }
+
+    func testOneSecretCannotStandInForAnother() throws {
+        let store = WindowsVaultSecretStore(directory: directory, keys: FakeKeys()), first = UUID(), second = UUID()
+        try store.save(VaultSecret(password: "first"), for: first)
+        try store.save(VaultSecret(password: "second"), for: second)
+        let from = directory.appending(path: "\(first.uuidString).sealed"), to = directory.appending(path: "\(second.uuidString).sealed")
+        try Data(contentsOf: from).write(to: to)
+        XCTAssertEqual(try store.load(first)?.password, "first")
+        XCTAssertThrowsError(try store.load(second)) { XCTAssertEqual($0 as? WindowsVaultSecretStore.Failure, .damaged) }
+    }
+
+    func testALostKeyFileIsNotAnEmptyVault() throws {
+        let store = WindowsVaultSecretStore(directory: directory, keys: FakeKeys()), id = UUID()
+        try store.save(VaultSecret(password: "kept"), for: id)
+        try FileManager.default.removeItem(at: directory.appending(path: "key.json"))
+        let later = WindowsVaultSecretStore(directory: directory, keys: FakeKeys())
+        XCTAssertThrowsError(try later.load(id)) { XCTAssertEqual($0 as? WindowsVaultSecretStore.Failure, .otherKey) }
+        XCTAssertThrowsError(try later.save(VaultSecret(password: "new"), for: UUID()))
+        XCTAssertFalse(names().contains("key.json"))
+        try later.deleteAll()
+        XCTAssertEqual(names(), [])
+        try later.save(VaultSecret(password: "new"), for: id)
+        XCTAssertEqual(try later.load(id)?.password, "new")
+    }
+
+    func testAResetHelloStartsOverOnceNoSignInIsLeft() throws {
+        let id = UUID(), wallet = VaultWallet(addresses: [VaultAddress(name: "Dana")]), before = FakeKeys()
+        let first = WindowsVaultSecretStore(directory: directory, keys: before)
+        try first.save(VaultSecret(password: "old"), for: id)
+        try first.saveWallet(wallet)
+        try first.saveShowsCredentials(true)
+        for isGone in [true, false] {
+            let keys = FakeKeys()
+            keys.isGone = isGone
+            let later = WindowsVaultSecretStore(directory: directory, keys: keys)
+            XCTAssertThrowsError(try later.save(VaultSecret(password: "new"), for: UUID())) {
+                XCTAssertEqual($0 as? WindowsVaultSecretStore.Failure, .otherKey)
+            }
+            XCTAssertEqual(names(), ["\(id.uuidString).sealed", "key.json", "shows-credentials.sealed", "wallet.sealed"])
+        }
+
+        try first.delete(id)
+        let keys = FakeKeys()
+        keys.isGone = true
+        keys.refusesNew = true
+        let later = WindowsVaultSecretStore(directory: directory, keys: keys)
+        XCTAssertThrowsError(try later.save(VaultSecret(password: "new"), for: id)) {
+            XCTAssertEqual($0 as? WindowsVaultSecretStore.Failure, .notConfirmed)
+        }
+        XCTAssertEqual(names(), ["key.json", "shows-credentials.sealed", "wallet.sealed"])
+        XCTAssertEqual(try WindowsVaultSecretStore(directory: directory, keys: before).loadWallet(), wallet)
+        keys.refusesNew = false
+        try later.save(VaultSecret(password: "new"), for: id)
+        XCTAssertEqual(names(), ["\(id.uuidString).sealed", "key.json"])
+        XCTAssertFalse(try later.loadShowsCredentials())
+        let reopened = WindowsVaultSecretStore(directory: directory, keys: keys)
+        XCTAssertEqual(try reopened.load(id)?.password, "new")
+    }
+
+    private func hold(_ name: String) throws -> HANDLE {
+        let handle = directory.appending(path: name).nativePath.withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(GENERIC_READ), 0, nil, DWORD(OPEN_EXISTING), DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
+        let held = try XCTUnwrap(handle)
+        XCTAssertNotEqual(held, INVALID_HANDLE_VALUE)
+        return held
+    }
+
+    func testAFileHeldByAnotherProgramIsNotAMissingOne() throws {
+        let keys = FakeKeys(), store = WindowsVaultSecretStore(directory: directory, keys: keys), id = UUID()
+        let wallet = VaultWallet(addresses: [VaultAddress(name: "Dana")])
+        try store.saveWallet(wallet)
+        let heldWallet = try hold("wallet.sealed")
+        XCTAssertTrue(store.holdsWallet)
+        XCTAssertThrowsError(try store.loadWallet())
+        XCTAssertThrowsError(try store.saveWallet(nil))
+        CloseHandle(heldWallet)
+        XCTAssertEqual(try store.loadWallet(), wallet)
+
+        let heldKey = try hold("key.json"), later = WindowsVaultSecretStore(directory: directory, keys: keys)
+        keys.asked = []
+        XCTAssertThrowsError(try later.save(VaultSecret(password: "new"), for: id))
+        XCTAssertEqual(keys.asked, [])
+        CloseHandle(heldKey)
+        XCTAssertEqual(try later.loadWallet(), wallet)
+        XCTAssertEqual(names(), ["key.json", "wallet.sealed"])
+    }
+
+    @MainActor
+    func testDeletingAllPasswordsKeepsTheWalletWithoutAskingAgain() async throws {
+        let keys = FakeKeys(), secrets = WindowsVaultSecretStore(directory: directory, keys: keys)
+        let item = VaultItem(name: "Example", sites: ["example.com"], username: "dana")
+        let wallet = VaultWallet(addresses: [VaultAddress(name: "Dana")])
+        try secrets.save(VaultSecret(password: "swordfish"), for: item.id)
+        try secrets.saveWallet(wallet)
+        let opened = WindowsVaultSecretStore(directory: directory, keys: keys)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "yardlet-vault-\(UUID().uuidString)"))
+        let center = VaultCenter(environment: VaultCenter.Environment(
+            secrets: opened, repository: InMemoryVaultRepository(items: [item]), hmac: WindowsVault.hmac, isAllowedBuild: true,
+            defaults: defaults, isClosed: { !opened.isOpen }))
+        keys.refuses = true
+        do {
+            _ = try await center.clear()
+            XCTFail("deleted without Windows Hello")
+        } catch {
+            XCTAssertEqual(error as? WindowsVaultSecretStore.Failure, .notConfirmed)
+        }
+        XCTAssertEqual(center.items.count, 1)
+        XCTAssertEqual(names(), ["\(item.id.uuidString).sealed", "key.json", "wallet.sealed"])
+
+        keys.refuses = false
+        keys.refusesNew = true
+        keys.asked = []
+        _ = try await center.clear()
+        XCTAssertEqual(keys.asked, [false])
+        XCTAssertTrue(center.items.isEmpty)
+        XCTAssertEqual(names(), ["key.json", "wallet.sealed"])
+        XCTAssertEqual(try WindowsVaultSecretStore(directory: directory, keys: keys).loadWallet(), wallet)
+        try opened.deleteAll()
+        XCTAssertEqual(names(), [])
+    }
+
+    func testShowingKeysIsRememberedButNotBelievedWhileClosed() throws {
+        let keys = FakeKeys(), store = WindowsVaultSecretStore(directory: directory, keys: keys)
+        try store.saveShowsCredentials(true)
+        XCTAssertTrue(try store.loadShowsCredentials())
+        let later = WindowsVaultSecretStore(directory: directory, keys: keys)
+        keys.asked = []
+        XCTAssertFalse(try later.loadShowsCredentials())
+        XCTAssertEqual(keys.asked, [])
+        try later.save(VaultSecret(password: "opens"), for: UUID())
+        XCTAssertTrue(try later.loadShowsCredentials())
+        try later.deleteAll()
+        XCTAssertTrue(try later.loadShowsCredentials())
+        try later.saveShowsCredentials(false)
+        XCTAssertFalse(try later.loadShowsCredentials())
+        try Data("true".utf8).write(to: directory.appending(path: "shows-credentials.sealed"))
+        XCTAssertThrowsError(try later.loadShowsCredentials())
+    }
+
+    func testTheHeldKeyIsNotInMemoryAsItIs() throws {
+        let key = SymmetricKey(size: .bits256), held = try WindowsHeldKey(key)
+        let plain = key.withUnsafeBytes { Data($0) }
+        XCTAssertEqual(try held.key().withUnsafeBytes { Data($0) }, plain)
+        let kept = try XCTUnwrap(Mirror(reflecting: held).children.first { $0.label == "bytes" }?.value as? [UInt8])
+        XCTAssertNotEqual(Data(kept), plain)
+    }
+
+    @MainActor
+    func testTheCenterOpensTheStoreOnceForAnAgent() async throws {
+        let keys = FakeKeys(), secrets = WindowsVaultSecretStore(directory: directory, keys: keys)
+        let item = VaultItem(name: "Example", sites: ["example.com"], username: "dana")
+        try secrets.save(VaultSecret(password: "swordfish"), for: item.id)
+        let closed = WindowsVaultSecretStore(directory: directory, keys: keys)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "yardlet-vault-\(UUID().uuidString)"))
+        var saved = item
+        saved.hasPassword = true
+        let center = VaultCenter(environment: VaultCenter.Environment(
+            secrets: closed, repository: InMemoryVaultRepository(items: [saved]), hmac: WindowsVault.hmac, isAllowedBuild: true,
+            defaults: defaults, isClosed: { !closed.isOpen }))
+        var notes: [String] = []
+        center.notify = { title, _, _ in notes.append(title) }
+        XCTAssertTrue(center.isClosed)
+        keys.asked = []
+        let request = VaultFillRequest(sessionID: UUID(), itemName: nil, kind: .login, origin: "https://example.com")
+        for _ in 0..<2 {
+            guard case let .success(grant) = await center.authorize(request) else { return XCTFail("refused") }
+            XCTAssertEqual(grant.password, "swordfish")
+        }
+        XCTAssertEqual(keys.asked, [false])
+        XCTAssertEqual(notes.count, 1)
+        XCTAssertFalse(center.isClosed)
+    }
+
+    func testOneTimeCodesMatchThePublishedExamples() {
+        let key = Data("12345678901234567890".utf8), date = Date(timeIntervalSince1970: 59)
+        let sha1 = OneTimeCodeSecret(key: key, digits: 8, period: 30, algorithm: .sha1)
+        XCTAssertEqual(OneTimeCode.code(for: sha1, at: date, hmac: WindowsVault.hmac), "94287082")
+        let sha256 = OneTimeCodeSecret(key: Data("12345678901234567890123456789012".utf8), digits: 8, algorithm: .sha256)
+        XCTAssertEqual(OneTimeCode.code(for: sha256, at: date, hmac: WindowsVault.hmac), "46119246")
+    }
+}
+
+private final class FakeKeys: WindowsVaultKeySource, @unchecked Sendable {
+    var asked: [Bool] = []
+    var refuses = false
+    var refusesNew = false
+    var isGone = false
+    private let key = SymmetricKey(size: .bits256)
+
+    func answer(to challenge: Data, creating: Bool) throws -> Data {
+        asked.append(creating)
+        guard !refuses, !(creating && refusesNew) else { throw WindowsVaultSecretStore.Failure.notConfirmed }
+        guard creating || !isGone else { throw WindowsVaultSecretStore.Failure.otherKey }
+        isGone = false
+        return Data(HMAC<SHA256>.authenticationCode(for: challenge, using: key))
+    }
+
+    func forget() throws {}
+}

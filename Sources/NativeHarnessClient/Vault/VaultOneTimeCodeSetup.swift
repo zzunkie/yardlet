@@ -189,7 +189,7 @@ extension VaultCenter {
         if let requested = item {
             guard let item = items.first(where: { $0.id == requested.id }), item.sites == requested.sites,
                   item.username == requested.username, var secret = try? await trustedSecret(of: item) else {
-                throw VaultRefusal(message: L10n.string("Yardlet could not read this sign-in from the keychain."))
+                throw VaultRefusal(message: HostWords.passwordUnreadable)
             }
             secret.oneTimeCode = setup.secret
             try await saveItem(item, secret: secret)

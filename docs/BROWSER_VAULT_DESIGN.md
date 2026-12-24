@@ -122,6 +122,35 @@ in-memory one), so another store could sit under the same protocol.
   they need a `keychain-access-groups` entitlement and a provisioning profile on the app itself. "Every time" is an
   app-side gate that confirms the person with LocalAuthentication before reading.
 
+### 4.4 On Windows
+
+Windows has no store that opens only to one program: what is sealed for the user's account (DPAPI, the Credential
+Manager) opens to every program of that user, an agent's shell included. The secrets are therefore sealed with a key that
+only the person can bring back.
+
+- Each secret is a file in `~/.yardlet/vault/`, sealed with AES-GCM under one random key and bound to its own name, so one
+  item's file cannot stand in for another's. `key.json` holds that key, sealed with a second key derived (HKDF-SHA256) from
+  the answer of a Windows Hello key to a random challenge. Without the person's PIN, face or finger there is no answer.
+- **Opening:** the first use after Yardlet starts asks for Windows Hello once. The vault then stays open until Yardlet
+  quits, so "Always" works while the person is away. An agent's fill that finds the vault closed notifies the person and
+  waits up to two minutes.
+- While the vault is open, the key is kept encrypted for this process (`CryptProtectMemory`) and is put together only for
+  the moment it is used.
+- The question for that key belongs to the Yardlet window in front, or else to the main window, from Windows 11 24H2 on
+  (`RequestCreateForWindowAsync` and `RequestSignForWindowAsync`, called by hand in `WindowsHelloWindow` since the
+  projection doesn't have them). Earlier Windows takes no window for it, so there it may open behind Yardlet.
+- "Every time" and showing a saved password ask with Windows Hello's own question (`UserConsentVerifier`), which names the
+  reason. It belongs to the Yardlet window in front, or else to the main window. Yardlet lets it come to the front only
+  while Yardlet is there itself. "While unlocked" ends when the PC locks or sleeps.
+- Where Windows Hello isn't set up, the vault stays off and Settings says so.
+- Setting Windows Hello up again (a new PIN after a reset) makes a new key: the saved passwords can't be opened any more,
+  and Settings says that they have to be deleted. An encrypted backup is the way back. Once no sign-in is left, the next
+  password that is saved starts over with a new key.
+- A copied password is left out of the clipboard's history and of its sync, and is cleared after 90 seconds. Agents' keys
+  that paste are refused while the clipboard holds one.
+- What this does not stop: a program of the same user that reads the memory of the running app, or that takes Yardlet's
+  place and asks for Windows Hello itself.
+
 ## 5. Paths that keep values away from the model
 
 ### 5.1 Tools
