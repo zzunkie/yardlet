@@ -545,7 +545,7 @@ final class MainWindow {
         let focused = drawing.split.focusedPane, before = isSplitShown && shown != .other ? panes.drawing?.split : nil
         leaveRemote()
         stopPicker()
-        if !focused.isEmpty { newTask.hide() }
+        if focused.isEmpty { newTask.emphasize(.focused) } else { newTask.hide() }
         homeWorkspace?.release()
         header?.show(nil)
         setBody(panes.area.view)
@@ -797,6 +797,7 @@ final class MainWindow {
         panes.release()
         splits.showNewTask()
         shownItem = .home
+        newTask.emphasize(.alone)
         homeWorkspace.show()
         header?.showHome(homeWorkspace.sidePanel)
         setBody(homeWorkspace.view)

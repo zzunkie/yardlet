@@ -229,6 +229,8 @@ final class NewTaskPane {
         chips.openModelMenu()
     }
 
+    func emphasize(_ emphasis: ComposerCard.Emphasis) { card.emphasis = emphasis }
+
     func focus() {
         try? view.updateLayout()
         _ = try? card.field.focus(.programmatic)
