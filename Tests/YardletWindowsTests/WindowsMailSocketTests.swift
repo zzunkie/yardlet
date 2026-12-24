@@ -154,6 +154,15 @@ final class WindowsMailSocketTests: XCTestCase {
         }
     }
 
+    func testAFolderMayClaimAnyNumberOfMessages() throws {
+        for (number, count) in [("7", 7), ("4294967296", 4_294_967_295), ("18446744073709551615", 4_294_967_295)] {
+            guard case let .untagged(.exists(exists)) = try IMAPResponse.parse(Array("* \(number) EXISTS".utf8)) else {
+                return XCTFail(number)
+            }
+            XCTAssertEqual(exists, count)
+        }
+    }
+
     func testTheMailPageReadsTheServiceFromTheAddress() throws {
         var draft = MailAccountDraft()
         XCTAssertNil(draft.presetID)

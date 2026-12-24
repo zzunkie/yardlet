@@ -255,7 +255,7 @@ enum IMAPResponse: Sendable {
             let number = try parser.number()
             try parser.space()
             switch parser.atom().uppercased() {
-            case "EXISTS": return .exists(Int(clamping: number))
+            case "EXISTS": return .exists(Int(UInt32(clamping: number)))
             case "EXPUNGE": return .expunge(UInt32(clamping: number))
             case "FETCH":
                 try parser.space()
