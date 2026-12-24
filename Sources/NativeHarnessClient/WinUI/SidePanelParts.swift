@@ -12,6 +12,26 @@ enum SidePanelParts {
                                  radius: 6)
     }
 
+    static func backRow() -> (view: Border, button: Button) {
+        let name = L10n.string("Back to conversation"), button = Button()
+        ComposerParts.styleFlat(button)
+        button.height = 26
+        button.padding = Thickness(left: 6, top: 0, right: 8, bottom: 0)
+        button.horizontalAlignment = .left
+        button.content = ConversationStyle.row([
+            ComposerParts.glyph("\u{E76B}", size: 10, color: WindowsTheme.secondaryText),
+            ComposerParts.label(name, size: ConversationStyle.calloutSize, color: WindowsTheme.secondaryText)
+        ])
+        try? AutomationProperties.setName(button, name)
+        let row = Border()
+        row.padding = Thickness(left: 6, top: 5, right: 6, bottom: 5)
+        row.borderBrush = WindowsTheme.separator.brush
+        row.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        row.visibility = .collapsed
+        row.child = button
+        return (row, button)
+    }
+
     static func segment(_ title: String, isOn: Bool, action: @escaping @MainActor () -> Void) -> Button {
         let button = Button()
         ComposerParts.styleFlat(button, rest: isOn ? WindowsTheme.selectedFill.brush : nil)

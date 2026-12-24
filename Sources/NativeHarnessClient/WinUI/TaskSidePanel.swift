@@ -105,6 +105,7 @@ final class TaskSidePanel {
     private let strip = SidePanelStrip(name: L10n.string("Tabs"), addName: L10n.string("Open panel"))
     private let addMenu = MenuFlyout()
     private let body = Grid()
+    private let backRow = SidePanelParts.backRow()
     private let slot = Border()
     private let hostSizes = TaskWorkspaceSizeStore()
     private var hostLayouts: [String: TaskWorkspaceState] = [:]
@@ -193,14 +194,15 @@ final class TaskSidePanel {
         frame.keep = { [weak self] in self?.preferences = $0 }
         frame.onClose = { [weak self] in self?.closeAll() }
         frame.onEnter = { [weak self] in self?.strip.focusShown() }
-        for height in [SidebarStyle.auto, SidebarStyle.star] {
-            let row = RowDefinition()
-            row.height = height
-            body.rowDefinitions.append(row)
+        frame.onPlace = { [weak self] in self?.backRow.view.visibility = $0 == .inPlace ? .visible : .collapsed }
+        for (row, part) in ([backRow.view, strip.view, slot] as [FrameworkElement]).enumerated() {
+            let definition = RowDefinition()
+            definition.height = row == 2 ? SidebarStyle.star : SidebarStyle.auto
+            body.rowDefinitions.append(definition)
+            try? Grid.setRow(part, Int32(row))
+            body.children.append(part)
         }
-        body.children.append(strip.view)
-        try? Grid.setRow(slot, 1)
-        body.children.append(slot)
+        backRow.button.click.addHandler { [weak self] _, _ in self?.closeAll() }
         strip.closePanel = { [weak self] in self?.closeAll() }
         strip.toggleExpansion = { [weak self] in self?.toggleExpansion() }
         strip.perform = { [weak self] action, id in self?.perform(action, on: id) }

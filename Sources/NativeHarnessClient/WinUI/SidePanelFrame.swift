@@ -11,6 +11,7 @@ final class SidePanelFrame {
     var onClose: @MainActor () -> Void = {}
     var onCover: @MainActor (Double) -> Void = { _ in }
     var onEnter: @MainActor () -> Void = {}
+    var onPlace: @MainActor (SidePanelPlacement?) -> Void = { _ in }
     private(set) var hasKeyboard = false
     private var conversationHasKeyboard = false
     private let element: FrameworkElement
@@ -141,6 +142,7 @@ final class SidePanelFrame {
     private func place(_ next: SidePanelPlacement?) {
         guard next != placement else { return }
         placement = next
+        onPlace(next)
         let floats = next?.floats == true
         main.width = next == .inPlace ? SidebarStyle.pixels(0) : SidebarStyle.star
         grip.isEnabled = next == .beside
