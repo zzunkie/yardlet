@@ -420,7 +420,8 @@ final class MainWindow {
             newTab: { [weak self] in
                 self?.comeToFront()
                 self?.showHome()
-            })
+            },
+            splitMenu: { [actions, splits] in actions.splitMenu { splits.activeSplit } })
     }
 
     private func followTabs() {
@@ -480,7 +481,12 @@ final class MainWindow {
             shellBusy: model.shellBusySessionIDs, pinned: splits.pinnedTabs, agentNames: agents?.names ?? [:],
             unreadAgents: Set(model.personalAgentWatch.unread.keys), remoteTasks: remoteTitles)
         return (WindowTabRow.Drawing(tabs: tabs, selection: isShowingTab ? selection : nil,
-                                     canReopenClosed: splits.canReopenClosedTab), true, selection, split, nil, history)
+                                     canReopenClosed: splits.canReopenClosedTab, looks: agentLooks(splits.tabs)),
+                true, selection, split, nil, history)
+    }
+
+    private func agentLooks(_ tabs: [WindowItem]) -> [WindowItem: AgentAvatar.Look] {
+        tabs.reduce(into: [:]) { looks, tab in looks[tab] = tab.personalAgent.flatMap { agents?.look(of: $0) } }
     }
 
     private func connectHistory() {

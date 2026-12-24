@@ -8,6 +8,7 @@ import WinUI
 final class WindowChrome {
     private struct LayerPlace: Equatable {
         var leading: Double
+        var trailing: Double
         var hasTabs: Bool
     }
 
@@ -20,6 +21,7 @@ final class WindowChrome {
     private let titleLayer = Border()
     private let band = Border()
     private let bandLine = Grid()
+    private let lines = [WindowTabShape.line(), WindowTabShape.line(), WindowTabShape.line()]
     private let title = Border()
     private let area = Border()
     private let header: FrameworkElement
@@ -63,11 +65,17 @@ final class WindowChrome {
         surface.children.append(titleLayer)
         SidebarStyle.columns(bandLine, [SidebarStyle.auto, SidebarStyle.star])
         if let leading { bandLine.children.append(leading) }
+        bandLine.children.append(lines[0])
         try? Grid.setColumn(title, 1)
         bandLine.children.append(title)
         title.child = header
         band.child = bandLine
         surface.children.append(band)
+        lines[1].horizontalAlignment = .left
+        lines[2].horizontalAlignment = .right
+        for line in lines { line.visibility = .collapsed }
+        surface.children.append(lines[1])
+        surface.children.append(lines[2])
         for (row, slot) in [(1, area), (2, body), (3, footer)] {
             try? Grid.setRow(slot, Int32(row))
             surface.children.append(slot)
@@ -85,13 +93,16 @@ final class WindowChrome {
     }
 
     private func placeLayer() {
-        let next = LayerPlace(leading: layout.leading, hasTabs: tabs != nil)
+        let next = LayerPlace(leading: layout.leading, trailing: layout.trailing, hasTabs: tabs != nil)
         guard next != layerPlace else { return }
         layerPlace = next
         let isParted = next.leading > 0
         titleLayer.visibility = isParted ? .visible : .collapsed
         titleLayer.margin = Thickness(left: next.leading, top: 0, right: 0, bottom: 0)
         titleLayer.background = next.hasTabs ? SidebarStyle.clear : WindowsTheme.canvas.brush
+        lines[1].width = next.leading
+        lines[2].width = next.trailing
+        for line in lines { line.visibility = next.hasTabs ? .visible : .collapsed }
         let coversTitle = !next.hasTabs && !isParted
         try? Grid.setRow(layer, coversTitle ? 0 : 1)
         try? Grid.setRowSpan(layer, coversTitle ? 4 : 3)
@@ -157,7 +168,6 @@ final class WindowChrome {
         place.isOffered = isOffered
         placeButtons()
         layout.take(leading: isShown && isOffered ? 0 : place.width)
-        placeLayer()
         applyLayout()
     }
 
@@ -176,6 +186,7 @@ final class WindowChrome {
     private func applyLayout() {
         guard !isClosed else { return }
         padding.apply(layout)
+        placeLayer()
     }
 
     static func styleContent(_ content: Border) {

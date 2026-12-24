@@ -2,6 +2,12 @@ import Foundation
 import UWP
 import WinUI
 
+extension PersonalAgentsWindowState {
+    func look(of identity: PersonalAgentIdentity) -> AgentAvatar.Look? {
+        center.agents.first { $0.id == identity }.map { AgentAvatar.Look($0, in: center) }
+    }
+}
+
 @MainActor
 final class AgentAvatar {
     struct Look: Equatable {
