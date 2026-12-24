@@ -19,6 +19,7 @@ final class YardletApp: XamlApplication {
 
     override class func willStart() {
         let timeZone = WindowsTimeZone.adopt()
+        let left = HostSessionEnvironment.detachFromHostSession(keeping: QABackground.isOn ? ["CLAUDE_CONFIG_DIR"] : [])
         if VelopackStart.isHook(CommandLine.arguments) { VelopackStart.run(appliesWaitingUpdate: false) }
         let start = WindowsSingleCopy.start(link: WindowsLinkProtocol.link(in: CommandLine.arguments))
         if start == .handedOver { ExitProcess(0) }
@@ -30,6 +31,7 @@ final class YardletApp: XamlApplication {
         VelopackStart.run(appliesWaitingUpdate: start == .only)
         MainActor.assumeIsolated {
             QAEventLog.shared.write(timeZone)
+            if left > 0 { QAEventLog.shared.write("start: left \(left) variables of an outer session") }
             if let note = start.note { QAEventLog.shared.write(note) }
         }
         let note = WindowsAppRuntimeDeployment.ensure(within: WindowsAppRuntimeDeployment.startLimit)
