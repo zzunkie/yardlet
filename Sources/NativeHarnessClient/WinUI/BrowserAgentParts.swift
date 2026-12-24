@@ -11,6 +11,7 @@ final class BrowserAgentHold {
     private let edge = Grid()
     private let frame = Border()
     private let pill = Border()
+    private let raised = Grid()
     private let shadow = CardShadow(cornerRadius: BrowserAgentHold.pillHeight / 2, fill: WindowsTheme.elevated, look: .pill)
     private let words = ComposerParts.label(L10n.string("The agent is using this tab"), color: WindowsTheme.text)
     private static let pillHeight: Double = 34
@@ -42,7 +43,6 @@ final class BrowserAgentHold {
         pill.padding = Thickness(left: 4, top: 0, right: 5, bottom: 0)
         pill.cornerRadius = ComposerParts.corners(Self.pillHeight / 2)
         pill.background = WindowsTheme.elevated.brush
-        let raised = Grid()
         raised.margin = Thickness(left: 12, top: 0, right: 12, bottom: 16)
         raised.horizontalAlignment = .center
         raised.verticalAlignment = .bottom
@@ -56,8 +56,13 @@ final class BrowserAgentHold {
         }
         view.pointerWheelChanged.addHandler { _, args in args?.handled = true }
         view.sizeChanged.addHandler { [weak self] _, args in
-            self?.words.visibility = Double(args?.newSize.width ?? 0) < 330 ? .collapsed : .visible
+            self?.fit(Double(args?.newSize.width ?? 0))
         }
+    }
+
+    private func fit(_ width: Double) {
+        words.visibility = .visible
+        if HomeRows.width(raised) > width { words.visibility = .collapsed }
     }
 
     func show(_ isHeld: Bool) {
