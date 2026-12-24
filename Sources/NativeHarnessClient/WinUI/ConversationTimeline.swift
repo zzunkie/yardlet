@@ -163,13 +163,15 @@ final class ConversationTimeline {
     }
 
     func openFind(returnFocus: @escaping @MainActor () -> Void) -> Bool {
-        guard conversationID != nil, let shown else { return false }
+        guard conversationID != nil else { return false }
         let words = selection.words
         find.open(selection: words.utf16.count <= Self.longestSearch ? words : nil) {
             returnFocus()
             return true
         }
-        find.updateSource(.conversation(rows?.presentation ?? shown.presentation))
+        if let presentation = rows?.presentation ?? shown?.presentation {
+            find.updateSource(.conversation(presentation))
+        }
         return true
     }
 
