@@ -316,7 +316,9 @@ final class ProviderConnectionStore {
                                           _ isFirstReading: Bool) -> Void)?
     @ObservationIgnored var accountsRoot = CodexEnvironmentPaths.live().yardletRootURL.appending(path: "connections")
     @ObservationIgnored var homeURL = FileManager.default.homeDirectoryForCurrentUser
-    @ObservationIgnored var moveToTrash: (URL) throws -> Void = { try Trash.move($0) }
+    @ObservationIgnored var moveToTrash: @MainActor (URL) async throws -> Void = { url in
+        try await Task.detached(priority: .userInitiated) { try Trash.move(url) }.value
+    }
     private(set) var discoveredHomes: [DiscoveredAccountHome] = []
     private(set) var taskMoves: [String: AccountTaskMove] = [:]
     @ObservationIgnored private var readFailed = false
@@ -763,7 +765,7 @@ final class ProviderConnectionStore {
         try remove(connection)
         let home = URL(filePath: path)
         try ClaudeAccountHome.unlinkShared(home: home)
-        try moveToTrash(home.deletingLastPathComponent())
+        try await moveToTrash(home.deletingLastPathComponent())
     }
 
     private static func write(_ connections: [ProviderConnection], to fileURL: URL) throws {
