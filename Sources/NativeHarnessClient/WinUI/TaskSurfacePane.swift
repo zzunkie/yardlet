@@ -256,7 +256,7 @@ final class TaskSurfacePane {
                 return
             }
             guard let task = await model.task(linkedBy: link) else { return log.write("task link: not found") }
-            log.write("task link: \(task.title)")
+            log.write("task link: \(QAEventLog.masked(task.title))")
             switch place {
             case .newTab: window.actions()?.openInNewTab?(task.id)
             case .splitView: window.actions()?.openInSplitView?(task.id)

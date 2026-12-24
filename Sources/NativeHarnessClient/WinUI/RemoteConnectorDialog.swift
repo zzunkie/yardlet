@@ -342,7 +342,7 @@ extension RemoteConnectorDialog {
                 SettingsGroup.button(L10n.string("Continue")) { [weak self] in self?.reply(true) }
             ])
         ]))
-        log.write("host connector setup: asks about \(confirmation.signInHost)")
+        log.write("host connector setup: asks about \(QAEventLog.masked(confirmation.signInHost))")
     }
 
     private func reply(_ isAllowed: Bool, to id: UUID? = nil) {

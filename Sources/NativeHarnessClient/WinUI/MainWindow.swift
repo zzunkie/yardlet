@@ -572,7 +572,7 @@ final class MainWindow {
             guard let hostModel = directory.model(for: ref.hostID) else {
                 return MissingPaneGuest(L10n.string("This computer is no longer paired."))
             }
-            log.write("pane guest: \(hostModel.name)")
+            log.write("pane guest: \(QAEventLog.masked(hostModel.name))")
             let detail = makeHostDetail(hostModel)
             detail.openElsewhere = { [weak self] next in
                 switch next {
@@ -1212,7 +1212,7 @@ final class MainWindow {
 
     private func showRemoteNewTask(_ hostID: String, folder: URL? = nil) {
         guard let detail = hostDetail(hostID) else { return }
-        log.write("new task host: \(detail.model.name)")
+        log.write("new task host: \(QAEventLog.masked(detail.model.name))")
         follow(.home)
         detail.showNewTask(projectID: folder.flatMap { detail.model.sidebar.projectIDs[$0.standardizedFileURL] })
         presentRemote(hostID, detail: detail)
@@ -1228,7 +1228,7 @@ final class MainWindow {
         detail.choose(session: id)
         presentRemote(hostID, detail: detail)
         sidebar?.choose(.remoteTask(hostID, id))
-        log.write("inline remote: \(detail.model.name)")
+        log.write("inline remote: \(QAEventLog.masked(detail.model.name))")
     }
 
     private func follow(_ item: WindowItem) {
@@ -1327,7 +1327,7 @@ final class MainWindow {
         dialog.place(over: root.xamlRoot)
         Task { [weak self] in
             guard let result = try? await dialog.showAsync()?.get(), result == .primary, let self else { return }
-            self.log.write("remote host removed: \(saved.name)")
+            self.log.write("remote host removed: \(QAEventLog.masked(saved.name))")
             self.windows.forgetHost(hostID)
             await self.directory.forget(hostID)
         }
@@ -1561,7 +1561,7 @@ final class MainWindow {
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
         dialog.place(over: root.xamlRoot)
-        log.write("connector sign-in confirmation: \(confirmation.signInHost)")
+        log.write("connector sign-in confirmation: \(QAEventLog.masked(confirmation.signInHost))")
         guard let result = try? await dialog.showAsync()?.get() else { return false }
         return result == .primary
     }

@@ -364,10 +364,10 @@ final class TaskSidePanel {
             return
         }
         guard workspace.openFileTab(place, in: folder) else {
-            log.write("files: not opened \(url.lastPathComponent)")
+            log.write("files: not opened \(QAEventLog.masked(url.lastPathComponent))")
             return WindowsBeep.refuse()
         }
-        log.write("files: opening \(url.lastPathComponent)")
+        log.write("files: opening \(QAEventLog.masked(url.lastPathComponent))")
         endDetail()
         apply()
         if case let .files(pane) = content { pane.takeKeyboard() }
@@ -455,7 +455,7 @@ final class TaskSidePanel {
         guard let watched = hostPages.watched, watched != before.watched, panels.trailingSurfaceID != watched else { return }
         panels = Navigation.showing(watched, in: panels)
         endDetail()
-        log.write("side panel: browser of \(host.name)")
+        log.write("side panel: browser of \(QAEventLog.masked(host.name))")
     }
 
     func perform(_ command: BrowserPanelCommand) {

@@ -176,11 +176,11 @@ final class HarnessSignIn {
                 phases[id] = nil
                 return
             case let .failed(reason):
-                log.write("sign-in failed: \(reason ?? "")")
+                log.write("sign-in failed: \(QAEventLog.masked(reason ?? ""))")
                 phases[id] = .notSignedIn(reason)
                 return
             case let .unavailable(reason):
-                log.write("browser sign-in unavailable: \(reason ?? "")")
+                log.write("browser sign-in unavailable: \(QAEventLog.masked(reason ?? ""))")
             }
         }
         guard let command = await broker(for: connection).loginCommand(for: harness, executableURL: executable,
@@ -192,7 +192,7 @@ final class HarnessSignIn {
         do {
             console = try WindowsSignInConsole.open(command)
         } catch {
-            log.write("sign-in window failed: \(error.localizedDescription)")
+            log.write("sign-in window failed: \(QAEventLog.masked(error))")
             phases[id] = .notSignedIn(L10n.format("The sign-in window could not open: %@", error.localizedDescription))
             return
         }

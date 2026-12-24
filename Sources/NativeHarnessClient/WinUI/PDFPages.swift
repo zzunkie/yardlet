@@ -191,7 +191,7 @@ final class PDFPages {
             try await bitmap.setSourceAsync(stream)?.get()
             return bitmap
         } catch {
-            QAEventLog.shared.write("files pdf: page \(next.page + 1) not drawn: \(error)")
+            QAEventLog.shared.write("files pdf: page \(next.page + 1) not drawn: \(QAEventLog.masked(error))")
             return nil
         }
     }

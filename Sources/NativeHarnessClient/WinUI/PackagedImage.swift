@@ -68,7 +68,7 @@ enum PackagedImage {
             try await bitmap.setSourceAsync(WindowsStreams.stream(data))?.get()
             return true
         } catch {
-            QAEventLog.shared.write("image not read: \(data.count) bytes: \(error)")
+            QAEventLog.shared.write("image not read: \(data.count) bytes: \(QAEventLog.masked(error))")
             return false
         }
     }
@@ -101,7 +101,7 @@ enum PackagedImage {
             try await bitmap.setSourceAsync(stream)?.get()
             return true
         } catch {
-            QAEventLog.shared.write("image not read: \(file.lastPathComponent): \(error)")
+            QAEventLog.shared.write("image not read: \(QAEventLog.masked(file.lastPathComponent)): \(QAEventLog.masked(error))")
             return false
         }
     }

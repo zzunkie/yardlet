@@ -134,7 +134,7 @@ final class AgentScreen {
             activity = next
             front.children.append(next.view)
             next.showDetails(isOn: place != .hidden)
-            log.write("agent task: \(reading.activity.title)")
+            log.write("agent task: \(QAEventLog.masked(reading.activity.title))")
         } else if hadActivity {
             log.write("agent task: closed")
         }

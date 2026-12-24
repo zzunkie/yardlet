@@ -530,7 +530,7 @@ final class RemoteSettingsPane {
             below.children.append(features)
             group.append(content)
         }
-        log.write("remote host devices: \(devices.map(\.name).joined(separator: ", "))")
+        log.write("remote host devices: \(QAEventLog.masked(devices.map(\.name).joined(separator: ", ")))")
     }
 
     private func permissionRow(_ permission: RemoteDevicePermission, isOn: Bool, device: RemoteDevice,

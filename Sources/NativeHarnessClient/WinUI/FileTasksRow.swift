@@ -104,7 +104,7 @@ final class FileTasksRow {
     }
 
     private func open(_ item: FileTasks.Item) {
-        log.write("file tasks: opening \(item.title)")
+        log.write("file tasks: opening \(QAEventLog.masked(item.title))")
         services?.open(item)
     }
 

@@ -94,7 +94,7 @@ final class EmbeddedPage {
                 try await self?.open()
             } catch {
                 guard !Task.isCancelled else { return }
-                self?.fail("\(error)")
+                self?.fail(QAEventLog.masked(error))
             }
         }
     }

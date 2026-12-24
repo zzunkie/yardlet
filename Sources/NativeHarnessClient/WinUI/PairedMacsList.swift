@@ -53,7 +53,7 @@ final class PairedMacsList {
         dialog.place(over: view.xamlRoot)
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
-            log.write("remote host removed: \(host.name)")
+            log.write("remote host removed: \(QAEventLog.masked(host.name))")
             onRemove?(host.id)
             await directory.forget(host.id)
         }

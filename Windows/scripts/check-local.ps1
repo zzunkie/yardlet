@@ -228,6 +228,7 @@ function Check-SidePanels($root) {
 function Open-App([string] $label) {
     $script:eventLog = Join-Path $OutDirectory "$Name-$label-events.log"
     $env:YARDLET_QA_EVENT_LOG = $script:eventLog
+    $env:YARDLET_QA_LOG_CONTENTS = '1'
     $script:process = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path $Executable) -PassThru `
         -RedirectStandardError (Join-Path $OutDirectory "$Name-$label-stderr.txt") `
         -RedirectStandardOutput (Join-Path $OutDirectory "$Name-$label-stdout.txt")

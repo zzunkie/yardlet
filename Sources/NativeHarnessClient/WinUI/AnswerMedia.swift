@@ -122,7 +122,7 @@ final class AnswerMediaPlayer {
             let player = self
             Task { @MainActor in player?.end(hasFailed: true) }
         }
-        QAEventLog.shared.write("answer media: playing \(url.lastPathComponent)")
+        QAEventLog.shared.write("answer media: playing \(QAEventLog.masked(url.lastPathComponent))")
     }
 
     private func end(hasFailed: Bool) {

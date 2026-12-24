@@ -171,7 +171,7 @@ final class NewTaskPane {
         card.suggestions.children.append(mentionList.view)
         commandList.choose = { [weak self] command in
             guard let self else { return }
-            self.log.write("command: \(command.name)")
+            self.log.write("command: \(QAEventLog.masked(command.name))")
             self.write(ComposerCommands.inserting(command, in: self.card.field.text))
         }
         attachments.canStartCommand = { [weak self] in
@@ -488,7 +488,7 @@ final class NewTaskPane {
             if replyTaskID != nil { showReply(nil) }
             guard let project = visibleProjects.first(where: { $0.id == id }) else { return }
             draft.choose(project)
-            log.write("new task place: \(project.name)")
+            log.write("new task place: \(QAEventLog.masked(project.name))")
             refreshSettings()
             _ = try? card.field.focus(.programmatic)
         case .chooseChat:
@@ -604,7 +604,7 @@ final class NewTaskPane {
                 item.click.addHandler { [weak self] _, _ in
                     guard let self else { return }
                     self.draft.choose(project)
-                    self.log.write("new task place: \(project.name)")
+                    self.log.write("new task place: \(QAEventLog.masked(project.name))")
                     self.refreshSettings()
                 }
                 menu.items.append(item)
@@ -619,7 +619,7 @@ final class NewTaskPane {
         draft.parentTask = nil
         draft.workspaceURL = folder
         draft.projectID = visibleProjects.first { $0.contains(root: folder) }?.id
-        log.write("new task place: \(folder.lastPathComponent)")
+        log.write("new task place: \(QAEventLog.masked(folder.lastPathComponent))")
         refreshSettings()
     }
 
@@ -852,7 +852,8 @@ final class NewTaskPane {
         guard let begun = draft.beginSubmission(runtimeURL: runtime,
                                                 connection: model.connections.selected(for: harness),
                                                 startsInNewWorktree: worktreeChoice == true) else { return }
-        log.write("new task: \(harness.displayName)\(begun.workspaceURL.map { " in \($0.lastPathComponent)" } ?? "")"
+        log.write("new task: \(harness.displayName)"
+            + (begun.workspaceURL.map { " in \(QAEventLog.masked($0.lastPathComponent))" } ?? "")
             + (begun.startsInNewWorktree ? ", in a new worktree" : ""))
         let previousError = model.bootstrapError
         let existingTasks = Set(model.store.sessions.map(\.id))
@@ -888,7 +889,7 @@ final class NewTaskPane {
                     log.write("new task started")
                     onStarted?()
                 } else {
-                    log.write("new task failed: \(failure ?? "")")
+                    log.write("new task failed: \(QAEventLog.masked(failure ?? ""))")
                     if unstartedError != nil { onStarted?() }
                 }
             } catch let limit as PlanLimit {

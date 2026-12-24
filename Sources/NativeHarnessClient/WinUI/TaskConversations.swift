@@ -57,7 +57,7 @@ final class TaskConversations {
     }
 
     func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse, in session: SessionRecord) {
-        log.write("answered: \(response.title)")
+        log.write("answered: \(QAEventLog.masked(response.title))")
         Task {
             switch response.route {
             case let .decision(decision): await model.respond(to: request.id, decision: decision, in: session)

@@ -108,11 +108,11 @@ final class TaskComposer {
         field.textCompositionStarted.addHandler { [weak self] _, _ in self?.log.write("composition started") }
         field.textCompositionChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
-            self.log.write("composition changed: \(field.text)")
+            self.log.write("composition changed: \(QAEventLog.masked(self.card.field.text))")
         }
         field.textCompositionEnded.addHandler { [weak self] _, _ in
             guard let self else { return }
-            self.log.write("composition ended: \(field.text)")
+            self.log.write("composition ended: \(QAEventLog.masked(self.card.field.text))")
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
         typing.keep = { [weak self] in self?.keepTyped() }
@@ -291,7 +291,7 @@ final class TaskComposer {
         if notice != shownDraftNotice {
             shownDraftNotice = notice
             card.showNotice(notice)
-            if let notice, !notice.isEmpty { log.write("notice: \(notice)") }
+            if let notice, !notice.isEmpty { log.write("notice: \(QAEventLog.masked(notice))") }
         }
         attachments.redraw(carried, comments: comments, reviewComments: reviewed)
         showEdit(edit)
@@ -360,7 +360,7 @@ final class TaskComposer {
 
     private func showAccountMove() {
         accountMove.show(session.flatMap(model.accountMoveNotice))
-        log.write("account move: \(shown?.accountMove ?? "none")")
+        log.write("account move: \(shown?.accountMove.map { QAEventLog.masked($0) } ?? "none")")
     }
 
     func signInConnector(_ id: UUID) {
@@ -391,7 +391,7 @@ final class TaskComposer {
             self.flatMap { WindowsFolderPicker.chooseFolder(window: $0.windowHandle(), title: L10n.string("Choose project")) }?
                 .standardizedFileURL
         }))
-        log.write("task folder missing: \(state.missing.path)")
+        log.write("task folder missing: \(QAEventLog.masked(state.missing.path))")
     }
 
     private var runningFollowUp: ComposerFollowUpOptions? {
@@ -656,7 +656,7 @@ final class TaskComposer {
 
     private func insert(_ command: ProviderComposerCommand) {
         guard let session, let commands = shown?.options.commands else { return }
-        log.write("command: \(command.name)")
+        log.write("command: \(QAEventLog.masked(command.name))")
         if let onShowHarnessSettings, let section = commands.harnessSettingsSection(for: command.invocation) {
             clearTypedCommand()
             onShowHarnessSettings(session.id, section)
@@ -747,7 +747,7 @@ final class TaskComposer {
     private func submit(_ action: CodexComposerAction, allowing approval: PlanLimit? = nil) {
         let text = card.text
         guard let session else {
-            if ComposerKeys.canSend(text) { log.write("sent: \(text)") }
+            if ComposerKeys.canSend(text) { log.write("sent: \(QAEventLog.masked(text))") }
             card.field.text = ""
             return
         }
@@ -769,11 +769,11 @@ final class TaskComposer {
         textInDraft = draft.text
         if card.text != draft.text { card.field.text = draft.text }
         let sent = (action == .automatic ? "sent" : "sent (\(action.rawValue))") + ": "
-            + text.trimmingCharacters(in: .whitespacesAndNewlines)
+            + QAEventLog.masked(text.trimmingCharacters(in: .whitespacesAndNewlines))
         Task { [log] in
             await sending.value
             if let notice = draft.notice, notice != noticeAsSent {
-                log.write("not \(sent): \(notice)")
+                log.write("not \(sent): \(QAEventLog.masked(notice))")
             } else {
                 log.write(sent)
             }
@@ -804,7 +804,7 @@ final class TaskComposer {
             return model.stopShellCommand(in: session)
         }
         guard session.status == .running || session.status == .waitingForApproval else { return }
-        log.write("stop: \(session.title)")
+        log.write("stop: \(QAEventLog.masked(session.title))")
         Task { await model.interrupt(session) }
     }
 

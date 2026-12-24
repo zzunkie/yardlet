@@ -73,7 +73,7 @@ final class SidebarHoverCard {
         if drawn != shown.content {
             drawn = shown.content
             fill(shown.content)
-            QAEventLog.shared.write("hover card: \(shown.content.title), \(lines.children.size) lines")
+            QAEventLog.shared.write("hover card: \(QAEventLog.masked(shown.content.title)), \(lines.children.size) lines")
         }
         if !isPlaced {
             isPlaced = true

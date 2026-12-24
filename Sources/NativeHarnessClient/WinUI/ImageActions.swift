@@ -14,7 +14,7 @@ enum ImageActions {
             if ImageFileKind(head: data) == .png { try package.setData("PNG", try await WindowsStreams.stream(data)) }
             return package
         } catch {
-            QAEventLog.shared.write("image not copied: \(error)")
+            QAEventLog.shared.write("image not copied: \(QAEventLog.masked(error))")
             return nil
         }
     }
@@ -37,7 +37,7 @@ enum ImageActions {
             QAEventLog.shared.write("image saved: \(data.count) bytes")
             return nil
         } catch {
-            QAEventLog.shared.write("image not saved: \(error)")
+            QAEventLog.shared.write("image not saved: \(QAEventLog.masked(error))")
             return error
         }
     }

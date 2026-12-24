@@ -65,7 +65,7 @@ final class WidgetSnapshot {
                 try await open(html, isDark: isDark)
                 if ready != nil { wait(WidgetReadings.timeLimit) }
             } catch {
-                QAEventLog.shared.write("widget picture: no page: \(error)")
+                QAEventLog.shared.write("widget picture: no page: \(QAEventLog.masked(error))")
                 finish(false)
             }
         }

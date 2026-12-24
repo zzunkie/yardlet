@@ -160,7 +160,7 @@ final class AddAccountDialog {
             isNew ? onSignIn(connection) : onAdded(connection)
             return true
         } catch {
-            log.write("account add failed: \(error)")
+            log.write("account add failed: \(QAEventLog.masked(error))")
             draw(problem: error.localizedDescription)
             return false
         }

@@ -23,7 +23,7 @@ private final class DiagramRenderer: MermaidRendering {
             QAEventLog.shared.write("diagram: \(size) after \((ContinuousClock.now - started) / .milliseconds(1)) ms")
             return diagram.map { .diagram($0) } ?? .failed
         } catch {
-            QAEventLog.shared.write("diagram: no page: \(error)")
+            QAEventLog.shared.write("diagram: no page: \(QAEventLog.masked(error))")
             page.close()
             return .failed
         }

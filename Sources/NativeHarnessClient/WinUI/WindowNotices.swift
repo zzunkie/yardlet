@@ -55,7 +55,7 @@ final class WindowNotices {
 
     private func show(_ message: String?, in line: NoticeLine, as name: String) {
         guard line.show(message), let message else { return }
-        log.write("window notice, \(name): \(message)")
+        log.write("window notice, \(name): \(QAEventLog.masked(message))")
     }
 }
 

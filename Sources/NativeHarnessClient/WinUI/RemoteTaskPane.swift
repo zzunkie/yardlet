@@ -332,11 +332,11 @@ final class RemoteTaskPane {
     private func logAnswer(_ presentation: ConversationPresentation, title: String?) {
         let answer = presentation.turns.last?.answers.last.flatMap { item -> String? in
             guard case let .answer(text, isStreaming) = item.kind else { return nil }
-            return "remote answer\(isStreaming ? " streaming" : ""): \(text.prefix(80))"
+            return "remote answer\(isStreaming ? " streaming" : ""): \(QAEventLog.masked(String(text.prefix(80))))"
         }
         let line = "\(title ?? "")\n\(answer ?? "")"
         guard line != loggedAnswer else { return }
-        if loggedAnswer?.hasPrefix("\(title ?? "")\n") != true, let title { log.write("remote showing: \(title)") }
+        if loggedAnswer?.hasPrefix("\(title ?? "")\n") != true, let title { log.write("remote showing: \(QAEventLog.masked(title))") }
         loggedAnswer = line
         if let answer { log.write(answer) }
     }
@@ -374,14 +374,14 @@ final class RemoteTaskPane {
 
     private func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse) {
         guard let taskID else { return }
-        log.write("remote answered: \(response.title)")
+        log.write("remote answered: \(QAEventLog.masked(response.title))")
         model.respond(taskID: taskID, requestID: request.id, route: response.route)
     }
 
     private func confirm(_ response: ConversationRequestResponse) async -> Bool {
         guard case let .providerAction(action) = response.route, action.kind == RemoteTurnProjection.Route.standing
         else { return true }
-        log.write("remote asks: \(action.label)")
+        log.write("remote asks: \(QAEventLog.masked(action.label))")
         let words = StackPanel()
         words.spacing = 8
         words.children.append(ConversationStyle.text(action.label, size: ConversationStyle.bodySize, semibold: true))

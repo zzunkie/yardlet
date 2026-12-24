@@ -51,7 +51,7 @@ final class HarnessInstaller {
         do {
             console = try WindowsInstallConsole.open(option)
         } catch {
-            log.write("install window failed: \(error.localizedDescription)")
+            log.write("install window failed: \(QAEventLog.masked(error))")
             return false
         }
         while !console.hasEnded { try? await Task.sleep(for: .seconds(1)) }

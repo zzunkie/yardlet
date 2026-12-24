@@ -213,7 +213,7 @@ final class TaskActions {
 
     func startNested(under id: UUID) {
         guard let session = session(id) else { return }
-        log.write("nested draft: under \(session.title)")
+        log.write("nested draft: under \(QAEventLog.masked(session.title))")
         onNewNestedTask(session)
     }
 
@@ -245,7 +245,7 @@ final class TaskActions {
         let id = session.id
         let item = Self.item(L10n.string("Rename from Recent Conversation")) { [weak self] in
             guard let self, let session = self.session(id) else { return }
-            self.log.write("rename from conversation: \(session.title)")
+            self.log.write("rename from conversation: \(QAEventLog.masked(session.title))")
             Task { await model.renameFromRecentConversation(session) }
         }
         item.isEnabled = !model.renamingFromConversationIDs.contains(id)
@@ -276,7 +276,7 @@ final class TaskActions {
 
     func move(_ id: UUID, to project: Project?) {
         guard let session = session(id) else { return }
-        log.write("moved: \(session.title) to \(project?.name ?? "chats")")
+        log.write("moved: \(QAEventLog.masked(session.title)) to \(project.map { QAEventLog.masked($0.name) } ?? "chats")")
         switch source {
         case let .local(model):
             Task {
@@ -291,7 +291,7 @@ final class TaskActions {
         guard let model, let session = session(id), let owner = host() as? FrameworkElement else { return }
         NewProjectDialog(request: model.newProjectRequest(for: session), windowHandle: windowHandle).show(in: owner) {
             [weak self] name, folders in
-            self?.log.write("made project: \(name)")
+            self?.log.write("made project: \(QAEventLog.masked(name))")
             Task {
                 guard let project = await model.makeProject(from: session, name: name, additionalRoots: folders) else { return }
                 self?.onMovedToProject(project)
@@ -308,7 +308,7 @@ final class TaskActions {
 
     func stop(_ id: UUID) {
         guard let session = session(id), session.status == .running || session.status == .waitingForApproval else { return }
-        log.write("stop: \(session.title)")
+        log.write("stop: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.interrupt(session) }
         case let .remote(model): model.send(.stopTurn(taskID: session.id.uuidString))
@@ -317,7 +317,7 @@ final class TaskActions {
 
     func resume(_ id: UUID) {
         guard let session = session(id) else { return }
-        log.write("resumed: \(session.title)")
+        log.write("resumed: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.resume(session) }
         case let .remote(model): model.taskAction(session, .init(.resume))
@@ -326,7 +326,7 @@ final class TaskActions {
 
     func openOriginal(_ id: UUID) {
         guard let session = session(id) else { return }
-        log.write("original conversation: \(session.title)")
+        log.write("original conversation: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model):
             Task {
@@ -357,7 +357,8 @@ final class TaskActions {
 
     func nest(_ id: UUID, under parent: UUID?) {
         guard let session = session(id) else { return }
-        log.write("nested: \(session.title) under \(parent.flatMap { self.session($0)?.title } ?? "top level")")
+        let above = parent.flatMap { self.session($0)?.title }
+        log.write("nested: \(QAEventLog.masked(session.title)) under \(above.map { QAEventLog.masked($0) } ?? "top level")")
         switch source {
         case let .local(model): Task { await model.nest(id, under: parent) }
         case let .remote(model): model.taskAction(session, .init(.nest, value: parent?.uuidString))
@@ -366,7 +367,7 @@ final class TaskActions {
 
     func togglePinned(_ id: UUID) {
         guard let session = session(id) else { return }
-        log.write("\(session.isPinned ? "unpinned" : "pinned"): \(session.title)")
+        log.write("\(session.isPinned ? "unpinned" : "pinned"): \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.togglePinned(session) }
         case let .remote(model): model.send(.setPinned(taskID: session.id.uuidString, pinned: !session.isPinned))
@@ -374,7 +375,7 @@ final class TaskActions {
     }
 
     func markRead(_ id: UUID) {
-        log.write("marked read: \(session(id)?.title ?? "")")
+        log.write("marked read: \(QAEventLog.masked(session(id)?.title ?? ""))")
         switch source {
         case let .local(model): Task { await model.store.markRead(id: id) }
         case let .remote(model): model.send(.markRead(taskID: id.uuidString))
@@ -383,7 +384,7 @@ final class TaskActions {
 
     func markUnread(_ id: UUID) {
         guard let session = session(id) else { return }
-        log.write("marked unread: \(session.title)")
+        log.write("marked unread: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.store.markUnread(id: id) }
         case let .remote(model): model.taskAction(session, .init(.markUnread))
@@ -392,7 +393,7 @@ final class TaskActions {
 
     func archive(_ id: UUID) {
         guard let session = session(id) else { return }
-        log.write("archived: \(session.title)")
+        log.write("archived: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.archive(session) }
         case let .remote(model): model.send(.archiveTask(taskID: session.id.uuidString))
@@ -441,7 +442,7 @@ final class TaskActions {
 
     func branch(_ id: UUID, at point: BranchPoint = .latest) async {
         guard let model, let session = session(id), let child = await model.branch(session, at: point) else { return }
-        log.write("branched: \(session.title)")
+        log.write("branched: \(QAEventLog.masked(session.title))")
         show(child.id, startedFrom: id, in: model)
     }
 
@@ -460,7 +461,7 @@ final class TaskActions {
             isDefault: true) { [weak self] in
             let title = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let self, !title.isEmpty, let session = self.session(id) else { return }
-            self.log.write("renamed: \(title)")
+            self.log.write("renamed: \(QAEventLog.masked(title))")
             switch self.source {
             case let .local(model): await model.rename(session, to: title)
             case let .remote(model): model.taskAction(session, .init(.rename, value: title))
@@ -550,7 +551,7 @@ final class TaskActions {
         ask(title: L10n.string("Delete task?"), content: Self.text(L10n.format(key, session.title)),
             confirm: L10n.string("Delete task")) { [weak self] in
             guard let self, let session = self.session(id) else { return }
-            self.log.write("deleted: \(session.title)")
+            self.log.write("deleted: \(QAEventLog.masked(session.title))")
             switch self.source {
             case let .local(model): await model.delete(session)
             case let .remote(model): model.taskAction(session, .init(.delete, confirmed: true))
@@ -616,7 +617,7 @@ final class TaskActions {
         ask(title: L10n.string("Archive project chats?"), content: content, confirm: L10n.string("Archive chats")) {
             [weak self] in
             guard let self else { return }
-            self.log.write("archived chats: \(group.displayName)")
+            self.log.write("archived chats: \(QAEventLog.masked(group.displayName))")
             switch self.source {
             case let .local(model): _ = await model.archive(group.sessions)
             case let .remote(model):
@@ -651,7 +652,7 @@ final class TaskActions {
             content: Self.text(L10n.format("Remove project confirmation", group.displayName)),
             confirm: L10n.string("Remove project")) { [weak self] in
             guard let self, let model = self.model, let id = group.project?.id else { return }
-            self.log.write("removed project: \(group.displayName)")
+            self.log.write("removed project: \(QAEventLog.masked(group.displayName))")
             model.projects.hide(id)
             let draft = model.composerDrafts.home
             if draft.workspaceURL?.standardizedFileURL == group.workspaceURL.standardizedFileURL {

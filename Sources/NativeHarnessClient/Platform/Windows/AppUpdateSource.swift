@@ -9,7 +9,7 @@ enum AppUpdateOutcome: Equatable, Sendable {
         switch self {
         case .none: "none"
         case let .downloaded(version): "downloaded \(version)"
-        case let .failed(reason): "failed: \(reason)"
+        case let .failed(reason): "failed: \(QAEventLog.masked(reason))"
         }
     }
 }

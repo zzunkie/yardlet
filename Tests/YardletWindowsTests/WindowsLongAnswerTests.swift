@@ -115,6 +115,17 @@ final class WindowsLongAnswerTests: XCTestCase {
         XCTAssertNil(places.answers(of: nil).choice("answer"))
     }
 
+    func testTheLogCountsContentsOutsideAQuietCheck() {
+        XCTAssertEqual(QAEventLog.masked("안녕 Dana", tells: false), "(7 characters)")
+        XCTAssertEqual(QAEventLog.masked("안녕 Dana", tells: true), "안녕 Dana")
+    }
+
+    func testTheLogGivesAnErrorsCodeInsteadOfItsPathOutsideAQuietCheck() {
+        let missing = CocoaError(.fileReadNoSuchFile, userInfo: [NSFilePathErrorKey: "C:\\Users\\Dana\\plan.txt"])
+        XCTAssertEqual(QAEventLog.masked(missing, tells: false), "NSCocoaErrorDomain 260")
+        XCTAssertEqual(QAEventLog.masked(missing, tells: true), "\(missing)")
+    }
+
     func testAMatchChosenAgainIsSoughtOnceBeforeTheOldPlace() {
         let places = ConversationPlaces()
         places.keep(.init(turnID: "turn", offset: 40), of: "one")

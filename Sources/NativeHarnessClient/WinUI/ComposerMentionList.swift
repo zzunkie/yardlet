@@ -84,7 +84,7 @@ final class ComposerMentionList {
         let edit = source.search == nil ? draft.insertMention(match, replacing: token)
             : RemoteComposerMentionIndex.insert(match, replacing: token, into: draft)
         guard let edit else { return }
-        log.write("mention: \(match.relativePath)")
+        log.write("mention: \(QAEventLog.masked(match.relativePath))")
         dismissedText = draft.text
         field.text = draft.text
         if let caret = edit.caret { field.selectionStart = Int32(caret) }

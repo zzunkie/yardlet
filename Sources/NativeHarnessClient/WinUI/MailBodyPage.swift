@@ -57,7 +57,7 @@ final class MailBodyPage {
                 try await self?.makeLive()
             } catch {
                 guard !Task.isCancelled else { return }
-                self?.showText("\(error)")
+                self?.showText(QAEventLog.masked(error))
             }
             if !Task.isCancelled { self?.opening = nil }
         }

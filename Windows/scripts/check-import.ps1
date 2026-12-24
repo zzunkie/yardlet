@@ -213,6 +213,7 @@ $summary.folder = $folder
 $lists = Join-Path $env:APPDATA 'npm\node_modules\yardlet-fake-harness\lists.log'
 Remove-Item $lists -ErrorAction SilentlyContinue
 $env:YARDLET_QA_EVENT_LOG = $eventLog
+$env:YARDLET_QA_LOG_CONTENTS = '1'
 $process = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path $Executable) -PassThru `
     -RedirectStandardError $standardError -RedirectStandardOutput (Join-Path $OutDirectory "$Name-stdout.txt")
 $shown = Wait-For { $process.Refresh(); $process.HasExited -or $process.MainWindowHandle -ne [IntPtr]::Zero } 90

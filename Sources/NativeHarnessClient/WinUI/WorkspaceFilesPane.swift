@@ -125,7 +125,7 @@ final class WorkspaceFilesPane {
         guard let location = wanted else { return state.restore(in: workspace) }
         wanted = nil
         let path = RemoteFileReference.path(location.relativePath, in: state.resolvedWorkspace)
-        log.write("files: opening \(URL(filePath: path).lastPathComponent)")
+        log.write("files: opening \(QAEventLog.masked(URL(filePath: path).lastPathComponent))")
         state.open(WorkspaceFileLocation(relativePath: path, line: location.line, column: location.column), in: workspace)
     }
 
@@ -258,7 +258,7 @@ final class WorkspaceFilesPane {
         guard state.isDirty, edits?.canSave == true, let path = state.document?.path else { return }
         Task { [state, workspace, log] in
             await state.save(in: workspace)
-            log.write(state.saveError == nil ? "files: saved \(path)" : "files: not saved \(path)")
+            log.write("files: \(state.saveError == nil ? "saved" : "not saved") \(QAEventLog.masked(path))")
         }
     }
 
@@ -373,7 +373,7 @@ final class WorkspaceFilesPane {
             guard changed else { return }
             showOnly(fileSlot)
             fileSlot.child = fileFrame(media(path))
-            log.write("files preview: \(path)")
+            log.write("files preview: \(QAEventLog.masked(path))")
         case let .fileError(error):
             guard changed else { return }
             showOnly(fileSlot)
@@ -382,7 +382,7 @@ final class WorkspaceFilesPane {
         case let .file(_, view):
             guard changed, let document = state.document else { return }
             showOnly(fileSlot)
-            log.write("files \(view.rawValue): \(document.path)")
+            log.write("files \(view.rawValue): \(QAEventLog.masked(document.path))")
             if view == .preview, let kind = state.previewKind { return showPreview(document, as: kind) }
             fileSlot.child = source(document)
             showRequestedLine()

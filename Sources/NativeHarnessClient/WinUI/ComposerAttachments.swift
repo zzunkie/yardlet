@@ -122,7 +122,7 @@ final class ComposerAttachments {
             for row in session { item.items.append(Self.words(row.name, status: row.statusText)) }
         }
         if item.items.size == 0 { item.items.append(Self.words(L10n.string("No connectors yet."))) }
-        log.write("composer connectors: \(list.rows.map { "\($0.name) \($0.state)" }.joined(separator: ", "))")
+        log.write("composer connectors: \(list.rows.map { "\(QAEventLog.masked($0.name)) \($0.state)" }.joined(separator: ", "))")
     }
 
     private static func words(_ title: String, status: String? = nil) -> MenuFlyoutItem {
@@ -200,7 +200,7 @@ final class ComposerAttachments {
                 Task {
                     let folders = await ComposerAttachmentIntake.directories(among: urls)
                     draft.attachFiles(urls, policy: policy, isDirectory: folders.contains)
-                    log.write("\(how) files: \(urls.map(\.lastPathComponent).joined(separator: ", "))")
+                    log.write("\(how) files: \(QAEventLog.masked(urls.map(\.lastPathComponent).joined(separator: ", ")))")
                 }
             } else if let png = input.png {
                 let attaching = draft.attachPastedImage(policy: policy, png: png)
@@ -221,7 +221,8 @@ final class ComposerAttachments {
                   let target = self.target() else { return }
             target.draft.add(chosen: folders ? ComposerAttachmentIntake.chosenFolders(urls)
                 : ComposerAttachmentIntake.chosenInputs(urls, policy: target.policy))
-            self.log.write("added \(folders ? "folders" : "files"): \(urls.map(\.lastPathComponent).joined(separator: ", "))")
+            let names = QAEventLog.masked(urls.map(\.lastPathComponent).joined(separator: ", "))
+            self.log.write("added \(folders ? "folders" : "files"): \(names)")
         }
     }
 

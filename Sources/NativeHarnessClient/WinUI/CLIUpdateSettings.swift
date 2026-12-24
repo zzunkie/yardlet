@@ -111,7 +111,7 @@ final class CLIUpdateSettings {
             return
         }
         log.write("settings cli updates: " + state.rows.map {
-            "\($0.harness.rawValue) \($0.versions), \($0.method), \($0.status ?? "")"
+            "\($0.harness.rawValue) \($0.versions), \($0.method), \(QAEventLog.masked($0.status ?? ""))"
         }.joined(separator: "; "))
         guard !state.rows.isEmpty else {
             entries = []

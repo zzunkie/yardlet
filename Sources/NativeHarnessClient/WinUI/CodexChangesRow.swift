@@ -127,7 +127,7 @@ final class CodexChangesRow {
         }
         let button = ConversationStyle.plainButton(content, name: change.locationLabel) { [weak self] in
             guard let url = change.verifiedURL else { return }
-            self?.log.write("codex changes: opening \(url.lastPathComponent)")
+            self?.log.write("codex changes: opening \(QAEventLog.masked(url.lastPathComponent))")
             self?.open(DiffFile.url(url, line: change.line.map { Int($0) }))
         }
         button.horizontalAlignment = .stretch

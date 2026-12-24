@@ -142,7 +142,7 @@ final class TaskDrag {
     func begin(_ start: Start, at point: CGPoint, stopped: @escaping @MainActor () -> Void = {}) {
         isDragging = true
         onStopped = stopped
-        log.write("task drag: \(start.preview.title)")
+        log.write("task drag: \(QAEventLog.masked(start.preview.title))")
         onStart()
         move(start, to: point)
     }
@@ -309,7 +309,7 @@ final class TaskDrag {
         case .window(.swapPane): "a pane's middle"
         case let .window(.panelTabs(_, index)): "the side panel's tab \(index)"
         case let .nest(parent, _, drop): parent == nil ? "the top level (\(drop))" : "a row (\(drop))"
-        case let .project(project): "project \(project.name)"
+        case let .project(project): "project \(QAEventLog.masked(project.name))"
         case .newProject: "a new project"
         case .split: "a split view's row"
         case .combine: "a task's row"

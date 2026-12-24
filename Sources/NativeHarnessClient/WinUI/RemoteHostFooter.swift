@@ -138,7 +138,7 @@ final class RemoteHostFooter {
         let directory = directory, id = model.id, name = model.name, log = log
         Task { [weak self] in
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
-            log.write("remote host removed: \(name)")
+            log.write("remote host removed: \(QAEventLog.masked(name))")
             self?.onRemove()
             await directory.forget(id)
         }

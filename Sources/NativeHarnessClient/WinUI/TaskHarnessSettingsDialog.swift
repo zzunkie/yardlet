@@ -283,11 +283,11 @@ final class TaskHarnessSettingsDialog {
         question.visibility = .visible
         try? AutomationProperties.setName(question, confirmation.title)
         cancel.loaded.addHandler { sender, _ in _ = try? (sender as? Button)?.focus(.programmatic) }
-        log.write("harness settings: asks before \(choice.id)")
+        log.write("harness settings: asks before \(QAEventLog.masked(choice.id))")
     }
 
     private func perform(_ command: HarnessSettingsCommand) {
-        log.write("harness settings: \(command)")
+        log.write("harness settings: \(QAEventLog.masked("\(command)"))")
         actions.perform(command)
     }
 

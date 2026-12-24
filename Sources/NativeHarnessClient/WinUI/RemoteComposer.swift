@@ -222,7 +222,7 @@ final class RemoteComposer {
         if notice != shownDraftNotice {
             shownDraftNotice = notice
             card.showNotice(notice)
-            if let notice, !notice.isEmpty { log.write("remote notice: \(notice)") }
+            if let notice, !notice.isEmpty { log.write("remote notice: \(QAEventLog.masked(notice))") }
         }
         attachments.redraw(carried, mentions: mentions)
         edit.show(canCancel: editing == nil ? nil : true)
@@ -517,7 +517,7 @@ final class RemoteComposer {
         if let queuedEdit {
             guard !text.isEmpty, draft.attachments.isEmpty else { return }
             let value = RemoteComposerMentionIndex.message(text, mentions: draft.hostMentions)
-            log.write("remote queued edit: \(text)")
+            log.write("remote queued edit: \(QAEventLog.masked(text))")
             isSending = true
             Task { [weak self, model] in
                 let state = await model.actOnComposer(taskID, action: "edit", itemID: queuedEdit.id, value: value)
@@ -533,7 +533,7 @@ final class RemoteComposer {
         }
         if let editing = drafts.edits[taskID] { return sendEdit(editing, text: text, taskID: taskID) }
         if draft.attachments.isEmpty, draft.hostMentions.isEmpty, let command = typedCommand(text) {
-            log.write("remote command: \(command.name)")
+            log.write("remote command: \(QAEventLog.masked(command.name))")
             isSending = true
             Task { [weak self, model] in
                 let ran = await model.runComposerCommand(taskID, name: command.name, arguments: command.arguments)
@@ -552,7 +552,7 @@ final class RemoteComposer {
         let message = RemoteComposerMentionIndex.message(text, mentions: hostMentions)
         let followUp = mode.flatMap { RemoteFollowUpMode(rawValue: $0.rawValue) }
         let acceptsImages = shown.acceptsImages, acceptsFiles = shown.acceptsFiles
-        log.write("remote sent" + (followUp.map { " (\($0.rawValue))" } ?? "") + ": \(text)")
+        log.write("remote sent" + (followUp.map { " (\($0.rawValue))" } ?? "") + ": \(QAEventLog.masked(text))")
         isSending = true
         Task { [weak self, model] in
             guard let parts = await RemoteAttachments.prepare(attachments, for: model, acceptsImages: acceptsImages,
@@ -580,7 +580,7 @@ final class RemoteComposer {
         let mentions = draft.hostMentions
         let message = RemoteComposerMentionIndex.message(text, mentions: mentions)
         guard !message.isEmpty else { return }
-        log.write("remote edited: \(text)")
+        log.write("remote edited: \(QAEventLog.masked(text))")
         isSending = true
         Task { [weak self, model, drafts] in
             let taken = await model.editMessage(taskID, turnID: edit.turnID, text: message)
@@ -647,7 +647,7 @@ final class RemoteComposer {
 
     private func run(_ name: String) {
         guard let taskID else { return }
-        log.write("remote command: \(name)")
+        log.write("remote command: \(QAEventLog.masked(name))")
         isSending = true
         Task { [weak self, model] in
             _ = await model.runComposerCommand(taskID, name: name, arguments: nil)

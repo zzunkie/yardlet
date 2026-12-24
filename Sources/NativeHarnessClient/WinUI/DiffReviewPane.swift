@@ -493,7 +493,7 @@ final class DiffReviewPane {
             } catch {
                 words = error.localizedDescription
             }
-            log.write("review: \(action) \(words ?? "done")")
+            log.write("review: \(action) \(words.map { QAEventLog.masked($0) } ?? "done")")
             isMutating = false
             if let words {
                 showProblem(words)

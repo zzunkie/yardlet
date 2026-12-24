@@ -94,12 +94,12 @@ final class ConnectToMacSection {
             defer { connectButton.isEnabled = true }
             do {
                 let host = try await directory.pair(link: link)
-                log.write("remote paired: \(host.name)")
+                log.write("remote paired: \(QAEventLog.masked(host.name))")
                 linkField.text = ""
                 show(.none)
                 onOpen(host.id)
             } catch let failure as RemoteHostDirectory.PairingFailure {
-                log.write("remote pairing failed: \(failure.message)")
+                log.write("remote pairing failed: \(QAEventLog.masked(failure.message))")
                 show(.failed(failure.message))
             } catch {
                 show(.failed(error.localizedDescription))

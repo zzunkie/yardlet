@@ -422,7 +422,7 @@ final class RemoteHostDetail {
                 body.child = unpaired
                 pane.show(nil)
                 showPanels(of: nil)
-                log.write("remote unpaired: \(model.name)")
+                log.write("remote unpaired: \(QAEventLog.masked(model.name))")
                 onUnpaired()
             }
             return

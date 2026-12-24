@@ -46,7 +46,7 @@ final class HomeNotices {
             words.text = texts.joined(separator: " · ")
             line.visibility = texts.isEmpty ? .collapsed : .visible
             try? ToolTipService.setToolTip(line, texts.joined(separator: "\n"))
-            if !texts.isEmpty { log.write("home notices: \(words.text)") }
+            if !texts.isEmpty { log.write("home notices: \(QAEventLog.masked(words.text))") }
         }
         if reading.folderRows != old.folderRows {
             rows.children.clear()

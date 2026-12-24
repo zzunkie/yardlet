@@ -370,7 +370,7 @@ final class AgentPane {
         if next.agent == nil { drawPlaceholder(title, next.empty ?? .waiting) } else { placeholder.child = nil }
         if old?.agent != next.agent || old?.conversation != next.conversation {
             composer.show(next.agent, next.agent == nil ? nil : center.conversation)
-            if let agent = next.agent, old?.agent?.id != agent.id { log.write("agent: \(agent.name)") }
+            if let agent = next.agent, old?.agent?.id != agent.id { log.write("agent: \(QAEventLog.masked(agent.name))") }
         }
         if old?.look != next.look, old != nil { followMessages() }
     }

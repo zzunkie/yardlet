@@ -311,7 +311,7 @@ final class HarnessAccountSettings {
     private func writeList(_ entries: [AccountListEntry]) {
         log.write("settings accounts: " + entries.map { entry in
             switch entry {
-            case let .header(state): "group \(state.line)"
+            case let .header(state): "group \(QAEventLog.masked(state.line))"
             case let .row(state): "\(state.choice.harness.rawValue) \(state.choice.status)\(state.isSelected ? " selected" : "")"
             }
         }.joined(separator: ", "))
@@ -378,7 +378,7 @@ final class HarnessAccountSettings {
             try connections.finish(sharing, links: links)
             log.write("settings accounts: \(sharing.found == nil ? "shared" : "added")\(links ? " with links" : "")")
         } catch {
-            log.write("settings accounts: sharing failed: \(error)")
+            log.write("settings accounts: sharing failed: \(QAEventLog.masked(error))")
             AccountDialogs.note(error.localizedDescription, in: view)
         }
         Task { await recheck(sharing.connection, policy: .restart) }
@@ -421,7 +421,7 @@ final class HarnessAccountSettings {
                 }
                 log.write("settings accounts: \(kind == .fromList ? "removed" : "deleted") \(connection.harness.rawValue)")
             } catch {
-                log.write("settings accounts: removal failed: \(error)")
+                log.write("settings accounts: removal failed: \(QAEventLog.masked(error))")
                 AccountDialogs.note(error.localizedDescription, in: view)
             }
             await connections.findUnsavedAccountHomes()

@@ -246,7 +246,7 @@ final class AgentDetailsPane {
         computers.show(next.computers)
         memory.show(next.memory)
         outputs.show(next.outputs)
-        if old?.agent != next.agent { log.write("agent details: \(next.profile.look.name)") }
+        if old?.agent != next.agent { log.write("agent details: \(QAEventLog.masked(next.profile.look.name))") }
     }
 
     private func part<Value: Equatable>(_ part: Part<Value>, empty: String? = nil, rows: (Value) -> UIElement?) -> UIElement? {

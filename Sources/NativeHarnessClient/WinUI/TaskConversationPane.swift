@@ -211,7 +211,7 @@ final class TaskConversationPane {
         if session?.id != drawnSessionID {
             drawnSessionID = session?.id
             checkedPayment = nil
-            if let session { log.write("\(placeWord): \(session.title)") }
+            if let session { log.write("\(placeWord): \(QAEventLog.masked(session.title))") }
             composer.show(session?.id)
             timeline.signIn = session.map { ConversationSignInDoor(signIn: signIn, taskID: $0.id) }
             timeline.suggestions = session.map { session in
@@ -243,7 +243,7 @@ final class TaskConversationPane {
             model.finishConversationPlace(wanted, in: session.id)
         }
         if let latest = presentation?.turns.last.flatMap({ Self.latestText(of: $0) }) {
-            let line = "answer\(latest.isStreaming ? " streaming" : ""): \(latest.text.prefix(80))"
+            let line = "answer\(latest.isStreaming ? " streaming" : ""): \(QAEventLog.masked(String(latest.text.prefix(80))))"
             if line != loggedAnswer {
                 loggedAnswer = line
                 log.write(line)

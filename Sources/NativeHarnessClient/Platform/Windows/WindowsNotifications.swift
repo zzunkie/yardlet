@@ -78,7 +78,7 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
                 try manager.register()
             }
         } catch {
-            QAEventLog.shared.write("notifications: not registered: \(error)")
+            QAEventLog.shared.write("notifications: not registered: \(QAEventLog.masked(error))")
             return false
         }
         registration = true
@@ -120,9 +120,9 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
             let notification = try Self.notification(payload)
             notification.tag = Self.tag(identifier)
             try AppNotificationManager.default.show(notification)
-            QAEventLog.shared.write("notification shown: \(title)")
+            QAEventLog.shared.write("notification shown: \(QAEventLog.masked(title))")
         } catch {
-            QAEventLog.shared.write("notification not shown: \(error)")
+            QAEventLog.shared.write("notification not shown: \(QAEventLog.masked(error))")
         }
     }
 
@@ -195,7 +195,7 @@ enum WindowsNotificationRegistration {
         do {
             try XamlApplication.startWindowsAppRuntimeWithoutWindow()
         } catch {
-            return "notifications: not removed: \(error)"
+            return "notifications: not removed: \(QAEventLog.masked(error))"
         }
         let named = appUserModelID.withCString(encodedAs: UTF16.self) { SetCurrentProcessExplicitAppUserModelID($0) }
         guard named >= 0 else { return "notifications: not removed: SetCurrentProcessExplicitAppUserModelID \(named)" }
@@ -211,13 +211,13 @@ enum WindowsNotificationRegistration {
             }
             words.append("removed the notifications")
         } catch {
-            words.append("notifications not removed: \(error)")
+            words.append("notifications not removed: \(QAEventLog.masked(error))")
         }
         do {
             try manager.unregisterAll()
             words.append("unregistered")
         } catch {
-            words.append("not unregistered: \(error)")
+            words.append("not unregistered: \(QAEventLog.masked(error))")
         }
         return "notifications: " + words.joined(separator: ", ")
     }

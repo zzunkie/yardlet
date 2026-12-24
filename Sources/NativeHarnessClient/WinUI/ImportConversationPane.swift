@@ -233,7 +233,7 @@ final class ImportConversationPane {
         else { return }
         chosenFolder = chosen
         showFolders(choosing: ProjectSidebarPresentation.folderKey(for: chosen))
-        log.write("import folder: \(folder?.name ?? chosen.lastPathComponent)")
+        log.write("import folder: \(QAEventLog.masked(folder?.name ?? chosen.lastPathComponent))")
         load()
     }
 
@@ -255,7 +255,7 @@ final class ImportConversationPane {
             item.click.addHandler { [weak self] _, _ in
                 guard let self, self.folders.indices.contains(index), self.folders[index].key != self.folderKey else { return }
                 self.folderKey = self.folders[index].key
-                self.log.write("import folder: \(self.folders[index].name)")
+                self.log.write("import folder: \(QAEventLog.masked(self.folders[index].name))")
                 self.showPickers()
                 self.load()
             }
@@ -337,11 +337,11 @@ final class ImportConversationPane {
                                                                     connection: connection, searchTerm: search)
                 guard generation == listGeneration else { return }
                 page = found
-                log.write("import conversations: \(found.conversations.map(\.title).joined(separator: " | "))")
+                log.write("import conversations: \(QAEventLog.masked(found.conversations.map(\.title).joined(separator: " | ")))")
             } catch {
                 guard generation == listGeneration else { return }
                 showProblem(error.localizedDescription)
-                log.write("import list failed: \(error.localizedDescription)")
+                log.write("import list failed: \(QAEventLog.masked(error))")
             }
             isLoading = false
             showRows()
@@ -457,14 +457,14 @@ final class ImportConversationPane {
             let task = await model.importConversation(conversation, connection: connection, historySelection: selection)
             importingID = nil
             if let task {
-                log.write("imported: \(task.title)")
+                log.write("imported: \(QAEventLog.masked(task.title))")
                 try? dialog?.hide()
                 if selection != nil { ConversationPlaces.shared.seekMatch(in: task.id.uuidString) }
                 onImported?()
             } else {
                 let failure = model.bootstrapError ?? L10n.string("The conversation could not be imported.")
                 showProblem(failure)
-                log.write("import failed: \(failure)")
+                log.write("import failed: \(QAEventLog.masked(failure))")
             }
             showRows()
         }

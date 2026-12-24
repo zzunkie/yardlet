@@ -1032,9 +1032,9 @@ extension BrowserPanel {
                     }.value
                 }
                 attach?(comment)
-                log.write("browser: picked \(comment.target) with\(comment.image == nil ? "out" : "") a picture")
+                log.write("browser: picked \(QAEventLog.masked(comment.target)) with\(comment.image == nil ? "out" : "") a picture")
             } catch {
-                log.write("browser: element not attached: \(error)")
+                log.write("browser: element not attached: \(QAEventLog.masked(error))")
                 self?.showNotice(L10n.string("The element could not be attached."))
                 self?.draw()
             }

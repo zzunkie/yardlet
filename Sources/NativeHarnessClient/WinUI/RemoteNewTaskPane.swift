@@ -142,7 +142,7 @@ final class RemoteNewTaskPane {
         card.suggestions.children.append(mentionList.view)
         commandList.choose = { [weak self] command in
             guard let self else { return }
-            self.log.write("command: \(command.name)")
+            self.log.write("command: \(QAEventLog.masked(command.name))")
             self.write(ComposerCommands.inserting(command, in: self.card.field.text))
         }
         attachments.canStartCommand = { [weak self] in
@@ -290,7 +290,7 @@ final class RemoteNewTaskPane {
             shownRefusal = reading.refusal
             refusal.text = reading.refusal ?? ""
             refusal.visibility = (reading.refusal ?? "").isEmpty ? .collapsed : .visible
-            if let refused = reading.refusal, !refused.isEmpty { log.write("remote new task refused: \(refused)") }
+            if let refused = reading.refusal, !refused.isEmpty { log.write("remote new task refused: \(QAEventLog.masked(refused))") }
         }
         if reading.key != readKey {
             readKey = reading.key
@@ -385,7 +385,7 @@ final class RemoteNewTaskPane {
             item.isChecked = !isChat && project.id == form.projectID
             let id = project.id
             item.click.addHandler { [weak self] _, _ in
-                self?.log.write("remote new task place: \(project.name)")
+                self?.log.write("remote new task place: \(QAEventLog.masked(project.name))")
                 self?.form?.projectID = id
             }
             menu.items.append(item)
@@ -551,7 +551,7 @@ final class RemoteNewTaskPane {
             textInDraft = form.draft.text
         }
         guard form.canStart else { return }
-        log.write("remote new task start: \(form.draft.text.trimmingCharacters(in: .whitespacesAndNewlines))")
+        log.write("remote new task start: \(QAEventLog.masked(form.draft.text.trimmingCharacters(in: .whitespacesAndNewlines)))")
         form.start()
     }
 

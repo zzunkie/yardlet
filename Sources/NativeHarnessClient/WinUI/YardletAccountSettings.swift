@@ -277,7 +277,7 @@ final class YardletAccountSettings {
         number = nil
         macError = nil
         drawMacs()
-        log.write("yardlet account: connecting to \(mac.name)")
+        log.write("yardlet account: connecting to \(QAEventLog.masked(mac.name))")
         attempt = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
@@ -294,7 +294,7 @@ final class YardletAccountSettings {
                     }
                 }
                 guard !Task.isCancelled else { return }
-                self.log.write("yardlet account: connected to \(mac.name)")
+                self.log.write("yardlet account: connected to \(QAEventLog.masked(mac.name))")
                 self.onOpen(host.id)
             } catch let failure as RemoteHostDirectory.PairingFailure {
                 if !Task.isCancelled { self.macError = failure.message }
@@ -307,7 +307,7 @@ final class YardletAccountSettings {
                 case .expired?: L10n.string("The connection request expired. Try again.")
                 default: L10n.format("Can't reach %@. Check that it's awake and that remote connections are on.", mac.name)
                 }
-                self.log.write("yardlet account: connection failed: \(self.macError ?? "")")
+                self.log.write("yardlet account: connection failed: \(QAEventLog.masked(self.macError ?? ""))")
             }
         }
     }

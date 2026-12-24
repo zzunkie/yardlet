@@ -346,7 +346,7 @@ final class ImageViewer {
         let shown = pixels ?? ImagePixelSize(width: Int(bitmap.pixelWidth), height: Int(bitmap.pixelHeight))
         guard isRead, let data, shown.width > 0, shown.height > 0 else {
             note.text = L10n.string("The image could not be opened.")
-            QAEventLog.shared.write("image preview: \(item.name) not opened")
+            QAEventLog.shared.write("image preview: \(QAEventLog.masked(item.name)) not opened")
             return
         }
         let scale = item.pixelsPerPoint ?? DisplayScale.atLeastOne(Double(root.rasterizationScale))
@@ -356,7 +356,7 @@ final class ImageViewer {
         image.visibility = .visible
         try? AutomationProperties.setName(image, item.name)
         fit()
-        QAEventLog.shared.write("image preview: \(item.name), \(shown.width)x\(shown.height)")
+        QAEventLog.shared.write("image preview: \(QAEventLog.masked(item.name)), \(shown.width)x\(shown.height)")
     }
 
     private var shownZoom: Double { Double(scroller.zoomFactor) * (zoom?.fit ?? 1) }

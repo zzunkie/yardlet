@@ -78,7 +78,7 @@ enum FilePreviews {
                 fit(player, showing: size, in: place)
             }
             place.child = player
-            QAEventLog.shared.write("files film: \(name)")
+            QAEventLog.shared.write("files film: \(QAEventLog.masked(name))")
         }
         return place
     }

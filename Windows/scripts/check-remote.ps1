@@ -144,6 +144,7 @@ function Finish([string] $result) {
 $summary = [ordered]@{ name = $Name }
 $eventLog = Join-Path $OutDirectory "$Name-events.log"
 $env:YARDLET_QA_EVENT_LOG = $eventLog
+$env:YARDLET_QA_LOG_CONTENTS = '1'
 $standardError = Join-Path $OutDirectory "$Name-stderr.txt"
 $started = Get-Date
 $process = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path $Executable) -PassThru `

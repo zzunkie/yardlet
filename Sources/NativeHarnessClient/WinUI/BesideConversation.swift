@@ -72,7 +72,7 @@ final class BesideConversation {
         slot.child = pane.view
         conversation.view.visibility = .collapsed
         cover.visibility = .visible
-        log.write("conversation in the panel: opened \(detail.title)")
+        log.write("conversation in the panel: opened \(QAEventLog.masked(detail.title))")
         try? view.updateLayout()
         _ = try? back.focus(.programmatic)
     }
