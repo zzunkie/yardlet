@@ -60,7 +60,7 @@ struct TaskResourceOrder: Equatable {
 @MainActor
 final class TaskResourceTable {
     let view = Grid()
-    private static let widths: [TaskResourceOrder.Column: Double] = [.place: 120, .cpu: 72, .memory: 92, .processes: 84]
+    private static let widths: [TaskResourceOrder.Column: Double] = [.place: 110, .cpu: 72, .memory: 80, .processes: 84]
     private let monitor: TaskResourceMonitor
     private let onOpen: @MainActor (UUID) -> Void
     private let head = Grid()
@@ -94,13 +94,14 @@ final class TaskResourceTable {
         try? Grid.setRow(scroller, 1)
         view.children.append(scroller)
 
-        let icon = ConversationStyle.icon("\u{E950}", size: 26)
+        let icon = ConversationStyle.icon("\u{E950}", size: 36)
         icon.horizontalAlignment = .center
         nothing.spacing = 12
         nothing.verticalAlignment = .center
         nothing.horizontalAlignment = .center
         nothing.children.append(icon)
-        nothing.children.append(ConversationStyle.text(L10n.string("No running task processes"), tone: .secondary, selectable: false))
+        nothing.children.append(ConversationStyle.text(L10n.string("No running task processes"), size: 17, semibold: true,
+                                                       selectable: false))
         try? Grid.setRowSpan(nothing, 2)
         view.children.append(nothing)
     }
@@ -189,7 +190,7 @@ final class TaskResourceLine {
             var cell: FrameworkElement = text
             if column == .task {
                 let named = Grid()
-                named.columnSpacing = 8
+                named.columnSpacing = 6
                 SidebarStyle.columns(named, [SidebarStyle.auto, SidebarStyle.star])
                 harness.width = 16
                 harness.height = 16
@@ -204,7 +205,7 @@ final class TaskResourceLine {
         self.texts = texts
         view.content = cells
         SidebarStyle.stylePlain(view)
-        view.padding = Thickness(left: 8, top: 6, right: 8, bottom: 6)
+        view.padding = Thickness(left: 8, top: 3, right: 8, bottom: 3)
         view.click.addHandler { [weak self] _, _ in
             if let task = self?.shown?.taskID { onOpen(task) }
         }
