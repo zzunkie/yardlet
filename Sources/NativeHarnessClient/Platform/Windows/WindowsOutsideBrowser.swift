@@ -24,13 +24,30 @@ enum WindowsOutsideLink {
 }
 
 enum WindowsOutsideBrowser {
+    static let longestShellAddress = 2_000
+    private static let longestLine = 32_000
+
     static func open(_ url: URL) -> Bool {
-        guard opensInYardlet(url) else { return start(url.isFileURL ? url.nativePath : url.absoluteString) }
+        guard opensInYardlet(url) else {
+            if let direct = registeredCommand(for: url).flatMap({ Self.direct($0, for: url) }),
+               WindowsRelaunch.start(direct.program, line: direct.line) { return true }
+            return start(url.isFileURL ? url.nativePath : url.absoluteString)
+        }
         guard let browser = other(than: YardletProduct.name) else {
             _ = MessageBeep(UINT(MB_ICONWARNING))
             return false
         }
+        if let direct = direct("\"\(browser)\" \"%1\"", for: url),
+           WindowsRelaunch.start(direct.program, line: direct.line) { return true }
         return start(browser, parameters: parameters(for: url))
+    }
+
+    static func direct(_ command: String, for url: URL) -> (program: String, line: String)? {
+        guard !url.isFileURL, url.absoluteString.utf16.count > longestShellAddress, command.contains("%1"),
+              let program = WindowsRegistry.program(of: command) else { return nil }
+        let address = url.absoluteString.replacingOccurrences(of: "\"", with: "%22")
+        let line = command.replacingOccurrences(of: "%1", with: address)
+        return line.utf16.count <= longestLine ? (program, line) : nil
     }
 
     static func parameters(for url: URL) -> String {
@@ -48,8 +65,12 @@ enum WindowsOutsideBrowser {
     }
 
     private static func opensInYardlet(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased() else { return false }
-        return isYardlet(WindowsExternalApps.registered(ASSOCSTR_COMMAND, for: url.isFileURL ? ".\(url.pathExtension)" : scheme))
+        isYardlet(registeredCommand(for: url))
+    }
+
+    private static func registeredCommand(for url: URL) -> String? {
+        guard let scheme = url.scheme?.lowercased() else { return nil }
+        return WindowsExternalApps.registered(ASSOCSTR_COMMAND, for: url.isFileURL ? ".\(url.pathExtension)" : scheme)
     }
 
     private static func other(than name: String) -> String? {

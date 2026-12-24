@@ -93,6 +93,22 @@ final class WindowsDefaultBrowserTests: XCTestCase {
         XCTAssertEqual(WindowsOutsideBrowser.parameters(for: link), "\"https://example.com/a?b=c\"")
     }
 
+    func testAnAddressTooLongForWindowsGoesStraightToItsBrowser() throws {
+        let chrome = #"C:\Program Files\Google\Chrome\Application\chrome.exe"#
+        let command = "\"\(chrome)\" --single-argument %1"
+        let long = "https://example.com/?q=" + String(repeating: "a", count: 2_100)
+        let direct = try XCTUnwrap(WindowsOutsideBrowser.direct(command, for: XCTUnwrap(URL(string: long))))
+        XCTAssertEqual(direct.program, chrome)
+        XCTAssertEqual(direct.line, "\"\(chrome)\" --single-argument \(long)")
+        let breaking = try XCTUnwrap(URL(string: long + "\" --other \"%1"))
+        let line = try XCTUnwrap(WindowsOutsideBrowser.direct("\"\(chrome)\" -url \"%1\"", for: breaking)).line
+        XCTAssertEqual(line.filter { $0 == "\"" }.count, 4, "an address stays between its quotes")
+        XCTAssertNil(WindowsOutsideBrowser.direct(command, for: try XCTUnwrap(URL(string: "https://example.com/?q=a"))))
+        XCTAssertNil(WindowsOutsideBrowser.direct("\"\(chrome)\"", for: try XCTUnwrap(URL(string: long))), "takes no address")
+        let endless = "https://example.com/?q=" + String(repeating: "a", count: 40_000)
+        XCTAssertNil(WindowsOutsideBrowser.direct(command, for: try XCTUnwrap(URL(string: endless))))
+    }
+
     func testTheProgramOfACommandIsRead() {
         XCTAssertEqual(WindowsRegistry.program(of: #""C:\A b\c.exe" --x "%1""#), #"C:\A b\c.exe"#)
         XCTAssertEqual(WindowsRegistry.program(of: #"C:\A b\c.EXE -x"#), #"C:\A b\c.EXE"#)
