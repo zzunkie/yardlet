@@ -267,10 +267,12 @@ final class TaskConversationPane {
     }
 
     private static func latestText(of turn: ConversationTurn) -> (text: String, isStreaming: Bool)? {
-        for item in (turn.work + turn.answers).reversed() {
-            switch item.kind {
-            case let .answer(text, isStreaming), let .commentary(text, isStreaming): return (text, isStreaming)
-            default: continue
+        for items in [turn.answers, turn.work] {
+            for item in items.reversed() {
+                switch item.kind {
+                case let .answer(text, isStreaming), let .commentary(text, isStreaming): return (text, isStreaming)
+                default: continue
+                }
             }
         }
         return nil
