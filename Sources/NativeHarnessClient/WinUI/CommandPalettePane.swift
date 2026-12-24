@@ -34,7 +34,7 @@ final class CommandPalettePane {
         view.background = ThemeColor(light: .rgba(0, 0, 0, 0.18), dark: .rgba(0, 0, 0, 0.42)).brush
         view.tapped.addHandler { [weak self] _, _ in self?.close() }
         view.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, let key = ComposerListKey(args.key), self.take(key) else { return }
+            guard let self, let args, let key = ComposerListKey.pressed(args.key, in: .palette), self.take(key) else { return }
             args.handled = true
         }
 

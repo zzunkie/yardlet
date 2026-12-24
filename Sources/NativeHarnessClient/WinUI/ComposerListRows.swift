@@ -10,15 +10,24 @@ enum ComposerListKey {
     case choose
     case dismiss
 
-    init?(_ key: VirtualKey) {
-        switch key {
-        case .up: self = .previous
-        case .down: self = .next
-        case .tab: self = .complete
-        case .enter: self = .choose
-        case .escape: self = .dismiss
-        default: return nil
+    init?(_ chord: WindowsKeyChord, in scope: WindowsShortcut.Scope, table: WindowsShortcutTable = .standard) {
+        switch table.commands(for: chord, in: scope).first {
+        case .previousSuggestion?, .palettePrevious?: self = .previous
+        case .nextSuggestion?, .paletteNext?: self = .next
+        case .complete?: self = .complete
+        default:
+            guard !chord.shift else { return nil }
+            switch chord.key {
+            case WindowsKeyChord.enter: self = .choose
+            case WindowsKeyChord.escape: self = .dismiss
+            default: return nil
+            }
         }
+    }
+
+    @MainActor
+    static func pressed(_ key: VirtualKey, in scope: WindowsShortcut.Scope) -> Self? {
+        TaskKeys.chord(key).flatMap { Self($0, in: scope, table: WindowsShortcutPreferences.shared.table) }
     }
 }
 

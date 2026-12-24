@@ -231,6 +231,12 @@ final class TaskKeys {
     static var isShiftDown: Bool { isDown(VK_SHIFT) }
     static var isAltDown: Bool { isDown(VK_MENU) }
 
+    static func chord(_ key: UWP.VirtualKey) -> WindowsKeyChord? { terminalPress(key.rawValue).map(WindowsKeyChord.init) }
+
+    static func command(_ key: UWP.VirtualKey, in scope: WindowsShortcut.Scope) -> WindowsShortcut? {
+        chord(key).flatMap { WindowsShortcutPreferences.shared.table.commands(for: $0, in: scope).first }
+    }
+
     static func terminalPress(_ key: Int32) -> TerminalKeys.Press? {
         guard !isDown(VK_RMENU) else { return nil }
         return TerminalKeys.Press(key: key, control: isControlDown, shift: isShiftDown, alt: isAltDown)

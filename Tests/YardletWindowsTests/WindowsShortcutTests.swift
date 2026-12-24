@@ -110,6 +110,57 @@ final class WindowsShortcutTests: XCTestCase {
         XCTAssertEqual(ComposerReturnKey.resolve(Chord(Chord.enter), keys: .return, draft: ""), .send)
     }
 
+    func testTheImageViewerTakesAKeyAlone() {
+        let table = WindowsShortcutTable.standard
+        let plain: [Chord] = [Chord(0x4A), Chord(0x22), Chord(0x25, control: true)]
+        for chord in plain {
+            XCTAssertEqual(table.proposal(chord, for: .imageNext, send: .return), .ready, chord.displayText)
+            for command in [WindowsShortcut.paletteNext, .sendMail, .previousFindMatch, .nextSuggestion] {
+                guard case .refused = table.proposal(chord, for: command, send: .return) else {
+                    XCTFail("\(command.id) \(chord.displayText)")
+                    continue
+                }
+            }
+        }
+        guard case .refused = table.proposal(Chord(0x73, alt: true), for: .imageNext, send: .return) else {
+            return XCTFail("Windows closes a window with it")
+        }
+        let next = table.assigning(Chord(0x4A), to: .imageNext, send: .return)
+        XCTAssertEqual(next.commands(for: Chord(0x4A), in: .images), [.imageNext])
+        XCTAssertTrue(next.commands(for: Chord(0x27), in: .images).isEmpty)
+    }
+
+    func testAPlacesKeysAreItsOwn() {
+        let table = WindowsShortcutTable.standard
+        let send = Chord(Chord.enter, control: true), back = Chord(Chord.enter, shift: true)
+        XCTAssertEqual(table.commands(for: send, in: .mail), [.sendMail])
+        XCTAssertEqual(table.commands(for: send, in: .composer), [.composerAlternate])
+        XCTAssertEqual(table.commands(for: back, in: .findBar), [.previousFindMatch])
+        XCTAssertEqual(table.commands(for: .letter("0"), in: .images), [.imageFit])
+        XCTAssertEqual(table.commands(for: .letter("0"), in: .window), [.actualSize])
+        XCTAssertEqual(table.commands(for: Chord(0x6B, control: true), in: .images), [.imageZoomIn])
+        XCTAssertEqual(table.proposal(send, for: .sendMail, send: .return), .ready)
+        XCTAssertEqual(table.proposal(send, for: .palette, send: .return), .conflicts([.composerAlternate, .sendMail]))
+    }
+
+    func testAListFollowsTheTable() {
+        let up = Chord(0x26), down = Chord(0x28), other = Chord.letter("J", alt: true)
+        for scope in [WindowsShortcut.Scope.composer, .palette] {
+            XCTAssertEqual(ComposerListKey(up, in: scope), .previous)
+            XCTAssertEqual(ComposerListKey(down, in: scope), .next)
+            XCTAssertEqual(ComposerListKey(Chord(Chord.enter), in: scope), .choose)
+            XCTAssertEqual(ComposerListKey(Chord(Chord.escape), in: scope), .dismiss)
+            XCTAssertNil(ComposerListKey(Chord(Chord.enter, shift: true), in: scope))
+            XCTAssertNil(ComposerListKey(Chord(0x41), in: scope))
+        }
+        XCTAssertEqual(ComposerListKey(Chord(Chord.tab), in: .composer), .complete)
+        XCTAssertNil(ComposerListKey(Chord(Chord.tab), in: .palette))
+        let table = WindowsShortcutTable.standard.assigning(other, to: .nextSuggestion, send: .return)
+        XCTAssertEqual(ComposerListKey(other, in: .composer, table: table), .next)
+        XCTAssertNil(ComposerListKey(down, in: .composer, table: table))
+        XCTAssertEqual(ComposerListKey(down, in: .palette, table: table), .next)
+    }
+
     @MainActor
     func testTheEditorAsksBeforeItTakesAKeyAndKeepsWhatWasChosen() throws {
         let suite = "yardlet-shortcuts-\(UUID().uuidString)"

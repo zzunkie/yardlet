@@ -4245,6 +4245,7 @@
 "Insert newline" = "改行を挿入";
 "Keyboard shortcuts" = "キーボードショートカット";
 "Leave bash mode" = "bash モードを終了";
+"Leave shell mode" = "シェルモードを終了";
 "Lock" = "ロック";
 "Move between groups" = "グループ間を移動";
 "Move between groups (backtab)" = "グループ間を移動（逆タブ）";

@@ -103,13 +103,14 @@ final class ConversationFindBar {
 
     private func take(_ key: UWP.VirtualKey) -> Bool {
         guard let find else { return false }
-        switch key {
-        case .escape: find.close()
-        case .enter where field.focusState != .unfocused:
-            typed()
-            find.submit(backward: ComposerKeys.isShiftDown)
-        default: return false
+        if key == .escape {
+            find.close()
+            return true
         }
+        let goesBack = TaskKeys.command(key, in: .findBar) == .previousFindMatch
+        guard goesBack || key == .enter, field.focusState != .unfocused else { return false }
+        typed()
+        find.submit(backward: goesBack)
         return true
     }
 

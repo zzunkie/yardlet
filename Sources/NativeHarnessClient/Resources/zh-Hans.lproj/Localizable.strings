@@ -4245,6 +4245,7 @@
 "Insert newline" = "插入换行";
 "Keyboard shortcuts" = "键盘快捷键";
 "Leave bash mode" = "退出 bash 模式";
+"Leave shell mode" = "退出 Shell 模式";
 "Lock" = "锁定";
 "Move between groups" = "在分组间移动";
 "Move between groups (backtab)" = "在分组间移动（反向 Tab）";

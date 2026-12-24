@@ -4245,6 +4245,7 @@
 "Insert newline" = "줄 바꾸기";
 "Keyboard shortcuts" = "키보드 단축키";
 "Leave bash mode" = "셸 명령 모드 종료";
+"Leave shell mode" = "셸 명령 모드 종료";
 "Lock" = "잠금";
 "Move between groups" = "그룹 간 이동";
 "Move between groups (backtab)" = "그룹 간 이동(역방향 탭)";

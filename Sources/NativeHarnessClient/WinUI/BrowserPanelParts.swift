@@ -262,9 +262,10 @@ final class BrowserFindRow {
         view.children.append(buttons)
         field.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
+            let goesBack = TaskKeys.command(args.key, in: .findBar) == .previousFindMatch
             switch args.key {
             case .escape: self.close()
-            case .enter: self.step(TaskKeys.isShiftDown)
+            case _ where goesBack, .enter: self.step(goesBack)
             default: return
             }
             args.handled = true

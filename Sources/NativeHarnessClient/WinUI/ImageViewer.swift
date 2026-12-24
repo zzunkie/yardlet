@@ -107,7 +107,7 @@ final class ImageViewer {
             frame.children.append(element)
         }
         frame.previewKeyDown.addHandler { [weak self] _, args in
-            guard let args, self?.take(Int(args.key.rawValue)) == true else { return }
+            guard let args, self?.take(TaskKeys.command(args.key, in: .images)) == true else { return }
             args.handled = true
         }
         dialog.content = frame
@@ -131,9 +131,11 @@ final class ImageViewer {
         let words = ConversationStyle.row([title, count], spacing: 8)
         words.horizontalAlignment = .center
         words.verticalAlignment = .center
-        copyButton = Self.button(ConversationStyle.Glyph.copy, Self.title(L10n.string("Copy Image"), "Ctrl+C")) { [weak self] in self?.copy() }
+        copyButton = Self.button(ConversationStyle.Glyph.copy, WindowsShortcut.imageCopy.named(L10n.string("Copy Image"))) {
+            [weak self] in self?.copy()
+        }
         saveButton = Self.button("\u{E74E}", L10n.string("Save Image…")) { [weak self] in self?.save() }
-        let close = Self.button(ConversationStyle.Glyph.cancel, Self.title(L10n.string("Close image preview"), "Esc")) { [weak self] in
+        let close = Self.button(ConversationStyle.Glyph.cancel, L10n.string("Close image preview") + " (Esc)") { [weak self] in
             try? self?.dialog.hide()
         }
         try? AutomationProperties.setAutomationId(close, "CloseButton")
@@ -193,10 +195,12 @@ final class ImageViewer {
         }
         var parts: [(FrameworkElement, Int32)] = [(scroller, 1), (ring, 1), (note, 1)]
         if items.count > 1 {
-            let previous = Self.button(ConversationStyle.Glyph.chevronLeft, Self.title(L10n.string("Previous image"), "←"), side: 36) { [weak self] in
+            let previousName = WindowsShortcut.imagePrevious.named(L10n.string("Previous image"))
+            let previous = Self.button(ConversationStyle.Glyph.chevronLeft, previousName, side: 36) { [weak self] in
                 self?.turn(by: -1)
             }
-            let next = Self.button(ConversationStyle.Glyph.chevronRight, Self.title(L10n.string("Next image"), "→"), side: 36) { [weak self] in
+            let nextName = WindowsShortcut.imageNext.named(L10n.string("Next image"))
+            let next = Self.button(ConversationStyle.Glyph.chevronRight, nextName, side: 36) { [weak self] in
                 self?.turn(by: 1)
             }
             for button in [previous, next] {
@@ -221,8 +225,10 @@ final class ImageViewer {
     }
 
     private func footer() -> Border {
-        let out = Self.button("\u{E738}", Self.title(L10n.string("Zoom Out"), "Ctrl+−"), isFilled: false) { [weak self] in self?.step(.out) }
-        let plus = Self.button("\u{E710}", Self.title(L10n.string("Zoom In"), "Ctrl++"), isFilled: false) { [weak self] in self?.step(.in) }
+        let outName = WindowsShortcut.imageZoomOut.named(L10n.string("Zoom Out"))
+        let plusName = WindowsShortcut.imageZoomIn.named(L10n.string("Zoom In"))
+        let out = Self.button("\u{E738}", outName, isFilled: false) { [weak self] in self?.step(.out) }
+        let plus = Self.button("\u{E710}", plusName, isFilled: false) { [weak self] in self?.step(.in) }
         percent.foreground = Self.ink
         percent.minWidth = 48
         percent.textAlignment = .center
@@ -240,8 +246,6 @@ final class ImageViewer {
         zoomBar.child = ConversationStyle.row([out, percentButton, plus], spacing: 2)
         return zoomBar
     }
-
-    private static func title(_ words: String, _ keys: String) -> String { "\(words) (\(keys))" }
 
     private static func button(_ glyph: String, _ name: String, side: Double = 30, isFilled: Bool = true,
                                action: @escaping @MainActor () -> Void) -> Button {
@@ -391,7 +395,7 @@ final class ImageViewer {
         zoomBar.opacity = has ? 1 : 0.35
         zoomBar.isHitTestVisible = has
         percent.text = shownZoom.formatted(.percent.precision(.fractionLength(0)))
-        let name = fitsWindow ? L10n.string("Actual Size") : Self.title(L10n.string("Zoom to Fit"), "Ctrl+0")
+        let name = fitsWindow ? L10n.string("Actual Size") : WindowsShortcut.imageFit.named(L10n.string("Zoom to Fit"))
         try? AutomationProperties.setName(percentButton, "\(name), \(percent.text)")
         try? ToolTipService.setToolTip(percentButton, name)
     }
@@ -411,14 +415,14 @@ final class ImageViewer {
         note.text = error.localizedDescription
     }
 
-    private func take(_ key: Int) -> Bool {
-        switch (key, TaskKeys.isControlDown) {
-        case (0x25, false) where items.count > 1: turn(by: -1)
-        case (0x27, false) where items.count > 1: turn(by: 1)
-        case (0x43, true): copy()
-        case (0x6B, true), (0xBB, true): step(.in)
-        case (0x6D, true), (0xBD, true): step(.out)
-        case (0x30, true), (0x60, true): step(.fit)
+    private func take(_ command: WindowsShortcut?) -> Bool {
+        switch command {
+        case .imagePrevious? where items.count > 1: turn(by: -1)
+        case .imageNext? where items.count > 1: turn(by: 1)
+        case .imageCopy?: copy()
+        case .imageZoomIn?: step(.in)
+        case .imageZoomOut?: step(.out)
+        case .imageFit?: step(.fit)
         default: return false
         }
         return true

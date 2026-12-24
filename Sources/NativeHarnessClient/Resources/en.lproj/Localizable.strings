@@ -4429,6 +4429,7 @@
 "Insert newline" = "Insert newline";
 "Keyboard shortcuts" = "Keyboard shortcuts";
 "Leave bash mode" = "Leave bash mode";
+"Leave shell mode" = "Leave shell mode";
 "Lock" = "Lock";
 "Move between groups" = "Move between groups";
 "Move between groups (backtab)" = "Move between groups (backtab)";

@@ -207,7 +207,7 @@ final class MailComposePane {
             _ = try? self.entries[2].box.focus(.programmatic)
         }
         view.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, args.key == .enter, ComposerKeys.isControlDown else { return }
+            guard let self, let args, TaskKeys.command(args.key, in: .mail) == .sendMail else { return }
             args.handled = true
             self.sendNow()
         }

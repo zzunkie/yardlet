@@ -87,7 +87,7 @@ enum ComposerKeys {
         if field.maxHeight == .infinity { field.maxHeight = maximumHeight }
         field.previewKeyDown.addHandler { sender, args in
             guard let args, let field = sender as? TextBox else { return }
-            if let list, !isDown(VK_SHIFT), let key = ComposerListKey(args.key), list(key) {
+            if let list, let key = ComposerListKey.pressed(args.key, in: .composer), list(key) {
                 args.handled = true
                 return
             }

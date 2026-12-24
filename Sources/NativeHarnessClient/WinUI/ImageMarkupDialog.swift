@@ -83,8 +83,8 @@ final class ImageMarkupDialog {
         content.spacing = 12
         content.children.append(bar)
         content.children.append(board)
-        content.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, Int(args.key.rawValue) == 0x5A, TaskKeys.isControlDown else { return }
+        dialog.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, TaskKeys.command(args.key, in: .images) == .markupUndo else { return }
             self.undoLast()
             args.handled = true
         }
