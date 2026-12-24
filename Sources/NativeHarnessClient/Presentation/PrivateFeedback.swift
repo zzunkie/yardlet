@@ -14,7 +14,7 @@ struct PrivateFeedbackContext: Equatable, Sendable {
             switch self {
             case .home: L10n.string("Home")
             case .localTask: L10n.string("Task")
-            case .remoteHost: L10n.string("Remote Mac")
+            case .remoteHost: HostWords.remoteHost
             case .remoteTask: L10n.string("Remote task")
             case .settings: L10n.string("Settings")
             case .other: L10n.string("Other")

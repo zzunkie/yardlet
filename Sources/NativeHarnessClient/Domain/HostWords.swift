@@ -25,6 +25,8 @@ enum HostWords {
     static func onlyHere(_ choices: String) -> String { L10n.format("Only on the PC: %@", choices) }
 
     static var keepsKeysHidden: String { L10n.string("Turn off “Hide keys and tokens” on the PC itself.") }
+
+    static var remoteHost: String { L10n.string("Another computer") }
 #else
     static let kind = "Mac"
 
@@ -49,5 +51,7 @@ enum HostWords {
     static func onlyHere(_ choices: String) -> String { L10n.format("Only on the Mac: %@", choices) }
 
     static var keepsKeysHidden: String { L10n.string("Turn off “Hide keys and tokens” on the Mac itself.") }
+
+    static var remoteHost: String { L10n.string("Remote Mac") }
 #endif
 }

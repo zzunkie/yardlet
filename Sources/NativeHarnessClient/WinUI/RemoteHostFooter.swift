@@ -7,12 +7,16 @@ import YardletRemote
 
 @MainActor
 final class RemoteHostFooter {
-    let view = Button()
+    private static let height: Double = 36
+
+    let view = Grid()
     var onRemove: () -> Void = {}
 
     private let model: RemoteHostModel
     private let directory: RemoteHostDirectory
     private let log: QAEventLog
+    private let host = Button()
+    private let feedback = Button()
     private let name = TextBlock()
     private let line = TextBlock()
     private let menu = MenuFlyout()
@@ -23,10 +27,17 @@ final class RemoteHostFooter {
         self.model = model
         self.directory = directory
         self.log = log
-        SidebarStyle.stylePlain(view)
+        view.columnSpacing = 2
+        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto])
         view.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
-        view.padding = Thickness(left: 0, top: 0, right: 10, bottom: 0)
-        view.height = 36
+        SidebarStyle.stylePlain(host)
+        host.padding = Thickness(left: 0, top: 0, right: 10, bottom: 0)
+        host.height = Self.height
+        view.children.append(host)
+        SidebarAccountFooter.dress(feedback, glyph: ConversationStyle.Glyph.message, name: L10n.string("Send Feedback"),
+                                   height: Self.height) { [weak self] in self?.sendFeedback() }
+        try? Grid.setColumn(feedback, 1)
+        view.children.append(feedback)
 
         let row = Grid()
         SidebarStyle.columns(row, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star])
@@ -49,7 +60,7 @@ final class RemoteHostFooter {
         words.children.append(line)
         try? Grid.setColumn(words, 1)
         row.children.append(words)
-        view.content = row
+        host.content = row
 
         tryAgain.text = L10n.string("Try Again")
         tryAgain.click.addHandler { [weak self] _, _ in self?.model.reconnectNow() }
@@ -60,7 +71,7 @@ final class RemoteHostFooter {
         remove.click.addHandler { [weak self] _, _ in self?.confirmRemoval() }
         menu.items.append(remove)
         menu.placement = .topEdgeAlignedLeft
-        view.flyout = menu
+        host.flyout = menu
         follow()
     }
 
@@ -75,7 +86,16 @@ final class RemoteHostFooter {
         line.visibility = words.isEmpty ? .collapsed : .visible
         tryAgain.visibility = isConnected ? .collapsed : .visible
         tryAgainLine.visibility = tryAgain.visibility
-        try? AutomationProperties.setName(view, L10n.format("%@, %@", model.name, words))
+        try? AutomationProperties.setName(host, L10n.format("%@, %@", model.name, words))
+    }
+
+    private func sendFeedback() {
+        let context: PrivateFeedbackContext = if let problem = model.connectionProblem {
+            .problem(surface: .remoteHost, harness: nil, failure: problem.failure, message: problem.message)
+        } else {
+            .feedback(surface: .remoteHost)
+        }
+        FeedbackDialog.open(context, from: view)
     }
 
     private func confirmRemoval() {

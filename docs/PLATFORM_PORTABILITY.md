@@ -221,7 +221,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   names. The foot of the sidebar is the Mac's (`WinUI/SidebarAccountFooter.swift`): the person's name with the account
   menu (`SidebarAccountMenu`, without the lines for what only the Mac has), Send Feedback, and a gear that opens
   Settings. The note is written in `WinUI/FeedbackDialog.swift`, which an error in a conversation and a new task that
-  did not start open too, over the Mac's form, summary and client (`Presentation/PrivateFeedback.swift`); Windows
+  did not start open too, as does the foot of a paired computer's window, over the Mac's form, summary and client
+  (`Presentation/PrivateFeedback.swift`); Windows
   names itself in the field the relay has for the system (`Platform/Windows/WindowsFeedback.swift`). With no
   task the window opens New task, as the Mac opens its home. Above a task's conversation, its header
   (`WinUI/TaskHeader.swift`) is the Mac's: the title, which opens the task's menu, the harness, the address of a server

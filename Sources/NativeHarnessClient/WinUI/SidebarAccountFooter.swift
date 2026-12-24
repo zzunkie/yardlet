@@ -90,19 +90,23 @@ final class SidebarAccountFooter {
     }
 
     private func make(_ button: Button, glyph: String, name: String, column: Int32, _ action: @escaping @MainActor () -> Void) {
+        Self.dress(button, glyph: glyph, name: name, height: Self.height, action)
+        try? Grid.setColumn(button, column)
+        view.children.append(button)
+    }
+
+    static func dress(_ button: Button, glyph: String, name: String, height: Double, _ action: @escaping @MainActor () -> Void) {
         SidebarStyle.stylePlain(button)
         button.width = 30
-        button.height = Self.height
+        button.height = height
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.horizontalContentAlignment = .center
         let mark = SidebarStyle.glyph(glyph, size: 13, color: WindowsTheme.secondaryText)
         button.content = mark
-        Self.brighten(button) { mark.foreground = $0.brush }
+        brighten(button) { mark.foreground = $0.brush }
         try? ToolTipService.setToolTip(button, name)
         try? AutomationProperties.setName(button, name)
         button.click.addHandler { _, _ in action() }
-        try? Grid.setColumn(button, column)
-        view.children.append(button)
     }
 
     private static func brighten(_ button: Button, _ paint: @escaping @MainActor (ThemeColor) -> Void) {

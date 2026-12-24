@@ -1129,15 +1129,8 @@ struct RemoteHostFooter: View {
     }
 
     private var feedbackContext: PrivateFeedbackContext {
-        switch model.connection {
-        case .unreachable:
-            .problem(surface: .remoteHost, harness: nil, failure: .init(kind: "remoteConnection", code: "unreachable"),
-                     message: model.connectionFailure)
-        case .removed:
-            .problem(surface: .remoteHost, harness: nil, failure: .init(kind: "remoteConnection", code: "removed"))
-        case .connecting, .connected, .stopped:
-            .feedback(surface: .remoteHost)
-        }
+        guard let problem = model.connectionProblem else { return .feedback(surface: .remoteHost) }
+        return .problem(surface: .remoteHost, harness: nil, failure: problem.failure, message: problem.message)
     }
 
     @ViewBuilder private var usageSection: some View {
