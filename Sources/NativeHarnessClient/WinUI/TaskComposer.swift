@@ -703,12 +703,12 @@ final class TaskComposer {
     }
 
     private func enter() {
-        if answersWaitingApproval(allowing: true) { return }
+        if allowsWaitingApproval() { return }
         submit(.automatic)
     }
 
     private func alternate() -> Bool {
-        if answersWaitingApproval(allowing: true) { return true }
+        if allowsWaitingApproval() { return true }
         guard let action = runningFollowUp?.alternateAction(preferred: followUpMode,
                                                              canSteer: shown?.canSteer ?? false) else { return false }
         submit(action)
@@ -725,7 +725,7 @@ final class TaskComposer {
             return true
         }
         guard shown?.isRunning == true else { return leaveShellMode() }
-        if answersWaitingApproval(allowing: false) { return true }
+        if let sessionID, model.answerOldestApproval(in: sessionID, allowing: false) { return true }
         stop()
         return true
     }
@@ -737,11 +737,11 @@ final class TaskComposer {
         return true
     }
 
-    private func answersWaitingApproval(allowing: Bool) -> Bool {
+    private func allowsWaitingApproval() -> Bool {
         guard let sessionID, let shown, shown.isRunning, !shown.isShellMode,
               ComposerKeys.answersRequest(text: card.field.text, draft: model.composerDrafts.tasks.draft(for: sessionID).submission)
         else { return false }
-        return model.answerOldestApproval(in: sessionID, allowing: allowing)
+        return model.answerOldestApproval(in: sessionID, allowing: true)
     }
 
     private func submit(_ action: CodexComposerAction, allowing approval: PlanLimit? = nil) {
