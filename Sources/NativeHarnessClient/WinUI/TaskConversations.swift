@@ -4,7 +4,8 @@ import Foundation
 final class TaskConversations {
     private let model: AppModel
     private let log: QAEventLog
-    private var caches: [SessionRecord.ID: ConversationProjectionCache] = [:]
+    private var caches: [(id: SessionRecord.ID, cache: ConversationProjectionCache)] = []
+    private static let keptCaches = 12
     private var prepared: Set<SessionRecord.ID> = []
 
     init(model: AppModel, log: QAEventLog) {
@@ -18,8 +19,7 @@ final class TaskConversations {
     }
 
     func presentation(of session: SessionRecord) -> ConversationPresentation {
-        let cache = caches[session.id] ?? ConversationProjectionCache()
-        caches[session.id] = cache
+        let cache = cache(of: session.id)
         var presentation: ConversationPresentation
         if let state = AppModelRemoteBridge.codexState(of: session, in: model) {
             presentation = cache.codex(state, workspaceURL: session.workspaceURL,
@@ -35,6 +35,14 @@ final class TaskConversations {
         if model.hasEarlierClaudeHistory(session) { presentation.earlier = .providerFile }
         presentation.appendHeldRequests(model.heldRequests(in: session.id))
         return presentation
+    }
+
+    private func cache(of id: SessionRecord.ID) -> ConversationProjectionCache {
+        if let last = caches.last, last.id == id { return last.cache }
+        let kept = caches.firstIndex { $0.id == id }.map { caches.remove(at: $0).cache } ?? ConversationProjectionCache()
+        caches.append((id, kept))
+        if caches.count > Self.keptCaches { caches.removeFirst() }
+        return kept
     }
 
     func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse, in session: SessionRecord) {
