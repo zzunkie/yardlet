@@ -77,6 +77,7 @@ extension AppModelRemoteBridge {
               model.taskSuggestions.progress(of: suggestionID, in: source.id)?.isUnderWay != true else {
             return .failure(RemoteError(.notAllowed, "The suggestion was already acted on"))
         }
+        await model.refreshSuggestedFolder(of: suggestion, from: source.id)
         let start: SuggestedTaskStart
         switch model.suggestedTaskStart(for: suggestion, from: source) {
         case let .success(value): start = value

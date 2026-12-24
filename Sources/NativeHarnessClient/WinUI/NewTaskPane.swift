@@ -413,7 +413,8 @@ final class NewTaskPane {
 
     private func titleShown() -> [String] {
         [draft.startsChat ? "chat" : "", draft.workspaceURL?.path ?? "", draft.projectID?.uuidString ?? "",
-         draft.parentTask?.id.uuidString ?? "", draft.parentTask?.title ?? ""]
+         draft.parentTask?.id.uuidString ?? "", draft.parentTask?.title ?? "",
+         isInRepository(draft.startsChat ? nil : draft.workspaceURL) ? "repository" : ""]
             + visibleProjects.map { "\($0.id) \($0.name)" }
     }
 
@@ -437,6 +438,7 @@ final class NewTaskPane {
     }
 
     private func isInRepository(_ folder: URL?) -> Bool {
+        if let folder, !DiskLook.isQuick(folder) { return RememberedFolders.shared.isInRepository(folder) }
         if folder != repository.folder {
             repository = (folder, folder.map { GitWorktreeOriginResolver.isInRepository($0) } ?? false)
         }
@@ -852,9 +854,14 @@ final class NewTaskPane {
             + (begun.startsInNewWorktree ? ", in a new worktree" : ""))
         let previousError = model.bootstrapError
         let existingTasks = Set(model.store.sessions.map(\.id))
+        let wantsWorktree = begun.startsChat ? false : selectedProjectID.map { draft.startsInNewWorktree(projectID: $0) } == true
         showControls()
         Task {
             var submission = begun
+            if wantsWorktree, let folder = begun.workspaceURL, !DiskLook.isQuick(folder) {
+                await RememberedFolders.shared.refresh(folder)
+                submission.startsInNewWorktree = isInRepository(folder)
+            }
             submission.approvedLimit = approval
             submission.takesDraftWorkspace = takesWorkspace()
             submission.windowID = splits.id
