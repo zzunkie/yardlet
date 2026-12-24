@@ -3,6 +3,8 @@ import Foundation
 enum ImageFileKind: String, CaseIterable, Sendable {
     case png, jpeg = "jpg", gif, webP = "webp", bmp, tiff, heic, svg
 
+    static let drawingHeadLength = 65_536
+
     init?(head: Data) {
         let bytes = [UInt8](head.prefix(1_024))
         func has(_ text: String, at: Int = 0) -> Bool { bytes.dropFirst(at).starts(with: Array(text.utf8)) }
@@ -20,7 +22,7 @@ enum ImageFileKind: String, CaseIterable, Sendable {
             self = .tiff
         } else if has("ftyphei", at: 4) || has("ftyphev", at: 4) || has("ftypmif1", at: 4) {
             self = .heic
-        } else if String(decoding: bytes, as: UTF8.self).contains("<svg") {
+        } else if head.prefix(Self.drawingHeadLength).range(of: Data("<svg".utf8)) != nil {
             self = .svg
         } else {
             return nil

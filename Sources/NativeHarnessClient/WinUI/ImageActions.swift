@@ -23,7 +23,7 @@ enum ImageActions {
 
     @discardableResult
     static func copy(_ data: Data) async -> Bool {
-        guard let package = await package(data) else { return false }
+        guard let package = await package(DrawingPictures.picture(of: data)?.png ?? data) else { return false }
         return (try? Clipboard.setContentWithOptions(package, ClipboardContentOptions())) == true
     }
 

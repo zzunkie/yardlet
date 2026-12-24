@@ -334,12 +334,14 @@ final class ImageViewer {
 
     private func read(_ item: Item) async {
         let data = await item.load()
+        let drawing = if let data { await DrawingPictures.picture(of: data) } else { nil as MermaidDiagram? }
         guard !Task.isCancelled else { return }
+        let picture = drawing?.png ?? data
         let bitmap = BitmapImage()
         bitmap.autoPlay = UWP.UISettings().animationsEnabled
-        let pixels = data.flatMap { ImagePixelSize(head: $0) }
+        let pixels = picture.flatMap { ImagePixelSize(head: $0) }
         if let pixels { bitmap.decodePixelWidth = Int32(ImageZoom.decodedWidth(of: pixels)) }
-        let isRead = if let data { await PackagedImage.read(data, into: bitmap) } else { false }
+        let isRead = if let picture { await PackagedImage.read(picture, into: bitmap) } else { false }
         guard !Task.isCancelled else { return }
         ring.visibility = .collapsed
         ring.isActive = false
@@ -349,7 +351,8 @@ final class ImageViewer {
             QAEventLog.shared.write("image preview: \(QAEventLog.masked(item.name)) not opened")
             return
         }
-        let scale = item.pixelsPerPoint ?? DisplayScale.atLeastOne(Double(root.rasterizationScale))
+        let scale = drawing.map { Double(shown.width) / Double($0.size.width) } ?? item.pixelsPerPoint
+            ?? DisplayScale.atLeastOne(Double(root.rasterizationScale))
         self.data = data
         size = CGSize(width: Double(shown.width) / scale, height: Double(shown.height) / scale)
         image.source = bitmap

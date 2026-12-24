@@ -53,9 +53,13 @@ final class AnswerPictureReading {
     private func read(_ url: URL, limit: ImagePixelSize, moves: Bool) {
         Task {
             let picture = ConversationPicture(key: url.absoluteString, name: "", source: .url(url))
-            let data = picture.inlineData
-            let size = if let data { ImagePixelSize(head: data) } else { await Self.size(ofFile: url) }
-            if let size { state = .reading(size) }
+            var data = picture.inlineData
+            var size = if let data { ImagePixelSize(head: data) } else { await Self.size(ofFile: url) }
+            var natural = size
+            if size == nil, let drawing = await DrawingPictures.picture(of: picture) {
+                (data, size, natural) = (drawing.png, ImagePixelSize(head: drawing.png), drawing.pixels)
+            }
+            if let natural { state = .reading(natural) }
             let bitmap = BitmapImage()
             bitmap.autoPlay = moves
             if let size {
@@ -65,7 +69,7 @@ final class AnswerPictureReading {
             let isRead = if let data { await PackagedImage.read(data, into: bitmap) } else {
                 await PackagedImage.read(url, into: bitmap)
             }
-            let shown = size ?? ImagePixelSize(width: Int(bitmap.pixelWidth), height: Int(bitmap.pixelHeight))
+            let shown = natural ?? ImagePixelSize(width: Int(bitmap.pixelWidth), height: Int(bitmap.pixelHeight))
             state = isRead && shown.width > 0 && shown.height > 0 ? .shown(bitmap, shown) : .failed
         }
     }

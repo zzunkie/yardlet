@@ -4,15 +4,24 @@ import Foundation
 import WinUI
 
 extension MermaidDiagrams {
-    static let shared = MermaidDiagrams { DiagramRenderer() }
+    private static let renderLimit = Duration.seconds(25)
+    static let shared = MermaidDiagrams(limits: Limits(render: renderLimit)) { DiagramRenderer(isForDrawings: false) }
+    static let drawings = MermaidDiagrams(
+        limits: Limits(keptCount: 8, sourceLength: DrawingPictures.sizeLimit * 3 / 2, render: renderLimit)
+    ) {
+        DiagramRenderer(isForDrawings: true)
+    }
 }
 
 @MainActor
 private final class DiagramRenderer: MermaidRendering {
+    private let isForDrawings: Bool
     private var page: DiagramPage?
 
+    init(isForDrawings: Bool) { self.isForDrawings = isForDrawings }
+
     func draw(_ key: MermaidDiagrams.Key) async -> MermaidDiagrams.Result {
-        let page = page.flatMap { $0.isClosed ? nil : $0 } ?? DiagramPage()
+        let page = page.flatMap { $0.isClosed ? nil : $0 } ?? DiagramPage(isForDrawings: isForDrawings)
         self.page = page
         let started = ContinuousClock.now
         do {
@@ -42,6 +51,7 @@ private final class DiagramPage {
     private static let profileName = "Diagrams"
     private static let longestSide: CGFloat = 16_000
 
+    private let isForDrawings: Bool
     private let view = WebView2()
     private let parking = WebPageParking()
     private var core: CoreWebView2?
@@ -50,18 +60,17 @@ private final class DiagramPage {
     private var loaded: CheckedContinuation<Bool, Never>?
     private(set) var isClosed = false
 
+    init(isForDrawings: Bool) { self.isForDrawings = isForDrawings }
+
     func draw(_ key: MermaidDiagrams.Key) async throws -> MermaidDiagram? {
         if world == nil { try await open() }
         guard let core, let world else { throw WebPageHostError.noPage }
         let layout = MermaidPage.layoutSize
         try await setSize(layout, scale: MermaidPage.pictureScale, of: core)
-        let reply = try await call(core, "Runtime.callFunctionOn", [
-            "functionDeclaration": "async function(source, dark) {\(MermaidPage.renderScript)}",
-            "arguments": [["value": key.source], ["value": key.isDark]],
-            "executionContextId": world, "awaitPromise": true, "returnByValue": true
-        ])
-        let result = Self.fields(reply)["result"] as? [String: Any]
-        guard let measured = MermaidPage.Measured(result?["value"] as? [String: Any]),
+        let script = isForDrawings ? DrawingPictures.script : MermaidPage.renderScript
+        let reply = try await call(core, "Runtime.callFunctionOn", await Self.rendering(key, by: script, in: world))
+        let result = (Self.fields(reply)["result"] as? [String: Any])?["value"] as? [String: Any]
+        guard let measured = MermaidPage.Measured(result),
               let scale = measured.pictureScale(longestSide: Self.longestSide) else { return nil }
         let margin = key.isOpaque ? MermaidPage.opaqueMargin : 0
         let size = CGSize(width: measured.size.width + 2 * margin, height: measured.size.height + 2 * margin)
@@ -71,7 +80,9 @@ private final class DiagramPage {
             "format": "png", "captureBeyondViewport": true,
             "clip": ["x": 0, "y": 0, "width": Double(size.width), "height": Double(size.height), "scale": 1]
         ])
-        return await Self.picture(in: shot).map { MermaidDiagram(png: $0, size: size) }
+        let enlarged = (result?["enlarged"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 1
+        let shown = isForDrawings ? DrawingPictures.size(of: size, enlarged: enlarged) : size
+        return await Self.picture(in: shot).map { MermaidDiagram(png: $0, size: shown) }
     }
 
     private func setBackground(_ key: MermaidDiagrams.Key, of core: CoreWebView2, in world: Int) async throws {
@@ -125,9 +136,11 @@ private final class DiagramPage {
         let tree = Self.fields(try await call(core, "Page.getFrameTree", [:]))["frameTree"] as? [String: Any]
         guard let frame = (tree?["frame"] as? [String: Any])?["id"] as? String else { throw WebPageHostError.noPage }
         let made = try await call(core, "Page.createIsolatedWorld", ["frameId": frame, "worldName": MermaidPage.worldName])
-        guard let world = Self.fields(made)["executionContextId"] as? Int,
-              let reading = await Self.reading(in: world) else { throw WebPageHostError.noPage }
-        _ = try await call(core, "Runtime.evaluate", reading)
+        guard let world = Self.fields(made)["executionContextId"] as? Int else { throw WebPageHostError.noPage }
+        if !isForDrawings {
+            guard let reading = await Self.reading(in: world) else { throw WebPageHostError.noPage }
+            _ = try await call(core, "Runtime.evaluate", reading)
+        }
         _ = try await call(core, "Emulation.setDefaultBackgroundColorOverride", ["color": ["r": 0, "g": 0, "b": 0, "a": 0]])
         guard !isClosed else { throw WebPageHostError.noPage }
         self.world = world
@@ -184,6 +197,14 @@ private final class DiagramPage {
 
     private static func fields(_ reply: String) -> [String: Any] {
         (try? JSONSerialization.jsonObject(with: Data(reply.utf8))) as? [String: Any] ?? [:]
+    }
+
+    @concurrent private nonisolated static func rendering(_ key: MermaidDiagrams.Key, by script: String, in world: Int) async -> String {
+        text([
+            "functionDeclaration": "async function(source, dark) {\(script)}",
+            "arguments": [["value": key.source], ["value": key.isDark]],
+            "executionContextId": world, "awaitPromise": true, "returnByValue": true
+        ])
     }
 
     @concurrent private nonisolated static func reading(in world: Int) async -> String? {
