@@ -1769,10 +1769,9 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             return .success((caller.workspaceURL, projects.project(id: caller.projectID)))
         }
         if Self.isSessionToolPath(value) {
-            guard let folder = Self.sessionToolFolder(value) else {
-                return .failure(SessionToolError(message: "no folder at \(value)."))
+            return sessionToolFolder(value, caller: caller).map { folder in
+                (folder, projects.project(containingRoot: folder).flatMap { $0.isHidden ? nil : $0 })
             }
-            return .success((folder, projects.project(containingRoot: folder).flatMap { $0.isHidden ? nil : $0 }))
         }
         let matches = projects.projects.filter { !$0.isHidden && $0.name.caseInsensitiveCompare(value) == .orderedSame }
         guard matches.count == 1, let project = matches.first else {
@@ -1787,13 +1786,19 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         PathRules.current.isAbsolute(value) || value.hasPrefix("~")
     }
 
-    static func sessionToolFolder(_ path: String) -> URL? {
-        let folder = URL(filePath: NSString(string: path).expandingTildeInPath, directoryHint: .isDirectory)
-            .standardizedFileURL
+    func sessionToolFolder(_ value: String, caller: SessionToolCaller) -> Result<URL, SessionToolError> {
+        let named = PathRules.current.url(for: NSString(string: value).expandingTildeInPath, in: caller.workspaceURL,
+                                          directoryHint: .isDirectory)
+        guard reaches(named, from: caller.workspaceURL) else {
+            return .failure(SessionToolError(message: "\(value) is on another computer and in none of the person's projects."))
+        }
+        let folder = named.standardizedFileURL
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isDirectory),
-              isDirectory.boolValue else { return nil }
-        return folder
+              isDirectory.boolValue else {
+            return .failure(SessionToolError(message: "no folder at \(value)."))
+        }
+        return .success(folder)
     }
 
     func sessionToolAsksPerson(_ caller: SessionToolCaller) -> Bool {

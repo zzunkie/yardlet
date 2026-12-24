@@ -245,6 +245,7 @@ struct SessionRailContent: Equatable {
         var seen = Set<String>()
         var result: [Output] = []
         func add(_ url: URL, at date: Date?) {
+            guard WorkspaceFileLocation.isHere(url, from: [workspaceURL]) else { return }
             let url = url.standardized
             let path = url.path(percentEncoded: false)
             guard result.count < outputLimit, seen.insert(path).inserted else { return }
@@ -263,7 +264,7 @@ struct SessionRailContent: Equatable {
             guard result.count < outputLimit else { break }
             if let url = change.verifiedURL { add(url, at: nil) }
         }
-        for file in generatedFiles.prefix(outputLimit) {
+        for file in generatedFiles.prefix(outputLimit) where WorkspaceFileLocation.isHere(file.url, from: [workspaceURL]) {
             let url = file.url.standardized
             guard seen.insert(url.path(percentEncoded: false)).inserted else { continue }
             let place = result.firstIndex { ($0.writtenAt ?? .distantPast) < (file.writtenAt ?? .distantPast) }

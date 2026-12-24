@@ -41,8 +41,10 @@ actor FileTaskIndex {
                 return PathRules.current.isStrictlyInside(targetPath, folder: FileRepositoryResolver.standardized(folder))
             }
             guard worksThere else { continue }
+            let folders = candidate.folders.map { URL(filePath: $0, directoryHint: .isDirectory) }
             var marks = FileTouchMarks()
-            for (path, pathMarks) in updated(candidate).marksWithOpenCalls where key(for: path) == target {
+            for (path, pathMarks) in updated(candidate).marksWithOpenCalls
+            where WorkspaceFileLocation.names(aFileHere: path, from: folders) && key(for: path) == target {
                 if let edit = pathMarks.edit { marks.record(.edit, edit) }
                 if let read = pathMarks.read { marks.record(.read, read) }
             }

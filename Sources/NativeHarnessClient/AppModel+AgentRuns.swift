@@ -163,15 +163,7 @@ extension AppModel {
         guard let value = value?.trimmingCharacters(in: .whitespaces), !value.isEmpty else {
             return .success(caller.workspaceURL)
         }
-        let expanded = NSString(string: value).expandingTildeInPath
-        let folder = PathRules.current.url(for: expanded, in: caller.workspaceURL, directoryHint: .isDirectory)
-            .standardizedFileURL
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isDirectory),
-              isDirectory.boolValue else {
-            return .failure(SessionToolError(message: "no folder at \(value)."))
-        }
-        return .success(folder)
+        return sessionToolFolder(value, caller: caller)
     }
 
     static func folder(_ folder: URL, isInside root: URL) -> Bool {

@@ -24,6 +24,12 @@ extension AppModel: TaskSuggestionToolHandling {
                                      caller: UUID) async -> Result<String?, PlaceRefusal> {
         if suggestion.startsAsChat { return .success("as a chat with no project, nested under this one") }
         if let cwd = suggestion.cwd {
+            let workspace = store.sessions.first { $0.id == caller }?.workspaceURL
+            guard reaches(URL(filePath: cwd, directoryHint: .isDirectory), from: workspace) else {
+                return .failure(PlaceRefusal(message:
+                    "cwd \"\(cwd)\" is on another computer and in none of the person's projects. Omit cwd to use the "
+                    + "current project."))
+            }
             var isDirectory: ObjCBool = false
             guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isDirectory), isDirectory.boolValue else {
                 return .failure(PlaceRefusal(message:
@@ -68,6 +74,9 @@ extension AppModel: TaskSuggestionToolHandling {
             }
             parent = named
         }
+        if let cwd = suggestion.cwd, !reaches(URL(filePath: cwd, directoryHint: .isDirectory), from: source.workspaceURL) {
+            return .failure(SuggestedTaskStartFailure(message: L10n.string("Path is outside the task workspace")))
+        }
         let draft = composerDrafts.home
         let place = SuggestedTaskPlace.of(suggestion, from: parent, in: projects.projects,
                                           worktreeByDefault: { draft.startsInNewWorktree(projectID: $0) })
@@ -80,6 +89,10 @@ extension AppModel: TaskSuggestionToolHandling {
             }
         }
         return .success(SuggestedTaskStart(parent: parent, place: place))
+    }
+
+    func reaches(_ folder: URL, from workspace: URL?) -> Bool {
+        WorkspaceFileLocation.isHere(folder, from: [workspace].compactMap { $0 } + projects.projects.flatMap(\.roots))
     }
 
     struct SuggestedTaskStartFailure: Error {

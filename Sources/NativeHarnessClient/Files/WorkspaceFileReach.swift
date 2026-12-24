@@ -5,9 +5,17 @@ import WinSDK
 
 extension WorkspaceFileLocation {
     static func names(aFileHere path: String, from workspace: URL, rules: PathRules = .current) -> Bool {
+        names(aFileHere: path, from: [workspace], rules: rules)
+    }
+
+    static func names(aFileHere path: String, from folders: [URL], rules: PathRules = .current) -> Bool {
         guard rules.isWindows else { return true }
         guard !rules.names(path).contains(where: PathRules.isReadAsAnotherNameOnWindows) else { return false }
-        return !rules.isNetworkOrDevice(path) || rules.isInside(path, folder: rules.path(of: workspace))
+        return !rules.isNetworkOrDevice(path) || folders.contains { rules.isInside(path, folder: rules.path(of: $0)) }
+    }
+
+    static func isHere(_ file: URL, from folders: [URL], rules: PathRules = .current) -> Bool {
+        names(aFileHere: rules.path(of: file), from: folders, rules: rules)
     }
 
     static func canLookQuickly(at path: String, from workspace: URL) -> Bool {

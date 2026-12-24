@@ -564,15 +564,15 @@ enum GmailAttachmentFiles {
         guard PathRules.current.isAbsolute(expanded) else {
             throw GmailOutgoingMessage.Problem.unattachable(path: path, reason: "give an absolute path.")
         }
+        guard WorkspaceFileLocation.names(aFileHere: expanded, from: roots) else {
+            throw outside(path)
+        }
         guard let url = canonical(expanded) else {
             throw GmailOutgoingMessage.Problem.unattachable(path: path, reason: "there is no such file.")
         }
         let holding = roots.compactMap { canonical($0.path(percentEncoded: false)) }
             .filter { BrowserAgentWorkspaceFile.contains($0, url) }
-        guard !holding.isEmpty else {
-            throw GmailOutgoingMessage.Problem.unattachable(path: path, reason: "files come from the task's folders, "
-                + "the temporary folder, Desktop, Documents, or Downloads.")
-        }
+        guard !holding.isEmpty else { throw outside(path) }
         guard holding.contains(where: { root in
             !(PathRules.current.relativePath(of: url, in: root) ?? ".").split(separator: "/").contains { $0.hasPrefix(".") }
         }) else {
@@ -581,9 +581,15 @@ enum GmailAttachmentFiles {
         return url
     }
 
+    private static func outside(_ path: String) -> GmailOutgoingMessage.Problem {
+        .unattachable(path: path, reason: "files come from the task's folders, the temporary folder, Desktop, Documents, "
+            + "or Downloads.")
+    }
+
     static func describe(_ paths: [String]) -> [File] {
         paths.map { path in
-            let size = canonical(expandingHome(path)).flatMap {
+            let named = expandingHome(path)
+            let size = (WorkspaceFileLocation.names(aFileHere: named, from: []) ? canonical(named) : nil).flatMap {
                 try? $0.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey])
             }.flatMap { $0.isRegularFile == true ? $0.fileSize : nil }
             return File(name: displayName(path), size: size)

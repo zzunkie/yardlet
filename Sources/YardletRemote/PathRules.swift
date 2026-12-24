@@ -27,8 +27,9 @@ public struct PathRules: Equatable, Sendable {
     }
 
     public func isNetworkOrDevice(_ path: String) -> Bool {
-        let start = path.unicodeScalars.prefix(2)
-        return isWindows && start.count == 2 && start.allSatisfy(isSeparator)
+        guard isWindows, let first = path.unicodeScalars.first, isSeparator(first) else { return false }
+        let names = names(path)
+        return names.count > 2 && (names[1].isEmpty || names[1] == "??")
     }
 
     public func isRelative(_ path: String) -> Bool {

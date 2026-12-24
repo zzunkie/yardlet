@@ -43,8 +43,10 @@ extension AppModel {
         guard Self.isSessionToolPath(value) else {
             return .error("Nothing was added: folder must be an absolute or ~ path.")
         }
-        guard let folder = Self.sessionToolFolder(value) else {
-            return .error("Nothing was added: no folder at \(value).")
+        let folder: URL
+        switch sessionToolFolder(value, caller: caller) {
+        case let .success(found): folder = found
+        case let .failure(error): return .error("Nothing was added: \(error.message)")
         }
         let existing = projects.project(containingRoot: folder)
         if let existing, !existing.isHidden {

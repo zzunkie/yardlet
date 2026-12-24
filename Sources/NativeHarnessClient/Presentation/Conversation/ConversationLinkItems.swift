@@ -73,6 +73,7 @@ enum ConversationLinkMenu {
             guard opensLocalFiles, RemoteConversationFileLink.path(url) == nil else {
                 return places.fileElsewhere == nil ? [[.copyPath]] : [[.open], [.copyPath]]
             }
+            guard WorkspaceFileLocation.isHere(url, from: [workspace].compactMap { $0 }) else { return [[.copyPath]] }
             let itsApp: [Item] = runs(url) ? [] : [.openInItsApp]
             let page: [Item] = places.browserPanel != nil && WorkspaceFileLocation.webPage(url, in: workspace) != nil
                 ? [.openInBrowserPanel] : []

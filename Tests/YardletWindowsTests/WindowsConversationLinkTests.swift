@@ -46,8 +46,63 @@ final class WindowsConversationLinkTests: XCTestCase {
         }
         XCTAssertTrue(WorkspaceFileLocation.names(aFileHere: "//server/share/work/a.txt",
                                                   from: URL(filePath: "//server/share/work", directoryHint: .isDirectory)))
+        for path in ["//server/share/a.txt", "\\\\server\\share", "\\\\?\\UNC\\server\\share", "\\??\\UNC\\server\\share"] {
+            XCTAssertTrue(PathRules.current.isNetworkOrDevice(path), path)
+        }
+        for path in ["/", "/work/a.txt", "C:\\work", "a\\\\b", ""] {
+            XCTAssertFalse(PathRules.current.isNetworkOrDevice(path), path)
+        }
         XCTAssertThrowsError(try WorkspaceFileLocation.opening(URL(string: "file:////server/share/a.txt")!, in: workspace))
         XCTAssertThrowsError(try WorkspaceFileLocation.opening(URL(string: "file://server/share/a.txt")!, in: workspace))
+    }
+
+    func testAFileOnAnotherComputerIsNeitherOpenedNorShown() throws {
+        func menu(_ url: URL, in workspace: URL) -> [[ConversationLinkMenu.Item]] {
+            ConversationLinkMenu.items(for: url, opensLocalFiles: true, places: ConversationLinkPlaces(), workspace: workspace,
+                                       runs: { _ in false })
+        }
+        for written in ["file:////server/share/a.txt", "file://server/share/a.txt", "file:////%3F/UNC/server/share/a.txt",
+                        "file:///%3F%3F/UNC/server/share/a.txt", "//server/share/a.txt"] {
+            XCTAssertEqual(menu(try XCTUnwrap(URL(string: written)), in: workspace), [[.copyPath]], written)
+        }
+        XCTAssertEqual(menu(URL(filePath: "\\\\server\\share\\a.txt"), in: workspace), [[.copyPath]])
+        let whole: [[ConversationLinkMenu.Item]] = [[.open, .openInItsApp, .revealInFinder], [.copyPath]]
+        XCTAssertEqual(menu(workspace.appending(path: "Sources/a.swift"), in: workspace), whole)
+        let share = URL(filePath: "//server/share/work", directoryHint: .isDirectory)
+        XCTAssertEqual(menu(share.appending(path: "a.swift"), in: share), whole)
+    }
+
+    func testAnOutputOnAnotherComputerIsNotListed() {
+        func outputs(_ path: String, in workspace: URL) -> [URL] {
+            let file = SessionRailContent.Output(url: URL(filePath: path), writtenAt: nil)
+            return SessionRailContent.outputs(entries: [], codexChanges: [], generatedFiles: [file], workspaceURL: workspace)
+                .map(\.url)
+        }
+        let share = URL(filePath: "//server/share/work", directoryHint: .isDirectory)
+        XCTAssertEqual(outputs("\\\\server\\share\\a.pdf", in: workspace), [])
+        XCTAssertEqual(outputs("C:\\work\\a.pdf", in: workspace).count, 1)
+        XCTAssertEqual(outputs("//server/share/work/a.pdf", in: share).count, 1)
+    }
+
+    func testAnAgentsPageOnAnotherComputerIsAskedFor() throws {
+        for (address, path) in [
+            "file://server/share/a.html": "//server/share/a.html", "file:////server/share/a.html": "//server/share/a.html",
+            "file:\\\\server\\share\\a.html": "//server/share/a.html",
+            "file:///%5C%5Cserver/share/a.html": "/\\\\server/share/a.html"
+        ] {
+            let found = try XCTUnwrap(BrowserAgentWorkspaceFile.realPath(ofFileAddress: address, lookingIn: [workspace]), address)
+            XCTAssertEqual(found, path, address)
+            XCTAssertFalse(BrowserAgentWorkspaceFile.isInside(found, roots: [workspace]), address)
+        }
+        let file = workspace.appending(path: "Sources/a.swift")
+        for address in [file.absoluteString, file.absoluteString.replacingOccurrences(of: "file:///", with: "file://"),
+                        file.absoluteString.replacingOccurrences(of: "file:///", with: "file://localhost/")] {
+            let found = try XCTUnwrap(BrowserAgentWorkspaceFile.realPath(ofFileAddress: address, lookingIn: [workspace]), address)
+            XCTAssertTrue(BrowserAgentWorkspaceFile.isInside(found, roots: [workspace]), address)
+        }
+        XCTAssertThrowsError(try BrowserAgentWorkspaceFile.resolve("\\\\server\\share\\a.txt", roots: [workspace], mode: .open))
+        XCTAssertThrowsError(try GmailAttachmentFiles.resolve("\\\\server\\share\\a.txt", roots: [workspace]))
+        XCTAssertEqual(GmailAttachmentFiles.describe(["\\\\server\\share\\a.txt"]).map(\.size), [nil])
     }
 
     func testAFileThatRunsIsNotOpenedInItsApp() {

@@ -699,7 +699,7 @@ final class BrowserAgentTools {
     }
 
     private func allowFile(_ address: String, on page: BrowserAgentPage, sessionID: UUID?, shown: Bool = false) async throws {
-        guard let path = BrowserAgentWorkspaceFile.realPath(ofFileAddress: address),
+        guard let path = BrowserAgentWorkspaceFile.realPath(ofFileAddress: address, lookingIn: page.workspaceRoots),
               !BrowserAgentWorkspaceFile.isInside(path, roots: page.workspaceRoots) else { return }
         if let sessionID, openedOutsideFolders[sessionID]?.contains(path) == true { return }
         guard let sessionID, await allowsFileOutsideFolders(sessionID, path) else {
