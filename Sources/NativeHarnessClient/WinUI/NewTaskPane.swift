@@ -78,6 +78,11 @@ final class NewTaskPane {
         var connection: ProviderConnection?
     }
 
+    private struct Folders: Equatable {
+        var all: [URL]
+        var chosen: URL
+    }
+
     private struct Controls: Equatable {
         var harnesses: [HarnessKind]
         var harness: HarnessKind?
@@ -92,6 +97,7 @@ final class NewTaskPane {
         var limit: PlanLimit?
         var hasRuntime: Bool
         var send: ComposerSendKeys.Choice
+        var folders: Folders?
         var worktree: Bool?
         var accountLine: String?
     }
@@ -389,11 +395,13 @@ final class NewTaskPane {
         return (reading, activity.sessions, reading.desk == nil ? nil : day)
     }
 
-    private var selectedProjectID: UUID? {
+    private var selectedProject: Project? {
         let projects = visibleProjects
-        return (draft.projectID.flatMap { id in projects.first { $0.id == id } }
-            ?? draft.workspaceURL.flatMap { folder in projects.first { $0.contains(root: folder) } })?.id
+        return draft.projectID.flatMap { id in projects.first { $0.id == id } }
+            ?? draft.workspaceURL.flatMap { folder in projects.first { $0.contains(root: folder) } }
     }
+
+    private var selectedProjectID: UUID? { selectedProject?.id }
 
     private func titleShown() -> [String] {
         [draft.startsChat ? "chat" : "", draft.workspaceURL?.path ?? "", draft.projectID?.uuidString ?? "",
@@ -405,6 +413,7 @@ final class NewTaskPane {
         let harness = chosenHarness
         let connections = model.connections
         let choices = harness.map { connections.choices(for: [$0]) } ?? []
+        let project = draft.startsChat ? nil : selectedProject
         return Controls(harnesses: harnesses, harness: harness, options: optionsNow(),
                         accounts: choices.map { "\($0.title) \($0.canSelect)" },
                         account: harness.flatMap { connections.selection[$0] },
@@ -415,7 +424,8 @@ final class NewTaskPane {
                         canStart: harness.map { connections.canStartNewTask(on: $0) } ?? true,
                         isCreating: draft.isCreating, failure: draft.creationFailed ? draft.creationError ?? "" : nil,
                         notice: draft.notice, limit: draft.planLimit(in: connections), hasRuntime: runtimeURL != nil,
-                        send: ComposerSendKeys.shared.choice, worktree: worktreeChoice, accountLine: automaticAccountLine)
+                        send: ComposerSendKeys.shared.choice, folders: folders(of: project),
+                        worktree: worktreeChoice(in: project), accountLine: automaticAccountLine)
     }
 
     private func isInRepository(_ folder: URL?) -> Bool {
@@ -425,9 +435,22 @@ final class NewTaskPane {
         return repository.contains
     }
 
-    private var worktreeChoice: Bool? {
-        guard !draft.startsChat, let project = selectedProjectID, isInRepository(draft.workspaceURL) else { return nil }
-        return draft.startsInNewWorktree(projectID: project)
+    private var worktreeChoice: Bool? { worktreeChoice(in: draft.startsChat ? nil : selectedProject) }
+
+    private func worktreeChoice(in project: Project?) -> Bool? {
+        guard let project, isInRepository(draft.workspaceURL) else { return nil }
+        return draft.startsInNewWorktree(projectID: project.id)
+    }
+
+    private func folders(of project: Project?) -> Folders? {
+        guard let project, project.hasMultipleRoots else { return nil }
+        return Folders(all: project.roots, chosen: draft.workspaceURL ?? project.primaryRoot)
+    }
+
+    private func start(in folder: URL) {
+        log.write("new task folder: chosen")
+        draft.workspaceURL = folder
+        refreshSettings()
     }
 
     private func startInNewWorktree(_ chosen: Bool) {
@@ -625,7 +648,8 @@ final class NewTaskPane {
 
     private func showControls() {
         guard !chips.holdsForMenu() else { return }
-        shownControls = controlsShown()
+        let controls = controlsShown()
+        shownControls = controls
         let keepsFocus = accountPicker?.keepsFocus == true
         let harness = chosenHarness
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: harness?.displayName)
@@ -634,11 +658,14 @@ final class NewTaskPane {
         card.leading.children.clear()
         attachments.show(policy: options?.input)
         card.leading.children.append(attachments.plusButton)
-        for control in [harnessControl(), harness.map(accountControl)].compactMap({ $0 }) {
+        let folder = controls.folders.map { folders in
+            NewTaskParts.folderControl(folders.all, chosen: folders.chosen) { [weak self] in self?.start(in: $0) }
+        }
+        for control in [harnessControl(), harness.map(accountControl), folder].compactMap({ $0 }) {
             chips.hold(for: control.flyout)
             card.leading.children.append(control)
         }
-        if let choice = worktreeChoice {
+        if let choice = controls.worktree {
             card.leading.children.append(NewTaskParts.worktreeControl(startsInNew: choice) { [weak self] in
                 self?.startInNewWorktree($0)
             })
@@ -696,9 +723,9 @@ final class NewTaskPane {
     private func harnessControl() -> Button {
         let harness = chosenHarness
         return NewTaskParts.harnessControl(harness, name: harness?.displayName,
-                                           choices: harnesses.map { (kind: $0, name: $0.displayName) }) { [weak self] in
-            self?.choose($0)
-        }
+                                           choices: harnesses.map { (kind: $0, name: $0.displayName) },
+                                           manage: { [weak self] in self?.onManageHarnesses?() },
+                                           choose: { [weak self] in self?.choose($0) })
     }
 
     private func choose(_ harness: HarnessKind) {

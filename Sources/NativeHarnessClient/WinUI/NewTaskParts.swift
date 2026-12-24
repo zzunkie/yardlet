@@ -171,6 +171,7 @@ final class NewTaskGuidance {
 @MainActor
 enum NewTaskParts {
     static func harnessControl(_ harness: HarnessKind?, name: String?, choices: [(kind: HarnessKind, name: String)],
+                               manage: (@MainActor () -> Void)? = nil,
                                choose: @escaping @MainActor (HarnessKind) -> Void) -> Button {
         let button = Button()
         ComposerParts.styleFlat(button)
@@ -201,7 +202,35 @@ enum NewTaskParts {
             item.click.addHandler { _, _ in choose(kind) }
             menu.items.append(item)
         }
-        if !choices.isEmpty { button.flyout = menu }
+        if let manage {
+            if choices.isEmpty {
+                let none = ComposerParts.menuItem(L10n.string("No available harnesses")) {}
+                none.isEnabled = false
+                menu.items.append(none)
+            }
+            menu.items.append(MenuFlyoutSeparator())
+            menu.items.append(ComposerParts.menuItem(L10n.string("Manage harnesses"), action: manage))
+        }
+        if !choices.isEmpty || manage != nil { button.flyout = menu }
+        return button
+    }
+
+    static func folderControl(_ folders: [URL], chosen: URL, choose: @escaping @MainActor (URL) -> Void) -> Button {
+        let title = L10n.string("Primary folder"), name = chosen.lastPathComponent
+        let button = ComposerParts.control(title: name, glyph: ComposerParts.Glyph.place, chevron: true,
+                                           name: title + ", " + name) { $0.title.maxWidth = 120 }
+        try? ToolTipService.setToolTip(button, title)
+        let menu = MenuFlyout()
+        menu.placement = .top
+        for folder in folders {
+            let item = RadioMenuFlyoutItem()
+            item.text = folder.lastPathComponent
+            item.groupName = "folder"
+            item.isChecked = Project.isSamePath(folder, chosen)
+            item.click.addHandler { _, _ in choose(folder) }
+            menu.items.append(item)
+        }
+        button.flyout = menu
         return button
     }
 

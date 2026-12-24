@@ -342,7 +342,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/HomeNotices.swift`), one of which turns on New worktree while another task runs in that folder. At its foot are
   the Mac's large title (`NewTaskHeroTitleKind`), whose project name opens the project menu, the chip that chooses
   where a task without a project starts, and the composer card, whose bottom row holds the harness with its mark (a
-  harness whose CLI Yardlet found), the account, whether a project in a Git repository is worked on locally or in a new
+  harness whose CLI Yardlet found; its menu ends with Manage harnesses), the account, the primary folder of a project
+  with several, whether a project in a Git repository is worked on locally or in a new
   worktree, the permission and the model, and Start task. Where the task works
   is a project, a folder chosen in Windows' own folder dialog (`Platform/Windows/WindowsFolderPicker.swift`) or a
   chat with no project, and the model, effort and permission are what the harness takes before its task exists, from
