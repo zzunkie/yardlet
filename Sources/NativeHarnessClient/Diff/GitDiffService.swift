@@ -36,9 +36,9 @@ actor GitDiffService {
         let comparison: [String]
         switch target {
         case .unstaged:
-            comparison = []
+            comparison = ["--ours"]
         case .staged:
-            comparison = ["--cached"]
+            comparison = ["--cached", "--diff-filter=u"]
         case let .commit(hash):
             let parents = try await read(
                 workspaceURL: root,
@@ -269,7 +269,10 @@ actor GitDiffService {
         guard fresh == expected else { throw GitDiffServiceError.changedSinceReview }
         let deadline = ContinuousClock.now + max(processTimeout, Self.changeTimeout)
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
-        let paths = Array(Set(expected.files.flatMap { [$0.oldPath, $0.newPath].compactMap { $0 } })).sorted()
+        let conflicted = Set(expected.files.filter(\.isConflicted).map(\.path))
+        let paths = Set(expected.changeableFiles.flatMap { [$0.oldPath, $0.newPath].compactMap { $0 } })
+            .subtracting(conflicted).sorted()
+        guard !paths.isEmpty else { throw GitDiffServiceError.changedSinceReview }
         for path in paths {
             let parts = PathRules.current.names(path)
             guard PathRules.current.isRelative(path), !path.contains("\0"), !parts.isEmpty,
@@ -454,7 +457,7 @@ actor GitDiffService {
         process.executableURL = executableURL
         process.currentDirectoryURL = workspaceURL.standardizedFileURL
         process.arguments = arguments
-        var settings = ["GIT_PAGER": "cat", "PAGER": "cat"]
+        var settings = ["GIT_PAGER": "cat", "PAGER": "cat", "GIT_LITERAL_PATHSPECS": "1"]
         if let index { settings["GIT_INDEX_FILE"] = index.nativePath }
         process.environment = GitExecutableLocator.environment(for: executableURL, overrides: settings)
         let inputURL = temporaryURL.deletingPathExtension().appendingPathExtension("in")

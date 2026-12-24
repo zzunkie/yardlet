@@ -320,7 +320,7 @@ final class DiffReviewPane {
         let commit = review.scope == .commit ? chosenCommit : nil
         commitPicker.show(commit.map(Self.title), help: commit?.subject)
         let isCurrent = shown?.scope == review.scope && shown?.repository != nil
-        let offersChange = isCurrent && !snapshot.isEmpty && !snapshot.isTruncated
+        let offersChange = isCurrent && !snapshot.changeableFiles.isEmpty && !snapshot.isTruncated
         for button in [stage, discard] { button.visibility = offersChange && review.scope == .unstaged ? .visible : .collapsed }
         unstage.visibility = offersChange && review.scope == .staged ? .visible : .collapsed
         let reason = reading.mutationUnavailableReason

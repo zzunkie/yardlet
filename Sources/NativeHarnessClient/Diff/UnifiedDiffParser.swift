@@ -22,7 +22,9 @@ struct DiffFile: Codable, Hashable, Identifiable, Sendable {
     var additionCount: Int { lines.filter { $0.kind == .addition }.count }
     var deletionCount: Int { lines.filter { $0.kind == .deletion }.count }
     var isBinary: Bool { lines.contains { $0.text.hasPrefix("Binary files ") || $0.text == "GIT binary patch" } }
+    var isConflicted: Bool { lines.first.map { UnifiedDiffParser.conflictedPath($0.text) != nil } ?? false }
     var status: String {
+        if isConflicted { return L10n.string("Merge conflict") }
         if oldPath == nil { return L10n.string("Added") }
         if newPath == nil { return L10n.string("Deleted") }
         if oldPath != newPath { return L10n.string("Renamed") }
@@ -42,6 +44,7 @@ struct DiffSnapshot: Codable, Equatable, Sendable {
     }
 
     var isEmpty: Bool { files.isEmpty }
+    var changeableFiles: [DiffFile] { files.filter { !$0.isConflicted } }
     var fileCount: Int { files.count }
     var additionCount: Int { lines.filter { $0.kind == .addition }.count }
     var deletionCount: Int { lines.filter { $0.kind == .deletion }.count }
@@ -69,6 +72,8 @@ struct UnifiedDiffParser: Sendable {
             if text.hasPrefix("diff --git ") || Self.startsConflict(text) {
                 oldLine = nil; newLine = nil
                 kind = .fileHeader
+            } else if Self.conflictedPath(text) != nil {
+                oldLine = nil; newLine = nil
             } else if text.hasPrefix("@@ ") {
                 (oldLine, newLine) = Self.hunkStart(text)
                 kind = .hunkHeader
@@ -98,13 +103,18 @@ struct UnifiedDiffParser: Sendable {
     }
 
     static func files(from lines: [DiffLine]) -> [DiffFile] {
-        let starts = lines.indices.filter { lines[$0].text.hasPrefix("diff --git ") }
+        let starts = lines.indices.filter { index in
+            if conflictedPath(lines[index].text) != nil { return true }
+            guard lines[index].text.hasPrefix("diff --git ") else { return false }
+            guard index > 0, let conflicted = conflictedPath(lines[index - 1].text) else { return true }
+            return headerPaths(in: lines[index]).1 != conflicted
+        }
         return starts.enumerated().map { offset, start in
             let next = offset + 1 < starts.count ? starts[offset + 1] : lines.endIndex
             let end = lines[start..<next].firstIndex { startsConflict($0.text) } ?? next
             let block = Array(lines[start..<end])
-            let header = String(block[0].text.dropFirst("diff --git ".count))
-            let paths = headerPaths(header)
+            let conflicted = conflictedPath(block[0].text)
+            let paths = conflicted.map { ($0, $0) } ?? headerPaths(in: block[0])
             var oldPath = paths.0
             var newPath = paths.1
             for line in block where line.kind == .fileHeader || line.kind == .metadata {
@@ -117,6 +127,15 @@ struct UnifiedDiffParser: Sendable {
             }
             return DiffFile(id: start, oldPath: oldPath, newPath: newPath, lines: block)
         }
+    }
+
+    static func conflictedPath(_ line: String) -> String? {
+        let mark = "* Unmerged path "
+        return line.hasPrefix(mark) ? String(line.dropFirst(mark.count)) : nil
+    }
+
+    private static func headerPaths(in line: DiffLine) -> (String?, String?) {
+        headerPaths(String(line.text.dropFirst("diff --git ".count)))
     }
 
     private static func startsConflict(_ line: String) -> Bool {

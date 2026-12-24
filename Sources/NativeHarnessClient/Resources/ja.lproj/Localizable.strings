@@ -1785,6 +1785,7 @@
 "PR #%@" = "PR #%@";
 "%@ +%lld more" = "%1$@ ほか%2$lld件";
 "Merge conflicts" = "マージの競合";
+"Merge conflict" = "マージの競合";
 "Merge conflicts - PR #%@" = "マージの競合 - PR #%@";
 "1 annotation" = "1件の注釈";
 "%lld annotations" = "%lld件の注釈";

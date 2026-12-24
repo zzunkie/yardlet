@@ -1785,6 +1785,7 @@
 "PR #%@" = "PR #%@";
 "%@ +%lld more" = "%1$@ 及另外 %2$lld 项";
 "Merge conflicts" = "合并冲突";
+"Merge conflict" = "合并冲突";
 "Merge conflicts - PR #%@" = "合并冲突 - PR #%@";
 "1 annotation" = "1 条批注";
 "%lld annotations" = "%lld 条批注";

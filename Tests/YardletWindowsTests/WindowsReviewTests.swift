@@ -125,6 +125,91 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual([read.additionCount, read.deletionCount], [1, 1])
     }
 
+    func testAConflictedFileIsListedWithItsState() {
+        let read = UnifiedDiffParser().parse("""
+            * Unmerged path a [1].txt
+            diff --git a/a [1].txt b/a [1].txt
+            --- a/a [1].txt\t
+            +++ b/a [1].txt\t
+            @@ -1 +1,3 @@
+            +<<<<<<< HEAD
+             ours
+            +theirs
+            * Unmerged path gone.txt
+            diff --git a/n.txt b/n.txt
+            --- a/n.txt
+            +++ b/n.txt
+            @@ -1 +1 @@
+            -* Unmerged path no.txt
+            +n
+            * Unmerged path z.txt
+
+            """)
+        XCTAssertEqual(read.files.map(\.path), ["a [1].txt", "gone.txt", "n.txt", "z.txt"])
+        XCTAssertEqual(read.files.map(\.isConflicted), [true, true, false, true])
+        XCTAssertEqual(read.files.map(\.status), ["Merge conflict", "Merge conflict", "Modified", "Merge conflict"].map { L10n.string($0) })
+        XCTAssertEqual(read.files.map(\.additionCount), [2, 0, 1, 0])
+        XCTAssertEqual(read.files.first?.lines.last?.newLine, 3)
+        XCTAssertEqual(read.changeableFiles.map(\.path), ["n.txt"])
+    }
+
+    func testAMergeConflictIsShownAndLeftAlone() async throws {
+        try git("checkout", "-q", "-b", "other")
+        try write("하나\n그쪽\n셋\n", to: "글 하나.txt")
+        try git("commit", "-q", "-a", "-m", "그쪽")
+        try git("checkout", "-q", "main")
+        try write("하나\n이쪽\n셋\n", to: "글 하나.txt")
+        try git("commit", "-q", "-a", "-m", "이쪽")
+        try git("merge", "-q", "other", fails: true)
+        let conflicted = try text(of: "글 하나.txt")
+        XCTAssertTrue(conflicted.contains("<<<<<<< "))
+        let alone = try await read(.unstaged)
+        XCTAssertEqual(alone.snapshot.files.map(\.status), [L10n.string("Merge conflict")])
+        XCTAssertTrue(alone.snapshot.changeableFiles.isEmpty)
+        let staged = try await read(.staged)
+        XCTAssertTrue(staged.snapshot.isEmpty)
+        let lookalike = "글 하나.[t]xt"
+        for action in [GitMutation.stage, .discard] {
+            do {
+                try await service.mutate(action, workspaceURL: root, expected: alone.snapshot)
+                XCTFail("a conflict was changed")
+            } catch {
+                XCTAssertEqual(error as? GitDiffServiceError, .changedSinceReview)
+            }
+            try write("new\n", to: lookalike)
+            try write("two\n", to: "Sources/one.txt")
+            let both = try await read(.unstaged)
+            XCTAssertEqual(Set(both.snapshot.changeableFiles.map(\.path)), [lookalike, "Sources/one.txt"])
+            try await service.mutate(action, workspaceURL: root, expected: both.snapshot)
+            let rest = try await read(.unstaged)
+            XCTAssertEqual(rest.snapshot, alone.snapshot)
+            XCTAssertEqual(try text(of: "글 하나.txt"), conflicted)
+            try git("--literal-pathspecs", "reset", "-q", "HEAD", "--", "Sources/one.txt", lookalike)
+        }
+    }
+
+    func testAFileMovedOutOfAConflictLeavesTheConflictAlone() async throws {
+        let ours = (1...20).map { "이쪽 \($0)\n" }.joined()
+        try git("checkout", "-q", "-b", "other")
+        try write("그쪽\n", to: "글 하나.txt")
+        try git("commit", "-q", "-a", "-m", "그쪽")
+        try git("checkout", "-q", "main")
+        try write(ours, to: "글 하나.txt")
+        try git("commit", "-q", "-a", "-m", "이쪽")
+        try git("merge", "-q", "other", fails: true)
+        try FileManager.default.removeItem(at: root.appending(path: "글 하나.txt"))
+        try write(ours, to: "moved.txt")
+        try git("add", "--intent-to-add", "moved.txt")
+        let seen = try await read(.unstaged)
+        XCTAssertTrue(seen.snapshot.changeableFiles.contains { $0.oldPath == "글 하나.txt" && $0.newPath == "moved.txt" })
+        try await service.mutate(.stage, workspaceURL: root, expected: seen.snapshot)
+        let rest = try await read(.unstaged)
+        XCTAssertEqual(rest.snapshot.files.map(\.path), ["글 하나.txt"])
+        XCTAssertTrue(rest.snapshot.changeableFiles.isEmpty)
+        let staged = try await read(.staged)
+        XCTAssertEqual(staged.snapshot.files.map(\.path), ["moved.txt"])
+    }
+
     func testHundredsOfNewFilesAreReadAndStagedTogether() async throws {
         let paths = (100..<350).map { "새 폴더/\($0).txt" }
         for path in paths { try write("new\n", to: path) }
@@ -381,7 +466,7 @@ final class WindowsReviewTests: XCTestCase {
             .replacingOccurrences(of: "\r\n", with: "\n")
     }
 
-    private func git(_ arguments: String...) throws {
+    private func git(_ arguments: String..., fails: Bool = false) throws {
         let process = Process()
         process.executableURL = GitExecutableLocator.preferredURL()
         process.arguments = ["-c", "commit.gpgsign=false"] + arguments
@@ -395,6 +480,6 @@ final class WindowsReviewTests: XCTestCase {
         process.standardError = FileHandle.nullDevice
         try process.run()
         process.waitUntilExit()
-        XCTAssertEqual(process.terminationStatus, 0, arguments.joined(separator: " "))
+        XCTAssertEqual(process.terminationStatus != 0, fails, arguments.joined(separator: " "))
     }
 }

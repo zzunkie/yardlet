@@ -343,7 +343,7 @@ struct DiffPane: View {
     }
 
     private var mutationIsAvailable: Bool {
-        !isLoading && !isMutating && !snapshot.isEmpty && !snapshot.isTruncated
+        !isLoading && !isMutating && !snapshot.changeableFiles.isEmpty && !snapshot.isTruncated
             && shownScope == review.scope && loadedRepository != nil
     }
 

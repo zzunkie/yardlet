@@ -1785,6 +1785,7 @@
 "PR #%@" = "PR #%@";
 "%@ +%lld more" = "%1$@+%2$lld개 더";
 "Merge conflicts" = "병합 충돌";
+"Merge conflict" = "병합 충돌";
 "Merge conflicts - PR #%@" = "병합 충돌 - PR #%@";
 "1 annotation" = "주석 1개";
 "%lld annotations" = "주석 %lld개";

@@ -1857,6 +1857,7 @@
 "PR #%@" = "PR #%@";
 "%@ +%lld more" = "%1$@ +%2$lld more";
 "Merge conflicts" = "Merge conflicts";
+"Merge conflict" = "Merge conflict";
 "Merge conflicts - PR #%@" = "Merge conflicts - PR #%@";
 "1 annotation" = "1 annotation";
 "%lld annotations" = "%lld annotations";

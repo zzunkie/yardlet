@@ -11,7 +11,7 @@ enum DiscardChangesDialog {
         content.width = 420
         content.children.append(ConversationStyle.text(
             request.workspaceURL.nativePath, size: ConversationStyle.captionSize, tone: .secondary))
-        let files = ConversationStyle.text(request.snapshot.files.map(\.path).joined(separator: "\n"),
+        let files = ConversationStyle.text(request.snapshot.changeableFiles.map(\.path).joined(separator: "\n"),
                                            size: ConversationStyle.calloutSize)
         let scroller = ScrollViewer()
         scroller.maxHeight = 240
