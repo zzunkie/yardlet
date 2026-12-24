@@ -12,7 +12,7 @@ final class SettingsPane {
     private let log: QAEventLog
     private let context: @MainActor () -> YardletSettingsContext
     private let sections: [SettingsSection]
-    private var panels: [SettingsSection: UIElement] = [:]
+    private var pages: [SettingsSection: SettingsPage] = [:]
     private(set) var section: SettingsSection
     private let general: GeneralSettings
     private let appearance = AppearanceSettings()
@@ -81,12 +81,17 @@ final class SettingsPane {
         section = SettingsSection.initial(UserDefaults.yardlet.string(forKey: Self.sectionKey), available: sections)
 
         navigation.onOpen = { [weak self] in self?.open($0) }
+        if let yardletAccount {
+            navigation.showAccount(yardletAccount.summary)
+            yardletAccount.onSummary = { [weak self] in self?.navigation.showAccount($0) }
+        }
         harnesses.onShowAccounts = { [weak self] in self?.revealAccounts(of: $0, adding: false) }
         frame.add(navigation)
     }
 
     static func sections(model: AppModel) -> [SettingsSection] {
-        [.general, .appearance, .keyboardShortcuts, .notifications] + (model.yardletInstructions == nil ? [] : [.instructions])
+        (model.remoteControl?.relayURL == nil ? [] : [.yardletAccount])
+            + [.general, .appearance, .keyboardShortcuts, .notifications] + (model.yardletInstructions == nil ? [] : [.instructions])
             + (model.connectorCenter == nil ? [] : [.connectors]) + (AppBrowser.isAvailable ? [.browser] : [])
             + (model.remoteControl == nil ? [] : [.remote])
             + [.accounts, .usage, .harnesses, .cliUpdates]
@@ -94,7 +99,6 @@ final class SettingsPane {
 
     private var places: [String: FrameworkElement] {
         var places: [String: FrameworkElement] = [WindowsSettingsSearch.connectToMac: connect.view]
-        if let yardletAccount { places[WindowsSettingsSearch.yardletAccount] = yardletAccount.view }
         for more in [general.places, appearance.places, notifications.places, instructions?.places, connectors?.places,
                      browser?.places, browserProfiles?.places, remote?.places,
                      accounts.places, usage.places, cliUpdates.places] {
@@ -113,7 +117,7 @@ final class SettingsPane {
         show(destination.section)
         if section == .keyboardShortcuts { shortcuts.search(destination.shortcutQuery ?? "") }
         let place = section == destination.section ? destination.anchor.flatMap { places[$0] } : nil
-        frame.point(at: place)
+        frame.point(at: place, named: destination.anchor)
         guard place != nil else { return }
         log.write("settings found: \(destination.anchor ?? "")")
     }
@@ -185,18 +189,24 @@ final class SettingsPane {
         self.section = section
         UserDefaults.yardlet.set(section.rawValue, forKey: Self.sectionKey)
         navigation.choose(section)
-        frame.show(section, panel: panel(for: section))
+        frame.show(section, page: page(for: section))
         log.write("settings section: \(section.rawValue)")
     }
 
+    private func page(for section: SettingsSection) -> SettingsPage {
+        if let page = pages[section] { return page }
+        let page = section == .keyboardShortcuts ? shortcuts.page : SettingsPage(body: panel(for: section))
+        pages[section] = page
+        return page
+    }
+
     private func panel(for section: SettingsSection) -> UIElement {
-        if let panel = panels[section] { return panel }
         let panel = StackPanel()
         switch section {
+        case .yardletAccount:
+            if let yardletAccount { panel.children.append(yardletAccount.view) }
         case .appearance:
             panel.children.append(appearance.view)
-        case .keyboardShortcuts:
-            panel.children.append(shortcuts.view)
         case .notifications:
             panel.children.append(notifications.view)
         case .accounts:
@@ -216,16 +226,11 @@ final class SettingsPane {
             if let instructions { panel.children.append(instructions.view) }
         case .remote:
             if let remote { panel.children.append(remote.view) }
-            if let yardletAccount {
-                panel.children.append(SettingsGroup.groupTitle(L10n.string("Yardlet Account")))
-                panel.children.append(yardletAccount.view)
-            }
             panel.children.append(SettingsGroup.groupTitle(L10n.string("Connect to another computer")))
             panel.children.append(connect.view)
         default:
             panel.children.append(general.view)
         }
-        panels[section] = panel
         return panel
     }
 }
@@ -524,13 +529,17 @@ private final class StoredChoice {
 final class SettingsGroup {
     let view = Border()
     private let rows = StackPanel()
+    private let isCard: Bool
 
-    init(_ contents: [UIElement] = []) {
-        view.background = WindowsTheme.elevated.brush
-        view.borderBrush = WindowsTheme.separator.brush
-        view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
-        view.padding = Thickness(left: 16, top: 0, right: 16, bottom: 0)
+    init(_ contents: [UIElement] = [], isCard: Bool = true) {
+        self.isCard = isCard
+        if isCard {
+            view.background = WindowsTheme.elevated.brush
+            view.borderBrush = WindowsTheme.separator.brush
+            view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+            view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+            view.padding = Thickness(left: 16, top: 0, right: 16, bottom: 0)
+        }
         view.child = rows
         for content in contents { append(content) }
     }
@@ -545,7 +554,7 @@ final class SettingsGroup {
             separator.background = WindowsTheme.separator.brush
             separator.margin = Thickness(left: separatorInset, top: 0, right: 0, bottom: 0)
             rows.children.append(separator)
-        } else if rows.children.size > 0 {
+        } else if rows.children.size > 0 || !isCard {
             row.borderBrush = WindowsTheme.separator.brush
             row.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
         }
@@ -569,7 +578,7 @@ final class SettingsGroup {
     static func row(title: String, description: String? = nil, control: FrameworkElement? = nil)
         -> (row: Grid, description: TextBlock) {
         let row = Grid()
-        row.columnSpacing = 12
+        row.columnSpacing = control == nil ? 0 : SettingsStyle.controlSpacing
         SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
         let words = StackPanel()
         words.verticalAlignment = .center

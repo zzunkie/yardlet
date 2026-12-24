@@ -65,7 +65,7 @@ final class WindowsSettingsTests: XCTestCase {
         let task = GeneralSettings.taskSettings(in: context).map(\.id)
         let places = Set(task + ["language", "show_in_menu_bar", "theme", SettingsSearch.Anchor.addConnector,
                                  WindowsSettingsSearch.appVersion, WindowsSettingsSearch.connectToMac])
-        let items = WindowsSettingsSearch.items(sections: [.general, .appearance, .connectors, .remote], places: places,
+        let items = WindowsSettingsSearch.items(sections: [.yardletAccount, .general, .appearance, .connectors, .remote], places: places,
                                                 context: context)
         XCTAssertEqual(Set(items.map(\.id)).count, items.count)
         XCTAssertEqual(Set(items.compactMap(\.destination.anchor)), places)
@@ -76,7 +76,7 @@ final class WindowsSettingsTests: XCTestCase {
             ("tray", "setting:show_in_menu_bar"), ("알림 영역", "setting:show_in_menu_bar"),
             ("context limit", "setting:claude_code_context_limit"), ("lock screen", "setting:keep_screen_unlocked"),
             ("new version", "item:app_version:Check for Updates"), ("연결 링크", "item:connect_to_mac:Connect to another computer"),
-            ("원격", "section:remote")
+            ("원격", "section:remote"), ("Yardlet Account", "section:yardletAccount")
         ] {
             XCTAssertEqual(first(query), expected, query)
         }

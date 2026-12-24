@@ -32,7 +32,7 @@ final class RemoteHostSettingsPane {
     }()
 
     private struct Page {
-        var view: UIElement
+        var page: SettingsPage
         var settings: [String]
         var refresh: @MainActor () -> Void
         var places: @MainActor () -> [String: FrameworkElement]
@@ -100,7 +100,7 @@ final class RemoteHostSettingsPane {
     private func open(_ destination: SettingsDestination) {
         guard let settings = model.hostSettings, Self.sections(of: model).contains(destination.section) else { return }
         draw(destination.section, settings)
-        frame.point(at: destination.anchor.flatMap { pages[destination.section]?.places()[$0] })
+        frame.point(at: destination.anchor.flatMap { pages[destination.section]?.places()[$0] }, named: destination.anchor)
     }
 
     private func follow() {
@@ -121,7 +121,7 @@ final class RemoteHostSettingsPane {
             drawn = nil
             Self.show(nil, in: permission)
             navigation.choose(section)
-            frame.show(section, panel: waiting)
+            frame.show(section, page: SettingsPage(body: waiting))
             return
         }
         let next = wanted.flatMap { sections.contains($0) ? $0 : nil } ?? (sections.contains(section) ? section : .general)
@@ -167,7 +167,7 @@ final class RemoteHostSettingsPane {
         guard drawn != section else { return }
         drawn = section
         navigation.choose(section)
-        frame.show(section, panel: page.view)
+        frame.show(section, page: page.page)
         log.write("host settings section: \(section.rawValue), \(rows.count) rows")
     }
 
@@ -175,19 +175,19 @@ final class RemoteHostSettingsPane {
         switch section {
         case .instructions:
             let page = YardletInstructionsSettings(instructions)
-            return Page(view: page.view, settings: ids, refresh: { page.refresh() }, places: { page.places })
+            return Page(page: SettingsPage(body: page.view), settings: ids, refresh: { page.refresh() }, places: { page.places })
         case .cliUpdates:
             let page = CLIUpdateSettings(source: updates, rows: source, log: log)
-            return Page(view: page.view, settings: ids, refresh: {}, places: { page.places })
+            return Page(page: SettingsPage(body: page.view), settings: ids, refresh: {}, places: { page.places })
         case .accounts:
-            return Page(view: accounts.view, settings: ids, refresh: {}, places: { [accounts] in accounts.places })
+            return Page(page: SettingsPage(body: accounts.view), settings: ids, refresh: {}, places: { [accounts] in accounts.places })
         case .harnesses:
-            return Page(view: harnesses.view, settings: ids, refresh: {}, places: { [:] })
+            return Page(page: SettingsPage(body: harnesses.view), settings: ids, refresh: {}, places: { [:] })
         case .connectors:
-            return Page(view: connectors.view, settings: ids, refresh: {}, places: { [connectors] in connectors.places })
+            return Page(page: SettingsPage(body: connectors.view), settings: ids, refresh: {}, places: { [connectors] in connectors.places })
         case .usage:
             let page = TokenUsageSettings(source: usage, rows: source, log: log)
-            return Page(view: page.view, settings: ids, refresh: { page.refresh() }, places: { page.places })
+            return Page(page: SettingsPage(body: page.view), settings: ids, refresh: { page.refresh() }, places: { page.places })
         default:
             return catalogPage(section, rows, ids)
         }
@@ -205,7 +205,7 @@ final class RemoteHostSettingsPane {
             panel.children.append(group.view)
             groups.append(group)
         }
-        return Page(view: panel, settings: ids, refresh: { [weak self] in
+        return Page(page: SettingsPage(body: panel), settings: ids, refresh: { [weak self] in
             for group in groups { group.refresh() }
             self?.note(in: groups)
         }, places: {

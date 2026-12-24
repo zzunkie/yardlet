@@ -9,6 +9,8 @@ import YardletRemote
 final class YardletAccountSettings {
     let view = StackPanel()
     var onOpen: (String) -> Void = { _ in }
+    var onSummary: (String) -> Void = { _ in }
+    private(set) var summary = ""
     private let service: RemoteControlService
     private let directory: RemoteHostDirectory
     private let log: QAEventLog
@@ -81,6 +83,11 @@ final class YardletAccountSettings {
             }
         }
         draw(state)
+        let summary = state.accountName ?? L10n.string("Not signed in")
+        if summary != self.summary {
+            self.summary = summary
+            onSummary(summary)
+        }
         if state.accountID != loadedAccountID {
             loadedAccountID = state.accountID
             attempt?.cancel()
