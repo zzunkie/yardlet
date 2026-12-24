@@ -320,6 +320,13 @@ final class WindowsRemoteFilesTests: XCTestCase {
                        "A device sends the instructions back when it saves them")
     }
 
+    @MainActor
+    func testTheRailShowsADeviceOnlyTheNameOfAFileElsewhereOnThisPC() {
+        let root = URL(filePath: #"C:\work\shop"#, directoryHint: .isDirectory)
+        let text = AppModelRemoteBridge.safeRailText(#"tool C:\Users\dana\a.txt C:\work\shop\b.txt C:/Users/dana/c.txt"#, roots: [root])
+        XCTAssertEqual(text, #"tool …/a.txt C:\work\shop\b.txt …/c.txt"#)
+    }
+
     private func makeJunction(_ link: URL, to target: URL) throws {
         let process = Process()
         process.executableURL = URL(filePath: ProcessInfo.processInfo.environment["ComSpec"] ?? #"C:\Windows\System32\cmd.exe"#)

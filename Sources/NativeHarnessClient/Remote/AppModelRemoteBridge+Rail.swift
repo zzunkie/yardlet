@@ -296,7 +296,7 @@ extension AppModelRemoteBridge {
     }
 
     private static let railAssignment = try! NSRegularExpression(pattern: #"\b[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s]+)"#)
-    private static let railPath = try! NSRegularExpression(pattern: #"(?<![:/A-Za-z0-9])/(?:[^\s"'<>`]+)"#)
+    private static let railPath = paths(startingWith: "(?<![:/A-Za-z0-9])/", without: #"\s"'<>`"#)
 
     private static func milliseconds(_ date: Date?) -> Int64? { date.map { Int64(saturating: $0.timeIntervalSince1970 * 1000) } }
     private static func mergeName(_ kind: PullRequestMergeRequest.Kind) -> String {
