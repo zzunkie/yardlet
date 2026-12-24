@@ -18,21 +18,23 @@ final class ConnectorSetupTiles {
     init(tiles: [ConnectorSetupTile], onOpen: @escaping @MainActor (ConnectorPreset) -> Void) {
         view.spacing = 4
         let title = SettingsGroup.groupTitle(L10n.string("Set up in one go"))
-        title.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
+        title.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
         view.children.append(title)
         view.children.append(SettingsGroup.text(L10n.string("For services that need an app of your own.")))
         let group = SettingsGroup()
         for tile in tiles {
-            let row = Row(dot: ConnectorSetupParts.dot(.notConnected), word: SettingsGroup.text(""),
+            let row = Row(dot: ConnectorSetupParts.dot(.notConnected), word: ConnectorSetupParts.word(),
                           button: SettingsGroup.button("") {
                               if let preset = ConnectorPreset.preset(id: tile.id) { onOpen(preset) }
                           })
-            row.word.textWrapping = .noWrap
             rows[tile.id] = row
-            let line = SettingsGroup.row(title: tile.name, description: tile.detail,
-                                         control: ConnectorSetupParts.line(spacing: 6, [row.dot, row.word, row.button])).row
+            let (line, detail) = SettingsGroup.row(
+                title: tile.name, description: tile.detail,
+                control: ConnectorSetupParts.line([ConnectorSetupParts.line(spacing: 5, [row.dot, row.word]), row.button]))
+            ConnectorSetupParts.shorten(detail)
             let icon = ConnectorIcon.element(tile.name, presetID: tile.id, sources: tile.id == "gmail" ? .google : nil, size: 30)
-            places[SettingsSearch.Anchor.setUp(tile.id)] = group.append(ConnectorIcon.leading(icon, line, spacing: 12))
+            places[SettingsSearch.Anchor.setUp(tile.id)] = group.append(
+                ConnectorIcon.leading(icon, line, spacing: 12), separatorInset: 42)
         }
         group.view.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         view.children.append(group.view)
@@ -63,17 +65,19 @@ final class ConnectorImportList {
     init(center: ConnectorCenter) {
         self.center = center
         view.spacing = 4
-        view.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
-        let title = SettingsGroup.groupTitle(L10n.string("You use these elsewhere"), isFirst: true)
-        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        view.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
+        let title = ConnectorSetupParts.smallHeading(L10n.string("You use these elsewhere"))
         title.verticalAlignment = .center
-        let hide = ConnectorSetupParts.link(L10n.string("Hide")) { [weak self] in
+        let hide = ConnectorSetupParts.wordButton(L10n.string("Hide")) { [weak self] in
             UserDefaults.yardlet.set(true, forKey: ConnectorImportSuggestion.dismissedKey)
             self?.show([])
         }
+        hide.foreground = WindowsTheme.secondaryText.brush
         view.children.append(ConnectorSetupParts.ending(title, [hide]))
-        view.children.append(SettingsGroup.text(
-            L10n.string("Found in your other apps' and harnesses' settings. Connecting one here leaves those settings as they are.")))
+        let explanation = SettingsGroup.text(
+            L10n.string("Found in your other apps' and harnesses' settings. Connecting one here leaves those settings as they are."))
+        explanation.foreground = WindowsTheme.tertiaryText.brush
+        view.children.append(explanation)
         rows.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         view.children.append(rows)
         view.children.append(problem)
@@ -91,9 +95,9 @@ final class ConnectorImportList {
         shown = suggestions
         ConnectorSetupParts.show(view, when: !suggestions.isEmpty)
         ConnectorSetupParts.show(nil, in: problem)
-        let group = SettingsGroup()
-        for suggestion in suggestions { group.append(row(suggestion), padding: 8) }
-        rows.child = group.view
+        let list = ConnectorSetupParts.list(suggestions.map(row), inset: 30, sides: 10, radius: 10)
+        list.background = nil
+        rows.child = list
         QAEventLog.shared.write("connectors used elsewhere: \(suggestions.count)")
     }
 
@@ -107,12 +111,10 @@ final class ConnectorImportList {
             title = L10n.string("Connect in Yardlet")
             action = { [weak self] in self?.connect(suggestion) }
         }
-        let button = SettingsGroup.button(title, action: action)
+        let button = ConnectorSetupParts.wordButton(title, weight: 500, action: action)
         try? AutomationProperties.setName(button, "\(suggestion.name), \(title)")
         let (row, places) = SettingsGroup.row(title: suggestion.name, description: suggestion.places, control: button)
-        places.textWrapping = .noWrap
-        places.textTrimming = .characterEllipsis
-        try? ToolTipService.setToolTip(places, suggestion.places)
+        ConnectorSetupParts.shorten(places)
         return ConnectorIcon.leading(ConnectorIcon.element(suggestion.name, presetID: suggestion.preset?.id, size: 20), row)
     }
 

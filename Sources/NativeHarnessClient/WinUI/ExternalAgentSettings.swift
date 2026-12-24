@@ -43,7 +43,9 @@ final class ExternalAgentSettings {
 
     private func draw(isOn: Bool, problem: String?) {
         view.children.clear()
-        view.children.append(SettingsGroup.groupTitle(L10n.string("External agents")))
+        let title = SettingsGroup.groupTitle(L10n.string("External agents"))
+        title.margin = Thickness(left: 0, top: 16, right: 0, bottom: SettingsStyle.groupTitleSpacing)
+        view.children.append(title)
         let group = SettingsGroup()
         group.append(switchRow(isOn: isOn))
         if isOn {
@@ -78,7 +80,8 @@ final class ExternalAgentSettings {
         let field = TextBox()
         nameField = field
         field.text = clientName
-        field.width = 180
+        field.width = 160
+        ConnectorSetupParts.compact(field)
         field.placeholderText = L10n.string("Agent name")
         try? AutomationProperties.setName(field, L10n.string("Agent name"))
         field.textChanged.addHandler { [weak self] sender, _ in
@@ -110,11 +113,8 @@ final class ExternalAgentSettings {
         row.children.append(words)
         let copies = [copyButton(L10n.string("Copy command")) { $0.command(client: $1) },
                       copyButton(L10n.string("Copy JSON")) { $0.configuration(client: $1) }]
-        let buttons = StackPanel()
-        buttons.orientation = .horizontal
-        buttons.spacing = 6
+        let buttons = ConnectorSetupParts.line(copies)
         buttons.verticalAlignment = .center
-        for copy in copies { buttons.children.append(copy) }
         try? Grid.setColumn(buttons, 1)
         row.children.append(buttons)
         showsCommand = { [weak self] in

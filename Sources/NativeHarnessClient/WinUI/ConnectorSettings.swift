@@ -157,8 +157,10 @@ final class ConnectorSettings {
                 "Yardlet couldn't read %@, so your saved connectors aren't shown. The file is left as it is, and changes made here are lost when Yardlet quits.",
                 host == nil ? FileConnectorRepository.live().fileURL.nativePath
                     : "~/\(YardletProduct.storageDirectoryName)/connectors.json"))
-            warning.foreground = ComposerParts.orange.brush
-            view.children.append(warning)
+            warning.foreground = WindowsTheme.text.brush
+            let mark = ComposerParts.glyph(ConversationStyle.Glyph.warning, color: ComposerParts.orange)
+            mark.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
+            view.children.append(ConversationStyle.marked(mark, warning, spacing: 8))
         }
 
         let header = Grid()
@@ -180,17 +182,21 @@ final class ConnectorSettings {
             empty.spacing = 10
             empty.horizontalAlignment = .center
             empty.padding = Thickness(left: 16, top: 12, right: 16, bottom: 12)
+            empty.children.append(ComposerParts.glyph(SettingsStyle.glyph(.connectors), size: 22))
             let words = SettingsGroup.text(L10n.string("No connectors yet"), isTitle: true)
+            words.fontWeight = UWP.FontWeight(weight: 600)
             words.horizontalAlignment = .center
             empty.children.append(words)
-            if let add = addButton(state.host) {
+            if let add = addButton(state.host, isProminent: true) {
                 add.horizontalAlignment = .center
                 empty.children.append(add)
             }
             view.children.append(SettingsGroup([empty]).view)
         } else {
             let group = SettingsGroup()
-            for row in state.rows { group.append(draw(row, entry: state.entries[row.id], host: state.host)) }
+            for row in state.rows {
+                group.append(draw(row, entry: state.entries[row.id], host: state.host), separatorInset: 42)
+            }
             view.children.append(group.view)
             view.children.append(SettingsGroup.text(
                 L10n.string("Claude Code tasks get changes from their next turn, and other tasks when they next start or resume.")))
@@ -214,7 +220,7 @@ final class ConnectorSettings {
         let claude = SettingsGroup()
         places[setting.id] = claude.append(SettingsGroup.row(title: setting.title, description: setting.detail,
                                                              control: toggle).row)
-        claude.view.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
+        claude.view.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
         view.children.append(claude.view)
         if let externalAgents {
             view.children.append(externalAgents.view)
@@ -234,13 +240,16 @@ final class ConnectorSettings {
         }
     }
 
-    private func addButton(_ host: HostState?) -> Button? {
+    private func addButton(_ host: HostState?, isProminent: Bool = false) -> Button? {
         guard host?.setsUp != false else { return nil }
-        let add = SettingsGroup.button(L10n.string("Add connector")) { [weak self] in
+        let title = L10n.string("Add connector")
+        let open: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
             if self.host == nil { self.add() } else { self.setUpOnHost() }
         }
-        add.isEnabled = host?.isEditable != false
+        let add = isProminent ? ConversationStyle.prominentButton(title, action: open)
+            : ConnectorSetupParts.button(title, glyph: "\u{E710}", action: open)
+        ConnectorSetupParts.enable(add, host?.isEditable != false)
         return add
     }
 
@@ -255,23 +264,14 @@ final class ConnectorSettings {
         words.spacing = 2
         words.verticalAlignment = .center
         words.children.append(SettingsGroup.text(row.name, isTitle: true))
-        if let detail = row.detail {
-            let line = SettingsGroup.text(detail)
-            line.textWrapping = .noWrap
-            line.textTrimming = .characterEllipsis
-            words.children.append(line)
-        }
+        if let detail = row.detail { words.children.append(ConnectorSetupParts.short(detail)) }
         if case let .error(reason) = row.state {
             let line = SettingsGroup.text(reason)
             line.foreground = SidebarStyle.red.brush
             line.isTextSelectionEnabled = true
             words.children.append(line)
         } else if let note = row.note {
-            let line = SettingsGroup.text(note)
-            line.textWrapping = .noWrap
-            line.textTrimming = .characterEllipsis
-            try? ToolTipService.setToolTip(line, note)
-            words.children.append(line)
+            words.children.append(ConnectorSetupParts.short(note))
         }
         if let code = row.deviceCode { words.children.append(gitHubCode(code)) }
         switch entry {
@@ -302,12 +302,13 @@ final class ConnectorSettings {
                   in: grid, column: 3)
         } else if let action = row.action, entry == nil {
             let button = SettingsGroup.button(action) { [weak self] in self?.signIn(row.id) }
+            try? AutomationProperties.setName(button, "\(row.displayName), \(action)")
             button.isEnabled = isEditable && !isWorking
             place(button, in: grid, column: 3)
         }
         if !row.menu.isEmpty {
             let more = more(row, canReconnect: !isWorking)
-            more.isEnabled = isEditable
+            ConnectorSetupParts.enable(more, isEditable)
             place(more, in: grid, column: 4)
         }
         try? AutomationProperties.setName(grid, row.displayName)
@@ -321,34 +322,15 @@ final class ConnectorSettings {
     }
 
     private func status(_ state: ConnectorSettingsState) -> FrameworkElement {
-        let panel = StackPanel()
-        panel.orientation = .horizontal
-        panel.spacing = 5
-        if state == .connecting || state == .waitingForBrowser {
-            let ring = ProgressRing()
-            ring.width = 12
-            ring.height = 12
-            ring.minWidth = 12
-            ring.minHeight = 12
-            ring.isActive = true
-            panel.children.append(ring)
-        } else {
-            let dot = Ellipse()
-            dot.width = 7
-            dot.height = 7
-            dot.fill = Self.color(state).brush
-            dot.verticalAlignment = .center
-            panel.children.append(dot)
-        }
-        let word = SettingsGroup.text(state.word)
-        word.textWrapping = .noWrap
+        let word = ConnectorSetupParts.word(state.word)
         switch state {
         case .needsSignIn: word.foreground = ComposerParts.orange.brush
         case .error: word.foreground = SidebarStyle.red.brush
         default: break
         }
-        panel.children.append(word)
-        return panel
+        let isWorking = state == .connecting || state == .waitingForBrowser
+        let mark: FrameworkElement = if isWorking { ConnectorSetupParts.ring(12) } else { ConnectorSetupParts.dot(state) }
+        return ConnectorSetupParts.line(spacing: 5, [mark, word])
     }
 
     static func color(_ state: ConnectorSettingsState) -> ThemeColor {
@@ -357,72 +339,61 @@ final class ConnectorSettings {
         case .connecting, .waitingForBrowser: WindowsTheme.accent
         case .needsSignIn: SidebarStyle.orange
         case .error: SidebarStyle.red
-        case .notConnected: WindowsTheme.tertiaryText
+        case .notConnected: WindowsTheme.secondaryText
         }
     }
 
     private func gitHubCode(_ code: String) -> UIElement {
-        let line = StackPanel()
-        line.orientation = .horizontal
-        line.spacing = 6
-        line.children.append(SettingsGroup.text(L10n.string("Paste this code on GitHub's page:")))
         let value = SettingsGroup.text(code, isTitle: true)
         value.fontFamily = ConversationStyle.codeFont()
         value.isTextSelectionEnabled = true
-        line.children.append(value)
-        let copy = SettingsGroup.button(L10n.string("Copy")) { ConversationStyle.copy(code) }
-        try? AutomationProperties.setName(copy, L10n.string("Copy the GitHub code"))
-        line.children.append(copy)
+        let words = SettingsGroup.text(L10n.string("Paste this code on GitHub's page:"))
+        words.verticalAlignment = .center
+        let line = ConnectorSetupParts.ending(words, [
+            value, ConnectorSetupParts.copyButton(named: L10n.string("Copy the GitHub code")) { code }
+        ])
+        line.horizontalAlignment = .left
         return line
     }
 
     private func tokenEntry(_ row: Row) -> UIElement {
-        let line = StackPanel()
-        line.orientation = .horizontal
-        line.spacing = 6
-        line.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         let key = "\(row.id.uuidString).token"
         let field = secretField(row.asksForKey ? L10n.string("API key") : L10n.string("Access token"), key: key)
-        field.width = 260
-        let connect: @MainActor @Sendable (PasswordBox) -> Void = { [weak self] field in
-            guard let self, let value = Self.trimmed(field.password) else { return }
+        let send: @MainActor () -> Void = { [weak self] in
+            guard let self, let value = Self.trimmed(self.typed[key]) else { return }
             self.finishEntry(row.id)
             Task { try? await self.center.useToken(value, for: row.id) }
         }
-        field.keyDown.addHandler { sender, args in
+        let connect = ConversationStyle.prominentButton(L10n.string("Connect"), action: send)
+        ConnectorSetupParts.enable(connect, Self.trimmed(typed[key]) != nil)
+        field.passwordChanged.addHandler { sender, _ in
+            ConnectorSetupParts.enable(connect, Self.trimmed((sender as? PasswordBox)?.password) != nil)
+        }
+        field.keyDown.addHandler { [weak self] sender, args in
             guard let args, args.key == .enter, let field = sender as? PasswordBox else { return }
             args.handled = true
-            connect(field)
+            self?.typed[key] = field.password
+            send()
         }
-        line.children.append(field)
-        line.children.append(SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.finishEntry(row.id) })
-        line.children.append(SettingsGroup.button(L10n.string("Connect")) { connect(field) })
+        let line = ConnectorSetupParts.ending(field, [
+            SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.finishEntry(row.id) }, connect
+        ])
+        line.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         return line
     }
 
     private func clientEntry(_ row: Row) -> UIElement {
-        let panel = StackPanel()
-        panel.spacing = 6
-        panel.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
-        let fields = StackPanel()
-        fields.orientation = .horizontal
-        fields.spacing = 6
-        let idKey = "\(row.id.uuidString).client"
+        let idKey = "\(row.id.uuidString).client", secretKey = "\(row.id.uuidString).secret"
         if typed[idKey] == nil { typed[idKey] = row.oauthClientID ?? "" }
         let id = textField(L10n.string("OAuth client ID"), key: idKey)
-        id.width = 220
-        fields.children.append(id)
-        let secretKey = "\(row.id.uuidString).secret"
         let secret = secretField(L10n.string("Client secret (optional)"), key: secretKey)
-        secret.width = 200
-        fields.children.append(secret)
         let connect: @MainActor () -> Void = { [weak self] in
             guard let self, let clientID = Self.trimmed(self.typed[idKey]) else { return }
             let secret = self.typed[secretKey] ?? ""
             self.finishEntry(row.id)
             Task { try? await self.center.useRegisteredClient(id: clientID, secret: secret, for: row.id) }
         }
-        let signIn = SettingsGroup.button(L10n.string("Sign in"), action: connect)
+        let signIn = ConversationStyle.prominentButton(L10n.string("Sign in"), action: connect)
         ConnectorSetupParts.enable(signIn, Self.trimmed(typed[idKey]) != nil)
         id.textChanged.addHandler { sender, _ in
             ConnectorSetupParts.enable(signIn, Self.trimmed((sender as? TextBox)?.text) != nil)
@@ -439,30 +410,30 @@ final class ConnectorSettings {
             self?.typed[secretKey] = field.password
             connect()
         }
-        panel.children.append(fields)
-        panel.children.append(Self.redirectLine())
         let preset = row.presetID.flatMap { ConnectorPreset.preset(id: $0) }
-        if let links = preset.flatMap({ ConnectorSetupParts.links(of: $0) }) { panel.children.append(links) }
-        let buttons = StackPanel()
-        buttons.orientation = .horizontal
-        buttons.spacing = 6
-        buttons.children.append(SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.finishEntry(row.id) })
-        buttons.children.append(signIn)
-        panel.children.append(buttons)
+        let parts: [UIElement?] = [
+            ConnectorSetupParts.columns([id, secret], count: 2, spacing: 6), Self.redirectLine(),
+            preset.flatMap { ConnectorSetupParts.links(of: $0) },
+            ConnectorSetupParts.ending(StackPanel(), [
+                SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.finishEntry(row.id) }, signIn
+            ])
+        ]
+        let panel = ConnectorSetupParts.column(spacing: 6, parts.compactMap { $0 })
+        panel.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         return panel
     }
 
     static func redirectLine() -> UIElement {
-        let line = StackPanel()
-        line.orientation = .horizontal
-        line.spacing = 6
-        line.children.append(SettingsGroup.text(L10n.string("Redirect URL")))
         let address = ConnectorOAuth.registeredClientRedirectURI.absoluteString
-        let value = SettingsGroup.text(address, isTitle: true)
-        value.fontFamily = ConversationStyle.codeFont()
-        value.isTextSelectionEnabled = true
-        line.children.append(value)
-        line.children.append(SettingsGroup.button(L10n.string("Copy")) { ConversationStyle.copy(address) })
+        let value = ConnectorSetupParts.code(address)
+        value.foreground = WindowsTheme.text.brush
+        value.verticalAlignment = .center
+        let title = SettingsGroup.text(L10n.string("Redirect URL"))
+        title.verticalAlignment = .center
+        let line = ConnectorIcon.leading(title, ConnectorSetupParts.ending(value, [
+            ConnectorSetupParts.copyButton(named: L10n.string("Copy redirect URL")) { address }
+        ]), spacing: 6)
+        line.horizontalAlignment = .left
         return line
     }
 
@@ -470,6 +441,7 @@ final class ConnectorSettings {
         let field = TextBox()
         field.placeholderText = placeholder
         field.text = typed[key] ?? ""
+        ConnectorSetupParts.compact(field)
         try? AutomationProperties.setName(field, placeholder)
         field.textChanged.addHandler { [weak self] sender, _ in
             guard let field = sender as? TextBox else { return }
@@ -482,6 +454,7 @@ final class ConnectorSettings {
         let field = PasswordBox()
         field.placeholderText = placeholder
         field.password = typed[key] ?? ""
+        ConnectorSetupParts.compact(field)
         try? AutomationProperties.setName(field, placeholder)
         field.passwordChanged.addHandler { [weak self] sender, _ in
             guard let field = sender as? PasswordBox else { return }
@@ -502,9 +475,7 @@ final class ConnectorSettings {
     }
 
     private func more(_ row: Row, canReconnect: Bool) -> Button {
-        let button = Button()
-        button.content = ComposerParts.glyph("\u{E712}", size: 14, color: WindowsTheme.text)
-        try? AutomationProperties.setName(button, L10n.format("More for %@", row.displayName))
+        let button = ConnectorSetupParts.more(L10n.format("More for %@", row.displayName))
         let menu = MenuFlyout()
         for item in row.menu {
             if item == .remove, menu.items.size > 0 { menu.items.append(MenuFlyoutSeparator()) }

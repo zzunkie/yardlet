@@ -23,10 +23,10 @@ enum ConnectorSetupParts {
         return line
     }
 
-    static func columns(_ contents: [FrameworkElement], count: Int = 3) -> Grid {
+    static func columns(_ contents: [FrameworkElement], count: Int = 3, spacing: Double = 10, rowSpacing: Double = 2) -> Grid {
         let grid = Grid()
-        grid.columnSpacing = 10
-        grid.rowSpacing = 2
+        grid.columnSpacing = spacing
+        grid.rowSpacing = rowSpacing
         SidebarStyle.columns(grid, Array(repeating: SidebarStyle.star, count: count))
         for index in 0..<(contents.count + count - 1) / count {
             let row = RowDefinition()
@@ -47,6 +47,32 @@ enum ConnectorSetupParts {
         return block
     }
 
+    static func smallHeading(_ words: String) -> TextBlock {
+        let block = SettingsGroup.text(words)
+        block.fontWeight = UWP.FontWeight(weight: 600)
+        try? AutomationProperties.setHeadingLevel(block, .level3)
+        return block
+    }
+
+    static func word(_ words: String = "") -> TextBlock {
+        let block = SettingsGroup.text(words)
+        block.fontWeight = UWP.FontWeight(weight: 500)
+        block.textWrapping = .noWrap
+        return block
+    }
+
+    static func short(_ words: String, isTitle: Bool = false) -> TextBlock {
+        let block = SettingsGroup.text(words, isTitle: isTitle)
+        shorten(block)
+        return block
+    }
+
+    static func shorten(_ block: TextBlock) {
+        block.textWrapping = .noWrap
+        block.textTrimming = .characterEllipsis
+        if !block.text.isEmpty { try? ToolTipService.setToolTip(block, block.text) }
+    }
+
     static func problem(_ words: String = "") -> TextBlock {
         let block = SettingsGroup.text(words)
         block.foreground = SidebarStyle.red.brush
@@ -60,9 +86,53 @@ enum ConnectorSetupParts {
         block.visibility = (words ?? "").isEmpty ? .collapsed : .visible
     }
 
+    static let outside = "\u{E8A7}"
+
+    static func titled(_ title: String, glyph: String) -> StackPanel {
+        let mark = FontIcon()
+        mark.glyph = glyph
+        mark.fontSize = 10
+        let words = TextBlock()
+        words.text = title
+        return line(spacing: 5, [mark, words])
+    }
+
+    static func button(_ title: String, glyph: String, action: @escaping @MainActor () -> Void) -> Button {
+        let button = SettingsGroup.button("", action: action)
+        button.content = titled(title, glyph: glyph)
+        try? AutomationProperties.setName(button, title)
+        return button
+    }
+
+    static func back(_ action: @escaping @MainActor () -> Void) -> Button {
+        let button = ComposerParts.control(title: L10n.string("All services"), glyph: ConversationStyle.Glyph.chevronLeft) {
+            $0.title.fontWeight = UWP.FontWeight(weight: 400)
+        }
+        button.horizontalAlignment = .left
+        button.margin = Thickness(left: -7, top: 0, right: 0, bottom: 0)
+        button.click.addHandler { _, _ in action() }
+        return button
+    }
+
+    static func more(_ name: String) -> Button {
+        ComposerParts.iconButton("\u{E712}", name: name, foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+    }
+
+    static func copyButton(named name: String, _ words: @escaping @MainActor () -> String?) -> Button {
+        let button = ComposerParts.iconButton(ConversationStyle.Glyph.copy, name: name, foreground: WindowsTheme.secondaryText,
+                                              fill: nil, radius: 6)
+        button.width = 24
+        button.height = 24
+        button.click.addHandler { _, _ in
+            if let words = words() { ConversationStyle.copy(words) }
+        }
+        return button
+    }
+
     static func link(_ title: String, action: @escaping @MainActor () -> Void) -> HyperlinkButton {
         let button = HyperlinkButton()
         button.content = title
+        button.fontSize = 12
         button.padding = Thickness(left: 0, top: 2, right: 0, bottom: 2)
         button.click.addHandler { _, _ in action() }
         return button
@@ -70,6 +140,8 @@ enum ConnectorSetupParts {
 
     static func link(_ title: String, url: URL) -> HyperlinkButton {
         let button = link(title) { WindowsBrowser.openLink(url) }
+        button.content = titled(title, glyph: outside)
+        try? AutomationProperties.setName(button, title)
         try? ToolTipService.setToolTip(button, url.absoluteString)
         return button
     }
@@ -95,6 +167,12 @@ enum ConnectorSetupParts {
             guard let args, args.key == .enter, perform() else { return }
             args.handled = true
         }
+    }
+
+    static func compact(_ field: WinUI.Control) {
+        field.fontSize = 13
+        field.minHeight = 28
+        field.padding = Thickness(left: 8, top: 4, right: 6, bottom: 4)
     }
 
     static func confirm(_ fields: [ConnectorField], with button: Button, _ action: @escaping @MainActor () -> Void) {
@@ -151,7 +229,11 @@ enum ConnectorSetupParts {
                       change: @escaping @MainActor (Bool) -> Void) -> CheckBox {
         let box = CheckBox()
         box.content = title
+        box.fontSize = 12
         box.minWidth = 0
+        box.minHeight = 24
+        box.padding = Thickness(left: 6, top: 0, right: 0, bottom: 0)
+        box.verticalContentAlignment = .center
         box.isChecked = isOn
         try? AutomationProperties.setName(box, name ?? title)
         box.click.addHandler { sender, _ in change((sender as? CheckBox)?.isChecked == true) }
@@ -192,6 +274,32 @@ enum ConnectorSetupParts {
         card.padding = Thickness(left: 12, top: 10, right: 12, bottom: 10)
         card.child = column(spacing: spacing, contents)
         return card
+    }
+
+    static func list(_ rows: [UIElement], inset: Double, sides: Double = 12, radius: Double = 12) -> Border {
+        let group = SettingsGroup()
+        group.view.padding = Thickness(left: sides, top: 0, right: sides, bottom: 0)
+        group.view.cornerRadius = ConversationStyle.corners(radius)
+        for row in rows { group.append(row, padding: 8, separatorInset: inset) }
+        return group.view
+    }
+
+    static func fold(_ title: FrameworkElement, name: String, isOpen: Bool, note: UIElement? = nil, _ contents: UIElement,
+                     onToggle: @escaping @MainActor (Bool) -> Void = { _ in }) -> StackPanel {
+        let caret = ConversationStyle.caret(isOpen: isOpen, size: 10)
+        caret.width = 12
+        title.verticalAlignment = .center
+        let head = ConversationStyle.marked(caret, title, spacing: 6)
+        caret.verticalAlignment = .center
+        show(contents, when: isOpen)
+        let button = ConversationStyle.disclosure(head, name: name, isOpen: isOpen) { isOpen in
+            caret.glyph = isOpen ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
+            show(contents, when: isOpen)
+            onToggle(isOpen)
+        }
+        button.margin = Thickness(left: -2, top: 0, right: 0, bottom: 0)
+        let parts: [UIElement?] = [button, note, contents]
+        return column(spacing: 6, parts.compactMap { $0 })
     }
 }
 
@@ -241,16 +349,23 @@ final class ConnectorWork {
 final class ConnectorStateLine {
     let view = StackPanel()
     private let dot = ConnectorSetupParts.dot(.notConnected)
-    private let name = SettingsGroup.text("", isTitle: true)
-    private let word = SettingsGroup.text("")
+    private let word = ConnectorSetupParts.word()
     private let detail = SettingsGroup.text("")
 
-    init(name title: String? = nil) {
+    init(name: String? = nil, service: String? = nil, startsWithName: Bool = false) {
         view.spacing = 2
         view.verticalAlignment = .center
-        name.text = title ?? ""
-        ConnectorSetupParts.show(name, when: title != nil)
-        view.children.append(ConnectorSetupParts.line(spacing: 6, [dot, name, word]))
+        let title = name.map { ConnectorSetupParts.short($0, isTitle: true) }
+        if startsWithName, let title {
+            title.verticalAlignment = .center
+            let parts: [FrameworkElement?] = [service.map { SettingsGroup.text($0) }, dot, word]
+            let line = ConnectorSetupParts.ending(title, parts.compactMap { $0 })
+            line.horizontalAlignment = .left
+            view.children.append(line)
+        } else {
+            let parts: [FrameworkElement?] = [dot, title, word]
+            view.children.append(ConnectorSetupParts.line(spacing: 6, parts.compactMap { $0 }))
+        }
         detail.isTextSelectionEnabled = true
         view.children.append(detail)
     }

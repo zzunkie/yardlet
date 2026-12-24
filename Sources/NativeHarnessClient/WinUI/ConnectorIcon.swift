@@ -21,15 +21,7 @@ enum ConnectorIcon {
         frame.background = WindowsTheme.subtleFill.brush
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        let letter = TextBlock()
-        letter.text = String(name.prefix(1)).uppercased()
-        letter.fontSize = size * 0.5
-        letter.fontWeight = UWP.FontWeight(weight: 600)
-        letter.foreground = WindowsTheme.secondaryText.brush
-        letter.horizontalAlignment = .center
-        letter.verticalAlignment = .center
-        try? AutomationProperties.setAccessibilityView(letter, .raw)
-        frame.child = letter
+        frame.child = placeholder(name, presetID: presetID, size: size * 0.5)
         guard !sources.isEmpty else { return frame }
         if let picture = loader.cached(sources.urls(dark: frame.actualTheme == .dark)) { show(picture, in: frame, size: size) }
         frame.loaded.addHandler { sender, _ in
@@ -41,6 +33,17 @@ enum ConnectorIcon {
             }
         }
         return frame
+    }
+
+    private static func placeholder(_ name: String, presetID: String?, size: Double) -> FrameworkElement {
+        let mark: FrameworkElement = if presetID == "imap-mail" {
+            ComposerParts.glyph(MailParts.Glyph.mail, size: size)
+        } else {
+            ComposerParts.label(String(name.prefix(1)).uppercased(), size: size, weight: 600)
+        }
+        mark.horizontalAlignment = .center
+        try? AutomationProperties.setAccessibilityView(mark, .raw)
+        return mark
     }
 
     static func menuIcon(_ sources: ConnectorIconSources, dark: Bool) -> ImageIcon? {
