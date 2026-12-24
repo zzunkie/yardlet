@@ -130,7 +130,7 @@ final class TaskKeys {
         case .surfaceChat: panelAction { $0.closeAll() }
         case .surfaceReview: panelAction { $0.toggle(.review) }
         case .surfaceBrowser: panelAction { $0.toggle(.browser) }
-        case .toggleTerminal: terminalAction()
+        case .toggleTerminal, .surfaceTerminal: terminalAction()
         default: panes.flatMap { paneAction(for: command, panes: $0) }
         }
     }

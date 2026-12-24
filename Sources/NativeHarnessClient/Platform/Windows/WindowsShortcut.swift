@@ -44,6 +44,15 @@ struct WindowsKeyChord: Hashable, Sendable {
 
     var isPlain: Bool { !control && !shift && !alt }
 
+    var choice: Int? {
+        guard isPlain else { return nil }
+        return switch key {
+        case 0x31...0x39: Int(key - 0x30)
+        case 0x61...0x69: Int(key - 0x60)
+        default: nil
+        }
+    }
+
     var refusal: String? {
         guard Self.name(of: key) != nil else { return L10n.string("Yardlet can't use this key.") }
         if Self.system.contains(self) { return L10n.format("Windows uses %@ itself.", displayText) }
@@ -94,7 +103,7 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
     case toggleActivityView, togglePinned, markUnread, rename, archive, toggleSessionRail, toggleSidePanel, toggleTerminal
     case openModelMenu, back, forward, newTab, closeTab, reopenClosedTab, nextTab, previousTab
     case splitRight, splitDown, closePane, maximizePane, focusLeft, focusRight, focusUp, focusDown
-    case conversationFind, nextResult, previousResult, surfaceChat, surfaceReview, surfaceBrowser
+    case conversationFind, nextResult, previousResult, surfaceChat, surfaceReview, surfaceTerminal, surfaceBrowser
     case actualSize, zoomIn, zoomOut
     case composerSend, composerAlternate, composerNewline
     case attachSelection
@@ -129,8 +138,8 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         .nextTaskNeedingAttention, .toggleActivityView, .togglePinned, .markUnread, .rename, .archive, .toggleSessionRail,
         .toggleSidePanel, .toggleTerminal, .openModelMenu, .back, .forward, .newTab, .closeTab, .reopenClosedTab, .nextTab,
         .previousTab, .splitRight, .splitDown, .closePane, .maximizePane, .focusLeft, .focusRight, .focusUp, .focusDown,
-        .conversationFind, .nextResult, .previousResult, .surfaceChat, .surfaceReview, .surfaceBrowser, .actualSize,
-        .zoomIn, .zoomOut
+        .conversationFind, .nextResult, .previousResult, .surfaceChat, .surfaceReview, .surfaceTerminal, .surfaceBrowser,
+        .actualSize, .zoomIn, .zoomOut
     ] + (1...9).map { .pinnedRow($0) } + [
         .composerSend, .composerAlternate, .composerNewline, .attachSelection,
         .browserNew, .browserClose, .browserReopen, .browserNext, .browserPrevious, .browserFind, .browserFindNext,
@@ -200,6 +209,7 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         case .previousResult: .init(.window, "Previous result", Chord(0x72, shift: true))
         case .surfaceChat: .init(.window, "Chat", .letter("1"))
         case .surfaceReview: .init(.window, "Review", .letter("2"))
+        case .surfaceTerminal: .init(.window, "Terminal", .letter("3"))
         case .surfaceBrowser: .init(.window, "Browser", .letter("4"))
         case .actualSize: .init(.window, "Actual Size", .letter("0"))
         case .zoomIn: .init(.window, "Zoom In", Chord(0xBB, control: true), Chord(0xBB, control: true, shift: true))

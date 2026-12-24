@@ -15,6 +15,22 @@ final class WindowsShortcutTests: XCTestCase {
         XCTAssertEqual(Set(WindowsShortcut.all.map(\.id)).count, WindowsShortcut.all.count)
     }
 
+    func testThePanelsHaveTheMacsNumbers() {
+        let commands: [WindowsShortcut] = [.surfaceChat, .surfaceReview, .surfaceTerminal, .surfaceBrowser]
+        XCTAssertEqual(commands.map { WindowsShortcutTable.standard.displayText(for: $0) }, ["Ctrl+1", "Ctrl+2", "Ctrl+3", "Ctrl+4"])
+        XCTAssertFalse(TerminalKeys.keepsFromWindow(TerminalKeys.Press(key: 0x33, control: true)))
+    }
+
+    func testAPlainNumberChoosesInAList() {
+        XCTAssertEqual(Chord(0x31).choice, 1)
+        XCTAssertEqual(Chord(0x69).choice, 9)
+        XCTAssertNil(Chord(0x30).choice)
+        XCTAssertNil(Chord(0x60).choice)
+        XCTAssertNil(Chord(0x31, control: true).choice)
+        XCTAssertNil(Chord(0x31, shift: true).choice)
+        XCTAssertNil(Chord(0x41).choice)
+    }
+
     func testAChordIsSavedAndShown() throws {
         for command in WindowsShortcut.all {
             for chord in command.defaults() {

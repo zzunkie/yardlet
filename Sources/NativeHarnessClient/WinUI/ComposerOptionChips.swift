@@ -38,6 +38,10 @@ final class ComposerOptionChips {
         }
     }
 
+    private func closeMenus() {
+        for menu in menus where menu.isOpen { try? menu.hide() }
+    }
+
     private func menuClosed() {
         guard redrawsAfterMenu, !menus.contains(where: \.isOpen) else { return }
         redrawsAfterMenu = false
@@ -191,9 +195,10 @@ final class ComposerOptionChips {
         return menu
     }
 
+    @discardableResult
     private func append(_ selector: ProviderCapabilitySelector, to menu: MenuFlyout, apply: ComposerApplyPath,
-                        confirmations: [String: ComposerPermissionSlot.Confirmation]) {
-        for choice in selector.choices {
+                        confirmations: [String: ComposerPermissionSlot.Confirmation]) -> [RadioMenuFlyoutItem] {
+        selector.choices.map { choice in
             let item = RadioMenuFlyoutItem()
             item.text = choice.name
             item.groupName = selector.id
@@ -207,12 +212,13 @@ final class ComposerOptionChips {
                 self.pick(value, id: selector.id, apply: apply, confirmation: confirmations[value])
             }
             menu.items.append(item)
+            return item
         }
     }
 
     private func modelMenu(_ menu: ComposerModelMenu, apply: ComposerApplyPath) -> MenuFlyout {
         let flyout = MenuFlyout()
-        if let model = menu.model { append(model, to: flyout, apply: apply, confirmations: [:]) }
+        let models = menu.model.map { append($0, to: flyout, apply: apply, confirmations: [:]) }
         if let effort = menu.effort {
             if menu.model != nil { flyout.items.append(MenuFlyoutSeparator()) }
             let heading = MenuFlyoutItem()
@@ -240,7 +246,28 @@ final class ComposerOptionChips {
                 append(speed, to: flyout, apply: apply, confirmations: [:])
             }
         }
+        if let model = menu.model, let models { takeNumbers(model, models, in: flyout, apply: apply) }
         return flyout
+    }
+
+    private func takeNumbers(_ selector: ProviderCapabilitySelector, _ choices: [RadioMenuFlyoutItem], in menu: MenuFlyout,
+                             apply: ComposerApplyPath) {
+        for (index, item) in choices.prefix(NumberKeys.last).enumerated() where !item.isChecked {
+            item.keyboardAcceleratorTextOverride = "\(index + 1)"
+        }
+        let shown = choices.first(where: \.isChecked) ?? choices.first
+        menu.opened.addHandler { _, _ in _ = try? shown?.focus(.programmatic) }
+        let values = selector.choices.prefix(NumberKeys.last).map(\.value)
+        for item in menu.items {
+            item?.keyDown.addHandler { [weak self] _, args in
+                guard let self, let args, let number = NumberKeys.number(args),
+                      values.indices.contains(number - 1) else { return }
+                args.handled = true
+                self.closeMenus()
+                guard values[number - 1] != selector.currentValue else { return }
+                self.pick(values[number - 1], id: selector.id, apply: apply, confirmation: nil)
+            }
+        }
     }
 
     private func pick(_ value: String, id: String, apply: ComposerApplyPath,

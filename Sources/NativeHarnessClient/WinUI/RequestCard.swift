@@ -21,6 +21,7 @@ final class RequestCard {
     private var refreshers: [() -> Void] = []
     private var mcpFields: MCPFormFields?
     private var fields: [Control] = []
+    private let keys = QuestionKeys()
     private var behind: TextBlock?
     var waitingBehind = 0 {
         didSet { if waitingBehind != oldValue { showBehind() } }
@@ -73,6 +74,7 @@ final class RequestCard {
         content.children.clear()
         refreshers = []
         fields = []
+        keys.reset()
         mcpFields?.takeTyped()
         mcpFields = nil
         view.isHitTestVisible = true
@@ -334,6 +336,7 @@ final class RequestCard {
         }
         guard isAnswerable else { return false }
         form.children.append(stepButtons(step, stepper: stepper, steps: steps))
+        keys.listen(on: form) { [weak self] in self?.goOnByKeys(from: step, steps: steps) }
         return true
     }
 
@@ -502,7 +505,7 @@ final class RequestCard {
                                                          selectable: false))
         }
         let isPicked = { [unowned self] in self.input.answer(for: step)?.options.contains(option.label) == true }
-        let pick = { [weak self] in
+        let pick: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
             self.input.toggle(option.label, for: step)
             self.customChosen.remove(step.id)
@@ -520,7 +523,7 @@ final class RequestCard {
             try? AutomationProperties.setName(box, option.label)
             box.click.addHandler { _, _ in pick() }
             refreshers.append { box.isChecked = isPicked() }
-            row.child = box
+            row.child = isAnswerable ? keys.row(box, pick: pick) : box
             return row
         }
         let radio = RadioButton()
@@ -533,7 +536,7 @@ final class RequestCard {
         try? AutomationProperties.setName(radio, option.label)
         radio.click.addHandler { _, _ in pick() }
         refreshers.append { radio.isChecked = isPicked() }
-        row.child = radio
+        row.child = isAnswerable ? keys.row(radio, pick: pick) : radio
         return row
     }
 
@@ -546,14 +549,14 @@ final class RequestCard {
             self.input.isCustomAnswerChosen(for: step)
                 || (self.customChosen.contains(step.id) && self.input.answer(for: step) == nil)
         }
-        let choose = { [weak self] in
+        let choose: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
             self.input.chooseCustomAnswer(for: step)
             self.customChosen.insert(step.id)
             self.refresh()
             _ = try? field.focus(.programmatic)
         }
-        let mark: UIElement
+        let mark: Control
         if step.allowsMultipleSelections {
             let box = CheckBox()
             box.isEnabled = isAnswerable
@@ -569,10 +572,8 @@ final class RequestCard {
             mark = radio
         }
         try? AutomationProperties.setName(mark, L10n.string("Other"))
-        if let control = mark as? Control {
-            control.minWidth = 0
-            Self.suppressFocusVisual(control)
-        }
+        mark.minWidth = 0
+        Self.suppressFocusVisual(mark)
         let grid = Grid()
         let markColumn = ColumnDefinition()
         markColumn.width = GridLength(value: 0, gridUnitType: .auto)
@@ -583,6 +584,7 @@ final class RequestCard {
         grid.children.append(mark)
         try? Grid.setColumn(field, 1)
         grid.children.append(field)
+        if isAnswerable { keys.place(mark, in: grid, pick: choose) }
         let row = optionRow(isAnswerable: isAnswerable, isPicked: isChosen)
         row.child = grid
         return row
@@ -673,6 +675,14 @@ final class RequestCard {
                     ?? responses.first(where: { $0.route == .structured }) {
             send(submit)
         }
+    }
+
+    private func goOnByKeys(from step: ConversationQuestionStep, steps: [ConversationQuestionStep]) {
+        let index = questionIndex
+        goOn(from: step, steps: steps)
+        guard questionIndex != index else { return }
+        try? view.updateLayout()
+        keys.focusFirst(or: fields.first)
     }
 
     static func questionSummary(_ steps: [ConversationQuestionStep], answers: [String: ConversationQuestionAnswer]?,
@@ -955,6 +965,7 @@ final class CodexQuestionCard {
     private var host: StackPanel?
     private var refreshers: [() -> Void] = []
     private var fields: [Control] = []
+    private let keys = QuestionKeys()
 
     init(questions: [CodexAsyncQuestion], answers: [String: ConversationQuestionAnswer]? = nil,
          onAnswer: (@MainActor (String) -> Void)? = nil) {
@@ -1000,6 +1011,7 @@ final class CodexQuestionCard {
         content.children.clear()
         refreshers = []
         fields = []
+        keys.reset()
         let steps = self.steps
         let isSkipped = answers == nil && CodexQuestionSkips.shared.unskipped(questions).isEmpty
         view.visibility = isSkipped ? .collapsed : .visible
@@ -1055,6 +1067,7 @@ final class CodexQuestionCard {
         }
         if isAnswerable {
             form.children.append(stepButtons(step, stepper: stepper, steps: steps))
+            keys.listen(on: form) { [weak self] in self?.goOnByKeys(from: step, steps: steps) }
         }
         refresh()
     }
@@ -1073,14 +1086,15 @@ final class CodexQuestionCard {
         radio.minWidth = 0
         radio.horizontalAlignment = .stretch
         try? AutomationProperties.setName(radio, option.label)
-        radio.click.addHandler { [weak self] _, _ in
+        let pick: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
             self.input.toggle(option.label, for: step)
             self.customChosen.remove(step.id)
             self.refresh()
         }
+        radio.click.addHandler { _, _ in pick() }
         refreshers.append { radio.isChecked = isPicked() }
-        row.child = radio
+        row.child = isAnswerable ? keys.row(radio, pick: pick) : radio
         return row
     }
 
@@ -1099,13 +1113,14 @@ final class CodexQuestionCard {
         radio.isEnabled = isAnswerable
         radio.minWidth = 0
         try? AutomationProperties.setName(radio, L10n.string("Other"))
-        radio.click.addHandler { [weak self] _, _ in
+        let choose: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
             self.input.chooseCustomAnswer(for: step)
             self.customChosen.insert(step.id)
             self.refresh()
             _ = try? field.focus(.programmatic)
         }
+        radio.click.addHandler { _, _ in choose() }
         refreshers.append { radio.isChecked = isChosen() }
         let grid = Grid()
         let markColumn = ColumnDefinition()
@@ -1117,6 +1132,7 @@ final class CodexQuestionCard {
         grid.children.append(radio)
         try? Grid.setColumn(field, 1)
         grid.children.append(field)
+        if isAnswerable { keys.place(radio, in: grid, pick: choose) }
         let row = RequestCard.makeOptionRow(isAnswerable: isAnswerable, isPicked: isChosen, refreshers: &refreshers)
         row.child = grid
         return row
@@ -1190,6 +1206,14 @@ final class CodexQuestionCard {
         } else {
             submit()
         }
+    }
+
+    private func goOnByKeys(from step: ConversationQuestionStep, steps: [ConversationQuestionStep]) {
+        let index = questionIndex
+        goOn(from: step, steps: steps)
+        guard questionIndex != index else { return }
+        try? view.updateLayout()
+        keys.focusFirst(or: fields.first)
     }
 
     private func submit() {

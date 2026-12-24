@@ -268,11 +268,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   chosen, unless the focus is in a text field. Ctrl+, opens Settings. Ctrl+F opens find in the shown task's
   conversation, moves to the settings search while Settings is shown, and otherwise shows the sidebar and moves to its
   search, as Ctrl+Shift+F does everywhere. F3 and Shift+F3 go to the next and previous match, and Ctrl+K opens the command palette. Ctrl+B or Ctrl+\ hides
-  or shows the sidebar. Ctrl+1 returns to the conversation alone, Ctrl+2 opens or closes Review and Ctrl+Alt+B the side
+  or shows the sidebar. Ctrl+1 returns to the conversation alone, Ctrl+2 opens or closes Review, Ctrl+3 the terminal, Ctrl+4 the browser and Ctrl+Alt+B the side
   panel, Alt+1 to Alt+9 open the pinned rows, the Mac's Control+1 to 9, and F1 opens Yardlet Help. A host's window takes
   the same keys, except Ctrl+, and the model
   menu's, with its own tasks while one is shown; F2 and Ctrl+Shift+U only where the host lets this computer change
-  tasks, and F2 not while the focus is in a password field either. Ctrl+Alt keys pressed with AltGr are left to typing. Below the conversation is the task's
+  tasks, and F2 not while the focus is in a password field either. Ctrl+Alt keys pressed with AltGr are left to typing.
+  In an agent's question 1 to 9 choose an answer and Enter goes on while an answer has the focus, and in the open model
+  menu 1 to 9 choose a model (`WinUI/QuestionKeys.swift`). Below the conversation is the task's
   composer as the Mac's (`WinUI/TaskComposer.swift`, `WinUI/ComposerParts.swift`): a
   rounded card at most as wide as the conversation, its text above a bottom row with the task's session controls
   (the mode or Codex's Plan indicator, the permissions and the model menu, from `ComposerSessionOptionsProjection`,
