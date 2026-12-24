@@ -70,7 +70,7 @@ final class MainWindow {
     private enum Shown { case task, newTask, remote, agent, other }
     private var shown = Shown.task {
         didSet {
-            model.setShowsTasks(showsTasks, inWindow: windowID)
+            model.setShowsTasks(showsTasks && !isInTray, inWindow: windowID)
             pauseUnseen()
             if shown != oldValue { followTabs() }
         }
@@ -88,6 +88,7 @@ final class MainWindow {
     private var windowID: UUID { splits.id }
     private let activity = WindowActivity()
     private var isSeen = true
+    private var isInTray = false
     private(set) var isEnded = false
     private var isFront: Bool { splits === model.splits }
 
@@ -919,7 +920,7 @@ final class MainWindow {
         guard shows != isShowingMail, let mail else { return }
         isShowingMail = shows
         if shows { mail.show() } else { mail.hide() }
-        model.mailbox.setVisible(shows, window: windowID)
+        model.mailbox.setVisible(shows && !isInTray, window: windowID)
     }
 
     private func followMail() {
@@ -967,7 +968,7 @@ final class MainWindow {
     private func showCalendar(_ shows: Bool) {
         guard shows != isShowingCalendar, let calendar else { return }
         isShowingCalendar = shows
-        if shows { calendar.show() } else { calendar.hide() }
+        if shows, !isInTray { calendar.show() } else { calendar.hide() }
     }
 
     private func followCalendar() {
@@ -1375,11 +1376,16 @@ final class MainWindow {
     }
 
     func hiddenToTray() {
+        goneToTray()
+        windows.saveWindowState()
+    }
+
+    func goneToTray() {
+        isInTray = true
         model.setShowsTasks(false, inWindow: windowID)
         model.mailbox.setVisible(false, window: windowID)
         if isShowingCalendar { calendar?.hide() }
         newTask?.isInTray = true
-        windows.saveWindowState()
     }
 
     func openSettings(_ destination: SettingsDestination) { surfaceWindow.openSettings(destination) }
@@ -1387,6 +1393,7 @@ final class MainWindow {
     func setSeen(_ isSeen: Bool) {
         self.isSeen = isSeen
         activity.note(isSeen: isSeen)
+        if isSeen, isInTray { cameForward() }
         pauseUnseen()
     }
 
@@ -1491,6 +1498,7 @@ final class MainWindow {
                 await self.model.store.markRead(id: id)
             }
         }
+        isInTray = false
         model.setShowsTasks(showsTasks, inWindow: windowID)
         if isShowingMail { model.mailbox.setVisible(true, window: windowID) }
         if isShowingCalendar { calendar?.show() }
