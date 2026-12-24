@@ -315,6 +315,7 @@ final class MainWindow {
 
     func follow() {
         followRevealRequests()
+        followArchiveRequests()
         followReviewRequests()
         followMail()
         followCalendar()
@@ -1518,6 +1519,18 @@ final class MainWindow {
         guard isFront else { return }
         shownItem = nil
         showItem(splits.selection)
+    }
+
+    private func followArchiveRequests() {
+        _ = withObservationTracking { model.archivedTasksRevealRequest } onChange: { [weak self] in
+            Task { @MainActor in self?.archiveRequested() }
+        }
+    }
+
+    private func archiveRequested() {
+        guard !isEnded else { return }
+        followArchiveRequests()
+        if isFront { showArchived() }
     }
 
     func receive(_ link: URL) {
