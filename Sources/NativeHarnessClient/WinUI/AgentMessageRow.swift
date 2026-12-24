@@ -16,6 +16,7 @@ struct AgentMessage: Equatable {
     var quote: PersonalAgentReplyQuote?
     var thread: Thread?
     var canReply = false
+    var isInThread = false
 
     static func rows(of messages: [PersonalAgentMessage], from agent: PersonalAgent, look: String,
                      showsDays: Bool = true) -> [AgentMessage] {
@@ -70,7 +71,8 @@ struct AgentMessageRow {
     func element() -> FrameworkElement {
         let stack = StackPanel()
         stack.spacing = ConversationStyle.turnSpacing
-        stack.margin = Thickness(left: 0, top: row.isFirst ? 0 : row.startsRun ? ConversationStyle.turnSpacing : Self.runSpacing,
+        let isApart = row.startsRun || row.isInThread
+        stack.margin = Thickness(left: 0, top: row.isFirst ? 0 : isApart ? ConversationStyle.turnSpacing : Self.runSpacing,
                                  right: 0, bottom: 0)
         if let day = row.day { stack.children.append(AgentParts.day(day)) }
         stack.children.append(isPerson ? person() : other())

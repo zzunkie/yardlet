@@ -36,6 +36,7 @@ final class AgentMessageList {
                 rows[index].request = conversation.requests[message.id].map(ObjectIdentifier.init)
                 rows[index].option = conversation.optionState(of: message)
             }
+            rows[index].isInThread = isInThread
             guard !isInThread else { continue }
             rows[index].canReply = canReply && !message.isDeleted
             if replies.quoted.contains(message.id) { rows[index].quote = replies.quote(for: message) }

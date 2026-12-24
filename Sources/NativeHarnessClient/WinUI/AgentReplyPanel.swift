@@ -71,6 +71,10 @@ final class AgentReplyPanel {
 
     private static let shortest: Double = 140
     private static let roomAbove: Double = 72
+    private static let radius = WindowsTheme.composerCornerRadius + inset / 2
+    private static let line = ThemeColor(light: .ink(0.095), dark: .paper(0.18))
+    static let inset: Double = 12
+    static let roomBelow: Double = 4
 
     let view = Grid()
     private let center: PersonalAgentCenter
@@ -83,6 +87,11 @@ final class AgentReplyPanel {
     private let stack = StackPanel()
     private let scroll: EndFollowingScroll
     private let newest: Button
+    private let newestPlace = Grid()
+    private let shadow = CardShadow(cornerRadius: radius, fill: WindowsTheme.elevated, look: .floating)
+    private let newestShadow = CardShadow(cornerRadius: 13, fill: WindowsTheme.elevated, look: .init(
+        edge: .none, soft: .init(light: 0.12, dark: 0.40, blur: 16, drop: 2)))
+    private let composerRoom = Border()
     private var shown: Reading?
     private var seenLast: String?
     private var readAhead = PersonalAgentReplyReadAhead()
@@ -97,8 +106,7 @@ final class AgentReplyPanel {
         scroll = EndFollowingScroll(stack)
         newest = AgentReplyParts.pill([
             ConversationStyle.icon(ComposerParts.Glyph.arrowDown, size: 10),
-            ConversationStyle.text(L10n.string("New replies"), size: ConversationStyle.captionSize, selectable: false,
-                                   wraps: false)
+            ComposerParts.label(L10n.string("New replies"), size: ConversationStyle.captionSize, color: WindowsTheme.text)
         ], fill: WindowsTheme.elevated, height: 26)
         layOut()
     }
@@ -117,19 +125,24 @@ final class AgentReplyPanel {
 
     func stop() { reads += 1 }
 
-    func fit(under height: Double) { scroll.view.maxHeight = max(Self.shortest, height - Self.roomAbove) }
+    func fit(in height: Double = 0, around composer: Double = 0) {
+        scroll.view.maxHeight = max(Self.shortest, height - composer - Self.roomAbove)
+        composerRoom.height = max(0, composer - Self.roomBelow + 2)
+    }
 
     private func layOut() {
         view.visibility = .collapsed
         view.verticalAlignment = .bottom
-        view.children.append(CardShadow(cornerRadius: WindowsTheme.composerCornerRadius, fill: WindowsTheme.elevated).view)
+        view.children.append(shadow.view)
         let card = Border()
         card.background = WindowsTheme.elevated.brush
-        card.borderBrush = WindowsTheme.separator.brush
+        card.borderBrush = Self.line.brush
         card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        card.cornerRadius = ConversationStyle.corners(WindowsTheme.composerCornerRadius)
+        card.cornerRadius = ConversationStyle.corners(Self.radius)
         let rows = Grid()
-        MailParts.rows(rows, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
+        MailParts.rows(rows, Array(repeating: SidebarStyle.auto, count: 4))
+        try? Grid.setRow(composerRoom, 3)
+        rows.children.append(composerRoom)
         card.child = rows
         view.children.append(card)
         try? AutomationProperties.setName(view, L10n.string("Replies"))
@@ -139,7 +152,7 @@ final class AgentReplyPanel {
         try? Grid.setRow(failure, 1)
         rows.children.append(failure)
 
-        stack.padding = Thickness(left: 14, top: 12, right: 14, bottom: 12)
+        stack.padding = Thickness(left: 14, top: 8, right: 14, bottom: 8)
         earlier.orientation = .horizontal
         earlier.spacing = 8
         earlier.height = 28
@@ -154,39 +167,43 @@ final class AgentReplyPanel {
         }
         scroll.loadEarlier = { [weak self] in self?.readAheadIfNeeded() }
         scroll.followingChanged = { [weak self] in self?.showNewest() }
-        fit(under: 0)
+        fit()
         try? Grid.setRow(scroll.view, 2)
         rows.children.append(scroll.view)
-        newest.horizontalAlignment = .center
-        newest.verticalAlignment = .bottom
-        newest.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
+        newestPlace.horizontalAlignment = .center
+        newestPlace.verticalAlignment = .bottom
+        newestPlace.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
+        for part in [newestShadow.view, newest] as [UIElement] { newestPlace.children.append(part) }
         newest.click.addHandler { [weak self] _, _ in self?.scroll.showEnd() }
         try? AutomationProperties.setName(newest, L10n.string("New replies"))
         try? ToolTipService.setToolTip(newest, L10n.string("Scroll to new replies"))
-        try? Grid.setRow(newest, 2)
-        rows.children.append(newest)
-        for part in [failure, earlier, empty, newest] as [UIElement] { ConnectorSetupParts.show(part, when: false) }
+        try? Grid.setRow(newestPlace, 2)
+        rows.children.append(newestPlace)
+        for part in [failure, earlier, empty, newestPlace] as [UIElement] { ConnectorSetupParts.show(part, when: false) }
     }
 
-    private func heading() -> Border {
+    private func heading() -> Grid {
         let line = Grid()
         line.columnSpacing = 6
         SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         let title = ComposerParts.label(L10n.string("Replies"), size: 13, color: WindowsTheme.text, weight: 600)
         let cancel = ConversationStyle.Glyph.cancel
-        let close = MailParts.iconButton(cancel, name: L10n.string("Close replies"), size: 11) { [center] in center.closeReplies() }
+        let close = AgentParts.headerButton(cancel, name: L10n.string("Close replies"), size: 11) { [center] in
+            center.closeReplies()
+        }
         let mark = ConversationStyle.icon(AgentReplyParts.Glyph.thread, size: 12)
         for (column, part) in ([mark, title, close] as [FrameworkElement]).enumerated() {
             part.verticalAlignment = .center
             try? Grid.setColumn(part, Int32(column))
             line.children.append(part)
         }
-        let frame = Border()
+        line.margin = Thickness(left: 14, top: 0, right: 8, bottom: 0)
+        let rule = SidePanelParts.rule()
+        rule.margin = Thickness(left: 14, top: 0, right: 14, bottom: 0)
+        rule.verticalAlignment = .bottom
+        let frame = Grid()
         frame.height = 40
-        frame.padding = Thickness(left: 14, top: 0, right: 8, bottom: 0)
-        frame.borderBrush = WindowsTheme.separator.brush
-        frame.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
-        frame.child = line
+        for part in [line, rule] as [UIElement] { frame.children.append(part) }
         return frame
     }
 
@@ -227,7 +244,7 @@ final class AgentReplyPanel {
         if old?.failure != next.failure {
             failure.child = next.failure.map { detail in
                 let notice = AgentParts.notice(L10n.string("Replies could not be refreshed."), buttons: [
-                    SidePanelParts.segment(L10n.string("Try again"), isOn: false) { [center] in
+                    ConversationStyle.grayButton(L10n.string("Try again")) { [center] in
                         Task { await center.refreshFocusedReplies() }
                     }
                 ])
@@ -277,6 +294,6 @@ final class AgentReplyPanel {
     private func showNewest() {
         let last = shown?.rows.last?.message.id
         if scroll.isFollowing { seenLast = last }
-        ConnectorSetupParts.show(newest, when: !scroll.isFollowing && seenLast != nil && last != seenLast)
+        ConnectorSetupParts.show(newestPlace, when: !scroll.isFollowing && seenLast != nil && last != seenLast)
     }
 }

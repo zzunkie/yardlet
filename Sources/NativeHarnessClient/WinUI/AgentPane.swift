@@ -214,21 +214,23 @@ final class AgentPane {
         WindowsTheme.conversationColumn(answer, top: 6)
         try? Grid.setRow(answer, 3)
         content.children.append(answer)
+        layOutReplies()
         try? Grid.setRow(composer.view, 4)
         content.children.append(composer.view)
-        layOutReplies()
         for element in [failure, fileNotice, answer, placeholder, content] as [UIElement] {
             ConnectorSetupParts.show(element, when: false)
         }
     }
 
     private func layOutReplies() {
-        WindowsTheme.conversationColumn(replies.view, top: 8, bottom: 2)
-        try? Grid.setRowSpan(replies.view, 4)
+        WindowsTheme.conversationColumn(replies.view, inset: -AgentReplyPanel.inset, top: 8, bottom: AgentReplyPanel.roomBelow)
+        try? Grid.setRowSpan(replies.view, 5)
         content.children.append(replies.view)
-        content.sizeChanged.addHandler { [weak self] _, args in
-            guard let self, let height = args?.newSize.height else { return }
-            self.replies.fit(under: Double(height) - self.composer.view.actualHeight)
+        for part in [content, composer.view] as [FrameworkElement] {
+            part.sizeChanged.addHandler { [weak self] _, _ in
+                guard let self else { return }
+                self.replies.fit(in: self.content.actualHeight, around: self.composer.view.actualHeight)
+            }
         }
         view.pointerPressed.addHandler { [weak self] _, args in self?.pressed(args) }
         history.view.gotFocus.addHandler { [weak self] _, args in
