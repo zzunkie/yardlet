@@ -78,12 +78,12 @@ final class WebPageFrames {
 
     func forget() { frames = [:] }
 
-    func answers(from core: CoreWebView2) async -> (page: WebPageAnswer?, frames: [WebPageAnswer?]) {
-        let page = try? core.executeScriptAsync(WebPageAnswer.script)
-        let asked = frames.values.map { try? $0.executeScriptAsync(WebPageAnswer.script) }
-        let answer = (try? await page?.get()).flatMap(WebPageAnswer.init)
-        var answers: [WebPageAnswer?] = []
-        for question in asked { answers.append((try? await question?.get()).flatMap(WebPageAnswer.init)) }
+    func answers(to script: String, from core: CoreWebView2) async -> (page: String?, frames: [String?]) {
+        let page = try? core.executeScriptAsync(script)
+        let asked = frames.values.map { try? $0.executeScriptAsync(script) }
+        let answer = try? await page?.get()
+        var answers: [String?] = []
+        for question in asked { answers.append(try? await question?.get()) }
         return (answer, answers)
     }
 

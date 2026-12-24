@@ -25,6 +25,7 @@ How the Windows app runs the browser, for people and for agents ([PLATFORM_PORTA
 | `WebPage.swift` | One tab: turns the control's events into the protocol's and carries out its commands |
 | `WebPageParking.swift` | The window that holds the pages no panel shows |
 | `WebPageMemory.swift` | What keeps a page from being let go by the memory saver |
+| `WebPageWheel.swift` | Ctrl+wheel: the page first, then the zoom |
 | `WebPageRules.swift` | The names, codes and rules the page uses, as plain functions |
 | `WebPageSiteChoices.swift` | What each site may do, by profile: open windows and other apps, and use the location, camera and the like |
 | `BrowserPanel.swift` | The panel beside a conversation: shows the tab the task's workspace names, and turns its events into the bars, covers and rows around the page |
@@ -32,7 +33,7 @@ How the Windows app runs the browser, for people and for agents ([PLATFORM_PORTA
 | `BrowserPanelCommand.swift`, `WebPageKeys.swift` | Which keys are the browser's, and how they are taken before the page |
 | `BrowserProfileParts.swift` | The profile menu, its button in the panel and the profiles in Settings |
 | `BrowserAgentParts.swift` | What the panel shows while an agent works in a page: the cover with "Take control", and the agent's pointer |
-| `QABrowserCheck.swift`, `QABrowserAgentCheck.swift` | Open real pages, use them as a person and as an agent would, and check what comes back (`Windows/scripts/check-browser.ps1`) |
+| `QABrowserCheck.swift`, `QABrowserAgentCheck.swift`, `QABrowserMemoryCheck.swift`, `QABrowserWheelCheck.swift` | Open real pages, use them as a person and as an agent would, and check what comes back (`Windows/scripts/check-browser.ps1`) |
 
 **Pages no panel shows** still have to run: an agent uses them, and a video goes on. A control that is in no window, or
 collapsed, tells its page that it is hidden, and frames stop. So such a page sits in a second window of the app that is
@@ -61,7 +62,10 @@ Ctrl+C. A click on the cover or a key names the way to take the page back. A fil
 the agent answers it, or the person chooses.
 
 **Zoom.** A page is laid out at the size of the panel, not at the interface's zoom: the panel undoes that zoom around
-the page. Ctrl+wheel and the zoom keys set the site's own zoom through DevTools, since WinUI's control has no zoom.
+the page. The zoom keys and Ctrl+wheel set the site's own zoom through DevTools, since WinUI's control has no zoom. Ctrl+wheel
+goes to the page first, as in a browser: a listener in every document keeps the last turns, Yardlet asks the page and its frames
+what became of them (`WebPageWheel`), and zooms by the notches no page cancelled. A page that says nothing for a third of a second,
+such as one with an error, is zoomed too. A PDF's viewer zooms by itself.
 
 **Viewport.** A page given a size of its own, by the person in the panel's menu or by an agent, is laid out at that size:
 the control takes the size, and the panel shrinks it to fit and centers it (`WebPageStage`). DevTools gives the page the size,

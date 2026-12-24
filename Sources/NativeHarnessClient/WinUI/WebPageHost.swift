@@ -52,6 +52,8 @@ final class WebPageHost: BrowserHostConnection {
 
     func view(of tab: BrowserTabID) -> WebView2? { pages[tab]?.view }
 
+    func wheel(of tab: BrowserTabID) -> WebPageWheel? { pages[tab]?.wheel }
+
     func show(_ tab: BrowserTabID, in panel: WinUI.Panel, use: @escaping (WebPage.Use) -> Void) {
         pages[tab]?.show(in: panel, use: use)
     }

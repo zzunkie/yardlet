@@ -75,6 +75,11 @@ final class WebPage {
     private var releaseQuestions = 0
     private var releaseQuestion: Int?
     private var onUse: (Use) -> Void = { _ in }
+    private(set) lazy var wheel = WebPageWheel { [weak self] question in
+        guard let self, let core = self.core else { return [] }
+        let answers = await self.frames.answers(to: question, from: core)
+        return [answers.page] + answers.frames
+    } zoom: { [weak self] in self?.zoom($0) }
 
     init(tab: BrowserTabID, profile: BrowserTabProfile?, viewport: BrowserViewport, owner: any WebPageOwner) {
         self.tab = tab
@@ -91,9 +96,8 @@ final class WebPage {
         }
         view.pointerWheelChanged.addHandler { [weak self] _, args in
             guard let self, let args, TaskKeys.isControlDown,
-                  let turn = (try? args.getCurrentPoint(self.view))?.properties.mouseWheelDelta, turn != 0 else { return }
-            args.handled = true
-            self.zoom(turn > 0 ? .zoomIn : .zoomOut)
+                  let turn = (try? args.getCurrentPoint(self.view))?.properties, !turn.isHorizontalMouseWheel else { return }
+            self.wheel.turned(by: Int(turn.mouseWheelDelta))
         }
     }
 
@@ -154,6 +158,8 @@ final class WebPage {
         try await view.ensureCoreWebView2Async(environment, options)?.get()
         guard !isClosed else { return }
         guard let core = view.coreWebView2 else { throw WebPageHostError.noPage }
+        _ = try await core.addScriptToExecuteOnDocumentCreatedAsync(wheel.listener)?.get()
+        guard !isClosed else { return }
         self.core = core
         configure(core)
         follow(core)
@@ -632,10 +638,12 @@ extension WebPage {
         let question = releaseQuestions
         releaseQuestion = question
         Task { [weak self] in
-            guard let answers = await self?.frames.answers(from: core), let self, self.releaseQuestion == question else { return }
-            let now = self.signalsNow(core)
+            guard let answers = await self?.frames.answers(to: WebPageAnswer.script, from: core),
+                  let self, self.releaseQuestion == question else { return }
+            let now = self.signalsNow(core), page = answers.page.flatMap(WebPageAnswer.init)
+            let frames = answers.frames.map { $0.flatMap(WebPageAnswer.init) }
             if let reason = now.refusal(urgent: urgent)
-                ?? WebPageAnswer.refusal(answers.page, frames: answers.frames, isMuted: now.isMuted, allowsForm: allowsForm) {
+                ?? WebPageAnswer.refusal(page, frames: frames, isMuted: now.isMuted, allowsForm: allowsForm) {
                 return self.refuseRelease(reason)
             }
             self.releaseQuestion = nil

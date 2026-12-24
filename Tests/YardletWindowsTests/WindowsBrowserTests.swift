@@ -220,6 +220,36 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertNil(BrowserPanelCommand.of(press(0x30), inPage: false))
     }
 
+    func testCtrlWheelZoomsByWhatNoPageCancelled() {
+        var turns = WebPageWheelTurns()
+        XCTAssertFalse(turns.isWaiting)
+        turns.turned(by: 120)
+        XCTAssertEqual(turns.heard([WebPageWheelAnswer("null"), nil]), [])
+        XCTAssertTrue(turns.isWaiting, "the page hasn't got the wheel yet")
+        XCTAssertEqual(turns.heard([WebPageWheelAnswer("[120,120]"), nil]), [.zoomIn])
+        XCTAssertFalse(turns.isWaiting)
+        turns.turned(by: -240)
+        XCTAssertEqual(turns.heard([WebPageWheelAnswer("[-240,-120]")]), [.zoomOut])
+        turns.turned(by: 120)
+        XCTAssertEqual(turns.heard([nil, WebPageWheelAnswer("[120,0]")]), [], "a map in a frame took it")
+        XCTAssertFalse(turns.isWaiting)
+        for expected in [[], [], [BrowserZoomAction.zoomIn]] {
+            turns.turned(by: 40)
+            XCTAssertEqual(turns.heard([WebPageWheelAnswer("[40,40]")]), expected, "a touchpad's small turns add up")
+        }
+    }
+
+    func testAPageThatHearsNoWheelIsZoomedUnlessItIsAPDF() {
+        var turns = WebPageWheelTurns()
+        for (answer, expected) in [(nil, [BrowserZoomAction.zoomIn]), (WebPageWheelAnswer("\"pdf\""), [])] {
+            turns.turned(by: 120)
+            for _ in 1..<WebPageWheelTurns.patience { XCTAssertEqual(turns.heard([answer]), []) }
+            XCTAssertTrue(turns.isWaiting)
+            XCTAssertEqual(turns.heard([answer]), expected)
+            XCTAssertFalse(turns.isWaiting)
+        }
+    }
+
     func testAPickedElementIsNamedByItsSite() {
         let element = BrowserComment(pageURL: "https://example.com/a", target: "button \"Buy\"", selector: "#buy", html: "<b>",
                                      x: 1, y: 2, viewportWidth: 3, viewportHeight: 4)

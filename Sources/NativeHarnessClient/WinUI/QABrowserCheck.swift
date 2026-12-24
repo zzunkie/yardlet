@@ -61,6 +61,7 @@ final class QABrowserCheck {
             await opensWindows(tab)
             await asks(tab)
             await zoomsAndFinds(tab)
+            await QABrowserWheelCheck(client: client, folder: folder) { [weak self] in self?.report($0, $1, $2) }.run()
             await downloads(tab)
             await refuses(tab)
             await separatesProfiles()
