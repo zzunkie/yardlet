@@ -26,6 +26,8 @@ final class WindowChrome {
     private let area = Border()
     private let header: FrameworkElement
     private var tabs: FrameworkElement?
+    private(set) var isBodyRaised = false
+    var onTitleRow: @MainActor () -> Void = {}
     private let passthrough: () -> [FrameworkElement]
     private var pointerSource: InputNonClientPointerSource?
     private var window: Window?
@@ -80,6 +82,19 @@ final class WindowChrome {
             try? Grid.setRow(slot, Int32(row))
             surface.children.append(slot)
         }
+        surface.sizeChanged.addHandler { [weak self] _, _ in self?.onTitleRow() }
+    }
+
+    var titleRow: SplitTitleRow {
+        SplitTitleRow(width: surface.actualWidth, leading: layout.leading + HistoryButtons.width, trailing: layout.trailing)
+    }
+
+    func raiseBody(_ isRaised: Bool) {
+        guard isRaised != isBodyRaised else { return }
+        isBodyRaised = isRaised
+        title.visibility = isRaised ? .collapsed : .visible
+        try? Grid.setRow(body, isRaised ? 0 : 2)
+        try? Grid.setRowSpan(body, isRaised ? 3 : 1)
     }
 
     func show(tabs: FrameworkElement?) {
@@ -106,6 +121,7 @@ final class WindowChrome {
         let coversTitle = !next.hasTabs && !isParted
         try? Grid.setRow(layer, coversTitle ? 0 : 1)
         try? Grid.setRowSpan(layer, coversTitle ? 4 : 3)
+        onTitleRow()
     }
 
     func frame(_ window: Window, title: String, subtitle: TextBlock? = nil, sidebar: FrameworkElement,

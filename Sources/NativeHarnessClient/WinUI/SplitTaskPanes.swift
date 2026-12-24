@@ -38,6 +38,14 @@ final class SplitTaskPanes {
         frames.values.first { $0.surface === surface }?.header
     }
 
+    var titleInteractive: [FrameworkElement] { frames.values.flatMap(\.titleInteractive) }
+
+    func placeHeaders(in row: SplitTitleRow?) -> Bool {
+        let edges = drawing.flatMap { row?.edges(of: $0.split, maximized: $0.maximized) }
+        for (id, frame) in frames { frame.titleEdge = edges?[id] }
+        return edges != nil
+    }
+
     func dropPanes(in root: UIElement) -> [WindowDropGeometry.Pane] {
         guard let drawing else { return [] }
         return frames.compactMap { id, pane in

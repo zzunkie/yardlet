@@ -24,6 +24,17 @@ final class TaskHeader {
     var isBelowTabs = false {
         didSet { view.height = isBelowTabs ? Self.heightBelowTabs : WindowChrome.titleBarHeight }
     }
+    var isCompact = false {
+        didSet {
+            guard isCompact != oldValue else { return }
+            titleText.fontSize = isCompact ? 12 : 13
+            showHarness()
+        }
+    }
+    var isFaded = false {
+        didSet { title.opacity = isFaded ? Self.fadedOpacity : 1 }
+    }
+    static let fadedOpacity: Double = 0.7
     private static let heightBelowTabs: Double = 36
 
     struct Host: Equatable {
@@ -73,8 +84,6 @@ final class TaskHeader {
         harness.orientation = .horizontal
         harness.spacing = 6
         harness.verticalAlignment = .center
-        harnessMark.width = 14
-        harnessMark.height = 14
         harness.children.append(harnessMark)
         harnessName.fontSize = 12
         harnessName.foreground = WindowsTheme.secondaryText.brush
@@ -193,11 +202,18 @@ final class TaskHeader {
             try? ToolTipService.setToolTip(title, [state.title, state.folder].compactMap { $0 }.joined(separator: "\n"))
         }
         if before?.harness != state.harness {
-            harnessMark.child = HarnessIcon.element(for: state.harness, size: 14)
+            showHarness()
             harnessName.text = state.harness.displayName
         }
         if before?.status != state.status { showActivity(state.status) }
         if before == nil || before?.host != state.host { showHost(state.host) }
+    }
+
+    private func showHarness() {
+        let size: Double = isCompact ? 13 : 14
+        harnessMark.width = size
+        harnessMark.height = size
+        harnessMark.child = drawn.flatMap { HarnessIcon.element(for: $0.harness, size: size) }
     }
 
     private func offer(find: ConversationFindDoor? = nil, rail: RailFrame? = nil, panel: TaskSidePanel? = nil) {

@@ -197,10 +197,13 @@ final class MainWindow {
         titles.children.append(agentTitle.view)
         let chrome = WindowChrome(header: titles, leading: history.view) { [weak self, weak header] in
             guard let self else { return [] }
-            let titles = self.showsTabs ? self.tabRow.interactive : (header?.interactive ?? []) + [self.splitTitle.view]
-            return self.history.interactive + titles + (self.showsTabs ? [] : self.agentTitle.interactive)
+            let titles = self.showsTabs ? self.tabRow.interactive
+                : self.chrome?.isBodyRaised == true ? self.panes.titleInteractive
+                : (header?.interactive ?? []) + [self.splitTitle.view] + self.agentTitle.interactive
+            return self.history.interactive + titles
         }
         self.chrome = chrome
+        chrome.onTitleRow = { [weak self] in self?.placePaneHeaders() }
         connectTabs()
         connectPanes()
         connectHistory()
@@ -440,6 +443,7 @@ final class MainWindow {
             chrome?.show(tabs: isShown ? tabRow.view : nil)
             header?.isBelowTabs = isShown
             agentTitle.isBelowTabs = isShown
+            placePaneHeaders()
             log.write("window tabs: \(isShown ? "\(drawing.tabs.count) shown" : "hidden")")
         }
         splitTitle.show(name)
@@ -533,6 +537,7 @@ final class MainWindow {
         header?.show(nil)
         setBody(panes.area.view)
         panes.show(drawing, newTask: newTask.view)
+        placePaneHeaders()
         shown = focused.agent != nil ? .agent : focused.remote != nil ? .remote : focused.isEmpty ? .newTask : .task
         shownItem = splits.selection
         sidebar?.choose(focused.agent.map(SidebarPlace.personalAgent)
@@ -904,10 +909,16 @@ final class MainWindow {
         isSplitShown = element === panes.area.view
         if !isSplitShown { panes.leaveGuests() }
         chrome?.body.child = element
+        placePaneHeaders()
         showMail(element === mail?.view)
         showCalendar(element === calendar?.view)
         agentTitle.show(element === agentScreen?.view ? agentScreen : nil)
         if element !== agentScreen?.view, !panes.holdsAgent || !isSplitShown { agentScreen?.hide() }
+    }
+
+    private func placePaneHeaders() {
+        guard let chrome else { return }
+        chrome.raiseBody(panes.placeHeaders(in: isSplitShown && !showsTabs ? chrome.titleRow : nil))
     }
 
     private func showMail(_ shows: Bool) {

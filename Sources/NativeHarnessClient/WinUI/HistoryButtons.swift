@@ -9,6 +9,8 @@ final class HistoryButtons {
         var canGoForward = false
     }
 
+    static let width: Double = 66
+
     let view = StackPanel()
     var goBack: @MainActor () -> Void = {}
     var goForward: @MainActor () -> Void = {}

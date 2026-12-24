@@ -39,7 +39,7 @@ final class AgentPaneGuest: PaneGuest {
         leave()
         self.frame = frame
         frame.guest = self
-        frame.showHeading(screen.heading)
+        frame.showHeading(screen.heading) { [weak screen] in screen?.headingButtons ?? [] }
         screen.show(identity)
     }
 
@@ -74,7 +74,7 @@ final class RemotePaneGuest: PaneGuest {
         self.ref = ref
         self.detail = detail
         self.actions = actions
-        waiting.margin = Thickness(left: 12, top: 0, right: 0, bottom: 0)
+        waiting.margin = Thickness(left: 8, top: 0, right: 0, bottom: 0)
         detail.onUpdate = { [weak self] in self?.updated($0) }
     }
 

@@ -27,24 +27,39 @@ final class SplitPaneFrame {
     private let wash = Border()
     private let maximize = ComposerParts.iconButton("\u{E740}", name: SplitPaneFrame.maximizeTitle(false), size: 12,
                                                     foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
-    private let close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close pane"), size: 11,
-                                                 foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+    private let close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close pane"), size: 9,
+                                                 foreground: WindowsTheme.secondaryText, fill: nil,
+                                                 radius: SplitPaneFrame.closeSize / 2)
+    private let barRow = RowDefinition()
     private var drawing: Drawing?
     private var placed: UIElement?
     private var shownHeading: FrameworkElement?
+    private var headingButtons: @MainActor () -> [FrameworkElement] = { [] }
     private static let washFill = ThemeColor(light: .ink(0.018), dark: .paper(0.015))
     private static let height: Double = 36
+    private static let closeSize: Double = 18
+    private static let inset: Double = 8
+
+    var titleEdge: SplitTitleRow.Edge? {
+        didSet {
+            guard titleEdge != oldValue else { return }
+            barRow.height = SidebarStyle.pixels(titleEdge == nil ? Self.height : WindowChrome.titleBarHeight)
+            header.isBelowTabs = titleEdge == nil
+            header.isCompact = titleEdge == nil
+            bar.margin = Thickness(left: titleEdge?.leading ?? 0, top: 0, right: titleEdge?.trailing ?? 0, bottom: 0)
+        }
+    }
 
     init(id: UUID, header: TaskHeader) {
         self.id = id
         self.header = header
         header.isBelowTabs = true
-        for height in [SidebarStyle.pixels(Self.height), SidebarStyle.star] {
-            let row = RowDefinition()
-            row.height = height
-            view.rowDefinitions.append(row)
-        }
-        view.background = SidebarStyle.clear
+        header.isCompact = true
+        header.view.padding = Thickness(left: 0, top: 0, right: Self.inset, bottom: 0)
+        barRow.height = SidebarStyle.pixels(Self.height)
+        view.rowDefinitions.append(barRow)
+        view.rowDefinitions.append(RowDefinition())
+        slot.background = SidebarStyle.clear
         makeBar()
         try? Grid.setRow(slot, 1)
         view.children.append(slot)
@@ -79,7 +94,8 @@ final class SplitPaneFrame {
         let before = drawing
         drawing = next
         wash.visibility = next.isFocused ? .collapsed : .visible
-        bar.opacity = next.isFocused ? 1 : 0.6
+        header.isFaded = !next.isFocused
+        for part in [empty, heading] as [FrameworkElement] { part.opacity = next.isFocused ? 1 : TaskHeader.fadedOpacity }
         empty.visibility = next.content == .empty ? .visible : .collapsed
         if before?.isMaximized != next.isMaximized {
             let title = Self.maximizeTitle(next.isMaximized)
@@ -90,6 +106,11 @@ final class SplitPaneFrame {
         try? AutomationProperties.setItemStatus(view, next.isFocused ? L10n.string("Selected") : "")
     }
 
+    var titleInteractive: [FrameworkElement] {
+        guard titleEdge != nil else { return [] }
+        return (shownHeading == nil ? header.interactive : headingButtons()) + [maximize, close]
+    }
+
     func holds(_ element: UIElement?) -> Bool { placed === element }
 
     func place(_ element: UIElement?) {
@@ -98,7 +119,8 @@ final class SplitPaneFrame {
         slot.child = element
     }
 
-    func showHeading(_ element: FrameworkElement?) {
+    func showHeading(_ element: FrameworkElement?, buttons: @escaping @MainActor () -> [FrameworkElement] = { [] }) {
+        headingButtons = buttons
         guard shownHeading !== element else { return }
         shownHeading = element
         heading.child = element
@@ -122,7 +144,7 @@ final class SplitPaneFrame {
         bar.background = SidebarStyle.clear
         empty.orientation = .horizontal
         empty.spacing = 6
-        empty.margin = Thickness(left: 12, top: 0, right: 0, bottom: 0)
+        empty.margin = Thickness(left: Self.inset, top: 0, right: 0, bottom: 0)
         empty.children.append(ComposerParts.label(L10n.string("New task"), size: 12, color: WindowsTheme.text, weight: 500))
         empty.children.append(ComposerParts.label(L10n.string("Or choose a task in the sidebar"), size: 12))
         bar.children.append(empty)
@@ -132,7 +154,9 @@ final class SplitPaneFrame {
         buttons.orientation = .horizontal
         buttons.spacing = 4
         buttons.verticalAlignment = .center
-        buttons.margin = Thickness(left: 0, top: 0, right: 8, bottom: 0)
+        buttons.margin = Thickness(left: 0, top: 0, right: Self.inset, bottom: 0)
+        close.width = Self.closeSize
+        close.height = Self.closeSize
         WindowsShortcutPreferences.follow { [weak self] in
             self?.describeKeys()
             return self != nil
