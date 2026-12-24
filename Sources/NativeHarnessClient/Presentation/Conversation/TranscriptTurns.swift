@@ -79,9 +79,14 @@ struct TranscriptTurns: Equatable {
     }
 
     func keepingTurns(of earlier: TranscriptTurns) -> TranscriptTurns {
-        if entries.sharesStorage(with: earlier.entries) { return earlier }
-        if split.lineage === earlier.split.lineage { return self }
-        return earlier.updated(to: entries, change: .unknown)
+        if earlier.entries.isEmpty || split.lineage === earlier.split.lineage { return self }
+        if entries.sharesStorage(with: earlier.entries) {
+            split.adopt(from: earlier.split, entries: entries)
+            return self
+        }
+        let reconciled = earlier.updated(to: entries, change: .unknown)
+        split.adopt(from: reconciled.split, entries: entries)
+        return self
     }
 
     static func == (lhs: TranscriptTurns, rhs: TranscriptTurns) -> Bool {
@@ -98,7 +103,7 @@ struct TranscriptTurns: Equatable {
     private final class Lineage {}
 
     private final class Split {
-        let lineage: Lineage
+        private(set) var lineage: Lineage
         private(set) var made: [TranscriptTurn]?
         private var starts: [Int] = []
         private(set) var cachedRailEntries: [TranscriptEntry]?
@@ -112,6 +117,22 @@ struct TranscriptTurns: Equatable {
             made = turns
             self.starts = starts
             cachedRailEntries = railEntries
+        }
+
+        func adopt(from earlier: Split, entries: [TranscriptEntry]) {
+            let (turns, starts) = earlier.turns(of: entries)
+            let existingRail = cachedRailEntries
+            lineage = earlier.lineage
+            made = turns
+            self.starts = starts
+            if let rail = earlier.cachedRailEntries {
+                cachedRailEntries = rail
+            } else if let existingRail {
+                for turn in turns where !turn.hasRailEntries { _ = turn.railEntries }
+                cachedRailEntries = existingRail
+            } else {
+                cachedRailEntries = nil
+            }
         }
 
         func turns(of entries: [TranscriptEntry]) -> (turns: [TranscriptTurn], starts: [Int]) {
@@ -237,6 +258,8 @@ final class TranscriptTurn {
         cachedRail = RailCache(entries: rail, indices: indices)
         return rail
     }
+
+    fileprivate var hasRailEntries: Bool { cachedRail != nil }
 
     fileprivate func sharesRailEntries(with earlier: TranscriptTurn) -> Bool {
         guard let mine = cachedRail, let other = earlier.cachedRail else { return false }

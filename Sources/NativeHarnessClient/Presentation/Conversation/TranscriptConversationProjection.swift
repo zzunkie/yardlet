@@ -188,25 +188,34 @@ enum TranscriptConversationProjection {
         var memoSlotCount = 0
         let openingID = input.entries[0].id
 
+        func dropMemoEntry(_ id: UUID) {
+            if turnMemo?.entries.removeValue(forKey: id) != nil { touchedPriorCount += 1 }
+        }
+
         for entry in shown {
             switch entry.content {
             case let .permission(request, .pending):
+                dropMemoEntry(entry.id)
                 requests.append(conversationRequest(request, state: .pending, entry: entry))
                 continue
             case let .permission(request, _) where request.toolCallID.map(recordedQuestionCalls.contains) == true
                 && answeredQuestionRequests[request.toolCallID ?? ""]?.id == request.id:
+                dropMemoEntry(entry.id)
                 continue
             case let .plan(text):
+                dropMemoEntry(entry.id)
                 var parsed = ConversationPlan.parse(text, stepIDPrefix: entry.id.uuidString)
                 parsed.source = .transcript(entry)
                 plan = parsed
                 continue
             case let .error(message, recoverable, _) where entry.id == outcomeID:
+                dropMemoEntry(entry.id)
                 outcome = .error(ConversationTurnError(
                     title: nil, message: message, isRecoverable: recoverable, entryID: entry.id
                 ))
                 continue
             case let .usageLimit(limit) where entry.id == outcomeID:
+                dropMemoEntry(entry.id)
                 outcome = .usageLimit(limit, entryID: entry.id)
                 continue
             default:

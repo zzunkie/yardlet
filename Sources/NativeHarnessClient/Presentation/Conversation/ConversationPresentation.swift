@@ -318,7 +318,7 @@ struct ConversationPlan: Equatable, Sendable {
     }
 }
 
-struct ConversationItem: Identifiable, Equatable, Sendable {
+struct ConversationItem: Identifiable, Equatable, Sendable, CustomReflectable {
     private final class Storage: @unchecked Sendable {
         let id: String
         var kind: ConversationItemKind
@@ -417,6 +417,10 @@ struct ConversationItem: Identifiable, Equatable, Sendable {
     private mutating func ensureUnique() {
         if !isKnownUniquelyReferenced(&storage) { storage = storage.copy() }
     }
+
+    static let comparedPropertyCount = 16
+
+    var customMirror: Mirror { Mirror(reflecting: storage) }
 
     var id: String { storage.id }
     var kind: ConversationItemKind {

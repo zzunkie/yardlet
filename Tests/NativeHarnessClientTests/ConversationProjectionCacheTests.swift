@@ -289,21 +289,26 @@ final class ConversationProjectionCacheTests: XCTestCase {
     }
 
     @MainActor
-    func testEvictedTranscriptTurnsStillReusesUnchangedTurnsAfterRailEntriesRead() {
-        var entries = (0..<40).flatMap { index -> [TranscriptEntry] in
+    func testEvictedTranscriptTurnsStillReusesUnchangedTurnsAfterRailEntriesRead() throws {
+        let history = (0..<40).flatMap { index -> [TranscriptEntry] in
             [
                 TranscriptEntry(content: .user(text: "Request \(index)")),
                 TranscriptEntry(content: .plan("1. [x] Step \(index)")),
                 TranscriptEntry(content: .assistant(text: "Done \(index).", isStreaming: false))
             ]
         }
-        entries.append(TranscriptEntry(content: .user(text: "Latest")))
-        entries.append(TranscriptEntry(content: .assistant(text: "Working", isStreaming: true)))
+        var builder = TranscriptBuilder(entries: history, limit: 500)
+        builder.appendUser("Latest")
+        builder.apply(.activityStarted(HarnessActivity(id: "live-call", kind: "Bash", title: "Bash")))
+        builder.apply(.activityCompleted(HarnessActivity(id: "live-call", kind: "Bash", title: "Bash", output: "ok")))
+        builder.apply(.assistantDelta("Working"))
         let turnsCache = TranscriptTurnsCache()
         let projectionCache = ConversationProjectionCache()
         let taskID = UUID()
 
-        let initial = turnsCache.turns(entries, of: taskID)
+        turnsCache.willPublish(builder.takeChange(), for: taskID)
+        _ = turnsCache.transcriptChanged(taskID)
+        let initial = turnsCache.turns(builder.entries, of: taskID)
         _ = projectionCache.transcript(initial, harness: .claudeCode, status: .running, latestTurnIsComplete: false)
         let projectedBefore = projectionCache.counts.projected
 
@@ -311,8 +316,10 @@ final class ConversationProjectionCacheTests: XCTestCase {
             _ = turnsCache.turns([TranscriptEntry(content: .user(text: "Other"))], of: UUID())
         }
 
-        entries[entries.count - 1].content = .assistant(text: "Working more", isStreaming: true)
-        let rebuilt = turnsCache.turns(entries, of: taskID)
+        builder.apply(.assistantDelta(" more"))
+        turnsCache.willPublish(builder.takeChange(), for: taskID)
+        _ = turnsCache.transcriptChanged(taskID)
+        let rebuilt = turnsCache.turns(builder.entries, of: taskID)
         XCTAssertEqual(rebuilt.railEntries.count, 40)
         let updated = projectionCache.transcript(
             rebuilt, harness: .claudeCode, status: .running, latestTurnIsComplete: false
@@ -320,8 +327,90 @@ final class ConversationProjectionCacheTests: XCTestCase {
         XCTAssertEqual(projectionCache.counts.projected - projectedBefore, 1,
                        "reading railEntries on a rebuilt TranscriptTurns must not invalidate earlier turns")
         XCTAssertEqual(updated, TranscriptConversationProjection.presentation(
-            from: entries, harness: .claudeCode, status: .running, latestTurnIsComplete: false
+            from: builder.entries, harness: .claudeCode, status: .running, latestTurnIsComplete: false
         ))
+
+        let railAfterEviction = rebuilt.railEntries
+        let turnAfterEviction = try XCTUnwrap(rebuilt.turns.last)
+        let itemsBefore = projectionCache.transcriptItems.projected
+        for step in 2...4 {
+            builder.apply(.assistantDelta(" delta\(step)"))
+            turnsCache.willPublish(builder.takeChange(), for: taskID)
+            _ = turnsCache.transcriptChanged(taskID)
+            let next = turnsCache.turns(builder.entries, of: taskID)
+            let nextTurn = try XCTUnwrap(next.turns.last)
+            XCTAssertTrue(nextTurn.sharesRequestIndex(with: turnAfterEviction),
+                          "delta \(step) after eviction keeps incremental request index")
+            XCTAssertTrue(next.railEntries.sharesStorage(with: railAfterEviction),
+                          "delta \(step) after eviction reuses railEntries storage")
+            let kept = next.keepingTurns(of: rebuilt)
+            XCTAssertTrue(try XCTUnwrap(kept.turns.last) === nextTurn,
+                          "delta \(step) after eviction does not fall back to unknown rescan")
+            let beforeDelta = projectionCache.counts.projected
+            let nextPresentation = projectionCache.transcript(
+                next, harness: .claudeCode, status: .running, latestTurnIsComplete: false
+            )
+            XCTAssertEqual(projectionCache.counts.projected - beforeDelta, 1,
+                           "delta \(step) after eviction projects only the running turn")
+            XCTAssertEqual(nextPresentation, TranscriptConversationProjection.presentation(
+                from: builder.entries, harness: .claudeCode, status: .running, latestTurnIsComplete: false
+            ))
+        }
+        XCTAssertEqual(projectionCache.transcriptItems.projected - itemsBefore, 3)
+    }
+
+    @MainActor
+    func testEmptyTaskTransitioningToFirstMessageKeepsIncrementalLineage() throws {
+        let turnsCache = TranscriptTurnsCache()
+        let projectionCache = ConversationProjectionCache()
+        let taskID = UUID()
+
+        let empty = projectionCache.transcript(
+            .empty, harness: .claudeCode, status: .ready, latestTurnIsComplete: true
+        )
+        XCTAssertTrue(empty.turns.isEmpty)
+
+        var builder = TranscriptBuilder(entries: [], limit: 500)
+        builder.appendUser("Start")
+        builder.apply(.planUpdated("1. [ ] Step"))
+        builder.apply(.activityStarted(HarnessActivity(id: "call-1", kind: "Bash", title: "Bash")))
+        builder.apply(.activityCompleted(HarnessActivity(id: "call-1", kind: "Bash", title: "Bash", output: "ok")))
+        builder.apply(.assistantDelta("Working"))
+        turnsCache.willPublish(builder.takeChange(), for: taskID)
+        _ = turnsCache.transcriptChanged(taskID)
+
+        let first = turnsCache.turns(builder.entries, of: taskID)
+        let firstRail = first.railEntries
+        XCTAssertEqual(firstRail.count, 1)
+        let firstPresentation = projectionCache.transcript(
+            first, harness: .claudeCode, status: .running, latestTurnIsComplete: false
+        )
+        XCTAssertEqual(firstPresentation.turns.count, 1)
+        let firstTurn = try XCTUnwrap(first.turns.last)
+        let itemsBefore = projectionCache.transcriptItems.projected
+
+        var previous = first
+        for step in 1...4 {
+            builder.apply(.assistantDelta(" word\(step)"))
+            turnsCache.willPublish(builder.takeChange(), for: taskID)
+            _ = turnsCache.transcriptChanged(taskID)
+            let next = turnsCache.turns(builder.entries, of: taskID)
+            let nextTurn = try XCTUnwrap(next.turns.last)
+            XCTAssertTrue(nextTurn.sharesRequestIndex(with: firstTurn),
+                          "stream delta \(step) after empty task keeps incremental request index")
+            XCTAssertTrue(next.railEntries.sharesStorage(with: firstRail),
+                          "stream delta \(step) after empty task reuses railEntries storage")
+            XCTAssertTrue(try XCTUnwrap(next.keepingTurns(of: previous).turns.last) === nextTurn,
+                          "stream delta \(step) after empty task keeps the same lineage")
+            let projected = projectionCache.transcript(
+                next, harness: .claudeCode, status: .running, latestTurnIsComplete: false
+            )
+            XCTAssertEqual(projected, TranscriptConversationProjection.presentation(
+                from: builder.entries, harness: .claudeCode, status: .running, latestTurnIsComplete: false
+            ))
+            previous = next
+        }
+        XCTAssertEqual(projectionCache.transcriptItems.projected - itemsBefore, 4)
     }
 
     private func project(_ state: CodexTaskState, with cache: ConversationProjectionCache) -> ConversationPresentation {
