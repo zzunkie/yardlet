@@ -79,12 +79,12 @@ struct AgentMessageRow {
 
     private func person() -> FrameworkElement {
         var parts = quote().map { [$0] } ?? []
+        let words = words()
         if !row.pictures.isEmpty { parts.append(AgentPictureTiles.view(row.pictures, isPerson: true, doors: doors)) }
-        if let bubble = bubble() { parts.append(bubble) }
+        if let words { parts.append(words.line) }
         let column = column(parts)
-        column.view.horizontalAlignment = .right
         column.view.margin = Thickness(left: ConversationStyle.sentMessageLeadingSpace, top: 0, right: 0, bottom: 0)
-        return area(around: column.view, revealing: column.actions)
+        return area(around: column.view, time: words?.time, revealing: [column.actions])
     }
 
     private func other() -> FrameworkElement {
@@ -104,46 +104,50 @@ struct AgentMessageRow {
             parts.append(title)
         }
         parts += quote().map { [$0] } ?? []
-        if let bubble = bubble() { parts.append(bubble) }
+        let words = words()
+        if let words { parts.append(words.line) }
         if !row.pictures.isEmpty { parts.append(AgentPictureTiles.view(row.pictures, isPerson: false, doors: doors)) }
         let column = column(parts)
         try? Grid.setColumn(column.view, 1)
         line.children.append(column.view)
-        return area(around: line, revealing: column.actions)
+        return area(around: line, time: words?.time, revealing: [column.actions])
     }
 
     private func column(_ first: [FrameworkElement]) -> (view: StackPanel, actions: StackPanel?) {
         let column = StackPanel()
         column.spacing = 4
         let actions = actions()
-        var parts = first + row.files.map(chip)
+        var parts: [FrameworkElement] = row.files.map(chip)
         if let page = row.webPage {
-            parts.append(AgentParts.chip(L10n.string("Open This Dot on the Web"), glyph: MailParts.Glyph.outside) { [doors] in
-                doors.openWeb(page)
-            })
+            parts.append(AgentParts.chip(L10n.string("Open This Dot on the Web"), glyph: MailParts.Glyph.outside,
+                                         isFile: false) { [doors] in doors.openWeb(page) })
         }
         if let thread = row.thread {
             parts.append(AgentReplyParts.indicator(thread.count) { [doors, message] in doors.reply(message.id, nil) })
         }
         if let actions { parts.append(actions) }
-        for part in parts { part.horizontalAlignment = isPerson ? .right : .left }
-        parts.insert(contentsOf: doors.asks(row, column), at: first.count + row.files.count)
-        for part in parts { column.children.append(part) }
+        for part in parts { part.horizontalAlignment = side }
+        parts.insert(contentsOf: doors.asks(row, column), at: row.files.count)
+        for part in first + parts { column.children.append(part) }
         return (column, actions)
     }
 
-    private func area(around content: FrameworkElement, revealing actions: StackPanel?) -> Grid {
+    private var side: HorizontalAlignment { isPerson ? .right : .left }
+
+    private func area(around content: FrameworkElement, time: MessageTimeLabel?, revealing actions: [UIElement?]) -> Grid {
         let area = Grid()
         area.background = ConversationStyle.clear.brush
         area.children.append(content)
-        if let actions { ConversationStyle.revealOnHover(actions, in: area) }
+        ConversationStyle.revealOnHover((actions + [time?.view]).compactMap(\.self), in: area, time: time)
         if row.canReply { area.contextFlyout = replyMenu() }
         return area
     }
 
     private func quote() -> FrameworkElement? {
         row.quote.map { quote in
-            AgentReplyParts.quote(quote) { [doors, message] in doors.reply(message.id, message.replyToMessageID) }
+            let line = AgentReplyParts.quote(quote) { [doors, message] in doors.reply(message.id, message.replyToMessageID) }
+            line.horizontalAlignment = side
+            return line
         }
     }
 
@@ -156,8 +160,33 @@ struct AgentMessageRow {
         return menu
     }
 
+    private func words() -> (line: FrameworkElement, time: MessageTimeLabel?)? {
+        guard let bubble = bubble() else { return nil }
+        guard let label = time() else {
+            bubble.horizontalAlignment = side
+            return (bubble, nil)
+        }
+        let time = label.view
+        let line = Grid()
+        line.columnSpacing = 8
+        line.horizontalAlignment = side
+        SidebarStyle.columns(line, isPerson ? [SidebarStyle.auto, SidebarStyle.star] : [SidebarStyle.star, SidebarStyle.auto])
+        time.verticalAlignment = .bottom
+        time.horizontalAlignment = side
+        time.margin = Thickness(left: isPerson ? -ConversationStyle.sentMessageLeadingSpace : 0, top: 0, right: 0, bottom: 2)
+        for (column, part) in (isPerson ? [time, bubble] : [bubble, time] as [FrameworkElement]).enumerated() {
+            try? Grid.setColumn(part, Int32(column))
+            line.children.append(part)
+        }
+        return (line, label)
+    }
+
+    private func time() -> MessageTimeLabel? { message.createdAt.map { MessageTimeLabel($0) } }
+
+    private var hasBubble: Bool { message.isDeleted || !message.text.isEmpty }
+
     private func bubble() -> Border? {
-        guard message.isDeleted || !message.text.isEmpty else { return nil }
+        guard hasBubble else { return nil }
         let bubble = Border()
         bubble.cornerRadius = ConversationStyle.corners(Self.bubbleCorner)
         bubble.padding = Self.bubblePadding
@@ -179,7 +208,6 @@ struct AgentMessageRow {
             bubble.child = words
         } else if isPerson {
             let words = ConversationStyle.text(message.text)
-            words.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
             words.foreground = WindowsTheme.onAccent.brush
             bubble.child = words
         } else {
@@ -188,7 +216,7 @@ struct AgentMessageRow {
         return bubble
     }
 
-    private func chip(_ file: PersonalAgentAttachment) -> Button {
+    private func chip(_ file: PersonalAgentAttachment) -> FrameworkElement {
         if file.opensHere {
             let glyph = RailCards.glyph(URL(filePath: file.name.isEmpty ? "file" : file.name))
             return AgentParts.chip(file.name, glyph: glyph) { [doors] in doors.open(file) }
@@ -212,9 +240,7 @@ struct AgentMessageRow {
                 doors.reply(message.id, nil)
             })
         }
-        if let date = message.createdAt {
-            parts.insert(MessageTimeLabel(date).view, at: isPerson ? 0 : parts.count)
-        }
+        if !hasBubble, let time = time() { parts.insert(time.view, at: isPerson ? 0 : parts.count) }
         guard !parts.isEmpty else { return nil }
         return ConversationStyle.row(parts, spacing: 12)
     }
@@ -223,7 +249,6 @@ struct AgentMessageRow {
 @MainActor
 enum AgentPictureTiles {
     private static let side: Double = 80
-    private static let perRow = 5
 
     private final class State {
         var isShown = false
@@ -231,36 +256,34 @@ enum AgentPictureTiles {
     }
 
     static func view(_ pictures: [PersonalAgentAttachment], isPerson: Bool, doors: AgentMessageRow.Doors) -> StackPanel {
-        let stack = StackPanel()
-        stack.spacing = isPerson ? 6 : 8
-        var row: [UIElement] = []
-        func endRow() {
-            guard !row.isEmpty else { return }
-            let line = ConversationStyle.row(row, spacing: stack.spacing)
-            line.horizontalAlignment = isPerson ? .right : .left
-            stack.children.append(line)
-            row = []
-        }
-        for picture in pictures {
-            if !isPerson, let pixels = picture.pixelSize {
-                endRow()
-                let shown = shown(pixels, several: pictures.count > 1)
-                let whole = tile(picture, width: shown.width, height: shown.height, doors: doors)
-                whole.horizontalAlignment = .left
-                stack.children.append(whole)
-            } else {
-                row.append(tile(picture, width: side, height: side, doors: doors))
-                if row.count == perRow { endRow() }
+        let several = pictures.count > 1
+        let tiles = pictures.map { picture in
+            let pixels = isPerson ? nil : picture.pixelSize
+            let whole: (width: Double, height: Double) = pixels.map { shown($0, several: several) } ?? (side, side)
+            let tile = tile(picture, width: whole.width, height: whole.height, doors: doors)
+            tile.verticalAlignment = .top
+            guard let pixels else { return tile }
+            tile.sizeChanged.addHandler { sender, _ in
+                guard let tile = sender as? Button, tile.actualWidth > 0 else { return }
+                let room = tile.actualWidth < whole.width - 1 ? tile.actualWidth : .infinity
+                tile.height = shown(pixels, several: several, in: room).height
+                if let frame = tile.content as? Border { fit(frame, in: tile) }
             }
+            return tile
         }
-        endRow()
-        return stack
+        return WrappingRow(spacing: isPerson ? 6 : 8, alignment: isPerson ? .right : .left, tiles).view
     }
 
-    static func shown(_ pixels: PersonalAgentPixelSize, several: Bool) -> (width: Double, height: Double) {
+    static func shown(_ pixels: PersonalAgentPixelSize, several: Bool,
+                      in room: Double = .infinity) -> (width: Double, height: Double) {
         let width = Double(max(1, pixels.width)), height = Double(max(1, pixels.height))
-        let scale = min(1, 400 / width, (several ? 240 : 320) / height)
+        let scale = min(1, min(400, room) / width, (several ? 240 : 320) / height)
         return (max(3, (width * scale).rounded()), max(3, (height * scale).rounded()))
+    }
+
+    private static func fit(_ frame: Border, in tile: Button) {
+        frame.width = max(1, (tile.actualWidth > 0 ? min(tile.width, tile.actualWidth) : tile.width) - 2)
+        frame.height = max(1, tile.height - 2)
     }
 
     private static func tile(_ picture: PersonalAgentAttachment, width: Double, height: Double,
@@ -313,8 +336,7 @@ enum AgentPictureTiles {
             image.horizontalAlignment = .center
             image.verticalAlignment = .center
             let frame = Border()
-            frame.width = button.width - 2
-            frame.height = button.height - 2
+            fit(frame, in: button)
             frame.cornerRadius = ConversationStyle.corners(7)
             frame.child = image
             button.content = frame

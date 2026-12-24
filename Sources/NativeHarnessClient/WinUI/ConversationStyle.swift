@@ -322,12 +322,17 @@ enum ConversationStyle {
     }
 
     static func revealOnHover(_ actions: UIElement, in area: UIElement, time: MessageTimeLabel? = nil) {
-        actions.opacity = 0
+        revealOnHover([actions], in: area, time: time)
+    }
+
+    static func revealOnHover(_ actions: [UIElement], in area: UIElement, time: MessageTimeLabel? = nil) {
+        guard !actions.isEmpty else { return }
+        for action in actions { action.opacity = 0 }
         let state = HoverState()
         let update = {
             let isShown = state.isOver || state.hasFocus
             if isShown { time?.refresh() }
-            actions.opacity = isShown ? 1 : 0
+            for action in actions { action.opacity = isShown ? 1 : 0 }
         }
         area.pointerEntered.addHandler { _, _ in
             state.isOver = true

@@ -5,40 +5,63 @@ import WinUI
 
 @MainActor
 enum AgentParts {
-    static func remedy(for failure: PersonalAgentFailure, accounts: @escaping @MainActor () -> Void,
+    static func remedy(for failure: PersonalAgentFailure, isFramed: Bool = false, accounts: @escaping @MainActor () -> Void,
                        retry: @escaping @MainActor () -> Void) -> Button {
         let needsAccount = failure == .signInRequired || failure == .runtimeUnavailable
         let title = L10n.string(needsAccount ? "Open Accounts" : failure == .accountChanged ? "Reconnect" : "Try again")
-        let button = SidePanelParts.segment(title, isOn: false, action: needsAccount ? accounts : retry)
+        let action = needsAccount ? accounts : retry
+        if isFramed { return ConversationStyle.grayButton(title, action: action) }
+        let button = SidePanelParts.segment(title, isOn: false, action: action)
         button.horizontalAlignment = .left
         return button
     }
 
     static func notice(_ words: String, isWorking: Bool = false, buttons: [FrameworkElement] = []) -> Border {
-        let line = Grid()
-        line.columnSpacing = 10
-        SidebarStyle.columns(line, [SidebarStyle.pixels(16), SidebarStyle.star, SidebarStyle.auto])
         let mark: FrameworkElement = isWorking ? ConversationStyle.spinner(size: 14)
             : ComposerParts.glyph(ConversationStyle.Glyph.error, size: 13)
-        line.children.append(mark)
-        let text = ConversationStyle.text(words, size: ConversationStyle.captionSize)
-        text.verticalAlignment = .center
-        try? Grid.setColumn(text, 1)
-        line.children.append(text)
-        if !buttons.isEmpty {
-            let row = ConnectorSetupParts.line(spacing: 6, buttons)
-            row.verticalAlignment = .center
-            try? Grid.setColumn(row, 2)
-            line.children.append(row)
-        }
+        let place = Border()
+        place.width = 26
+        mark.horizontalAlignment = .center
+        place.padding = Thickness(left: 0, top: 0, right: 10, bottom: 0)
+        place.child = mark
         let frame = Border()
         frame.background = WindowsTheme.subtleFill.brush
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        frame.cornerRadius = ConversationStyle.corners(12)
+        frame.cornerRadius = ConversationStyle.corners(10)
         frame.padding = Thickness(left: 12, top: 8, right: 12, bottom: 8)
-        frame.child = line
+        frame.child = line(ConversationStyle.text(words, size: ConversationStyle.captionSize), mark: place, buttons: buttons)
         return frame
+    }
+
+    static func line(_ words: TextBlock, mark: FrameworkElement? = nil, buttons: [FrameworkElement] = []) -> Grid {
+        let line = Grid()
+        SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        MailParts.rows(line, [SidebarStyle.auto, SidebarStyle.auto])
+        if let mark { line.children.append(mark) }
+        words.verticalAlignment = .center
+        try? Grid.setColumn(words, 1)
+        line.children.append(words)
+        guard !buttons.isEmpty else { return line }
+        let row = ConnectorSetupParts.line(spacing: 6, buttons)
+        row.verticalAlignment = .center
+        put(row, below: false)
+        line.children.append(row)
+        line.sizeChanged.addHandler { _, change in
+            guard let change, change.newSize.width != change.previousSize.width else { return }
+            put(row, below: Double(change.newSize.width) - row.actualWidth < besideButtons)
+        }
+        return line
+    }
+
+    private static let besideButtons: Double = 200
+
+    private static func put(_ buttons: StackPanel, below: Bool) {
+        try? Grid.setRow(buttons, below ? 1 : 0)
+        try? Grid.setColumn(buttons, below ? 1 : 2)
+        try? Grid.setColumnSpan(buttons, below ? 2 : 1)
+        buttons.margin = below ? Thickness(left: 0, top: 6, right: 0, bottom: 0) : Thickness(left: 10, top: 0, right: 0, bottom: 0)
+        buttons.horizontalAlignment = below ? .left : .right
     }
 
     static func confirm(_ title: String, _ words: String, action: String, over view: FrameworkElement,
@@ -99,15 +122,39 @@ enum AgentParts {
         }
     }
 
-    static func chip(_ title: String, glyph: String, help: String? = nil,
-                     action: (@MainActor () -> Void)? = nil) -> Button {
-        let chip = ComposerParts.control(title: title, glyph: glyph, tint: WindowsTheme.text,
-                                         border: WindowsTheme.separator.brush) { $0.title.maxWidth = 320 }
-        chip.height = 28
-        chip.isEnabled = action != nil
+    static func chip(_ title: String, glyph: String, help: String? = nil, isFile: Bool = true,
+                     action: (@MainActor () -> Void)? = nil) -> FrameworkElement {
+        let words = ComposerParts.label(title, size: ConversationStyle.captionSize,
+                                        color: action == nil ? WindowsTheme.secondaryText : WindowsTheme.text, weight: 400)
+        words.maxWidth = 320
+        let mark = ComposerParts.glyph(glyph, size: 11), content = ConversationStyle.marked(mark, words, spacing: 6)
+        mark.verticalAlignment = .center
+        let side: Double = isFile ? 10 : 8, padding = Thickness(left: side, top: 0, right: side, bottom: 0)
+        let chip: FrameworkElement
+        if let action {
+            let button = Button()
+            ComposerParts.styleFlat(button, rest: isFile ? WindowsTheme.subtleFill.brush : nil,
+                                    border: isFile ? WindowsTheme.separator.brush : nil, radius: isFile ? 8 : 6)
+            button.content = content
+            button.padding = padding
+            button.click.addHandler { _, _ in action() }
+            chip = button
+        } else {
+            let frame = Border()
+            frame.background = WindowsTheme.subtleFill.brush
+            frame.borderBrush = WindowsTheme.separator.brush
+            frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+            frame.cornerRadius = ConversationStyle.corners(8)
+            frame.padding = padding
+            content.verticalAlignment = .center
+            frame.child = content
+            if let help { try? AutomationProperties.setHelpText(words, help) }
+            chip = frame
+        }
+        chip.height = isFile ? 28 : 24
         chip.horizontalAlignment = .left
-        if let help { try? ToolTipService.setToolTip(chip, help) }
-        chip.click.addHandler { _, _ in action?() }
+        try? AutomationProperties.setName(chip, title)
+        try? ToolTipService.setToolTip(chip, help ?? title)
         return chip
     }
 

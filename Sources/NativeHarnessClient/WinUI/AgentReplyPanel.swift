@@ -28,7 +28,7 @@ enum AgentReplyParts {
         let button = Button()
         ComposerParts.styleFlat(button)
         button.padding = Thickness(left: 6, top: 4, right: 8, bottom: 4)
-        button.maxWidth = AgentMessageRow.bubbleWidth
+        button.maxWidth = ConversationStyle.sentBubbleMaximumWidth
         button.content = line
         button.click.addHandler { _, _ in action() }
         try? AutomationProperties.setName(button, L10n.string("Reply to") + ", " + quote.line)

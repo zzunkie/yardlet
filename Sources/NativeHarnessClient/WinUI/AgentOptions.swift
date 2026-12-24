@@ -20,7 +20,10 @@ final class AgentOptionQuestion {
         var waitsHere = false
     }
 
-    let view = StackPanel()
+    private static let widest: Double = 420
+
+    let view = Grid()
+    private let rows = StackPanel()
     private(set) var state: PersonalAgentOptionState
     private let messageID: String
     let reply: PersonalAgentOptionReply
@@ -34,8 +37,12 @@ final class AgentOptionQuestion {
         self.messageID = messageID
         self.reply = reply
         self.doors = doors
-        view.spacing = 6
-        view.maxWidth = 420
+        let column = ColumnDefinition()
+        column.width = SidebarStyle.star
+        column.maxWidth = Self.widest
+        view.columnDefinitions.append(column)
+        rows.spacing = 6
+        view.children.append(rows)
         follow()
     }
 
@@ -78,23 +85,23 @@ final class AgentOptionQuestion {
     }
 
     private func draw(_ next: Reading) {
-        view.children.clear()
+        rows.children.clear()
         for (index, option) in state.picker.options.enumerated() {
-            view.children.append(row(option, index: index, isChosen: next.chosen == index, isEnabled: next.isEnabled))
+            rows.children.append(row(option, index: index, isChosen: next.chosen == index, isEnabled: next.isEnabled))
         }
         if next.isSending {
             let words = Self.note(L10n.string("Sending your answer…"))
-            view.children.append(ConversationStyle.line(ConversationStyle.spinner(size: 12), words))
+            rows.children.append(ConversationStyle.line(ConversationStyle.spinner(size: 12), words))
         } else if let problem = next.problem {
-            view.children.append(Self.note(problem))
+            rows.children.append(Self.note(problem))
             guard next.waitsHere else { return }
-            view.children.append(ConversationStyle.row([
-                SidePanelParts.segment(L10n.string("Send the same answer again"), isOn: false) { [doors] in doors.retry() },
-                SidePanelParts.segment(L10n.string("Stop waiting"), isOn: false) { [doors, reply] in
+            rows.children.append(WrappingRow(spacing: 6, [
+                ConversationStyle.grayButton(L10n.string("Send the same answer again")) { [doors] in doors.retry() },
+                ConversationStyle.grayButton(L10n.string("Stop waiting")) { [doors, reply] in
                     guard let id = reply.pending?.requestID else { return }
                     doors.ask(.stopWaiting(id)) { reply.discard(requestID: id) }
                 }
-            ]))
+            ]).view)
         }
     }
 
@@ -130,21 +137,22 @@ final class AgentOptionQuestion {
 @MainActor
 enum AgentOptionStatus {
     static func view(_ reply: PersonalAgentOptionReply, showsQuestion: Bool,
-                     ask: @escaping AgentOptionQuestion.Ask) -> Border {
+                     ask: @escaping AgentOptionQuestion.Ask) -> Grid {
         var buttons: [FrameworkElement] = []
         if reply.needsRecovery {
-            buttons.append(SidePanelParts.segment(L10n.string("Keep as a backup"), isOn: false) {
+            buttons.append(ConversationStyle.grayButton(L10n.string("Keep as a backup")) {
                 ask(.keepUnreadableAnswer) { _ = reply.recoverStorage() }
             })
         } else if reply.storageFailed {
-            buttons.append(SidePanelParts.segment(L10n.string("Try again"), isOn: false) { _ = reply.retrySave() })
+            buttons.append(ConversationStyle.grayButton(L10n.string("Try again")) { _ = reply.retrySave() })
         }
         if let id = reply.pending?.requestID, !showsQuestion {
-            buttons.append(SidePanelParts.segment(L10n.string("Stop waiting"), isOn: false) {
+            buttons.append(ConversationStyle.grayButton(L10n.string("Stop waiting")) {
                 ask(.stopWaiting(id)) { reply.discard(requestID: id) }
             })
         }
         for button in buttons { (button as? Control)?.isEnabled = !reply.isSending }
-        return AgentParts.notice(reply.waitingWords, buttons: buttons)
+        return AgentParts.line(ConversationStyle.text(reply.waitingWords, size: ConversationStyle.captionSize, tone: .secondary),
+                               buttons: buttons)
     }
 }

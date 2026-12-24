@@ -354,13 +354,13 @@ final class AgentPane {
         let page = next.agent.flatMap { $0.capabilities.contains(.originalApp) ? DotsLinks.web(for: $0) : nil }
         ConnectorSetupParts.show(web, when: page != nil)
         for button in [refresh, details] { ConnectorSetupParts.show(button, when: next.agent != nil) }
-        refresh.isEnabled = !next.isLoading
+        ConnectorSetupParts.enable(refresh, !next.isLoading)
         ConnectorSetupParts.show(content, when: next.agent != nil)
         ConnectorSetupParts.show(placeholder, when: next.agent == nil)
         if old?.failure != next.failure {
             failure.child = next.failure.map { failure in
                 AgentParts.notice(failure.message, buttons: [
-                    SidePanelParts.segment(L10n.string("Try again"), isOn: false) { [weak self] in self?.reload() }
+                    ConversationStyle.grayButton(L10n.string("Try again")) { [weak self] in self?.reload() }
                 ])
             }
             ConnectorSetupParts.show(failure, when: next.failure != nil)
@@ -374,21 +374,23 @@ final class AgentPane {
     }
 
     private func drawPlaceholder(_ title: String, _ empty: Empty) {
-        let glyph = "\u{E99A}"
+        func place(_ detail: String, _ action: Button? = nil, isLoading: Bool = false) {
+            placeholder.child = MailParts.emptyPage(glyph: "\u{E99A}", title: title, detail: detail, action: action,
+                                                    isLoading: isLoading, markSize: 38, titleSize: 17, spacing: 14)
+        }
         switch empty {
         case .loading, .waiting:
-            placeholder.child = SidePanelParts.loading(L10n.string("Loading personal agents…"))
+            place(L10n.string("Loading personal agents…"), isLoading: true)
         case .missing:
-            let open = AgentParts.remedy(for: .signInRequired, accounts: doors.accounts, retry: {})
-            placeholder.child = MailParts.placeholder(
-                glyph: glyph, title: title, detail: L10n.string("This personal agent is not in the chosen account."), action: open)
+            place(L10n.string("This personal agent is not in the chosen account."),
+                  AgentParts.remedy(for: .signInRequired, isFramed: true, accounts: doors.accounts, retry: {}))
         case .nobody:
-            placeholder.child = MailParts.placeholder(
-                glyph: glyph, title: title, detail: L10n.string("Create your dot in ChatGPT, then refresh here."),
-                action: SidePanelParts.segment(L10n.string("Refresh"), isOn: false) { [weak self] in self?.agents.reconnect() })
+            place(L10n.string("Create your dot in ChatGPT, then refresh here."),
+                  ConversationStyle.grayButton(L10n.string("Refresh")) { [weak self] in self?.agents.reconnect() })
         case let .failed(failure):
-            let remedy = AgentParts.remedy(for: failure, accounts: doors.accounts) { [weak self] in self?.agents.reconnect() }
-            placeholder.child = MailParts.placeholder(glyph: glyph, title: title, detail: failure.message, action: remedy)
+            place(failure.message, AgentParts.remedy(for: failure, isFramed: true, accounts: doors.accounts) { [weak self] in
+                self?.agents.reconnect()
+            })
         }
     }
 

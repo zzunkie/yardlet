@@ -12,7 +12,7 @@ final class MCPFormFields {
     private let isAnswerable: Bool
     private let read: @MainActor () -> Values
     private let write: @MainActor (String, CodexMCPElicitationFieldValue) -> Void
-    private var refreshers: [@MainActor () -> Void] = []
+    private var refreshers: [() -> Void] = []
     private var typing: [String: @MainActor () -> Void] = [:]
 
     init(_ form: CodexMCPElicitationForm, group: String, isAnswerable: Bool, read: @escaping @MainActor () -> Values,
@@ -22,7 +22,7 @@ final class MCPFormFields {
         self.isAnswerable = isAnswerable
         self.read = read
         self.write = write
-        view.spacing = 12
+        view.spacing = 16
         for field in form.fields { view.children.append(form.recorded != nil ? sentRow(field) : row(field)) }
     }
 
@@ -47,7 +47,7 @@ final class MCPFormFields {
             if typed() != text { show(text) }
         }
         fill()
-        refreshers.append(fill)
+        refreshers.append { fill() }
         typing[field.id] = { [write] in
             guard stored() == known else { return fill() }
             guard typed() != known else { return }
@@ -66,23 +66,33 @@ final class MCPFormFields {
     }
 
     private func row(_ field: CodexMCPElicitationForm.Field) -> StackPanel {
-        let panel = StackPanel()
-        panel.spacing = 4
+        let panel = StackPanel(), head = StackPanel()
+        panel.spacing = 8
+        head.spacing = 2
+        panel.children.append(head)
         if case .boolean = field.kind {
-            panel.children.append(checkBox(field))
+            head.children.append(checkBox(field))
         } else {
             let need = RequestCard.text(L10n.string(field.isRequired ? "Required" : "Optional"),
                                         size: ConversationStyle.captionSize, muted: true)
-            need.verticalAlignment = .center
-            panel.children.append(ConversationStyle.row([RequestCard.text(field.label, semibold: true), need], spacing: 6))
+            need.margin = Thickness(left: 0, top: 1, right: 0, bottom: 0)
+            let label = RequestCard.text(field.label, size: ConversationStyle.calloutSize)
+            label.fontWeight = UWP.FontWeight(weight: 500)
+            let line = Grid()
+            line.columnSpacing = 6
+            line.horizontalAlignment = .left
+            SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
+            try? Grid.setColumn(need, 1)
+            for part in [label, need] { line.children.append(part) }
+            head.children.append(line)
         }
         if let description = field.description, !description.isEmpty {
-            panel.children.append(RequestCard.text(description, size: ConversationStyle.captionSize, muted: true))
+            head.children.append(RequestCard.text(description, size: ConversationStyle.captionSize, muted: true))
         }
         switch field.kind {
         case .text, .number: panel.children.append(field.isSecret ? secretBox(field) : textBox(field))
-        case let .choice(options): choices(field, options, isMultiple: false, in: panel)
-        case let .choices(options, _, _): choices(field, options, isMultiple: true, in: panel)
+        case let .choice(options): panel.children.append(choices(field, options, isMultiple: false))
+        case let .choices(options, _, _): panel.children.append(choices(field, options, isMultiple: true))
         case .boolean: break
         }
         if let hint = CodexMCPElicitationForm.hint(field.kind) {
@@ -103,6 +113,7 @@ final class MCPFormFields {
         let box = CheckBox()
         RequestCard.suppressFocusVisual(box)
         RequestCard.wrapLabel(box, field.label)
+        (box.content as? TextBlock)?.fontWeight = UWP.FontWeight(weight: 500)
         box.isEnabled = isAnswerable
         box.click.addHandler { [write] sender, _ in
             guard let box = sender as? CheckBox else { return }
@@ -118,6 +129,7 @@ final class MCPFormFields {
     private func textBox(_ field: CodexMCPElicitationForm.Field) -> TextBox {
         let box = TextBox()
         RequestCard.suppressFocusVisual(box)
+        Self.dress(box)
         box.placeholderText = CodexMCPElicitationForm.placeholder(field.kind)
         box.isEnabled = isAnswerable
         try? AutomationProperties.setName(box, field.label)
@@ -130,6 +142,7 @@ final class MCPFormFields {
     private func secretBox(_ field: CodexMCPElicitationForm.Field) -> PasswordBox {
         let box = PasswordBox()
         RequestCard.suppressFocusVisual(box)
+        Self.dress(box)
         box.placeholderText = CodexMCPElicitationForm.placeholder(field.kind)
         box.isEnabled = isAnswerable
         try? AutomationProperties.setName(box, field.label)
@@ -139,32 +152,57 @@ final class MCPFormFields {
         return box
     }
 
+    static func dress(_ field: Control, fill: ThemeColor = WindowsTheme.input,
+                      line: ThemeColor = WindowsTheme.strongSeparator, radius: Double = 8,
+                      padding: Thickness = Thickness(left: 11, top: 7, right: 11, bottom: 7)) {
+        for state in ["", "PointerOver", "Focused", "Disabled"] {
+            let border = state == "Focused" ? WindowsTheme.composerFocusBorder : line
+            _ = field.resources?.insert("TextControlBackground" + state, fill.brush)
+            _ = field.resources?.insert("TextControlBorderBrush" + state, border.brush)
+        }
+        field.background = fill.brush
+        field.borderBrush = line.brush
+        field.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        field.cornerRadius = ConversationStyle.corners(radius)
+        field.padding = padding
+        field.fontSize = ConversationStyle.calloutSize
+        field.minHeight = 0
+    }
+
     private func choices(_ field: CodexMCPElicitationForm.Field, _ options: [CodexMCPElicitationForm.Option],
-                         isMultiple: Bool, in panel: StackPanel) {
+                         isMultiple: Bool) -> StackPanel {
+        let panel = StackPanel()
+        panel.spacing = 4
         for option in options {
             let pick: @MainActor () -> Void = { [form, read, write] in
                 write(field.id, form.toggling(option.value, in: field, input: read()))
             }
-            let isPicked: @MainActor () -> Bool = { [form, read] in form.picked(field, in: read()).contains(option.value) }
+            let isPicked = { [form, read] in form.picked(field, in: read()).contains(option.value) }
+            let row = RequestCard.makeOptionRow(isAnswerable: isAnswerable, isPicked: isPicked, refreshers: &refreshers)
+            panel.children.append(row)
             if isMultiple {
                 let box = CheckBox()
-                place(box, option.title, in: panel)
+                place(box, option.title, isPicked, in: row)
                 box.click.addHandler { _, _ in pick() }
                 refreshers.append { box.isChecked = isPicked() }
             } else {
                 let radio = RadioButton()
                 radio.groupName = group + "\n" + field.id
-                place(radio, option.title, in: panel)
+                place(radio, option.title, isPicked, in: row)
                 radio.click.addHandler { _, _ in pick() }
                 refreshers.append { radio.isChecked = isPicked() }
             }
         }
+        return panel
     }
 
-    private func place(_ control: ContentControl, _ title: String, in panel: StackPanel) {
+    private func place(_ control: ContentControl, _ title: String, _ isPicked: @escaping () -> Bool, in row: Border) {
         RequestCard.suppressFocusVisual(control)
         RequestCard.wrapLabel(control, title)
         control.isEnabled = isAnswerable
-        panel.children.append(control)
+        if let words = control.content as? TextBlock {
+            refreshers.append { words.fontWeight = UWP.FontWeight(weight: isPicked() ? 500 : 400) }
+        }
+        row.child = control
     }
 }

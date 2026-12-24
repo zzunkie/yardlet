@@ -32,9 +32,9 @@ final class AgentComposer {
     private let notice = Border()
     private let chips = StackPanel()
     private let chipRow = ScrollViewer()
-    private let plus = ComposerParts.iconButton(ComposerParts.Glyph.plus, name: L10n.string("Add files or photos"),
-                                                foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-    private let stop = ComposerParts.stopButton(name: L10n.string("Stop"))
+    private static let veil = ThemeColor(light: .ink(0.35), dark: .ink(0.35))
+    private let plus = MailParts.iconButton(ComposerParts.Glyph.plus, name: L10n.string("Add files or photos")) {}
+    private let stop = MailParts.iconButton("\u{E978}", name: L10n.string("Stop")) {}
     private let ring = ConnectorSetupParts.ring(14)
     private let sendButton = ComposerParts.sendButton(name: L10n.string("Send message"))
     private var conversation: PersonalAgentConversation?
@@ -51,7 +51,7 @@ final class AgentComposer {
         self.windowHandle = windowHandle
         self.log = log
         notice.visibility = .collapsed
-        WindowsTheme.conversationColumn(notice, top: 6)
+        WindowsTheme.conversationColumn(notice, top: 6, bottom: 2)
         view.children.append(notice)
         view.children.append(card.placed())
 
@@ -133,7 +133,8 @@ final class AgentComposer {
         }
         if old?.keys != next.keys { ComposerKeys.tell(card.field, sending: "Press %@ to send", with: next.keys) }
         card.field.isReadOnly = next.isLocked
-        plus.isEnabled = !next.isLocked && next.allowsFiles && next.files.count < PersonalAgentFileRules.maximumCount
+        ConnectorSetupParts.enable(plus, !next.isLocked && next.allowsFiles
+            && next.files.count < PersonalAgentFileRules.maximumCount)
         ConnectorSetupParts.show(stop, when: next.isWorking)
         ConnectorSetupParts.show(ring, when: next.isSending)
         sendButton.opacity = next.isPending ? 0 : 1
@@ -158,10 +159,10 @@ final class AgentComposer {
             if file.isInProgress {
                 let cover = Border()
                 cover.cornerRadius = ComposerParts.corners(8)
-                cover.background = WindowsTheme.input.brush
-                cover.opacity = 0.7
+                cover.background = Self.veil.brush
                 cover.isHitTestVisible = false
                 let ring = ConversationStyle.spinner(size: 14)
+                ring.foreground = ComposerParts.white.brush
                 ring.isHitTestVisible = false
                 ring.horizontalAlignment = .center
                 ring.verticalAlignment = .center
@@ -196,7 +197,7 @@ final class AgentComposer {
 
     private func makeNotice(_ next: Reading) -> Border? {
         func button(_ title: String, _ action: @escaping @MainActor () -> Void) -> Button {
-            SidePanelParts.segment(L10n.string(title), isOn: false, action: action)
+            ConversationStyle.grayButton(L10n.string(title), action: action)
         }
         let retryUpload = button("Retry upload") { [weak self] in self?.center.retryUploads() }
         if next.storageFailed {

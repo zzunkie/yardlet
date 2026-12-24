@@ -22,7 +22,6 @@ final class AgentRequestCard {
 
     private enum Glyph {
         static let lock = "\u{E72E}"
-        static let hand = "\u{E8D7}"
     }
 
     let view = Border()
@@ -130,7 +129,7 @@ final class AgentRequestCard {
         case .expired: ConversationStyle.Glyph.clock
         case .unknown, .question: ConversationStyle.Glyph.question
         case .elsewhere: MailParts.Glyph.outside
-        case .approval: Glyph.hand
+        case .approval: ConversationStyle.Glyph.shield
         }
     }
 
@@ -187,9 +186,10 @@ final class AgentRequestCard {
             add(note(PersonalAgentRequestWords.reason(request.reason)))
         }
         guard let page else { return }
-        add(AgentParts.chip(L10n.string("Open This Dot on the Web"), glyph: MailParts.Glyph.outside) { [doors] in
-            doors.openLink(page)
-        })
+        let open = ConnectorSetupParts.link(L10n.string("Open This Dot on the Web")) { [doors] in doors.openLink(page) }
+        open.fontSize = ConversationStyle.captionSize
+        open.horizontalAlignment = .left
+        add(open)
     }
 
     private func drawFooter(_ next: Reading) {
@@ -224,8 +224,10 @@ final class AgentRequestCard {
         for answer in words.answers {
             let id = answer.id
             let send: @MainActor () -> Void = { [weak self] in self?.send(id) }
-            let button = answer.isPrimary ? ConversationStyle.prominentButton(answer.title, action: send)
+            let button = answer.isPrimary ? ConversationStyle.primaryButton(answer.title, action: send)
                 : ConversationStyle.grayButton(answer.title, action: send)
+            button.fontSize = ConversationStyle.calloutSize
+            button.padding = Thickness(left: 8, top: 2, right: 8, bottom: 3)
             buttons.append((id, button))
             row.append(button)
         }
@@ -277,8 +279,9 @@ final class AgentRequestCard {
         ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary)
     }
 
-    private func caution(_ text: String, glyph: String, color: ThemeColor = WindowsTheme.secondaryText) -> Grid {
-        let words = ConversationStyle.text(text, size: ConversationStyle.captionSize)
+    private func caution(_ text: String, glyph: String, color: ThemeColor = WindowsTheme.secondaryText,
+                         semibold: Bool = false) -> Grid {
+        let words = ConversationStyle.text(text, size: ConversationStyle.captionSize, semibold: semibold)
         words.foreground = color.brush
         return line(words, glyph: glyph, color: color)
     }
@@ -321,23 +324,36 @@ final class AgentRequestCard {
         let rows = StackPanel()
         rows.spacing = 6
         rows.children.append(caution(L10n.string("Changed since you last allowed this"), glyph: ComposerParts.Glyph.warning,
-                                     color: ComposerParts.orange))
+                                     color: ComposerParts.orange, semibold: true))
         for change in changes {
             let row = StackPanel()
             row.spacing = 2
             row.children.append(ConversationStyle.text(change.name, size: 11, tone: .tertiary, semibold: true, selectable: false))
-            let after = change.after ?? L10n.string("Removed")
-            let values = [change.before ?? L10n.string("None"), "→", after].joined(separator: " ")
-            let text = ConversationStyle.text(change.difference.map { values + "  " + $0 } ?? values,
-                                              size: ConversationStyle.smallCodeSize)
-            text.fontFamily = ConversationStyle.codeFont()
-            row.children.append(text)
+            row.children.append(values(of: change))
             rows.children.append(row)
         }
         let frame = block(rows, fill: ConversationStyle.orange.opacity(0.08))
         frame.borderBrush = ConversationStyle.orange.opacity(0.35).brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         return frame
+    }
+
+    private func values(of change: PersonalAgentApprovalPolicy.Change) -> TextBlock {
+        let line = ConversationStyle.text("", size: ConversationStyle.smallCodeSize)
+        line.fontFamily = ConversationStyle.codeFont()
+        func add(_ words: String, _ color: ThemeColor, semibold: Bool = false, isStruck: Bool = false) {
+            let run = Run()
+            run.text = words
+            run.foreground = color.brush
+            if semibold { run.fontWeight = UWP.FontWeight(weight: 600) }
+            if isStruck { run.textDecorations = .strikethrough }
+            line.inlines.append(run)
+        }
+        add(change.before ?? L10n.string("None"), WindowsTheme.secondaryText, isStruck: change.before != nil)
+        add(" → ", WindowsTheme.secondaryText)
+        add(change.after ?? L10n.string("Removed"), WindowsTheme.text, semibold: true)
+        if let difference = change.difference { add("  " + difference, ComposerParts.orange, semibold: true) }
+        return line
     }
 
     private func allParameters(_ parameters: JSONValue) -> StackPanel {
@@ -347,15 +363,14 @@ final class AgentRequestCard {
         scroller.maxHeight = 180
         scroller.verticalScrollBarVisibility = .auto
         scroller.content = text
-        let frame = block(scroller, fill: WindowsTheme.subtleFill)
-        ConnectorSetupParts.show(frame, when: showsParameters)
+        ConnectorSetupParts.show(scroller, when: showsParameters)
         let title = L10n.string("Full parameters")
         let toggle = ConversationStyle.disclosure(
             ConversationStyle.text(title, size: ConversationStyle.captionSize, tone: .secondary, selectable: false),
             name: title, isOpen: showsParameters) { [weak self] isOpen in
                 self?.showsParameters = isOpen
-                ConnectorSetupParts.show(frame, when: isOpen)
+                ConnectorSetupParts.show(scroller, when: isOpen)
             }
-        return ConnectorSetupParts.column(spacing: 6, [toggle, frame])
+        return ConnectorSetupParts.column(spacing: 6, [toggle, scroller])
     }
 }

@@ -103,11 +103,7 @@ final class AgentMessageList {
                     retry: { [center] in Task { await center.retryOptionReply() } },
                     ask: { [weak self] in self?.ask($0, then: $1) }))
             }
-            if let question = questions[id] {
-                let view = question.claimed(by: panel)
-                view.horizontalAlignment = .left
-                views.append(view)
-            }
+            if let question = questions[id] { views.append(question.claimed(by: panel)) }
         }
         return views
     }
