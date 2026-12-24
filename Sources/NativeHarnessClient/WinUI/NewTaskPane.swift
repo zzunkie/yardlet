@@ -95,7 +95,7 @@ final class NewTaskPane {
         self.model = model
         self.log = log
         self.signIn = signIn
-        signInRow = SignInRow(signIn: signIn, inline: true)
+        signInRow = SignInRow(signIn: signIn)
         self.windowHandle = windowHandle
         attachments = ComposerAttachments(log: log)
         home = NewTaskHomeFrame(pullRequests: model.pullRequests, log: log)

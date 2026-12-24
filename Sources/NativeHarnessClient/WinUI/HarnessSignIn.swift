@@ -32,7 +32,32 @@ final class HarnessSignIn {
         account(harness) ?? model.connections.choice(for: harness, connection: nil)
     }
 
-    func phase(_ harness: HarnessKind) -> Phase? { phases[target(harness).id] }
+    func phase(_ choice: AccountChoice) -> Phase? { phases[choice.id] }
+
+    func newTaskAccount(_ harness: HarnessKind) -> AccountChoice { target(harness) }
+
+    func account(ofTask id: UUID) -> AccountChoice? {
+        session(id).map { model.connections.choice(for: $0.harness, connection: $0.connection) }
+    }
+
+    func otherAccount(forTask id: UUID) -> AccountChoice? {
+        session(id).flatMap { model.signInRecovery(for: $0)?.other }
+    }
+
+    func move(task id: UUID, to choice: AccountChoice) {
+        guard let session = session(id), let connection = choice.switchTarget else { return }
+        log.write("task account: moved after a sign-in error")
+        Task { await model.chooseAccount(connection, for: session) }
+    }
+
+    private func session(_ id: UUID) -> SessionRecord? { model.store.sessions.first { $0.id == id } }
+
+    func recheckAccount(ofTask id: UUID) async {
+        guard let choice = account(ofTask: id) else { return }
+        await model.connections.check(choice, policy: .refresh, runtimeSelections: model.runtimeSelections)
+    }
+
+    func needsSignIn(task id: UUID) -> Bool { session(id).flatMap { model.signInRecovery(for: $0) } != nil }
 
     func needsSignIn(_ harness: HarnessKind) -> Bool {
         guard let choice = account(harness) else { return false }
@@ -56,8 +81,6 @@ final class HarnessSignIn {
             await $0.run(choice, email: nil)
         }
     }
-
-    func cancel(_ harness: HarnessKind) { cancel(target(harness)) }
 
     func cancel(_ choice: AccountChoice) {
         guard let browser = browsers[choice.id] else { return }
@@ -168,20 +191,30 @@ final class HarnessSignIn {
 }
 
 @MainActor
+struct ConversationSignInDoor {
+    let signIn: HarnessSignIn
+    let taskID: UUID
+}
+
+@MainActor
 final class SignInRow {
     let view = StackPanel()
     private let words = TextBlock()
     private let button = Button()
+    private let other = Button()
     private let signIn: HarnessSignIn
-    private let offersAlways: Bool
+    private let taskID: UUID?
     private var harness: HarnessKind?
     private var generation = 0
     private var action: (() -> Void)?
+    private var otherAccount: AccountChoice?
     private var host: StackPanel?
+    private var alternative: UIElement?
 
-    init(signIn: HarnessSignIn, offersAlways: Bool = false, inline: Bool = false) {
+    init(signIn: HarnessSignIn, taskID: UUID? = nil) {
         self.signIn = signIn
-        self.offersAlways = offersAlways
+        self.taskID = taskID
+        let inline = taskID == nil
         view.spacing = inline ? 10 : 8
         view.visibility = .collapsed
         words.textWrapping = .wrap
@@ -197,53 +230,86 @@ final class SignInRow {
         }
         view.children.append(words)
         button.click.addHandler { [weak self] _, _ in self?.action?() }
-        view.children.append(button)
+        guard let taskID else {
+            view.children.append(button)
+            return
+        }
+        other.click.addHandler { [weak self] _, _ in
+            guard let self, let choice = self.otherAccount else { return }
+            self.signIn.move(task: taskID, to: choice)
+        }
+        view.children.append(ConversationStyle.row([button, other], spacing: 8))
     }
 
-    func place(in panel: StackPanel) {
+    func place(in panel: StackPanel, insteadOf alternative: UIElement? = nil) {
         if let host {
             var index: UInt32 = 0
             if host.children.indexOf(view, &index) { host.children.removeAt(index) }
         }
         panel.children.append(view)
         host = panel
+        self.alternative = alternative
+        show(view.visibility == .visible)
+    }
+
+    private func show(_ isShown: Bool) {
+        view.visibility = isShown ? .visible : .collapsed
+        alternative?.visibility = isShown ? .collapsed : .visible
     }
 
     func show(_ harness: HarnessKind?) {
         guard harness != self.harness else { return }
         self.harness = harness
         follow()
-        if let harness { Task { await signIn.check(harness) } }
+        guard let harness else { return }
+        Task {
+            if let taskID { await signIn.recheckAccount(ofTask: taskID) } else { await signIn.check(harness) }
+        }
+    }
+
+    private struct Reading {
+        var account: AccountChoice
+        var phase: HarnessSignIn.Phase?
+        var isNeeded: Bool
+        var other: AccountChoice?
+    }
+
+    private func read(_ harness: HarnessKind) -> Reading {
+        guard let taskID else {
+            let account = signIn.newTaskAccount(harness)
+            return Reading(account: account, phase: signIn.phase(account), isNeeded: signIn.needsSignIn(harness))
+        }
+        let account = signIn.account(ofTask: taskID) ?? signIn.newTaskAccount(harness)
+        let state = account.snapshot?.state
+        var phase = signIn.phase(account)
+        if phase == .signedIn, state == .signedOut { phase = nil }
+        return Reading(account: account, phase: phase, isNeeded: signIn.needsSignIn(task: taskID),
+                       other: signIn.otherAccount(forTask: taskID))
     }
 
     private func follow() {
         generation += 1
         let current = generation
-        guard let harness else {
-            view.visibility = .collapsed
-            return
-        }
-        let (phase, needsSignIn) = withObservationTracking {
-            (signIn.phase(harness), signIn.needsSignIn(harness))
+        guard let harness else { return show(false) }
+        let reading = withObservationTracking {
+            read(harness)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
             }
         }
-        let name = harness.displayName
-        switch phase {
+        let name = harness.displayName, account = reading.account
+        offer(reading.phase == .signedIn ? nil : reading.other)
+        switch reading.phase {
         case nil:
-            guard needsSignIn || offersAlways else {
-                view.visibility = .collapsed
-                return
-            }
+            guard reading.isNeeded else { return show(false) }
             present(ProviderSignIn.neededHere(harness), button: L10n.string("Sign in")) { [weak self] in
-                self?.signIn.start(harness)
+                self?.signIn.start(account)
             }
         case .browser?:
             present(L10n.format("Finish signing in to %@ in your browser.", name), button: L10n.string("Cancel")) {
-                [weak self] in self?.signIn.cancel(harness)
+                [weak self] in self?.signIn.cancel(account)
             }
         case .console?:
             present(L10n.format("Finish signing in to %@ in the window that opened.", name), button: nil, action: nil)
@@ -251,9 +317,17 @@ final class SignInRow {
             present(L10n.format("Signed in to %@.", name), button: nil, action: nil)
         case let .notSignedIn(reason)?:
             present(reason ?? L10n.format("%@ is still not signed in.", name), button: L10n.string("Sign in")) {
-                [weak self] in self?.signIn.start(harness)
+                [weak self] in self?.signIn.start(account)
             }
         }
+    }
+
+    private func offer(_ choice: AccountChoice?) {
+        otherAccount = choice
+        let title = choice.map { L10n.format("Continue with %@", $0.title) }
+        other.content = title ?? ""
+        other.visibility = title == nil ? .collapsed : .visible
+        try? AutomationProperties.setName(other, title ?? "")
     }
 
     private func present(_ text: String, button title: String?, action: (() -> Void)?) {
@@ -262,6 +336,6 @@ final class SignInRow {
         button.visibility = title == nil ? .collapsed : .visible
         try? AutomationProperties.setName(button, title ?? "")
         self.action = action
-        view.visibility = .visible
+        show(true)
     }
 }

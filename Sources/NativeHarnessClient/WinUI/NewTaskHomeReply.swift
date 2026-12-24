@@ -18,6 +18,7 @@ final class NewTaskHomeReplyPane {
     private let body = Grid()
     private let timeline = ConversationTimeline()
     private let composer: TaskComposer
+    private let signIn: HarnessSignIn
     private let presentation: (SessionRecord) -> ConversationPresentation?
     private let answer: (ConversationRequest, ConversationRequestResponse, SessionRecord) -> Void
     private let askForFolder: () -> URL?
@@ -42,7 +43,7 @@ final class NewTaskHomeReplyPane {
         self.answer = answer
         self.askForFolder = askForFolder
         composer = TaskComposer(model: model, log: log, place: .home)
-        timeline.signIn = signIn
+        self.signIn = signIn
         timeline.surface = .home
         make()
     }
@@ -104,6 +105,7 @@ final class NewTaskHomeReplyPane {
         sessionID = id
         generation += 1
         shownHeader = nil
+        timeline.signIn = id.map { ConversationSignInDoor(signIn: signIn, taskID: $0) }
         composer.show(id)
         guard let id, let session = model.store.sessions.first(where: { $0.id == id }) else {
             timeline.show(nil, conversationID: nil)

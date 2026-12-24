@@ -32,7 +32,7 @@ final class ConversationTimeline {
     private var lastSeen: (offset: Double, height: Double, viewport: Double)?
     private var scrollsItself = false
     var retry: (@MainActor (String) -> Void)? { didSet { actionsChanged = true } }
-    var signIn: HarnessSignIn?
+    var signIn: ConversationSignInDoor?
     var workspaceURL: URL?
     var restoreRequest: (@MainActor (CodexComposerDraft) -> Void)?
     var editMessage: (@MainActor (ConversationTurn) -> Void)? { didSet { actionsChanged = true } }

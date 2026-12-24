@@ -234,7 +234,8 @@ enum ConversationMessages {
         let card = StackPanel()
         card.spacing = 10
         card.children.append(top)
-        if let signIn { signIn.place(in: card) }
+        let settings = showHarnessSettings.map { ConversationStyle.grayButton(L10n.string("Harness settings"), action: $0) }
+        if let signIn { signIn.place(in: card, insteadOf: settings) }
         var buttons: [UIElement] = []
         if let recovery = notices?.paymentRecovery(for: error.message, harness: harness) {
             buttons.append(ConversationStyle.grayButton(L10n.string("Continue with another account"), action: recovery.resume))
@@ -245,9 +246,7 @@ enum ConversationMessages {
             try? ToolTipService.setToolTip(edit, L10n.string("Restore this request to the composer without sending"))
             buttons.append(edit)
         }
-        if let showHarnessSettings, signIn == nil {
-            buttons.append(ConversationStyle.grayButton(L10n.string("Harness settings"), action: showHarnessSettings))
-        }
+        if let settings { buttons.append(settings) }
         let report = ConversationStyle.grayButton(L10n.string("Send problem report")) {}
         report.click.addHandler { sender, _ in
             guard let button = sender as? Button else { return }

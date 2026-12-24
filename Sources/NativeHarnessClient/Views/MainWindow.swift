@@ -323,16 +323,9 @@ struct MainWindow: View {
     }
 
     private func signInRecovery(for session: SessionRecord) -> ConversationSignIn? {
-        guard session.status == .failed || session.completionState == .failed else { return nil }
-        let account = model.connections.choice(for: session.harness, connection: session.connection)
-        guard account.snapshot?.state != .signedIn else { return nil }
-        let other = model.connections.choices(for: [session.harness]).first { choice in
-            guard let connection = choice.switchTarget, connection != session.connection,
-                  choice.snapshot?.state == .signedIn else { return false }
-            return TaskAccountSwitch.allows(connection, for: session, defaultHome: model.connections.codexDefaultHome)
-        }
-        return ConversationSignIn(signIn: { presentAccounts(session.harness, connect: account) },
-            moveTo: other.flatMap { choice in choice.switchTarget.map { connection in
+        guard let recovery = model.signInRecovery(for: session) else { return nil }
+        return ConversationSignIn(signIn: { presentAccounts(session.harness, connect: recovery.account) },
+            moveTo: recovery.other.flatMap { choice in choice.switchTarget.map { connection in
                 let move: () -> Void = { Task { await model.chooseAccount(connection, for: session) } }
                 return (choice.title, move)
             } })

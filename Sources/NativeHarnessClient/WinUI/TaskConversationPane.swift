@@ -16,6 +16,7 @@ final class TaskConversationPane {
     let conversations: TaskConversations
     private let log: QAEventLog
     private let window: TaskSurfacePane.Window
+    private let signIn: HarnessSignIn
     private let place: TaskComposer.Place
     let backgroundTasks: BackgroundTasksTray
     private let providerLines = ProviderNoticeLines()
@@ -34,9 +35,10 @@ final class TaskConversationPane {
         self.log = log
         self.window = window
         self.place = place
+        self.signIn = signIn
         composer = TaskComposer(model: model, log: log, place: place)
         placeParts()
-        connectTimeline(signIn)
+        connectTimeline()
         connectComposer()
     }
 
@@ -82,7 +84,7 @@ final class TaskConversationPane {
         view.children.append(composer.view)
     }
 
-    private func connectTimeline(_ signIn: HarnessSignIn) {
+    private func connectTimeline() {
         timeline.docksPlan = true
         timeline.shellRun = { [model] in model.shellCommandRun(entryID: $0) }
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
@@ -94,7 +96,6 @@ final class TaskConversationPane {
         timeline.answerQuestionWhileWorking = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: true) }
         timeline.chooseLimitAccount = { [weak self] in self?.chooseLimitAccount() }
         timeline.implementPlan = { [weak self] _, plan in self?.implementPlan(plan) }
-        timeline.signIn = signIn
         timeline.loadEarlier = { [weak self] in
             guard let self, let session = self.session else { return }
             Task { await self.model.readEarlierConversation(of: session) }
@@ -162,6 +163,7 @@ final class TaskConversationPane {
             drawnSessionID = session?.id
             if let session { log.write("\(placeWord): \(session.title)") }
             composer.show(session?.id)
+            timeline.signIn = session.map { ConversationSignInDoor(signIn: signIn, taskID: $0.id) }
             timeline.suggestions = session.map { session in
                 model.taskSuggestionActions(for: session, askForFolder: window.askForFolder,
                                             openTask: { [weak self] in self?.model.revealTask($0) })

@@ -10,7 +10,7 @@ struct ConversationTurnContext {
     var questionCard: ((ConversationTurn, [CodexAsyncQuestion], [String: ConversationQuestionAnswer]?,
                         (@MainActor (String) -> Void)?) -> CodexQuestionCard)? = nil
     let retry: (@MainActor (String) -> Void)?
-    let signIn: HarnessSignIn?
+    let signIn: ConversationSignInDoor?
     var restoreRequest: (@MainActor (CodexComposerDraft) -> Void)? = nil
     var editMessage: (@MainActor (ConversationTurn) -> Void)? = nil
     var fork: (@MainActor (ConversationTurn) -> Void)? = nil
@@ -530,7 +530,7 @@ final class ConversationTurnElement {
             var row: SignInRow?
             if isTurnOutcome, let signIn = context.signIn, ProviderSignIn.asksToSignIn(error.message),
                !ProviderSignIn.needsSubscriptionPayment(error.message, harness: context.harness) {
-                let kept = signInRow ?? SignInRow(signIn: signIn, offersAlways: true)
+                let kept = signInRow ?? SignInRow(signIn: signIn.signIn, taskID: signIn.taskID)
                 signInRow = kept
                 kept.show(context.harness)
                 row = kept

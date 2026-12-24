@@ -376,3 +376,22 @@ private final class ResumeOnce {
         continuation = nil
     }
 }
+
+struct TaskSignInRecovery: Equatable {
+    let account: AccountChoice
+    let other: AccountChoice?
+}
+
+extension AppModel {
+    func signInRecovery(for session: SessionRecord) -> TaskSignInRecovery? {
+        guard session.status == .failed || session.completionState == .failed else { return nil }
+        let account = connections.choice(for: session.harness, connection: session.connection)
+        guard account.snapshot?.state != .signedIn else { return nil }
+        let other = connections.choices(for: [session.harness]).first { choice in
+            guard let connection = choice.switchTarget, connection != session.connection,
+                  choice.snapshot?.state == .signedIn else { return false }
+            return TaskAccountSwitch.allows(connection, for: session, defaultHome: connections.codexDefaultHome)
+        }
+        return TaskSignInRecovery(account: account, other: other)
+    }
+}
