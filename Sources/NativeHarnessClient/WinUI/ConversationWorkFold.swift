@@ -35,7 +35,7 @@ final class ConversationWorkFold {
     private var notes: ConversationLiveNotes?
     private var liveThought: String?
 
-    init(context: ConversationLineContext, spacing: Double, inset: Double) {
+    init(context: ConversationLineContext, isRaised: Bool) {
         self.context = context
         let header = Grid()
         for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
@@ -43,7 +43,6 @@ final class ConversationWorkFold {
             column.width = width
             header.columnDefinitions.append(column)
         }
-        header.horizontalAlignment = .left
         header.children.append(toggle)
         beside.verticalAlignment = .top
         try? Grid.setColumn(beside, 1)
@@ -52,9 +51,10 @@ final class ConversationWorkFold {
         frame.cornerRadius = ConversationStyle.corners(10)
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.borderBrush = WindowsTheme.separator.brush
-        frame.margin = Thickness(left: inset, top: 0, right: 0, bottom: 4 + inset)
+        if isRaised { frame.background = WindowsTheme.elevated.brush }
+        frame.margin = Thickness(left: 0, top: 0, right: 0, bottom: 4)
         frame.child = steps
-        view.spacing = spacing
+        view.spacing = 6
         view.children.append(header)
         view.children.append(frame)
     }

@@ -64,6 +64,7 @@ final class ConversationTurnElement {
     private var liveActivity: ConversationLiveWork.Activity?
     private var liveWords = TextBlock()
     private var liveDetail: (text: TextBlock, steps: Int)?
+    private var liveShimmer: TextShimmer?
     private var ticker: Task<Void, Never>?
     private var limitReset: Task<Void, Never>?
     private var usageResets: [UsageResetButton] = []
@@ -406,7 +407,7 @@ final class ConversationTurnElement {
                     workWasOpened: foldsWork && (showsWorkDetails || stretchWasOpened), choice: choice
                 )
             }
-            let fold = fold(key ?? "run", spacing: 4, inset: 4), opensItself = startsOpen(nil)
+            let fold = fold(key ?? "run", isRaised: true), opensItself = startsOpen(nil)
             fold.onToggle = { open in choices.record(key, isOpen: open) }
             if !fold.shows(items, opensItself: opensItself) {
                 let face = ConversationWorkLines.GroupFace(items, context: context)
@@ -419,11 +420,11 @@ final class ConversationTurnElement {
         }
     }
 
-    private func fold(_ id: String, spacing: Double, inset: Double) -> ConversationWorkFold {
+    private func fold(_ id: String, isRaised: Bool) -> ConversationWorkFold {
         var id = id
         while drawnFolds.contains(id) { id += "+" }
         drawnFolds.insert(id)
-        let fold = folds[id] ?? ConversationWorkFold(context: lineContext, spacing: spacing, inset: inset)
+        let fold = folds[id] ?? ConversationWorkFold(context: lineContext, isRaised: isRaised)
         folds[id] = fold
         return fold
     }
@@ -501,10 +502,13 @@ final class ConversationTurnElement {
         let context = lineContext
         let head = {
             self.liveWords = TextBlock()
-            return ConversationWorkLines.liveHead(.init(live, context: context), detail: self.liveWords)
+            self.liveShimmer = nil
+            return ConversationWorkLines.liveHead(.init(live, context: context), detail: self.liveWords) { words in
+                self.liveShimmer = TextShimmer(words)
+            }
         }
         if let key = ConversationDisclosureChoices.runKey(live.items) {
-            let fold = fold("live:" + key, spacing: 6, inset: 0), choices = self.choices
+            let fold = fold("live:" + key, isRaised: false), choices = self.choices
             let single = live.items.count == 1 ? live.items[0].id : nil
             fold.onToggle = { open in
                 choices.record(key, isOpen: open)
@@ -546,6 +550,7 @@ final class ConversationTurnElement {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, self.liveDetail != nil else { break }
                 self.showLiveDetail()
+                self.liveShimmer?.tick()
             }
             self?.ticker = nil
         }

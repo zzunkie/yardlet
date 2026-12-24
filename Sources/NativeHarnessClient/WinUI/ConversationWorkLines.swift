@@ -170,10 +170,12 @@ enum ConversationWorkLines {
         }
     }
 
-    static func liveHead(_ face: LiveFace, detail: TextBlock) -> ConversationWorkFold.Head {
+    static func liveHead(_ face: LiveFace, detail: TextBlock,
+                         shimmer: @MainActor (TextBlock) -> Void) -> ConversationWorkFold.Head {
         let activity = ConversationStyle.text(face.activity.text, size: ConversationStyle.statusLineSize,
-                                              tone: .secondary, selectable: false, wraps: false)
-        if face.activity.isWaitingOnPerson { activity.foreground = ConversationStyle.orange.solid.brush }
+                                              tone: face.activity.isWaitingOnPerson ? .primary : .secondary,
+                                              selectable: false, wraps: false)
+        if face.activity.isProviderWorking { shimmer(activity) }
         activity.verticalAlignment = .center
         detail.fontSize = ConversationStyle.statusLineSize
         detail.foreground = WindowsTheme.tertiaryText.brush
