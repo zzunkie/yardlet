@@ -28,6 +28,8 @@ final class WorkspaceFilesPane {
     private var edits: Edits?
     private var editor: FileEditor?
     private var wantsKeyboard = false
+    private var wanted: WorkspaceFileLocation?
+    private var hasIndexed = false
     private let list = StackPanel()
     private let listScroller = ScrollViewer()
     private let fileSlot = Border()
@@ -111,6 +113,19 @@ final class WorkspaceFilesPane {
         if case .file = source { false } else { true }
     }
 
+    func open(_ location: WorkspaceFileLocation) {
+        wanted = location
+        if hasIndexed { openWanted() }
+    }
+
+    private func openWanted() {
+        guard let location = wanted else { return state.restore(in: workspace) }
+        wanted = nil
+        let path = RemoteFileReference.path(location.relativePath, in: state.resolvedWorkspace)
+        log.write("files: opening \(URL(filePath: path).lastPathComponent)")
+        state.open(WorkspaceFileLocation(relativePath: path, line: location.line, column: location.column), in: workspace)
+    }
+
     private func open(_ url: URL) {
         switch source {
         case let .explorer(_, _, open), let .file(_, _, open, _): open(url)
@@ -135,12 +150,13 @@ final class WorkspaceFilesPane {
         indexTask = Task { [weak self] in
             await state.loadIndex(in: workspace, force: force)
             guard let self, !Task.isCancelled, !self.isStopped else { return }
+            self.hasIndexed = true
             self.log.write("files: \(state.index.paths.count)")
             guard case .remote = self.source else { return }
             if force, let path = state.preferences.selectedPath {
                 state.open(WorkspaceFileLocation(relativePath: path), in: self.workspace, refresh: true)
             } else {
-                state.restore(in: self.workspace)
+                self.openWanted()
             }
         }
     }

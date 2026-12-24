@@ -1,0 +1,54 @@
+import Foundation
+import YardletRemote
+
+enum RemoteFileReference {
+    static func location(_ link: URL) -> WorkspaceFileLocation? {
+        if let path = RemoteConversationFileLink.path(link) { return WorkspaceFileLocation(relativePath: path) }
+        guard let file = file(link) else { return nil }
+        var path = file.path(percentEncoded: false)
+        var line: Int?, column: Int?
+        if let match = file.fragment?.wholeMatch(of: /L?([0-9]+)(?:C([0-9]+))?(?:-L?[0-9]+)?/) {
+            (line, column) = (Int(match.1), match.2.flatMap { Int($0) })
+        } else if let match = path.wholeMatch(of: /(.*?[^:\/\\]):([0-9]+)(?::([0-9]+))?/) {
+            (line, column) = (Int(match.2), match.3.flatMap { Int($0) })
+            path = String(match.1)
+        }
+        while path.hasPrefix("./") { path.removeFirst(2) }
+        guard !path.isEmpty else { return nil }
+        return WorkspaceFileLocation(relativePath: written(path), line: line, column: column)
+    }
+
+    static func links(in text: AttributedString) -> AttributedString {
+        var result = text
+        for run in text.runs {
+            guard let link = run.link, isOnADrive(link), let file = file(link) else { continue }
+            result[run.range].link = file
+        }
+        return result
+    }
+
+    static func path(_ path: String, in folder: URL?) -> String {
+        let rules = isOnADrive(path) ? PathRules.windows : .posix
+        guard let folder, let relative = rules.relativePath(of: path, in: written(folder.path(percentEncoded: false))),
+              !relative.isEmpty else { return path }
+        return relative
+    }
+
+    static func file(_ link: URL) -> URL? {
+        if isOnADrive(link) { return URL(string: "file:///" + link.absoluteString) }
+        guard link.scheme == nil || link.isFileURL, ["", "localhost"].contains(link.host() ?? "") else { return nil }
+        return link
+    }
+
+    private static func written(_ path: String) -> String {
+        path.hasPrefix("/") && isOnADrive(String(path.dropFirst())) ? PathRules.windows.nativePath(path) : path
+    }
+
+    private static func isOnADrive(_ link: URL) -> Bool {
+        link.scheme?.count == 1 && link.absoluteString.removingPercentEncoding.map(isOnADrive) == true
+    }
+
+    private static func isOnADrive(_ path: String) -> Bool {
+        path.wholeMatch(of: /[A-Za-z]:[\/\\].*/) != nil
+    }
+}

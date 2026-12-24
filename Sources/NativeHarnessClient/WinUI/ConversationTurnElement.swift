@@ -39,10 +39,11 @@ private extension ConversationTurnContext {
         let harness: HarnessKind
         let workspaceURL: URL?
         let codeFont: WindowsCodeFont
+        let doors: ConversationLinks.Doors
     }
 
     var surroundings: Surroundings {
-        Surroundings(harness: harness, workspaceURL: workspaceURL, codeFont: codeFont)
+        Surroundings(harness: harness, workspaceURL: workspaceURL, codeFont: codeFont, doors: links.doors)
     }
 }
 

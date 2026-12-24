@@ -68,6 +68,7 @@ final class DiffReviewPane {
     private var markdownTask: Task<Void, Never>?
     private var shownMarkdown: String?
     private var showsLines = false
+    private var asked: String?
     private var review: DiffReviewPreferences { didSet { if review != oldValue { context.keep(review) } } }
     private var snapshot = DiffSnapshot(lines: [], isTruncated: false)
     private var shown: Shown?
@@ -441,6 +442,28 @@ final class DiffReviewPane {
         }
     }
 
+    func select(_ path: String) {
+        asked = path
+        choose(path)
+    }
+
+    func select(_ path: String, insteadOf first: String, in repository: URL) {
+        guard asked == first else { return }
+        asked = nil
+        let folder = repository.path(percentEncoded: false)
+        guard repositories.count != 1, review.repositoryPath != folder else { return choose(path) }
+        review.repositoryPath = folder
+        review.selectedPath = path
+        load()
+    }
+
+    private func choose(_ path: String) {
+        review.selectedPath = path
+        guard snapshot.files.contains(where: { $0.path == path }) else { return }
+        drawFiles()
+        drawDiff()
+    }
+
     private func workspaceFolders() async throws -> (URL, [URL]) {
         if case let .local(workspace, roots) = source { return (workspace, roots) }
         guard let context = try await remoteReading?.context(), let workspace = context.workspace, !workspace.isEmpty
@@ -559,6 +582,7 @@ final class DiffReviewPane {
         let name = L10n.format("%@, %@", file.path, file.status)
         let button = SidePanelParts.row(grid, name: name, isSelected: isSelected) { [weak self] in
             guard let self, self.review.selectedPath != file.path else { return }
+            self.asked = nil
             self.review.selectedPath = file.path
             self.drawFiles()
             self.drawDiff()

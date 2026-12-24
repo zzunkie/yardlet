@@ -44,7 +44,7 @@ final class ConversationTimeline {
     var startsTurns = true
     private var drawnStartsTurns = true
     var showHarnessSettings: (@MainActor () -> Void)?
-    var links = ConversationLinks()
+    var links = ConversationLinks() { didSet { if links.doors != oldValue.doors { actionsChanged = true } } }
     private var placedLinks: ConversationLinks {
         var links = links
         links.workspace = workspaceURL

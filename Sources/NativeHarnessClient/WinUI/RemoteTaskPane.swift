@@ -10,6 +10,7 @@ final class RemoteTaskPane {
     let view = Grid()
     var openTask: @MainActor (String) -> Void = { _ in }
     var openDetail: @MainActor (TaskSideDetail) -> Void = { _ in }
+    var openLink = OpenLink()
     private let agentControls = TaskAgentControls()
     private let model: RemoteHostModel
     private let drafts: RemoteComposerDrafts
@@ -29,7 +30,20 @@ final class RemoteTaskPane {
     private var offersSuggestions: SuggestionPlace?
     private var offersAgents: AgentPlace?
     private var offersAnswerWhileWorking: Bool?
+    private var offersLinks: LinkPlace?
     private var loggedAnswer: String?
+
+    struct OpenLink {
+        var task: @MainActor (TaskLink) -> Void = { _ in }
+        var file: @MainActor (URL) -> Void = { _ in }
+        var web: @MainActor (URL) -> Void = { _ in }
+        var changes: @MainActor (String) -> Void = { _ in }
+    }
+
+    private struct LinkPlace: Equatable {
+        let files: Bool
+        let changes: Bool
+    }
 
     private struct SuggestionPlace: Equatable {
         let taskID: String
@@ -52,6 +66,7 @@ final class RemoteTaskPane {
         let suggestionOptions: Bool
         let subtasks: Bool
         let limit: TaskProviderNotices?
+        let links: LinkPlace
     }
 
     init(model: RemoteHostModel, drafts: RemoteComposerDrafts, log: QAEventLog) {
@@ -143,7 +158,7 @@ final class RemoteTaskPane {
                       edits: model.taskControls,
                       answersWhileWorking: model.nextSteps && model.isConnected,
                       suggestionOptions: model.offersSuggestionOptions, subtasks: model.offersSubtasks,
-                      limit: model.limitNotices(for: conversation))
+                      limit: model.limitNotices(for: conversation), links: linkPlace)
             }
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -193,6 +208,10 @@ final class RemoteTaskPane {
             offersAgents = agents
             timeline.agents = agentActions(agents)
         }
+        if shown.links != offersLinks {
+            offersLinks = shown.links
+            timeline.links = links(shown.links)
+        }
         if shown.edits != offersEdit {
             offersEdit = shown.edits
             if shown.edits {
@@ -210,6 +229,21 @@ final class RemoteTaskPane {
         refusal.text = error ?? ""
         refusal.visibility = (error ?? "").isEmpty ? .collapsed : .visible
         logAnswer(presentation, title: task?.title)
+    }
+
+    private var linkPlace: LinkPlace {
+        let host = DesktopHostCapabilities.remote(model)
+        return LinkPlace(files: model.offersTaskFiles && host.offersFilesPanel, changes: host.offersReviewPanel)
+    }
+
+    private func links(_ place: LinkPlace) -> ConversationLinks {
+        var links = ConversationLinks()
+        links.filesAreOnHost = true
+        links.openTask = { [weak self] link, _ in self?.openLink.task(link) }
+        links.openWeb = { [weak self] in self?.openLink.web($0) }
+        if place.files { links.openFile = { [weak self] in self?.openLink.file($0) } }
+        if place.changes { links.openChanges = { [weak self] in self?.openLink.changes($0) } }
+        return links
     }
 
     private func agentActions(_ place: AgentPlace) -> ConversationAgentActions {

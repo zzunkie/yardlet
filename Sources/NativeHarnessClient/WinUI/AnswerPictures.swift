@@ -108,7 +108,7 @@ final class AnswerPictures {
         let highest = TranscriptPicturePlacement.maximumHeight(isOneOfSeveral: pictures.count > 1)
         placement = TranscriptPicturePlacement(maximumHeight: highest)
         places = pictures.map { picture in
-            let target = Self.shown(TranscriptPictureTarget(picture.source, workspace: links.workspace), links: links)
+            let target = Self.shown(picture.source, links: links)
             return Place(picture: picture, target: target)
         }
         for index in places.indices {
@@ -167,8 +167,11 @@ final class AnswerPictures {
         }
     }
 
-    static func shown(_ target: TranscriptPictureTarget, links: ConversationLinks) -> TranscriptPictureTarget {
-        target.isLocalFile && links.openFile == nil ? .none : target
+    static func shown(_ source: String, links: ConversationLinks) -> TranscriptPictureTarget {
+        let target = TranscriptPictureTarget(source, workspace: links.workspace)
+        guard links.filesAreOnHost else { return target.isLocalFile && links.openFile == nil ? .none : target }
+        guard target == .none || target.isLocalFile else { return target }
+        return TranscriptPictureTarget.linkURL(source).flatMap(RemoteFileReference.file).flatMap(links.target).map { .file($0) } ?? .none
     }
 
     private func refill(_ index: Int) {
@@ -327,7 +330,7 @@ final class AnswerPictures {
             return Self.chip(name, glyph: ConversationStyle.Glyph.picture, help: help)
         case let .movie(url), let .audio(url), let .file(url):
             let links = links
-            let help = ConversationLinkMenu.copiedPath(url)
+            let help = links.help(url)
             let glyph = place.media == nil ? ComposerParts.Glyph.file : AnswerMedia.playGlyph
             return Self.chip(name, glyph: glyph, help: help) { links.open(url) }
         case let .web(url):

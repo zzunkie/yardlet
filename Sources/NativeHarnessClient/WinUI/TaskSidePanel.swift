@@ -309,6 +309,26 @@ final class TaskSidePanel {
         if case let .files(pane) = content { pane.takeKeyboard() }
     }
 
+    func openHostFile(_ location: WorkspaceFileLocation) {
+        guard case .remote = target, state.offered.contains(.files) else { return WindowsBeep.refuse() }
+        show(.files)
+        guard case let .files(pane) = content else { return }
+        pane.open(location)
+        pane.takeKeyboard()
+    }
+
+    func openHostChanges(_ path: String) {
+        guard case let .remote(taskID) = target, let host, state.offered.contains(.review) else { return WindowsBeep.refuse() }
+        show(.review)
+        guard case let .review(pane) = content else { return }
+        pane.select(path)
+        Task { [weak pane] in
+            let reader = RemoteGitDiffReading(model: host, taskID: taskID)
+            guard let found = try? await RemoteReviewFileTarget.read(path: path, reader: reader) else { return }
+            pane?.select(found.path, insteadOf: path, in: URL(filePath: found.repository))
+        }
+    }
+
     func openPage(_ url: URL) {
         showPage(url) { $0.openBrowserPage(url) }
     }

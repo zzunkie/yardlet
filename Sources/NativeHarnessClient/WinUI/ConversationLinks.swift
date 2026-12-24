@@ -9,21 +9,32 @@ struct ConversationLinks {
     var openTask: (@MainActor (TaskLink, TaskLinkPlace?) -> Void)?
     var openFile: (@MainActor (URL) -> Void)?
     var openInPanel: (@MainActor (URL) -> Void)?
+    var openWeb: (@MainActor (URL) -> Void)?
     var openChanges: (@MainActor (String) -> Void)?
     var pages = EmbeddedPageActions()
     var webImages: TranscriptWebImages?
     var opensOnlyPages = false
+    var filesAreOnHost = false
+
+    struct Doors: Equatable {
+        let tasks: Bool
+        let files: Bool
+        let changes: Bool
+    }
+
+    var doors: Doors { Doors(tasks: openTask != nil, files: openFile != nil, changes: openChanges != nil) }
 
     static func isPage(_ url: URL) -> Bool { ConversationLinkKind(url) == .web }
 
     func words(_ content: TranscriptInlineContent) -> AttributedString {
-        openFile == nil ? content.attributed : content.resolved(relativeTo: workspace)
+        guard openFile != nil else { return content.attributed }
+        return filesAreOnHost ? RemoteFileReference.links(in: content.attributed) : content.resolved(relativeTo: workspace)
     }
 
     func target(_ url: URL) -> URL? {
         switch ConversationLinkKind(url) {
         case .task: openTask == nil ? nil : url
-        case .file: openFile == nil || !url.isFileURL ? nil : url
+        case .file: openFile != nil && (filesAreOnHost ? RemoteFileReference.location(url) != nil : url.isFileURL) ? url : nil
         case .web: ConversationLinkPolicy.externalURL(url)
         case .other: opensOnlyPages ? nil : ConversationLinkPolicy.externalURL(url)
         case .place: nil
@@ -34,9 +45,13 @@ struct ConversationLinks {
     func help(_ url: URL) -> String {
         switch ConversationLinkKind(url) {
         case .task: L10n.string("Open task")
-        case .file: ConversationLinkMenu.copiedPath(url)
+        case .file: path(url)
         default: url.absoluteString
         }
+    }
+
+    private func path(_ url: URL) -> String {
+        filesAreOnHost ? RemoteFileReference.location(url)?.relativePath ?? "" : ConversationLinkMenu.copiedPath(url)
     }
 
     @MainActor
@@ -44,7 +59,7 @@ struct ConversationLinks {
         switch ConversationLinkKind(url) {
         case let .task(link): openTask?(link, TaskKeys.isControlDown ? .newTab : nil)
         case .file: openFile?(url)
-        case .web: if let openInPanel { openInPanel(url) } else { WindowsBrowser.openLink(url) }
+        case .web: if let open = openInPanel ?? openWeb { open(url) } else { WindowsBrowser.openLink(url) }
         case .place: break
         case .other: WindowsBrowser.openLink(url)
         }
@@ -73,8 +88,12 @@ struct ConversationLinks {
     func menu(for url: URL, text: String) -> MenuFlyout {
         let menu = MenuFlyout()
         var places = ConversationLinkPlaces(taskPlaces: [.newTab, .splitView, .sidePanel], browserPanel: openInPanel)
-        if let openTask { places.task = { link, _, place in openTask(link, place) } }
-        let groups = ConversationLinkMenu.items(for: url, opensLocalFiles: true, places: places, workspace: workspace,
+        if filesAreOnHost {
+            places.fileElsewhere = openFile
+        } else if let openTask {
+            places.task = { link, _, place in openTask(link, place) }
+        }
+        let groups = ConversationLinkMenu.items(for: url, opensLocalFiles: !filesAreOnHost, places: places, workspace: workspace,
                                                 runs: WindowsFileExplorer.runs)
         for (index, group) in groups.enumerated() {
             if index > 0 { menu.items.append(MenuFlyoutSeparator()) }
@@ -100,7 +119,7 @@ struct ConversationLinks {
         case .openInItsApp: WindowsFileExplorer.open(url)
         case .revealInFinder: WindowsFileExplorer.reveal(url)
         case .copyLink: _ = ConversationStyle.copy(ConversationLinkMenu.copiedLink(url, text: text))
-        case .copyPath: _ = ConversationStyle.copy(ConversationLinkMenu.copiedPath(url))
+        case .copyPath: _ = ConversationStyle.copy(path(url))
         }
     }
 

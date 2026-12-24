@@ -100,9 +100,12 @@ final class RemoteHostDetail {
         newTask.onOpenTask = { [weak self] taskID in self?.choose(.task(taskID)) }
         pane.openTask = { [weak self] taskID in self?.choose(.task(taskID)) }
         pane.openDetail = { [weak self] in self?.panel.open($0) }
+        pane.openLink = .init(task: { [weak self] in self?.open($0) }, file: { [weak self] in self?.openFile($0) },
+                              web: { [weak self] in self?.openWeb($0) },
+                              changes: { [weak self] in self?.panel.openHostChanges($0) })
         panel.onLeave = { [weak self] in self?.pane.focus() }
         panel.terminal = terminal
-        doors.openLink = { [weak self] in self?.openTerminalLink($0, of: $1) }
+        doors.openLink = { [weak self] url, _ in self?.openTerminalLink(url) }
         terminal.windowHandle = { windowHandle() }
         terminal.onLeave = { [weak self] in self?.pane.focus() }
         terminal.attachSelection = { [weak self] selection, title in
@@ -211,16 +214,33 @@ final class RemoteHostDetail {
         })
     }
 
-    private func openTerminalLink(_ url: URL, of taskID: String) {
+    private func openTerminalLink(_ url: URL) {
         switch ConversationLinkKind(url) {
-        case let .task(.task(id)), let .task(.conversation(id)):
+        case let .task(link): open(link)
+        case .web: openWeb(url)
+        case .file: openFile(url)
+        case .place, .other: WindowsBeep.refuse()
+        }
+    }
+
+    private func open(_ link: TaskLink) {
+        switch link {
+        case let .task(id), let .conversation(id):
             if model.task(id.uuidString) == nil { WindowsBeep.refuse() } else { choose(.task(id.uuidString)) }
-        case .web where url.host().map(BrowserURLPolicy.isLoopback) == true:
+        default: WindowsBeep.refuse()
+        }
+    }
+
+    private func openFile(_ url: URL) {
+        guard model.offersTaskFiles, let location = RemoteFileReference.location(url) else { return WindowsBeep.refuse() }
+        panel.openHostFile(location)
+    }
+
+    private func openWeb(_ url: URL) {
+        if url.host().map(BrowserURLPolicy.isLoopback) == true {
             model.commandError = L10n.string("Open this address in the remote task's browser.")
-        case .web:
+        } else {
             WindowsBrowser.openLink(url)
-        default:
-            WindowsBeep.refuse()
         }
     }
 

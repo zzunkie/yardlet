@@ -52,11 +52,22 @@ final class WindowsAnswerPictureTests: XCTestCase {
 
     @MainActor
     func testAnotherComputersAnswerShowsNoFileOfThisOne() {
-        let file = TranscriptPictureTarget("C:/work/out/a.png", workspace: nil)
-        XCTAssertTrue(file.isImage)
-        XCTAssertEqual(AnswerPictures.shown(file, links: ConversationLinks()), .none)
         let open: @MainActor (URL) -> Void = { _ in }
-        XCTAssertEqual(AnswerPictures.shown(file, links: ConversationLinks(openFile: open)), file)
+        XCTAssertEqual(AnswerPictures.shown("C:/work/out/a.png", links: ConversationLinks()), .none)
+        XCTAssertTrue(AnswerPictures.shown("C:/work/out/a.png", links: ConversationLinks(openFile: open)).isImage)
+        var host = ConversationLinks()
+        host.filesAreOnHost = true
+        XCTAssertEqual(AnswerPictures.shown("C:/work/out/a.png", links: host), .none)
+        host.openFile = open
+        for (source, path) in [("C:/work/out/a.png", #"C:\work\out\a.png"#), (#"C:\work\out\a.mp4"#, #"C:\work\out\a.mp4"#),
+                               ("file:///C:/work/out/a.png", #"C:\work\out\a.png"#), ("/Users/dana/a.png", "/Users/dana/a.png"),
+                               ("~/a.png", "~/a.png"), ("charts/a.png", "charts/a.png")] {
+            guard case let .file(link) = AnswerPictures.shown(source, links: host) else { XCTFail(source); continue }
+            XCTAssertEqual(RemoteFileReference.location(link)?.relativePath, path, source)
+        }
+        XCTAssertEqual(AnswerPictures.shown("file://other/share/a.png", links: host), .none)
+        XCTAssertEqual(AnswerPictures.shown("https://example.test/a.png", links: host), .web(URL(string: "https://example.test/a.png")!))
+        XCTAssertTrue(AnswerPictures.shown("data:image/png;base64,AAAA", links: host).isImage)
     }
 
     func testAPlayingTimeMayBeAnyNumber() {
