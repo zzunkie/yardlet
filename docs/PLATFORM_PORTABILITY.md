@@ -528,6 +528,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   finished text. Keys go under the names hosts take (`WinUI/RemotePageKeys.swift`), so Ctrl works as Command does on a Mac.
   In the other direction `WinUI/WebPageWatch.swift` lets a device watch a tab of this PC: WebView2 doesn't tell when a
   page paints, so a very small screencast runs while someone watches and says only that something changed.
+  While its window is minimized or hidden, a paired computer's conversation and rail aren't drawn, as with this PC's own;
+  they catch up when it shows again.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,

@@ -3,11 +3,22 @@ import Foundation
 @MainActor
 final class WindowActivity {
     private(set) var isActive = false
+    private(set) var isSeen = true
     private var followers: [UUID: @MainActor () -> Void] = [:]
 
     func note(isActive: Bool) {
         guard isActive != self.isActive else { return }
         self.isActive = isActive
+        tell()
+    }
+
+    func note(isSeen: Bool) {
+        guard isSeen != self.isSeen else { return }
+        self.isSeen = isSeen
+        tell()
+    }
+
+    private func tell() {
         for changed in Array(followers.values) { changed() }
     }
 

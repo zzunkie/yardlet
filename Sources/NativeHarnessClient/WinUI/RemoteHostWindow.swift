@@ -112,6 +112,11 @@ final class RemoteHostWindow {
             SidebarBlink.shared.refresh()
             if args?.windowActivationState == .deactivated { self?.drag.stop() }
         }
+        window.visibilityChanged.addHandler { [activity, log] _, args in
+            guard let isSeen = args?.visible, isSeen != activity.isSeen else { return }
+            log.write("remote window: \(isSeen ? "seen" : "not seen")")
+            activity.note(isSeen: isSeen)
+        }
         QABackground.open(window)
         placement.finishOpening()
 

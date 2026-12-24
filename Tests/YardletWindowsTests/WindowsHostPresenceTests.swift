@@ -49,6 +49,21 @@ final class WindowsHostPresenceTests: XCTestCase {
         XCTAssertEqual(desk.told.last, State())
     }
 
+    func testAWindowTellsOnceThatItCannotBeSeen() {
+        let window = WindowActivity(), id = UUID()
+        var told: [Bool] = []
+        window.follow(id) { told.append(window.isSeen) }
+        window.note(isSeen: true)
+        XCTAssertEqual(told, [], "a new window counts as seen")
+        window.note(isSeen: false)
+        window.note(isSeen: false)
+        window.note(isSeen: true)
+        XCTAssertEqual(told, [false, true])
+        window.unfollow(id)
+        window.note(isSeen: false)
+        XCTAssertEqual(told, [false, true])
+    }
+
     func testTheTimeWithoutInputIsRead() {
         XCTAssertGreaterThanOrEqual(WindowsIdleTime.seconds, 0)
         XCTAssertLessThan(WindowsIdleTime.seconds, 60 * 60 * 24 * 50)

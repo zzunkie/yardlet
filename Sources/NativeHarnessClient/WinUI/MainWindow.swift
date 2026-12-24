@@ -1382,6 +1382,7 @@ final class MainWindow {
 
     func setSeen(_ isSeen: Bool) {
         self.isSeen = isSeen
+        activity.note(isSeen: isSeen)
         pauseUnseen()
     }
 

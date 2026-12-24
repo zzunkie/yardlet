@@ -33,6 +33,8 @@ final class RemoteTaskPane {
     private var offersAnswerWhileWorking: Bool?
     private var offersLinks: LinkPlace?
     private var loggedAnswer: String?
+    private var isPaused = false
+    private var missedDrawing = false
 
     struct OpenLink {
         var task: @MainActor (TaskLink, TaskLinkPlace?) -> Void = { _, _ in }
@@ -134,6 +136,12 @@ final class RemoteTaskPane {
         follow()
     }
 
+    func setPaused(_ paused: Bool) {
+        guard paused != isPaused else { return }
+        isPaused = paused
+        if !paused, missedDrawing { follow() }
+    }
+
     func focus() { composer.focus() }
 
     var suggestions: TaskSuggestionActions? { timeline.suggestions }
@@ -147,6 +155,8 @@ final class RemoteTaskPane {
     }
 
     private func follow() {
+        missedDrawing = isPaused
+        guard !isPaused else { return }
         pace.draw { draw() }
     }
 
