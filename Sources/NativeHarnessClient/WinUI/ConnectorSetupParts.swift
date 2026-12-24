@@ -23,6 +23,20 @@ enum ConnectorSetupParts {
         return line
     }
 
+    static func pair(_ wide: ConnectorField, _ narrow: ConnectorField) -> Grid {
+        let row = Grid()
+        row.columnSpacing = 6
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.pixels(190)])
+        row.children.append(wide.view)
+        try? Grid.setColumn(narrow.view, 1)
+        row.children.append(narrow.view)
+        return row
+    }
+
+    static func seal() -> FontIcon {
+        ComposerParts.glyph("\u{E930}", size: 14, color: SidebarStyle.green)
+    }
+
     static func columns(_ contents: [FrameworkElement], count: Int = 3, spacing: Double = 10, rowSpacing: Double = 2) -> Grid {
         let grid = Grid()
         grid.columnSpacing = spacing
@@ -173,6 +187,8 @@ enum ConnectorSetupParts {
         field.fontSize = 13
         field.minHeight = 28
         field.padding = Thickness(left: 8, top: 4, right: 6, bottom: 4)
+        if field is PasswordBox { _ = field.resources?.insert("TextControlThemeMinHeight", 28.0) }
+        if field is ComboBox { _ = field.resources?.insert("ComboBoxMinHeight", 28.0) }
     }
 
     static func confirm(_ fields: [ConnectorField], with button: Button, _ action: @escaping @MainActor () -> Void) {
@@ -383,292 +399,5 @@ final class ConnectorStateLine {
             detail.foreground = SidebarStyle.red.brush
         }
         ConnectorSetupParts.show(words, in: detail)
-    }
-}
-
-@MainActor
-final class ConnectorField {
-    let view = StackPanel()
-    var onChange: @MainActor () -> Void = {}
-    var onSubmit: (@MainActor () -> Void)?
-    private let open: TextBox?
-    private let secret: PasswordBox?
-    private let problem = ConnectorSetupParts.problem()
-    private let validate: @MainActor (String) -> ConnectorSetupAssistant.Validation
-
-    init(_ title: String, isSecret: Bool = false, placeholder: String = "",
-         validate: @escaping @MainActor (String) -> ConnectorSetupAssistant.Validation = { _ in .valid }) {
-        self.validate = validate
-        view.spacing = 3
-        if isSecret {
-            let field = PasswordBox()
-            field.header = title
-            secret = field
-            open = nil
-            view.children.append(field)
-            try? AutomationProperties.setName(field, title)
-        } else {
-            let field = TextBox()
-            field.header = title
-            field.placeholderText = placeholder
-            open = field
-            secret = nil
-            view.children.append(field)
-            try? AutomationProperties.setName(field, title)
-        }
-        view.children.append(problem)
-        open?.textChanged.addHandler { [weak self] _, _ in self?.changed() }
-        secret?.passwordChanged.addHandler { [weak self] _, _ in self?.changed() }
-        for field in [open, secret] as [WinUI.Control?] {
-            if let field { ConnectorSetupParts.onEnter(field) { [weak self] in self?.submit() == true } }
-        }
-    }
-
-    var text: String {
-        get { open?.text ?? secret?.password ?? "" }
-        set {
-            open?.text = newValue
-            secret?.password = newValue
-        }
-    }
-
-    var isEnabled = true {
-        didSet {
-            open?.isEnabled = isEnabled
-            secret?.isEnabled = isEnabled
-        }
-    }
-
-    var validation: ConnectorSetupAssistant.Validation { validate(text) }
-    var isValid: Bool { validation.isValid }
-
-    func focusWhenShown() {
-        view.loaded.addHandler { [weak self] _, _ in
-            _ = try? self?.open?.focus(.programmatic)
-        }
-    }
-
-    private func changed() {
-        ConnectorSetupParts.show(validation.message, in: problem)
-        onChange()
-    }
-
-    private func submit() -> Bool {
-        guard let onSubmit else { return false }
-        changed()
-        onSubmit()
-        return true
-    }
-}
-
-@MainActor
-final class ConnectorSetupSteps {
-    let view = StackPanel()
-    private let heading: TextBlock
-    private let progress = SettingsGroup.text("")
-    private let list = StackPanel()
-    private let make: @MainActor () -> ConnectorSetupAssistant?
-    private let contents: [ConnectorSetupAssistant.StepID: FrameworkElement]
-    private let canMark: @MainActor (ConnectorSetupAssistant.StepID) -> Bool
-    private let hides: @MainActor (ConnectorSetupAssistant.StepID) -> Bool
-    private var rows: [Row] = []
-
-    init(title: String, contents: [ConnectorSetupAssistant.StepID: FrameworkElement],
-         canMark: @escaping @MainActor (ConnectorSetupAssistant.StepID) -> Bool,
-         hides: @escaping @MainActor (ConnectorSetupAssistant.StepID) -> Bool = { _ in false },
-         make: @escaping @MainActor () -> ConnectorSetupAssistant?) {
-        self.make = make
-        self.contents = contents
-        self.canMark = canMark
-        self.hides = hides
-        heading = ConnectorSetupParts.heading(title)
-        view.spacing = 8
-        let header = Grid()
-        SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
-        header.children.append(heading)
-        progress.verticalAlignment = .center
-        try? Grid.setColumn(progress, 1)
-        header.children.append(progress)
-        view.children.append(header)
-        let card = Border()
-        card.background = WindowsTheme.elevated.brush
-        card.borderBrush = WindowsTheme.separator.brush
-        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        card.cornerRadius = ConversationStyle.corners(10)
-        card.padding = Thickness(left: 12, top: 4, right: 12, bottom: 4)
-        card.child = list
-        view.children.append(card)
-    }
-
-    var title: String {
-        get { heading.text }
-        set { heading.text = newValue }
-    }
-
-    static var opened: Set<ConnectorSetupAssistant.StepID> { ConnectorSetupProgress.decode(saved) }
-
-    private static var saved: String {
-        get { UserDefaults.yardlet.string(forKey: ConnectorSetupProgress.key) ?? "" }
-        set { UserDefaults.yardlet.set(newValue, forKey: ConnectorSetupProgress.key) }
-    }
-
-    func refresh() {
-        guard let assistant = make() else { return }
-        let shown = assistant.steps.enumerated().filter { !hides($0.element.id) }
-        if rows.map(\.id) != shown.map(\.element.id) { rebuild(shown.map(\.element.id)) }
-        progress.text = assistant.isComplete ? L10n.string("All set")
-            : L10n.format("%lld of %lld done", Int64(assistant.doneCount), Int64(assistant.steps.count))
-        progress.foreground = (assistant.isComplete ? SidebarStyle.green : WindowsTheme.secondaryText).brush
-        for (row, (index, step)) in zip(rows, shown) {
-            row.show(step, number: index + 1, isCurrent: assistant.current == step.id, canMark: canMark(step.id))
-        }
-    }
-
-    private func rebuild(_ ids: [ConnectorSetupAssistant.StepID]) {
-        let gone = rows.filter { !ids.contains($0.id) }
-        var kept = Dictionary(uniqueKeysWithValues: rows.filter { ids.contains($0.id) }.map { ($0.id, $0) })
-        for row in gone {
-            var index: UInt32 = 0
-            if list.children.indexOf(row.view, &index) { list.children.removeAt(index) }
-            row.release()
-        }
-        rows = ids.enumerated().map { index, id in
-            if let row = kept.removeValue(forKey: id) { return row }
-            let row = Row(id: id, content: contents[id], onOpen: { [weak self] in self?.mark(id) },
-                          onToggle: { [weak self] in self?.save(ConnectorSetupProgress.toggled(id, in: Self.saved)) })
-            list.children.insertAt(UInt32(index), row.view)
-            return row
-        }
-        for (index, row) in rows.enumerated() { row.showSeparator(index > 0) }
-    }
-
-    func mark(_ id: ConnectorSetupAssistant.StepID) {
-        save(ConnectorSetupProgress.marked(id, in: Self.saved))
-    }
-
-    func forgetMailSteps() {
-        save(ConnectorSetupProgress.withoutMailSteps(Self.saved))
-    }
-
-    private func save(_ steps: String) {
-        Self.saved = steps
-        refresh()
-    }
-
-    @MainActor
-    private final class Row {
-        let id: ConnectorSetupAssistant.StepID
-        let view = StackPanel()
-        private let separator = Border()
-        private let line = Grid()
-        private let marker = Button()
-        private let circle = Border()
-        private let number = TextBlock()
-        private let title = SettingsGroup.text("", isTitle: true)
-        private let detail = SettingsGroup.text("")
-        private let opener = Button()
-        private let copies = StackPanel()
-        private let body = StackPanel()
-        private let content: FrameworkElement?
-        private var step: ConnectorSetupAssistant.Step?
-
-        init(id: ConnectorSetupAssistant.StepID, content: FrameworkElement?, onOpen: @escaping @MainActor () -> Void,
-             onToggle: @escaping @MainActor () -> Void) {
-            self.id = id
-            self.content = content
-            separator.height = 1
-            separator.background = WindowsTheme.separator.brush
-            separator.margin = Thickness(left: 30, top: 0, right: 0, bottom: 0)
-            view.children.append(separator)
-            SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star])
-            line.columnSpacing = 10
-            line.padding = Thickness(left: 0, top: 8, right: 0, bottom: 8)
-            view.children.append(line)
-            circle.width = 20
-            circle.height = 20
-            circle.cornerRadius = ConversationStyle.corners(10)
-            circle.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-            number.fontSize = 11
-            number.fontWeight = UWP.FontWeight(weight: 700)
-            number.horizontalAlignment = .center
-            number.verticalAlignment = .center
-            circle.child = number
-            ComposerParts.styleFlat(marker, radius: 10)
-            marker.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-            marker.verticalAlignment = .top
-            marker.content = circle
-            marker.click.addHandler { _, _ in onToggle() }
-            line.children.append(marker)
-
-            let top = Grid()
-            top.columnSpacing = 8
-            SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto])
-            title.verticalAlignment = .center
-            top.children.append(title)
-            opener.visibility = .collapsed
-            opener.click.addHandler { [weak self] _, _ in
-                guard let link = self?.step?.link else { return }
-                onOpen()
-                WindowsBrowser.openLink(link.url)
-            }
-            try? Grid.setColumn(opener, 1)
-            top.children.append(opener)
-            body.spacing = 6
-            body.children.append(top)
-            body.children.append(detail)
-            copies.orientation = .horizontal
-            copies.spacing = 6
-            body.children.append(copies)
-            if let content { body.children.append(content) }
-            try? Grid.setColumn(body, 1)
-            line.children.append(body)
-        }
-
-        func showSeparator(_ isShown: Bool) {
-            ConnectorSetupParts.show(separator, when: isShown)
-        }
-
-        func release() {
-            guard let content else { return }
-            var index: UInt32 = 0
-            if body.children.indexOf(content, &index) { body.children.removeAt(index) }
-        }
-
-        func show(_ step: ConnectorSetupAssistant.Step, number place: Int, isCurrent: Bool, canMark: Bool) {
-            let earlier = self.step
-            self.step = step
-            let isOpen = !step.isDone || isCurrent
-            let fill = step.isDone ? SidebarStyle.green : WindowsTheme.accent
-            circle.background = step.isDone || isCurrent ? fill.brush : WindowsTheme.elevated.brush
-            circle.borderBrush = (step.isDone || isCurrent ? fill : WindowsTheme.separator).brush
-            number.text = step.isDone ? "✓" : "\(place)"
-            number.foreground = step.isDone || isCurrent ? WindowsTheme.onAccent.brush : WindowsTheme.secondaryText.brush
-            marker.isHitTestVisible = canMark
-            marker.isTabStop = canMark
-            try? AutomationProperties.setName(marker, (step.isDone ? L10n.string("Mark as not done") : L10n.string("Mark as done"))
-                + ", " + step.title)
-            title.text = step.title
-            title.foreground = (step.isDone && !isCurrent ? WindowsTheme.secondaryText : WindowsTheme.text).brush
-            detail.text = step.detail ?? ""
-            detail.visibility = step.detail != nil && isOpen ? .visible : .collapsed
-            opener.content = step.link?.title ?? ""
-            opener.visibility = step.link == nil ? .collapsed : .visible
-            try? AutomationProperties.setName(opener, step.link.map { "\($0.title), \(step.title)" } ?? "")
-            copies.visibility = step.copies.isEmpty || !isOpen ? .collapsed : .visible
-            if earlier?.copies.map(\.label) != step.copies.map(\.label) { drawCopies(step.copies.map(\.label)) }
-            try? AutomationProperties.setName(view, "\(step.title), \(step.isDone ? L10n.string("Done") : L10n.string("Not done"))")
-        }
-
-        private func drawCopies(_ labels: [String]) {
-            copies.children.clear()
-            for label in labels {
-                let button = SettingsGroup.button(L10n.format("Copy %@", label)) { [weak self] in
-                    guard let value = self?.step?.copies.first(where: { $0.label == label })?.value else { return }
-                    ConversationStyle.copy(value)
-                }
-                button.fontSize = 12
-                copies.children.append(button)
-            }
-        }
     }
 }

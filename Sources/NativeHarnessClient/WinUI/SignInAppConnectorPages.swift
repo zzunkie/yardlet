@@ -10,7 +10,7 @@ protocol ConnectorServicePage: AnyObject {
 
 @MainActor
 final class SlackConnectorPage: ConnectorServicePage {
-    let view = ConnectorSetupParts.column(spacing: 12)
+    let view = ConnectorSetupParts.column(spacing: 14)
     private let center: ConnectorCenter
     private let clientID = ConnectorField(L10n.string("Slack client ID")) { ConnectorSetupAssistant.validateSlackClientID($0) }
     private let secret = ConnectorField(L10n.string("Client secret"), isSecret: true) {
@@ -29,14 +29,12 @@ final class SlackConnectorPage: ConnectorServicePage {
     init(center: ConnectorCenter) {
         self.center = center
         let change = SettingsGroup.button(L10n.string("Change…")) {}
-        saved = ConnectorSetupParts.ending(savedID, [change])
+        saved = ConnectorIcon.leading(ConnectorSetupParts.seal(), ConnectorSetupParts.ending(savedID, [change]), spacing: 6)
         savedID.verticalAlignment = .center
-        let details = Expander()
-        details.header = SettingsGroup.text(L10n.string("An app without PKCE also needs its client secret"))
-        details.content = secret.view
-        details.horizontalAlignment = .stretch
-        details.horizontalContentAlignment = .stretch
-        entry = ConnectorSetupParts.column([clientID.view, details])
+        let words = L10n.string("An app without PKCE also needs its client secret")
+        entry = ConnectorSetupParts.column(spacing: 6, [
+            clientID.view, ConnectorSetupParts.fold(SettingsGroup.text(words), name: words, isOpen: false, secret.view)
+        ])
         button = ConversationStyle.prominentButton(L10n.string("Sign in to Slack")) {}
         let signIn = ConnectorSetupParts.column(spacing: 6, [
             added, ConnectorSetupParts.ending(work.problem, [work.ring, button])
@@ -103,7 +101,7 @@ final class SlackConnectorPage: ConnectorServicePage {
 
 @MainActor
 final class ZoomConnectorPage: ConnectorServicePage {
-    let view = ConnectorSetupParts.column(spacing: 12)
+    let view = ConnectorSetupParts.column(spacing: 14)
     private let center: ConnectorCenter
     private let clientID = ConnectorField(L10n.string("Zoom client ID")) { ConnectorSetupAssistant.validateZoomClientID($0) }
     private let secret = ConnectorField(L10n.string("Client secret"), isSecret: true) {
@@ -122,7 +120,7 @@ final class ZoomConnectorPage: ConnectorServicePage {
         button = ConversationStyle.prominentButton(L10n.string("Sign in to Zoom")) {}
         let picker = StackPanel()
         picker.orientation = .horizontal
-        picker.spacing = 14
+        picker.spacing = 12
         for preset in ConnectorSetupAssistant.zoomPresets {
             let name = preset.name.replacingOccurrences(of: "Zoom ", with: "")
             picker.children.append(ConnectorSetupParts.check(name, isOn: true, name: preset.name) { [weak self] isOn in
@@ -135,7 +133,7 @@ final class ZoomConnectorPage: ConnectorServicePage {
             title: L10n.string("Set up Zoom"),
             contents: [
                 .zoomScopes: picker,
-                .zoomCredentials: ConnectorSetupParts.columns([clientID.view, secret.view], count: 2),
+                .zoomCredentials: ConnectorSetupParts.pair(clientID, secret),
                 .zoomSignIn: ConnectorSetupParts.column(spacing: 6, [
                     states, ConnectorSetupParts.ending(work.problem, [work.ring, button])
                 ])

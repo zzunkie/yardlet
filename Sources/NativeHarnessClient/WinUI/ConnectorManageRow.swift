@@ -14,12 +14,12 @@ final class ConnectorManageRow {
     private let question = StackPanel()
     private var record: ConnectorRecord?
 
-    init(_ record: ConnectorRecord, name: String? = nil, center: ConnectorCenter,
-         onAct: @escaping @MainActor () -> Void = {}) {
+    init(_ record: ConnectorRecord, name: String? = nil, service: String? = nil, startsWithName: Bool = false,
+         center: ConnectorCenter, onAct: @escaping @MainActor () -> Void = {}) {
         id = record.id
         self.center = center
         self.onAct = onAct
-        state = ConnectorStateLine(name: name)
+        state = ConnectorStateLine(name: name, service: service, startsWithName: startsWithName)
         view.children.append(ConnectorSetupParts.ending(state.view, [disconnect, remove]))
         view.children.append(question)
         ConnectorSetupParts.show(question, when: false)

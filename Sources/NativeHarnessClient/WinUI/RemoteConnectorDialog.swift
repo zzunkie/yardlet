@@ -15,7 +15,7 @@ final class RemoteConnectorDialog {
     private let search = TextBox()
     private let services = ConnectorSetupParts.column(spacing: 2)
     private let page = Border()
-    private let back: HyperlinkButton
+    private let back: Button
     private let progress = StackPanel()
     private let ring = ConnectorSetupParts.ring()
     private let step = SettingsGroup.text("")
@@ -52,12 +52,11 @@ final class RemoteConnectorDialog {
         client = model.makeConnectorSetupClient(userAgent: WindowsOAuthUserAgent(
             confirmation: { [weak doors] in await doors?.dialog?.confirms($0) ?? false },
             bringForward: { WindowsForeground.bring(windowHandle()) }))
-        back = ConnectorSetupParts.link("‹ " + L10n.string("All services")) { [weak doors] in doors?.dialog?.showServices() }
+        back = ConnectorSetupParts.back { [weak doors] in doors?.dialog?.showServices() }
         doors.dialog = self
     }
 
     func show(in owner: FrameworkElement, onClose: @escaping @MainActor () -> Void) {
-        try? AutomationProperties.setName(back, L10n.string("All services"))
         search.placeholderText = L10n.string("Search services")
         try? AutomationProperties.setName(search, L10n.string("Search services"))
         search.textChanged.addHandler { [weak self] _, _ in self?.drawServices() }
@@ -187,10 +186,11 @@ extension RemoteConnectorDialog {
     private func makeProgress() {
         code.spacing = 6
         code.children.append(SettingsGroup.text(L10n.string("Paste this code on GitHub's page:")))
-        code.children.append(ConnectorSetupParts.line([codeWords, SettingsGroup.button(L10n.string("Copy")) { [weak self] in
-            guard let code = self?.client.deviceCode else { return }
-            ConversationStyle.copy(code)
-        }]))
+        code.children.append(ConnectorSetupParts.line([
+            codeWords, ConnectorSetupParts.copyButton(named: L10n.string("Copy the GitHub code")) { [weak self] in
+                self?.client.deviceCode
+            }
+        ]))
         connected.show(.connected(tools: 0))
         progress.children.append(ConnectorSetupParts.card([
             ConnectorSetupParts.line([ring, step]), code, problem, connected.view
@@ -307,7 +307,7 @@ extension RemoteConnectorDialog {
 
     private func field(_ title: String, _ value: WritableKeyPath<RemoteConnectorForm, String>, isSecret: Bool = false,
                        placeholder: String = "") -> UIElement {
-        let field = ConnectorField(title, isSecret: isSecret, placeholder: placeholder)
+        let field = ConnectorField(title, isSecret: isSecret, placeholder: placeholder, label: .above)
         field.text = form[keyPath: value]
         field.onChange = { [weak self, weak field] in
             guard let self, let field else { return }

@@ -36,6 +36,7 @@ final class ConnectorAddDialog {
     private static let customID = "custom"
     private static let width = 540.0
     private static let height = 460.0
+    private var room = ConnectorAddDialog.height
 
     init(center: ConnectorCenter, start: Start? = nil, query: String = "", expanded: String? = nil,
          windowHandle: @escaping @MainActor () -> UInt64) {
@@ -49,13 +50,14 @@ final class ConnectorAddDialog {
 
     func show(in owner: FrameworkElement, onClose: @escaping () -> Void) {
         self.onClose = onClose
+        if let root = owner.xamlRoot { room = min(Self.height, max(220, Double(root.size.height) - 280)) }
         directory.spacing = 10
         directory.children.append(SettingsGroup.text(
             L10n.string("Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account.")))
         let registry = ConnectorRegistryList(center: center, onProgram: { [weak self] in self?.open($0) },
                                              onAdded: { [weak self] in self?.hide() })
         self.registry = registry
-        let scroller = Self.scroller(list)
+        let scroller = self.scroller(list)
         registry.isNearEnd = { scroller.verticalOffset > scroller.scrollableHeight - 400 }
         scroller.viewChanged.addHandler { [weak self] sender, _ in
             guard let sender = sender as? ScrollViewer,
@@ -63,6 +65,7 @@ final class ConnectorAddDialog {
             self?.registry?.showMore()
         }
         search.textChanged.addHandler { [weak self] _, _ in self?.draw() }
+        search.loaded.addHandler { sender, _ in _ = try? (sender as? TextBox)?.focus(.programmatic) }
         ListKeys.move(in: list, from: search)
         directory.children.append(SearchRow.style(search, words: L10n.string("Search services")))
         directory.children.append(scroller)
@@ -97,11 +100,11 @@ final class ConnectorAddDialog {
         try? dialog.hide()
     }
 
-    private static func scroller(_ content: FrameworkElement) -> ScrollViewer {
+    private func scroller(_ content: FrameworkElement) -> ScrollViewer {
         let scroller = ScrollViewer()
         content.margin = Thickness(left: 0, top: 0, right: 14, bottom: 0)
         scroller.content = content
-        scroller.maxHeight = height
+        scroller.maxHeight = room
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         return scroller
@@ -176,13 +179,14 @@ final class ConnectorAddDialog {
         leavePage()
         self.page = page
         let title = SettingsGroup.groupTitle(words, isFirst: true)
-        title.fontSize = 18
+        title.fontSize = 15
         title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        let back = ConnectorSetupParts.link("‹ " + L10n.string("All services")) { [weak self] in self?.openDirectory() }
-        try? AutomationProperties.setName(back, L10n.string("All services"))
+        let back = ConnectorSetupParts.back { [weak self] in self?.openDirectory() }
+        back.loaded.addHandler { sender, _ in _ = try? (sender as? Button)?.focus(.programmatic) }
+        let content = scroller(page.view)
+        content.margin = Thickness(left: 0, top: 6, right: 0, bottom: 0)
         stage.child = ConnectorSetupParts.column(spacing: 10, [
-            back, ConnectorIcon.leading(icon, ConnectorSetupParts.column(spacing: 2, [title, subtitle]), spacing: 12),
-            Self.scroller(page.view)
+            back, ConnectorIcon.leading(icon, ConnectorSetupParts.column(spacing: 2, [title, subtitle]), spacing: 12), content
         ])
         follow()
     }

@@ -4,20 +4,23 @@ import WinUI
 
 @MainActor
 final class MailConnectorPage: ConnectorServicePage {
-    let view = ConnectorSetupParts.column(spacing: 12)
+    let view = ConnectorSetupParts.column(spacing: 14)
     private let center: ConnectorCenter
     private let accounts = StackPanel()
     private let service = ComboBox()
     private let ownSignIn = SettingsGroup.text("")
     private let gmail = SettingsGroup.text(MailAccountWords.gmail)
-    private let address = ConnectorField(L10n.string("Email address"), placeholder: "name@example.com")
-    private let password = ConnectorField(L10n.string("App password"), isSecret: true)
-    private let create = SettingsGroup.button(L10n.string("Create app password")) {}
+    private let address = ConnectorField(L10n.string("Email address"), placeholder: "name@example.com",
+                                         label: .beside(MailConnectorPage.labelWidth))
+    private let password = ConnectorField(L10n.string("App password"), isSecret: true,
+                                          label: .beside(MailConnectorPage.labelWidth))
+    private let create = ConnectorSetupParts.button(L10n.string("Create app password"), glyph: ConnectorSetupParts.outside) {}
     private let servers = ConnectorSetupParts.code("")
     private let imap = MailServerEntry(name: L10n.string("IMAP server"), port: L10n.string("IMAP port"), host: "imap.example.com")
     private let smtp = MailServerEntry(name: L10n.string("SMTP server"), port: L10n.string("SMTP port"), host: "smtp.example.com")
     private let user = ConnectorField(L10n.string("User name"),
-                                      placeholder: L10n.string("The address, unless the service says otherwise"))
+                                      placeholder: L10n.string("The address, unless the service says otherwise"),
+                                      label: .beside(MailConnectorPage.labelWidth))
     private let other: StackPanel
     private let work = ConnectorWork()
     private let connect = ConversationStyle.prominentButton(L10n.string("Connect")) {}
@@ -26,6 +29,7 @@ final class MailConnectorPage: ConnectorServicePage {
     private var lines: [ConnectorManageRow] = []
     private var steps: ConnectorSetupSteps?
 
+    fileprivate static let labelWidth: Double = 110
     private static let services = MailServerPreset.all.map { (id: $0.id, name: L10n.string($0.name)) }
         + [(id: MailAccountDraft.otherID, name: L10n.string("Other IMAP server"))]
 
@@ -39,12 +43,16 @@ final class MailConnectorPage: ConnectorServicePage {
         service.minWidth = 220
         try? AutomationProperties.setName(service, L10n.string("Mail service"))
         ownSignIn.foreground = ComposerParts.orange.brush
+        ConnectorSetupParts.compact(service)
         create.horizontalAlignment = .left
+        create.margin = Thickness(left: Self.labelWidth + 8, top: -2, right: 0, bottom: 0)
         let steps = ConnectorSetupSteps(
             title: L10n.string("Set up a mail account"),
             contents: [
                 .mailAccount: ConnectorSetupParts.column([address.view, password.view, create, servers, other]),
-                .mailConnect: ConnectorSetupParts.ending(work.problem, [work.ring, connect])
+                .mailConnect: ConnectorSetupParts.column(spacing: 6, [
+                    ConnectorSetupParts.line([connect, work.ring]), work.problem
+                ])
             ],
             canMark: { ConnectorSetupAssistant.mailServiceSteps.contains($0) },
             make: { [weak self] in self?.draft.assistant(opened: ConnectorSetupSteps.opened) })
@@ -95,10 +103,15 @@ final class MailConnectorPage: ConnectorServicePage {
         let records = center.connectors.filter { $0.localService == .imapMail }
         if records.map(\.id) != lines.map(\.id) {
             accounts.children.clear()
-            lines = records.map { ConnectorManageRow($0, name: $0.account ?? $0.name, center: center) }
-            if !lines.isEmpty { accounts.children.append(ConnectorSetupParts.card(lines.map(\.view))) }
+            lines = records.map {
+                ConnectorManageRow($0, name: $0.account ?? $0.name, service: $0.displayName == $0.name ? nil : $0.name,
+                                   startsWithName: true, center: center)
+            }
+            if !lines.isEmpty {
+                accounts.children.append(ConnectorSetupParts.list(lines.map(\.view), inset: 12, radius: 10))
+            }
         }
-        for (record, line) in zip(records, lines) { line.show(record, note: record.name) }
+        for (record, line) in zip(records, lines) { line.show(record) }
     }
 
     private func typed() {
@@ -152,40 +165,33 @@ final class MailConnectorPage: ConnectorServicePage {
 
 @MainActor
 private final class MailServerEntry {
-    let view = Grid()
+    let view = ConnectorSetupParts.column()
     var onChange: @MainActor () -> Void = {}
     var onSubmit: @MainActor () -> Void = {}
-    private let hostField = TextBox()
+    private let hostField: ConnectorField
     private let portField = TextBox()
     private let securityField = ComboBox()
 
     init(name: String, port: String, host: String) {
-        view.columnSpacing = 8
-        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        hostField.header = name
-        hostField.placeholderText = host
-        portField.header = port
-        portField.width = 96
+        hostField = ConnectorField(name, placeholder: host, label: .beside(MailConnectorPage.labelWidth))
+        portField.width = 70
         portField.maxLength = 5
         securityField.items.append("TLS")
         securityField.items.append("STARTTLS")
-        securityField.verticalAlignment = .bottom
-        securityField.minWidth = 120
-        try? AutomationProperties.setName(hostField, name)
+        for field in [portField, securityField] as [WinUI.Control] { ConnectorSetupParts.compact(field) }
         try? AutomationProperties.setName(portField, port)
         try? AutomationProperties.setName(securityField, port + ", TLS")
-        for (column, field) in ([hostField, portField, securityField] as [FrameworkElement]).enumerated() {
-            try? Grid.setColumn(field, Int32(column))
-            view.children.append(field)
-        }
-        hostField.textChanged.addHandler { [weak self] _, _ in self?.onChange() }
+        let label = ConnectorField.label(port)
+        label.width = MailConnectorPage.labelWidth
+        view.children.append(hostField.view)
+        view.children.append(ConnectorSetupParts.line([label, portField, securityField]))
+        hostField.onChange = { [weak self] in self?.onChange() }
+        hostField.onSubmit = { [weak self] in self?.onSubmit() }
         portField.textChanged.addHandler { [weak self] _, _ in self?.onChange() }
         securityField.selectionChanged.addHandler { [weak self] _, _ in self?.onChange() }
-        for field in [hostField, portField] {
-            ConnectorSetupParts.onEnter(field) { [weak self] in
-                self?.onSubmit()
-                return true
-            }
+        ConnectorSetupParts.onEnter(portField) { [weak self] in
+            self?.onSubmit()
+            return true
         }
     }
 

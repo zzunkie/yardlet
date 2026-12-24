@@ -14,6 +14,7 @@ final class ConnectorProgramPage: ConnectorServicePage {
     private var runs: Button?
     private var values: [String: String]
     private var fields: [ConnectorField] = []
+    private static let labelWidth: Double = 190
 
     init(center: ConnectorCenter, draft: ConnectorProgramDraft, onCancel: @escaping @MainActor () -> Void,
          onAdded: @escaping @MainActor () -> Void) {
@@ -21,7 +22,7 @@ final class ConnectorProgramPage: ConnectorServicePage {
         self.draft = draft
         self.onAdded = onAdded
         values = draft.initialValues
-        view.spacing = 14
+        view.spacing = 16
         let trust = SettingsGroup.text(ConnectorProgramWords.trust)
         trust.fontSize = 13
         trust.foreground = WindowsTheme.text.brush
@@ -34,16 +35,19 @@ final class ConnectorProgramPage: ConnectorServicePage {
         command.fontSize = 13
         command.foreground = WindowsTheme.text.brush
         card.child = command
-        view.children.append(ConnectorSetupParts.column(spacing: 6, [label(L10n.string("What runs")), card]))
+        view.children.append(ConnectorSetupParts.column(spacing: 6, [
+            ConnectorSetupParts.smallHeading(L10n.string("What runs")), card
+        ]))
 
         if !draft.inputs.isEmpty {
             let entries = draft.inputs.map(entry)
-            view.children.append(ConnectorSetupParts.column(spacing: 10, [label(L10n.string("Values it needs"))] + entries
-                + [SettingsGroup.text(ConnectorProgramWords.valuesKept)]))
+            view.children.append(ConnectorSetupParts.column(spacing: 10, [
+                ConnectorSetupParts.smallHeading(L10n.string("Values it needs"))
+            ] + entries + [SettingsGroup.text(ConnectorProgramWords.valuesKept)]))
         }
         view.children.append(SettingsGroup.text(ConnectorProgramWords.lifetime(draft.runtime)))
 
-        let run = SettingsGroup.button(ConnectorProgramWords.run) { [weak self] in self?.run() }
+        let run = ConversationStyle.prominentButton(ConnectorProgramWords.run) { [weak self] in self?.run() }
         runs = run
         ConnectorSetupParts.confirm(fields, with: run) { [weak self] in self?.run() }
         work.onChange = { [weak self] in self?.update() }
@@ -70,15 +74,9 @@ final class ConnectorProgramPage: ConnectorServicePage {
 
     func refresh() {}
 
-    private func label(_ words: String) -> TextBlock {
-        let block = SettingsGroup.text(words)
-        block.fontWeight = UWP.FontWeight(weight: 600)
-        return block
-    }
-
     private func entry(_ input: MCPRegistryEntry.Input) -> UIElement {
         let field = ConnectorField(input.isRequired ? input.name : L10n.format("%@ (optional)", input.name),
-                                   isSecret: input.isSecret) { $0.isEmpty ? .empty : .valid }
+                                   isSecret: input.isSecret, label: .beside(Self.labelWidth, isCode: true))
         field.text = values[input.name] ?? ""
         let index = fields.count
         field.onChange = { [weak self] in
@@ -86,7 +84,15 @@ final class ConnectorProgramPage: ConnectorServicePage {
             self.values[input.name] = self.fields[index].text
             self.update()
         }
-        if !input.summary.isEmpty { field.view.children.append(SettingsGroup.text(input.summary)) }
+        if !input.summary.isEmpty {
+            let summary = SettingsGroup.text(input.summary)
+            summary.foreground = WindowsTheme.tertiaryText.brush
+            summary.maxLines = 2
+            summary.textTrimming = .characterEllipsis
+            summary.margin = Thickness(left: Self.labelWidth + 8, top: 0, right: 0, bottom: 0)
+            try? ToolTipService.setToolTip(summary, input.summary)
+            field.view.children.append(summary)
+        }
         fields.append(field)
         return field.view
     }

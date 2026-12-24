@@ -4,7 +4,7 @@ import WinUI
 
 @MainActor
 final class AppStoreConnectPage: ConnectorServicePage {
-    let view = ConnectorSetupParts.column(spacing: 12)
+    let view = ConnectorSetupParts.column(spacing: 14)
     private let center: ConnectorCenter
     private let windowHandle: @MainActor () -> UInt64
     private let keyID = ConnectorField(L10n.string("Key ID")) { ConnectorSetupAssistant.validateAppStoreKeyID($0) }
@@ -24,24 +24,16 @@ final class AppStoreConnectPage: ConnectorServicePage {
     init(center: ConnectorCenter, windowHandle: @escaping @MainActor () -> UInt64) {
         self.center = center
         self.windowHandle = windowHandle
-        let team = RadioButton()
-        team.content = L10n.string("Team key")
-        team.isChecked = true
-        let individual = RadioButton()
-        individual.content = L10n.string("Individual key")
-        for button in [team, individual] {
-            button.groupName = "app-store-connect-key"
-            button.minWidth = 0
-        }
-        team.checked.addHandler { [weak self] _, _ in self?.setTeam(true) }
-        individual.checked.addHandler { [weak self] _, _ in self?.setTeam(false) }
         fileName.verticalAlignment = .center
+        let kind = SettingsGroup.choice(named: L10n.string("Key type"), options: [
+            ("team", L10n.string("Team key")), ("individual", L10n.string("Individual key"))
+        ], selected: "team") { [weak self] in self?.setTeam($0 == "team") }
+        kind.horizontalAlignment = .left
         let steps = ConnectorSetupSteps(
             title: L10n.string("Set up App Store Connect"),
             contents: [
                 .ascKeyFile: ConnectorSetupParts.column([
-                    ConnectorSetupParts.line(spacing: 14, [team, individual]), ConnectorSetupParts.line([choose, fileName]),
-                    keyID.view, issuerID.view, individualNote
+                    kind, ConnectorSetupParts.line([choose, fileName]), keyID.view, issuerID.view, individualNote
                 ]),
                 .ascConnect: ConnectorSetupParts.ending(work.problem, [work.ring, connect])
             ],
@@ -79,8 +71,10 @@ final class AppStoreConnectPage: ConnectorServicePage {
         let records = center.appStoreConnectKeys
         if records.map(\.id) != lines.map(\.id) {
             keys.children.clear()
-            lines = records.map { ConnectorManageRow($0, name: L10n.format("Key %@", $0.account ?? ""), center: center) }
-            if !lines.isEmpty { keys.children.append(ConnectorSetupParts.card(lines.map(\.view))) }
+            lines = records.map {
+                ConnectorManageRow($0, name: L10n.format("Key %@", $0.account ?? ""), startsWithName: true, center: center)
+            }
+            if !lines.isEmpty { keys.children.append(ConnectorSetupParts.list(lines.map(\.view), inset: 12, radius: 10)) }
         }
         for (record, line) in zip(records, lines) { line.show(record) }
     }

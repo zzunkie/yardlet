@@ -11,6 +11,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
     private let work = ConnectorWork()
     private let calendar = SettingsGroup.button(L10n.string("Sign in to Google for Yardlet Calendar")) {}
     private let calendarWork = ConnectorWork()
+    private let calendarLine: StackPanel
     private let accounts: ConnectorAccountList
     private let signIn: Button
     private let save: Button
@@ -23,12 +24,13 @@ final class GoogleConnectorPage: ConnectorServicePage {
     init(center: ConnectorCenter, service: LocalConnectorService?, openMail: @escaping @MainActor () -> Void) {
         self.center = center
         accounts = ConnectorAccountList(center: center, provider: .google)
+        calendarLine = ConnectorSetupParts.line([calendar, calendarWork.ring])
         sharedServices = service.map { [$0] } ?? Set(LocalConnectorService.googleDefaults)
         signIn = ConversationStyle.prominentButton(L10n.string("Sign in with Google")) {}
         save = SettingsGroup.button(L10n.string("Save")) {}
         remove = SettingsGroup.button(L10n.string("Remove the Google OAuth app")) {}
         sharedSignIn = SettingsGroup.button(L10n.string("Sign in with Google")) {}
-        for button in [signIn, sharedSignIn] { button.horizontalAlignment = .left }
+        sharedSignIn.horizontalAlignment = .left
 
         view.children.append(ConnectorSetupParts.heading(L10n.string("Agent tools")))
         view.children.append(GoogleClientEntry.personalMode())
@@ -39,33 +41,28 @@ final class GoogleConnectorPage: ConnectorServicePage {
             if isOn { self?.personalServices.insert(service) } else { self?.personalServices.remove(service) }
             self?.refresh()
         })
-        view.children.append(ConnectorSetupParts.ending(StackPanel(), [work.ring, signIn]))
+        view.children.append(ConnectorSetupParts.line([signIn, work.ring]))
         view.children.append(work.problem)
         view.children.append(accounts.view)
         view.children.append(sharedSetup(isOpen: service == .googleAds || service == .googleAnalytics))
         view.children.append(CalendarParts.rule())
         view.children.append(ConnectorSetupParts.heading(L10n.string("Yardlet Calendar and Mailbox")))
-        view.children.append(ConnectorSetupParts.line([calendar, calendarWork.ring]))
+        view.children.append(calendarLine)
         view.children.append(calendarWork.problem)
         view.children.append(ConnectorSetupParts.link(L10n.string("Add a mail account with an app password (IMAP)"), action: openMail))
         listen()
     }
 
-    private func sharedSetup(isOpen: Bool) -> Expander {
-        savedID.textWrapping = .noWrap
-        savedID.textTrimming = .characterEllipsis
+    private func sharedSetup(isOpen: Bool) -> StackPanel {
+        ConnectorSetupParts.shorten(savedID)
         let services = ConnectorSetupParts.services(
             LocalConnectorService.google, chosen: sharedServices
         ) { [weak self] service, isOn in
             if isOn { self?.sharedServices.insert(service) } else { self?.sharedServices.remove(service) }
             self?.refresh()
         }
-        let expander = Expander()
-        expander.header = L10n.string("Shared app for Workspace, Analytics, or Ads")
-        expander.isExpanded = isOpen
-        expander.horizontalAlignment = .stretch
-        expander.horizontalContentAlignment = .stretch
-        expander.content = ConnectorSetupParts.column([
+        let title = L10n.string("Shared app for Workspace, Analytics, or Ads")
+        let contents = ConnectorSetupParts.column([
             SettingsGroup.text(L10n.string("For Workspace agent tools, select AI-powered agent when creating the desktop client. Use an Internal app for accounts in your organization.")),
             ConnectorSetupParts.line(spacing: 14, [
                 ConnectorSetupParts.link(L10n.string("Enable APIs"), url: ConnectorSetupAssistant.googleAPIs),
@@ -73,7 +70,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
             ]),
             savedID, shared.view, ConnectorSetupParts.line([save, remove]), services, sharedSignIn
         ])
-        return expander
+        return ConnectorSetupParts.fold(SettingsGroup.text(title, isTitle: true), name: title, isOpen: isOpen, contents)
     }
 
     private func listen() {
@@ -103,7 +100,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
         ConnectorSetupParts.enable(signIn, personal.draft.valid && !personalServices.isEmpty && !work.isBusy)
         ConnectorSetupParts.show(savedID, when: saved != nil)
         savedID.text = saved ?? ""
-        ConnectorSetupParts.show(calendar, when: center.googleBuiltInApp != nil)
+        ConnectorSetupParts.show(calendarLine, when: center.googleBuiltInApp != nil)
         calendar.isEnabled = !calendarWork.isBusy
         save.isEnabled = shared.draft.valid && !work.isBusy
         remove.isEnabled = !work.isBusy
@@ -135,7 +132,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
 
 @MainActor
 final class MicrosoftConnectorPage: ConnectorServicePage {
-    let view = ConnectorSetupParts.column(spacing: 12)
+    let view = ConnectorSetupParts.column(spacing: 14)
     private let center: ConnectorCenter
     private let accounts: ConnectorAccountList
     private let clientID = ConnectorField(L10n.string("Application (client) ID")) {
@@ -145,9 +142,9 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
         ConnectorSetupAssistant.validateMicrosoftTenant($0)
     }
     private let intro = StackPanel()
-    private let savedApp: Border
+    private let savedApp: Grid
     private let savedWords = ConnectorSetupParts.code("")
-    private let showSteps = SettingsGroup.button("") {}
+    private let showSteps = ConnectorSetupParts.wordButton("") {}
     private let entry: StackPanel
     private let cancel = SettingsGroup.button(L10n.string("Cancel")) {}
     private let save = ConversationStyle.prominentButton(L10n.string("Save")) {}
@@ -165,28 +162,27 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
         accounts = ConnectorAccountList(center: center, provider: .microsoft)
         services = Set([.outlookMail, .outlookCalendar, .oneDrive]).union(service.map { [$0] } ?? [])
         entry = ConnectorSetupParts.column([
-            ConnectorSetupParts.columns([clientID.view, tenant.view], count: 2),
+            ConnectorSetupParts.pair(clientID, tenant),
             ConnectorSetupParts.ending(StackPanel(), [cancel, save])
         ])
         let change = SettingsGroup.button(L10n.string("Change…")) {}
-        let more = Button()
-        savedWords.textWrapping = .noWrap
-        savedWords.textTrimming = .characterEllipsis
-        savedApp = ConnectorSetupParts.card([
-            ConnectorSetupParts.ending(ConnectorSetupParts.column(spacing: 2, [
-                SettingsGroup.text(L10n.string("Microsoft app saved"), isTitle: true), savedWords
-            ]), [showSteps, change, more])
-        ])
+        let more = ConnectorSetupParts.more(L10n.string("More for the Microsoft app"))
+        ConnectorSetupParts.shorten(savedWords)
+        let mark = ConnectorSetupParts.seal()
+        mark.width = 18
+        savedApp = ConnectorIcon.leading(mark, ConnectorSetupParts.ending(ConnectorSetupParts.column(spacing: 1, [
+            SettingsGroup.text(L10n.string("Microsoft app saved"), isTitle: true), savedWords
+        ]), [showSteps, change, more]))
+        savedApp.padding = Thickness(left: 0, top: 8, right: 0, bottom: 8)
         try? AutomationProperties.setName(savedApp, L10n.string("Microsoft app"))
         let accountPart = ConnectorSetupParts.column()
         let steps = ConnectorSetupSteps(
-            title: L10n.string("Set up Microsoft 365"), contents: [.msClient: entry, .msSignIn: accountPart],
+            title: L10n.string("Set up Microsoft 365"), lead: savedApp, contents: [.msClient: entry, .msSignIn: accountPart],
             canMark: { [weak self] in $0 != .msClient && $0 != .msSignIn && self?.center.microsoftApp == nil },
             hides: { [weak self] in self?.hides($0) == true }, make: { [weak self] in self?.assistant })
         self.steps = steps
         fill(accountPart)
         view.children.append(intro)
-        view.children.append(savedApp)
         view.children.append(steps.view)
         view.children.append(SettingsGroup.text(L10n.string("A work or school organization may let only apps its administrator approved read mail, calendars, and chats. If Microsoft asks for an administrator's approval, ask them to grant it, or register this app in your organization.")))
         ownApp.children.append(ConnectorSetupParts.link(L10n.string("Use a Microsoft app of your own…")) { [weak self] in
@@ -199,14 +195,15 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
 
     private func fill(_ part: StackPanel) {
         part.children.append(accounts.view)
-        part.children.append(ConnectorSetupParts.services(
-            center.signInServices(.microsoft), chosen: services
-        ) { [weak self] service, isOn in
-            if isOn { self?.services.insert(service) } else { self?.services.remove(service) }
-            self?.refresh()
-        })
-        needsApp.verticalAlignment = .center
-        part.children.append(ConnectorSetupParts.ending(needsApp, [signIn]))
+        let checks = center.signInServices(.microsoft).map { service in
+            ConnectorSetupParts.check(service.shortName, isOn: services.contains(service), name: service.name) {
+                [weak self] isOn in
+                if isOn { self?.services.insert(service) } else { self?.services.remove(service) }
+                self?.refresh()
+            }
+        }
+        part.children.append(ConnectorSetupParts.ending(WrappingRow(spacing: 10, checks).view, [signIn]))
+        part.children.append(needsApp)
     }
 
     private func listen(change: Button, more: Button) {
@@ -224,8 +221,6 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
             guard let self else { return }
             _ = self.center.addAccount(services: self.services)
         }
-        more.content = ComposerParts.glyph("\u{E712}", size: 14, color: WindowsTheme.text)
-        try? AutomationProperties.setName(more, L10n.string("More for the Microsoft app"))
         let menu = MenuFlyout()
         let remove = MenuFlyoutItem()
         remove.text = L10n.string("Remove the Microsoft app")
@@ -257,10 +252,10 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
                 ? L10n.string("Yardlet runs its own Outlook, OneDrive, and Teams servers on Microsoft Graph and signs in with its own Microsoft app. Personal accounts have Outlook and OneDrive; Teams needs a work or school account.")
                 : L10n.string("Yardlet runs its own Outlook, OneDrive, and Teams servers on Microsoft Graph with one Microsoft app of yours. Personal accounts have Outlook and OneDrive; Teams needs a work or school account.")))
         }
-        steps?.refresh()
         accounts.refresh()
         savedWords.text = [center.microsoftApp?.clientID, center.microsoftApp?.tenant].compactMap { $0 }.joined(separator: " · ")
         ConnectorSetupParts.show(savedApp, when: hasApp && !isEditing)
+        steps?.refresh()
         showSteps.content = showsSteps ? L10n.string("Hide steps") : L10n.string("Setup steps")
         ConnectorSetupParts.show(entry, when: !hasApp || isEditing)
         ConnectorSetupParts.show(cancel, when: isEditing)
@@ -299,7 +294,7 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
 
     private static func permissions() -> StackPanel {
         let column = ConnectorSetupParts.column(spacing: 4, [
-            SettingsGroup.text(L10n.string("What Yardlet asks Microsoft for"), isTitle: true)
+            ConnectorSetupParts.smallHeading(L10n.string("What Yardlet asks Microsoft for"))
         ])
         for service in LocalConnectorService.microsoft {
             let row = Grid()

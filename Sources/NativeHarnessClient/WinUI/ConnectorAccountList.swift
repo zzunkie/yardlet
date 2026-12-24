@@ -30,9 +30,19 @@ final class GoogleClientEntry {
         ConnectorSetupParts.confirm([id, secret], with: button, action)
     }
 
+    private static func personalModeButton() -> Button {
+        let title = L10n.string("Create a Personal Mode client")
+        let button = ConnectorSetupParts.button(title, glyph: ConnectorSetupParts.outside) {
+            WindowsBrowser.openLink(GoogleOAuth.personalModeURL)
+        }
+        button.horizontalAlignment = .left
+        try? ToolTipService.setToolTip(button, GoogleOAuth.personalModeURL.absoluteString)
+        return button
+    }
+
     static func personalMode() -> StackPanel {
         ConnectorSetupParts.column(spacing: 3, [
-            ConnectorSetupParts.link(L10n.string("Create a Personal Mode client"), url: GoogleOAuth.personalModeURL),
+            personalModeButton(),
             SettingsGroup.text(L10n.string("Open Google Cloud with the account you want to connect, name the client Yardlet, then paste its client ID and secret."))
         ])
     }
@@ -50,11 +60,9 @@ final class ConnectorAccountList {
         self.center = center
         self.provider = provider
         let border = Border()
-        border.background = WindowsTheme.elevated.brush
-        border.borderBrush = WindowsTheme.separator.brush
-        border.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        border.background = WindowsTheme.subtleFill.brush
         border.cornerRadius = ConversationStyle.corners(8)
-        border.padding = Thickness(left: 12, top: 0, right: 12, bottom: 0)
+        border.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
         border.child = card
         view.children.append(border)
     }
@@ -97,7 +105,7 @@ final class ConnectorAccountList {
             self.id = id
             self.center = center
             view.borderBrush = WindowsTheme.separator.brush
-            view.padding = Thickness(left: 0, top: 10, right: 0, bottom: 10)
+            view.padding = Thickness(left: 0, top: 8, right: 0, bottom: 8)
             ConnectorSetupParts.show(extra, when: false)
             view.child = ConnectorSetupParts.column(spacing: 8, [content, extra])
         }
@@ -107,9 +115,7 @@ final class ConnectorAccountList {
             drawn = row
             self.mail = mail
             content.children.clear()
-            let title = SettingsGroup.text(row.title, isTitle: true)
-            title.textWrapping = .noWrap
-            title.textTrimming = .characterEllipsis
+            let title = ConnectorSetupParts.short(row.title, isTitle: true)
             title.verticalAlignment = .center
             content.children.append(ConnectorSetupParts.ending(title, controls(row)))
             if row.account.services.contains(where: \.hasGoogleUISignIn) {
@@ -126,13 +132,7 @@ final class ConnectorAccountList {
             chips.fill(row.chips.map { chip($0) })
             content.children.append(chips.view)
             for reason in row.reasons { content.children.append(ConnectorSetupParts.problem(reason)) }
-            for note in row.notes {
-                let line = SettingsGroup.text(note)
-                line.textWrapping = .noWrap
-                line.textTrimming = .characterEllipsis
-                try? ToolTipService.setToolTip(line, note)
-                content.children.append(line)
-            }
+            for note in row.notes { content.children.append(ConnectorSetupParts.short(note)) }
             try? AutomationProperties.setName(view, row.name)
         }
 
@@ -167,9 +167,7 @@ final class ConnectorAccountList {
         }
 
         private func more(_ row: ServiceAccountRow) -> Button {
-            let button = Button()
-            button.content = ComposerParts.glyph("\u{E712}", size: 14, color: WindowsTheme.text)
-            try? AutomationProperties.setName(button, L10n.format("More for %@", row.name))
+            let button = ConnectorSetupParts.more(L10n.format("More for %@", row.name))
             let menu = MenuFlyout()
             func add(_ title: String, action: @escaping @MainActor () -> Void) {
                 let item = MenuFlyoutItem()
@@ -197,6 +195,8 @@ final class ConnectorAccountList {
 
         private func chip(_ chip: ServiceAccountRow.Chip) -> Button {
             let button = Button()
+            ComposerParts.styleFlat(button, rest: chip.isOn ? WindowsTheme.subtleFill.brush : nil,
+                                    border: WindowsTheme.separator.brush)
             let mark = ComposerParts.glyph(chip.isOn ? "\u{EC61}" : "\u{EA3A}", size: 12,
                                            color: chip.isOn ? chip.state.map { ConnectorSettings.color($0) } ?? WindowsTheme.accent
                                                : WindowsTheme.tertiaryText)
@@ -205,8 +205,7 @@ final class ConnectorAccountList {
             var words: [FrameworkElement] = [mark, name]
             if !chip.note.isEmpty { words.append(SettingsGroup.text(chip.note)) }
             button.content = ConnectorSetupParts.line(spacing: 5, words)
-            button.padding = Thickness(left: 8, top: 3, right: 8, bottom: 3)
-            button.cornerRadius = ConversationStyle.corners(6)
+            button.padding = Thickness(left: 9, top: 3, right: 9, bottom: 3)
             ConnectorSetupParts.enable(button, chip.canPress)
             button.click.addHandler { [weak self] _, _ in
                 guard let self else { return }
