@@ -822,8 +822,8 @@ struct CodexTaskReducer: Sendable {
         }
         if var turns = state.thread?.turns {
             let pageIDs = Set(page.turns.map(\.id))
-            let turnByID = Dictionary(uniqueKeysWithValues: turns.map { ($0.id, $0) })
-            let pageTurns = page.turns.compactMap { turnByID[$0.id] }
+            var turnByID = Dictionary(turns.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let pageTurns = page.turns.compactMap { turnByID.removeValue(forKey: $0.id) }
             turns.removeAll { pageIDs.contains($0.id) }
             state.thread?.turns = prepending ? pageTurns + turns : turns + pageTurns
         }

@@ -430,7 +430,8 @@ final class ConversationTimeline {
         let followsEnd = opensAtEnd || rest.isResting
         opensAtEnd = false
         let belowTop = history.scrollableHeight - history.verticalOffset
-        let ids = presentation.turns.map(\.id)
+        var listed = Set<String>()
+        let ids = presentation.turns.map(\.id).filter { listed.insert($0).inserted }
         let earlierArrived = ids.first != order.first && !Set(ids).isDisjoint(with: order)
         let redrawsAll = requestNote != self.requestNote || actionsChanged
         self.requestNote = requestNote

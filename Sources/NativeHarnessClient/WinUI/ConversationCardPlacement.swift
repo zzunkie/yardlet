@@ -54,7 +54,8 @@ struct HeldFocus {
 
 extension StackPanel {
     func keepChildren(_ next: [UIElement], shown: [UIElement]) {
-        let wanted = Set(next.map(ObjectIdentifier.init))
+        var wanted = Set<ObjectIdentifier>()
+        let next = next.filter { wanted.insert(ObjectIdentifier($0)).inserted }
         var kept: [UIElement] = []
         if self.children.size == UInt32(shown.count) {
             for (index, old) in shown.enumerated().reversed() where !wanted.contains(ObjectIdentifier(old)) {

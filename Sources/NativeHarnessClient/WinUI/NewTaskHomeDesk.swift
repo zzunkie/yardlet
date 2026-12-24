@@ -492,7 +492,8 @@ private final class DeskSection {
         shown = section
         view.visibility = section == nil ? .collapsed : .visible
         if section?.title != old?.title || section?.count != old?.count || section?.dot != old?.dot { showTitle(section) }
-        let wanted = section?.rows ?? []
+        var listed = Set<String>()
+        let wanted = (section?.rows ?? []).filter { listed.insert($0.id).inserted }
         var kept: [String: Drawn] = [:]
         var changed: [Int] = []
         for (index, row) in wanted.enumerated() {
