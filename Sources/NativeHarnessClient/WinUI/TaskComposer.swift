@@ -43,6 +43,7 @@ final class TaskComposer {
     var onManageConnectors: ((_ adding: Bool) -> Void)?
     var onShowHarnessSettings: ((SessionRecord.ID, HarnessSettingsSection) -> Void)?
     var onRename: ((SessionRecord.ID) -> Void)?
+    var onChooseAccount: ((SessionRecord.ID) -> Void)?
     var onBranch: ((SessionRecord.ID, BranchPoint) -> Void)?
     var onContinueElsewhere: ((SessionRecord.ID) -> Void)?
     var onOpenSideChat: (() -> Void)?
@@ -280,10 +281,8 @@ final class TaskComposer {
         }
         if let session, let action = draft.blockedAction, let limit, !draft.submission.isEmpty, state?.isShellMode != true {
             var switchAccount: (@MainActor () -> Void)?
-            if let connection = model.alternativeAccount(for: session) {
-                switchAccount = { [weak self] in
-                    Task { await self?.model.chooseAccount(connection, for: session) }
-                }
+            if model.alternativeAccount(for: session) != nil {
+                switchAccount = { [weak self] in self?.onChooseAccount?(session.id) }
             }
             card.showLimit(limit, switchAccount: switchAccount) { [weak self] in self?.submit(action, allowing: limit) }
         } else {

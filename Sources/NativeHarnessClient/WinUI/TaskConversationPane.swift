@@ -156,6 +156,7 @@ final class TaskConversationPane {
             self?.window.actions()?.showHarnessSettings(id, section: section)
         }
         composer.onRename = { [weak self] id in self?.window.actions()?.rename(id) }
+        composer.onChooseAccount = { [weak self] id in self?.window.actions()?.chooseAccount(id) }
         composer.onContinueElsewhere = window.openTask
         composer.onBranch = { [weak self] id, point in
             guard let actions = self?.window.actions() else { return }
