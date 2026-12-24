@@ -7,15 +7,16 @@ struct TaskDetailPanes {
     let controls: TaskAgentControls
     let answer: @MainActor (ConversationRequest, ConversationRequestResponse, SessionRecord) -> Void
 
-    func make(_ detail: TaskSideDetail, in id: SessionRecord.ID) -> (any TaskSideDetailPane)? {
+    func make(_ detail: TaskSideDetail, in id: SessionRecord.ID, links: ConversationLinks) -> (any TaskSideDetailPane)? {
+        let links = links.ofSubagent
         guard let session = Self.session(id, in: model) else { return nil }
         switch detail {
-        case let .subtask(activityID, _): return subtask(activityID, session: session)
-        case let .panel(.agentRun(runID, _)): return agentRun(runID, session: session)
+        case let .subtask(activityID, _): return subtask(activityID, session: session, links: links)
+        case let .panel(.agentRun(runID, _)): return agentRun(runID, session: session, links: links)
         case let .panel(.codexThread(threadID, _)):
-            return codexThread(threadID, session: session)
+            return codexThread(threadID, session: session, links: links)
         case let .panel(.antigravitySubagent(conversationID, _)):
-            return antigravity(conversationID, session: session)
+            return antigravity(conversationID, session: session, links: links)
         case let .panel(.claudeTaskOutput(activityID, _)):
             return taskOutput(activityID, session: session)
         case let .panel(.codexTerminal(processID, itemID, _)):
@@ -41,10 +42,10 @@ struct TaskDetailPanes {
         .capabilityUnavailable(L10n.string("This task is no longer available."))
     }
 
-    private func subtask(_ activityID: String, session: SessionRecord) -> ChildConversationPane {
+    private func subtask(_ activityID: String, session: SessionRecord, links: ConversationLinks) -> ChildConversationPane {
         let model = model, id = session.id
         return ChildConversationPane(
-            id: "\(id)|\(activityID)", workspaceURL: session.workspaceURL,
+            id: "\(id)|\(activityID)", workspaceURL: session.workspaceURL, links: links,
             source: .saved(
                 changes: {
                     let found = Self.activity(activityID, of: id, in: model)
@@ -60,9 +61,10 @@ struct TaskDetailPanes {
                 }))
     }
 
-    static func remoteSubtask(_ activityID: String, taskID: String, model: RemoteHostModel) -> ChildConversationPane {
+    static func remoteSubtask(_ activityID: String, taskID: String, model: RemoteHostModel,
+                              links: ConversationLinks) -> ChildConversationPane {
         ChildConversationPane(
-            id: "\(taskID)|\(activityID)", workspaceURL: nil,
+            id: "\(taskID)|\(activityID)", workspaceURL: nil, links: links.ofSubagent,
             source: .saved(
                 changes: {
                     let turns = model.conversations[taskID]?.presentation.turns ?? []
@@ -79,11 +81,11 @@ struct TaskDetailPanes {
                 }))
     }
 
-    private func agentRun(_ runID: UUID, session: SessionRecord) -> ChildConversationPane {
+    private func agentRun(_ runID: UUID, session: SessionRecord, links: ConversationLinks) -> ChildConversationPane {
         let model = model, id = session.id, answer = answer
         let kept = model.sessionTools.run(runID) == nil ? model.keptAgentRun(runID, hostTaskID: id) : nil
         let pane = ChildConversationPane(
-            id: runID.uuidString, workspaceURL: session.workspaceURL,
+            id: runID.uuidString, workspaceURL: session.workspaceURL, links: links,
             source: .live {
                 if let run = model.sessionTools.run(runID) {
                     let stop: @MainActor () -> Void = { Task { await model.stopAgentRun(run) } }
@@ -102,10 +104,10 @@ struct TaskDetailPanes {
         return pane
     }
 
-    private func codexThread(_ threadID: String, session: SessionRecord) -> ChildConversationPane {
+    private func codexThread(_ threadID: String, session: SessionRecord, links: ConversationLinks) -> ChildConversationPane {
         let model = model, id = session.id, folder = session.workspaceURL
         return ChildConversationPane(
-            id: threadID, workspaceURL: folder,
+            id: threadID, workspaceURL: folder, links: links,
             source: .saved(
                 changes: {
                     let state = model.codexRailStateBySessionID[id]
@@ -119,10 +121,10 @@ struct TaskDetailPanes {
                 }))
     }
 
-    private func antigravity(_ conversationID: String, session: SessionRecord) -> ChildConversationPane {
+    private func antigravity(_ conversationID: String, session: SessionRecord, links: ConversationLinks) -> ChildConversationPane {
         let model = model, id = session.id
         return ChildConversationPane(
-            id: conversationID, workspaceURL: session.workspaceURL,
+            id: conversationID, workspaceURL: session.workspaceURL, links: links,
             source: .saved(
                 changes: { Self.session(id, in: model).map { "\($0.status)|\($0.completionState)" } ?? "" },
                 read: {

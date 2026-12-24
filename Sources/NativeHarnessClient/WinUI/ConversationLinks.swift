@@ -34,6 +34,14 @@ struct ConversationLinks {
               schedules: schedules != nil)
     }
 
+    var ofSubagent: ConversationLinks {
+        var links = self
+        links.runInTerminal = nil
+        links.startSuggestedTask = nil
+        links.pages = EmbeddedPageActions()
+        return links
+    }
+
     static func isPage(_ url: URL) -> Bool { ConversationLinkKind(url) == .web }
 
     @MainActor

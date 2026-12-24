@@ -278,9 +278,9 @@ final class TaskSurfacePane {
         sidePanel.keepsRail = { [weak self] in self?.rail.isWanted ?? false }
         sidePanel.onCover = { [weak self] in self?.conversation.setCover($0) }
         let details = agents.details
-        sidePanel.makeDetail = { detail, target in
-            guard case let .local(id, _, _) = target else { return nil }
-            return details.make(detail, in: id)
+        sidePanel.makeDetail = { [weak self] detail, target in
+            guard let self, case let .local(id, _, _) = target else { return nil }
+            return details.make(detail, in: id, links: self.timeline.links)
         }
         railFeed.onRead = { [weak self] in self?.railPane.show($0) }
         railChips.host = window.root

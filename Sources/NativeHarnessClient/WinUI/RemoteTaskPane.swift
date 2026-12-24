@@ -152,6 +152,7 @@ final class RemoteTaskPane {
     func focus() { composer.focus() }
 
     var suggestions: TaskSuggestionActions? { timeline.suggestions }
+    var taskLinks: ConversationLinks { timeline.links }
 
     func openFind() -> Bool {
         timeline.openFind { [weak self] in self?.composer.focus() }

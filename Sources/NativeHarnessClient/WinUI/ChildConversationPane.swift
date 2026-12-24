@@ -33,10 +33,11 @@ final class ChildConversationPane {
     private var stop: (@MainActor () -> Void)?
     private var hasShown = false
 
-    init(id: String, workspaceURL: URL?, source: Source) {
+    init(id: String, workspaceURL: URL?, links: ConversationLinks, source: Source) {
         self.id = id
         self.source = source
         timeline.workspaceURL = workspaceURL
+        timeline.links = links
         for height in [SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height

@@ -146,9 +146,10 @@ final class RemoteHostDetail {
             TerminalSelectionText.attach(selection, from: title, to: self.drafts.draft(for: taskID))
             self.pane.focus()
         }
-        panel.makeDetail = { [model] detail, target in
+        panel.makeDetail = { [model, weak self] detail, target in
             guard case let .remote(taskID) = target, case let .subtask(activityID, _) = detail else { return nil }
-            return TaskDetailPanes.remoteSubtask(activityID, taskID: taskID, model: model)
+            return TaskDetailPanes.remoteSubtask(activityID, taskID: taskID, model: model,
+                                                 links: self?.pane.taskLinks ?? ConversationLinks())
         }
         for height in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 1, gridUnitType: .star)] {
             let row = RowDefinition()
