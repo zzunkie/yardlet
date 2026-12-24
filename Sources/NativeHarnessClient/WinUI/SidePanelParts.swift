@@ -156,17 +156,20 @@ enum SidePanelParts {
         return rule
     }
 
-    static func emptyState(title: String, detail: String?, glyph: String) -> StackPanel {
+    static func emptyState(title: String, detail: String?, glyph: String?) -> StackPanel {
         let stack = StackPanel()
-        stack.spacing = 8
-        stack.maxWidth = 300
-        stack.margin = Thickness(left: 16, top: 0, right: 16, bottom: 0)
+        stack.spacing = 9
+        stack.maxWidth = 420
+        stack.margin = Thickness(left: 30, top: 0, right: 30, bottom: 0)
         stack.horizontalAlignment = .center
         stack.verticalAlignment = .center
-        let mark = ConversationStyle.icon(glyph, size: 20, brush: WindowsTheme.tertiaryText.brush)
-        mark.horizontalAlignment = .center
-        stack.children.append(mark)
-        let heading = ConversationStyle.text(title, size: ConversationStyle.calloutSize, semibold: true)
+        if let glyph {
+            let mark = ConversationStyle.icon(glyph, size: 20, brush: WindowsTheme.tertiaryText.brush)
+            mark.horizontalAlignment = .center
+            stack.children.append(mark)
+        }
+        let heading = ConversationStyle.text(title, size: ConversationStyle.calloutSize,
+                                             tone: glyph == nil ? .secondary : .primary, semibold: glyph != nil)
         heading.textAlignment = .center
         stack.children.append(heading)
         if let detail, !detail.isEmpty {

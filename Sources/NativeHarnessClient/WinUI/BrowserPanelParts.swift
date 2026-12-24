@@ -4,19 +4,40 @@ import WinUI
 
 @MainActor
 enum BrowserPanelParts {
-    static func bar(_ glyph: String, title: String? = nil, _ message: String, below: UIElement? = nil,
-                    actions: [UIElement]) -> Border {
+    static let toolSize: Double = 30
+
+    static func tool(_ glyph: String, _ name: String) -> Button {
+        let button = ComposerParts.iconButton(glyph, name: name, size: 13, foreground: WindowsTheme.text, fill: nil,
+                                              radius: toolSize / 2)
+        button.width = toolSize
+        button.height = toolSize
+        return button
+    }
+
+    static func useCodeFont(_ field: TextBox) {
+        field.fontFamily = ConversationStyle.codeFont()
+        field.fontSize = ConversationStyle.smallCodeSize
+    }
+
+    static func enable(_ button: Button, _ isEnabled: Bool) {
+        guard button.isEnabled != isEnabled else { return }
+        button.isEnabled = isEnabled
+        (button.content as? FontIcon)?.foreground = (isEnabled ? WindowsTheme.text : WindowsTheme.tertiaryText).brush
+    }
+
+    static func bar(_ glyph: String, color: ThemeColor = WindowsTheme.secondaryText, title: String? = nil, _ message: String? = nil,
+                    tone: ConversationStyle.Tone = .primary, below: UIElement? = nil, actions: [UIElement]) -> Border {
         let row = Grid()
         row.columnSpacing = 10
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        let icon = ComposerParts.glyph(glyph, size: 13)
-        icon.verticalAlignment = title == nil && below == nil ? .center : .top
+        let icon = ComposerParts.glyph(glyph, size: 13, color: color)
+        icon.verticalAlignment = below == nil && (title == nil || message == nil) ? .center : .top
         row.children.append(icon)
         let words = StackPanel()
         words.spacing = 4
         words.verticalAlignment = .center
         if let title { words.children.append(ConversationStyle.text(title, size: ConversationStyle.calloutSize, semibold: true)) }
-        words.children.append(ConversationStyle.text(message, size: ConversationStyle.calloutSize))
+        if let message { words.children.append(ConversationStyle.text(message, size: ConversationStyle.calloutSize, tone: tone)) }
         if let below { words.children.append(below) }
         try? Grid.setColumn(words, 1)
         row.children.append(words)
@@ -39,10 +60,11 @@ enum BrowserPanelParts {
 
     static func handoff(_ reason: String, decline: @escaping @MainActor () -> Void,
                         done: @escaping @MainActor () -> Void) -> Border {
-        bar("\u{E7C9}", title: L10n.string("The agent handed this tab to you"), reason, actions: [
-            ConversationStyle.grayButton(L10n.string("Decline"), action: decline),
-            ConversationStyle.prominentButton(L10n.string("I'm done"), action: done)
-        ])
+        bar("\u{E7C9}", color: WindowsTheme.text, title: L10n.string("The agent handed this tab to you"), reason, tone: .secondary,
+            actions: [
+                ConversationStyle.grayButton(L10n.string("Decline"), action: decline),
+                ConversationStyle.prominentButton(L10n.string("I'm done"), action: done)
+            ])
     }
 
     static func permission(_ question: String, answer: @escaping @MainActor (BrowserPermissionResult) -> Void) -> Border {
@@ -113,6 +135,7 @@ final class BrowserDialogCard {
     private(set) var hasKeyboard = false
     private var field: TextBox?
     private var accept: Button?
+    private var shadow: CardShadow?
     private var kind = BrowserJavaScriptDialog.Kind.alert
 
     init() {
@@ -133,6 +156,7 @@ final class BrowserDialogCard {
 
     func show(_ dialog: BrowserJavaScriptDialog?, takesKeyboard: Bool) {
         view.children.clear()
+        shadow = nil
         field = nil
         accept = nil
         hasKeyboard = false
@@ -167,16 +191,19 @@ final class BrowserDialogCard {
         let frame = Border()
         frame.child = card
         frame.padding = Thickness(left: 16, top: 16, right: 16, bottom: 16)
-        frame.margin = Thickness(left: 16, top: 24, right: 16, bottom: 16)
-        frame.maxWidth = 420
-        frame.minWidth = 260
-        frame.verticalAlignment = .top
-        frame.horizontalAlignment = .center
         frame.background = WindowsTheme.elevated.brush
-        frame.borderBrush = WindowsTheme.strongSeparator.brush
+        frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.cornerRadius = ComposerParts.corners(10)
-        view.children.append(frame)
+        let shadow = CardShadow(cornerRadius: 10, fill: WindowsTheme.elevated, look: .dialog), raised = Grid()
+        self.shadow = shadow
+        raised.margin = Thickness(left: 16, top: 24, right: 16, bottom: 16)
+        raised.maxWidth = 420
+        raised.minWidth = 260
+        raised.verticalAlignment = .top
+        raised.horizontalAlignment = .center
+        for part in [shadow.view, frame] as [FrameworkElement] { raised.children.append(part) }
+        view.children.append(raised)
         guard takesKeyboard else { return }
         try? view.updateLayout()
         if let field {
@@ -201,6 +228,8 @@ final class BrowserFindRow {
     private let field = TextBox()
     private let result = ComposerParts.label("", size: ConversationStyle.captionSize)
     private let matchCase = Button()
+    private let matchCaseWord = ComposerParts.label("Aa", size: 12, weight: 600)
+    private let matchCaseFill = Border()
     private(set) var matchesCase = false
 
     init(name: String = L10n.string("Find in page")) {
@@ -234,9 +263,10 @@ final class BrowserFindRow {
         let buttons = StackPanel()
         buttons.orientation = .horizontal
         buttons.verticalAlignment = .center
-        matchCase.content = ComposerParts.label("Aa", size: 12, weight: 600)
-        matchCase.width = 26
-        matchCase.height = 24
+        ComposerParts.styleFlat(matchCase, radius: 7)
+        matchCase.content = matchCaseWord
+        matchCase.width = ComposerParts.buttonSize
+        matchCase.height = ComposerParts.buttonSize
         matchCase.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         try? AutomationProperties.setName(matchCase, L10n.string("Match Case"))
         try? ToolTipService.setToolTip(matchCase, L10n.string("Match Case"))
@@ -246,12 +276,12 @@ final class BrowserFindRow {
             self.drawMatchCase()
             self.search(self.field.text, self.matchesCase)
         }
-        drawMatchCase()
-        buttons.children.append(matchCase)
+        matchCaseFill.child = matchCase
+        matchCaseFill.cornerRadius = ComposerParts.corners(7)
+        buttons.children.append(matchCaseFill)
         func add(_ glyph: String, _ name: String, _ action: @escaping @MainActor () -> Void) {
-            let button = ComposerParts.iconButton(glyph, name: name, size: 11, foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-            button.width = 24
-            button.height = 24
+            let button = ComposerParts.iconButton(glyph, name: name, size: 13, foreground: WindowsTheme.text, fill: nil,
+                                                  radius: ComposerParts.buttonSize / 2)
             button.click.addHandler { _, _ in action() }
             buttons.children.append(button)
         }
@@ -291,7 +321,8 @@ final class BrowserFindRow {
     }
 
     private func drawMatchCase() {
-        ComposerParts.styleFlat(matchCase, rest: matchesCase ? WindowsTheme.selectedFill.brush : nil)
+        matchCaseFill.background = matchesCase ? WindowsTheme.selectedFill.brush : nil
+        matchCaseWord.foreground = (matchesCase ? WindowsTheme.text : WindowsTheme.secondaryText).brush
         try? AutomationProperties.setItemStatus(matchCase, matchesCase ? L10n.string("Selected") : "")
     }
 }

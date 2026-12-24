@@ -66,7 +66,7 @@ final class SidePanelTaskPane {
     private let identity = StackPanel()
     private let slot = Border()
     private let open = SidePanelParts.headerButton("\u{E8A7}", "Open task")
-    private let goToPane = Button()
+    private lazy var goToPane = ConversationStyle.grayButton(L10n.string("Go to Pane")) { [weak self] in self?.openShown() }
     private var taskID: SessionRecord.ID?
     private var shown: Reading?
     private var reads = 0
@@ -92,16 +92,8 @@ final class SidePanelTaskPane {
         view.children.append(identity)
         try? Grid.setRow(slot, 1)
         view.children.append(slot)
-        ComposerParts.styleFlat(goToPane)
-        goToPane.content = L10n.string("Go to Pane")
+        open.click.addHandler { [weak self] _, _ in self?.openShown() }
         goToPane.horizontalAlignment = .center
-        try? AutomationProperties.setName(goToPane, L10n.string("Go to Pane"))
-        for button in [open, goToPane] {
-            button.click.addHandler { [weak self] _, _ in
-                guard let self, let id = self.taskID else { return }
-                self.openTask(id)
-            }
-        }
         view.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
         conversation.onResume = { [weak self] in self?.markRead() }
     }
@@ -116,6 +108,10 @@ final class SidePanelTaskPane {
     func takeKeyboard() {
         wantsKeyboard = true
         giveKeyboard()
+    }
+
+    private func openShown() {
+        if let taskID { openTask(taskID) }
     }
 
     private func read() {
@@ -169,7 +165,7 @@ final class SidePanelTaskPane {
 
     private func elsewhere() -> UIElement {
         (goToPane.parent as? StackPanel)?.children.clear()
-        let stack = SidePanelParts.emptyState(title: L10n.string("Showing in another pane"), detail: nil, glyph: "\u{E8A0}")
+        let stack = SidePanelParts.emptyState(title: L10n.string("Showing in another pane"), detail: nil, glyph: nil)
         stack.children.append(goToPane)
         return stack
     }

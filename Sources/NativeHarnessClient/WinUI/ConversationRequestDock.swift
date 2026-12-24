@@ -4,7 +4,7 @@ import WinUI
 final class ConversationRequestDock {
     let view = Grid()
     private let frame = Border()
-    private let shadow = CardShadow(cornerRadius: 12, fill: WindowsTheme.requestPanelFill)
+    private let shadow = CardShadow(cornerRadius: 12, fill: WindowsTheme.requestPanelFill, look: .request)
     private static let step: Double = 8
     private let scroll = ScrollViewer()
     private let slot = StackPanel()

@@ -19,6 +19,8 @@ final class CardShadow {
     struct Look: Equatable {
         struct Layer: Equatable {
             var light: Double, dark: Double, blur: Float, drop: Float
+
+            static let none = Layer(light: 0, dark: 0, blur: 0, drop: 0)
         }
 
         var edge = Layer(light: 0.045, dark: 0.28, blur: 3, drop: 1)
@@ -28,6 +30,11 @@ final class CardShadow {
         static let raised = Look(soft: Layer(light: 0.095, dark: 0.42, blur: 28, drop: 5))
         static let floating = Look(edge: Layer(light: 0.06, dark: 0.30, blur: 4, drop: 1),
                                    soft: Layer(light: 0.14, dark: 0.45, blur: 36, drop: 8))
+        static let request = Look(edge: .none, soft: Layer(light: 0.06, dark: 0.28, blur: 24, drop: 4))
+        static let menu = Look(edge: .none, soft: Layer(light: 0.14, dark: 0.14, blur: 20, drop: 4))
+        static let dialog = Look(edge: .none, soft: Layer(light: 0.18, dark: 0.18, blur: 24, drop: 4))
+        static let pill = Look(edge: Layer(light: 0.06, dark: 0.30, blur: 4, drop: 1),
+                               soft: Layer(light: 0.14, dark: 0.45, blur: 28, drop: 6))
     }
 
     private struct Layer {

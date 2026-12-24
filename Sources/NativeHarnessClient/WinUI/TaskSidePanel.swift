@@ -165,7 +165,8 @@ final class TaskSidePanel {
             case let .task(pane): pane.headerActions
             case let .detail(pane): pane.headerActions
             case let .hostBrowser(pane): pane.headerActions
-            case .browser, .browserElsewhere, .sideChat, .terminal, .launcher: []
+            case let .browser(panel): panel.headerActions
+            case .browserElsewhere, .sideChat, .terminal, .launcher: []
             }
         }
 
@@ -833,6 +834,7 @@ final class TaskSidePanel {
         content = nil
         slot.child = nil
         strip.show(actions: [])
+        strip.show(status: nil)
         placedTarget = target
         placedElsewhere = isBrowserElsewhere
         guard let mode, let target else { return frame.show(nil) }
@@ -929,6 +931,7 @@ final class TaskSidePanel {
         let attach = attachment(to: id)
         let panel = BrowserPanel(session: id, workspace: workspace, client: client, log: log, attach: attach)
         panel.isInFront = isInFront
+        panel.onState = { [weak self] in self?.strip.show(status: $0, isAlert: $1) }
         panel.moveOut = { [weak self] in
             guard let self else { return }
             BrowserWindows.shared.open(BrowserWindowRequest(

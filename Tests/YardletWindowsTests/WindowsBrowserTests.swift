@@ -81,6 +81,19 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(WebPageRules.loadError(.unknown, httpStatus: 0).code, -2)
     }
 
+    func testTheHeadSaysHowThePageIsDoing() {
+        func words(unresponsive: Bool = false, crashed: Bool = false, error: Bool = false, loading: Bool = false,
+                   tab: Bool = true) -> String? {
+            BrowserPanelText.state(isUnresponsive: unresponsive, isCrashed: crashed, hasError: error, isLoading: loading, hasTab: tab)
+        }
+        XCTAssertEqual(words(unresponsive: true, crashed: true, error: true, loading: true), L10n.string("Not responding"))
+        XCTAssertEqual(words(crashed: true, error: true, loading: true), L10n.string("Crashed"))
+        XCTAssertEqual(words(error: true, loading: true), L10n.string("Unavailable"))
+        XCTAssertEqual(words(loading: true), L10n.string("Loading"))
+        XCTAssertEqual(words(), L10n.string("Ready"))
+        XCTAssertNil(words(tab: false))
+    }
+
     func testOnlyAProcessThatShowsThePageEndsIt() {
         for kind in [CoreWebView2ProcessFailedKind.browserProcessExited, .renderProcessExited, .frameRenderProcessExited] {
             XCTAssertTrue(WebPageRules.endsPage(kind))

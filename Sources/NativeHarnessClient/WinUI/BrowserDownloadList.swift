@@ -110,10 +110,11 @@ private final class BrowserDownloadRow {
         view.columnSpacing = 8
         view.padding = Thickness(left: 10, top: 0, right: 8, bottom: 0)
         SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        view.children.append(ComposerParts.glyph("\u{E896}", size: 13, color: isDone ? WindowsTheme.accent : WindowsTheme.secondaryText))
+        view.children.append(ComposerParts.glyph("\u{E896}", size: 13, color: isDone ? WindowsTheme.text : WindowsTheme.secondaryText))
         let words = StackPanel()
         words.verticalAlignment = .center
-        words.children.append(ComposerParts.label(download.fileName, size: ConversationStyle.calloutSize, color: WindowsTheme.text))
+        words.children.append(ComposerParts.label(download.fileName, size: ConversationStyle.calloutSize, color: WindowsTheme.text,
+                                                  weight: 400))
         words.children.append(progress)
         try? Grid.setColumn(words, 1)
         view.children.append(words)
@@ -148,7 +149,7 @@ private final class BrowserDownloadRow {
     }
 
     private func add(_ glyph: String, _ name: String, _ action: @escaping @MainActor () -> Void) {
-        let button = ComposerParts.iconButton(glyph, name: name, size: 11, foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+        let button = BrowserPanelParts.tool(glyph, name)
         try? AutomationProperties.setHelpText(button, shown.download.fileName)
         button.click.addHandler { _, _ in action() }
         buttons.children.append(button)

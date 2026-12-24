@@ -43,10 +43,10 @@ final class RemoteBrowserPane {
     private let log: QAEventLog
     private let page: RemoteBrowserPage
     private let hold = BrowserAgentHold()
-    private let back = RemoteBrowserPane.button("\u{E72B}", "Back")
-    private let forward = RemoteBrowserPane.button("\u{E72A}", "Forward")
-    private let reload = RemoteBrowserPane.button("\u{E72C}", "Reload")
-    private let size = RemoteBrowserPane.button("\u{E9A6}", "Page Size")
+    private let back = BrowserPanelParts.tool("\u{E76B}", L10n.string("Back"))
+    private let forward = BrowserPanelParts.tool("\u{E76C}", L10n.string("Forward"))
+    private let reload = BrowserPanelParts.tool("\u{E72C}", L10n.string("Reload"))
+    private let size = BrowserPanelParts.tool("\u{E9A6}", L10n.string("Page Size"))
     private let address = TextBox()
     private let bars = StackPanel()
     private let cover = Border()
@@ -163,9 +163,9 @@ final class RemoteBrowserPane {
 
     private func draw(_ next: Shown, before: Shown?) {
         if before?.host != next.host { page.describe(L10n.format("Browser page on %@", next.host)) }
-        back.isEnabled = next.tab?.canGoBack == true
-        forward.isEnabled = next.tab?.canGoForward == true
-        reload.isEnabled = next.tab != nil
+        BrowserPanelParts.enable(back, next.tab?.canGoBack == true)
+        BrowserPanelParts.enable(forward, next.tab?.canGoForward == true)
+        BrowserPanelParts.enable(reload, next.tab != nil)
         address.isEnabled = next.canControl
         if before?.tab?.url != next.tab?.url, !isAddressFocused { showAddress() }
         if before?.mode != next.mode { drawMode(next.mode) }
@@ -262,11 +262,6 @@ final class RemoteBrowserPane {
 }
 
 extension RemoteBrowserPane {
-    private static func button(_ glyph: String, _ name: String) -> Button {
-        ComposerParts.iconButton(glyph, name: L10n.string(name), size: 12, foreground: WindowsTheme.secondaryText, fill: nil,
-                                 radius: 7)
-    }
-
     private func layOut() {
         for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
@@ -276,7 +271,7 @@ extension RemoteBrowserPane {
         let toolbar = Grid()
         toolbar.height = 40
         toolbar.columnSpacing = 6
-        toolbar.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
+        toolbar.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
         toolbar.borderBrush = WindowsTheme.separator.brush
         toolbar.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
         SidebarStyle.columns(toolbar, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
@@ -284,7 +279,10 @@ extension RemoteBrowserPane {
         arrows.verticalAlignment = .center
         SidebarStyle.styleSearch(address, cornerRadius: 7, fill: WindowsTheme.subtleFill)
         address.placeholderText = L10n.string("Search or enter address")
-        address.fontSize = 12.5
+        BrowserPanelParts.useCodeFont(address)
+        CodeFont.shared.follow(self) { [weak self] in
+            if let self { BrowserPanelParts.useCodeFont(self.address) }
+        }
         address.minHeight = 0
         address.height = 30
         address.padding = Thickness(left: 10, top: 5, right: 10, bottom: 4)

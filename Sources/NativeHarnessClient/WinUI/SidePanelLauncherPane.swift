@@ -89,14 +89,14 @@ final class SidePanelLauncherPane {
         shown = next
         if next.choices != before?.choices {
             choices.children.clear()
-            for choice in next.choices { choices.children.append(row(choice) { [weak self] in self?.open(choice.id) }) }
+            for choice in next.choices { choices.children.append(Self.row(choice) { [weak self] in self?.open(choice.id) }) }
         }
         if next.pages != before?.pages {
             pages.visibility = next.pages.isEmpty ? .collapsed : .visible
             pages.children.clear()
             pages.children.append(Self.heading(L10n.string("Pages in this task")))
             for page in next.pages {
-                let button = row(page, help: page.id) { [weak self] in self?.openPage(page.id) }
+                let button = Self.row(page, help: page.id) { [weak self] in self?.openPage(page.id) }
                 let menu = MenuFlyout()
                 menu.items.append(TaskActions.item(L10n.string("Remove from list")) { [weak self] in self?.removePage(page.id) })
                 button.contextFlyout = menu
@@ -117,16 +117,16 @@ final class SidePanelLauncherPane {
             empty.margin = Thickness(left: 10, top: 8, right: 10, bottom: 8)
             found.children.append(empty)
         }
-        for task in next { found.children.append(row(task) { [weak self] in self?.open(task.id) }) }
+        for task in next { found.children.append(Self.row(task) { [weak self] in self?.open(task.id) }) }
     }
 
-    private static func heading(_ title: String) -> TextBlock {
-        let heading = ComposerParts.label(title, size: 12)
+    static func heading(_ title: String) -> TextBlock {
+        let heading = ComposerParts.label(title, size: 12, weight: 400)
         heading.margin = Thickness(left: 10, top: 0, right: 0, bottom: 5)
         return heading
     }
 
-    private func row(_ tab: WorkSurfaceTab, help: String? = nil, action: @escaping @MainActor () -> Void) -> Button {
+    static func row(_ tab: WorkSurfaceTab, help: String? = nil, action: @escaping @MainActor () -> Void) -> Button {
         let line = Grid()
         line.columnSpacing = 10
         SidebarStyle.columns(line, [SidebarStyle.pixels(18), SidebarStyle.star, SidebarStyle.auto])
