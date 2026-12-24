@@ -50,6 +50,36 @@ final class WindowsCommandActionTests: XCTestCase {
         XCTAssertEqual(command(#"'C:\Program Files\tool.exe' run"#, nil)?.script, #"& 'C:\Program Files\tool.exe' run"#)
     }
 
+    func testACodeBlockForAUnixShellRunsAsAnAgentsBashCommandDoes() {
+        for language in ["bash", "sh", "zsh title=setup", "Shell", "text", nil] {
+            let same = AgentCommandInTerminal(language: language, code: "git status\nnpm test\n")
+            XCTAssertEqual(same?.text(bash: nil, terminal: "pwsh.exe"), "git status\nnpm test", language ?? "")
+            for other in ["git stash pop stash@{0}", "rm -rf build", "ls -la", "./scripts/test.sh"] {
+                let command = AgentCommandInTerminal(language: language, code: other)
+                XCTAssertEqual(command?.text(bash: "bash.exe", terminal: "pwsh.exe"), "& 'bash.exe' -c '\(other)'",
+                               language ?? "")
+                XCTAssertNil(command?.text(bash: nil, terminal: "pwsh.exe"), language ?? "")
+            }
+        }
+        XCTAssertEqual(AgentCommandInTerminal(language: "bash", code: "export NAME=1 && ./run")?.needsBash, true)
+        XCTAssertEqual(AgentCommandInTerminal(language: "console", code: "$ git status\nclean")?.needsBash, false)
+        XCTAssertEqual(AgentCommandInTerminal(language: "console", code: "$ cat a | grep b\nb")?
+            .text(bash: "bash.exe", terminal: "pwsh.exe"), "& 'bash.exe' -c 'cat a | grep b'")
+        XCTAssertNil(AgentCommandInTerminal(language: nil, code: "npm install && npm test"))
+        XCTAssertNil(AgentCommandInTerminal(language: "swift", code: "print(1)"))
+    }
+
+    func testACodeBlockForPowerShellRunsAsItIs() {
+        for language in ["powershell", "pwsh", "PS1 title=setup"] {
+            for code in ["ls | select -First 1", "rm -r build", "bash -lc 'ls -la'"] {
+                XCTAssertEqual(AgentCommandInTerminal(language: language, code: code)?.text(bash: nil, terminal: "pwsh.exe"),
+                               code, language)
+            }
+        }
+        XCTAssertEqual(AgentCommandInTerminal(language: "bash", code: "powershell -Command 'Get-Date'")?
+            .text(bash: "bash.exe", terminal: "pwsh.exe"), "& 'bash.exe' -c 'powershell -Command ''Get-Date'''")
+    }
+
     func testGitBashGetsTheScriptWithItsQuotes() throws {
         guard let bash = WindowsGitBash.program() else { throw XCTSkip("Git Bash is not installed") }
         let script = #"printf '%s|' "a \"b\" c" 'd''e' "\\x\\" "$((1 + 2))" it’s"# + " 'x\ty'"

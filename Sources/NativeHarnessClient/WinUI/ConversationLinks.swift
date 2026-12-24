@@ -34,6 +34,15 @@ struct ConversationLinks {
 
     static func isPage(_ url: URL) -> Bool { ConversationLinkKind(url) == .web }
 
+    @MainActor
+    func run(_ command: AgentCommandInTerminal?) -> (@MainActor () -> Void)? {
+        guard let runInTerminal, let command, !command.needsBash || WindowsGitBash.installed != nil else { return nil }
+        return {
+            let terminal = ShellLaunchEnvironment.userLoginShell().executable
+            if let text = command.text(bash: WindowsGitBash.installed, terminal: terminal) { runInTerminal(text) }
+        }
+    }
+
     func words(_ content: TranscriptInlineContent) -> AttributedString {
         guard openFile != nil else { return content.attributed }
         return filesAreOnHost ? RemoteFileReference.links(in: content.attributed) : content.resolved(relativeTo: workspace)

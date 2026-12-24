@@ -471,12 +471,8 @@ enum ConversationWorkLines {
     }
 
     private static func runInTerminal(_ command: ConversationCommand, _ context: ConversationLineContext) -> [UIElement] {
-        guard let run = context.links.runInTerminal, let command = AgentCommandInTerminal(command),
-              !command.needsBash || WindowsGitBash.installed != nil else { return [] }
-        return [markButton(mark(ConversationStyle.Glyph.terminal), title: L10n.string("Run in terminal")) {
-            let terminal = ShellLaunchEnvironment.userLoginShell().executable
-            if let text = command.text(bash: WindowsGitBash.installed, terminal: terminal) { run(text) }
-        }]
+        guard let run = context.links.run(AgentCommandInTerminal(command)) else { return [] }
+        return [markButton(mark(ConversationStyle.Glyph.terminal), title: L10n.string("Run in terminal"), action: run)]
     }
 
     static func copyDetails(_ details: String?) -> [UIElement] {

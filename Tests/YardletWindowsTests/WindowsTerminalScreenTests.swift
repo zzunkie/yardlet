@@ -5,15 +5,17 @@ import XCTest
 
 @MainActor
 final class WindowsTerminalScreenTests: XCTestCase {
-    func testACodeBlockRunsWhenPowerShellReadsIt() {
+    func testACodeBlockRunsWhatItsShellOrPromptsSay() {
         func command(_ language: String?, _ code: String) -> String? {
             TerminalCodeBlockCommand.command(language: language, code: code)
         }
         XCTAssertEqual(command("powershell", "Get-ChildItem | Select-Object -First 3\n"), "Get-ChildItem | Select-Object -First 3")
         XCTAssertEqual(command("bash", "npm install\nnpm test\n"), "npm install\nnpm test")
         XCTAssertEqual(command("console", "$ git status\nOn branch main"), "git status")
-        XCTAssertNil(command("bash", "export NAME=1 && ./run"))
-        XCTAssertNil(command("console", "$ cat a | grep b"))
+        XCTAssertEqual(command("bash", "export NAME=1 && ./run"), "export NAME=1 && ./run")
+        XCTAssertEqual(command("console", "$ cat a | grep b\nb"), "cat a | grep b")
+        XCTAssertNil(command(nil, "npm install && npm test"))
+        XCTAssertNil(command("text", "$ cat a | grep b"))
         XCTAssertNil(command("swift", "print(1)"))
     }
 

@@ -19,6 +19,13 @@ struct AgentCommandInTerminal: Equatable {
         self.script = namesProgram ? "& " + script : script
     }
 
+    init?(language: String?, code: String) {
+        guard let script = TerminalCodeBlockCommand.command(language: language, code: code) else { return nil }
+        let isForPowerShell = TerminalCodeBlockCommand.powerShells.contains(TerminalCodeBlockCommand.name(of: language))
+        needsBash = !isForPowerShell && !Self.readsTheSameInPowerShell(script)
+        self.script = script
+    }
+
     func text(bash: String?, terminal: String) -> String? {
         guard needsBash else { return script }
         guard let bash else { return nil }

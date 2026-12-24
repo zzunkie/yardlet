@@ -380,8 +380,8 @@ enum MarkdownView {
         actions.orientation = .horizontal
         actions.spacing = 6
         if let action { actions.children.append(action) }
-        if let run = place.links.runInTerminal, let command = TerminalCodeBlockCommand.command(language: language, code: code) {
-            actions.children.append(ConversationStyle.runInTerminalButton { run(command) })
+        if let run = place.links.run(AgentCommandInTerminal(language: language, code: code)) {
+            actions.children.append(ConversationStyle.runInTerminalButton(run))
         }
         actions.children.append(copy)
         try? Grid.setColumn(actions, 1)

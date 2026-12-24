@@ -510,12 +510,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   shell instead of the window, except Ctrl+J or the key chosen in its place. Ctrl+Shift+C and Ctrl+Shift+V copy and paste, Ctrl+C copies while
   something is selected, Shift+Page Up and Page Down scroll, Ctrl+click opens a link, and Attach Selection to Message
   (Ctrl+Shift+L) puts the selection in the message box. Agents read the task's tabs with `read_terminal` while Settings › General ›
-  "Share the terminal with agents" is on. A code block marked as PowerShell offers Run in terminal; one marked for a
-  Unix shell offers it only when each line is a plain call of a common tool, as an unmarked one does on the Mac
-  (`TerminalCodeBlockCommand`). A command an agent ran offers it too: the script of a PowerShell command goes in as it
-  is, and one written for Bash goes through Git Bash unless PowerShell reads it the same way
-  (`Platform/Windows/AgentCommandInTerminal.swift`). While Claude Code runs a command, its line also has the Mac's
-  buttons to stop it or to move it to the background. A paired device with the Terminal permission opens and types into
+  "Share the terminal with agents" is on. A code block offers Run in terminal as on the Mac
+  (`TerminalCodeBlockCommand`), one marked as PowerShell too, and so does a command an agent ran. What is written for
+  PowerShell goes in as it is; anything else goes through Git Bash unless PowerShell certainly reads it the same way,
+  and has no button where Git Bash is needed but not installed (`Platform/Windows/AgentCommandInTerminal.swift`).
+  While Claude Code runs a command, its line also has the Mac's buttons to stop it or to move it to the background. A
+  paired device with the Terminal permission opens and types into
   this PC's terminals as it does a Mac's (`Platform/Terminal/RemoteTerminalBridge.swift`, REMOTE_PROTOCOL.md §15.29): the
   shell is an ordinary tab of the task, has the size of the view used last, and waits for a device that reads slowly. A
   shell taller than the panel shows the rows around its cursor. A task in a host's window has the same panel on the
