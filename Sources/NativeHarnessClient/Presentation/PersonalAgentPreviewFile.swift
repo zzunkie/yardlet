@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 final class PersonalAgentPreviewFile: Identifiable {
     let id = UUID()

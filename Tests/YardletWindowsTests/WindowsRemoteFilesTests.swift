@@ -373,6 +373,27 @@ final class WindowsRemoteFilesTests: XCTestCase {
         XCTAssertEqual(store.uploads.values.first.flatMap { try? Data(contentsOf: $0.file) }, Data("hi".utf8))
     }
 
+    func testAFileSentFromADeviceIsMarkedAsDownloadedUnderANameWindowsKeeps() throws {
+        var store = RemoteUploadStore(directory: workspace.appending(path: "uploads", directoryHint: .isDirectory))
+        store.freeSpace = { _ in nil }
+        for (name, kept) in [("setup.exe", "setup.exe"), ("Why?.pdf", "Why_.pdf"), ("a|b<c>.txt", "a_b_c_.txt"),
+                             ("notes.", "notes"), ("con.txt", "file-con.txt"), ("각.png", "각.png")] {
+            let id = Foundation.UUID().uuidString
+            let first = store.receive(RemoteUploadPart(uploadID: id, name: name, size: 4, offset: 0, data: Data("%P".utf8)),
+                                      from: "phone", now: Date())
+            XCTAssertEqual(try first.get(), 2, name)
+            let last = store.receive(RemoteUploadPart(uploadID: id, offset: 2, data: Data("DF".utf8)), from: "phone", now: Date())
+            XCTAssertEqual(try last.get(), 4, name)
+            let file = try store.claim([id], from: "phone").get()[0]
+            XCTAssertEqual(file.name, kept)
+            let folder = file.url.deletingLastPathComponent()
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath), [kept])
+            XCTAssertEqual(try Data(contentsOf: file.url), Data("%PDF".utf8), name)
+            let mark = String(decoding: try readStream(file.url, stream: "Zone.Identifier"), as: UTF8.self)
+            XCTAssertTrue(mark.contains("ZoneId=3"), name)
+        }
+    }
+
     private func makeJunction(_ link: URL, to target: URL) throws {
         let process = Process()
         process.executableURL = URL(filePath: ProcessInfo.processInfo.environment["ComSpec"] ?? #"C:\Windows\System32\cmd.exe"#)

@@ -180,6 +180,9 @@ struct RemoteUploadStore {
     }
 
     private func finish(_ upload: Upload) throws {
+        #if os(Windows)
+        DownloadMark.set(on: upload.partial)
+        #endif
         try FileManager.default.moveItem(at: upload.partial, to: upload.file)
     }
 }

@@ -2,6 +2,7 @@ import Foundation
 import UWP
 @preconcurrency import WindowsFoundation
 import WinUI
+import YardletRemote
 
 @MainActor
 final class AgentFileDialog {
