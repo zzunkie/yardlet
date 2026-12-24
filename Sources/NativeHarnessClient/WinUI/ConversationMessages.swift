@@ -129,9 +129,11 @@ enum ConversationMessages {
         return area
     }
 
+    private static let receivedFill = ThemeColor(light: .ink(0.021), dark: .paper(0.021))
+
     private static func received(_ text: String, clip: ConversationMessageClip, texts: FindableTexts?) -> UIElement {
         let box = Border()
-        box.background = WindowsTheme.subtleFill.brush
+        box.background = receivedFill.brush
         box.borderBrush = WindowsTheme.separator.brush
         box.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         box.cornerRadius = ConversationStyle.corners(ConversationStyle.sentBubbleCornerRadius)
@@ -184,7 +186,7 @@ enum ConversationMessages {
             words.text = folded ? prefix.text : text
             words.maxLines = folded ? Int32(clip.lineCount) : 0
             words.textTrimming = folded ? .characterEllipsis : .none
-            label.text = L10n.string(folded ? "Show more" : "Show less")
+            label.text = folded ? L10n.string("Show more") : L10n.string("Show less of a sent message")
             chevron.glyph = folded ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronUp
         }
         fold(true)
