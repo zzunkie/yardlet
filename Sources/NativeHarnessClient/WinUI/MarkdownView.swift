@@ -12,7 +12,7 @@ final class GrowingMarkdown {
     init(_ markdown: String, dialect: TranscriptMarkdownDialect, texts: FindableTexts, links: ConversationLinks) {
         self.dialect = dialect
         place = MarkdownView.Place(texts: texts, links: links)
-        view.spacing = WindowsTheme.proseBlockSpacing
+        view.spacing = MarkdownView.blockSpacing
         show(markdown)
     }
 
@@ -24,7 +24,7 @@ final class GrowingMarkdown {
         shown.removeSubrange(same...)
         place.texts?.removeBlocks(from: same)
         for (index, block) in blocks.enumerated().dropFirst(same) {
-            let element = MarkdownView.element(block, tone: .primary, at: place.inside(index))
+            let element = MarkdownView.spaced(block, tone: .primary, at: place.inside(index))
             if let element { view.children.append(element) }
             shown.append((block, element))
         }
@@ -43,6 +43,8 @@ private final class MarkdownMessage {
 
 @MainActor
 enum MarkdownView {
+    fileprivate static let blockSpacing = WindowsTheme.proseBlockSpacing - ConversationStyle.proseLineSpacing
+
     fileprivate struct Place {
         var texts: FindableTexts?
         var path: [Int] = []
@@ -110,13 +112,26 @@ enum MarkdownView {
     }
 
     private static func stack(_ blocks: [TranscriptMarkdownBlock], tone: ConversationStyle.Tone,
-                              spacing: Double = WindowsTheme.proseBlockSpacing, at place: Place) -> StackPanel {
+                              at place: Place) -> StackPanel {
         let panel = StackPanel()
-        panel.spacing = spacing
+        panel.spacing = blockSpacing
         for (index, block) in blocks.enumerated() {
-            if let element = element(block, tone: tone, at: place.inside(index)) { panel.children.append(element) }
+            if let element = spaced(block, tone: tone, at: place.inside(index)) { panel.children.append(element) }
         }
         return panel
+    }
+
+    fileprivate static func spaced(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone, at place: Place) -> UIElement? {
+        let element = element(block, tone: tone, at: place)
+        switch block {
+        case .paragraph, .heading, .unorderedList, .orderedList, .blockQuote: break
+        default:
+            guard let box = element as? FrameworkElement else { break }
+            let margin = box.margin
+            box.margin = Thickness(left: margin.left, top: margin.top, right: margin.right,
+                                   bottom: margin.bottom + ConversationStyle.proseLineSpacing)
+        }
+        return element
     }
 
     fileprivate static func element(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone, at place: Place) -> UIElement? {
@@ -146,7 +161,7 @@ enum MarkdownView {
             let quote = Border()
             quote.borderThickness = Thickness(left: 3, top: 0, right: 0, bottom: 0)
             quote.borderBrush = WindowsTheme.strongSeparator.brush
-            quote.padding = Thickness(left: 13, top: 0, right: 0, bottom: 0)
+            quote.padding = Thickness(left: 10, top: 0, right: 0, bottom: 0)
             quote.child = stack(blocks, tone: .secondary, at: place)
             return quote
         case let .code(language, code):
@@ -250,7 +265,7 @@ enum MarkdownView {
     private static func list(_ items: [(mark: String, item: TranscriptMarkdownListItem)], isLoose: Bool,
                              tone: ConversationStyle.Tone, at place: Place) -> Grid {
         let grid = Grid()
-        grid.rowSpacing = isLoose ? WindowsTheme.proseBlockSpacing : ConversationStyle.proseLineSpacing
+        grid.rowSpacing = isLoose ? blockSpacing : ConversationStyle.proseLineSpacing
         let markColumn = ColumnDefinition()
         markColumn.width = GridLength(value: 0, gridUnitType: .auto)
         let itemColumn = ColumnDefinition()
@@ -263,11 +278,11 @@ enum MarkdownView {
             grid.rowDefinitions.append(row)
             let mark = ConversationStyle.text(entry.mark, tone: .secondary, selectable: false, wraps: false)
             mark.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
-            mark.margin = Thickness(left: 4, top: 0, right: 10, bottom: 0)
+            mark.margin = Thickness(left: 0, top: 0, right: 9, bottom: 0)
+            mark.horizontalAlignment = .right
             try? Grid.setRow(mark, Int32(index))
             grid.children.append(mark)
-            let content = stack(entry.item.blocks, tone: tone, spacing: ConversationStyle.proseLineSpacing,
-                                at: place.item(index, marked: entry.mark))
+            let content = stack(entry.item.blocks, tone: tone, at: place.item(index, marked: entry.mark))
             try? Grid.setRow(content, Int32(index))
             try? Grid.setColumn(content, 1)
             grid.children.append(content)
@@ -437,30 +452,26 @@ enum MarkdownView {
         header.children.append(actions)
 
         let window = TranscriptCodeWindow(code)
-        let body = highlighted(window.text, language: language)
+        let body = wrapped(window.text, language: language)
         let menu = [TextMenu.Action(title: L10n.string("Copy code")) { _ in ConversationStyle.copy(code) }]
         place.mark(body, window.text, byLine: true, actions: menu, code: window.text, here: findIsHere)
-        let scroller = ScrollViewer()
-        scroller.horizontalScrollBarVisibility = .auto
-        scroller.horizontalScrollMode = .enabled
-        scroller.verticalScrollBarVisibility = .disabled
-        scroller.verticalScrollMode = .disabled
-        scroller.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
-        scroller.content = body
+        let holder = Border()
+        holder.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
+        holder.child = body
 
         let stack = StackPanel()
         stack.children.append(header)
         stack.children.append(rule())
-        stack.children.append(scroller)
+        stack.children.append(holder)
         if window.isTruncated {
             let more = HyperlinkButton()
             more.content = L10n.string("View full code")
             more.fontSize = ConversationStyle.captionSize
             more.margin = Thickness(left: 6, top: 2, right: 6, bottom: 6)
             more.click.addHandler { sender, _ in
-                let whole = highlighted(code, language: language)
+                let whole = wrapped(code, language: language)
                 place.mark(whole, window.text, byLine: true, actions: menu, code: code, here: findIsHere)
-                scroller.content = whole
+                holder.child = whole
                 (sender as? HyperlinkButton)?.visibility = .collapsed
             }
             stack.children.append(rule())
@@ -476,11 +487,17 @@ enum MarkdownView {
         return frame
     }
 
+    private static func wrapped(_ code: String, language: String?) -> TextBlock {
+        let block = highlighted(code, language: language)
+        block.textWrapping = .wrap
+        return block
+    }
+
     static func highlighted(_ code: String, language: String?) -> TextBlock {
         let block = ConversationStyle.text("", size: ConversationStyle.codeSize, wraps: false)
         block.textTrimming = .none
         block.fontFamily = ConversationStyle.codeFont()
-        block.lineHeight = (ConversationStyle.codeSize * 1.45).rounded()
+        block.lineHeight = (ConversationStyle.codeSize * 1.25).rounded()
         color(block, code, TranscriptCodeSyntax.tokens(in: code, language: language))
         return block
     }
