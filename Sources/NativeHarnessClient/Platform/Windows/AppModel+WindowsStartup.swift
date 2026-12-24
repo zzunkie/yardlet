@@ -50,7 +50,7 @@ extension AppModel {
     func persistBeforeQuit() {
         composerDrafts.persistNow()
         taskWorkspaces.persistNow()
-        splits.persistNow()
+        splitWindows.persistNow()
         StateFileWriter.shared.flush()
         sessionTools.keptRunWriter.flush()
         preferences.synchronize()

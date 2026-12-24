@@ -46,6 +46,7 @@ extension AppModel {
 
     @discardableResult
     func openTask(from target: SystemNotificationTarget) async -> NotificationOpenOutcome {
+        if let sessionID = target.sessionID { splitWindows.useWindow(showing: sessionID) }
         applicationAttention?.bringForward()
         guard let sessionID = target.sessionID else { return .missing }
         if store.sessions.contains(where: { $0.id == sessionID }) {

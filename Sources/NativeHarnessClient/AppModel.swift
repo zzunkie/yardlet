@@ -15,7 +15,8 @@ final class AppModel {
     let modelCatalogs: HarnessModelCatalogStore
     let composerDrafts: ComposerDrafts
     let taskWorkspaces: TaskWorkspaceStore
-    let splits: SplitStore
+    let splitWindows: SplitWindows
+    var splits: SplitStore { splitWindows.front }
     let projects: ProjectStore
     let codexEnvironmentManager: CodexEnvironmentManager?
     let worktrees: TaskWorktreeService
@@ -319,7 +320,7 @@ final class AppModel {
         browserClient()?.currentTask = { [weak store] in store?.selectedSessionID }
         self.taskWorkspaces = TaskWorkspaceStore(repository: taskWorkspaceRepository, browserClient: browserClient)
         self.taskSuggestions = TaskSuggestionStore(repository: taskSuggestionRepository)
-        self.splits = SplitStore(repository: splitRepository)
+        self.splitWindows = SplitWindows(repository: splitRepository)
         self.projects = ProjectStore(
             repository: projectRepository,
             chatWorkspaceHome: chatWorkspaceHome ?? (isVisualFixture
@@ -416,14 +417,21 @@ final class AppModel {
             taskWorkspaces.restoreSelection(in: store)
             importFolderPreferencesIfNeeded(legacyProjectFolderPreferences)
         }
-        splits.adopt(
+        splitWindows.adopt(
             selection: store.selectedSessionID,
             knownSessionIDs: Set(store.sessions.map(\.id)),
             isFinal: !restoresIndexOnLaunch
         )
-        splits.onFocusedSessionChange = { [weak store] id in store?.selectedSessionID = id }
-        store.onSelectionChange = { [weak splits, weak self] id in
-            splits?.focusSession(id)
+        splitWindows.onFocusedSessionChange = { [weak store, weak self] id, isInFront in
+            guard !isInFront else {
+                store?.selectedSessionID = id
+                return
+            }
+            self?.continuations.taskOpened(id)
+            self?.noteMemorySaverScreen()
+        }
+        store.onSelectionChange = { [weak splitWindows, weak self] id in
+            splitWindows?.front.focusSession(id)
             self?.continuations.taskOpened(id)
             self?.noteMemorySaverScreen()
         }
@@ -484,7 +492,7 @@ final class AppModel {
             try await store.restore()
             importFolderPreferencesIfNeeded(legacyFolderPreferences)
             taskWorkspaces.restoreSelection(in: store)
-            splits.restore(
+            splitWindows.restore(
                 knownSessionIDs: Set(store.sessions.map(\.id)),
                 fallbackSessionID: store.selectedSessionID
             )
@@ -573,7 +581,7 @@ final class AppModel {
                 titleOrigin: submission.titleOrigin,
                 initialPrompt: submission.prompt, initialAttachments: submission.attachments,
                 connection: submission.connection, providerOptions: submission.providerOptions,
-                selectsSession: submission.selectsTask, parentTaskID: submission.parentTaskID,
+                selectsSession: submission.selectsTask, windowID: submission.windowID, parentTaskID: submission.parentTaskID,
                 takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit
             )
             if created == nil, !store.sessions.contains(where: { Project.isSamePath($0.workspaceURL, chatFolder) }),
@@ -591,7 +599,7 @@ final class AppModel {
                 initialPrompt: submission.prompt, initialAttachments: submission.attachments,
                 connection: submission.connection, projectID: submission.projectID,
                 providerOptions: submission.providerOptions,
-                selectsSession: submission.selectsTask, parentTaskID: submission.parentTaskID,
+                selectsSession: submission.selectsTask, windowID: submission.windowID, parentTaskID: submission.parentTaskID,
                 takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit,
                 registersProject: submission.registersProject
             )
@@ -605,7 +613,7 @@ final class AppModel {
             initialPrompt: submission.prompt, initialAttachments: submission.attachments,
             connection: submission.connection, projectID: submission.projectID,
             sourceFolder: folder, providerOptions: submission.providerOptions,
-            selectsSession: submission.selectsTask, parentTaskID: submission.parentTaskID,
+            selectsSession: submission.selectsTask, windowID: submission.windowID, parentTaskID: submission.parentTaskID,
             takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit,
             registersProject: submission.registersProject
         )
@@ -634,6 +642,7 @@ final class AppModel {
         sourceFolder: URL? = nil,
         providerOptions: [String: String] = [:],
         selectsSession: Bool = true,
+        windowID: UUID? = nil,
         parentTaskID: UUID? = nil,
         takesDraftWorkspace: Bool = false,
         holdsInitialPrompt: Bool = false,
@@ -679,7 +688,7 @@ final class AppModel {
                 titleOrigin: titleOrigin ?? (initialPrompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
                     ? .provisional
                     : .manual),
-                selectsSession: selectsSession,
+                selectsSession: false,
                 providerOptions: providerOptions,
                 connection: connection,
                 projectID: project?.id,
@@ -688,6 +697,7 @@ final class AppModel {
                 parentTaskID: parentTaskID
             )
             createdSessionID = session.id
+            if selectsSession, !splitWindows.takes(session.id, startedIn: windowID) { store.selectedSessionID = session.id }
             let marked = sentByPerson && startsAskingForSuggestions.insert(session.id).inserted
             defer { if marked { startsAskingForSuggestions.remove(session.id) } }
             if takesDraftWorkspace { handOffDraftWorkspace(to: session.id) }
@@ -921,15 +931,18 @@ final class AppModel {
     }
 
     func isSessionVisible(_ id: UUID) -> Bool {
-        guard !taskWindowIDs.isEmpty, let selected = store.selectedSessionID else { return false }
-        if selected == id { return true }
-        let workspace = taskWorkspaces.state(for: selected)
-        return workspace.panels.trailingSurfaceID == "sideChat" && workspace.sideChatSessionID == id
+        splitWindows.shown(in: taskWindowIDs).contains { window in
+            guard let selected = window === splits ? store.selectedSessionID : window.focusedSessionID else { return false }
+            if selected == id { return true }
+            let workspace = taskWorkspaces.state(for: selected)
+            return workspace.panels.trailingSurfaceID == "sideChat" && workspace.sideChatSessionID == id
+        }
     }
 
     func isSessionDrawn(_ id: UUID) -> Bool {
-        isSessionVisible(id) || (!taskWindowIDs.isEmpty && splits.maximizedPane == nil
-            && splits.activeSplit?.sessionIDs.contains(id) == true)
+        isSessionVisible(id) || splitWindows.shown(in: taskWindowIDs).contains {
+            $0.maximizedPane == nil && $0.activeSplit?.sessionIDs.contains(id) == true
+        }
     }
 
     private func contextualDraft(_ draft: CodexComposerDraft, for sessionID: UUID) throws -> CodexComposerDraft {
@@ -3048,7 +3061,7 @@ final class AppModel {
         agentTools?.releaseAgentTools(for: session.id)
         connectorScopeBySessionID.removeValue(forKey: session.id)
         await closing?.value
-        splits.removeSession(session.id)
+        splitWindows.removeSession(session.id)
         do {
             switch removal {
             case let .archive(providerArchived):
@@ -4625,7 +4638,8 @@ final class AppModel {
             || runningShellCommandBySessionID[id] != nil
             || composerDrafts.tasks.existingDraft(for: id).map { !$0.snapshot.isEmpty } == true
             || !followUps.queue(for: id).isEmpty
-            || store.selectedSessionID == id || splits.focusedSessionID == id || splits.groupedSessionIDs.contains(id)
+            || store.selectedSessionID == id
+            || splitWindows.stores.contains { $0.focusedSessionID == id || $0.groupedSessionIDs.contains(id) }
             || isHeld(task, by: TaskBlocker.holdingOffActions) || unarchivingSessionIDs.contains(id)
     }
 
@@ -5435,7 +5449,7 @@ final class AppModel {
         pullRequestDetails.stop()
         composerDrafts.persistNow()
         taskWorkspaces.persistNow()
-        splits.persistNow()
+        splitWindows.persistNow()
         await StateFileWriter.shared.flushed()
         await simulators.stopForQuit()
         taskWorkspaces.persistNow()

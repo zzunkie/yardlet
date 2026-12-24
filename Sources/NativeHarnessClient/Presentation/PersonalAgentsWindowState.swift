@@ -12,12 +12,14 @@ final class PersonalAgentsWindowState {
     }
     var showsDetails = false
     @ObservationIgnored private let model: AppModel
+    @ObservationIgnored private let ownSplits: SplitStore?
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored private let providers: [PersonalAgentProvider]?
 
     init(model: AppModel, center: PersonalAgentCenter, providers: [PersonalAgentProvider]? = nil,
-         defaults: UserDefaults = .yardlet) {
+         splits: SplitStore? = nil, defaults: UserDefaults = .yardlet) {
         self.model = model
+        ownSplits = splits
         self.center = center
         self.providers = providers
         self.defaults = defaults
@@ -29,12 +31,13 @@ final class PersonalAgentsWindowState {
         return defaults.string(forKey: PersonalAgentNotificationPreference.accountKey) != nil
     }
 
+    private var splits: SplitStore { ownSplits ?? model.splits }
     var accounts: [AccountChoice] { model.connections.choices(for: [.codex]) }
     var accountTitle: String? { accounts.first { $0.id == accountID }?.title }
 
     var isWanted: Bool {
-        isExpanded || model.splits.tabs.contains { $0.personalAgent != nil }
-            || model.splits.splits.contains { $0.agent != nil }
+        isExpanded || splits.tabs.contains { $0.personalAgent != nil }
+            || splits.splits.contains { $0.agent != nil }
     }
 
     var loadKey: String {
@@ -80,7 +83,7 @@ final class PersonalAgentsWindowState {
         guard isWanted, !Task.isCancelled else { return }
         if let providers {
             await center.connect(sourceKey: loadKey, providers: providers)
-            if let shown = model.splits.shownPersonalAgent, !Task.isCancelled { await show(shown) }
+            if let shown = splits.shownPersonalAgent, !Task.isCancelled { await show(shown) }
             return
         }
         let codex = model.runtimeSelections.selectedURL(for: .codex)
@@ -103,7 +106,7 @@ final class PersonalAgentsWindowState {
         guard !Task.isCancelled, center.sourceKey == key, center.hasLoaded, center.failure == nil else { return }
         model.notePersonalAgentsRead(accountChoiceID: account?.id ?? AppModel.hermesOnlyPersonalAgents,
                                      hasAgents: !center.agents.isEmpty)
-        if let shown = model.splits.shownPersonalAgent { await show(shown) }
+        if let shown = splits.shownPersonalAgent { await show(shown) }
     }
 
     func reconnect() {

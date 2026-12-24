@@ -38,6 +38,13 @@ struct SplitSnapshot: Codable, Equatable, Sendable {
 protocol SplitRepository {
     func load() -> SplitSnapshot?
     func save(_ snapshot: SplitSnapshot)
+    func window(_ number: Int) -> any SplitRepository
+    func remove()
+}
+
+extension SplitRepository {
+    func window(_ number: Int) -> any SplitRepository { number == 1 ? self : InMemorySplitRepository() }
+    func remove() {}
 }
 
 @MainActor
@@ -83,6 +90,16 @@ struct FileSplitRepository: SplitRepository {
 
     func save(_ snapshot: SplitSnapshot) {
         StateFile.save(fileURL) { try JSONEncoder().encode(snapshot) }
+    }
+
+    func window(_ number: Int) -> any SplitRepository {
+        guard number > 1 else { return self }
+        let name = "\(fileURL.deletingPathExtension().lastPathComponent)-\(number).\(fileURL.pathExtension)"
+        return FileSplitRepository(fileURL: fileURL.deletingLastPathComponent().appending(path: name))
+    }
+
+    func remove() {
+        StateFile.save(fileURL) { nil }
     }
 }
 
@@ -209,8 +226,9 @@ final class SplitStore {
     private(set) var selection: WindowItem
     private(set) var slots: [WindowTabSlot]
     private var maximizedPaneID: UUID?
+    nonisolated let id = UUID()
 
-    @ObservationIgnored private let repository: any SplitRepository
+    @ObservationIgnored private var repository: any SplitRepository
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored private var publishedSessionID: UUID?
     @ObservationIgnored private var hasSavedSelection: Bool
@@ -264,6 +282,10 @@ final class SplitStore {
         case let .session(id): id
         case .split: activeSplit?.focusedSessionID
         }
+    }
+
+    func shows(_ sessionID: UUID) -> Bool {
+        focusedSessionID == sessionID || activeSplit?.pane(hosting: sessionID) != nil
     }
 
     var shownPersonalAgent: PersonalAgentIdentity? {
@@ -849,6 +871,17 @@ final class SplitStore {
         let pinned = slots.filter(\.isPinned).map(\.item)
         repository.save(SplitSnapshot(splits: splits, selection: selection, tabs: tabs,
                                       pinnedTabs: pinned.isEmpty ? nil : pinned, savedAt: now()))
+    }
+
+    func save(to repository: any SplitRepository) {
+        self.repository = repository
+        persistNow()
+    }
+
+    func stopSaving() {
+        pendingSave?.cancel()
+        pendingSave = nil
+        repository = InMemorySplitRepository()
     }
 
     private func item(showing sessionID: UUID) -> WindowItem {

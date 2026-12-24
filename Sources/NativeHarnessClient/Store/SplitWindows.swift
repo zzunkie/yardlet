@@ -1,0 +1,130 @@
+import Foundation
+import Observation
+
+@MainActor
+@Observable
+final class SplitWindows {
+    private(set) var front: SplitStore
+    private(set) var stores: [SplitStore]
+    @ObservationIgnored var onFocusedSessionChange: (_ id: UUID?, _ isInFront: Bool) -> Void = { _, _ in }
+    @ObservationIgnored private let repository: any SplitRepository
+    @ObservationIgnored private var isRestored = false
+    @ObservationIgnored private var used: [UUID] = []
+
+    init(repository: any SplitRepository) {
+        self.repository = repository
+        let first = SplitStore(repository: repository)
+        front = first
+        stores = [first]
+        follow(first)
+    }
+
+    private func follow(_ splits: SplitStore) {
+        splits.onFocusedSessionChange = { [weak self, weak splits] id in
+            guard let self, let splits else { return }
+            self.onFocusedSessionChange(id, splits === self.front)
+        }
+    }
+
+    func adopt(selection: UUID?, knownSessionIDs: Set<UUID>, isFinal: Bool) {
+        if isFinal { isRestored = true }
+        for splits in stores {
+            splits.adopt(selection: splits === front ? selection : nil, knownSessionIDs: knownSessionIDs, isFinal: isFinal)
+        }
+    }
+
+    func restore(knownSessionIDs: Set<UUID>, fallbackSessionID: UUID?) {
+        isRestored = true
+        for splits in stores {
+            splits.restore(knownSessionIDs: knownSessionIDs,
+                           fallbackSessionID: splits === front ? fallbackSessionID : nil)
+        }
+    }
+
+    func openSaved() {
+        while repository.window(stores.count + 1).load() != nil {
+            add(SplitStore(repository: repository.window(stores.count + 1)))
+        }
+    }
+
+    func open() -> SplitStore {
+        let number = stores.count + 1
+        repository.window(number).remove()
+        repository.window(number + 1).remove()
+        let splits = SplitStore(repository: repository.window(number))
+        add(splits)
+        if isRestored { splits.adopt(selection: nil, knownSessionIDs: [], isFinal: true) }
+        splits.persistNow()
+        use(splits)
+        return splits
+    }
+
+    private func add(_ splits: SplitStore) {
+        follow(splits)
+        stores.append(splits)
+    }
+
+    func close(_ splits: SplitStore) {
+        guard stores.count > 1, let index = stores.firstIndex(where: { $0 === splits }) else { return }
+        stores.remove(at: index)
+        splits.onFocusedSessionChange = nil
+        splits.stopSaving()
+        used.removeAll { $0 == splits.id }
+        for number in index..<stores.count { stores[number].save(to: repository.window(number + 1)) }
+        repository.window(stores.count + 1).remove()
+        guard front === splits else { return }
+        use(used.reversed().lazy.compactMap { id in self.stores.first { $0.id == id } }.first ?? stores[0])
+    }
+
+    func use(_ splits: SplitStore) {
+        guard isOpen(splits) else { return }
+        used.removeAll { $0 == splits.id }
+        used.append(splits.id)
+        guard splits !== front else { return }
+        front = splits
+        onFocusedSessionChange(splits.focusedSessionID, true)
+    }
+
+    func useWindow(showing sessionID: UUID) {
+        guard !front.shows(sessionID), let splits = stores.first(where: { $0.shows(sessionID) }) else { return }
+        use(splits)
+    }
+
+    func isOpen(_ splits: SplitStore) -> Bool { stores.contains { $0 === splits } }
+
+    func number(of splits: SplitStore) -> Int? { stores.firstIndex { $0 === splits }.map { $0 + 1 } }
+
+    func shown(in windowIDs: Set<UUID>) -> [SplitStore] {
+        guard !windowIDs.isEmpty else { return [] }
+        let own = stores.filter { windowIDs.contains($0.id) }
+        return own.isEmpty ? [front] : own
+    }
+
+    func takes(_ sessionID: UUID, startedIn windowID: UUID?) -> Bool {
+        guard let windowID, windowID != front.id else { return false }
+        stores.first { $0.id == windowID }?.activate(.session(sessionID))
+        return true
+    }
+
+    func neighbors(of sessionID: UUID) -> Set<UUID> {
+        Set(stores.flatMap { $0.split(containing: sessionID)?.sessionIDs ?? [] })
+    }
+
+    var onScreenSessionIDs: [UUID] {
+        var seen: Set<UUID> = []
+        return stores.flatMap { $0.activeSplit?.sessionIDs ?? [$0.focusedSessionID].compactMap(\.self) }
+            .filter { seen.insert($0).inserted }
+    }
+
+    func removeSession(_ id: UUID) {
+        for splits in stores { splits.removeSession(id) }
+    }
+
+    func removeRemoteHost(_ hostID: String) {
+        for splits in stores { splits.removeRemoteHost(hostID) }
+    }
+
+    func persistNow() {
+        for splits in stores { splits.persistNow() }
+    }
+}

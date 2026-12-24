@@ -155,7 +155,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             try? await store.loadArchivedSessions()
         }
         func matches() -> [(session: SessionRecord, entry: SessionToolText.TaskEntry)] {
-            let neighbors = Set(splits.split(containing: caller.hostTaskID)?.sessionIDs ?? [])
+            let neighbors = splitWindows.neighbors(of: caller.hostTaskID)
             let onScreen = sessionToolOnScreenIDs()
             var listed: [(session: SessionRecord, archived: Bool)] = sidebarSessions.map { ($0, false) }
             if let host = store.sessions.first(where: { $0.id == caller.hostTaskID }),
@@ -233,7 +233,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     func sessionToolOnScreenIDs() -> Set<UUID> {
-        var ids = Set(splits.activeSplit?.sessionIDs ?? [])
+        var ids = Set(splitWindows.onScreenSessionIDs)
         if let selected = store.selectedSessionID { ids.insert(selected) }
         return ids
     }
@@ -285,7 +285,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                             .invalidArguments, retry: .withChanges)
         }
         let isArchived = archivedRecord != nil
-        let neighbors = Set(splits.split(containing: caller.hostTaskID)?.sessionIDs ?? [])
+        let neighbors = splitWindows.neighbors(of: caller.hostTaskID)
         var details = SessionToolText.entry(
             session, projectName: project(for: session)?.name,
             detail: isArchived ? nil : taskAttentionDetails[session.id],
@@ -587,7 +587,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
 
     func sessionToolIsPastProject(_ target: SessionRecord, caller: SessionToolCaller) -> Bool {
         let neighbors = SessionToolPolicy.splitNeighborsShareProject
-            && splits.split(containing: caller.hostTaskID)?.sessionIDs.contains(target.id) == true
+            && splitWindows.neighbors(of: caller.hostTaskID).contains(target.id)
         let sameProject = caller.projectID != nil && project(for: target)?.id == caller.projectID
         return !sameProject && !neighbors
     }
