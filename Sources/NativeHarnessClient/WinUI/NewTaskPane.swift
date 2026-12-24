@@ -44,11 +44,12 @@ final class NewTaskPane {
     private let home: NewTaskHomeFrame
     private var bottom: StackPanel { home.bottom }
     private let hero = StackPanel()
-    private let heroTitle = NewTaskTitle()
+    let heroTitle = NewTaskTitle()
     private let sendButton = ComposerParts.sendButton(name: L10n.string("Start task"))
     private let starting = ProgressRing()
+    private let failure = NewTaskFailure()
     private let guidance = NewTaskGuidance()
-    private let accountLine = ComposerParts.label("", size: 12)
+    private let accountLine = ComposerParts.label("", size: 12, weight: 400)
     private var startingAccount: AccountAssignment?
     private let signInRow: SignInRow
     private var harnesses: [HarnessKind] = []
@@ -196,6 +197,8 @@ final class NewTaskPane {
             guard let self, let options = self.optionsNow() else { return nil }
             return (self.draft, options.input)
         }
+        card.leading.spacing = NewTaskParts.chipSpacing
+        card.extras.children.append(failure.view)
         guidance.onManageHarnesses = { [weak self] in self?.onManageHarnesses?() }
         card.extras.children.append(guidance.view)
         card.extras.sizeChanged.addHandler { [weak self] _, args in
@@ -637,17 +640,19 @@ final class NewTaskPane {
         card.leading.children.clear()
         attachments.show(policy: options?.input)
         card.leading.children.append(attachments.plusButton)
-        let folder = controls.folders.map { folders in
-            NewTaskParts.folderControl(folders.all, chosen: folders.chosen) { [weak self] in self?.start(in: $0) }
-        }
-        for control in [harnessControl(), harness.map(accountControl), folder].compactMap({ $0 }) {
-            chips.hold(for: control.flyout)
-            card.leading.children.append(control)
+        if let folders = controls.folders {
+            let folder = NewTaskParts.folderControl(folders.all, chosen: folders.chosen) { [weak self] in self?.start(in: $0) }
+            chips.hold(for: folder.flyout)
+            card.leading.children.append(folder)
         }
         if let choice = controls.worktree {
             card.leading.children.append(NewTaskParts.worktreeControl(startsInNew: choice) { [weak self] in
                 self?.startInNewWorktree($0)
             })
+        }
+        for control in [harnessControl(), harness.map(accountControl)].compactMap({ $0 }) {
+            chips.hold(for: control.flyout)
+            card.leading.children.append(control)
         }
         if let options { for control in chips.leading(options) { card.leading.children.append(control) } }
         card.trailing.children.clear()
@@ -676,11 +681,12 @@ final class NewTaskPane {
     }
 
     private func showDraftNotice() {
-        guard draft.notice == nil, draft.creationFailed else { return card.showNotice(draft.notice) }
+        card.showNotice(draft.notice)
+        guard draft.notice == nil, draft.creationFailed else { return failure.hide() }
         let harness = draft.harness, message = draft.creationError
-        card.showNotice(message ?? L10n.string("The task could not start. Your draft is still here."),
-                        report: .problem(surface: .home, harness: harness, failure: .init(kind: "taskStart"), message: message),
-                        reportPublicly: { WindowsProblemReport.open(harness: harness, message: message) })
+        failure.show(message ?? L10n.string("The task could not start. Your draft is still here."),
+                     report: .problem(surface: .home, harness: harness, failure: .init(kind: "taskStart"), message: message),
+                     reportPublicly: { WindowsProblemReport.open(harness: harness, message: message) })
     }
 
     private var automaticAccountLine: String? {

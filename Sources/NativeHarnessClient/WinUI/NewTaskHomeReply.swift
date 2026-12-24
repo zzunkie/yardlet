@@ -123,7 +123,7 @@ final class NewTaskHomeReplyPane {
     private func drawHeader(_ line: Header) {
         header.children.clear()
         header.columnDefinitions.clear()
-        SidebarStyle.columns(header, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star,
+        SidebarStyle.columns(header, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.star,
                                       SidebarStyle.auto, SidebarStyle.auto])
         header.children.append(ComposerParts.glyph(Self.replyGlyph, size: 11, color: WindowsTheme.accent))
         if let icon = HarnessIcon.element(for: line.harness, size: 14) {
@@ -132,24 +132,22 @@ final class NewTaskHomeReplyPane {
             header.children.append(icon)
         }
         let title = ComposerParts.label(line.title, size: 14, color: WindowsTheme.text, weight: 600)
-        title.maxWidth = 360
+        HomeRows.shareRoom(of: header, name: title, column: 2)
         try? Grid.setColumn(title, 2)
         header.children.append(title)
         let facts = ComposerParts.label(([place] + (line.status.map { [$0] } ?? [])).joined(separator: " · "),
                                         size: 12, weight: 400)
         try? Grid.setColumn(facts, 3)
         header.children.append(facts)
-        let open = ComposerParts.iconButton(Self.openGlyph, name: L10n.string("Open task"), size: 12,
-                                            foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        open.click.addHandler { [weak self] _, _ in
+        let open = MailParts.iconButton(Self.openGlyph, name: L10n.string("Open task")) { [weak self] in
             guard let self, let id = self.sessionID else { return }
             self.onOpen(id)
         }
         try? Grid.setColumn(open, 4)
         header.children.append(open)
-        let close = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: L10n.string("Close preview"), size: 11,
-                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        close.click.addHandler { [weak self] _, _ in self?.onClose() }
+        let close = MailParts.iconButton(ComposerParts.Glyph.remove, name: L10n.string("Close preview")) { [weak self] in
+            self?.onClose()
+        }
         try? Grid.setColumn(close, 5)
         header.children.append(close)
         try? AutomationProperties.setName(header, L10n.string("Conversation preview"))

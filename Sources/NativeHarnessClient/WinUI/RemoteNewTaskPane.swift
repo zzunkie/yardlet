@@ -27,7 +27,7 @@ final class RemoteNewTaskPane {
     private let attachments: ComposerAttachments
     private let recent = NewTaskRecentTasks()
     private let home: NewTaskHomeFrame
-    private let heroTitle = NewTaskTitle()
+    let heroTitle = NewTaskTitle()
     private let accountLine = TextBlock()
     private let refusal = TextBlock()
     private let worktree = CheckBox()
@@ -183,6 +183,7 @@ final class RemoteNewTaskPane {
         accountLine.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
         accountLine.visibility = .collapsed
         card.extras.children.append(accountLine)
+        card.leading.spacing = NewTaskParts.chipSpacing
 
         worktree.content = ComposerParts.label(L10n.string("New worktree"), size: 12, color: WindowsTheme.text, weight: 400)
         worktree.minWidth = 0

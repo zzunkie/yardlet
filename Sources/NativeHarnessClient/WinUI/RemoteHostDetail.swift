@@ -29,6 +29,7 @@ final class RemoteHostDetail {
     var railFrame: RailFrame { rail.frame }
     private let terminal: TaskTerminalPanel
     private let newTask: RemoteNewTaskPane
+    var newTaskTitle: NewTaskTitle { newTask.heroTitle }
     private let placeholder = StackPanel()
     private let placeholderText = TextBlock()
     private let placeholderRefusal = TextBlock()

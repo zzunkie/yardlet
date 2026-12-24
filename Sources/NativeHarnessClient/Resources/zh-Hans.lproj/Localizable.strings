@@ -4721,7 +4721,6 @@
 "Connect automatically" = "自动连接";
 "Reconnect to %@" = "重新连接到 %@";
 "Can't start tasks on this computer" = "无法在这台电脑上启动任务";
-"Start on" = "运行位置";
 "Show this computer's tasks" = "显示这台电脑的任务";
 "Hide this computer's tasks" = "隐藏这台电脑的任务";
 "Sign out of %@" = "退出 %@ 登录";

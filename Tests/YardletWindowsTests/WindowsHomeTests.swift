@@ -164,4 +164,19 @@ extension WindowsHomeTests {
             [line("a", [60, 12]), line("b", [90, 40], runsOut: ["90.0": now])], limit: 3)
         XCTAssertEqual(closest.map(\.name), ["b · 90.0", "a · 12.0", "b · 40.0"])
     }
+
+    func testALongProjectNameMakesTheTitleSmallerAndThenTaller() {
+        func form(before: Double = 300, project: Double, after: Double = 20) -> NewTaskTitleForm {
+            func widths(_ share: Double) -> NewTaskTitleForm.Widths {
+                .init(before: before * share, project: project * share, after: after * share, clear: project == 0 ? 0 : 24)
+            }
+            return .fitting(large: widths(1), small: widths(0.8), in: 600)
+        }
+        XCTAssertEqual(form(project: 200), .large)
+        XCTAssertEqual(form(project: 380), .small)
+        XCTAssertEqual(form(project: 500), .two)
+        XCTAssertEqual(form(project: 720), .three)
+        XCTAssertEqual(form(project: 760, after: 0), .two)
+        XCTAssertEqual(form(before: 900, project: 0, after: 0), .small)
+    }
 }

@@ -49,9 +49,6 @@ final class MainWindow {
     private var hostActions: [String: TaskActions] = [:]
     private var shownHost: String?
     private var shownReviewID: UUID?
-    private let hostFrame = Grid()
-    private let hostContent = Border()
-    private var placedContent: UIElement?
     private let hostPicker = NewTaskHostPicker()
     private var pickerGeneration = 0
     private var pickerChosen: DesktopHostID?
@@ -190,7 +187,7 @@ final class MainWindow {
             settings: { [weak self] in self?.showSettings() },
             connectAnother: { [weak self] in self?.showSettings(connecting: true) })
         self.sidebar = sidebar
-        makeHostFrame()
+        hostPicker.onPick = { [weak self] host in self?.showNewTask(on: host) }
         let header = makeHeader()
         self.header = header
         let titles = Grid()
@@ -762,13 +759,8 @@ final class MainWindow {
         shownItem = .home
         homeWorkspace.show()
         header?.showHome(homeWorkspace.sidePanel)
-        if directory.hosts.isEmpty {
-            stopPicker()
-            setBody(homeWorkspace.view)
-        } else {
-            setBody(hostFrame, content: homeWorkspace.view)
-            followPicker(chosen: .local)
-        }
+        setBody(homeWorkspace.view)
+        if directory.hosts.isEmpty { stopPicker() } else { followPicker(chosen: .local) }
         shown = .newTask
         sidebar?.choose(.home)
         newTask.show()
@@ -899,21 +891,13 @@ final class MainWindow {
         }
     }
 
-    private func setBody(_ element: UIElement, content: UIElement? = nil) {
-        if placedContent !== content {
-            hostContent.child = nil
-            placedContent = nil
-        }
+    private func setBody(_ element: UIElement) {
         isSplitShown = element === panes.area.view
         if !isSplitShown { panes.leaveGuests() }
         chrome?.body.child = element
         showMail(element === mail?.view)
         showCalendar(element === calendar?.view)
         if element !== agentScreen?.view, !panes.holdsAgent || !isSplitShown { agentScreen?.hide() }
-        if let content, placedContent !== content {
-            hostContent.child = content
-            placedContent = content
-        }
     }
 
     private func showMail(_ shows: Bool) {
@@ -1095,16 +1079,11 @@ final class MainWindow {
         newTask?.focus()
     }
 
-    private func makeHostFrame() {
-        for height in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 1, gridUnitType: .star)] {
-            let row = RowDefinition()
-            row.height = height
-            hostFrame.rowDefinitions.append(row)
+    private func newTaskTitle(on host: DesktopHostID) -> NewTaskTitle? {
+        switch host {
+        case .local: newTask?.heroTitle
+        case let .remote(hostID): hostDetails[hostID]?.newTaskTitle
         }
-        hostFrame.children.append(hostPicker.view)
-        try? Grid.setRow(hostContent, 1)
-        hostFrame.children.append(hostContent)
-        hostPicker.onPick = { [weak self] host in self?.showNewTask(on: host) }
     }
 
     private func followPicker(chosen: DesktopHostID) {
@@ -1123,13 +1102,13 @@ final class MainWindow {
             }
         }
         hostPicker.show(hosts, chosen: chosen)
-        hostPicker.view.visibility = hosts.count > 1 ? .visible : .collapsed
+        hostPicker.place(under: newTaskTitle(on: chosen))
     }
 
     private func stopPicker() {
         pickerGeneration += 1
         pickerChosen = nil
-        hostPicker.view.visibility = .collapsed
+        hostPicker.hide()
     }
 
     private func showNewTask(on host: DesktopHostID) {
@@ -1168,7 +1147,7 @@ final class MainWindow {
         leaveHome()
         if let shownHost, shownHost != hostID { hostDetails[shownHost]?.hide() }
         shownHost = hostID
-        setBody(hostFrame, content: detail.view)
+        setBody(detail.view)
         shown = .remote
         detail.show()
     }
