@@ -30,6 +30,27 @@ final class WindowsTaskErrorTests: XCTestCase {
         XCTAssertNil(PaymentRefusal([unpaid], harness: .claudeCode, notices: nil))
     }
 
+    func testALimitCardIsDrawnAgainWhenAnotherAccountCanGoOn() throws {
+        let suite = "yardlet-limit-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let folder = URL(filePath: "C:/work/shop", directoryHint: .isDirectory)
+        let task = SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: folder, title: "Badges")
+        let other = ProviderConnection(id: "other", name: "Work", harness: .claudeCode, providerID: nil, homePath: "home",
+                                       credentialSelector: nil)
+        let runtimes = RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false, loadsPersistedSelections: false)
+        let store = ProviderConnectionStore()
+        func state(_ others: [ProviderConnection], canContinue: Bool = true, card: UUID?) -> LimitState {
+            LimitState(TaskProviderNotices(canContinue: canContinue, accounts: {
+                UsageLimitAccounts(session: task, store: store, runtimeSelections: runtimes, others: others)
+            }), card: card, refusal: nil)
+        }
+        let card = UUID()
+        XCTAssertNotEqual(state([], card: card), state([other], card: card))
+        XCTAssertEqual(state([], canContinue: false, card: card), state([other], canContinue: false, card: card))
+        XCTAssertEqual(state([], card: nil), state([other], card: nil))
+    }
+
     func testButtonsGoOntoMoreLinesWhereTheyDoNotFit() {
         func lines(_ widths: [Double], in width: Double) -> [Range<Int>] {
             WrappingRow.lines(of: widths, spacing: 8, in: width)

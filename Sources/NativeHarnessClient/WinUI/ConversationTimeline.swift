@@ -622,17 +622,20 @@ private extension ConversationTurn {
     }
 }
 
-private struct LimitState: Equatable {
+struct LimitState: Equatable {
     let card: UUID?
     let canContinue: Bool
+    let offersAccounts: Bool
     let autoContinueResetsAt: Date?
     let switchError: String?
     let refusal: PaymentRefusal?
 
+    @MainActor
     init(_ notices: TaskProviderNotices?, card: UUID?, refusal: PaymentRefusal?) {
         self.card = card
         self.refusal = refusal
         canContinue = notices?.canContinue == true
+        offersAccounts = card != nil && canContinue && notices?.accounts()?.others.isEmpty == false
         autoContinueResetsAt = notices?.autoContinueResetsAt
         switchError = notices?.switchError
     }

@@ -190,6 +190,7 @@ final class TaskConversationPane {
             let presentation = session.map(conversations.presentation(of:))
             let error = session.flatMap { TaskErrorCard.Reading(of: $0, in: model, notices: notices) }
             _ = session.map { model.isAttached($0.id) }
+            _ = LimitState(notices, card: presentation?.limitCardEntryID, refusal: nil)
             return (session, presentation, error,
                     session.flatMap { PaymentRefusal([presentation?.turns.last?.outcome?.error?.message, error?.message],
                                                      harness: $0.harness, notices: notices) },
