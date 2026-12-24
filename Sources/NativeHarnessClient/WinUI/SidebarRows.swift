@@ -298,7 +298,7 @@ final class SidebarTaskRow {
         return actions.rowFacts(of: self.isSplit ? self.drawn?.members.map(\.id) ?? [] : [self.id], isTask: !self.isSplit)
     }
     private var drawn: State?
-    private weak var actions: TaskActions?
+    private(set) weak var actions: TaskActions?
     private var readingAhead: Task<Void, Never>?
     let id: UUID
     let isSplit: Bool
@@ -362,7 +362,17 @@ final class SidebarTaskRow {
             open(id)
         }
         offerMenu(actions, id: id, family: family)
+        if !isSplit { actions?.drag?.offer(on: grid, within: item) { [weak self] in self?.dragStart } }
     }
+
+    private var dragStart: TaskDrag.Start? {
+        guard let drawn else { return nil }
+        let harness: HarnessKind? = if case let .harness(kind) = drawn.mark { kind } else { nil }
+        return .init(subject: .listedTask(id), preview: .init(title: drawn.title, harness: harness))
+    }
+
+    var depth: Int { drawn?.place?.depth ?? 0 }
+    var memberIDs: Set<UUID> { Set(drawn?.members.map(\.id) ?? []) }
 
     func offerMenu(_ actions: TaskActions?, id: UUID,
                    family: @escaping @MainActor () -> TaskActions.Family? = { nil }) {

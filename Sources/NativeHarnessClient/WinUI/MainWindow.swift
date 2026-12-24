@@ -21,6 +21,7 @@ final class MainWindow {
     private var chrome: WindowChrome?
     private let tabRow = WindowTabRow()
     private let history = HistoryButtons()
+    private lazy var drag = TaskDrag(root: root, log: log)
     private var activityButton: ActivityButton?
     private var externalAgentApprovals: ExternalAgentApprovals?
     private var tabsGeneration = 0
@@ -136,6 +137,7 @@ final class MainWindow {
             self.appImport?.present(over: self.root)
         }
 
+        actions.drag = drag
         let hosts = SidebarHostSource(
             directory: directory, localName: ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows",
             actions: { [weak self] hostID in self?.hostTaskActions(hostID) })
@@ -149,6 +151,8 @@ final class MainWindow {
         }
         actions.onMovedToProject = { [weak sidebar] project in sidebar?.expand(project) }
         actions.hoverCard = SidebarHoverCard { [weak self] in self?.root }
+        sidebar.takeDrags(drag)
+        connectDrag()
         actions.manageAccounts = { [weak self] in self?.showAccounts(of: $0, adding: false) }
         actions.openInNewTab = { [weak self] in self?.openInNewTab(.session($0)) }
         actions.openSplitInNewTab = { [weak self] in self?.openInNewTab(.split($0)) }
@@ -610,6 +614,41 @@ final class MainWindow {
         commands.togglePinned = { splits.togglePinned(split.id) }
         if !members.isEmpty { commands.archive = { actions.archive(split) } }
         return commands
+    }
+
+    private func connectDrag() {
+        drag.onStart = { [weak self] in self?.actions.hoverCard?.dismiss() }
+        drag.targets.geometry = { [weak self] in self?.dropGeometry() ?? WindowDropGeometry() }
+        drag.targets.drop = { [weak self] in self?.drop($0, on: $1, in: $2) }
+    }
+
+    private func dropGeometry() -> WindowDropGeometry {
+        var geometry = WindowDropGeometry()
+        if showsTabs { geometry.windowTabs = tabRow.dropStrip(in: root) }
+        guard shown != .other, model.splits.selection != .home else { return geometry }
+        geometry.panes = panes.dropPanes(in: root)
+        if panes.drawing == nil, let body = chrome?.body, let frame = TaskDrag.frame(of: body, in: root) {
+            geometry.panes = [.init(paneID: nil, sessionID: shown == .task ? surface.sessionID : nil, frame: frame)]
+        }
+        return geometry
+    }
+
+    private func drop(_ subject: WindowDragSubject, on place: TaskDrag.Place, in geometry: WindowDropGeometry) {
+        guard let task = subject.task, model.store.sessions.contains(where: { $0.id == task }) else { return }
+        switch place {
+        case let .window(.windowTabs(index)):
+            model.splits.openInOwnTab(task, before: geometry.windowTabs?.id(before: index) as? WindowItem)
+        case let .window(.pane(pane, direction)):
+            model.splits.place(task, beside: pane, direction: direction, pinned: selectedSession?.isPinned ?? false)
+        case let .window(.swapPane(pane)): model.splits.swap(task, withPane: pane)
+        case .window(.panelTabs): return
+        case let .split(id): model.splits.add(task, to: id)
+        case let .nest(parent, _, _): return actions.nest(task, under: parent)
+        case let .project(project): return actions.move(task, to: project)
+        case .newProject: return actions.makeProject(from: task)
+        }
+        followPanes()
+        focusShownPane()
     }
 
     private func openInNewTab(_ item: WindowItem) {

@@ -42,9 +42,9 @@ final class RemoteHostTabBar {
         follow()
     }
 
-    func open(_ item: WindowItem) {
+    func open(_ item: WindowItem, before: WindowItem? = nil) {
         guard isVisitable(item) else { return }
-        tabs.open(item, shown: current)
+        tabs.open(item, before: before, shown: current)
         select(item)
     }
 

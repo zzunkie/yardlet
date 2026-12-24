@@ -215,8 +215,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Mac's reading (`SidebarProjection`, `SidebarTaskIndicatorProjection`), followed through Observation; a row whose
   state changes is redrawn in place and a list is filled again only when its rows change. A task's and a project's
   menus are the Mac's, with Show in File Explorer for Show in Finder and the row menu's Hide or Show nested sessions
-  and moves among the families (`WinUI/TaskActions.swift`, `TaskNesting`), and without opening in
-  the side panel or dragging a row onto another. New project, in Move to project, names the project and its
+  and moves among the families (`WinUI/TaskActions.swift`, `TaskNesting`). A row dragged
+  onto another goes under it, or beside it when dropped at its edge; dropped on a project's name it moves there, and on
+  the Projects title it makes a project (`WinUI/SidebarDrops.swift`). New project, in Move to project, names the project and its
   folders first (`WinUI/NewProjectDialog.swift`); the search narrows by titles and project
   names. The foot of the sidebar is the Mac's (`WinUI/SidebarAccountFooter.swift`): the person's name with the account
   menu (`SidebarAccountMenu`, without the lines for what only the Mac has), Send Feedback, and a gear that opens
@@ -449,7 +450,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   hides and shows cards, and Alt+click folds or opens them all. The Changes card has the pull request's details from
   `PullRequestDetailCenter`, as on the Mac (`WinUI/RailPullRequest.swift`). An agent opens its conversation beside the task and
   a background command its output (see below). While the rail is off screen, or a card of running work is hidden,
-  a bar above the message box says how many run and unfolds into their list (`WinUI/BackgroundTasksTray.swift`). Dragging cards and a paired computer's rail are missing.
+  a bar above the message box says how many run and unfolds into their list (`WinUI/BackgroundTasksTray.swift`).
+  Dragging cards is missing.
 - **Subagents.** A subagent in a conversation has the Mac's card (`WinUI/ConversationAgentCard.swift`): its state,
   input and output, and buttons that open its conversation, move it to the background and stop it. Conversations and
   outputs open in the side panel in place of Review or Files, which come back when they close
@@ -474,7 +476,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   focus, Ctrl+Alt+Enter maximizes a pane, Ctrl+Alt+W closes one, and dragging the line between panes resizes them
   (`SplitPaneSizes`). The split view's name in the title bar renames, pins or ends it, or archives its tasks. A paired
   computer's task opens in its own tab instead. The sidebar lists a split view as one row in place of its tasks' rows,
-  with their state and the Mac's menu (`SidebarProjection`). Dragging a task into a split view is missing.
+  with their state and the Mac's menu (`SidebarProjection`). A task's row can be dragged onto a split view's row, between the
+  window's tabs or onto a half of the task or pane on screen, which opens it there (`WinUI/TaskDrag.swift`). Dragging a
+  tab into a pane, or a pane by its header, is missing.
 - **Back and forward.** The buttons at the start of the title bar (`WinUI/HistoryButtons.swift`), Alt+Left and
   Alt+Right, and a mouse's back and forward buttons go through the tasks shown in the current tab, from
   `SplitStore`'s history. On a page such as Settings, back returns to the task.

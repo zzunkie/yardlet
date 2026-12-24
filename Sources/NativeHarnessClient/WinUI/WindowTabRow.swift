@@ -73,6 +73,14 @@ final class WindowTabRow {
 
     var interactive: [FrameworkElement] { [scroller, add] }
 
+    func dropStrip(in root: UIElement) -> WindowDropGeometry.Strip? {
+        guard let frame = TaskDrag.frame(of: view, in: root) else { return nil }
+        let shown = drawing.tabs.compactMap { tab in
+            elements[tab.id].flatMap { TaskDrag.frame(of: $0.view, in: root) }.map { (tab.id, $0) }
+        }
+        return .init(frame: frame, tabs: shown.map(\.1), ids: shown.map { AnyHashable($0.0) })
+    }
+
     func show(_ next: Drawing) {
         guard next != drawing else { return }
         let before = drawing.selection

@@ -29,6 +29,15 @@ final class SplitTaskPanes {
         frames.values.first { $0.surface === surface }?.header
     }
 
+    func dropPanes(in root: UIElement) -> [WindowDropGeometry.Pane] {
+        guard let drawing else { return [] }
+        return frames.compactMap { id, pane in
+            TaskDrag.frame(of: pane.view, in: root).map {
+                .init(paneID: id, sessionID: drawing.split.panes.first { $0.id == id }?.sessionID, frame: $0)
+            }
+        }
+    }
+
     func setPaused(_ paused: Bool) {
         for surface in surfaces { surface.setPaused(paused) }
     }

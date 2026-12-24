@@ -24,6 +24,7 @@ final class RemoteHostWindow {
     private var keys: TaskKeys?
     private lazy var palette = CommandPalettePane(log: log)
     private let tabs: RemoteHostTabBar
+    private lazy var drag = TaskDrag(root: root, log: log)
     private lazy var placement = WindowPlacement(window: window, key: DesktopWindowPlacement.remoteWindowKey,
                                                  keepsPosition: false)
     private var loggedTaskCount: Int?
@@ -60,6 +61,7 @@ final class RemoteHostWindow {
                                   windowHandle: windowHandle)
         actions.manageAccounts = { [weak self] in self?.showAccounts(of: $0) }
         actions.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
+        actions.drag = drag
         footer.onRemove = { [weak self] in
             guard let self else { return }
             let remove = onRemove
@@ -73,6 +75,7 @@ final class RemoteHostWindow {
         sidebar.onChoose = { [weak self] place in self?.show(place) }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
         self.sidebar = sidebar
+        connectDrag(sidebar, actions)
         let header = TaskHeader(actions: actions)
         self.header = header
         let chrome = WindowChrome(header: header.view, leading: tabs.history.view) { [weak header, tabs] in
@@ -110,6 +113,24 @@ final class RemoteHostWindow {
         model.followHostSummary()
         followTasks()
         detail.show()
+    }
+
+    private func connectDrag(_ sidebar: TaskSidebar, _ actions: TaskActions) {
+        sidebar.takeDrags(drag)
+        drag.targets.geometry = { [weak self] in
+            guard let self, self.tabs.isShown else { return WindowDropGeometry() }
+            return WindowDropGeometry(windowTabs: self.tabs.row.dropStrip(in: self.root))
+        }
+        drag.targets.drop = { [weak self, weak actions] subject, place, geometry in
+            guard let self, let task = subject.task else { return }
+            switch place {
+            case let .window(.windowTabs(index)):
+                self.tabs.open(.session(task), before: geometry.windowTabs?.id(before: index) as? WindowItem)
+            case let .nest(parent, _, _): actions?.nest(task, under: parent)
+            case let .project(project): actions?.move(task, to: project)
+            case .window, .split, .newProject: return
+            }
+        }
     }
 
     private func connectTabs() {

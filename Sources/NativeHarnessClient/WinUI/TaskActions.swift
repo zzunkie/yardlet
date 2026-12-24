@@ -60,6 +60,7 @@ final class TaskActions {
     }
 
     var hoverCard: SidebarHoverCard?
+    var drag: TaskDrag?
 
     func readAhead(_ id: UUID) { model?.prefetchSavedConversation(of: id) }
 

@@ -1,0 +1,331 @@
+import Foundation
+import UWP
+import WindowsFoundation
+import WinUI
+
+@MainActor
+final class TaskDrag {
+    enum Place: Equatable {
+        case window(WindowDropTarget)
+        case nest(under: UUID?, row: UUID, TaskNesting.Drop)
+        case project(Project)
+        case newProject
+        case split(UUID)
+    }
+
+    struct Spot: Equatable {
+        enum Shape: Equatable {
+            case area(radius: Double)
+            case row
+            case line
+        }
+
+        let place: Place
+        let frame: CGRect
+        let shape: Shape
+    }
+
+    struct Start {
+        let subject: WindowDragSubject
+        let preview: WindowDragPreview
+    }
+
+    struct Targets {
+        var geometry: @MainActor () -> WindowDropGeometry = { WindowDropGeometry() }
+        var sidebar: @MainActor (_ task: UUID, _ point: CGPoint) -> Spot? = { _, _ in nil }
+        var drop: @MainActor (WindowDragSubject, Place, WindowDropGeometry) -> Void = { _, _, _ in }
+    }
+
+    var targets = Targets()
+    var onStart: @MainActor () -> Void = {}
+    private(set) var isDragging = false
+    let root: Grid
+    let log: QAEventLog
+    private let layer: TaskDragLayer
+    private var press: (start: Start, at: CGPoint, source: UIElement)?
+    private var spot: Spot?
+    private static let slop: Double = 6
+#if DEBUG
+    private var offers: [(view: FrameworkElement, start: @MainActor () -> Start?)] = []
+    private let checkFile = QABackground.isOn ? ProcessInfo.processInfo.environment["YARDLET_DRAG_QA"] : nil
+#endif
+
+    init(root: Grid, log: QAEventLog) {
+        self.root = root
+        self.log = log
+        layer = TaskDragLayer(root: root)
+        root.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, self.isDragging, let args, args.key == .escape else { return }
+            args.handled = true
+            self.cancel()
+        }
+#if DEBUG
+        followCheck()
+#endif
+    }
+
+    func offer(on element: FrameworkElement, within item: UIElement? = nil, start: @escaping @MainActor () -> Start?) {
+        element.pointerPressed.addHandler { [weak self] sender, args in self?.pressed(sender as? UIElement, args, start) }
+        element.pointerReleased.addHandler { [weak self] _, args in self?.released(args) }
+        element.pointerCaptureLost.addHandler { [weak self] _, _ in self?.cancel() }
+        for part in [element, item].compactMap(\.self) {
+            part.pointerMoved.addHandler { [weak self] _, args in self?.moved(args) }
+        }
+#if DEBUG
+        if checkFile != nil { offers.append((element, start)) }
+#endif
+    }
+
+    func begin(_ start: Start, at point: CGPoint) {
+        isDragging = true
+        log.write("task drag: \(start.preview.title)")
+        onStart()
+        move(start.subject, preview: start.preview, to: point)
+    }
+
+    func move(_ subject: WindowDragSubject, preview: WindowDragPreview, to point: CGPoint) {
+        guard isDragging else { return }
+        let next = spot(for: subject, at: point, in: targets.geometry())
+        if next?.place != spot?.place { log.write("task drag over: \(Self.words(next?.place))") }
+        spot = next
+        layer.show(preview, at: point, over: next)
+    }
+
+    func end(_ subject: WindowDragSubject) {
+        guard isDragging else { return }
+        let place = spot?.place
+        cancel()
+        guard let place else { return log.write("task drag: dropped nowhere") }
+        log.write("task drag: dropped on \(Self.words(place))")
+        targets.drop(subject, place, targets.geometry())
+    }
+
+    func cancel() {
+        let source = press?.source, wasDragging = isDragging
+        press = nil
+        isDragging = false
+        spot = nil
+        layer.hide()
+        if wasDragging { try? source?.releasePointerCaptures() }
+    }
+
+    static func frame(of element: FrameworkElement, in root: UIElement) -> CGRect? {
+        guard element.actualWidth > 0, element.actualHeight > 0,
+              let corner = try? element.transformToVisual(root)?.transformPoint(Point(x: 0, y: 0)) else { return nil }
+        return CGRect(x: Double(corner.x), y: Double(corner.y), width: element.actualWidth, height: element.actualHeight)
+    }
+
+    private func pressed(_ source: UIElement?, _ args: PointerRoutedEventArgs?, _ start: @MainActor () -> Start?) {
+        press = nil
+        guard !isDragging, let source, let args, args.pointer?.pointerDeviceType != .touch, !TaskKeys.isControlDown,
+              let point = try? args.getCurrentPoint(root), point.properties.isLeftButtonPressed, let start = start() else { return }
+        press = (start, Self.place(point.position), source)
+    }
+
+    private func moved(_ args: PointerRoutedEventArgs?) {
+        guard let press, let args, let point = try? args.getCurrentPoint(root) else { return }
+        guard point.properties.isLeftButtonPressed else { return cancel() }
+        let place = Self.place(point.position)
+        if !isDragging {
+            guard hypot(place.x - press.at.x, place.y - press.at.y) > Self.slop else { return }
+            guard (try? press.source.capturePointer(args.pointer)) == true else {
+                self.press = nil
+                return
+            }
+            begin(press.start, at: place)
+        } else {
+            move(press.start.subject, preview: press.start.preview, to: place)
+        }
+        args.handled = true
+    }
+
+    private func released(_ args: PointerRoutedEventArgs?) {
+        guard let press, isDragging else {
+            self.press = nil
+            return
+        }
+        if let args, let point = try? args.getCurrentPoint(root) {
+            move(press.start.subject, preview: press.start.preview, to: Self.place(point.position))
+        }
+        args?.handled = true
+        end(press.start.subject)
+    }
+
+    private func spot(for subject: WindowDragSubject, at point: CGPoint, in geometry: WindowDropGeometry) -> Spot? {
+        if case let .listedTask(task) = subject, let spot = targets.sidebar(task, point) { return spot }
+        guard let target = geometry.target(for: subject, at: point) else { return nil }
+        switch target {
+        case let .windowTabs(index):
+            guard let strip = geometry.windowTabs else { return nil }
+            let x = strip.tabs.indices.contains(index) ? strip.tabs[index].minX : strip.tabs.last?.maxX ?? strip.frame.minX
+            return Spot(place: .window(target), frame: CGRect(x: x - 1.25, y: strip.frame.maxY - 29, width: 2.5, height: 22),
+                        shape: .line)
+        case let .pane(id, edge):
+            guard let pane = geometry.panes.first(where: { $0.paneID == id }) else { return nil }
+            return Spot(place: .window(target), frame: Self.half(of: pane.frame, at: edge).insetBy(dx: 4, dy: 4),
+                        shape: .area(radius: 6))
+        case let .swapPane(id):
+            guard let pane = geometry.panes.first(where: { $0.paneID == id }) else { return nil }
+            return Spot(place: .window(target), frame: pane.frame.insetBy(dx: 4, dy: 4), shape: .area(radius: 6))
+        case .panelTabs:
+            return nil
+        }
+    }
+
+    static func half(of frame: CGRect, at edge: SplitDirection) -> CGRect {
+        let width = frame.width / 2, height = frame.height / 2
+        return switch edge {
+        case .left: CGRect(x: frame.minX, y: frame.minY, width: width, height: frame.height)
+        case .right: CGRect(x: frame.midX, y: frame.minY, width: width, height: frame.height)
+        case .up: CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height)
+        case .down: CGRect(x: frame.minX, y: frame.midY, width: frame.width, height: height)
+        }
+    }
+
+    private static func place(_ point: Point) -> CGPoint { CGPoint(x: Double(point.x), y: Double(point.y)) }
+
+    private static func words(_ place: Place?) -> String {
+        switch place {
+        case let .window(.windowTabs(index)): "tab \(index)"
+        case let .window(.pane(_, edge)): "a pane's \(edge.rawValue) half"
+        case .window(.swapPane): "a pane's middle"
+        case .window(.panelTabs): "the side panel's tabs"
+        case let .nest(parent, _, drop): parent == nil ? "the top level (\(drop))" : "a row (\(drop))"
+        case let .project(project): "project \(project.name)"
+        case .newProject: "a new project"
+        case .split: "a split view's row"
+        case nil: "nothing"
+        }
+    }
+}
+
+#if DEBUG
+extension TaskDrag {
+    private func followCheck() {
+        guard let checkFile else { return }
+        let lines = {
+            (try? String(contentsOfFile: checkFile, encoding: .utf8))?.split(whereSeparator: \.isNewline).map(String.init) ?? []
+        }
+        var done = lines().count
+        Task { [weak self] in
+            while let self {
+                let all = lines()
+                for line in all.dropFirst(done) { await self.act(line) }
+                done = max(done, all.count)
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
+    }
+
+    private func act(_ line: String) async {
+        let words = line.split(separator: " "), numbers = words.compactMap { Double($0) }
+        guard numbers.count == 4, let end = words.last else { return log.write("task drag check: no \(line)") }
+        func place(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: x * root.actualWidth, y: y * root.actualHeight) }
+        let from = place(numbers[0], numbers[1]), to = place(numbers[2], numbers[3])
+        guard let start = offers.last(where: { Self.frame(of: $0.view, in: root)?.contains(from) == true })?.start() else {
+            return log.write("task drag check: nothing to drag there")
+        }
+        begin(start, at: from)
+        for step in 1...6 {
+            let part = Double(step) / 6
+            move(start.subject, preview: start.preview,
+                 to: CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
+            try? await Task.sleep(for: .milliseconds(60))
+        }
+        guard end != "hold" else {
+            try? await Task.sleep(for: .seconds(4))
+            return cancel()
+        }
+        end == "drop" ? self.end(start.subject) : cancel()
+    }
+}
+#endif
+
+@MainActor
+final class TaskDragLayer {
+    private let root: Grid
+    private let view = Grid()
+    private let mark = Border()
+    private let chip = Border()
+    private let content = StackPanel()
+    private var shown: WindowDragPreview?
+    private var drawnSpot: TaskDrag.Spot?
+
+    init(root: Grid) {
+        self.root = root
+        view.isHitTestVisible = false
+        for part in [mark, chip] {
+            part.horizontalAlignment = .left
+            part.verticalAlignment = .top
+            view.children.append(part)
+        }
+        chip.height = 28
+        chip.maxWidth = 260
+        chip.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
+        chip.cornerRadius = ConversationStyle.corners(7)
+        chip.background = WindowsTheme.elevated.brush
+        chip.borderBrush = WindowsTheme.separator.brush
+        chip.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        content.orientation = .horizontal
+        content.spacing = 7
+        chip.child = content
+        mark.visibility = .collapsed
+    }
+
+    func show(_ preview: WindowDragPreview, at point: CGPoint, over spot: TaskDrag.Spot?) {
+        if shown == nil {
+            try? Grid.setColumnSpan(view, max(1, Int32(root.columnDefinitions.size)))
+            try? Grid.setRowSpan(view, max(1, Int32(root.rowDefinitions.size)))
+            root.children.append(view)
+        }
+        if shown != preview { fill(preview) }
+        chip.margin = Thickness(left: point.x + 12, top: point.y + 8, right: 0, bottom: 0)
+        guard spot != drawnSpot else { return }
+        drawnSpot = spot
+        guard let spot else { return mark.visibility = .collapsed }
+        draw(spot)
+    }
+
+    func hide() {
+        guard shown != nil else { return }
+        shown = nil
+        drawnSpot = nil
+        mark.visibility = .collapsed
+        var index: UInt32 = 0
+        if root.children.indexOf(view, &index) { root.children.removeAt(index) }
+    }
+
+    private func fill(_ preview: WindowDragPreview) {
+        shown = preview
+        content.children.clear()
+        if let icon = preview.harness.flatMap({ HarnessIcon.element(for: $0, size: 14) }) {
+            icon.verticalAlignment = .center
+            content.children.append(icon)
+        }
+        let title = SidebarStyle.label(preview.title, size: 12.5, color: WindowsTheme.text)
+        title.maxWidth = 216
+        content.children.append(title)
+    }
+
+    private func draw(_ spot: TaskDrag.Spot) {
+        mark.visibility = .visible
+        mark.margin = Thickness(left: spot.frame.minX, top: spot.frame.minY, right: 0, bottom: 0)
+        mark.width = spot.frame.width
+        mark.height = spot.frame.height
+        let outline: Double, radius: Double
+        switch spot.shape {
+        case let .area(corners):
+            (outline, radius) = (1.5, corners)
+            mark.background = WindowsTheme.dropFill.brush
+        case .row:
+            (outline, radius) = (0, SidebarStyle.rowCornerRadius)
+            mark.background = WindowsTheme.selectedFill.brush
+        case .line:
+            (outline, radius) = (0, 1.25)
+            mark.background = WindowsTheme.accent.brush
+        }
+        mark.borderBrush = WindowsTheme.dropBorder.brush
+        mark.borderThickness = Thickness(left: outline, top: outline, right: outline, bottom: outline)
+        mark.cornerRadius = ConversationStyle.corners(radius)
+    }
+}

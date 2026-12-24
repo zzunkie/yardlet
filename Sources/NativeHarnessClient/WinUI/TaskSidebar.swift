@@ -703,6 +703,23 @@ final class TaskSidebar {
         pullRequests?.rowsChanged()
     }
 
+    var managesProjects: Bool { source.managesProjects }
+
+    func session(_ id: UUID) -> SessionRecord? { source.listedSessions.first { $0.id == id } }
+
+    func projectMoves(of session: SessionRecord) -> TaskProjectMove.Options { source.projectMoves(of: session) }
+
+    var drops: SidebarDrops {
+        var drops = SidebarDrops(viewport: scroller, layout: layout)
+        guard source.managesTasks, !isShowingActivity, query == nil else { return drops }
+        drops.rows = pinnedRows.values.filter { $0.actions === actions }
+        guard local.view.visibility == .visible else { return drops }
+        drops.rows += local.rows.values
+        drops.projects = local.projectHeaders
+        drops.projectsTitle = local.projectsTitleRow
+        return drops
+    }
+
     private func tasksInView() -> [UUID] {
         let height = scroller.viewportHeight
         let rows: [SidebarTaskRow] = if isShowingActivity {
@@ -938,6 +955,15 @@ final class SidebarTaskBody {
         let key = item.flatMap(SidebarRowKey.key)
         for list in [chats] + projects.values.map(\.list) + groups.values.map(\.list) { list.choose(key) }
     }
+
+    var projectHeaders: [SidebarDrops.Header] {
+        layout.sections.compactMap { section in
+            guard let project = section.group.project, let shown = projects[section.disclosureKey] else { return nil }
+            return .init(project: project, view: shown.header)
+        }
+    }
+
+    var projectsTitleRow: FrameworkElement? { projectsTitle.visibility == .visible ? projectsTitle : nil }
 
     func reveal(_ item: WindowItem) {
         if let key = SidebarProjection.disclosureKey(holding: item, in: layout), disclosure.isCollapsed(key) {

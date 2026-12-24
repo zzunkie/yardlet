@@ -35,6 +35,8 @@ enum WindowsTheme {
     static let onAccent = ThemeColor(light: .gray(1), dark: .gray(0))
     static let accentPointerOver = accentColor(light: 0.9, dark: 0.9)
     static let accentPressed = accentColor(light: 0.8, dark: 0.8)
+    static let dropFill = accentColor(light: 0.12, dark: 0.12)
+    static let dropBorder = accentColor(light: 0.6, dark: 0.6)
     static let composerFocusBorder = accentColor(light: 0.32, dark: 0.38)
     static let composerFocusHalo = accentColor(light: 0.07, dark: 0.11)
 
