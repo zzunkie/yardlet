@@ -13,4 +13,21 @@ enum HarnessIcon {
         icon.height = size
         return icon
     }
+
+    static func tile(for harness: HarnessKind, size: Double) -> Border {
+        let tile = Border()
+        tile.width = size
+        tile.height = size
+        tile.background = WindowsTheme.subtleFill.brush
+        tile.cornerRadius = ConversationStyle.corners((size * 0.24).rounded())
+        tile.verticalAlignment = .center
+        if let logo = element(for: harness, size: size) {
+            tile.child = logo
+        } else {
+            let mark = ConversationStyle.icon("\u{E756}", size: (size * 0.44).rounded(), brush: WindowsTheme.accent.brush)
+            mark.horizontalAlignment = .center
+            tile.child = mark
+        }
+        return tile
+    }
 }

@@ -6,7 +6,7 @@ import WinUI
 struct SettingsPage {
     var body: UIElement
     var head: UIElement?
-    var hasLineBelowHead = false
+    var lineBelowHead: Border?
     var headPlaces: Set<String> = []
     var foot: UIElement?
     var footPlaces: Set<String> = []
@@ -21,6 +21,7 @@ final class SettingsPageFrame {
     private let headTitle = SettingsPageFrame.heading()
     private let head = Border()
     private let headHolder = Border()
+    private let headLine = Border()
     private let column = StackPanel()
     private let body = Border()
     private let foot = Border()
@@ -49,8 +50,10 @@ final class SettingsPageFrame {
         headColumn.padding = Thickness(left: inset, top: inset, right: inset, bottom: 12)
         headColumn.children.append(headTitle)
         headColumn.children.append(headHolder)
-        head.child = headColumn
-        head.borderBrush = WindowsTheme.separator.brush
+        let headParts = StackPanel()
+        headParts.children.append(headColumn)
+        headParts.children.append(headLine)
+        head.child = headParts
         foot.maxWidth = Self.pageWidth
         foot.padding = Thickness(left: inset, top: 0, right: inset, bottom: 8)
 
@@ -97,10 +100,10 @@ final class SettingsPageFrame {
         headTitle.text = section.title
         title.visibility = isFixed ? .collapsed : .visible
         head.visibility = isFixed ? .visible : .collapsed
-        head.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: page.hasLineBelowHead ? 1 : 0)
-        column.padding = Thickness(left: inset, top: isFixed ? page.hasLineBelowHead ? 8 : 0 : inset, right: inset,
+        column.padding = Thickness(left: inset, top: isFixed ? page.lineBelowHead == nil ? 0 : 8 : inset, right: inset,
                                    bottom: page.foot == nil ? 2 * inset : 16)
         headHolder.child = page.head
+        headLine.child = page.lineBelowHead
         body.child = page.body
         scrollsFoot = isLow
         foot.child = nil

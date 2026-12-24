@@ -64,11 +64,17 @@ final class HarnessInstaller {
 
 @MainActor
 enum HarnessInstallDialog {
-    private static let width: Double = 440
+    private static let width: Double = 476
 
     static func show(_ descriptor: HarnessDescriptor, options: [CLIInstallOption], in owner: FrameworkElement,
                      install: @escaping @MainActor (CLIInstallOption) -> Void) {
-        let dialog = AccountDialogs.dialog(title: L10n.format("Install %@", descriptor.displayName), in: owner)
+        let title = L10n.format("Install %@", descriptor.displayName)
+        let dialog = AccountDialogs.dialog(title: title, in: owner)
+        let heading = TextBlock()
+        heading.text = title
+        heading.verticalAlignment = .center
+        dialog.title = ConversationStyle.row([HarnessIcon.tile(for: descriptor.id, size: 32), heading], spacing: 12)
+        try? AutomationProperties.setName(dialog, title)
         let content = StackPanel()
         content.spacing = 14
         content.width = width
@@ -100,18 +106,13 @@ enum HarnessInstallDialog {
 
     private static func choices(_ options: [CLIInstallOption],
                                 choose: @escaping @MainActor (CLIInstallOption) -> Void) -> StackPanel {
-        let panel = StackPanel()
-        panel.children.append(SettingsGroup.text(L10n.string("Install with")))
-        let buttons = options.enumerated().map { index, option in
-            let button = RadioButton()
-            button.content = option.title
-            button.groupName = "harness-install"
-            button.isChecked = index == 0
-            button.checked.addHandler { _, _ in choose(option) }
-            return button
+        let label = SettingsGroup.text(L10n.string("Install with"))
+        label.verticalAlignment = .center
+        let tools = ChoiceSegments.make(named: L10n.string("Install with"), options: options.map { ($0.id, $0.title) },
+                                        selected: options.first?.id ?? "") { id in
+            if let option = options.first(where: { $0.id == id }) { choose(option) }
         }
-        panel.children.append(ConversationStyle.row(buttons, spacing: 16))
-        return panel
+        return ConversationStyle.row([label, tools], spacing: 12)
     }
 
     private static func commandBox(_ option: CLIInstallOption) -> (box: Border, command: TextBlock) {

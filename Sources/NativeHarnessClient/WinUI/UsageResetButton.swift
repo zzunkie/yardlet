@@ -31,7 +31,8 @@ final class UsageResetButton {
         words = ConversationStyle.text("", size: placement == .limitCard ? ConversationStyle.calloutSize : AccountListStyle.noteSize,
                                        selectable: false, wraps: false)
         words.foreground = (placement == .limitCard ? WindowsTheme.text : WindowsTheme.accentText).brush
-        let mark = ComposerParts.glyph(ComposerParts.Glyph.retry, size: 9, color: WindowsTheme.accent)
+        if placement == .accountLimits { words.fontWeight = UWP.FontWeight(weight: 500) }
+        let mark = ComposerParts.glyph(ComposerParts.Glyph.retry, size: 10.5, color: WindowsTheme.accent)
         let content: UIElement = placement == .limitCard ? words : ConversationStyle.row([mark, words], spacing: 4)
         let button = ConversationStyle.plainButton(content, name: "") {}
         try? ToolTipService.setToolTip(button, L10n.string("Use a reset to restore this account's usage limits now"))
@@ -137,19 +138,23 @@ final class UsageResetButton {
                     L10n.string("Trying again sends the same request, so no more than one reset is used.")))
             }
         }
+        let last = Grid()
+        last.columnSpacing = 12
+        SidebarStyle.columns(last, [SidebarStyle.star, SidebarStyle.auto])
         if let url = shown.resets?.purchaseURL {
             let buy = ConversationStyle.plainButton(Self.words(L10n.string("Buy an instant reset…"), WindowsTheme.accentText),
                                                     name: L10n.string("Buy an instant reset…")) {
                 WindowsBrowser.openLink(url)
             }
-            buy.horizontalAlignment = .left
+            buy.verticalAlignment = .center
             try? ToolTipService.setToolTip(buy, L10n.string(
                 "Not a banked reset: buying one resets your limits at once. You pay on ChatGPT."))
-            card.children.append(buy)
+            last.children.append(buy)
         }
         let actions = ConversationStyle.row(actions(shown), spacing: 8)
-        actions.horizontalAlignment = .right
-        card.children.append(actions)
+        try? Grid.setColumn(actions, 1)
+        last.children.append(actions)
+        card.children.append(last)
     }
 
     private func actions(_ shown: UsageResetConfirmationState) -> [UIElement] {

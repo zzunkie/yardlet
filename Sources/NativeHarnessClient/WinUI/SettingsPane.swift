@@ -195,7 +195,12 @@ final class SettingsPane {
 
     private func page(for section: SettingsSection) -> SettingsPage {
         if let page = pages[section] { return page }
-        let page = section == .keyboardShortcuts ? shortcuts.page : SettingsPage(body: panel(for: section))
+        let page = switch section {
+        case .keyboardShortcuts: shortcuts.page
+        case .accounts: accounts.page
+        case .harnesses: harnesses.page
+        default: SettingsPage(body: panel(for: section))
+        }
         pages[section] = page
         return page
     }
@@ -209,10 +214,6 @@ final class SettingsPane {
             panel.children.append(appearance.view)
         case .notifications:
             panel.children.append(notifications.view)
-        case .accounts:
-            panel.children.append(accounts.view)
-        case .harnesses:
-            panel.children.append(harnesses.view)
         case .cliUpdates:
             panel.children.append(cliUpdates.view)
         case .usage:
@@ -660,6 +661,17 @@ final class SettingsGroup {
     static func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
         let button = ConversationStyle.compactButton(title)
         button.click.addHandler { _, _ in action() }
+        return button
+    }
+
+    static func glyphButton(_ glyph: String, name: String) -> Button {
+        let button = ConversationStyle.compactButton()
+        button.content = ComposerParts.glyph(glyph, size: 12, color: WindowsTheme.text)
+        button.minHeight = SettingsStyle.headControlHeight
+        button.minWidth = SettingsStyle.headControlHeight
+        button.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
+        try? AutomationProperties.setName(button, name)
+        try? ToolTipService.setToolTip(button, name)
         return button
     }
 }

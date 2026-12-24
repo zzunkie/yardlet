@@ -10,6 +10,7 @@ final class AddAccountDialog {
     private let windowHandle: @MainActor () -> UInt64
     private let log: QAEventLog
     private let harnesses: [HarnessKind]
+    private let isGiven: Bool
     private let dialog = ContentDialog()
     private let choices = WrappingRow(spacing: 4)
     private let provider = ComboBox()
@@ -17,6 +18,8 @@ final class AddAccountDialog {
     private let folder = SettingsGroup.text("")
     private let linkNote = SettingsGroup.text("")
     private let problem = SettingsGroup.text("")
+    private let advanced = StackPanel()
+    private let caret = ConversationStyle.caret(isOpen: false, size: 9)
     private var useNew: Button?
     private var addition: AccountAddition
     private var onSignIn: @MainActor (ProviderConnection) -> Void = { _ in }
@@ -27,7 +30,9 @@ final class AddAccountDialog {
         self.log = log
         self.windowHandle = windowHandle
         let harnesses = AccountAddition.harnesses(runtimeSelections: model.runtimeSelections)
-        self.harnesses = harness.map { [$0] } ?? harnesses
+        let given = harness.map { [$0] }
+        self.harnesses = given ?? harnesses
+        isGiven = given != nil
         addition = AccountAddition(harness: harness ?? harnesses.first {
             model.runtimeSelections.selectedURL(for: $0) != nil
         } ?? harnesses.first ?? .codex)
@@ -38,7 +43,7 @@ final class AddAccountDialog {
         self.onSignIn = onSignIn
         self.onAdded = onAdded
         let content = StackPanel()
-        content.spacing = 14
+        content.spacing = 18
         content.width = Self.width
         try? AutomationProperties.setName(choices.view, L10n.string("Harness"))
         content.children.append(choices.view)
@@ -68,7 +73,7 @@ final class AddAccountDialog {
         Task { _ = try? await dialog.showAsync()?.get() }
     }
 
-    private func makeAdvanced() -> Expander {
+    private func makeAdvanced() -> StackPanel {
         name.header = L10n.string("Account name (optional)")
         try? AutomationProperties.setName(name, L10n.string("Account name (optional)"))
         name.textChanged.addHandler { [weak self] _, _ in
@@ -82,19 +87,33 @@ final class AddAccountDialog {
         }
         useNew = new
         folder.isTextSelectionEnabled = true
-        let inner = StackPanel()
-        inner.spacing = 10
-        for element in [name, choose, folder, new] as [UIElement] { inner.children.append(element) }
-        let advanced = Expander()
-        advanced.header = L10n.string("Advanced")
-        advanced.horizontalAlignment = .stretch
-        advanced.horizontalContentAlignment = .stretch
-        advanced.content = inner
-        return advanced
+        advanced.spacing = 14
+        advanced.padding = Thickness(left: 0, top: 12, right: 0, bottom: 0)
+        advanced.visibility = .collapsed
+        for element in [name, choose, folder, new] as [UIElement] { advanced.children.append(element) }
+        caret.width = 12
+        let title = SettingsGroup.text(L10n.string("Advanced"))
+        title.foreground = WindowsTheme.text.brush
+        let line = ConversationStyle.disclosure(ConversationStyle.row([caret, title], spacing: 6),
+                                                name: L10n.string("Advanced"), isOpen: false) { [weak self] isOpen in
+            self?.caret.glyph = isOpen ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
+            self?.advanced.visibility = isOpen ? .visible : .collapsed
+        }
+        line.minHeight = 24
+        let whole = StackPanel()
+        whole.children.append(line)
+        whole.children.append(advanced)
+        return whole
+    }
+
+    private func givenHarness(_ harness: HarnessKind) -> FrameworkElement {
+        var parts: [UIElement] = [ComposerParts.label(harness.displayName, color: WindowsTheme.text)]
+        if let logo = HarnessIcon.element(for: harness) { parts.insert(logo, at: 0) }
+        return ConversationStyle.row(parts, spacing: 8)
     }
 
     private func draw(problem words: String? = nil) {
-        choices.fill(harnesses.map { harness in
+        choices.fill(isGiven ? harnesses.map(givenHarness) : harnesses.map { harness in
             AccountChip.button(harness.displayName, harness: harness, showsTitle: true,
                                isChosen: addition.isFor(harness)) { [weak self] in self?.choose(harness) }
         })
@@ -191,14 +210,14 @@ enum AccountShareDialog {
 
 @MainActor
 enum FoundAccountRows {
+    private static let columnSpacing: Double = 12
     static func section(_ homes: [DiscoveredAccountHome],
                         add: @escaping @MainActor (DiscoveredAccountHome) -> Void) -> StackPanel {
         let section = StackPanel()
-        section.children.append(SettingsGroup.groupTitle(L10n.string("Accounts You Can Add")))
+        section.children.append(SettingsGroup.groupTitle(L10n.string("Accounts You Can Add"), isFirst: true))
         let group = SettingsGroup()
         for home in homes {
-            group.append(row(home) { add(home) }, padding: AccountListStyle.rowPadding,
-                         separatorInset: AccountListStyle.logoSize + AccountListStyle.columnSpacing)
+            group.append(row(home) { add(home) }, padding: 9, separatorInset: AccountListStyle.logoSize + columnSpacing)
         }
         section.children.append(group.view)
         return section
@@ -206,13 +225,10 @@ enum FoundAccountRows {
 
     private static func row(_ home: DiscoveredAccountHome, add: @escaping @MainActor () -> Void) -> Grid {
         let row = Grid()
-        row.columnSpacing = AccountListStyle.columnSpacing
+        row.columnSpacing = columnSpacing
         row.background = SidebarStyle.clear
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        if let logo = HarnessIcon.element(for: home.harness, size: AccountListStyle.logoSize) {
-            logo.verticalAlignment = .center
-            row.children.append(logo)
-        }
+        row.children.append(HarnessIcon.tile(for: home.harness, size: AccountListStyle.logoSize))
         let words = StackPanel()
         words.spacing = 2
         words.verticalAlignment = .center
@@ -240,18 +256,18 @@ enum AccountChip {
                        action: @escaping @MainActor () -> Void) -> Button {
         let button = Button()
         ComposerParts.styleFlat(button, rest: (isChosen ? WindowsTheme.selectedFill : WindowsTheme.subtleFill).brush)
-        button.height = ComposerParts.controlHeight
-        button.minWidth = ComposerParts.controlHeight
+        button.height = 28
+        button.minWidth = 28
         button.borderBrush = (isChosen ? WindowsTheme.strongSeparator : WindowsTheme.subtleFill).brush
         _ = button.resources?.insert("ButtonBorderBrush", button.borderBrush as Any)
         button.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         let icon = harness.flatMap { HarnessIcon.element(for: $0) }
         let label = icon == nil || showsTitle
-            ? ComposerParts.label(title, size: SettingsStyle.detailFontSize, color: WindowsTheme.text) : nil
+            ? ComposerParts.label(title, size: SettingsStyle.detailFontSize, color: WindowsTheme.text, weight: 400) : nil
         let inset: Double = label == nil ? 5 : 8
         button.padding = Thickness(left: inset, top: 0, right: inset, bottom: 0)
         if let icon, let label {
-            button.content = ConversationStyle.row([icon, label], spacing: 6)
+            button.content = ConversationStyle.row([icon, label], spacing: 4)
         } else {
             button.content = icon ?? label
         }

@@ -10,6 +10,8 @@ enum AccountListStyle {
     static let textLeading: Double = markWidth + logoSize + 2 * columnSpacing
     static let rowHeight: Double = 54
     static let rowPadding: Double = 8
+    static let cardRowHeight: Double = 68
+    static let cardPadding: Double = 12
     static let detailSize: Double = 11
     static let noteSize: Double = 10.5
     static let trailingWidth: Double = 280
@@ -180,14 +182,14 @@ final class AccountEntryView {
     private var summaries: [UIElement] = []
     private var ideal: (account: Double, trailing: Double, least: Double, rest: Double)?
 
-    init(_ entry: AccountListEntry, resetContext: UsageResetContext?, isStacked: Bool,
+    init(_ entry: AccountListEntry, resetContext: UsageResetContext?, isStacked: Bool, height: Double,
          onClosed: @escaping @MainActor () -> Void,
          perform: @escaping @MainActor (AccountRowAction, AccountChoice) -> Void) {
         self.resetContext = resetContext
         self.isStacked = isStacked
         self.onClosed = onClosed
         view.columnSpacing = AccountListStyle.columnSpacing
-        view.minHeight = AccountListStyle.rowHeight - 2 * AccountListStyle.rowPadding
+        view.minHeight = height
         view.background = SidebarStyle.clear
         SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
         if isStacked {
@@ -329,8 +331,8 @@ final class AccountEntryView {
         let mark = Self.mark(isSelected: state.isSelected)
         mark.opacity = state.isSelected || state.canChoose ? 1 : 0.5
         grid.children.append(mark)
-        if state.showsHarness, let logo = HarnessIcon.element(for: choice.harness, size: AccountListStyle.logoSize) {
-            logo.verticalAlignment = .center
+        if state.showsHarness {
+            let logo = HarnessIcon.tile(for: choice.harness, size: AccountListStyle.logoSize)
             try? Grid.setColumn(logo, 1)
             grid.children.append(logo)
         }
@@ -365,7 +367,8 @@ final class AccountEntryView {
         grid.children.append(words)
 
         let button = Button()
-        ComposerParts.styleFlat(button, radius: SettingsStyle.rowCornerRadius)
+        ComposerParts.styleFlat(button, pointerOver: SidebarStyle.clear, pressed: SidebarStyle.clear,
+                                radius: SettingsStyle.rowCornerRadius)
         button.content = grid
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
@@ -429,7 +432,7 @@ final class AccountEntryView {
     private func trailing(usage: [AccountUsageBlock], resets: [String: AccountChoice], showsBars: Bool, status: String,
                           title: String, organization: String?) -> StackPanel {
         let column = StackPanel()
-        column.spacing = 6
+        column.spacing = 8
         if !isStacked {
             column.maxWidth = showsBars ? AccountListStyle.barsWidth : AccountListStyle.trailingWidth
             column.horizontalAlignment = .right
@@ -465,7 +468,7 @@ final class AccountEntryView {
             column.children.append(words)
         }
         let button = Button()
-        ComposerParts.styleFlat(button)
+        ComposerParts.styleFlat(button, pointerOver: SidebarStyle.clear, pressed: SidebarStyle.clear)
         button.content = showsBars ? bars(block) : summary(block)
         button.horizontalAlignment = isStacked ? .stretch : .right
         button.horizontalContentAlignment = isStacked ? .stretch : .right
@@ -491,7 +494,7 @@ final class AccountEntryView {
         let end = StackPanel()
         end.spacing = 5
         end.verticalAlignment = .center
-        end.children.append(ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 8))
+        end.children.append(ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 10))
         if block.metrics.count > shown.count { end.children.append(Self.note("+\(block.metrics.count - shown.count)")) }
         let row = Grid()
         row.columnSpacing = 10
@@ -519,7 +522,7 @@ final class AccountEntryView {
             more.verticalAlignment = .center
             pieces.append(more)
         }
-        pieces.append(ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 8))
+        pieces.append(ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 10))
 
         let resets = Self.note("")
         resets.textAlignment = .right
@@ -551,7 +554,7 @@ final class AccountEntryView {
         words.children.append(ConversationStyle.row([ConversationStyle.spinner(size: 10), line], spacing: 5))
     }
 
-    private static func run(_ words: String, _ color: ThemeColor) -> Run {
+    static func run(_ words: String, _ color: ThemeColor) -> Run {
         let run = Run()
         run.text = words
         run.foreground = color.brush
@@ -665,6 +668,7 @@ final class AccountListRows {
             slots = entries.indices.map {
                 Slot(place: places[$0], entry: entries[$0], holder: holders[$0], row: rows[$0])
             }
+            slots.forEach(showSelection)
             onDrawn(entries)
             return
         }
@@ -675,6 +679,7 @@ final class AccountListRows {
             slots[index].entry = entries[index]
             slots[index].row = row
             slots[index].holder.child = row.view
+            showSelection(slots[index])
             if let focused {
                 try? view.updateLayout()
                 row.focus(focused)
@@ -684,9 +689,17 @@ final class AccountListRows {
         if changed { onDrawn(entries) }
     }
 
+    private func showSelection(_ slot: Slot) {
+        guard style != .settings else { return }
+        let isSelected = if case let .row(state) = slot.entry { state.isSelected } else { false }
+        slot.holder.background = (isSelected ? WindowsTheme.selectedFill : ConversationStyle.clear).brush
+    }
+
     private func makeRow(_ entry: AccountListEntry) -> AccountEntryView {
-        AccountEntryView(entry, resetContext: resetContext, isStacked: style == .narrowCards, onClosed: onClosed,
-                         perform: perform)
+        AccountEntryView(entry, resetContext: resetContext, isStacked: style == .narrowCards,
+                         height: style == .settings ? AccountListStyle.rowHeight - 2 * AccountListStyle.rowPadding
+                            : AccountListStyle.cardRowHeight - 2 * AccountListStyle.cardPadding,
+                         onClosed: onClosed, perform: perform)
     }
 
     private func group(_ rows: [AccountEntryView], _ places: [Place]) -> [Border] {
@@ -712,152 +725,12 @@ final class AccountListRows {
                 column.children.append(frame)
             }
             let holder = Border()
-            holder.padding = Thickness(left: 12, top: 10, right: 12, bottom: 10)
+            let padding = AccountListStyle.cardPadding
+            holder.padding = Thickness(left: padding, top: padding, right: padding, bottom: padding)
+            holder.cornerRadius = ConversationStyle.corners(10)
             holder.child = row.view
             card.children.append(holder)
             return holder
         }
-    }
-}
-
-@MainActor
-enum AccountLimits {
-    private static let width: Double = 420
-
-    static func checked(_ date: Date) -> String {
-        L10n.format("Last checked: %@", date.formatted(date: .abbreviated, time: .shortened))
-    }
-
-    static func view(title: String, block: AccountUsageBlock) -> StackPanel {
-        let column = StackPanel()
-        column.width = width
-        column.spacing = 12
-        let heading = SettingsGroup.text(L10n.string("Account limits"), isTitle: true)
-        heading.fontWeight = UWP.FontWeight(weight: 600)
-        column.children.append(heading)
-        let name = SettingsGroup.text(title)
-        name.isTextSelectionEnabled = true
-        column.children.append(name)
-        let rows = StackPanel()
-        rows.spacing = 10
-        for metric in block.metrics { rows.children.append(row(metric)) }
-        let scroller = ScrollViewer()
-        scroller.content = rows
-        scroller.maxHeight = 390
-        scroller.verticalScrollBarVisibility = .auto
-        scroller.horizontalScrollBarVisibility = .disabled
-        column.children.append(scroller)
-        if let checkedAt = block.checkedAt { column.children.append(SettingsGroup.text(checked(checkedAt))) }
-        return column
-    }
-
-    private static func row(_ metric: AccountUsageMetric) -> UIElement {
-        let window = AccountLimitWindow(metric: metric)
-        let tint = window.isNearlySpent ? ComposerParts.orange : WindowsTheme.text
-        let names = Grid()
-        names.columnSpacing = 12
-        SidebarStyle.columns(names, [SidebarStyle.star, SidebarStyle.auto])
-        let name = SidebarStyle.label(window.name, size: SettingsStyle.detailFontSize)
-        names.children.append(name)
-        let value = SidebarStyle.label(metric.detail, size: SettingsStyle.detailFontSize, color: tint)
-        try? Grid.setColumn(value, 1)
-        names.children.append(value)
-
-        let row = StackPanel()
-        row.spacing = 4
-        row.children.append(names)
-        if let percent = window.remainingPercent { row.children.append(LimitBar.make(percent / 100, tint: tint)) }
-        var words = [window.name, metric.detail]
-        if let date = window.resetsAt {
-            let reset = L10n.format("Resets %@", date.formatted(date: .abbreviated, time: .shortened))
-            words.append(reset)
-            let line = SettingsGroup.text(reset)
-            line.fontSize = AccountListStyle.detailSize
-            row.children.append(line)
-        }
-        try? AutomationProperties.setName(row, words.joined(separator: ", "))
-        return row
-    }
-
-    static func total(_ metric: AccountUsageMetric) -> UIElement {
-        let names = Grid()
-        names.columnSpacing = 8
-        SidebarStyle.columns(names, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        let size = SettingsStyle.detailFontSize
-        let parts = [SidebarStyle.label(metric.label, size: size, color: WindowsTheme.text),
-                     SidebarStyle.label(metric.evidence.displayName, size: size, color: WindowsTheme.tertiaryText),
-                     SidebarStyle.label(metric.detail, size: size)]
-        for (column, part) in parts.enumerated() {
-            try? Grid.setColumn(part, Int32(column))
-            names.children.append(part)
-        }
-        let row = StackPanel()
-        row.spacing = 4
-        row.children.append(names)
-        if let used = metric.usedFraction {
-            row.children.append(LimitBar.make(1 - used, tint: used >= 0.9 ? ComposerParts.orange : WindowsTheme.accent))
-            if let date = metric.resetsAt {
-                let line = SettingsGroup.text(L10n.format("Resets %@", date.formatted(date: .abbreviated, time: .shortened)))
-                line.fontSize = AccountListStyle.detailSize
-                row.children.append(line)
-            }
-        }
-        try? AutomationProperties.setName(row, metric.label + ", " + AccountUsageAccessibilityProjection.value(for: metric))
-        return row
-    }
-
-    static func bars(_ metrics: [AccountUsageMetric]) -> Grid {
-        bars(metrics.map { metric in
-            let window = AccountLimitWindow(metric: metric)
-            return (window, metric.detail.isEmpty ? window.accountRemainingText : metric.detail)
-        })
-    }
-
-    static func pace(_ window: AccountLimitWindow, runsOutAt: Date) -> String {
-        [L10n.format("At the last hour's pace this limit runs out %@.", ProviderNoticeText.resetTime(runsOutAt)),
-         window.resetsAt.map { L10n.format("Resets %@", ProviderNoticeText.resetTime($0)) }]
-            .compactMap { $0 }.joined(separator: "\n")
-    }
-
-    static func bars(_ windows: [(window: AccountLimitWindow, value: String)], runsOutAt: [String: Date] = [:],
-                     now: Date = Date()) -> Grid {
-        let grid = Grid()
-        grid.columnSpacing = 10
-        grid.rowSpacing = 4
-        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        for (index, entry) in windows.enumerated() {
-            let height = RowDefinition()
-            height.height = SidebarStyle.auto
-            grid.rowDefinitions.append(height)
-            let window = entry.window
-            let tint = window.isNearlySpent ? ComposerParts.orange : WindowsTheme.secondaryText
-            func place(_ element: FrameworkElement, _ column: Int32) {
-                element.verticalAlignment = .center
-                try? Grid.setColumn(element, column)
-                try? Grid.setRow(element, Int32(index))
-                grid.children.append(element)
-            }
-            func words(_ text: String, _ color: ThemeColor) -> TextBlock {
-                SidebarStyle.label(text, size: AccountListStyle.detailSize, color: color)
-            }
-            let name = words(window.name, WindowsTheme.secondaryText)
-            name.maxWidth = AccountListStyle.detailSize * 6
-            place(name, 0)
-            if let percent = window.remainingPercent {
-                let level = LimitBar.make(percent / 100, tint: window.isNearlySpent ? tint : WindowsTheme.text)
-                level.minWidth = 56
-                place(level, 1)
-            }
-            place(words(entry.value, tint), 2)
-            if let date = runsOutAt[window.id] {
-                let warning = words(L10n.format("runs out in %@ at this pace",
-                                                TokenUsageFormat.duration(date.timeIntervalSince(now))), ComposerParts.orange)
-                try? ToolTipService.setToolTip(warning, pace(window, runsOutAt: date))
-                place(warning, 3)
-            } else if let date = window.resetsAt {
-                place(words(L10n.format("Resets %@", ProviderNoticeText.resetTime(date)), WindowsTheme.secondaryText), 3)
-            }
-        }
-        return grid
     }
 }

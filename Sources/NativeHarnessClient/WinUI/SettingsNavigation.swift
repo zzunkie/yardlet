@@ -29,6 +29,7 @@ enum SettingsStyle {
     static let groupTitleSpacing: Double = 8
     static let pageInset: Double = 20
     static let searchHeight: Double = 28
+    static let headControlHeight: Double = 30
     static let searchCornerRadius: Double = 6
 
     static func glyph(_ section: SettingsSection) -> String {

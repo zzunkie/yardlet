@@ -763,7 +763,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   lid, or the sleep Windows starts on battery on computers with Modern Standby.
 - **Settings.** The list of sections and the page beside it have the Mac's measurements (`SettingsMetrics`,
   `WinUI/SettingsNavigation.swift`): a 220-point list grouped as Personal, Integrations and Harnesses, and an 18-point
-  page title. Its search is the Mac's (`SettingsSearch`), over the settings that have a row in the Windows app: each
+  page title. The Yardlet Account stands above the list with a page of its own. A page can keep its head and foot in
+  place while the rest scrolls (`SettingsPage` in `WinUI/SettingsPageFrame.swift`): the shortcuts, the accounts and the
+  harnesses do. Its search is the Mac's (`SettingsSearch`), over the settings that have a row in the Windows app: each
   panel names its rows by the setting's id (`places`), and a setting without one is not found. Opening a result scrolls
   to its row and tints it for two seconds; Windows' Animation effects setting off leaves out the scroll and the fade.
   Up and Down move through the results, or the sections while the search is empty, and Escape clears it.

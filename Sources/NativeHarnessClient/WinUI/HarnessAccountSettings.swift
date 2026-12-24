@@ -6,15 +6,15 @@ import WinUI
 
 @MainActor
 final class HarnessAccountSettings {
-    let view = StackPanel()
+    private let view = StackPanel()
+    private let head = StackPanel()
     private let connections: ProviderConnectionStore
     private let runtimeSelections: RuntimeSelectionStore
     private let computer: Computer?
     private let host: RemoteHostModel?
     private let log: QAEventLog
     private let search = TextBox()
-    private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"), size: 13,
-                                                   foreground: WindowsTheme.text, fill: nil, radius: 6)
+    private let refresh = SettingsGroup.glyphButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"))
     private lazy var add = SettingsGroup.button(L10n.string("Add account")) { [weak self] in self?.addAccount() }
     private let filters = WrappingRow(spacing: 4)
     private let note = SettingsGroup.text("")
@@ -82,19 +82,17 @@ final class HarnessAccountSettings {
         self.host = host
         self.log = log
         settings = CatalogSettingRows([.newTaskAccountAutomatically, .continueAtUsageLimit, .moveTasksToAccountsWithRoom],
-                                      log: log, source: switches)
+                                      log: log, group: SettingsGroup(isCard: false), source: switches)
+        head.spacing = 12
+        head.children.append(makeHeader())
+        head.children.append(filters.view)
         view.spacing = 12
-        view.children.append(makeHeader())
-        view.children.append(filters.view)
         problem.foreground = ComposerParts.orange.brush
         for element in [note, problem, report, empty, list.view, foundHolder] as [UIElement] {
             element.visibility = .collapsed
             view.children.append(element)
         }
-        let switches = Border()
-        switches.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
-        switches.child = settings.view
-        view.children.append(switches)
+        foundHolder.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
         view.loaded.addHandler { [weak self] _, _ in self?.appear() }
         view.unloaded.addHandler { [weak self] _, _ in self?.disappear() }
     }
@@ -116,6 +114,11 @@ final class HarnessAccountSettings {
         }, isEditable: { [weak host] _ in host?.canEditHostSettings == true })
     }
 
+    var page: SettingsPage {
+        SettingsPage(body: view, head: head, headPlaces: [SettingsSearch.Anchor.addAccount], foot: settings.view,
+                     footPlaces: Set(settings.places.keys))
+    }
+
     var places: [String: FrameworkElement] {
         guard computer != nil else { return settings.places }
         return settings.places.merging([SettingsSearch.Anchor.addAccount: add]) { first, _ in first }
@@ -123,21 +126,15 @@ final class HarnessAccountSettings {
 
     private func makeHeader() -> Grid {
         let header = Grid()
-        header.columnSpacing = 8
+        header.columnSpacing = 12
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        search.placeholderText = L10n.string("Search accounts")
-        try? AutomationProperties.setName(search, L10n.string("Search accounts"))
-        search.fontSize = SettingsStyle.controlFontSize
-        search.minHeight = SettingsStyle.searchHeight
-        search.padding = Thickness(left: 10, top: 4, right: 6, bottom: 4)
-        SidebarStyle.styleSearch(search, cornerRadius: SettingsStyle.searchCornerRadius, fill: WindowsTheme.input)
+        header.children.append(SearchRow.style(search, words: L10n.string("Search accounts")))
         search.textChanged.addHandler { [weak self] _, _ in self?.follow() }
-        header.children.append(search)
         refresh.click.addHandler { [weak self] _, _ in self?.check(.refresh) }
         try? Grid.setColumn(refresh, 1)
         header.children.append(refresh)
         guard computer != nil else { return header }
-        add.fontSize = SettingsStyle.controlFontSize
+        add.minHeight = SettingsStyle.headControlHeight
         try? Grid.setColumn(add, 2)
         header.children.append(add)
         return header
@@ -468,18 +465,27 @@ enum AccountDialogs {
 
         let target = StackPanel()
         target.spacing = 8
-        target.margin = Thickness(left: 28, top: 0, right: 0, bottom: 0)
+        target.margin = Thickness(left: 20, top: 0, right: 0, bottom: 0)
         let picker = ComboBox()
-        picker.header = L10n.string("Move to")
+        try? AutomationProperties.setName(picker, L10n.string("Move to"))
         for item in targets { picker.items.append(item.title) }
         picker.selectedIndex = 0
-        target.children.append(picker)
+        let line = Grid()
+        line.columnSpacing = 12
+        SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star])
+        let place: FrameworkElement = targets.count > 1 ? picker : words(targets.first?.title ?? "")
+        for (column, part) in ([words(L10n.string("Move to")), place] as [FrameworkElement]).enumerated() {
+            part.verticalAlignment = .center
+            try? Grid.setColumn(part, Int32(column))
+            line.children.append(part)
+        }
+        target.children.append(line)
         if tasks.working > 0 {
             target.children.append(SettingsGroup.text(L10n.format(
                 "%lld tasks are working now. They move when their turns end, and the account leaves the list once every task has moved.",
                 Int64(tasks.working))))
         }
-        for element in [moves, target, stays] as [UIElement] { content.children.append(element) }
+        for element in [moves, stays, target] as [UIElement] { content.children.append(element) }
         dialog.content = content
         dialog.primaryButtonText = L10n.string("Move and Remove")
         dialog.closeButtonText = L10n.string("Cancel")

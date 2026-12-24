@@ -7,20 +7,24 @@ import YardletRemote
 
 @MainActor
 final class HarnessSettings {
-    let view = StackPanel()
+    var page: SettingsPage { SettingsPage(body: view, head: head, lineBelowHead: line) }
     var onShowAccounts: (HarnessKind) -> Void = { _ in }
     private static let rowLogoSize: Double = 28
-    private static let rowHeight: Double = 44
+    private static let rowHeight: Double = 60
+    private static let rowInset: Double = 12
     private let connections: ProviderConnectionStore
     private let runtimeSelections: RuntimeSelectionStore
     private let computer: Computer?
     private let host: RemoteHostModel?
     private let log: QAEventLog
     private let note = SettingsGroup.text("")
-    private let listPage = StackPanel()
-    private lazy var page = HarnessPage { [weak self] in self?.perform($0) }
+    private let view = StackPanel()
+    private let head = StackPanel()
+    private let controls = StackPanel()
+    private let line = Border()
+    private lazy var detail = HarnessPage { [weak self] in self?.perform($0) }
     private let search = TextBox()
-    private let filters = WrappingRow(spacing: 4)
+    private let filters = Border()
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
     private let rows = StackPanel()
@@ -85,46 +89,31 @@ final class HarnessSettings {
         self.host = host
         self.log = log
         note.visibility = .collapsed
-        view.spacing = 12
-        view.children.append(note)
-        listPage.spacing = 12
-        listPage.children.append(makeHeader())
-        listPage.children.append(filters.view)
-        listPage.children.append(rows)
-        view.children.append(listPage)
-        view.children.append(page.view)
+        head.spacing = 12
+        head.children.append(controls)
+        head.children.append(note)
+        controls.spacing = 12
+        line.height = 1
+        line.background = WindowsTheme.separator.brush
+        controls.children.append(SearchRow.style(search, words: L10n.string("Search harnesses")))
+        controls.children.append(ConversationStyle.row([filters, refresh], spacing: 12))
+        search.textChanged.addHandler { [weak self] _, _ in self?.follow() }
+        refresh.click.addHandler { [weak self] _, _ in self?.lookAgain() }
+        view.children.append(rows)
+        view.children.append(detail.view)
         drawFilters()
         view.loaded.addHandler { [weak self] _, _ in self?.appear() }
         view.unloaded.addHandler { [weak self] _, _ in self?.disappear() }
     }
 
-    private func makeHeader() -> Grid {
-        let header = Grid()
-        header.columnSpacing = 8
-        SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
-        search.placeholderText = L10n.string("Search harnesses")
-        try? AutomationProperties.setName(search, L10n.string("Search harnesses"))
-        search.fontSize = SettingsStyle.controlFontSize
-        search.minHeight = SettingsStyle.searchHeight
-        search.padding = Thickness(left: 10, top: 4, right: 6, bottom: 4)
-        SidebarStyle.styleSearch(search, cornerRadius: SettingsStyle.searchCornerRadius, fill: WindowsTheme.input)
-        search.textChanged.addHandler { [weak self] _, _ in self?.follow() }
-        header.children.append(search)
-        refresh.click.addHandler { [weak self] _, _ in self?.lookAgain() }
-        try? Grid.setColumn(refresh, 1)
-        header.children.append(refresh)
-        return header
-    }
-
     private func drawFilters() {
-        filters.fill(HarnessCenterFilter.allCases.map { option in
-            AccountChip.button(option.installTitle, harness: nil, showsTitle: true, isChosen: filter == option) { [weak self] in
-                guard let self, self.filter != option else { return }
-                self.filter = option
-                self.drawFilters()
-                self.follow()
-            }
-        })
+        filters.child = ChoiceSegments.make(named: L10n.string("Connection status"),
+                                            options: HarnessCenterFilter.allCases.map { ($0.rawValue, $0.installTitle) },
+                                            selected: filter.rawValue) { [weak self] value in
+            guard let self, let option = HarnessCenterFilter(rawValue: value) else { return }
+            self.filter = option
+            self.follow()
+        }
     }
 
     private func appear() {
@@ -141,7 +130,7 @@ final class HarnessSettings {
         generation += 1
         opened = nil
         drawn = nil
-        page.close()
+        detail.close()
     }
 
     private func lookAgain() {
@@ -276,10 +265,17 @@ final class HarnessSettings {
 
     private func open(_ harness: HarnessKind?) {
         opened = harness
-        page.close()
+        detail.close()
         log.write("settings harness: \(harness?.rawValue ?? "list")")
         follow()
+        scrollToTop()
         if let harness { readVersion(harness) }
+    }
+
+    private func scrollToTop() {
+        var place = view.parent as? FrameworkElement
+        while let holder = place, !(holder is ScrollViewer) { place = holder.parent as? FrameworkElement }
+        _ = try? (place as? ScrollViewer)?.changeView(nil, 0, nil, true)
     }
 
     private func readVersion(_ harness: HarnessKind) {
@@ -298,24 +294,28 @@ final class HarnessSettings {
     private func draw(_ state: State) {
         note.text = state.note ?? ""
         note.visibility = state.note == nil ? .collapsed : .visible
-        listPage.visibility = state.page == nil ? .visible : .collapsed
-        page.view.visibility = state.page == nil ? .collapsed : .visible
+        for part in [controls, line, rows] as [FrameworkElement] {
+            part.visibility = state.page == nil ? .visible : .collapsed
+        }
+        detail.view.visibility = state.page == nil ? .collapsed : .visible
         if let shown = state.page {
-            page.show(shown)
+            detail.show(shown)
             log.write("settings harness page: \(shown.harness.rawValue) \(shown.heading.state?.rawValue ?? "none") "
                 + "quotas \(shown.usage?.quotas.count ?? 0) totals \(shown.usage?.totals.count ?? 0)")
             return
         }
-        page.close()
+        detail.close()
         rows.children.clear()
-        if state.rows.isEmpty {
-            rows.children.append(noMatch())
-        } else {
-            let group = SettingsGroup()
-            for row in state.rows {
-                group.append(draw(row), padding: 4, separatorInset: Self.rowLogoSize + 12)
+        if state.rows.isEmpty { rows.children.append(noMatch()) }
+        for row in state.rows {
+            if rows.children.size > 0 {
+                let line = Border()
+                line.height = 1
+                line.background = WindowsTheme.separator.brush
+                line.margin = Thickness(left: Self.rowInset + Self.rowLogoSize + 10, top: 0, right: Self.rowInset, bottom: 0)
+                rows.children.append(line)
             }
-            rows.children.append(group.view)
+            rows.children.append(draw(row))
         }
         log.write("settings harnesses: " + state.rows.map {
             "\($0.harness.rawValue) \($0.phase == .installing ? "installing" : $0.isInstalled ? "installed" : "missing")"
@@ -324,9 +324,13 @@ final class HarnessSettings {
 
     private func noMatch() -> UIElement {
         let empty = StackPanel()
-        empty.spacing = 10
-        empty.padding = Thickness(left: 16, top: 24, right: 16, bottom: 24)
+        empty.spacing = 12
+        empty.padding = Thickness(left: 16, top: 48, right: 16, bottom: 48)
+        let magnifier = SidebarStyle.glyph("\u{E721}", size: 18, color: WindowsTheme.secondaryText)
+        magnifier.horizontalAlignment = .center
+        empty.children.append(magnifier)
         let words = SettingsGroup.text(L10n.string("No matching harnesses"), isTitle: true)
+        words.fontWeight = UWP.FontWeight(weight: 600)
         words.horizontalAlignment = .center
         empty.children.append(words)
         let all = SettingsGroup.button(L10n.string("Show all harnesses")) { [weak self] in
@@ -343,37 +347,48 @@ final class HarnessSettings {
 
     private func draw(_ row: Row) -> UIElement {
         let harness = row.harness
-        let grid = Grid()
-        grid.columnSpacing = 8
-        SidebarStyle.columns(grid, [SidebarStyle.star, SidebarStyle.auto])
-        let content = Grid()
-        content.columnSpacing = 12
-        SidebarStyle.columns(content, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        if let logo = HarnessIcon.element(for: harness, size: Self.rowLogoSize) { content.children.append(logo) }
-        let name = SettingsGroup.text(harness.displayName, isTitle: true)
-        name.verticalAlignment = .center
-        try? Grid.setColumn(name, 1)
-        content.children.append(name)
-        let status = Self.status(row)
-        try? Grid.setColumn(status, 2)
-        content.children.append(status)
-        let chevron = SidebarStyle.glyph("\u{E76C}", size: 9, color: WindowsTheme.secondaryText)
-        try? Grid.setColumn(chevron, 3)
-        content.children.append(chevron)
-        let button = ConversationStyle.plainButton(content, name: harness.displayName) { [weak self] in self?.open(harness) }
-        button.horizontalAlignment = .stretch
-        button.horizontalContentAlignment = .stretch
-        button.minHeight = Self.rowHeight
-        button.padding = Thickness(left: 4, top: 4, right: 8, bottom: 4)
-        button.cornerRadius = ConversationStyle.corners(SettingsStyle.rowCornerRadius)
-        try? AutomationProperties.setItemStatus(button, row.status)
-        grid.children.append(button)
         let action = row.canInstall ? Self.installButton(harness) { [weak self] in self?.install(harness) }
             : row.offersSignIn ? signInButton(harness) : nil
+        let grid = Grid()
+        grid.columnSpacing = 12
+        SidebarStyle.columns(grid, [SidebarStyle.star] + Array(repeating: SidebarStyle.auto, count: action == nil ? 1 : 2))
+
+        let whole = Button()
+        ComposerParts.styleFlat(whole, radius: SettingsStyle.rowCornerRadius)
+        whole.minHeight = Self.rowHeight
+        whole.horizontalAlignment = .stretch
+        whole.verticalAlignment = .stretch
+        whole.click.addHandler { [weak self] _, _ in self?.open(harness) }
+        try? AutomationProperties.setName(whole, harness.displayName)
+        try? AutomationProperties.setItemStatus(whole, row.status)
+        try? Grid.setColumnSpan(whole, action == nil ? 2 : 3)
+        grid.children.append(whole)
+
+        let content = Grid()
+        content.isHitTestVisible = false
+        content.columnSpacing = 12
+        content.margin = Thickness(left: Self.rowInset, top: 8, right: 0, bottom: 8)
+        content.verticalAlignment = .center
+        SidebarStyle.columns(content, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        let name = SettingsGroup.text(harness.displayName, isTitle: true)
+        try? AutomationProperties.setAccessibilityView(name, .raw)
+        let parts: [FrameworkElement] = [HarnessIcon.tile(for: harness, size: Self.rowLogoSize), name, Self.status(row)]
+        for (column, part) in parts.enumerated() {
+            part.verticalAlignment = .center
+            try? Grid.setColumn(part, Int32(column))
+            content.children.append(part)
+        }
+        grid.children.append(content)
         if let action {
             try? Grid.setColumn(action, 1)
             grid.children.append(action)
         }
+        let chevron = SidebarStyle.glyph("\u{E76C}", size: 10, color: WindowsTheme.secondaryText)
+        chevron.isHitTestVisible = false
+        chevron.verticalAlignment = .center
+        chevron.margin = Thickness(left: 0, top: 0, right: Self.rowInset, bottom: 0)
+        try? Grid.setColumn(chevron, action == nil ? 1 : 2)
+        grid.children.append(chevron)
         return grid
     }
 
@@ -382,7 +397,7 @@ final class HarnessSettings {
         words.textWrapping = .noWrap
         if row.phase == .failed, !row.isInstalled { words.foreground = ComposerParts.orange.brush }
         let mark: FrameworkElement = row.phase == .installing ? ConversationStyle.spinner()
-            : SidebarStyle.glyph(row.isInstalled ? "\u{E930}" : "\u{E738}", size: 12, color: WindowsTheme.secondaryText)
+            : SidebarStyle.glyph(row.isInstalled ? "\u{E930}" : "\u{ECC9}", size: 12, color: WindowsTheme.secondaryText)
         let status = ConversationStyle.row([mark, words], spacing: 5)
         status.verticalAlignment = .center
         return status

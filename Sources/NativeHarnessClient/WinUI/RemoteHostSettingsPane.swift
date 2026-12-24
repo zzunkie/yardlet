@@ -180,9 +180,9 @@ final class RemoteHostSettingsPane {
             let page = CLIUpdateSettings(source: updates, rows: source, log: log)
             return Page(page: SettingsPage(body: page.view), settings: ids, refresh: {}, places: { page.places })
         case .accounts:
-            return Page(page: SettingsPage(body: accounts.view), settings: ids, refresh: {}, places: { [accounts] in accounts.places })
+            return Page(page: accounts.page, settings: ids, refresh: {}, places: { [accounts] in accounts.places })
         case .harnesses:
-            return Page(page: SettingsPage(body: harnesses.view), settings: ids, refresh: {}, places: { [:] })
+            return Page(page: harnesses.page, settings: ids, refresh: {}, places: { [:] })
         case .connectors:
             return Page(page: SettingsPage(body: connectors.view), settings: ids, refresh: {}, places: { [connectors] in connectors.places })
         case .usage:

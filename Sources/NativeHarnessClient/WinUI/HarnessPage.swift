@@ -83,6 +83,9 @@ final class HarnessPage {
         self.perform = perform
         view.spacing = 12
         let back = ConversationStyle.grayButton(L10n.string("Back")) { perform(.back) }
+        let words = SettingsGroup.text(L10n.string("Back"))
+        words.foreground = WindowsTheme.text.brush
+        back.content = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.chevronLeft, size: 9), words])
         back.horizontalAlignment = .left
         view.children.append(back)
         for section in [heading, readiness, provider, runtime, usage, thread] { view.children.append(section.view) }
@@ -109,10 +112,9 @@ final class HarnessPage {
         let grid = Grid()
         grid.columnSpacing = 12
         SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        if let logo = HarnessIcon.element(for: harness, size: Self.logoSize) {
-            logo.verticalAlignment = .top
-            grid.children.append(logo)
-        }
+        let logo = HarnessIcon.tile(for: harness, size: Self.logoSize)
+        logo.verticalAlignment = .top
+        grid.children.append(logo)
         let action = state.button.map { signInButton($0, of: harness) }
         let accounts = button(SettingsSection.accounts.title, .accounts)
 
@@ -120,7 +122,7 @@ final class HarnessPage {
         words.spacing = 4
         words.verticalAlignment = .center
         let name = SettingsGroup.text(harness.displayName, isTitle: true)
-        name.fontSize = 15
+        name.fontSize = SettingsStyle.titleFontSize
         name.fontWeight = UWP.FontWeight(weight: 600)
         try? AutomationProperties.setHeadingLevel(name, .level2)
         words.children.append(name)
@@ -220,9 +222,10 @@ final class HarnessPage {
         }
         let content = StackPanel()
         content.spacing = 6
-        content.children.append(SettingsGroup.row(title: L10n.string("Runtime"),
-                                                  control: ConversationStyle.row(controls, spacing: 8)).row)
-        content.children.append(HarnessSettings.status(state.row))
+        let title = SettingsGroup.text(L10n.string("Runtime"), isTitle: true)
+        title.fontWeight = UWP.FontWeight(weight: 600)
+        content.children.append(Self.titleRow("\u{E756}", title, trailing: ConversationStyle.row(controls, spacing: 8)))
+        content.children.append(Self.availability(state.row))
         if let words = state.path {
             let path = SettingsGroup.text(words)
             path.fontFamily = ConversationStyle.codeFont()
@@ -242,6 +245,16 @@ final class HarnessPage {
         }
         let reading = state.reading.isEmpty ? [] : [SettingsGroup.text(state.reading.joined(separator: "\n"))]
         runtime.show([content] + reading, controls: controls)
+    }
+
+    private static func availability(_ row: HarnessSettings.Row) -> StackPanel {
+        guard row.phase != .installing else { return HarnessSettings.status(row) }
+        let color = row.isInstalled ? SidebarStyle.green : ComposerParts.orange
+        let words = SettingsGroup.text(row.isInstalled ? L10n.string("Available") : row.status)
+        words.foreground = color.brush
+        let mark = SidebarStyle.glyph(row.isInstalled ? "\u{EC61}" : "\u{E783}", size: 12, color: color)
+        mark.verticalAlignment = .center
+        return ConversationStyle.row([mark, words], spacing: 5)
     }
 
     private func hostChoices(_ state: Runtime) -> Button {
