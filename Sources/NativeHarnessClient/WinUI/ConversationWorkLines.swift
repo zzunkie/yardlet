@@ -58,6 +58,7 @@ enum ConversationWorkLines {
                 show(open)
                 onToggle?(open)
             }
+            describe(toggle, as: name, saying: accessibleName)
             header.children.append(toggle)
             made?.toggle = toggle
             show(isOpen)
@@ -65,6 +66,7 @@ enum ConversationWorkLines {
         } else {
             labels.margin = Thickness(left: 2, top: 0, right: 2, bottom: 0)
             try? AutomationProperties.setName(labels, accessibleName)
+            describe(labels, as: name, saying: accessibleName)
             header.children.append(labels)
         }
         var end: [UIElement] = actions
@@ -77,6 +79,11 @@ enum ConversationWorkLines {
         try? Grid.setColumn(actionRow, 1)
         header.children.append(actionRow)
         return panel
+    }
+
+    private static func describe(_ line: FrameworkElement, as name: String, saying words: String) {
+        guard name != words else { return }
+        try? AutomationProperties.setHelpText(line, name)
     }
 
     private static func labels(_ lines: [ConversationLineWords], phase: ConversationItemPhase, size: Double,
@@ -312,9 +319,11 @@ enum ConversationWorkLines {
                 return stack
             }
         }
-        return statusLine(words: [ConversationLineWords(verb: rows.first?.verb ?? L10n.string("Edited"),
-                                                        trailing: rows.map(\.fileName).joined(separator: ", "))],
-                          phase: item.phase, name: L10n.string("File change"), startsOpen: startsOpen,
+        let names = rows.map(\.fileName).joined(separator: ", ")
+        return statusLine(words: [ConversationLineWords(verb: rows.first?.verb ?? L10n.string("Edited"), trailing: names)],
+                          phase: item.phase,
+                          name: shown.isEmpty ? L10n.string("File change") : L10n.format("Toggle diff for %@", names),
+                          startsOpen: startsOpen,
                           trailing: trailing, actions: actions, detail: detail, made: context.made, onToggle: record)
     }
 
@@ -386,7 +395,7 @@ enum ConversationWorkLines {
             }
         }
         if tool.drawsView { detail = viewDetail(item, tool, context: context, otherwise: detail) }
-        return statusLine(words: words, phase: item.phase, name: tool.name.isEmpty ? tool.kind.label : tool.name,
+        return statusLine(words: words, phase: item.phase, name: ConversationLineWording.toolAccessibilityLabel(tool),
                           startsOpen: startsOpen, trailing: trailing, actions: actions, pictures: pictures,
                           detail: detail, made: context.made) { open in
             record(open)

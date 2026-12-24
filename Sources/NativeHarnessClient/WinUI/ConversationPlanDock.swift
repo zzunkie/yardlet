@@ -21,7 +21,7 @@ final class ConversationPlanDock {
         view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
         WindowsTheme.conversationColumn(view, bottom: 4)
         view.visibility = .collapsed
-        try? AutomationProperties.setName(view, L10n.string("Plan"))
+        try? AutomationProperties.setName(view, L10n.string("Task checklist"))
 
         let line = Grid()
         line.columnSpacing = 8
@@ -95,7 +95,7 @@ final class ConversationPlanDock {
     }
 
     private func describe() {
-        try? AutomationProperties.setName(header, [L10n.string("Plan"), headline.text, count.text].joined(separator: ", "))
+        try? AutomationProperties.setName(header, [L10n.string("Task checklist"), headline.text, count.text].joined(separator: ", "))
         try? AutomationProperties.setItemStatus(header, L10n.string(isExpanded ? "Expanded" : "Collapsed"))
     }
 

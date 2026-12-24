@@ -601,7 +601,7 @@ final class RequestCard {
 
     private func stepButtons(_ step: ConversationQuestionStep, stepper: ConversationQuestionStepper,
                              steps: [ConversationQuestionStep]) -> UIElement {
-        var buttons: [Button] = []
+        var buttons: [FrameworkElement] = []
         if step.canSkip {
             let skip = ConversationStyle.grayButton(L10n.string("Skip")) { [weak self] in
                 guard let self else { return }
@@ -619,8 +619,11 @@ final class RequestCard {
                 self?.goOnByKeys(from: step, steps: steps)
             }
             Self.suppressFocusVisual(next)
-            refreshers.append { [unowned self] in next.isEnabled = self.input.isSettled(step) }
-            buttons.append(next)
+            let waiting = WaitingButton(next)
+            refreshers.append { [unowned self] in
+                waiting.show(isReady: self.input.isSettled(step), reason: stepper.blocker(self.input))
+            }
+            buttons.append(waiting.view)
         }
         return Self.buttonRow(buttons)
     }
@@ -1168,7 +1171,7 @@ final class CodexQuestionCard {
 
     private func stepButtons(_ step: ConversationQuestionStep, stepper: ConversationQuestionStepper,
                              steps: [ConversationQuestionStep]) -> UIElement {
-        var buttons: [Button] = []
+        var buttons: [FrameworkElement] = []
         if step.canSkip {
             let skip = ConversationStyle.grayButton(L10n.string("Skip")) { [weak self] in
                 guard let self else { return }
@@ -1182,17 +1185,22 @@ final class CodexQuestionCard {
         if stepper.isLast {
             let send = ConversationStyle.prominentButton(L10n.string("Send")) { [weak self] in self?.submit() }
             RequestCard.suppressFocusVisual(send)
+            let waiting = WaitingButton(send)
             refreshers.append { [unowned self] in
-                send.isEnabled = self.onAnswer != nil && steps.allSatisfy(self.input.isSettled)
+                waiting.show(isReady: self.onAnswer != nil && steps.allSatisfy(self.input.isSettled),
+                             reason: stepper.blocker(self.input))
             }
-            buttons.append(send)
+            buttons.append(waiting.view)
         } else {
             let next = ConversationStyle.prominentButton(L10n.string("Next")) { [weak self] in
                 self?.goOnByKeys(from: step, steps: steps)
             }
             RequestCard.suppressFocusVisual(next)
-            refreshers.append { [unowned self] in next.isEnabled = self.input.isSettled(step) }
-            buttons.append(next)
+            let waiting = WaitingButton(next)
+            refreshers.append { [unowned self] in
+                waiting.show(isReady: self.input.isSettled(step), reason: stepper.blocker(self.input))
+            }
+            buttons.append(waiting.view)
         }
         return RequestCard.buttonRow(buttons)
     }
