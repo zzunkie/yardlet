@@ -1,4 +1,5 @@
 import Foundation
+import WinSDK
 
 enum WindowsBrowserRegistration {
     struct Value: Equatable {
@@ -52,8 +53,9 @@ enum WindowsBrowserRegistration {
             WindowsRegistry.text($0.key, name: $0.name) != $0.text
         }
         guard !missing.isEmpty else { return "default browser: offered" }
-        return missing.allSatisfy { WindowsRegistry.set($0.text, of: $0.key, name: $0.name) }
-            ? "default browser: offered now" : "default browser: not offered"
+        let isOffered = missing.allSatisfy { WindowsRegistry.set($0.text, of: $0.key, name: $0.name) }
+        tellWindows()
+        return isOffered ? "default browser: offered now" : "default browser: not offered"
     }
 
     static func remove(executableFolder: URL?) -> String {
@@ -61,7 +63,12 @@ enum WindowsBrowserRegistration {
         guard WindowsRegistry.runs(command, from: executableFolder) else { return "default browser: left another registration" }
         let results = [WindowsRegistry.remove(name: YardletProduct.name, of: listKey)]
             + [pageKey, linkKey, clientKey].map { WindowsRegistry.remove($0) }
+        tellWindows()
         return results.allSatisfy { $0 == 0 } ? "default browser: removed" : "default browser: not removed (\(results))"
+    }
+
+    private static func tellWindows() {
+        SHChangeNotify(LONG(SHCNE_ASSOCCHANGED), UINT(SHCNF_IDLIST), nil, nil)
     }
 
     private static var isDebugBuild: Bool {
