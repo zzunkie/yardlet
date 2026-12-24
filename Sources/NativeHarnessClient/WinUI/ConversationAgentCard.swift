@@ -55,6 +55,7 @@ final class ConversationAgentCard {
     private let details = StackPanel()
     private let progress: TextBlock
     private var model = TextBlock()
+    private var toggle: ToggleButton?
     private let foot = WrappingRow(spacing: 12)
     private let errors = StackPanel()
     private var item: ConversationItem
@@ -103,6 +104,8 @@ final class ConversationAgentCard {
     }
 
     private func draw() {
+        let hadKeyboard = toggle?.focusState == .keyboard
+        toggle = nil
         let caret = ConversationStyle.caret(isOpen: isOpen)
         let label = header(caret: hasDetails ? caret : nil)
         let line = Grid()
@@ -119,6 +122,7 @@ final class ConversationAgentCard {
             toggle.horizontalContentAlignment = .stretch
             try? AutomationProperties.setItemStatus(toggle, status)
             line.children.append(toggle)
+            self.toggle = toggle
         } else {
             line.children.append(label)
         }
@@ -127,6 +131,10 @@ final class ConversationAgentCard {
         try? Grid.setColumn(copy, 1)
         line.children.append(copy)
         head.child = line
+        if hadKeyboard {
+            try? head.updateLayout()
+            _ = try? toggle?.focus(.keyboard)
+        }
         try? AutomationProperties.setName(view, "\(subagent.title), \(status)")
         drawDetails()
     }

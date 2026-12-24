@@ -61,6 +61,7 @@ final class ConversationTurnElement {
     private let pieces = ConversationPieces()
     private var folds: [String: ConversationWorkFold] = [:]
     private var drawnFolds: Set<String> = []
+    private var foldToggles: [String: ToggleButton] = [:]
     private var liveActivity: ConversationLiveWork.Activity?
     private var liveWords = TextBlock()
     private var liveDetail: (text: TextBlock, steps: Int)?
@@ -436,14 +437,15 @@ final class ConversationTurnElement {
         let isOpen = folds && openedStretches.contains(stretch.id)
         if let message = stretch.message { add(message) }
         if folds {
-            let id = stretch.id
+            let id = stretch.id, foldID = "fold:" + id
             let title = stretch.foldTitle(harness: context.harness)
-            put("fold:" + id, from: FoldSource(title: title, isOpen: isOpen, isInset: stretch.opensWithAnswer)) {
+            put(foldID, from: FoldSource(title: title, isOpen: isOpen, isInset: stretch.opensWithAnswer)) {
                 let fold = workDetailsFold(title: title, isOpen: isOpen) { [weak self] open in
-                    guard let self else { return }
-                    if open { self.openedStretches.insert(id) } else { self.openedStretches.remove(id) }
-                    self.draw()
+                    self?.redraw(foldID) { element in
+                        if open { element.openedStretches.insert(id) } else { element.openedStretches.remove(id) }
+                    }
                 }
+                foldToggles[foldID] = fold
                 if stretch.opensWithAnswer {
                     let inset = -ConversationStyle.itemSpacing / 2
                     fold.margin = Thickness(left: 0, top: inset, right: 0, bottom: inset)
@@ -467,7 +469,9 @@ final class ConversationTurnElement {
     private func header(time: String?, canExpand: Bool) -> UIElement {
         let isOpen = showsWorkDetails
         guard let time else {
-            return workDetailsFold(isOpen: isOpen) { [weak self] open in self?.showWork(open) }
+            let fold = workDetailsFold(isOpen: isOpen) { [weak self] open in self?.showWork(open) }
+            foldToggles["header"] = fold
+            return fold
         }
         let title = ConversationStyle.text(time, size: ConversationStyle.captionSize, tone: .secondary,
                                            selectable: false, wraps: false)
@@ -478,9 +482,11 @@ final class ConversationTurnElement {
         }
         let label = ConversationStyle.row([title, ConversationStyle.caret(isOpen: isOpen)], shortening: 0)
         label.minHeight = 20
-        return ConversationStyle.disclosure(label, name: time, isOpen: isOpen) { [weak self] open in
+        let fold = ConversationStyle.disclosure(label, name: time, isOpen: isOpen) { [weak self] open in
             self?.showWork(open)
         }
+        foldToggles["header"] = fold
+        return fold
     }
 
     private func workDetailsFold(title: String? = nil, isOpen: Bool,
@@ -496,8 +502,16 @@ final class ConversationTurnElement {
     }
 
     private func showWork(_ open: Bool) {
-        showsWorkDetails = open
+        redraw("header") { $0.showsWorkDetails = open }
+    }
+
+    private func redraw(_ foldID: String, change: (ConversationTurnElement) -> Void) {
+        let focus = foldToggles[foldID]?.focusState ?? .unfocused
+        change(self)
         draw()
+        guard focus != .unfocused, let fold = foldToggles[foldID] else { return }
+        try? view.updateLayout()
+        _ = try? fold.focus(focus)
     }
 
     private func put(_ live: ConversationLiveWork) {
