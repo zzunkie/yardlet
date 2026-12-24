@@ -17,6 +17,7 @@
 "Show Diagnostic Logs" = "显示诊断日志";
 "Yardlet has not written any diagnostic logs yet." = "Yardlet 尚未写入任何诊断日志。";
 "They appear in ~/.yardlet/logs and ~/Library/Logs/Yardlet once something is recorded." = "有日志记录后，它们会显示在 ~/.yardlet/logs 和 ~/Library/Logs/Yardlet 中。";
+"They appear in %@ once something is recorded." = "有日志记录后，它们会显示在 %@ 中。";
 "Edit request" = "编辑请求";
 "Restore this request to the composer without sending" = "将此请求还原到输入框而不发送";
 "Harness settings" = "引擎设置";

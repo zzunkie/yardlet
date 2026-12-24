@@ -213,6 +213,7 @@ final class RemoteHostWindow {
         commands.shown = detail?.shownSession
         commands.panel = detail?.panel
         commands.rail = detail?.railFrame
+        commands.owner = root
         if model.newTask != nil { commands.newTask = { [weak self] in self?.show(SidebarPlace.home) } }
         if model.offersHostSettings { commands.showSettings = { [weak self] in self?.showSettings($0) } }
         if model.taskActions { commands.showArchived = { [weak self] in self?.showArchived() } }

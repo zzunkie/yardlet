@@ -867,6 +867,7 @@ final class MainWindow {
         commands.newTask = { [weak self] in self?.showHome() }
         commands.showArchived = { [weak self] in self?.showArchived() }
         commands.showResourceUsage = { [weak self] in self?.showResourceUsage() }
+        commands.owner = root
         commands.importConversation = { [weak self] in
             guard let self else { return }
             self.importPane?.present(over: self.root.xamlRoot)

@@ -258,7 +258,7 @@ enum ConversationMessages {
         try? ToolTipService.setToolTip(report, L10n.string("Tell the Yardlet team privately what happened"))
         buttons.append(report)
         card.children.append(ConversationStyle.row(buttons, spacing: 8))
-        card.children.append(errorDetails(error))
+        card.children.append(errorDetails(error, harness: surface == .localTask ? harness : nil))
 
         let frame = Border()
         frame.padding = Thickness(left: 14, top: 14, right: 14, bottom: 14)
@@ -271,7 +271,7 @@ enum ConversationMessages {
         return frame
     }
 
-    private static func errorDetails(_ error: ConversationTurnError) -> UIElement {
+    private static func errorDetails(_ error: ConversationTurnError, harness: HarnessKind?) -> UIElement {
         let title = L10n.string("Error details")
         let message = error.message
         let recoverable = error.isRecoverable
@@ -287,7 +287,14 @@ enum ConversationMessages {
                     size: ConversationStyle.captionSize, tone: .secondary, semibold: true
                 ))
                 stack.children.append(ConversationWorkLines.outputBox(message))
-                stack.children.append(ConversationStyle.copyButton(L10n.string("Copy error details")) { message })
+                var buttons: [UIElement] = [ConversationStyle.copyButton(L10n.string("Copy error details")) { message }]
+                if let harness {
+                    buttons.append(ConversationStyle.actionButton(L10n.string("Report a Problem…"),
+                                                                  glyph: ConversationStyle.Glyph.report) {
+                        WindowsProblemReport.open(harness: harness, message: message)
+                    })
+                }
+                stack.children.append(ConversationStyle.row(buttons, spacing: 14))
                 return stack
             }
         )

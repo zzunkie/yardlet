@@ -229,7 +229,8 @@ enum CommandPaletteGlyphs {
         "arrow.left": "\u{E72B}", "arrow.right": "\u{E72A}", "arrow.up": "\u{E74A}", "arrow.down": "\u{E74B}",
         "rectangle.split.2x1": "\u{E89F}", "pencil": "\u{E70F}", "questionmark.circle": "\u{E897}",
         "plus.magnifyingglass": "\u{E8A3}", "minus.magnifyingglass": "\u{E71F}", "1.magnifyingglass": "\u{E9A6}",
-        "pin": "\u{E718}", "pin.slash": "\u{E77A}", "arrow.triangle.branch": ConversationStyle.Glyph.branch, "cpu": "\u{E950}"
+        "pin": "\u{E718}", "pin.slash": "\u{E77A}", "arrow.triangle.branch": ConversationStyle.Glyph.branch, "cpu": "\u{E950}",
+        "exclamationmark.bubble": ConversationStyle.Glyph.report
     ]
 
     static func glyph(_ systemName: String) -> String {

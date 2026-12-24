@@ -264,7 +264,8 @@ read nothing in it, whatever mode the files inside have.
   Codex shows the new thread instead. If startup fails again, the message stays visible and queued. Remove takes the
   unsent message out of both the queue and the conversation. The startup error stays visible without Retry, since the
   agent has no request to continue. Messages from another task or a schedule also offer Retry and Remove, with no Edit.
-- **Why a task lost its runtime, and what ended its turn:** `~/.yardlet/logs/task-coordination.log` (one JSON object a
+- **Why a task lost its runtime, and what ended its turn:** `~/.yardlet/logs/task-coordination.log`, on Windows
+  `%LOCALAPPDATA%\Yardlet\logs\task-coordination.log` (one JSON object a
   line, 0600, the newest half kept past 512 KiB) gets a line each time Yardlet takes a runtime off a task
   (`AppModel.detachRuntime`): the time, the task's ID, its harness and the reason (`RuntimeDetachReason`: the task was
   removed, its account changed, a context limit, the memory saver, next-message suggestions for a task back on screen, a

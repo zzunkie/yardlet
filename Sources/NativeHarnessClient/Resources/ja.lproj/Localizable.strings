@@ -17,6 +17,7 @@
 "Show Diagnostic Logs" = "診断ログを表示";
 "Yardlet has not written any diagnostic logs yet." = "Yardlet はまだ診断ログを記録していません。";
 "They appear in ~/.yardlet/logs and ~/Library/Logs/Yardlet once something is recorded." = "ログが記録されると、~/.yardlet/logs および ~/Library/Logs/Yardlet に表示されます。";
+"They appear in %@ once something is recorded." = "ログが記録されると、%@ に表示されます。";
 "Edit request" = "リクエストを編集";
 "Restore this request to the composer without sending" = "送信せずにこのリクエストを入力欄に戻します";
 "Harness settings" = "ハーネス設定";

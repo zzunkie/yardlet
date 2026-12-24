@@ -18,6 +18,15 @@ enum AccountCheckLog {
         var loginExpiresAt: Date?
         var usageProbeFailed: Bool?
         var failure: String?
+
+        var redacted: Entry {
+            let redaction = ProblemReport.Redaction.current
+            var entry = self
+            entry.runtime = runtime.map(redaction.apply)
+            entry.configHome = redaction.apply(configHome)
+            entry.failure = failure.map(redaction.apply)
+            return entry
+        }
     }
 
     private struct Line: Encodable {
@@ -68,7 +77,7 @@ enum AccountCheckLog {
             }
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             let time = ISO8601DateFormatter().string(from: date)
-            guard var data = try? encoder.encode(Line(time: time, entry: entry)) else { return }
+            guard var data = try? encoder.encode(Line(time: time, entry: entry.redacted)) else { return }
             data.append(0x0A)
             let manager = FileManager.default
             try? manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,

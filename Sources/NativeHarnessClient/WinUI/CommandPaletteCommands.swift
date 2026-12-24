@@ -1,4 +1,5 @@
 import Foundation
+import WinUI
 import YardletRemote
 
 @MainActor
@@ -18,6 +19,7 @@ struct CommandPaletteCommands {
     var importConversation: (@MainActor () -> Void)?
     var importFromOtherApps: (@MainActor () -> Void)?
     var showSettings: (@MainActor (SettingsSection?) -> Void)?
+    var owner: FrameworkElement?
 
     var items: [CommandPaletteItem] {
         var items: [CommandPaletteItem] = []
@@ -94,6 +96,7 @@ struct CommandPaletteCommands {
         items.append(CommandPaletteItem(id: "help", title: L10n.string("Yardlet Help"), subtitle: YardletProduct.name,
                                         systemName: "questionmark.circle", keys: WindowsShortcut.help.keys,
                                         action: { _ = WindowsBrowser.open(YardletProduct.helpURL) }))
+        if let owner { items += helpItems(owner) }
         if let shown { items += taskItems(shown) }
         return items
     }
@@ -109,6 +112,18 @@ struct CommandPaletteCommands {
                                                    systemName: "text.bubble", isTask: true,
                                                    action: { showTask(session.id) }))
         }
+    }
+
+    private func helpItems(_ owner: FrameworkElement) -> [CommandPaletteItem] {
+        let help = L10n.string("Yardlet Help")
+        return [
+            CommandPaletteItem(id: "send-feedback", title: L10n.string("Send Feedback…"), subtitle: help, systemName: "bubble.left",
+                               action: { FeedbackDialog.open(.feedback(surface: .other), from: owner) }),
+            CommandPaletteItem(id: "report-problem", title: L10n.string("Report a Problem…"), subtitle: help,
+                               systemName: "exclamationmark.bubble", action: { WindowsProblemReport.open() }),
+            CommandPaletteItem(id: "diagnostic-logs", title: L10n.string("Show Diagnostic Logs"), subtitle: help,
+                               systemName: "doc.text.magnifyingglass", action: { DiagnosticLogs.show(from: owner) })
+        ]
     }
 
     private static let zoom: [(String, String, String, WindowsShortcut, @MainActor (InterfaceScale) -> Void)] = [

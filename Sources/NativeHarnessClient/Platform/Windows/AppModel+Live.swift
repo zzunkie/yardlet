@@ -8,6 +8,8 @@ extension AppModel {
         )
         do {
             let storageRootURL = try windowsStorageRootURL()
+            let logs = storageRootURL.appending(path: WindowsProblemReport.logFolderName, directoryHint: .isDirectory)
+            AccountCheckLog.fileURL = logs.appending(path: "account-checks.log")
             let defaults = UserDefaults.yardlet
             let repository = try SQLiteSessionRepository(
                 databaseURL: storageRootURL.appending(path: "session-index.sqlite3")
@@ -50,6 +52,7 @@ extension AppModel {
                 applicationAttention: applicationAttention,
                 browserClient: browserClient
             )
+            model.coordinationLog.fileURL = logs.appending(path: "task-coordination.log")
             model.accountAssignments = AccountAssignmentLog(
                 fileURL: storageRootURL.appending(path: AccountAssignmentLog.fileName))
             model.routingEvaluation = RoutingEvaluationStore(

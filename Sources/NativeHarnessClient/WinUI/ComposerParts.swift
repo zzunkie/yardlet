@@ -241,7 +241,9 @@ final class ComposerCard {
     private let notice = TextBlock()
     private let noticePanel = StackPanel()
     private let reportButton = HyperlinkButton()
+    private let publicReportButton = HyperlinkButton()
     private var report: PrivateFeedbackContext?
+    private var reportPublicly: (@MainActor () -> Void)?
     private let limitPanel = StackPanel()
     private static let haloWidth: Double = 2.5
     private let shadow = CardShadow(cornerRadius: WindowsTheme.composerCornerRadius, fill: WindowsTheme.input)
@@ -320,14 +322,17 @@ final class ComposerCard {
         noticePanel.visibility = .collapsed
         noticePanel.spacing = 4
         noticePanel.children.append(notice)
-        reportButton.content = L10n.string("Send problem report")
-        reportButton.fontSize = 12
-        reportButton.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        for (button, title) in [(reportButton, "Send problem report"), (publicReportButton, "Report a Problem…")] {
+            button.content = L10n.string(title)
+            button.fontSize = 12
+            button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        }
         try? ToolTipService.setToolTip(reportButton, L10n.string("Tell the Yardlet team privately what happened"))
         reportButton.click.addHandler { [weak self] _, _ in
             if let self, let report = self.report { FeedbackDialog.open(report, from: self.view) }
         }
-        noticePanel.children.append(reportButton)
+        publicReportButton.click.addHandler { [weak self] _, _ in self?.reportPublicly?() }
+        noticePanel.children.append(ConversationStyle.row([reportButton, publicReportButton], spacing: 14))
         try? Grid.setRow(noticePanel, 4)
         grid.children.append(noticePanel)
 
@@ -476,11 +481,13 @@ final class ComposerCard {
         action(L10n.string("Send anyway"), send)
     }
 
-    func showNotice(_ text: String?, report: PrivateFeedbackContext? = nil) {
+    func showNotice(_ text: String?, report: PrivateFeedbackContext? = nil, reportPublicly: (@MainActor () -> Void)? = nil) {
         let text = text ?? ""
         notice.text = text
         self.report = report
+        self.reportPublicly = reportPublicly
         reportButton.visibility = report == nil ? .collapsed : .visible
+        publicReportButton.visibility = reportPublicly == nil ? .collapsed : .visible
         noticePanel.visibility = text.isEmpty ? .collapsed : .visible
     }
 

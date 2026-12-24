@@ -378,13 +378,14 @@ schedule lists, the scratch folders' path, and the bundled CLI it can run.
   stored refresh token is dead, clears the login from the store every program on that login shares. So a CLI read for its
   limits is never stopped first: the end of its input ends it, also at the time limit, and only one still running 20
   seconds later is stopped (`ClaudeUsageProbe`). Title requests also allow 20 seconds to exit after timeout or cancellation. `auth status` contacts no server, so its time limit cuts nothing off.
-- **What is recorded.** `~/.yardlet/logs/account-checks.log` (one JSON object a line, 0600, the newest half kept past
-  512 KiB) records changes, failed checks and refused turns immediately. Each account gets at most one unchanged
+- **What is recorded.** `~/.yardlet/logs/account-checks.log`, on Windows
+  `%LOCALAPPDATA%\Yardlet\logs\account-checks.log` (one JSON object a line, 0600, the newest half kept past 512 KiB) records changes, failed checks and refused turns immediately. Each account gets at most one unchanged
   healthy status entry per hour while Yardlet runs. A status entry includes the login expiry when known, whether the
   usage probe failed, and the following diagnostics: the program, the config folder, state, exit code, how
   long it took, the CLI's `authMethod` and `apiProvider`, and for a login that was not found, whether its Keychain item
-  exists (identity only, never its value) and the shell variables above by name. It holds no credential, address or CLI
-  output, and nothing sends it.
+  exists (identity only, never its value) and the shell variables above by name. A failed check or refused turn also
+  keeps the message Yardlet showed. The home folder, the user's name, mail addresses and long keys are left out of every
+  entry (`ProblemReport.Redaction`), and nothing sends the file.
 
 ## Claude plan limit lookup
 

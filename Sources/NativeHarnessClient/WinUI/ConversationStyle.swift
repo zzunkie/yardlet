@@ -284,6 +284,7 @@ enum ConversationStyle {
         static let circle = "\u{EA3A}"
         static let circleFill = "\u{EA3B}"
         static let edit = "\u{E70F}"
+        static let report = "\u{ED15}"
         static let branch = "\u{F003}"
         static let undo = "\u{E7A7}"
         static let compact = "\u{E73F}"

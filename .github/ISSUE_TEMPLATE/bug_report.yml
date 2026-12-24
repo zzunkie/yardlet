@@ -10,25 +10,26 @@ body:
     id: version
     attributes:
       label: Yardlet version
-      description: Yardlet > About Yardlet.
+      description: Yardlet > About Yardlet; on Windows, Settings > General.
       placeholder: "0.11.0 (22)"
     validations:
       required: true
   - type: input
     id: macos
     attributes:
-      label: macOS version
+      label: macOS or Windows version
       placeholder: "macOS 26.1"
     validations:
       required: true
   - type: dropdown
     id: mac
     attributes:
-      label: Mac
-      description: Apple menu > About This Mac shows the chip or processor.
+      label: Computer
+      description: On a Mac, Apple menu > About This Mac shows the chip or processor.
       options:
         - Apple silicon (M1 or later)
         - Intel
+        - Windows PC
     validations:
       required: true
   - type: input
@@ -44,6 +45,7 @@ body:
       options:
         - Disk image from GitHub Releases
         - Homebrew
+        - Windows installer
         - Built from source
     validations:
       required: true
@@ -67,4 +69,4 @@ body:
     id: logs
     attributes:
       label: Logs or screenshots
-      description: Optional. Help > Show Diagnostic Logs in Yardlet opens its log folders; for a sign-in problem, `account-checks.log` helps most. Paste text logs as text.
+      description: Optional. Help > Show Diagnostic Logs in Yardlet opens its log folders (on Windows, press Ctrl+K and choose Show Diagnostic Logs); for a sign-in problem, `account-checks.log` helps most. Paste text logs as text.
