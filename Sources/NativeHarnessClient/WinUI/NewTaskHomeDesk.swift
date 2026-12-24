@@ -26,6 +26,7 @@ final class NewTaskHomeDesk {
     private var markRead: ([UUID]) -> Void = { _ in }
     private var placement: DeskReading.Placement?
     private var loggedSummary: String?
+    private var made: [HomeRowFocus.Row] = []
 
     init(pullRequests: TaskPullRequestMonitor?, log: QAEventLog) {
         self.pullRequests = pullRequests
@@ -83,10 +84,31 @@ final class NewTaskHomeDesk {
             loggedSummary = reading.summary
             log.write("home desk: \(reading.summary)")
         }
-        for (zone, section) in sections { section.show(reading.sections[zone]) { [weak self] in self?.make($0) ?? Grid() } }
+        let focus = HomeRowFocus(in: rows)
+        for (zone, section) in sections {
+            section.show(reading.sections[zone]) { [weak self] in self?.drawn($0) ?? .init(row: $0, view: Grid(), rows: []) }
+        }
         work.visibility = reading.sections[.running] == nil && reading.sections[.finished] == nil ? .collapsed : .visible
         axis.show(reading.axis)
         place(reading.placement)
+        focus?.restore(in: rows)
+    }
+
+    private var rows: [HomeRowFocus.Row] {
+        [DeskZone.waiting, .running, .finished, .today].flatMap { sections[$0]?.focusable ?? [] }
+    }
+
+    private func drawn(_ row: DeskReading.Row) -> DeskSection.Drawn {
+        made = []
+        defer { made = [] }
+        let view = make(row)
+        return .init(row: row, view: view, rows: made)
+    }
+
+    private func button(_ key: String, vertical: Double = 0) -> Button {
+        let button = HomeRows.button(vertical: vertical)
+        made.append(.init(key: key, button: button))
+        return button
     }
 
     private func place(_ placement: DeskReading.Placement) {
@@ -158,7 +180,7 @@ final class NewTaskHomeDesk {
     }
 
     private func waitingRow(_ row: DeskReading.WaitingRow) -> FrameworkElement {
-        let button = HomeRows.button(vertical: 6)
+        let button = button("\(row.id)", vertical: 6)
         let color = Self.color(row.tone)
         let content = Grid()
         content.columnSpacing = 9
@@ -222,13 +244,15 @@ final class NewTaskHomeDesk {
         button.click.addHandler { [weak self] _, _ in self?.onAction(isAnswering ? .openTask(id) : .reply(id)) }
         button.doubleTapped.addHandler { [weak self] _, _ in self?.onAction(.openTask(id)) }
         guard canMarkRead else { return button }
-        return HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Mark task as read")) { [weak self] in
+        let dismissable = HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Mark task as read")) { [weak self] in
             self?.markRead([id])
         }
+        made.append(.init(key: "dismiss \(id)", button: dismissable.dismiss))
+        return dismissable.view
     }
 
     private func familyRow(_ row: DeskReading.FamilyRow) -> FrameworkElement {
-        let button = HomeRows.button(vertical: 4)
+        let button = button("\(row.id)", vertical: 4)
         let content = Grid()
         content.columnSpacing = HomeRows.markSpacing
         SidebarStyle.columns(content, [SidebarStyle.star, SidebarStyle.auto])
@@ -269,7 +293,7 @@ final class NewTaskHomeDesk {
     }
 
     private func memberRow(_ member: DeskReading.FamilyRow.Member) -> FrameworkElement {
-        let button = HomeRows.button()
+        let button = button("\(member.id)")
         button.minHeight = 0
         button.height = 24
         button.padding = Thickness(left: 31, top: 0, right: HomeRows.padding, bottom: 0)
@@ -303,7 +327,7 @@ final class NewTaskHomeDesk {
     }
 
     private func finishedRow(_ row: DeskReading.FinishedRow) -> FrameworkElement {
-        let button = HomeRows.button(vertical: 4)
+        let button = button("\(row.id)", vertical: 4)
         let content = Grid()
         content.columnSpacing = HomeRows.markSpacing
         SidebarStyle.columns(content, [SidebarStyle.star, SidebarStyle.auto])
@@ -326,7 +350,7 @@ final class NewTaskHomeDesk {
     }
 
     private func runRow(_ row: DeskReading.RunRow) -> FrameworkElement {
-        let button = HomeRows.button()
+        let button = button(row.id)
         let note = ComposerParts.label(row.note, size: 12, color: row.failed ? SidebarStyle.red : WindowsTheme.secondaryText,
                                        weight: 400)
         button.content = HomeRows.line(
@@ -342,7 +366,7 @@ final class NewTaskHomeDesk {
     }
 
     private func eventRow(_ row: DeskReading.EventRow) -> FrameworkElement {
-        let button = HomeRows.button()
+        let button = button(DeskTodayItem.eventID(row.event.id))
         let bar = Border()
         bar.width = 3
         bar.cornerRadius = ComposerParts.corners(1.5)
@@ -400,7 +424,7 @@ final class NewTaskHomeDesk {
     }
 
     private func foldRow(_ fold: DeskReading.Fold, _ words: String) -> FrameworkElement {
-        let button = HomeRows.button()
+        let button = button("fold \(fold)")
         let label = ComposerParts.label(words, size: 12, weight: 400)
         switch fold {
         case .finished:
@@ -428,7 +452,15 @@ private final class DeskSection {
     private let title = StackPanel()
     private let rows = StackPanel()
     private var shown: DeskReading.Section?
-    private var views: [String: (row: DeskReading.Row, view: FrameworkElement)] = [:]
+    private var views: [String: Drawn] = [:]
+
+    struct Drawn {
+        var row: DeskReading.Row
+        var view: FrameworkElement
+        var rows: [HomeRowFocus.Row]
+    }
+
+    var focusable: [HomeRowFocus.Row] { shown?.rows.flatMap { views[$0.id]?.rows ?? [] } ?? [] }
 
     init() {
         title.orientation = .horizontal
@@ -440,20 +472,20 @@ private final class DeskSection {
         view.visibility = .collapsed
     }
 
-    func show(_ section: DeskReading.Section?, make: (DeskReading.Row) -> FrameworkElement) {
+    func show(_ section: DeskReading.Section?, make: (DeskReading.Row) -> Drawn) {
         guard section != shown else { return }
         let old = shown
         shown = section
         view.visibility = section == nil ? .collapsed : .visible
         if section?.title != old?.title || section?.count != old?.count || section?.dot != old?.dot { showTitle(section) }
         let wanted = section?.rows ?? []
-        var kept: [String: (row: DeskReading.Row, view: FrameworkElement)] = [:]
+        var kept: [String: Drawn] = [:]
         var changed: [Int] = []
         for (index, row) in wanted.enumerated() {
             if let view = views[row.id], view.row == row {
                 kept[row.id] = view
             } else {
-                kept[row.id] = (row, make(row))
+                kept[row.id] = make(row)
                 changed.append(index)
             }
         }

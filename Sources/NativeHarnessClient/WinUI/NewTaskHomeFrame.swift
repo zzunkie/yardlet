@@ -78,6 +78,8 @@ final class NewTaskHomeFrame {
         let mainColumn = ColumnDefinition()
         mainColumn.width = SidebarStyle.star
         for column in [mainColumn, sideColumn, dayColumn] { page.columnDefinitions.append(column) }
+        page.xyFocusKeyboardNavigation = .enabled
+        bottom.xyFocusKeyboardNavigation = .disabled
         view.children.append(page)
 
         try? Grid.setColumnSpan(header.view, 3)

@@ -14,7 +14,8 @@ final class NewTaskHomeListsView {
     private let columnsGrid = Grid()
     private let moreProjects = Button()
     private var columnPanels: [StackPanel] = []
-    private var panels: [String: (drawing: PanelDrawing, view: FrameworkElement)] = [:]
+    private var panels: [String: Panel] = [:]
+    private var made: [HomeRowFocus.Row] = []
     private var placed: [[String]] = []
     private var shownMore: String??
     private var expanded: Set<NewTaskHomeSection> = []
@@ -343,17 +344,33 @@ final class NewTaskHomeListsView {
         }
     }
 
+    private struct Panel {
+        var drawing: PanelDrawing
+        var view: FrameworkElement
+        var rows: [HomeRowFocus.Row]
+    }
+
+    private func row(_ key: String, vertical: Double = 0) -> Button {
+        let button = HomeRows.button(vertical: vertical)
+        made.append(.init(key: key, button: button))
+        return button
+    }
+
     private func draw(_ drawing: Drawing) {
-        var kept: [String: (drawing: PanelDrawing, view: FrameworkElement)] = [:]
+        let focus = HomeRowFocus(in: placed.joined().flatMap { panels[$0]?.rows ?? [] })
+        var kept: [String: Panel] = [:]
         var changed = false
         for panel in drawing.panels {
             if let shown = panels[panel.id], shown.drawing == panel {
                 kept[panel.id] = shown
             } else {
-                kept[panel.id] = (panel, make(panel))
+                made = []
+                let view = make(panel)
+                kept[panel.id] = Panel(drawing: panel, view: view, rows: made)
                 changed = true
             }
         }
+        made = []
         let count = max(1, drawing.columns)
         var columns = Array(repeating: [String](), count: count)
         for (index, panel) in drawing.panels.enumerated() { columns[index % count].append(panel.id) }
@@ -379,6 +396,7 @@ final class NewTaskHomeListsView {
             placed = columns
         }
         panels = kept
+        focus?.restore(in: placed.joined().flatMap { panels[$0]?.rows ?? [] })
         if drawing.moreProjects != shownMore {
             shownMore = drawing.moreProjects
             moreProjects.content = ComposerParts.label(drawing.moreProjects ?? "", size: 12, weight: 400)
@@ -400,7 +418,7 @@ final class NewTaskHomeListsView {
         for line in panel.lines {
             switch line {
             case let .task(task): stack.children.append(taskRow(task))
-            case let .suggestion(_, title, task, action): stack.children.append(suggestionRow(title, task, action))
+            case let .suggestion(id, title, task, action): stack.children.append(suggestionRow(id, title, task, action))
             }
         }
         if let toggle = panel.toggle { stack.children.append(toggleRow(toggle, section: panel.section)) }
@@ -408,7 +426,7 @@ final class NewTaskHomeListsView {
     }
 
     private func header(_ panel: ProjectPanel) -> FrameworkElement {
-        let button = HomeRows.button()
+        let button = self.row("project \(panel.id)")
         let row = Grid()
         row.columnSpacing = 8
         SidebarStyle.columns(row, [SidebarStyle.pixels(16), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto,
@@ -455,7 +473,7 @@ final class NewTaskHomeListsView {
     }
 
     private func taskRow(_ task: TaskLine) -> FrameworkElement {
-        let button = HomeRows.button()
+        let button = self.row("task \(task.id)")
         if task.isAnswering { button.background = WindowsTheme.selectedFill.brush }
         let row = Grid()
         row.columnSpacing = 7
@@ -532,13 +550,15 @@ final class NewTaskHomeListsView {
         }
         if reply { button.doubleTapped.addHandler { [weak self] _, _ in self?.onAction(.openTask(id)) } }
         guard task.canMarkRead else { return button }
-        return HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Mark task as read")) { [weak self] in
+        let dismissable = HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Mark task as read")) { [weak self] in
             self?.markRead([id])
         }
+        made.append(.init(key: "dismiss \(id)", button: dismissable.dismiss))
+        return dismissable.view
     }
 
-    private func suggestionRow(_ title: String, _ task: String, _ action: NewTaskHomeAction) -> FrameworkElement {
-        let button = HomeRows.button()
+    private func suggestionRow(_ id: String, _ title: String, _ task: String, _ action: NewTaskHomeAction) -> FrameworkElement {
+        let button = self.row("suggestion \(id)")
         let row = Grid()
         row.columnSpacing = 7
         SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
@@ -561,7 +581,7 @@ final class NewTaskHomeListsView {
     }
 
     private func toggleRow(_ words: String, section: NewTaskHomeSection) -> FrameworkElement {
-        let button = HomeRows.button()
+        let button = row("toggle \(section)")
         let label = ComposerParts.label(words, size: 12, weight: 400)
         label.margin = Thickness(left: 23, top: 0, right: 0, bottom: 0)
         button.content = label
@@ -590,7 +610,7 @@ final class NewTaskHomeListsView {
     }
 
     private func idleRow(_ project: IdleLine) -> FrameworkElement {
-        let button = HomeRows.button(vertical: 5)
+        let button = self.row("idle \(project.id)", vertical: 5)
         let row = Grid()
         row.columnSpacing = 7
         SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.star, SidebarStyle.auto])
@@ -631,10 +651,12 @@ final class NewTaskHomeListsView {
         button.doubleTapped.addHandler { [weak self] _, _ in self?.onAction(open) }
         let id = project.id
         let lastActive = project.lastActive
-        return HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Dismiss until it is active again")) {
+        let dismissable = HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Dismiss until it is active again")) {
             [weak self] in
             self?.setAside(id, lastActive)
         }
+        made.append(.init(key: "dismiss \(id)", button: dismissable.dismiss))
+        return dismissable.view
     }
 
     private static func pill(_ pill: Pill) -> FrameworkElement {

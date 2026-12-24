@@ -50,7 +50,7 @@ enum HomeRows {
     }
 
     static func withDismiss(_ row: Button, chevron: FrameworkElement, label: String,
-                            action: @escaping @MainActor () -> Void) -> FrameworkElement {
+                            action: @escaping @MainActor () -> Void) -> (view: FrameworkElement, dismiss: Button) {
         let container = Grid()
         container.children.append(row)
         let dismiss = Button()
@@ -68,17 +68,22 @@ enum HomeRows {
         try? ToolTipService.setToolTip(dismiss, label)
         dismiss.click.addHandler { _, _ in action() }
         container.children.append(dismiss)
+        let show: @MainActor () -> Void = {
+            let isShown = dismiss.isHitTestVisible || dismiss.focusState != .unfocused
+            dismiss.opacity = isShown ? 1 : 0
+            chevron.opacity = isShown ? 0 : 1
+        }
         container.pointerEntered.addHandler { _, _ in
-            dismiss.opacity = 1
             dismiss.isHitTestVisible = true
-            chevron.opacity = 0
+            show()
         }
         container.pointerExited.addHandler { _, _ in
-            dismiss.opacity = 0
             dismiss.isHitTestVisible = false
-            chevron.opacity = 1
+            show()
         }
-        return container
+        container.gotFocus.addHandler { _, _ in show() }
+        container.lostFocus.addHandler { _, _ in show() }
+        return (container, dismiss)
     }
 
     static func line(leading: [FrameworkElement], title: TextBlock, place: TextBlock?, trailing: FrameworkElement) -> Grid {
