@@ -765,6 +765,11 @@ final class TaskSidebar {
         return drops
     }
 
+    func carry(_ task: UUID?) {
+        let row = managesProjects ? task.flatMap { session($0) } : nil
+        local.isMakingProject = row.map { projectMoves(of: $0).canMakeProject } ?? false
+    }
+
     func scroll(withDragAt point: CGPoint, in root: UIElement, seconds: Double) -> Bool {
         source.managesTasks && column?.page == nil && dragScroll.move(at: point, in: root, seconds: seconds)
     }
@@ -969,6 +974,10 @@ final class SidebarTaskBody {
     private let chats = SidebarList()
     private let chatsMore = Button()
     private let projectsTitle = Grid()
+    private var listsProjects: Bool?
+    var isMakingProject = false {
+        didSet { if isMakingProject != oldValue { showProjectsTitle() } }
+    }
     private let projectsPanel = StackPanel()
     private var projects: [String: SidebarProjectSection] = [:]
     private var projectGroups: [String: WorkspaceGroup] = [:]
@@ -1250,10 +1259,18 @@ final class SidebarTaskBody {
         chatsTitle.visibility = drawing.chats.isEmpty ? .collapsed : .visible
         chats.view.visibility = drawing.chats.isEmpty ? .collapsed : .visible
         chatsMore.visibility = drawing.chatsHidden > 0 ? .visible : .collapsed
-        projectsTitle.visibility = isUnderHost || drawing.groups != nil || (filtering && drawing.projects.isEmpty)
-            ? .collapsed : .visible
+        listsProjects = isUnderHost || drawing.groups != nil ? nil : Self.listsProjects(drawing, filtering: filtering)
+        showProjectsTitle()
         spaceTitles(hasChats: !drawing.chats.isEmpty)
         choose(chosen)
+    }
+
+    static func listsProjects(_ drawing: Drawing, filtering: Bool) -> Bool {
+        !drawing.projects.isEmpty || (!filtering && drawing.layout.pinned.isEmpty && drawing.chats.isEmpty)
+    }
+
+    private func showProjectsTitle() {
+        projectsTitle.visibility = listsProjects.map { $0 || isMakingProject } == true ? .visible : .collapsed
     }
 
     private func makeGroup(_ key: String) -> SidebarStateGroup {

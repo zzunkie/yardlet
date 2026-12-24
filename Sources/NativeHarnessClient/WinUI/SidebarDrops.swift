@@ -122,6 +122,7 @@ extension TaskSidebar {
             return self.drops.spot(for: session, at: point, in: drag.root, moves: { self.projectMoves(of: session) },
                                    makesProjects: self.managesProjects)
         }
+        drag.targets.carried = { [weak self] task in self?.carry(task) }
         drag.targets.scroll = { [weak self, weak drag] point, seconds in
             guard let self, let drag else { return false }
             return self.scroll(withDragAt: point, in: drag.root, seconds: seconds)

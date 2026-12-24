@@ -46,6 +46,7 @@ final class TaskDrag {
     struct Targets {
         var geometry: @MainActor () -> WindowDropGeometry = { WindowDropGeometry() }
         var sidebar: @MainActor (_ task: UUID, _ point: CGPoint) -> Spot? = { _, _ in nil }
+        var carried: @MainActor (_ task: UUID?) -> Void = { _ in }
         var scroll: @MainActor (_ point: CGPoint, _ seconds: Double) -> Bool = { _, _ in false }
         var drop: @MainActor (WindowDragSubject, Place, WindowDropGeometry) -> Void = { _, _, _ in }
     }
@@ -148,6 +149,7 @@ final class TaskDrag {
         onStopped = stopped
         log.write("task drag: \(QAEventLog.masked(start.preview.title))")
         onStart()
+        if case let .listedTask(task) = start.subject { targets.carried(task) }
         move(start, to: point)
     }
 
@@ -208,7 +210,9 @@ final class TaskDrag {
         scrolling?.cancel()
         scrolling = nil
         layer.hide()
-        if wasDragging { try? source?.releasePointerCaptures() }
+        guard wasDragging else { return }
+        targets.carried(nil)
+        try? source?.releasePointerCaptures()
     }
 
     func stop() {

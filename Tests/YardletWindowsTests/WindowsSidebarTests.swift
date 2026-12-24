@@ -133,6 +133,24 @@ final class WindowsSidebarTests: XCTestCase {
         }
     }
 
+    func testTheProjectsTitleGivesWayToChatsAndPinnedTasks() {
+        var pinned = session("Pinned", minutesAgo: 1)
+        pinned.isPinned = true
+        func lists(_ sessions: [SessionRecord], chats: [SessionRecord] = [], filtering: Bool = false) -> Bool {
+            let groups = sessions.isEmpty ? [] : [WorkspaceGroup(workspaceURL: folder, sessions: sessions)]
+            let layout = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, chats: chats, splits: [],
+                                                  isFiltering: filtering)
+            return SidebarTaskBody.listsProjects(SidebarTaskBody.drawing(layout, details: [:], shellBusy: [], groups: groups),
+                                                 filtering: filtering)
+        }
+        XCTAssertTrue(lists([]), "an empty sidebar offers to add a project")
+        XCTAssertFalse(lists([], filtering: true))
+        XCTAssertFalse(lists([], chats: [session("Question", minutesAgo: 1)]))
+        XCTAssertFalse(lists([], chats: [pinned]))
+        XCTAssertTrue(lists([session("Task", minutesAgo: 1)], chats: [pinned]))
+        XCTAssertTrue(lists([session("Task", minutesAgo: 1)], filtering: true))
+    }
+
     func testTheActivityListNamesTheTaskAndItsPlace() throws {
         let unread = session("Read me", minutesAgo: 5, unread: true), seen = session("Seen", minutesAgo: 6)
         let kept = TaskAttentionProjection.places(of: [seen, unread], details: [:], shellBusy: [], kept: [:])
