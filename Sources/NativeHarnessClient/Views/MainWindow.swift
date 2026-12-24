@@ -1407,9 +1407,12 @@ struct MainWindow: View {
     }
 
     private func unarchiveShownTask(_ record: ArchivedSessionRecord) {
+        let selection = model.splits.selection
         Task {
             await model.unarchive(record)
-            guard model.store.sessions.contains(where: { $0.id == record.id }) else { return }
+            guard model.store.sessions.contains(where: { $0.id == record.id }), sidebarSection == .tasks,
+                  isShowingArchivedTasks, model.splits.selection == selection,
+                  archivedReading.map({ $0.record.id == record.id }) ?? true else { return }
             closeArchivedTasks()
             activateTask(record.id)
         }

@@ -190,8 +190,8 @@ final class ArchivedTasksPane {
             let isBack = model.store.sessions.contains { $0.id == record.id }
             log.write(isBack ? "unarchived" : "unarchive failed")
             guard opens else { return }
-            opening = nil
-            if isBack { onUnarchived(record.id) }
+            if opening == record.id { opening = nil }
+            if isBack, reading?.record.id == record.id { onUnarchived(record.id) }
         }
     }
 }
