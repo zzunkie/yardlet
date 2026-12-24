@@ -33,7 +33,7 @@ final class AppStoreConnectPage: ConnectorServicePage {
             title: L10n.string("Set up App Store Connect"),
             contents: [
                 .ascKeyFile: ConnectorSetupParts.column([
-                    kind, ConnectorSetupParts.line([choose, fileName]), keyID.view, issuerID.view, individualNote
+                    kind, ConversationStyle.row([choose, fileName], shortening: 1, spacing: 8), keyID.view, issuerID.view, individualNote
                 ]),
                 .ascConnect: ConnectorSetupParts.ending(work.problem, [work.ring, connect])
             ],
@@ -61,6 +61,7 @@ final class AppStoreConnectPage: ConnectorServicePage {
         steps?.refresh()
         choose.content = keyFile == nil ? L10n.string("Choose .p8 File…") : L10n.string("Choose Another…")
         fileName.text = keyFile?.lastPathComponent ?? ""
+        ConnectorSetupParts.shorten(fileName)
         ConnectorSetupParts.show(issuerID.view, when: isTeam)
         ConnectorSetupParts.show(individualNote, when: !isTeam)
         ConnectorSetupParts.show(connect, when: !work.isBusy)
