@@ -4516,6 +4516,7 @@
 "cookies, sign-ins, sessions, share logins" = "cookies, sign-ins, sessions, share logins";
 "address bar, Google, URL suggestions" = "address bar, Google, URL suggestions";
 "new tab, history, frequently visited" = "new tab, history, frequently visited";
+"sound, audio, mute, autoplay, speaker" = "sound, audio, mute, autoplay, speaker";
 "resume, restart, quit, update" = "resume, restart, quit, update";
 "lock screen, sleep, display, awake" = "lock screen, sleep, display, awake";
 "lid, clamshell, sleep, laptop, awake" = "lid, clamshell, sleep, laptop, awake";
@@ -4561,6 +4562,7 @@
 "Slack workspace" = "Slack workspace";
 "Zoom meetings" = "Zoom meetings";
 "Chrome, Safari, Firefox, Whale, Edge, Arc, import passwords, browser sign-ins" = "Chrome, Safari, Firefox, Whale, Edge, Arc, import passwords, browser sign-ins";
+"profile, another account, separate sign-ins, private, incognito, temporary, cookies" = "profile, another account, separate sign-ins, private, incognito, temporary, cookies";
 "export passwords, back up passwords, encrypted backup, recovery key, move to another password manager" = "export passwords, back up passwords, encrypted backup, recovery key, move to another password manager";
 "CSV, 1Password, Bitwarden, Yardlet backup, import passwords" = "CSV, 1Password, Bitwarden, Yardlet backup, import passwords";
 "QR code, authenticator app" = "QR code, authenticator app";

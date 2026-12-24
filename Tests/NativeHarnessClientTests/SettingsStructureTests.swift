@@ -72,7 +72,7 @@ final class SettingsStructureTests: XCTestCase {
             ("slack", "item:set_up_slack:Slack"), ("import chrome", "item:import_logins:Import from Another Browser…"),
             ("context limit", "setting:claude_code_context_limit"), ("shortcut", "section:keyboardShortcuts"),
             ("terminal location", "setting:terminal_location"), ("usage", "section:usage"),
-            ("browser cookies", "item:browser_profiles:Browser profiles"), ("브라우저 쿠키", "section:browser"),
+            ("browser cookies", "item:browser_profiles:Browser profiles"), ("브라우저 쿠키", "item:browser_profiles:Browser profiles"),
             ("code mode", "setting:agent_code_mode"), ("코드 모드", "setting:agent_code_mode"),
         ] {
             XCTAssertEqual(first(query)?.id, expected, "“\(query)” finds \(expected) first")

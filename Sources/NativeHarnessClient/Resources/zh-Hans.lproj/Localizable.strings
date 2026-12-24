@@ -4332,6 +4332,7 @@
 "cookies, sign-ins, sessions, share logins" = "Cookie, 登录状态, 会话, 共享登录";
 "address bar, Google, URL suggestions" = "地址栏, Google, URL 建议";
 "new tab, history, frequently visited" = "新标签页, 历史记录, 常访问的网站";
+"sound, audio, mute, autoplay, speaker" = "声音, 音频, 静音, 自动播放, 扬声器";
 "resume, restart, quit, update" = "恢复, 重启, 退出, 更新";
 "lock screen, sleep, display, awake" = "锁屏, 睡眠, 显示器, 保持唤醒";
 "lid, clamshell, sleep, laptop, awake" = "合盖, 睡眠, 笔记本电脑, 保持唤醒";
@@ -4377,6 +4378,7 @@
 "Slack workspace" = "Slack 工作区";
 "Zoom meetings" = "Zoom 会议";
 "Chrome, Safari, Firefox, Whale, Edge, Arc, import passwords, browser sign-ins" = "Chrome, Safari, Firefox, Whale, Edge, Arc, 导入密码, 浏览器登录状态";
+"profile, another account, separate sign-ins, private, incognito, temporary, cookies" = "配置文件, 其他账户, 分开登录, 隐私, 无痕, 临时, Cookie";
 "export passwords, back up passwords, encrypted backup, recovery key, move to another password manager" = "导出密码, 备份密码, 加密备份, 恢复密钥, 迁移到其他密码管理器";
 "CSV, 1Password, Bitwarden, Yardlet backup, import passwords" = "CSV, 1Password, Bitwarden, Yardlet 备份, 导入密码";
 "QR code, authenticator app" = "二维码, 验证器应用";

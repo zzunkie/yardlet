@@ -4332,6 +4332,7 @@
 "cookies, sign-ins, sessions, share logins" = "Cookie, サインイン, セッション, ログイン共有";
 "address bar, Google, URL suggestions" = "アドレスバー, Google, URL 候補";
 "new tab, history, frequently visited" = "新しいタブ, 履歴, よくアクセスするサイト";
+"sound, audio, mute, autoplay, speaker" = "サウンド, 音声, ミュート, 自動再生, スピーカー";
 "resume, restart, quit, update" = "再開, 再起動, 終了, アップデート";
 "lock screen, sleep, display, awake" = "画面ロック, スリープ, ディスプレイ, スリープ解除";
 "lid, clamshell, sleep, laptop, awake" = "カバー, クラムシェル, スリープ, ノートPC, スリープ解除";
@@ -4377,6 +4378,7 @@
 "Slack workspace" = "Slack ワークスペース";
 "Zoom meetings" = "Zoom ミーティング";
 "Chrome, Safari, Firefox, Whale, Edge, Arc, import passwords, browser sign-ins" = "Chrome, Safari, Firefox, Whale, Edge, Arc, パスワードを読み込む, ブラウザのサインイン情報";
+"profile, another account, separate sign-ins, private, incognito, temporary, cookies" = "プロファイル, 別のアカウント, サインインを分ける, プライベート, シークレット, 一時, Cookie";
 "export passwords, back up passwords, encrypted backup, recovery key, move to another password manager" = "パスワードを書き出す, パスワードをバックアップ, 暗号化バックアップ, 復旧キー, 別のパスワードマネージャーに移行";
 "CSV, 1Password, Bitwarden, Yardlet backup, import passwords" = "CSV, 1Password, Bitwarden, Yardlet バックアップ, パスワードを読み込む";
 "QR code, authenticator app" = "QR コード, 認証アプリ";

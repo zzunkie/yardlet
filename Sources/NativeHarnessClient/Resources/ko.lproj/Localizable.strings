@@ -4332,6 +4332,7 @@
 "cookies, sign-ins, sessions, share logins" = "쿠키, 로그인 공유, 세션";
 "address bar, Google, URL suggestions" = "주소창, 구글, 검색어 추천, 주소 추천";
 "new tab, history, frequently visited" = "새 탭, 방문 기록, 자주 가는 사이트";
+"sound, audio, mute, autoplay, speaker" = "소리, 오디오, 음소거, 자동 재생, 스피커";
 "resume, restart, quit, update" = "이어가기, 재시작, 다시 시작, 종료";
 "lock screen, sleep, display, awake" = "화면 잠금, 잠자기, 화면, 깨어 있기";
 "lid, clamshell, sleep, laptop, awake" = "덮개, 뚜껑, 노트북, 잠자기, 깨어 있기";
@@ -4377,6 +4378,7 @@
 "Slack workspace" = "슬랙, 워크스페이스";
 "Zoom meetings" = "줌, 화상 회의";
 "Chrome, Safari, Firefox, Whale, Edge, Arc, import passwords, browser sign-ins" = "크롬, 사파리, 파이어폭스, 웨일, 엣지, 비밀번호 가져오기, 브라우저 로그인";
+"profile, another account, separate sign-ins, private, incognito, temporary, cookies" = "프로필, 다른 계정, 로그인 분리, 비공개, 시크릿, 임시, 쿠키";
 "export passwords, back up passwords, encrypted backup, recovery key, move to another password manager" = "비밀번호 내보내기, 비밀번호 백업, 암호화 백업, 복구 키, 다른 비밀번호 관리자로 옮기기";
 "CSV, 1Password, Bitwarden, Yardlet backup, import passwords" = "CSV, 1Password, Bitwarden, Yardlet 백업, 비밀번호 가져오기";
 "QR code, authenticator app" = "QR 코드, 인증 앱";
