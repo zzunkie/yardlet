@@ -39,7 +39,17 @@ enum RequestParts {
     static func code(_ words: String) -> Border {
         let block = ConversationStyle.text(words, size: ConversationStyle.smallCodeSize)
         block.fontFamily = ConversationStyle.codeFont()
-        return box(block)
+        guard isLong(words) else { return box(block) }
+        let scroller = ScrollViewer()
+        scroller.maxHeight = ConversationWorkLines.outputHeight
+        scroller.margin = Thickness(left: 0, top: 0, right: -8, bottom: 0)
+        block.margin = Thickness(left: 0, top: 0, right: 8, bottom: 0)
+        scroller.content = block
+        return box(scroller)
+    }
+
+    static func isLong(_ words: String) -> Bool {
+        TranscriptCodeWindow(words, lineLimit: 12, characterLimit: 2_400).isTruncated
     }
 
     static func button(_ title: String, key: String? = nil, isPrimary: Bool, action: @escaping @MainActor () -> Void) -> Button {
