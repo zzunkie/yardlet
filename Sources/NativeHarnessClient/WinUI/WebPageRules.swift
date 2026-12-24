@@ -146,9 +146,14 @@ enum WebPageRules {
         for index in stride(from: 0, to: words.count - 1, by: 2) { attributes[words[index].lowercased()] = words[index + 1] }
         let mode: BrowserFileDialog.Mode = attributes["webkitdirectory"] != nil ? .openFolder
             : attributes["multiple"] != nil ? .openMultiple : .open
-        let extensions = (attributes["accept"] ?? "").split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.hasPrefix(".") }.map { String($0.dropFirst()) }
-        return BrowserFileDialog(id: id, mode: mode, title: "", defaultPath: "", extensions: extensions)
+        return BrowserFileDialog(id: id, mode: mode, title: "", defaultPath: "", extensions: acceptedKinds(attributes["accept"] ?? ""))
+    }
+
+    private static func acceptedKinds(_ accept: String) -> [String] {
+        let words = accept.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        let kinds = words.map { $0.hasPrefix(".") ? [String($0.dropFirst())] : FileTypes.extensions(ofMimeType: $0) }
+        guard !kinds.contains(where: \.isEmpty) else { return [] }
+        return kinds.joined().reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 
     static func fileInput(_ node: Int64, paths: [String]) -> String {

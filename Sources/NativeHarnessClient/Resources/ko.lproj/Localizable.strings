@@ -1047,6 +1047,7 @@
 "Working directory" = "작업 폴더";
 "Write access" = "쓰기 권한";
 "Files" = "파일";
+"All Files" = "모든 파일";
 "Arguments" = "인수";
 "Tool request" = "도구 요청";
 "Question" = "질문";

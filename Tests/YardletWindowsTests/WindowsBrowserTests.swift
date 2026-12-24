@@ -290,9 +290,22 @@ final class WindowsBrowserTests: XCTestCase {
         }
         XCTAssertEqual(field(""), BrowserFileDialog(id: 3, mode: .open, title: "", defaultPath: "", extensions: []))
         XCTAssertEqual(field(#","multiple","","accept",".png, image/*,.jpg""#).mode, .openMultiple)
-        XCTAssertEqual(field(#","multiple","","accept",".png, image/*,.jpg""#).extensions, ["png", "jpg"])
+        XCTAssertEqual(field(#","multiple","","accept",".PNG, .jpg,application/pdf""#).extensions, ["png", "jpg", "pdf"])
+        let pictures = field(#","accept","image/*,.png""#).extensions
+        XCTAssertTrue(Set(["png", "jpg", "jpeg", "gif", "webp"]).isSubset(of: pictures))
+        XCTAssertEqual(pictures.count, Set(pictures).count)
+        XCTAssertFalse(pictures.contains("pdf"))
+        for all in ["*/*", ".png,application/x-unheard-of"] { XCTAssertEqual(field(",\"accept\",\"\(all)\"").extensions, []) }
         XCTAssertEqual(field(#","webkitdirectory","","multiple","""#).mode, .openFolder)
         XCTAssertEqual(WebPageRules.fileChooser(3, node: "").mode, .open)
+    }
+
+    func testTheFileChooserOffersTheKindsThePageAccepts() {
+        XCTAssertEqual(WindowsFolderPicker.filters(for: ["png", "tar.gz"], offersAll: false),
+                       [.init(name: "PNG, TAR.GZ (*.png;*.tar.gz)", pattern: "*.png;*.tar.gz")])
+        XCTAssertEqual(WindowsFolderPicker.filters(for: ["pdf"], offersAll: true).map(\.pattern), ["*.pdf", "*.*"])
+        XCTAssertEqual(WindowsFolderPicker.filters(for: ["png;*", "a b", ""], offersAll: true), [])
+        XCTAssertEqual(WindowsFolderPicker.filters(for: [], offersAll: true), [])
     }
 
     func testAnAgentsFileIsCopiedFromTheTasksFolder() throws {

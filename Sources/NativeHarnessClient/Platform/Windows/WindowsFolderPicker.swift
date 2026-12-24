@@ -8,13 +8,29 @@ enum WindowsFolderPicker {
     }
 
     @MainActor
-    static func chooseFile(window: UInt64, title: String, kind: String? = nil) -> URL? {
-        choose(window: window, title: title, folders: false, multiple: false, kind: kind)?.first
+    static func chooseFile(window: UInt64, title: String, kinds: [String] = [], offersAll: Bool = false) -> URL? {
+        choose(window: window, title: title, folders: false, multiple: false,
+               filters: filters(for: kinds, offersAll: offersAll))?.first
     }
 
     @MainActor
-    static func chooseItems(window: UInt64, title: String, folders: Bool) -> [URL]? {
-        choose(window: window, title: title, folders: folders, multiple: true)
+    static func chooseItems(window: UInt64, title: String, folders: Bool, kinds: [String] = [], offersAll: Bool = false) -> [URL]? {
+        choose(window: window, title: title, folders: folders, multiple: true, filters: filters(for: kinds, offersAll: offersAll))
+    }
+
+    struct Filter: Equatable {
+        let name: String
+        let pattern: String
+    }
+
+    static func filters(for kinds: [String], offersAll: Bool) -> [Filter] {
+        let kinds = kinds.filter { kind in
+            !kind.isEmpty && kind.unicodeScalars.allSatisfy { CharacterSet.alphanumerics.contains($0) || "._-+".unicodeScalars.contains($0) }
+        }
+        guard !kinds.isEmpty else { return [] }
+        let pattern = kinds.map { "*.\($0)" }.joined(separator: ";")
+        let named = Filter(name: "\(kinds.map { $0.uppercased() }.joined(separator: ", ")) (\(pattern))", pattern: pattern)
+        return [named] + (offersAll ? [Filter(name: L10n.string("All Files") + " (*.*)", pattern: "*.*")] : [])
     }
 
     @MainActor
@@ -36,12 +52,7 @@ enum WindowsFolderPicker {
         title.withCString(encodedAs: UTF16.self) { _ = calls.SetTitle(dialog, $0) }
         name.withCString(encodedAs: UTF16.self) { _ = calls.SetFileName(dialog, $0) }
         let kind = (name as NSString).pathExtension
-        "\(kind.uppercased()) (*.\(kind))".withCString(encodedAs: UTF16.self) { words in
-            "*.\(kind)".withCString(encodedAs: UTF16.self) { pattern in
-                var type = COMDLG_FILTERSPEC(pszName: words, pszSpec: pattern)
-                _ = calls.SetFileTypes(dialog, 1, &type)
-            }
-        }
+        withSpecs(of: filters(for: [kind], offersAll: false)) { _ = calls.SetFileTypes(dialog, UINT($0.count), $0.baseAddress) }
         kind.withCString(encodedAs: UTF16.self) { _ = calls.SetDefaultExtension(dialog, $0) }
         guard calls.Show(dialog, HWND(bitPattern: UInt(window))) >= 0 else { return nil }
 
@@ -49,6 +60,15 @@ enum WindowsFolderPicker {
         guard calls.GetResult(dialog, &item) >= 0, let item else { return nil }
         defer { _ = item.pointee.lpVtbl.pointee.Release(item) }
         return path(of: item).map { URL(filePath: $0, directoryHint: .notDirectory) }
+    }
+
+    private static func withSpecs(of filters: [Filter], _ body: (UnsafeBufferPointer<COMDLG_FILTERSPEC>) -> Void) {
+        let words = filters.flatMap { [$0.name, $0.pattern] }.map { $0.withCString(encodedAs: UTF16.self) { _wcsdup($0) } }
+        defer { words.forEach { free($0) } }
+        let specs = filters.indices.map {
+            COMDLG_FILTERSPEC(pszName: UnsafePointer(words[2 * $0]), pszSpec: UnsafePointer(words[2 * $0 + 1]))
+        }
+        if !specs.isEmpty { specs.withUnsafeBufferPointer(body) }
     }
 
     private static func path(of item: UnsafeMutablePointer<IShellItem>) -> String? {
@@ -59,7 +79,7 @@ enum WindowsFolderPicker {
     }
 
     @MainActor
-    private static func choose(window: UInt64, title: String, folders: Bool, multiple: Bool, kind: String? = nil) -> [URL]? {
+    private static func choose(window: UInt64, title: String, folders: Bool, multiple: Bool, filters: [Filter] = []) -> [URL]? {
         var classID = GUID(Data1: 0xDC1C_5A9C, Data2: 0xE88A, Data3: 0x4DDE,
                            Data4: (0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7))
         var interfaceID = GUID(Data1: 0xD57C_7288, Data2: 0xD4AD, Data3: 0x4768,
@@ -77,14 +97,7 @@ enum WindowsFolderPicker {
         if multiple { options |= FILEOPENDIALOGOPTIONS(FOS_ALLOWMULTISELECT.rawValue) }
         _ = calls.SetOptions(dialog, options)
         title.withCString(encodedAs: UTF16.self) { _ = calls.SetTitle(dialog, $0) }
-        if let kind {
-            "\(kind.uppercased()) (*.\(kind))".withCString(encodedAs: UTF16.self) { words in
-                "*.\(kind)".withCString(encodedAs: UTF16.self) { pattern in
-                    var type = COMDLG_FILTERSPEC(pszName: words, pszSpec: pattern)
-                    _ = calls.SetFileTypes(dialog, 1, &type)
-                }
-            }
-        }
+        withSpecs(of: filters) { _ = calls.SetFileTypes(dialog, UINT($0.count), $0.baseAddress) }
         guard calls.Show(dialog, HWND(bitPattern: UInt(window))) >= 0 else { return nil }
 
         var results: UnsafeMutablePointer<IShellItemArray>?

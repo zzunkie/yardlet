@@ -1047,6 +1047,7 @@
 "Working directory" = "作業ディレクトリ";
 "Write access" = "書き込みアクセス";
 "Files" = "ファイル";
+"All Files" = "すべてのファイル";
 "Arguments" = "引数";
 "Tool request" = "ツールリクエスト";
 "Question" = "質問";

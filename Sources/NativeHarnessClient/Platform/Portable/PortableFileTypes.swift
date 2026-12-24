@@ -21,6 +21,11 @@ enum FileTypes {
         mimeTypes[pathExtension.lowercased()]
     }
 
+    static func extensions(ofMimeType type: String) -> [String] {
+        let type = type.lowercased(), family = type.hasSuffix("/*") ? String(type.dropLast()) : nil
+        return mimeTypes.filter { family.map($0.value.hasPrefix) ?? ($0.value == type) }.keys.sorted()
+    }
+
     static func mediaKind(forExtension pathExtension: String) -> WorkspaceFileMedia.Kind? {
         guard let type = mimeType(forExtension: pathExtension) else { return nil }
         switch type.prefix(while: { $0 != "/" }) {

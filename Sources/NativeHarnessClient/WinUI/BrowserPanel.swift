@@ -1140,11 +1140,12 @@ extension BrowserPanel {
         presentedChooser = dialog.id
         Task { [weak self] in
             guard let self else { return }
-            let title = L10n.string("The page asks for a file"), window = self.windowHandle()
+            let title = L10n.string("The page asks for a file"), window = self.windowHandle(), kinds = dialog.extensions
             let chosen = switch dialog.mode {
             case .openFolder: WindowsFolderPicker.chooseFolder(window: window, title: title).map { [$0] }
-            case .openMultiple: WindowsFolderPicker.chooseItems(window: window, title: title, folders: false)
-            default: WindowsFolderPicker.chooseFile(window: window, title: title).map { [$0] }
+            case .openMultiple:
+                WindowsFolderPicker.chooseItems(window: window, title: title, folders: false, kinds: kinds, offersAll: true)
+            default: WindowsFolderPicker.chooseFile(window: window, title: title, kinds: kinds, offersAll: true).map { [$0] }
             }
             self.presentedChooser = nil
             guard self.tab?.fileDialog?.id == dialog.id else { return }
