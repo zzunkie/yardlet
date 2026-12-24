@@ -54,7 +54,7 @@ final class RemoteHostWindow {
             placement.save()
             drafts.save()
             detail?.leaveMail()
-            detail?.hide()
+            detail?.forget()
             archive?.hide()
             model.unfollowHostSummary()
             onClose?()

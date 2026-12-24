@@ -300,9 +300,9 @@ final class RemoteHostDetail {
         banner.start()
         presence.show(true)
         window.follow(viewer) { [weak self] in self?.restUnseen() }
-        restUnseen()
         if !followsModel { watchOwnTask() }
         follow()
+        restUnseen()
     }
 
     func hide() {
@@ -314,9 +314,9 @@ final class RemoteHostDetail {
         window.unfollow(viewer)
         if !followsModel { model.hideTasks(in: viewer) }
         leave()
+        pane.rest()
         showing = nil
         body.child = nil
-        pane.show(nil)
         showPanels(of: nil)
     }
 
@@ -370,6 +370,7 @@ final class RemoteHostDetail {
 
     func forget() {
         hide()
+        pane.show(nil)
         panel.forgetAll()
         if !followsModel { ownSelection = .none }
     }

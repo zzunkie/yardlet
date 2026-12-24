@@ -153,6 +153,13 @@ final class RemoteTaskPane {
         guard paused != isPaused else { return }
         isPaused = paused
         if !paused, missedDrawing { follow() }
+        composer.isPaused = paused
+    }
+
+    func rest() {
+        timeline.rememberPlace()
+        composer.leaveTask()
+        setPaused(true)
     }
 
     func focus() { composer.focus() }
@@ -173,8 +180,8 @@ final class RemoteTaskPane {
     }
 
     private func follow() {
-        missedDrawing = isPaused
-        guard !isPaused else { return }
+        missedDrawing = isPaused && taskID != nil
+        guard !missedDrawing else { return }
         pace.draw { draw() }
     }
 

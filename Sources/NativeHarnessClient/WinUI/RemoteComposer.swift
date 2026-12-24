@@ -27,6 +27,14 @@ final class RemoteComposer {
     private var shownDraftNotice: String?
     private var hostNotice: String?
     private var generation = 0
+    private var missedChange = false
+    var isPaused = false {
+        didSet {
+            guard !isPaused, isPaused != oldValue else { return }
+            readFor = nil
+            if missedChange { follow() } else if let shown { readHostComposer(shown) }
+        }
+    }
     private var commands: [RemoteComposerCommand]?
     private let commandList = ComposerCommandList()
     private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
@@ -164,15 +172,12 @@ final class RemoteComposer {
 
     func show(_ taskID: String?) {
         guard taskID != self.taskID else { return }
-        keepTyped()
-        if queuedEdit != nil { cancelQueueEdit() }
+        leaveTask()
         if taskID == nil {
             autosave?.cancel()
             autosave = nil
         }
-        drafts.save()
         self.taskID = taskID
-        chips.leaveTask()
         shown = nil
         shownDraftNotice = nil
         hostNotice = nil
@@ -183,6 +188,13 @@ final class RemoteComposer {
         follow()
     }
 
+    func leaveTask() {
+        keepTyped()
+        if queuedEdit != nil { cancelQueueEdit() }
+        drafts.save()
+        if chips.leaveTask() { redrawControls() }
+    }
+
     func emphasize(_ emphasis: ComposerCard.Emphasis) { card.emphasis = emphasis }
 
     func focus() {
@@ -191,6 +203,7 @@ final class RemoteComposer {
 
     private func follow() {
         generation += 1
+        missedChange = false
         let current = generation
         guard let taskID else {
             card.field.placeholderText = L10n.string("Choose a task")
@@ -207,7 +220,7 @@ final class RemoteComposer {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
-                self.follow()
+                if self.isPaused { self.missedChange = true } else { self.follow() }
             }
         }
         if text != textInDraft {
