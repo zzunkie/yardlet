@@ -29,6 +29,7 @@ final class ConnectorRegistryList {
     private var key = ""
     private var pressedRow: String?
     private var entryField: WinUI.Control?
+    private var keyField: PasswordBox?
     private var search: Task<Void, Never>?
     private var generation = 0
     private var isClosed = false
@@ -244,10 +245,15 @@ final class ConnectorRegistryList {
         expanded = expanded == row ? nil : row
         key = ""
         failure = nil
+        redraw(row)
+    }
+
+    private func redraw(_ row: String) {
         pressedRow = row
         follow()
         try? view.updateLayout()
         _ = try? entryField?.focus(.programmatic)
+        try? (entryField as? PasswordBox)?.selectAll()
         pressedRow = nil
         entryField = nil
     }
@@ -279,6 +285,7 @@ final class ConnectorRegistryList {
             self?.add(entry, url: url, header: header)
         }
         if pressedRow == entry.id { entryField = field }
+        keyField = field
         ConnectorSetupParts.enable(connect, ConnectorSettings.trimmed(key) != nil)
         field.passwordChanged.addHandler { sender, _ in
             ConnectorSetupParts.enable(connect, ConnectorSettings.trimmed((sender as? PasswordBox)?.password) != nil)
@@ -295,7 +302,7 @@ final class ConnectorRegistryList {
         guard busy == nil, header == nil || ConnectorSettings.trimmed(key) != nil else { return }
         busy = entry.id
         failure = nil
-        follow()
+        if header == nil { follow() } else { redraw(entry.id) }
         log.write("connector registry: add")
         Task {
             do {
@@ -305,7 +312,8 @@ final class ConnectorRegistryList {
             } catch {
                 busy = nil
                 failure = (entry.id, error.localizedDescription)
-                follow()
+                let isTyping = keyField.map { $0.focusState != .unfocused } ?? false
+                if isTyping, expanded == entry.id { redraw(entry.id) } else { follow() }
             }
         }
     }
