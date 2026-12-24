@@ -21,4 +21,24 @@ enum SearchRow {
         row.children.append(magnifier)
         return row
     }
+
+    static func plain(_ field: TextBox, words: String) -> Border {
+        field.placeholderText = words
+        try? AutomationProperties.setName(field, words)
+        field.fontSize = SidebarStyle.titleFontSize
+        ComposerParts.styleBare(field)
+        field.minHeight = SidePanelParts.toolbarHeight
+        field.padding = Thickness(left: 36, top: 11, right: 12, bottom: 10)
+        let row = Grid(), magnifier = ConversationStyle.icon("\u{E721}", size: 14)
+        magnifier.margin = Thickness(left: 12, top: 0, right: 0, bottom: 0)
+        magnifier.horizontalAlignment = .left
+        magnifier.isHitTestVisible = false
+        row.children.append(field)
+        row.children.append(magnifier)
+        let frame = Border()
+        frame.borderBrush = WindowsTheme.separator.brush
+        frame.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        frame.child = row
+        return frame
+    }
 }

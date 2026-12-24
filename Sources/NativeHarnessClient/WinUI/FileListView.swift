@@ -7,10 +7,55 @@ import WinUI
 final class FileListView {
     @MainActor
     private final class Row {
-        let button: Button
-        var index: Int?
+        static let gap = 2.0
 
-        init(_ button: Button) { self.button = button }
+        let button = Button()
+        var index: Int?
+        private let name = Row.name()
+        private let folder = Row.folder()
+
+        init() {
+            SidePanelParts.styleRow(button, isSelected: false)
+            button.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
+            button.verticalAlignment = .top
+            let words = StackPanel()
+            words.verticalAlignment = .center
+            words.children.append(name)
+            words.children.append(folder)
+            try? Grid.setColumn(words, 1)
+            let content = Grid()
+            content.columnSpacing = 10
+            SidebarStyle.columns(content, [SidebarStyle.auto, SidebarStyle.star])
+            content.children.append(ConversationStyle.icon(ComposerParts.Glyph.file, size: 14))
+            content.children.append(words)
+            button.content = content
+        }
+
+        func show(_ path: String) {
+            let slash = path.lastIndex(of: "/")
+            name.text = slash.map { String(path[path.index(after: $0)...]) } ?? path
+            folder.text = slash.map { String(path[..<$0]) } ?? ""
+            folder.visibility = folder.text.isEmpty ? .collapsed : .visible
+            try? AutomationProperties.setName(button, path)
+            try? ToolTipService.setToolTip(button, path)
+        }
+
+        private static func name() -> TextBlock {
+            ComposerParts.label("", size: ConversationStyle.calloutSize, color: WindowsTheme.text, weight: 400)
+        }
+
+        private static func folder() -> TextBlock {
+            ComposerParts.label("", size: ConversationStyle.captionSize, weight: 400)
+        }
+
+        static func heights() -> (name: Double, withFolder: Double) {
+            let lines = [name(), folder()].map { line in
+                line.text = "Ag"
+                try? line.measure(.init(width: .infinity, height: .infinity))
+                return Double(line.desiredSize.height).rounded(.up)
+            }
+            return (max(32, lines[0] + 16), max(46, lines.reduce(16, +)))
+        }
     }
 
     private static let near = 280.0
@@ -18,13 +63,14 @@ final class FileListView {
     let view = Grid()
     private let scroller = ScrollViewer()
     private let page = Grid()
-    private let none = SidePanelParts.notice(L10n.string("No files found"))
+    private let none = SidePanelParts.emptyState(title: L10n.string("No files found"), detail: nil,
+                                                 glyph: ComposerParts.Glyph.folder)
     private let limited = SidePanelParts.notice(L10n.string("File list is limited"))
     private let open: @MainActor (String) -> Void
     private let menu: @MainActor (String) -> MenuFlyout?
     private var paths: [String] = []
     private var rows: [Row] = []
-    private var rowHeight = 28.0
+    private var tops = [0.0]
 
     init(open: @escaping @MainActor (String) -> Void, menu: @escaping @MainActor (String) -> MenuFlyout?) {
         self.open = open
@@ -34,10 +80,9 @@ final class FileListView {
             row.height = height
             view.rowDefinitions.append(row)
         }
-        page.margin = Thickness(left: 6, top: 0, right: 6, bottom: 8)
+        page.margin = Thickness(left: 4, top: 4, right: 4, bottom: 4)
         page.verticalAlignment = .top
-        none.horizontalAlignment = .center
-        none.verticalAlignment = .top
+        limited.horizontalAlignment = .center
         scroller.content = page
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
@@ -51,10 +96,12 @@ final class FileListView {
 
     func show(_ paths: [String], isLimited: Bool, fromTop: Bool) {
         self.paths = paths
-        let words = ComposerParts.label("Ag", size: 12)
-        try? words.measure(.init(width: .infinity, height: .infinity))
-        rowHeight = max(28, Double(words.desiredSize.height).rounded(.up) + 8)
-        page.height = Double(paths.count) * rowHeight
+        let heights = Row.heights()
+        tops = [0]
+        for path in paths {
+            tops.append(tops[tops.count - 1] + (path.utf8.contains(47) ? heights.withFolder : heights.name) + Row.gap)
+        }
+        page.height = tops[paths.count]
         none.visibility = paths.isEmpty ? .visible : .collapsed
         limited.visibility = isLimited ? .visible : .collapsed
         for row in rows {
@@ -68,8 +115,7 @@ final class FileListView {
     private func drawVisible(from offset: Double? = nil) {
         guard !paths.isEmpty else { return }
         let top = offset ?? Double(scroller.verticalOffset), height = max(600, Double(scroller.viewportHeight))
-        let first = min(paths.count - 1, max(0, Int((top - Self.near) / rowHeight)))
-        let last = min(paths.count - 1, max(first, Int((top + height + Self.near) / rowHeight)))
+        let first = index(at: top - Self.near), last = index(at: top + height + Self.near)
         let shown = Set(rows.compactMap(\.index))
         var free = rows.filter { row in
             row.index.map { !(first...last).contains($0) && row.button.focusState == .unfocused } ?? true
@@ -79,10 +125,17 @@ final class FileListView {
         }
     }
 
+    private func index(at y: Double) -> Int {
+        var low = 0, high = paths.count - 1
+        while low < high {
+            let middle = (low + high + 1) / 2
+            if tops[middle] <= y { low = middle } else { high = middle - 1 }
+        }
+        return low
+    }
+
     private func addRow() -> Row {
-        let button = Button(), row = Row(button), number = rows.count
-        SidePanelParts.styleRow(button, isSelected: false)
-        button.verticalAlignment = .top
+        let row = Row(), button = row.button, number = rows.count
         button.click.addHandler { [weak self] _, _ in
             guard let self, let path = self.path(ofRow: number) else { return }
             self.open(path)
@@ -103,12 +156,11 @@ final class FileListView {
     private func draw(_ row: Row, at index: Int) {
         let button = row.button
         row.index = index
-        button.content = SidePanelParts.path(paths[index])
-        button.margin = Thickness(left: 0, top: Double(index) * rowHeight, right: 0, bottom: 0)
-        button.height = rowHeight
+        row.show(paths[index])
+        button.margin = Thickness(left: 0, top: tops[index], right: 0, bottom: 0)
+        button.height = tops[index + 1] - tops[index] - Row.gap
         button.tabIndex = Int32(index)
         button.visibility = .visible
-        try? AutomationProperties.setName(button, paths[index])
         try? AutomationProperties.setPositionInSet(button, Int32(index + 1))
         try? AutomationProperties.setSizeOfSet(button, Int32(paths.count))
     }

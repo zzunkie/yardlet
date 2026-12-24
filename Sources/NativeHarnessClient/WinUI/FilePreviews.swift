@@ -8,6 +8,13 @@ enum FilePreviews {
     static let entriesAtOnce = 200
     static let rowsAtOnce = 100
 
+    static func loading() -> FrameworkElement {
+        let ring = ConversationStyle.spinner(size: 16)
+        ring.horizontalAlignment = .center
+        try? AutomationProperties.setName(ring, L10n.string("Loading…"))
+        return ring
+    }
+
     static func image(_ url: URL, in workspace: URL? = nil, name: String,
                       ready: @escaping @MainActor (WinUI.Control) -> Void = { _ in },
                       unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
@@ -24,7 +31,7 @@ enum FilePreviews {
     private static func fill(_ place: Border, _ reading: AnswerPictureReading, _ url: URL, name: String,
                              ready: @MainActor (WinUI.Control) -> Void, unavailable: @MainActor () -> UIElement) {
         switch reading.state {
-        case .reading: place.child = SidePanelParts.loading(L10n.string("Loading…"))
+        case .reading: place.child = loading()
         case .failed: place.child = unavailable()
         case let .shown(bitmap, size):
             let picture = ConversationPicture(key: url.absoluteString, name: name, source: .url(url))
@@ -45,7 +52,7 @@ enum FilePreviews {
 
     static func film(_ url: URL, name: String, unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
         let place = Border()
-        place.child = SidePanelParts.loading(L10n.string("Loading…"))
+        place.child = loading()
         Task {
             guard let file = try? await StorageFile.getFileFromPathAsync(url.nativePath)?.get(),
                   let source = try? MediaSource.createFromStorageFile(file) else {

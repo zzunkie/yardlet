@@ -17,6 +17,7 @@ final class WorkspaceFilesPane {
     private let log: QAEventLog
     let state: WorkspaceFilesState
     private let search = TextBox()
+    private lazy var searchRow = SearchRow.plain(search, words: L10n.string("Find files"))
     private let refresh = SidePanelParts.headerButton(ConversationStyle.Glyph.sync, "Refresh")
     private let saving = Button()
     private let discard = SidePanelParts.headerButton("\u{E7A7}", "Discard changes")
@@ -187,11 +188,7 @@ final class WorkspaceFilesPane {
         try? Grid.setRow(problem, 1)
         view.children.append(problem)
         show(Edits())
-        search.placeholderText = L10n.string("Find files")
         search.text = state.preferences.query
-        search.fontSize = 12
-        search.margin = Thickness(left: 10, top: 8, right: 10, bottom: 6)
-        try? AutomationProperties.setName(search, L10n.string("Find files"))
         search.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
             let query = self.search.text
@@ -204,8 +201,8 @@ final class WorkspaceFilesPane {
             if self.state.preferences.query != self.search.text { self.state.preferences.query = self.search.text }
             if let path = self.state.matches.first { self.open(path) }
         }
-        search.visibility = showsList ? .visible : .collapsed
-        view.children.append(search)
+        searchRow.visibility = showsList ? .visible : .collapsed
+        view.children.append(searchRow)
 
         try? Grid.setRow(list.view, 2)
         view.children.append(list.view)
@@ -321,11 +318,11 @@ final class WorkspaceFilesPane {
             guard changed else { return }
             showOnly(message)
             message.child = SidePanelParts.emptyState(title: L10n.string("Files unavailable"), detail: error,
-                                                      glyph: "\u{E8B7}")
+                                                      glyph: ComposerParts.Glyph.folder)
         case .indexing:
             guard changed else { return }
             showOnly(message)
-            message.child = SidePanelParts.loading(L10n.string("Loading…"))
+            message.child = FilePreviews.loading()
         case .list:
             showOnly(list.view)
             drawList()
@@ -333,7 +330,7 @@ final class WorkspaceFilesPane {
             guard changed else { return }
             showOnly(fileSlot)
             fileSlot.child = fileFrame(path: state.preferences.selectedPath ?? "", notice: nil,
-                                       body: SidePanelParts.loading(L10n.string("Loading…")))
+                                       body: FilePreviews.loading())
         case let .media(path):
             guard changed else { return }
             showOnly(fileSlot)
@@ -388,7 +385,7 @@ final class WorkspaceFilesPane {
     }
 
     private func showPreview(_ document: WorkspaceFileDocument, as kind: WorkspaceFilePreviewKind) {
-        fileSlot.child = fileFrame(path: document.path, notice: nil, body: SidePanelParts.loading(L10n.string("Loading…")))
+        fileSlot.child = fileFrame(path: document.path, notice: nil, body: FilePreviews.loading())
         Task { [weak self] in
             let read = await Task.detached(priority: .userInitiated) { WorkspaceFilePreview.read(document, as: kind) }.value
             guard let self, self.drawn?.place == .file(document.id, .preview) else { return }

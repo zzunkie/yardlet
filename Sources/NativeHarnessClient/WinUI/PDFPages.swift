@@ -58,7 +58,7 @@ final class PDFPages {
                      ready: @escaping @MainActor (WinUI.Control) -> Void = { _ in },
                      unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
         let place = Border()
-        place.child = SidePanelParts.loading(L10n.string("Loading…"))
+        place.child = FilePreviews.loading()
         Task {
             guard let pages = await open(url) else {
                 place.child = unavailable()
