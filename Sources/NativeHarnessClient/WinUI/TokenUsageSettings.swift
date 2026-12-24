@@ -9,12 +9,12 @@ final class TokenUsageSettings {
     private static let shortList = 6
     private static let barWidth: Double = 96
     private static let dayBarHeight: Double = 92
-    private let model: AppModel
+    private let source: Source
     private let log: QAEventLog
     private let setting: CatalogSettingRows
     private let limits = StackPanel()
     private let divider = Border()
-    private let counting = SettingsGroup.text(L10n.string("Counting this computer's transcripts…"))
+    private let counting: TextBlock
     private let tokens = StackPanel()
     private let ranges = StackPanel()
     private let stats = StackPanel()
@@ -30,7 +30,7 @@ final class TokenUsageSettings {
     private var isShown = false
     private var generation = 0
 
-    private struct State: Equatable {
+    struct State: Equatable {
         var isCounting: Bool
         var days: [TokenUsageDay]
         var limits: [TokenUsageLimitLine]
@@ -38,10 +38,26 @@ final class TokenUsageSettings {
         var updatedAt: Date?
     }
 
-    init(model: AppModel, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
-        self.model = model
+    struct Source {
+        var countingWords: String
+        var state: @MainActor () -> State
+        var overview: @MainActor () -> TokenUsageOverview
+    }
+
+    convenience init(model: AppModel, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
+        self.init(source: Source(countingWords: L10n.string("Counting this computer's transcripts…"), state: {
+            let summary = model.tokenUsage.isEnabled ? model.tokenUsage.summary : nil
+            return State(isCounting: model.tokenUsage.isEnabled, days: summary?.days ?? [],
+                         limits: model.tokenUsageLimitLines(), limitsCheckedAt: model.tokenUsageLimitsCheckedAt,
+                         updatedAt: summary?.updatedAt)
+        }, overview: { model.tokenUsageOverview() }), rows: .app(context), log: log)
+    }
+
+    init(source: Source, rows: SettingRowSource, log: QAEventLog) {
+        self.source = source
         self.log = log
-        setting = CatalogSettingRows([.tokenUsage], log: log, context: context)
+        counting = SettingsGroup.text(source.countingWords)
+        setting = CatalogSettingRows([.tokenUsage], log: log, source: rows)
         view.spacing = SettingsStyle.groupSpacing
         limits.spacing = 12
         divider.height = 1
@@ -70,6 +86,8 @@ final class TokenUsageSettings {
 
     var places: [String: FrameworkElement] { setting.places }
 
+    func refresh() { setting.refresh() }
+
     private func appear() {
         guard !isShown else { return }
         isShown = true
@@ -87,7 +105,7 @@ final class TokenUsageSettings {
         guard isShown else { return }
         generation += 1
         let current = generation
-        let state = withObservationTracking { self.state() } onChange: { [weak self] in
+        let state = withObservationTracking { source.state() } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
@@ -103,12 +121,6 @@ final class TokenUsageSettings {
         tokens.visibility = state.isCounting && !state.days.isEmpty ? .visible : .collapsed
         drawTokens()
         log.write("settings usage: counting \(state.isCounting), \(state.days.count) days, \(state.limits.count) accounts")
-    }
-
-    private func state() -> State {
-        let summary = model.tokenUsage.isEnabled ? model.tokenUsage.summary : nil
-        return State(isCounting: model.tokenUsage.isEnabled, days: summary?.days ?? [], limits: model.tokenUsageLimitLines(),
-                     limitsCheckedAt: model.tokenUsageLimitsCheckedAt, updatedAt: summary?.updatedAt)
     }
 
     private func drawChoices() {
@@ -163,7 +175,7 @@ final class TokenUsageSettings {
 
     private func drawTokens() {
         guard let state = shown, state.isCounting, !state.days.isEmpty else { return }
-        let overview = model.tokenUsageOverview()
+        let overview = source.overview()
         let amount = overview.amount(over: range)
         drawStats(amount)
         drawDays(state.days)

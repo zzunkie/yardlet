@@ -4092,6 +4092,7 @@
 "API equivalent is an estimate at public API prices (%@), not what a subscription pays." = "API equivalent is an estimate at public API prices (%@), not what a subscription pays.";
 "Last 14 days, API equivalent" = "Last 14 days, API equivalent";
 "No price" = "No price";
+"Counting the transcripts on %@…" = "Counting the transcripts on %@…";
 "Counting this computer's transcripts…" = "Counting this computer's transcripts…";
 "Counting this Mac's transcripts…" = "Counting this Mac's transcripts…";
 "Count token usage" = "Count token usage";

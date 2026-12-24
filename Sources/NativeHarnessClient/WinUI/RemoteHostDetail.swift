@@ -208,10 +208,20 @@ final class RemoteHostDetail {
 
     func showSettings(_ section: SettingsSection? = nil) {
         guard offers(.settings) else { return }
+        if let section { settingsPane.open(section) }
+        show(.settings)
+    }
+
+    func showAccounts(of harness: HarnessKind?) {
+        guard offers(.settings) else { return }
+        settingsPane.openAccounts(of: harness)
+        show(.settings)
+    }
+
+    private var settingsPane: RemoteHostSettingsPane {
         let pane = settings ?? RemoteHostSettingsPane(model: model, log: log)
         settings = pane
-        if let section { pane.open(section) }
-        show(.settings)
+        return pane
     }
 
     private func showSchedule(_ id: UUID) {
@@ -435,8 +445,7 @@ final class RemoteHostDetail {
             body.child = pane.view
             pane.show()
         case .settings:
-            let pane = settings ?? RemoteHostSettingsPane(model: model, log: log)
-            settings = pane
+            let pane = settingsPane
             body.child = pane.view
             pane.show()
         }

@@ -3942,6 +3942,7 @@
 "API equivalent is an estimate at public API prices (%@), not what a subscription pays." = "API 환산은 공개 API 단가(%@)로 셈한 추정이며, 구독 요금과는 다릅니다.";
 "Last 14 days, API equivalent" = "최근 14일 API 환산";
 "No price" = "단가 없음";
+"Counting the transcripts on %@…" = "%@의 대화 기록을 세는 중…";
 "Counting this computer's transcripts…" = "이 컴퓨터의 대화 기록을 세는 중…";
 "Counting this Mac's transcripts…" = "이 Mac의 대화 기록을 세는 중…";
 "Count token usage" = "토큰 사용량 세기";

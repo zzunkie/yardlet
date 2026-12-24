@@ -7,19 +7,20 @@ import WinUI
 @MainActor
 final class HarnessAccountSettings {
     let view = StackPanel()
-    private let model: AppModel
-    private let signIn: HarnessSignIn
-    private let chosenHarness: @MainActor () -> HarnessKind?
-    private let windowHandle: @MainActor () -> UInt64
+    private let connections: ProviderConnectionStore
+    private let runtimeSelections: RuntimeSelectionStore
+    private let computer: Computer?
+    private let host: RemoteHostModel?
     private let log: QAEventLog
     private let search = TextBox()
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
     private lazy var add = SettingsGroup.button(L10n.string("Add account")) { [weak self] in self?.addAccount() }
     private let filters = WrappingRow(spacing: 4)
+    private let note = SettingsGroup.text("")
     private let problem = SettingsGroup.text("")
     private let empty = SettingsGroup.text("")
-    private lazy var list = AccountListRows(.settings, resetContext: model.usageResetContext,
+    private lazy var list = AccountListRows(.settings, resetContext: computer?.model.usageResetContext,
                                             onClosed: { [weak self] in self?.follow() },
                                             onDrawn: { [weak self] in self?.writeList($0) },
                                             perform: { [weak self] in self?.perform($0, on: $1) })
@@ -34,6 +35,13 @@ final class HarnessAccountSettings {
     private var drawnFound: [DiscoveredAccountHome] = []
     private var addsOnAppearance = false
 
+    private struct Computer {
+        var model: AppModel
+        var signIn: HarnessSignIn
+        var chosenHarness: @MainActor () -> HarnessKind?
+        var windowHandle: @MainActor () -> UInt64
+    }
+
     private struct FilterState: Equatable {
         var harnesses: [HarnessKind]
         var chosen: AccountHarnessScope.Filter
@@ -43,25 +51,39 @@ final class HarnessAccountSettings {
         var filters: FilterState
         var sections: [[AccountListEntry]]
         var found: [DiscoveredAccountHome]
+        var note: String?
         var empty: String?
         var problem: String?
         var isChecking: Bool
     }
 
-    init(model: AppModel, signIn: HarnessSignIn, log: QAEventLog, chosenHarness: @escaping @MainActor () -> HarnessKind?,
-         windowHandle: @escaping @MainActor () -> UInt64) {
-        self.model = model
-        self.signIn = signIn
+    convenience init(model: AppModel, signIn: HarnessSignIn, log: QAEventLog,
+                     chosenHarness: @escaping @MainActor () -> HarnessKind?,
+                     windowHandle: @escaping @MainActor () -> UInt64) {
+        self.init(connections: model.connections, runtimeSelections: model.runtimeSelections,
+                  computer: Computer(model: model, signIn: signIn, chosenHarness: chosenHarness, windowHandle: windowHandle),
+                  host: nil, switches: .app { model.settingsContext }, log: log)
+    }
+
+    convenience init(host: RemoteHostModel, log: QAEventLog) {
+        self.init(connections: host.remoteConnections, runtimeSelections: host.remoteRuntimeSelections, computer: nil,
+                  host: host, switches: Self.switches(of: host), log: log)
+    }
+
+    private init(connections: ProviderConnectionStore, runtimeSelections: RuntimeSelectionStore, computer: Computer?,
+                 host: RemoteHostModel?, switches: SettingRowSource, log: QAEventLog) {
+        self.connections = connections
+        self.runtimeSelections = runtimeSelections
+        self.computer = computer
+        self.host = host
         self.log = log
-        self.chosenHarness = chosenHarness
-        self.windowHandle = windowHandle
         settings = CatalogSettingRows([.newTaskAccountAutomatically, .continueAtUsageLimit, .moveTasksToAccountsWithRoom],
-                                      log: log) { model.settingsContext }
+                                      log: log, source: switches)
         view.spacing = 12
         view.children.append(makeHeader())
         view.children.append(filters.view)
         problem.foreground = ComposerParts.orange.brush
-        for element in [problem, empty, list.view, foundHolder] as [UIElement] {
+        for element in [note, problem, empty, list.view, foundHolder] as [UIElement] {
             element.visibility = .collapsed
             view.children.append(element)
         }
@@ -73,8 +95,26 @@ final class HarnessAccountSettings {
         view.unloaded.addHandler { [weak self] _, _ in self?.disappear() }
     }
 
+    private static func switches(of host: RemoteHostModel) -> SettingRowSource {
+        SettingRowSource(value: { [weak host] setting in
+            guard let state = host?.hostAccountsState else { return nil }
+            let isOn = switch setting.id {
+            case YardletSetting.newTaskAccountAutomatically.id: state.picksNewTaskAccount
+            case YardletSetting.continueAtUsageLimit.id: state.continuesAtUsageLimit
+            default: state.movesTasksToAccountWithRoom
+            }
+            return isOn ? YardletSetting.on : YardletSetting.off
+        }, set: { [weak host] setting, value in
+            guard let host, host.canEditHostSettings else { return "" }
+            let isSet = await host.performHostAccountMutation(
+                .setHostAccount(settingID: setting.id, enabled: value == YardletSetting.on))
+            return isSet ? nil : ""
+        }, isEditable: { [weak host] _ in host?.canEditHostSettings == true })
+    }
+
     var places: [String: FrameworkElement] {
-        settings.places.merging([SettingsSearch.Anchor.addAccount: add]) { first, _ in first }
+        guard computer != nil else { return settings.places }
+        return settings.places.merging([SettingsSearch.Anchor.addAccount: add]) { first, _ in first }
     }
 
     private func makeHeader() -> Grid {
@@ -92,6 +132,7 @@ final class HarnessAccountSettings {
         refresh.click.addHandler { [weak self] _, _ in self?.check(.refresh) }
         try? Grid.setColumn(refresh, 1)
         header.children.append(refresh)
+        guard computer != nil else { return header }
         add.fontSize = SettingsStyle.controlFontSize
         try? Grid.setColumn(add, 2)
         header.children.append(add)
@@ -110,24 +151,25 @@ final class HarnessAccountSettings {
         isShown = true
         visit += 1
         let current = visit
-        usage = AccountHarnessScope.Usage(
-            withTasks: Set(model.store.sessions.map(\.harness)), chosenForNewTask: chosenHarness(),
-            withSubagents: AccountHarnessScope.SubagentUse.harnesses(in: model.preferences))
+        if let computer {
+            usage = AccountHarnessScope.Usage(
+                withTasks: Set(computer.model.store.sessions.map(\.harness)), chosenForNewTask: computer.chosenHarness(),
+                withSubagents: AccountHarnessScope.SubagentUse.harnesses(in: computer.model.preferences))
+        }
         follow()
         if addsOnAppearance {
             addsOnAppearance = false
             addAccount()
         }
+        guard host == nil else { return }
         Task {
-            let connections = model.connections
             await connections.findUnsavedAccountHomes()
             for harness in Set(connections.connections.map(\.harness)) {
-                await connections.inspectRegistrations(for: harness, runtimeSelections: model.runtimeSelections)
+                await connections.inspectRegistrations(for: harness, runtimeSelections: runtimeSelections)
             }
-            await connections.checkList(.manage, choices: [], manageHarnesses: available,
-                                        runtimeSelections: model.runtimeSelections)
+            await connections.checkList(.manage, choices: [], manageHarnesses: available, runtimeSelections: runtimeSelections)
             guard isShown, visit == current else { return }
-            await connections.startLiveUpdates(runtimeSelections: model.runtimeSelections)
+            await connections.startLiveUpdates(runtimeSelections: runtimeSelections)
             if !isShown || visit != current { await connections.stopLiveUpdates() } else { followsLiveUpdates = true }
         }
     }
@@ -139,25 +181,24 @@ final class HarnessAccountSettings {
         generation += 1
         guard followsLiveUpdates else { return }
         followsLiveUpdates = false
-        Task { await model.connections.stopLiveUpdates() }
+        Task { await connections.stopLiveUpdates() }
     }
 
     private var available: [HarnessKind] {
-        AccountHarnessScope.available(store: model.connections, runtimeSelections: model.runtimeSelections)
+        AccountHarnessScope.available(store: connections, runtimeSelections: runtimeSelections)
     }
 
     private var harnesses: [HarnessKind] {
         let available = available
         return AccountHarnessScope.harnesses(for: filter, available: available, inUse: AccountHarnessScope.inUse(
-            available: available, usage: usage, store: model.connections))
+            available: available, usage: host?.remoteAccountHarnessUsage ?? usage, store: connections))
     }
 
     private func check(_ policy: AccountCheckPolicy) {
         let harnesses = harnesses
         Task {
-            await model.connections.checkList(.manage, choices: [], manageHarnesses: harnesses, policy: policy,
-                                              rechecksSubscription: policy == .refresh,
-                                              runtimeSelections: model.runtimeSelections)
+            await connections.checkList(.manage, choices: [], manageHarnesses: harnesses, policy: policy,
+                                        rechecksSubscription: policy == .refresh, runtimeSelections: runtimeSelections)
         }
     }
 
@@ -175,15 +216,19 @@ final class HarnessAccountSettings {
     }
 
     private func state() -> State {
-        let store = model.connections
+        let store = connections
         let harnesses = harnesses
+        let isWaiting = host.map { $0.hostAccountsState == nil } ?? false
+        let access: AccountListAccess = host.map { $0.canEditHostSettings ? .chooses : .looks } ?? .manages
         let choices = AccountListProjection.choices(.manage, store: store, manageHarnesses: harnesses, search: search.text)
         return State(filters: FilterState(harnesses: available, chosen: filter),
                      sections: AccountListProjection.groups(choices).map {
-                         AccountListEntry.entries($0, mode: .manage, store: store, phases: signIn.phases)
+                         AccountListEntry.entries($0, mode: .manage, store: store, phases: computer?.signIn.phases ?? [:],
+                                                  access: access)
                      },
-                     found: store.foundAccounts(harnesses: harnesses, search: search.text),
-                     empty: AccountListProjection.emptyText(.manage, choices: choices, search: search.text),
+                     found: host == nil ? store.foundAccounts(harnesses: harnesses, search: search.text) : [],
+                     note: isWaiting ? nil : host?.remoteAccountsNote,
+                     empty: isWaiting ? nil : AccountListProjection.emptyText(.manage, choices: choices, search: search.text),
                      problem: store.errorMessage,
                      isChecking: store.isChecking(anyOf: harnesses))
     }
@@ -192,16 +237,16 @@ final class HarnessAccountSettings {
         drawFilters(state.filters)
         refresh.isEnabled = !state.isChecking
         add.isEnabled = canAdd
+        Self.show(state.note, in: note)
         Self.show(state.problem, in: problem)
         Self.show(state.empty, in: empty)
         list.show(state.sections)
         drawFound(state.found)
         settings.refresh()
         let isClaudeCode = filter.harness.map { $0 == .claudeCode } ?? true
-        let context = model.settingsContext
         settings.places[YardletSetting.continueAtUsageLimit.id]?.visibility = isClaudeCode ? .visible : .collapsed
         settings.places[YardletSetting.moveTasksToAccountsWithRoom.id]?.visibility =
-            isClaudeCode && YardletSetting.moveTasksToAccountsWithRoom.isShown(in: context) ? .visible : .collapsed
+            isClaudeCode && !connections.connections(for: .claudeCode).isEmpty ? .visible : .collapsed
     }
 
     private static func show(_ words: String?, in block: TextBlock) {
@@ -251,47 +296,48 @@ final class HarnessAccountSettings {
 
     private func perform(_ action: AccountRowAction, on choice: AccountChoice) {
         switch action {
-        case .choose: model.connections.choose(choice)
-        case .connect: signIn.start(choice, email: choice.signInEmail)
-        case .renew: signIn.start(choice, email: choice.snapshot?.accountLabel)
-        case .cancelSignIn: signIn.cancel(choice)
-        case let .assign(included): model.connections.setInAutomaticAssignment(included, for: choice)
+        case .choose: connections.choose(choice)
+        case .connect: computer?.signIn.start(choice, email: choice.signInEmail)
+        case .renew: computer?.signIn.start(choice, email: choice.snapshot?.accountLabel)
+        case .cancelSignIn: computer?.signIn.cancel(choice)
+        case let .assign(included): connections.setInAutomaticAssignment(included, for: choice)
         case let .login(action): confirmSignOut(choice, signsInAfter: action == .signInWithAnotherAccount)
         case .share:
-            if let sharing = choice.connection.flatMap(model.connections.sharing(of:)) { ask(sharing) }
+            if let sharing = choice.connection.flatMap(connections.sharing(of:)) { ask(sharing) }
         case let .remove(kind):
             if let connection = choice.connection { confirmRemoval(connection, kind) }
         }
     }
 
     private var canAdd: Bool {
-        let harnesses = AccountAddition.harnesses(runtimeSelections: model.runtimeSelections)
+        guard computer != nil else { return false }
+        let harnesses = AccountAddition.harnesses(runtimeSelections: runtimeSelections)
         return filter.harness.map(harnesses.contains) ?? !harnesses.isEmpty
     }
 
     private func addAccount() {
-        guard canAdd else { return }
-        AddAccountDialog(model: model, harness: filter.harness, log: log, windowHandle: windowHandle).show(in: view) {
-            [weak self] connection in
+        guard let computer, canAdd else { return }
+        AddAccountDialog(model: computer.model, harness: filter.harness, log: log,
+                         windowHandle: computer.windowHandle).show(in: view) { [weak self] connection in
             guard let self else { return }
-            self.signIn.start(self.model.connections.choice(for: connection.harness, connection: connection))
+            computer.signIn.start(self.connections.choice(for: connection.harness, connection: connection))
         } onAdded: { [weak self] connection in
             guard let self else { return }
             Task {
-                guard await AccountAddition.select(connection, in: self.model.connections,
-                                                   runtimeSelections: self.model.runtimeSelections) else { return }
+                guard await AccountAddition.select(connection, in: self.connections,
+                                                   runtimeSelections: self.runtimeSelections) else { return }
                 await self.recheck(connection)
             }
         }
     }
 
     private func recheck(_ connection: ProviderConnection, policy: AccountCheckPolicy = .ifStale) async {
-        await model.connections.check(defaultsOf: [], savedOf: [connection.harness], connectionIDs: [connection.id],
-                                      policy: policy, runtimeSelections: model.runtimeSelections)
+        await connections.check(defaultsOf: [], savedOf: [connection.harness], connectionIDs: [connection.id],
+                                policy: policy, runtimeSelections: runtimeSelections)
     }
 
     private func addFound(_ found: DiscoveredAccountHome) {
-        if let sharing = model.connections.sharingChoice(for: found) {
+        if let sharing = connections.sharingChoice(for: found) {
             ask(sharing)
         } else {
             finish(AccountHomeSharing(connection: found.connection, found: found, plan: ClaudeAccountHome.Plan()), links: false)
@@ -299,14 +345,14 @@ final class HarnessAccountSettings {
     }
 
     private func ask(_ sharing: AccountHomeSharing) {
-        AccountShareDialog.show(sharing, defaultFolder: model.connections.claudeDefaultHome, in: view) { [weak self] links in
+        AccountShareDialog.show(sharing, defaultFolder: connections.claudeDefaultHome, in: view) { [weak self] links in
             self?.finish(sharing, links: links)
         }
     }
 
     private func finish(_ sharing: AccountHomeSharing, links: Bool) {
         do {
-            try model.connections.finish(sharing, links: links)
+            try connections.finish(sharing, links: links)
             log.write("settings accounts: \(sharing.found == nil ? "shared" : "added")\(links ? " with links" : "")")
         } catch {
             log.write("settings accounts: sharing failed: \(error)")
@@ -329,18 +375,18 @@ final class HarnessAccountSettings {
 
     private func confirmSignOut(_ choice: AccountChoice, signsInAfter: Bool) {
         confirm(.signOut(of: choice.harness, signsInAfter: signsInAfter)) { [weak self] in
-            self?.signIn.signOut(choice, signsInAfter: signsInAfter)
+            self?.computer?.signIn.signOut(choice, signsInAfter: signsInAfter)
         }
     }
 
     private func confirmRemoval(_ connection: ProviderConnection, _ kind: AccountRemoval) {
-        let store = model.connections
+        guard let model = computer?.model else { return }
+        let store = connections
         let tasks = model.accountTasks(on: connection)
         let targets = store.taskMoveTargets(for: connection)
         guard kind == .fromList, tasks.total > 0, !targets.isEmpty else {
             confirm(.removal(kind, of: connection, tasks: tasks.total, store: store)) { [weak self] in
-                guard let self else { return }
-                self.remove(connection, AccountConfirmation.performed(kind, tasks: self.model.accountTasks(on: connection).total))
+                self?.remove(connection, AccountConfirmation.performed(kind, tasks: model.accountTasks(on: connection).total))
             }
             return
         }
@@ -348,12 +394,11 @@ final class HarnessAccountSettings {
                                targets: targets.map { ($0, store.displayName(of: $0)) }, in: view) { [weak self] target in
             guard let self else { return }
             guard let target else { return self.remove(connection, .fromList) }
-            Task { await self.model.moveTasks(from: connection, to: target) }
+            Task { await model.moveTasks(from: connection, to: target) }
         }
     }
 
     private func remove(_ connection: ProviderConnection, _ kind: AccountRemoval) {
-        let connections = model.connections, runtimeSelections = model.runtimeSelections
         Task {
             do {
                 switch kind {

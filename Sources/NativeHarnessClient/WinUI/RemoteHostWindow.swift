@@ -47,6 +47,7 @@ final class RemoteHostWindow {
             drafts.save()
             detail?.leaveMail()
             detail?.hide()
+            model.unfollowHostSummary()
             onClose?()
             Task { @MainActor in withExtendedLifetime(self) {} }
         }
@@ -61,7 +62,7 @@ final class RemoteHostWindow {
             close()
             remove?()
         }
-        footer.onSettings = { [weak self] in self?.showSettings() }
+        footer.onOpen = { [weak self] in self?.open($0) }
         let sidebar = TaskSidebar(source: .remote(model), actions: actions, footer: footer.view)
         sidebar.onChoose = { [weak self] place in self?.show(place) }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
@@ -95,6 +96,7 @@ final class RemoteHostWindow {
         placement.finishOpening()
 
         followConnection()
+        model.followHostSummary()
         followTasks()
         detail.show()
     }
@@ -149,6 +151,14 @@ final class RemoteHostWindow {
     func showSettings(_ section: SettingsSection? = nil) {
         guard model.offersHostSettings else { return onOpenLocalSettings?() ?? () }
         detail?.showSettings(section)
+    }
+
+    private func open(_ destination: SidebarAccountMenu.Destination) {
+        switch destination {
+        case let .settingsSection(section): showSettings(section)
+        case .usage, .accountUsage: detail?.showAccounts(of: destination.harness)
+        default: showSettings()
+        }
     }
 
     private func followConnection() {

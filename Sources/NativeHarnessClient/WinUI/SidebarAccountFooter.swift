@@ -142,10 +142,7 @@ final class SidebarAccountFooter {
         for section in content.sections {
             if flyout.items.size > 0 { flyout.items.append(MenuFlyoutSeparator()) }
             if let title = section.title {
-                let heading = MenuFlyoutItem()
-                heading.text = title
-                heading.isEnabled = false
-                flyout.items.append(heading)
+                flyout.items.append(Self.heading(title))
             }
             for entry in section.items {
                 let item = item(entry)
@@ -157,13 +154,25 @@ final class SidebarAccountFooter {
     }
 
     private func item(_ entry: SidebarAccountMenu.Item) -> MenuFlyoutItem {
-        let item = ComposerParts.menuItem(entry.title, glyph: Self.glyph(entry.destination),
-                                          keys: entry.destination == .settings ? WindowsShortcut.settings.keys : nil) { [weak self] in
-            self?.source.onSelect(entry.destination)
+        Self.item(entry) { [weak self] in self?.source.onSelect($0) }
+    }
+
+    static func item(_ entry: SidebarAccountMenu.Item,
+                     onSelect: @escaping @MainActor (SidebarAccountMenu.Destination) -> Void) -> MenuFlyoutItem {
+        let item = ComposerParts.menuItem(entry.title, glyph: glyph(entry.destination),
+                                          keys: entry.destination == .settings ? WindowsShortcut.settings.keys : nil) {
+            onSelect(entry.destination)
         }
         if let harness = entry.harness { item.icon = HarnessIcon.element(for: harness) }
-        Self.write(entry, to: item)
+        write(entry, to: item)
         return item
+    }
+
+    static func heading(_ title: String) -> MenuFlyoutItem {
+        let heading = MenuFlyoutItem()
+        heading.text = title
+        heading.isEnabled = false
+        return heading
     }
 
     private static func write(_ entry: SidebarAccountMenu.Item, to item: MenuFlyoutItem) {

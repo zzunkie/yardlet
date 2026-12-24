@@ -11,7 +11,7 @@ final class RemoteHostFooter {
 
     let view = Grid()
     var onRemove: () -> Void = {}
-    var onSettings: () -> Void = {}
+    var onOpen: (SidebarAccountMenu.Destination) -> Void = { _ in }
 
     private let model: RemoteHostModel
     private let directory: RemoteHostDirectory
@@ -21,10 +21,6 @@ final class RemoteHostFooter {
     private let name = TextBlock()
     private let line = TextBlock()
     private let menu = MenuFlyout()
-    private let tryAgain = MenuFlyoutItem()
-    private let tryAgainLine = MenuFlyoutSeparator()
-    private let settings = MenuFlyoutItem()
-    private let settingsLine = MenuFlyoutSeparator()
 
     init(model: RemoteHostModel, directory: RemoteHostDirectory, log: QAEventLog) {
         self.model = model
@@ -65,36 +61,51 @@ final class RemoteHostFooter {
         row.children.append(words)
         host.content = row
 
-        tryAgain.text = L10n.string("Try Again")
-        tryAgain.click.addHandler { [weak self] _, _ in self?.model.reconnectNow() }
-        menu.items.append(tryAgain)
-        menu.items.append(tryAgainLine)
-        settings.text = L10n.string("Settings…")
-        settings.click.addHandler { [weak self] _, _ in self?.onSettings() }
-        menu.items.append(settings)
-        menu.items.append(settingsLine)
-        let remove = MenuFlyoutItem()
-        remove.text = L10n.string("Remove…")
-        remove.click.addHandler { [weak self] _, _ in self?.confirmRemoval() }
-        menu.items.append(remove)
         menu.placement = .topEdgeAlignedLeft
+        fillMenu()
+        menu.opening.addHandler { [weak self] _, _ in self?.fillMenu() }
         host.flyout = menu
         follow()
     }
 
+    private func fillMenu() {
+        menu.items.clear()
+        if !model.isConnected {
+            menu.items.append(ComposerParts.menuItem(L10n.string("Try Again"), glyph: ComposerParts.Glyph.retry) { [weak self] in
+                self?.model.reconnectNow()
+            })
+            menu.items.append(MenuFlyoutSeparator())
+        }
+        let sections = model.hostSettingsSections
+        if !sections.isEmpty {
+            let own = SidebarAccountMenu.make(settingsSections: sections.filter { $0 == .accounts }).sections.first?.items ?? []
+            append(own)
+            menu.items.append(MenuFlyoutSeparator())
+            let usage = model.hostUsageItems
+            if usage.contains(where: { if case .accountUsage = $0.destination { true } else { false } }) {
+                menu.items.append(SidebarAccountFooter.heading(L10n.string("Usage")))
+            }
+            append(usage)
+            if !usage.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
+        }
+        menu.items.append(ComposerParts.menuItem(L10n.string("Remove…")) { [weak self] in self?.confirmRemoval() })
+    }
+
+    private func append(_ entries: [SidebarAccountMenu.Item]) {
+        for entry in entries {
+            menu.items.append(SidebarAccountFooter.item(entry) { [weak self] in self?.onOpen($0) })
+        }
+    }
+
     private func follow() {
-        let (connection, isConnected, offersSettings) = withObservationTracking {
-            (model.connection, model.isConnected, model.offersHostSettings)
+        let connection = withObservationTracking {
+            model.connection
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }
         let words = RemoteConnectionText.line(connection)
         line.text = words
         line.visibility = words.isEmpty ? .collapsed : .visible
-        tryAgain.visibility = isConnected ? .collapsed : .visible
-        tryAgainLine.visibility = tryAgain.visibility
-        settings.visibility = offersSettings ? .visible : .collapsed
-        settingsLine.visibility = settings.visibility
         try? AutomationProperties.setName(host, L10n.format("%@, %@", model.name, words))
     }
 

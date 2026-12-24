@@ -31,6 +31,7 @@ struct AccountRowState: Equatable {
     var showsBars = false
     var status: String
     var assignment: Bool?
+    var canAssign = false
     var move: AccountTaskMove?
     var moveTarget: String?
     var phase: HarnessSignIn.Phase?
@@ -77,6 +78,8 @@ struct AccountHeaderState: Equatable {
     var status: String
 }
 
+enum AccountListAccess { case manages, chooses, looks }
+
 enum AccountListEntry: Equatable {
     case header(AccountHeaderState)
     case row(AccountRowState)
@@ -92,7 +95,8 @@ enum AccountListEntry: Equatable {
 extension AccountListEntry {
     @MainActor
     static func entries(_ group: AccountGroup, mode: AccountListMode, store: ProviderConnectionStore,
-                        phases: [String: HarnessSignIn.Phase] = [:]) -> [AccountListEntry] {
+                        phases: [String: HarnessSignIn.Phase] = [:],
+                        access: AccountListAccess = .manages) -> [AccountListEntry] {
         let freshness = AccountFreshnessProjection.freshness(of: group.choices, status: store.readingStatus(for:),
                                                              isChecking: store.isChecking)
         let isShared = group.choices.count > 1
@@ -107,7 +111,7 @@ extension AccountListEntry {
                 line: isShared ? group.memberLine(choice) : AccountListProjection.accountLine(choice),
                 isSelected: AccountListProjection.isSelected(choice, mode: mode, store: store),
                 showsHarness: isManaged,
-                canChoose: AccountListProjection.canChoose(choice, mode: mode),
+                canChoose: access != .looks && AccountListProjection.canChoose(choice, mode: mode),
                 freshness: isShared ? nil : freshness,
                 usage: isShared ? [] : group.usageBlocks, resets: isShared ? [:] : resets, showsBars: !isManaged,
                 status: isShared || choice.duplicateOf != nil ? choice.status : group.usageUnavailableText)
@@ -115,9 +119,11 @@ extension AccountListEntry {
             guard isManaged else { return AccountListEntry.row(row) }
             if choice.duplicateOf == nil, ProviderConnectionStore.allowsAutomaticAssignment(choice.harness) {
                 row.assignment = store.isInAutomaticAssignment(choice)
+                row.canAssign = access != .looks
             }
             row.move = choice.connection.flatMap { store.taskMoves[$0.id] }
             row.moveTarget = row.move.map { store.displayName(of: $0.target) }
+            guard access == .manages else { return .row(row) }
             row.phase = phases[choice.id]
             row.connects = AccountListProjection.offersConnect(choice, mode: mode)
             row.renews = AccountListProjection.offersRenewal(choice, mode: mode)
@@ -360,11 +366,14 @@ final class AccountEntryView {
         func add(_ title: String, _ action: AccountRowAction) {
             menu.items.append(ComposerParts.menuItem(title) { perform(action, choice) })
         }
-        if let assignment = state.assignment {
+        if let assignment = state.assignment, state.canAssign {
             let item = ToggleMenuFlyoutItem()
             item.text = L10n.string("Include in Automatic Assignment")
             item.isChecked = assignment
-            item.click.addHandler { _, _ in perform(.assign(!assignment), choice) }
+            item.click.addHandler { sender, _ in
+                (sender as? ToggleMenuFlyoutItem)?.isChecked = assignment
+                perform(.assign(!assignment), choice)
+            }
             menu.items.append(item)
         }
         if state.shares { add(L10n.string("Share With the Default Folder…"), .share) }

@@ -3,6 +3,7 @@ import Observation
 import UWP
 @preconcurrency import WindowsFoundation
 import WinUI
+import YardletRemote
 
 @MainActor
 final class HarnessSettings {
@@ -11,10 +12,12 @@ final class HarnessSettings {
     private static let rowLogoSize: Double = 28
     private static let detailLogoSize: Double = 42
     private static let rowHeight: Double = 44
-    private let model: AppModel
-    private let installer: HarnessInstaller
+    private let connections: ProviderConnectionStore
+    private let runtimeSelections: RuntimeSelectionStore
+    private let computer: Computer?
+    private let host: RemoteHostModel?
     private let log: QAEventLog
-    private let windowHandle: @MainActor () -> UInt64
+    private let note = SettingsGroup.text("")
     private let listPage = StackPanel()
     private let detailPage = StackPanel()
     private let search = TextBox()
@@ -31,12 +34,19 @@ final class HarnessSettings {
     private var generation = 0
     private var drawn: State?
 
+    private struct Computer {
+        var model: AppModel
+        var installer: HarnessInstaller
+        var windowHandle: @MainActor () -> UInt64
+    }
+
     private struct Row: Equatable {
         var harness: HarnessKind
         var isInstalled: Bool
         var phase: HarnessInstaller.Phase?
+        var isInstallable = false
 
-        var canInstall: Bool { !isInstalled && phase != .installing && HarnessCatalog.descriptor(for: harness)?.isLegacy == false }
+        var canInstall: Bool { isInstallable && !isInstalled && phase != .installing }
 
         var status: String {
             switch phase {
@@ -47,24 +57,48 @@ final class HarnessSettings {
         }
     }
 
+    private struct Version: Equatable {
+        var text: String
+        var isVerified: Bool
+    }
+
     private struct Detail: Equatable {
         var row: Row
-        var runtime: URL?
-        var version: HarnessRuntimeVersionNote?
+        var runtime: String?
+        var version: Version?
         var accounts: [String]
         var reading: [String]
+        var choices: [RemoteHarnessRuntime.Choice] = []
+        var canChoose = true
     }
 
     private struct State: Equatable {
+        var note: String?
         var rows: [Row]
         var detail: Detail?
     }
 
-    init(model: AppModel, log: QAEventLog, windowHandle: @escaping @MainActor () -> UInt64) {
-        self.model = model
+    convenience init(model: AppModel, log: QAEventLog, windowHandle: @escaping @MainActor () -> UInt64) {
+        self.init(connections: model.connections, runtimeSelections: model.runtimeSelections,
+                  computer: Computer(model: model, installer: HarnessInstaller(model: model, log: log), windowHandle: windowHandle),
+                  host: nil, log: log)
+    }
+
+    convenience init(host: RemoteHostModel, log: QAEventLog) {
+        self.init(connections: host.remoteConnections, runtimeSelections: host.remoteRuntimeSelections, computer: nil,
+                  host: host, log: log)
+    }
+
+    private init(connections: ProviderConnectionStore, runtimeSelections: RuntimeSelectionStore, computer: Computer?,
+                 host: RemoteHostModel?, log: QAEventLog) {
+        self.connections = connections
+        self.runtimeSelections = runtimeSelections
+        self.computer = computer
+        self.host = host
         self.log = log
-        self.windowHandle = windowHandle
-        installer = HarnessInstaller(model: model, log: log)
+        note.visibility = .collapsed
+        view.spacing = 12
+        view.children.append(note)
         listPage.spacing = 12
         listPage.children.append(makeHeader())
         listPage.children.append(filters.view)
@@ -109,9 +143,10 @@ final class HarnessSettings {
     private func appear() {
         guard !isShown else { return }
         isShown = true
-        withTasks = Set(model.store.sessions.map(\.harness))
+        if let computer { withTasks = Set(computer.model.store.sessions.map(\.harness)) }
         follow()
-        Task { await model.runtimeSelections.findNewest() }
+        guard host == nil else { return }
+        Task { await runtimeSelections.findNewest() }
     }
 
     private func disappear() {
@@ -126,9 +161,9 @@ final class HarnessSettings {
         isRefreshing = true
         refresh.isEnabled = false
         Task {
-            await model.runtimeSelections.findNewest()
-            await model.connections.check(savedOf: [], policy: .refresh, rechecksSubscription: true,
-                                          runtimeSelections: model.runtimeSelections)
+            if host == nil { await runtimeSelections.findNewest() }
+            await connections.check(savedOf: [], policy: .refresh, rechecksSubscription: true,
+                                    runtimeSelections: runtimeSelections)
             isRefreshing = false
             refresh.isEnabled = true
         }
@@ -150,29 +185,44 @@ final class HarnessSettings {
     }
 
     private func row(_ harness: HarnessKind) -> Row {
-        Row(harness: harness, isInstalled: model.runtimeSelections.knownURL(for: harness) != nil,
-            phase: installer.phases[harness])
+        Row(harness: harness, isInstalled: runtimeSelections.knownURL(for: harness) != nil,
+            phase: computer?.installer.phases[harness],
+            isInstallable: computer != nil && HarnessCatalog.descriptor(for: harness)?.isLegacy == false)
     }
 
     private func state() -> State {
-        let harnesses = HarnessCenterListingProjection.installs(query: search.text, filter: filter, withTasks: withTasks,
-                                                               store: model.connections,
-                                                               runtimeSelections: model.runtimeSelections)
-        return State(rows: harnesses.map { row($0.id) }, detail: opened.map(detail))
+        let harnesses = HarnessCenterListingProjection.installs(
+            query: search.text, filter: filter, withTasks: host?.remoteAccountHarnessUsage.withTasks ?? withTasks,
+            store: connections, runtimeSelections: runtimeSelections)
+        return State(note: host.flatMap { $0.hostAccountsState == nil ? nil : $0.remoteHarnessesNote },
+                     rows: harnesses.map { row($0.id) }, detail: opened.map(detail))
     }
 
     private func detail(_ harness: HarnessKind) -> Detail {
-        let runtime = model.runtimeSelections.knownURL(for: harness)
-        let snapshot = model.connections.defaultSnapshots[harness]
-        let saved = model.connections.choices(for: [harness])
+        let snapshot = connections.defaultSnapshots[harness]
+        let saved = connections.choices(for: [harness])
         let accounts = saved.contains { $0.connection != nil } ? saved.map(\.title)
             : snapshot.map { [$0.state == .signedIn ? $0.accountLabel : nil, $0.detail].compactMap(\.self) } ?? []
-        let reading = snapshot.map {
-            [L10n.format("Stored by: %@", $0.credentialOwner),
-             L10n.format("Last checked: %@", $0.checkedAt.formatted(date: .abbreviated, time: .shortened))]
-        } ?? []
-        return Detail(row: row(harness), runtime: runtime, version: runtime.flatMap { versions[$0] },
-                      accounts: accounts.filter { !$0.isEmpty }, reading: reading)
+        var reading: [String] = []
+        if let snapshot {
+            if !snapshot.credentialOwner.isEmpty { reading.append(L10n.format("Stored by: %@", snapshot.credentialOwner)) }
+            if snapshot.checkedAt != .distantPast {
+                reading.append(L10n.format("Last checked: %@",
+                                           snapshot.checkedAt.formatted(date: .abbreviated, time: .shortened)))
+            }
+        }
+        var detail = Detail(row: row(harness), accounts: accounts.filter { !$0.isEmpty }, reading: reading)
+        if let host {
+            let runtime = runtimeSelections.remoteRuntimes?[harness]
+            detail.runtime = runtime?.label
+            detail.version = runtime?.versionNote.map { Version(text: $0, isVerified: runtime?.versionVerified != false) }
+            detail.choices = runtime?.choices ?? []
+            detail.canChoose = host.canEditHostSettings && !detail.choices.isEmpty
+        } else if let url = runtimeSelections.knownURL(for: harness) {
+            detail.runtime = ExecutableLookup.current.nativePath(url)
+            detail.version = versions[url].map { Version(text: $0.text, isVerified: $0.standing == .verified) }
+        }
+        return detail
     }
 
     private func open(_ harness: HarnessKind?) {
@@ -183,7 +233,7 @@ final class HarnessSettings {
     }
 
     private func readVersion(_ harness: HarnessKind) {
-        guard let runtime = model.runtimeSelections.knownURL(for: harness), versions[runtime] == nil,
+        guard host == nil, let runtime = runtimeSelections.knownURL(for: harness), versions[runtime] == nil,
               let compatibility = HarnessRuntimeVersionNote.compatibility(for: harness) else { return }
         Task {
             let note = await Task.detached(priority: .utility) {
@@ -196,6 +246,8 @@ final class HarnessSettings {
     }
 
     private func draw(_ state: State) {
+        note.text = state.note ?? ""
+        note.visibility = state.note == nil ? .collapsed : .visible
         let shows = state.detail == nil
         listPage.visibility = shows ? .visible : .collapsed
         detailPage.visibility = shows ? .collapsed : .visible
@@ -294,7 +346,7 @@ final class HarnessSettings {
         guard let descriptor = HarnessCatalog.descriptor(for: harness) else { return }
         let options = CLIInstallCatalog.options(for: harness)
         log.write("install: shown \(harness.rawValue) \(options.map(\.recipe.tool).joined(separator: ", "))")
-        HarnessInstallDialog.show(descriptor, options: options, in: view) { [weak self] in self?.installer.install($0) }
+        HarnessInstallDialog.show(descriptor, options: options, in: view) { [weak self] in self?.computer?.installer.install($0) }
     }
 
     private func draw(_ detail: Detail) {
@@ -305,22 +357,24 @@ final class HarnessSettings {
         detailPage.children.append(back)
         detailPage.children.append(SettingsGroup([heading(detail)]).view)
 
-        let choose = SettingsGroup.button(L10n.string("Choose…")) { [weak self] in self?.choose(harness) }
+        let choose = host == nil ? SettingsGroup.button(L10n.string("Choose…")) { [weak self] in self?.choose(harness) }
+            : choiceButton(detail)
+        choose.isEnabled = detail.canChoose
         try? AutomationProperties.setName(choose, L10n.string("Select runtime"))
         let controls = ConversationStyle.row((detail.row.canInstall ? [installButton(harness)] : []) + [choose], spacing: 8)
         let runtime = StackPanel()
         runtime.spacing = 6
         runtime.children.append(SettingsGroup.row(title: L10n.string("Runtime"), control: controls).row)
         runtime.children.append(Self.status(detail.row))
-        if let url = detail.runtime {
-            let path = SettingsGroup.text(ExecutableLookup.current.nativePath(url))
+        if let words = detail.runtime {
+            let path = SettingsGroup.text(words)
             path.fontFamily = ConversationStyle.codeFont()
             path.isTextSelectionEnabled = true
             runtime.children.append(path)
         }
         if let version = detail.version {
             let words = SettingsGroup.text(version.text)
-            if version.standing != .verified { words.foreground = ComposerParts.orange.brush }
+            if !version.isVerified { words.foreground = ComposerParts.orange.brush }
             runtime.children.append(words)
         }
         if detail.row.phase == .failed, !detail.row.isInstalled, let site = HarnessCatalog.descriptor(for: harness)?.websiteURL {
@@ -359,14 +413,33 @@ final class HarnessSettings {
         return grid
     }
 
+    private func choiceButton(_ detail: Detail) -> Button {
+        let harness = detail.row.harness
+        let menu = MenuFlyout()
+        for choice in detail.choices {
+            let item = ToggleMenuFlyoutItem()
+            item.text = choice.label
+            item.isChecked = choice.selected
+            item.click.addHandler { [weak self] _, _ in
+                self?.runtimeSelections.onSelectRemoteRuntime?(harness, choice.id)
+                self?.log.write("settings harness runtime chosen: \(harness.rawValue)")
+            }
+            menu.items.append(item)
+        }
+        let button = SettingsGroup.button(L10n.string("Choose…")) {}
+        button.flyout = menu
+        return button
+    }
+
     private func choose(_ harness: HarnessKind) {
-        guard let url = WindowsFolderPicker.chooseFile(window: windowHandle(), title: L10n.string("Select runtime")) else { return }
-        model.runtimeSelections.select(url, for: harness)
+        guard let computer, let url = WindowsFolderPicker.chooseFile(window: computer.windowHandle(),
+                                                                     title: L10n.string("Select runtime")) else { return }
+        runtimeSelections.select(url, for: harness)
         log.write("settings harness runtime chosen: \(harness.rawValue)")
         readVersion(harness)
         Task {
-            await model.connections.check(defaultsOf: [harness], savedOf: [harness], policy: .restart,
-                                          runtimeSelections: model.runtimeSelections)
+            await connections.check(defaultsOf: [harness], savedOf: [harness], policy: .restart,
+                                    runtimeSelections: runtimeSelections)
         }
     }
 }

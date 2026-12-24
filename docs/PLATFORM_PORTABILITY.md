@@ -742,10 +742,13 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   sidebar is drawn again only when what it shows changes, not as a task's marks and times change while it streams.
   Settings… there, Ctrl+comma, the command palette and Host settings… in the main window's sidebar show the host's own
   settings in place of its tasks (`WinUI/RemoteHostSettingsPane.swift`, docs/REMOTE_PROTOCOL.md §15.36): General,
-  Browser, Yardlet Instructions and CLI Updates, with the settings page's own rows over the host's values
+  Browser, Yardlet Instructions, CLI Updates and Usage, with the settings page's own rows over the host's values
   (`SettingRowSource`), its section list and search. A change that asks every time asks in a dialog first, and without
   the permission every control is disabled under a line that says where to allow it. With a host that offers no
-  settings, Ctrl+comma opens this computer's in the main window.
+  settings, Ctrl+comma opens this computer's in the main window. Accounts and Harnesses (§15.37) are the settings
+  page's own views over the host's account and runtime stores: they choose the account for new tasks, automatic
+  assignment, the usage-limit switches and a runtime the host found, and leave signing in, adding and removing to the
+  host. The menu at the sidebar's foot lists the host's accounts with what their limits have left, and today's tokens.
 - **Several computers in the main window.** The app starts `RemoteHostDirectory`'s automatic connections at launch
   (docs/ARCHITECTURE.md, "Several computers in one sidebar"). With no paired computer the main window's sidebar is
   the single-machine sidebar above, unchanged. With one or more, `TaskSidebar` draws `MultiHostSidebarProjection`:

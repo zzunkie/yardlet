@@ -71,6 +71,16 @@ extension RemoteHostModel {
         hostUsageOverview?.days.last.map { TokenUsageFormat.today($0.amount) }
     }
 
+    var hostUsageItems: [SidebarAccountMenu.Item] {
+        SidebarAccountMenu.make(settingsSections: hostSettingsSections, usage: remoteConnections.usageLines(),
+                                usageToday: hostUsageToday).items.filter {
+            switch $0.destination {
+            case .usage, .accountUsage, .settingsSection(.usage): true
+            default: false
+            }
+        }
+    }
+
     var hostSettingsSections: [SettingsSection] {
         guard offersHostSettings else { return [] }
         return RemoteHostSettingsProjection.availableSections(hostSettings, offersAccounts: offersHostAccounts)

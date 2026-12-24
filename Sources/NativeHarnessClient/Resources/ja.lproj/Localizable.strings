@@ -3942,6 +3942,7 @@
 "API equivalent is an estimate at public API prices (%@), not what a subscription pays." = "API 換算は公開 API 価格（%@）に基づく概算であり、サブスクリプションの実際の支払額とは異なります。";
 "Last 14 days, API equivalent" = "過去 14 日間（API 換算）";
 "No price" = "価格なし";
+"Counting the transcripts on %@…" = "%@ の履歴を集計中…";
 "Counting this computer's transcripts…" = "このコンピュータの履歴を集計中…";
 "Counting this Mac's transcripts…" = "この Mac の履歴を集計中…";
 "Count token usage" = "トークン使用量を集計";

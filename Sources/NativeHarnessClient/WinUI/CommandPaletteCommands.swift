@@ -73,6 +73,12 @@ struct CommandPaletteCommands {
             items.append(CommandPaletteItem(id: "settings", title: L10n.string("Settings"),
                                             subtitle: L10n.format("Change %@'s settings.", model.name),
                                             systemName: "gearshape.2", keys: WindowsShortcut.settings.keys, action: { showSettings(nil) }))
+            let sections = model.hostSettingsSections
+            for section in [SettingsSection.usage, .accounts] where sections.contains(section) {
+                items.append(CommandPaletteItem(id: "settings-\(section.rawValue)", title: section.title,
+                                                subtitle: L10n.format("Change %@'s settings.", model.name),
+                                                systemName: section.systemName, action: { showSettings(section) }))
+            }
         } else if let showSettings {
             items.append(CommandPaletteItem(id: "harnesses", title: L10n.string("Harnesses"),
                                             subtitle: L10n.string("Connect harnesses and check account status."),

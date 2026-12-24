@@ -1156,15 +1156,7 @@ struct RemoteHostFooter: View {
         }
     }
 
-    var usageItems: [SidebarAccountMenu.Item] {
-        SidebarAccountMenu.make(settingsSections: model.hostSettingsSections, usage: model.remoteConnections.usageLines(),
-                                usageToday: model.hostUsageToday).items.filter {
-            switch $0.destination {
-            case .usage, .accountUsage, .settingsSection(.usage): true
-            default: false
-            }
-        }
-    }
+    var usageItems: [SidebarAccountMenu.Item] { model.hostUsageItems }
 
     private func open(_ destination: SidebarAccountMenu.Destination) {
         switch destination {

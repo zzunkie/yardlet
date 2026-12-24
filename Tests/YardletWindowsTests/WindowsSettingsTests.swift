@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 @MainActor
@@ -109,5 +110,74 @@ final class WindowsSettingsTests: XCTestCase {
                 XCTAssertEqual(setting.value(in: context), choice.value, setting.id)
             }
         }
+    }
+
+    func testAHostsAccountsAreChosenButNotManaged() throws {
+        var own = RemoteAccount(id: AccountChoice.nativeID(for: .claudeCode), name: "own@example.test")
+        own.harness = HarnessKind.claudeCode.rawValue
+        own.state = .signedIn
+        own.defaultSelected = true
+        var second = RemoteAccount(id: "second", name: "second@example.test")
+        second.harness = HarnessKind.claudeCode.rawValue
+        second.state = .signedIn
+        second.connectionName = "Work"
+        second.automaticAssignment = true
+        let store = ProviderConnectionStore()
+        store.applyRemoteAccounts([own, second], picksNewTaskAccount: false)
+        func rows(_ access: AccountListAccess) -> [AccountRowState] {
+            let choices = AccountListProjection.choices(.manage, store: store, manageHarnesses: [.claudeCode])
+            return AccountListProjection.groups(choices).flatMap { group in
+                AccountListEntry.entries(group, mode: .manage, store: store, access: access).compactMap { entry in
+                    if case let .row(state) = entry { state } else { nil }
+                }
+            }
+        }
+        let manages = try XCTUnwrap(rows(.manages).first { $0.choice.id == "second" })
+        XCTAssertTrue(manages.removes)
+        let chooses = try XCTUnwrap(rows(.chooses).first { $0.choice.id == "second" })
+        XCTAssertEqual(chooses.assignment, true)
+        XCTAssertTrue(chooses.canChoose && chooses.canAssign)
+        XCTAssertFalse(chooses.removes || chooses.deletes || chooses.shares || chooses.renews || chooses.connects)
+        let looks = rows(.looks)
+        XCTAssertEqual(looks.count, 2)
+        XCTAssertTrue(looks.allSatisfy { !$0.canChoose && !$0.canAssign && !$0.removes })
+        XCTAssertEqual(looks.first { $0.choice.id == "second" }?.assignment, true)
+    }
+
+    func testChangesOnAHostsAccountPageGoToTheHostOnly() throws {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        var own = RemoteAccount(id: AccountChoice.nativeID(for: .claudeCode), name: "own@example.test")
+        own.harness = HarnessKind.claudeCode.rawValue
+        own.state = .signedIn
+        own.defaultSelected = true
+        var second = RemoteAccount(id: "second", name: "second@example.test")
+        second.harness = HarnessKind.claudeCode.rawValue
+        second.state = .signedIn
+        second.connectionName = "Work"
+        second.automaticAssignment = true
+        let store = model.makeRemoteConnectionsStore()
+        XCTAssertNotNil(store.onRemoteChoose)
+        XCTAssertNotNil(store.onRemoteChooseAutomatic)
+        XCTAssertNotNil(store.onRemoteSetPicksNewTaskAccount)
+        XCTAssertNotNil(store.onRemoteSetAutomaticAssignment)
+        var sent: [String] = []
+        store.onRemoteChoose = { sent.append("choose \($0.id)") }
+        store.onRemoteChooseAutomatic = { sent.append("automatic \($0.rawValue)") }
+        store.onRemoteSetPicksNewTaskAccount = { sent.append("picks \($0)") }
+        store.onRemoteSetAutomaticAssignment = { sent.append("assign \($0.id) \($1)") }
+        store.applyRemoteAccounts([own, second], picksNewTaskAccount: true)
+        let choice = try XCTUnwrap(store.choices(for: [.claudeCode]).first { $0.id == "second" })
+
+        store.choose(choice)
+        store.chooseAutomaticNewTaskAccount(for: .claudeCode)
+        store.setPicksNewTaskAccount(false)
+        store.setInAutomaticAssignment(false, for: choice)
+
+        XCTAssertEqual(sent, ["choose second", "automatic \(HarnessKind.claudeCode.rawValue)", "picks false",
+                              "assign second false"])
+        XCTAssertNil(store.selection[.claudeCode], "the row moves once the host has taken it")
+        XCTAssertTrue(store.picksNewTaskAccount)
+        XCTAssertTrue(store.isInAutomaticAssignment(choice))
     }
 }

@@ -20,7 +20,14 @@ final class RemoteHostSettingsPane {
     private var drawn: SettingsSection?
     private var pages: [SettingsSection: Page] = [:]
     private var isShown = false
+    private var watchesAccounts = false
     private var generation = 0
+    private lazy var accounts = HarnessAccountSettings(host: model, log: log)
+    private lazy var harnesses: HarnessSettings = {
+        let page = HarnessSettings(host: model, log: log)
+        page.onShowAccounts = { [weak self] in self?.openAccounts(of: $0) }
+        return page
+    }()
 
     private struct Page {
         var view: UIElement
@@ -63,6 +70,7 @@ final class RemoteHostSettingsPane {
         guard isShown else { return }
         isShown = false
         generation += 1
+        watchAccounts(false)
         model.closeSettings()
     }
 
@@ -71,7 +79,20 @@ final class RemoteHostSettingsPane {
         if isShown { follow() }
     }
 
+    func openAccounts(of harness: HarnessKind?) {
+        accounts.reveal(harness, adding: false)
+        open(.accounts)
+    }
+
     func focusSearch() { navigation.focusSearch() }
+
+    private func watchAccounts(_ watches: Bool) {
+        guard watches != watchesAccounts else { return }
+        watchesAccounts = watches
+        Task { [model] in
+            if watches { await model.watchHostAccounts() } else { model.unwatchHostAccounts() }
+        }
+    }
 
     private func open(_ destination: SettingsDestination) {
         guard let settings = model.hostSettings, Self.sections(of: model).contains(destination.section) else { return }
@@ -91,12 +112,11 @@ final class RemoteHostSettingsPane {
                 self.follow()
             }
         }
-        Self.show(settings?.writable == false ? RemoteHostSettingsProjection.permissionNote(hostName: model.name) : nil,
-                  in: permission)
         Self.show(refusal, in: problem)
         navigation.offer(sections)
         guard let settings else {
             drawn = nil
+            Self.show(nil, in: permission)
             navigation.choose(section)
             frame.show(section, panel: waiting)
             return
@@ -114,7 +134,7 @@ final class RemoteHostSettingsPane {
     private static func sections(of model: RemoteHostModel) -> [SettingsSection] {
         model.hostSettingsSections.filter { section in
             switch section {
-            case .instructions, .cliUpdates: true
+            case .instructions, .cliUpdates, .accounts, .harnesses, .usage: true
             case .general, .browser: model.hostSettings == nil || !rows(in: section, of: model).isEmpty
             default: false
             }
@@ -129,6 +149,9 @@ final class RemoteHostSettingsPane {
 
     private func draw(_ section: SettingsSection, _ settings: RemoteHostSettings) {
         self.section = section
+        watchAccounts(section.isConnectionSection)
+        Self.show(settings.writable || section.isConnectionSection ? nil
+            : RemoteHostSettingsProjection.permissionNote(hostName: model.name), in: permission)
         let rows = Self.rows(in: section, of: model)
         let ids = rows.map(\.id) + (settings.instructions?.hasEvaluation == true ? ["evaluation"] : [])
         if pages[section]?.settings != ids {
@@ -152,6 +175,13 @@ final class RemoteHostSettingsPane {
         case .cliUpdates:
             let page = CLIUpdateSettings(source: updates, rows: source, log: log)
             return Page(view: page.view, settings: ids, refresh: {}, places: { page.places })
+        case .accounts:
+            return Page(view: accounts.view, settings: ids, refresh: {}, places: { [accounts] in accounts.places })
+        case .harnesses:
+            return Page(view: harnesses.view, settings: ids, refresh: {}, places: { [:] })
+        case .usage:
+            let page = TokenUsageSettings(source: usage, rows: source, log: log)
+            return Page(view: page.view, settings: ids, refresh: { page.refresh() }, places: { page.places })
         default:
             return catalogPage(section, rows, ids)
         }
@@ -276,10 +306,24 @@ final class RemoteHostSettingsPane {
             lastCheck: updates.lastCheckedAt.map(RemoteHostSettingsProjection.date), rows: rows)
     }
 
+    private var usage: TokenUsageSettings.Source {
+        TokenUsageSettings.Source(countingWords: L10n.format("Counting the transcripts on %@…", model.name), state: { [model] in
+            let overview = model.hostUsageOverview, usage = model.hostSettings?.usage
+            return TokenUsageSettings.State(
+                isCounting: usage?.isCounting == true, days: overview?.days ?? [], limits: overview?.limits ?? [],
+                limitsCheckedAt: usage?.limitsCheckedAt.map(RemoteHostSettingsProjection.date), updatedAt: overview?.updatedAt)
+        }, overview: { [model] in
+            model.hostUsageOverview ?? TokenUsageOverview(days: [], limits: [], updatedAt: Date())
+        })
+    }
+
     private var searchItems: [SettingsSearchItem] {
         let values = model.hostSettings?.values ?? [:]
         let sections = Self.sections(of: model)
-        let settings = YardletSettingCatalog.all.filter { values[$0.id] != nil && value($0) != nil }
+        let onAccounts = accounts.places
+        let settings = YardletSettingCatalog.all.filter {
+            values[$0.id] != nil && value($0) != nil || onAccounts[$0.id]?.visibility == .visible
+        }
         return SettingsSearch.items(sections: sections, settings: settings.map { ($0, $0) },
                                     pageItems: SettingsSearch.pageItems.filter {
             $0.destination.anchor == SettingsSearch.Anchor.cliVersions
