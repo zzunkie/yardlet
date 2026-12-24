@@ -75,6 +75,7 @@ final class YardletApp: XamlApplication {
             model.remoteControl = remote
             Task { await remote.start() }
             let directory = RemoteHostDirectory.live()
+            model.followRemoteHosts(directory)
             model.launchAtLogin = .live()
             if let updater {
                 model.settingsUpdateChecks = YardletSettingSwitch(get: { [weak updater] in updater?.checksAutomatically == true },

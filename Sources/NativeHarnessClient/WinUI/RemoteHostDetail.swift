@@ -40,6 +40,7 @@ final class RemoteHostDetail {
     private let followsModel: Bool
     private var ownSelection = RemoteHostModel.Selection.none
     private let viewer = UUID()
+    private let presence: RemoteHostPresence
     private let mailWindowHandle: @MainActor () -> UInt64
     private var pendingProjectID: String?
     private var mail: MailPane?
@@ -85,8 +86,12 @@ final class RemoteHostDetail {
     }
 
     init(model: RemoteHostModel, directory: RemoteHostDirectory, drafts: RemoteComposerDrafts, log: QAEventLog,
-         followsModel: Bool, windowHandle: @escaping () -> UInt64) {
+         followsModel: Bool, window: WindowActivity, windowHandle: @escaping () -> UInt64) {
         self.model = model
+        presence = RemoteHostPresence(window: window) { [model, viewer] state in
+            model.setPresence(state.isPresent, front: state.isInFront, for: viewer)
+            log.write("remote presence: \(state.isPresent ? "here" : state.isInFront ? "idle" : "away")")
+        }
         self.followsModel = followsModel
         self.directory = directory
         self.drafts = drafts
@@ -277,6 +282,7 @@ final class RemoteHostDetail {
         guard !isShown else { return }
         isShown = true
         banner.start()
+        presence.show(true)
         if !followsModel { watchOwnTask() }
         follow()
     }
@@ -286,6 +292,7 @@ final class RemoteHostDetail {
         isShown = false
         generation += 1
         banner.stop()
+        presence.show(false)
         if !followsModel { model.hideTasks(in: viewer) }
         leave()
         showing = nil

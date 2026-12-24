@@ -11,6 +11,7 @@ final class RemoteHostWindow {
     private let directory: RemoteHostDirectory
     private let log: QAEventLog
     private let window = Window()
+    private let activity = WindowActivity()
     private let root = Grid()
     private let content = Border()
     private let connectionLine = TextBlock()
@@ -85,7 +86,7 @@ final class RemoteHostWindow {
         connectTabs()
 
         let detail = RemoteHostDetail(model: model, directory: directory, drafts: drafts, log: log, followsModel: true,
-                                      windowHandle: windowHandle)
+                                      window: activity, windowHandle: windowHandle)
         detail.drag = drag
         detail.onUnpaired = { [weak self] in self?.splitter?.isAvailable = false }
         detail.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
@@ -106,7 +107,11 @@ final class RemoteHostWindow {
         activityButton = bell
         chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: sidebar.view, sidebarButton: bell.view,
                      content: root, keys: keys)
-        window.activated.addHandler { _, _ in SidebarBlink.shared.refresh() }
+        window.activated.addHandler { [weak self, activity] _, args in
+            activity.note(isActive: args?.windowActivationState != .deactivated)
+            SidebarBlink.shared.refresh()
+            if args?.windowActivationState == .deactivated { self?.drag.stop() }
+        }
         QABackground.open(window)
         placement.finishOpening()
 
@@ -162,6 +167,7 @@ final class RemoteHostWindow {
 
     func bringForward() {
         QABackground.open(window)
+        WindowsForeground.bring(window.appWindow.id.value)
     }
 
     func close() {

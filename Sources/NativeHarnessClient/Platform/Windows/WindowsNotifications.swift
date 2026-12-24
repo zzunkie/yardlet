@@ -27,7 +27,7 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
     func allowsBadges() async -> Bool { true }
 
     func post(title: String, body: String, identifier: String) async {
-        show(title: title, body: body, identifier: identifier, launch: nil, allowOnce: nil)
+        show(title: title, body: body, identifier: identifier, launch: nil, allowOnce: nil, whileActive: false)
     }
 
     func post(_ notification: SystemNotification) async {
@@ -35,7 +35,7 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
         let allowOnce = notification.offersAllowOnce
             ? SystemNotificationResponse(target: notification.target, action: .allowOnce) : nil
         show(title: notification.title, body: notification.body, identifier: notification.identifier,
-             launch: open.argument, allowOnce: allowOnce?.argument)
+             launch: open.argument, allowOnce: allowOnce?.argument, whileActive: notification.showsWhileActive)
     }
 
     func removeNotifications(identifiers: [String]) {
@@ -89,9 +89,10 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
         responseHandler?(response)
     }
 
-    private func show(title: String, body: String, identifier: String, launch: String?, allowOnce: String?) {
+    private func show(title: String, body: String, identifier: String, launch: String?, allowOnce: String?,
+                      whileActive: Bool) {
         guard register(), AppNotificationManager.default.setting == .enabled else { return }
-        guard !WindowsForeground.isYardlet else {
+        guard whileActive || !WindowsForeground.isYardlet else {
             QAEventLog.shared.write("notification held: Yardlet is in front")
             return
         }

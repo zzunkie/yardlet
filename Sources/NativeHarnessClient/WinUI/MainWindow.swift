@@ -89,6 +89,7 @@ final class MainWindow {
         shown == .task ? surface.sidePanel : showsHomeWorkspace ? homeWorkspace?.sidePanel : nil
     }
     private let windowID = UUID()
+    private let activity = WindowActivity()
     private var isSeen = true
     private var hasSavedForQuit = false
     var onTrayPreferenceChange: () -> Void = {}
@@ -105,6 +106,7 @@ final class MainWindow {
 
     func open() {
         model.setShowsTasks(true, inWindow: windowID)
+        directory.openHostWindow = { [weak self] in self?.openHost($0) }
         placement.restore()
         window.closed.addHandler { [weak self] _, _ in self?.saveBeforeQuit() }
 
@@ -311,6 +313,8 @@ final class MainWindow {
             self.model.resourceMonitor.setApplicationActive(args?.windowActivationState != .deactivated)
             self.model.pullRequests.setApplicationActive(args?.windowActivationState != .deactivated)
             self.panes.windowChanged(isActive: args?.windowActivationState != .deactivated)
+            self.activity.note(isActive: args?.windowActivationState != .deactivated)
+            if args?.windowActivationState == .deactivated { self.drag.stop() }
             if args?.windowActivationState == .deactivated { self.actions.hoverCard?.dismiss() }
             SidebarBlink.shared.refresh()
             if args?.windowActivationState != .deactivated { self.settings?.windowBecameActive() }
@@ -1203,7 +1207,8 @@ final class MainWindow {
     private func makeHostDetail(_ hostModel: RemoteHostModel) -> RemoteHostDetail {
         let hostID = hostModel.id
         let detail = RemoteHostDetail(model: hostModel, directory: directory, drafts: drafts(for: hostModel), log: log,
-                                      followsModel: false, windowHandle: { [weak self] in self?.windowHandle ?? 0 })
+                                      followsModel: false, window: activity,
+                                      windowHandle: { [weak self] in self?.windowHandle ?? 0 })
         detail.drag = drag
         detail.onUnpaired = { [weak self] in
             Task { @MainActor in self?.forgetHost(hostID) }

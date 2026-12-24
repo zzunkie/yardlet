@@ -600,10 +600,14 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 - **Notifications.** The engine decides when to notify by the Mac's rules (`AppModel+SystemNotifications.swift`): a
   task that waits for an approval, finished a turn the person asked for, or failed, while it is not the task the main
   window shows. `Platform/Windows/WindowsNotifications.swift` posts them as the Windows App SDK's app notifications:
-  none while a Yardlet window is in front (the Mac shows the ones that ask to while Yardlet is active,
-  `SystemNotification.showsWhileActive`), an approval's with "Allow once", withdrawn once its request is answered,
+  while a Yardlet window is in front only the ones that ask to (`SystemNotification.showsWhileActive`), such as an
+  approval of a task no window draws; an approval's with "Allow once", withdrawn once its request is answered,
   and a click brings the main window forward and shows its task
-  (`Platform/Windows/WindowsApplicationAttention.swift`). Whether they show is the person's switch in Windows'
+  (`Platform/Windows/WindowsApplicationAttention.swift`). A paired computer's tasks notify, count and stand in the
+  tray menu by the same rules (`AppModel+RemoteHostNotifications.swift`); their click opens that computer's window.
+  While the person has a paired computer's task in the front window and used this PC in the last two minutes
+  (`GetLastInputInfo`), Yardlet tells that computer (`WinUI/RemoteHostPresence.swift`), which then holds back its
+  pushes to phones. Whether they show is the person's switch in Windows'
   Settings › System › Notifications, which the app reads; Windows asks no permission first. Settings › Notifications says
   which it is, with a button that opens Windows' page, and holds the Mac's choices: when a finished turn notifies,
   approvals, questions, and the sound. The sounds are Windows' own (`ms-winsoundevent:Notification.IM` and the like), so

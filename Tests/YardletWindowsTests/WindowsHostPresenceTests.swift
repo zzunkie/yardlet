@@ -1,0 +1,61 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+@MainActor
+final class WindowsHostPresenceTests: XCTestCase {
+    private typealias State = RemoteHostPresence.State
+
+    @MainActor
+    private final class Desk {
+        let window = WindowActivity()
+        var idle = 0.0
+        var told: [State] = []
+
+        func presence(interval: Duration = .seconds(60)) -> RemoteHostPresence {
+            RemoteHostPresence(window: window, interval: interval, idleSeconds: { [unowned self] in idle },
+                               tell: { [unowned self] in told.append($0) })
+        }
+    }
+
+    func testAPersonIsPresentWhileTheHostIsShownInTheFrontWindow() {
+        let desk = Desk()
+        let presence = desk.presence()
+        presence.show(true)
+        XCTAssertEqual(desk.told, [], "a window behind others tells the host nothing")
+        desk.window.note(isActive: true)
+        XCTAssertEqual(desk.told, [State(isPresent: true, isInFront: true)])
+        desk.window.note(isActive: false)
+        XCTAssertEqual(desk.told.last, State())
+        desk.window.note(isActive: true)
+        presence.show(false)
+        XCTAssertEqual(desk.told.last, State())
+        XCTAssertEqual(desk.told.count, 4)
+        desk.window.note(isActive: false)
+        desk.window.note(isActive: true)
+        XCTAssertEqual(desk.told.count, 4, "a host that isn't shown hears nothing")
+    }
+
+    func testAnUntouchedComputerIsNotAPresentPerson() async throws {
+        let desk = Desk()
+        desk.window.note(isActive: true)
+        let presence = desk.presence(interval: .milliseconds(20))
+        presence.show(true)
+        desk.idle = RemoteHostPresence.idleLimit
+        try await settle { desk.told.last == State(isPresent: false, isInFront: true) }
+        desk.idle = 1
+        try await settle { desk.told.last == State(isPresent: true, isInFront: true) }
+        presence.show(false)
+        XCTAssertEqual(desk.told.last, State())
+    }
+
+    func testTheTimeWithoutInputIsRead() {
+        XCTAssertGreaterThanOrEqual(WindowsIdleTime.seconds, 0)
+        XCTAssertLessThan(WindowsIdleTime.seconds, 60 * 60 * 24 * 50)
+    }
+
+    private func settle(_ done: () -> Bool) async throws {
+        for _ in 0..<1_500 where !done() { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(done())
+    }
+}
