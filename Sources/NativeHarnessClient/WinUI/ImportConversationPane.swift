@@ -161,7 +161,7 @@ final class ImportConversationPane {
 
     func show() {
         harnesses = [.claudeCode, .codex, .antigravityCLI] + HarnessCatalog.builtIns.map(\.id).filter {
-            ACPSessionHistory.reads($0) && model.runtimeSelections.selectedURL(for: $0) != nil
+            ACPSessionHistory.reads($0) && model.runtimeSelections.knownURL(for: $0) != nil
         }
         if !harnesses.contains(harness) { harness = .claudeCode }
         showHarnesses()
