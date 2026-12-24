@@ -22,6 +22,7 @@ final class RemoteTaskPane {
     private var missingFolder: FolderMissingLine?
     private var providerLines: ProviderNoticeLines?
     private let refusal = TextBlock()
+    private let reading = ConversationStyle.text("", size: 12, tone: .secondary)
     private var taskID: String?
     private var generation = 0
     private let pace = RedrawPace()
@@ -67,6 +68,7 @@ final class RemoteTaskPane {
         let presentation: ConversationPresentation
         let task: RemoteTask?
         let error: String?
+        let reading: String?
         let retries: Bool
         let edits: Bool
         let restores: Bool
@@ -117,6 +119,9 @@ final class RemoteTaskPane {
         WindowsTheme.conversationColumn(refusal, top: 8)
         refusal.visibility = .collapsed
         above.children.append(refusal)
+        WindowsTheme.conversationColumn(reading, top: 8)
+        reading.visibility = .collapsed
+        above.children.append(reading)
         try? Grid.setRow(above, 1)
         view.children.append(above)
         try? Grid.setRow(composer.view, 2)
@@ -179,6 +184,7 @@ final class RemoteTaskPane {
             model.conversations[taskID].map { conversation in
                 Shown(conversation: conversation, presentation: conversation.presentation, task: model.task(taskID),
                       error: model.commandError,
+                      reading: model.files.reading.map { L10n.format("Reading %@ from %@…", $0, model.name) },
                       retries: model.offersRetry(in: conversation, isEditing: drafts.edits[taskID] != nil),
                       edits: model.taskControls, restores: model.offersFileRewind,
                       answersWhileWorking: model.nextSteps && model.isConnected,
@@ -263,6 +269,8 @@ final class RemoteTaskPane {
         showNotices(task?.notices, harness: conversation.harness)
         refusal.text = error ?? ""
         refusal.visibility = (error ?? "").isEmpty ? .collapsed : .visible
+        reading.text = shown.reading ?? ""
+        reading.visibility = shown.reading == nil ? .collapsed : .visible
         logAnswer(presentation, title: task?.title)
     }
 
