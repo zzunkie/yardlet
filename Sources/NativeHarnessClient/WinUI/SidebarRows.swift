@@ -183,6 +183,13 @@ final class SidebarList {
         return rows.indices.contains(index) ? rows[index].view : nil
     }
 
+    func expectedPlace(_ list: (top: Double, height: Double)?) -> (top: Double, height: Double)? {
+        let index = Int(view.selectedIndex)
+        guard let list, rows.indices.contains(index) else { return nil }
+        let height = list.height / Double(rows.count)
+        return (list.top + height * Double(index), height)
+    }
+
     var listed: [(key: String, view: ListViewItem)] { zip(keys, rows).map { ($0, $1.view) } }
 
     func index(of row: ListViewItem) -> Int? {

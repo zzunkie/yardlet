@@ -19,12 +19,18 @@ enum SidebarRowSteps {
     }
 
     @MainActor private static var stepped: ListViewItem?
+    @MainActor private static var steppedAt: ContinuousClock.Instant?
 
     @MainActor static var holdsKeyboard: Bool { stepped?.focusState == .keyboard }
+
+    @MainActor static var hasJustStepped: Bool {
+        steppedAt.map { ContinuousClock.now - $0 < .milliseconds(500) } ?? false
+    }
 
     @MainActor
     static func step(to row: ListViewItem) {
         stepped = row
+        steppedAt = .now
         _ = try? row.focus(.keyboard)
     }
 
@@ -61,13 +67,13 @@ struct SidebarHeldRow {
         state = rows[index].view.focusState
     }
 
-    func restore(in lists: [SidebarList]) {
+    func restore(in lists: [SidebarList]) -> ListViewItem? {
         let rows = lists.flatMap(\.listed)
-        guard let last = rows.last else { return }
+        guard let last = rows.last else { return nil }
         let row = (rows.first { $0.key == key } ?? (rows.indices.contains(index) ? rows[index] : last)).view
-        guard row.focusState == .unfocused else { return }
+        guard row.focusState == .unfocused else { return nil }
         try? row.updateLayout()
-        _ = try? row.focus(state)
+        return (try? row.focus(state)) == true ? row : nil
     }
 }
 
@@ -75,14 +81,15 @@ struct SidebarHeldRow {
 final class SidebarReveal {
     private let scroller: ScrollViewer
     private let content: UIElement
-    private let row: @MainActor () -> FrameworkElement?
+    private let list: @MainActor () -> SidebarList?
     private var isWanted = false
+    private var looks = 0
     private var isScrolling = false
 
-    init(in scroller: ScrollViewer, content: UIElement, row: @escaping @MainActor () -> FrameworkElement?) {
+    init(in scroller: ScrollViewer, content: UIElement, list: @escaping @MainActor () -> SidebarList?) {
         self.scroller = scroller
         self.content = content
-        self.row = row
+        self.list = list
         scroller.viewChanged.addHandler { [weak self] _, args in
             guard let self, let args else { return }
             self.isScrolling = args.isIntermediate
@@ -95,6 +102,7 @@ final class SidebarReveal {
     func start() {
         guard !isScrolling else { return }
         isWanted = true
+        looks = 0
         rowsChanged()
     }
 
@@ -106,17 +114,35 @@ final class SidebarReveal {
     }
 
     private func show() {
-        guard isWanted, let row = row() else { return }
+        guard isWanted, let list = list(), let row = list.chosenRow else { return }
         try? scroller.updateLayout()
         let viewport = scroller.viewportHeight
-        guard viewport > 0, row.actualHeight > 0,
-              let top = try? row.transformToVisual(content)?.transformPoint(Point(x: 0, y: 0)).y else { return }
-        isWanted = false
-        guard let offset = Self.offset(showing: Double(top), height: row.actualHeight, in: viewport, from: scroller.verticalOffset)
+        guard viewport > 0 else { return }
+        let isDrawn = row.actualHeight > 0 && (try? VisualTreeHelper.getParent(row)) != nil
+        guard let place = isDrawn ? place(of: row) : list.expectedPlace(place(of: list.view)) else { return lookAgain() }
+        if isDrawn { isWanted = false } else { lookAgain() }
+        guard let offset = Self.offset(showing: place.top, height: place.height, in: viewport, from: scroller.verticalOffset)
         else { return }
         _ = try? scroller.changeView(nil, offset, nil, true)
         QAEventLog.shared.write("sidebar: scrolled to the shown task")
     }
+
+    private func place(of element: FrameworkElement) -> (top: Double, height: Double)? {
+        guard element.actualHeight > 0,
+              let top = try? element.transformToVisual(content)?.transformPoint(Point(x: 0, y: 0)).y else { return nil }
+        return (Double(top), element.actualHeight)
+    }
+
+    private func lookAgain() {
+        looks += 1
+        guard looks < Self.mostLooks else { return isWanted = false }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(50))
+            self?.show()
+        }
+    }
+
+    private static let mostLooks = 20
 
     nonisolated static func offset(showing top: Double, height: Double, in viewport: Double, from offset: Double) -> Double? {
         let gap = 4.0

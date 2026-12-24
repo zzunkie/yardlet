@@ -83,8 +83,13 @@ final class TaskSidebar {
     private let search = TextBox()
     private let scroller = ScrollViewer()
     private let lists = StackPanel()
+    private var shownPin: (key: String, isPinned: Bool)?
+    private var restoredRow: ListViewItem?
+    private var placeKeeping: Task<Void, Never>?
     private lazy var dragScroll = SidebarDragScroll(in: scroller)
-    private lazy var reveal = SidebarReveal(in: scroller, content: lists) { [weak self] in self?.chosenRow }
+    private lazy var reveal = SidebarReveal(in: scroller, content: lists) { [weak self] in
+        self?.visibleLists.first { $0.chosenRow != nil }
+    }
     private let status = TextBlock()
     private let statusLine = StackPanel()
     private let restoring = ProgressRing()
@@ -228,6 +233,7 @@ final class TaskSidebar {
         case let .remoteTask(hostID, id): hostSections[hostID]?.body.reveal(.session(id))
         default: break
         }
+        notePin()
     }
 
     func focusSearch() {
@@ -342,6 +348,10 @@ final class TaskSidebar {
         localHeader.onNewTask = { [weak self] in self?.hostEvents.newTask(.local) }
         localHeader.fillMenu = { [weak self] menu, _ in
             menu.items.append(TaskActions.item(L10n.string("Settings")) { self?.hostEvents.settings() })
+        }
+        lists.bringIntoViewRequested.addHandler { [weak self] _, args in
+            guard let row = self?.restoredRow, row.focusState != .unfocused else { return }
+            args?.handled = true
         }
         scroller.content = lists
         scroller.verticalScrollBarVisibility = .auto
@@ -567,7 +577,17 @@ final class TaskSidebar {
         }
         let held = SidebarHeldRow(in: [places] + visibleLists)
         draw(drawing)
-        held?.restore(in: [places] + visibleLists)
+        if let row = held?.restore(in: [places] + visibleLists) { keepPlace(of: row) }
+    }
+
+    private func keepPlace(of row: ListViewItem) {
+        guard !SidebarRowSteps.hasJustStepped else { return }
+        restoredRow = row
+        placeKeeping?.cancel()
+        placeKeeping = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            if !Task.isCancelled { self?.restoredRow = nil }
+        }
     }
 
     private func read() -> Drawing {
@@ -738,8 +758,20 @@ final class TaskSidebar {
             : isSearching ? L10n.string("No matching tasks.") : ""
         showStatus(note, isRestoring: isRestoring, isUnderHeader: drawing.showsHosts)
         markChosen()
+        followPin()
         reveal.rowsChanged()
         pullRequests?.rowsChanged()
+    }
+
+    private func followPin() {
+        let before = shownPin
+        notePin()
+        guard let before, let shownPin, before.key == shownPin.key, before.isPinned != shownPin.isPinned else { return }
+        reveal.start()
+    }
+
+    private func notePin() {
+        shownPin = chosenRow == nil ? nil : chosenKey.map { (key: $0, isPinned: pinned.keys.contains($0)) }
     }
 
     var managesProjects: Bool { source.managesProjects }
