@@ -1359,6 +1359,7 @@
 "The server sent a reply Yardlet could not read (%@)." = "服务器返回了 Yardlet 无法读取的响应（%@）。";
 "The server ended the session." = "服务器已结束会话。";
 "The keychain refused the connector's credential: %@" = "Keychain 拒绝了连接器的凭据：%@";
+"Windows refused the connector's credential: %@" = "Windows 拒绝了连接器的凭据：%@";
 "Sign-in was not completed" = "登录未完成";
 "Connected to Yardlet" = "已连接到 Yardlet";
 "You can close this tab and return to Yardlet." = "你可以关闭此标签页并返回 Yardlet。";
@@ -1403,6 +1404,7 @@
 "No connectors yet" = "暂无连接器";
 "Claude tasks also load the connectors each Claude account has on claude.ai. A service also connected here appears twice." = "Claude 任务还会加载各 Claude 账号在 claude.ai 上的连接器。如果此处也连接了同一服务，则会显示两次。";
 "Pick a service. Sign-ins and keys stay in your keychain." = "选择一个服务。登录凭据和密钥将保留在你的 Keychain 中。";
+"Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account." = "选择一个服务。登录凭据和密钥将保留在此电脑上，仅供你的 Windows 账户受保护访问。";
 "Connect in one click" = "一键连接";
 "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all." = "Yardlet 会立即添加该服务。对于需要登录的服务，系统会打开你的浏览器：登录并授权即可。";
 "Paste a key or token" = "粘贴密钥或令牌";
@@ -2048,6 +2050,7 @@
 "Works once for 5 minutes · %@ left" = "单次有效，有效期 5 分钟 · 剩余 %@";
 "A code to scan with your phone, or a link for Yardlet on another computer." = "供手机扫描的二维码，或供另一台电脑上的 Yardlet 使用的链接。";
 "%@ wants to connect to this Mac" = "%@ 请求连接到此 Mac";
+"%@ wants to connect to this computer" = "%@ 请求连接到此电脑";
 "Link code" = "连接码";
 "Allow it if the phone shows the same number." = "如果手机上显示相同的数字，请允许连接。";
 "Sign in with %@" = "使用 %@ 登录";
