@@ -1,4 +1,3 @@
-import AppKit
 import Foundation
 
 struct QuitConfirmation: Equatable {
@@ -30,16 +29,5 @@ struct QuitConfirmation: Equatable {
             message += "\n\n" + L10n.format("%lld scheduled tasks do not run while Yardlet is closed.",
                                              Int64(enabledSchedules))
         }
-    }
-
-    @MainActor
-    func alert() -> NSAlert {
-        let alert = NSAlert()
-        alert.alertStyle = .warning
-        alert.messageText = title
-        alert.informativeText = message
-        alert.addButton(withTitle: quitButton)
-        alert.addButton(withTitle: L10n.string("Cancel"))
-        return alert
     }
 }

@@ -653,9 +653,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   icon is added again when Explorer restarts (`TaskbarCreated`) and removed when the app quits. While the icon is
   shown, closing the main window hides it and the app keeps running, with its tasks, the remote and its schedules;
   the window comes back from the icon, a notification's click, or New task. The main window's `WM_CLOSE` is caught by
-  subclassing its window procedure, which is put back when the window is destroyed. Quit Yardlet, Windows signing
-  out or shutting down (`WM_QUERYENDSESSION`), and a close while the icon is off or could not be added close the
-  window and quit as before; when the session ends (`WM_ENDSESSION`) without a close, the app saves the window's place
+  subclassing its window procedure, which is put back when the window is destroyed. Quit Yardlet, and a close while
+  the icon is off or could not be added, quit through `WinUI/AppQuit.swift`: while local tasks work, a dialog in the
+  main window names the ones that stop and the ones that continue when Yardlet opens again, in the Mac's words
+  (`QuitConfirmation`), and Cancel keeps the app as it was. Then the work in progress is recorded, the window hides, and
+  the model shuts down as on the Mac, for at most five seconds, before the process ends. Windows signing out or shutting
+  down (`WM_QUERYENDSESSION`) never waits for a question; when the session ends (`WM_ENDSESSION`) without a close, the app saves the window's place
   and the paired hosts' unsent words, removes the icon and hands a downloaded update to the updater first; hiding the
   window to the icon saves them too. The same window procedure passes sleep and wake (`WM_POWERBROADCAST`,
   `PBT_APMSUSPEND` and `PBT_APMRESUMEAUTOMATIC`) to `RemoteHostDirectory.pauseAutoConnect()` and `wakeAutoConnect()`. Choosing a task or New task from the menu or a notification moves

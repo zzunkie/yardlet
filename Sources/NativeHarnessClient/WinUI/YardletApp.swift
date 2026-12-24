@@ -12,6 +12,7 @@ final class YardletApp: XamlApplication {
     private var links: WindowsLinkReceiver?
     private var activeCounter: ActiveCounter?
     private var workActivity: WindowsWorkActivity?
+    private var quit: AppQuit?
 
     required init() {
         super.init()
@@ -54,6 +55,7 @@ final class YardletApp: XamlApplication {
         }
         self.updater = nil
         workActivity = nil
+        quit = nil
         self.tray = nil
         closeToTray = nil
         mainWindow = nil
@@ -61,7 +63,7 @@ final class YardletApp: XamlApplication {
 
     override func launched() {
         let console = WindowsConsole.makeHidden()
-        let (window, updater, tray, closeToTray, links, activeCounter, workActivity) = MainActor.assumeIsolated {
+        let (window, updater, tray, closeToTray, links, activeCounter, workActivity, quit) = MainActor.assumeIsolated {
             let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
             PrivateFeedbackContext.installedVersion = updater?.currentVersion
             let attention = WindowsApplicationAttention()
@@ -90,8 +92,14 @@ final class YardletApp: XamlApplication {
             let handle = HWND(bitPattern: UInt(window.windowHandle))
             attention.mainWindow = handle
             attention.onBringForward = { [weak window] in window?.cameForward() }
-            let tray = WindowsTrayIcon.live(model: model) { [weak window, weak links] in
+            let quit = AppQuit(model: model, owner: { [weak window] in window?.dialogOwner })
+            let tray = WindowsTrayIcon.live(model: model) { [weak quit] in quit?.start() }
+            quit.onLeave = { [weak window, weak tray, weak links] in
                 links?.remove()
+                window?.hideForQuit()
+                tray?.remove()
+            }
+            quit.onEnd = { [weak window] in
                 window?.close()
                 PostQuitMessage(0)
             }
@@ -109,7 +117,8 @@ final class YardletApp: XamlApplication {
             let closeToTray = handle.map { handle in
                 WindowsCloseToTray(
                     window: handle,
-                    keepsRunning: { [weak tray] in tray.map { $0.isShown && !$0.isQuitting } ?? false },
+                    keepsRunning: { [weak tray, weak quit] in tray?.isShown == true && quit?.isLeaving != true },
+                    mayClose: { [weak quit] in quit?.mayClose() ?? true },
                     onHide: { [weak window] in window?.hiddenToTray() },
                     onSeen: { [weak window] in window?.setSeen($0) },
                     onSessionEnd: { [weak window, weak tray, weak updater] in
@@ -122,7 +131,7 @@ final class YardletApp: XamlApplication {
                     },
                     onPowerChange: { [weak workActivity] in workActivity?.refresh() })
             }
-            return (window, updater, tray, closeToTray, links, activeCounter, workActivity)
+            return (window, updater, tray, closeToTray, links, activeCounter, workActivity, quit)
         }
         mainWindow = window
         self.updater = updater
@@ -131,5 +140,6 @@ final class YardletApp: XamlApplication {
         self.links = links
         self.activeCounter = activeCounter
         self.workActivity = workActivity
+        self.quit = quit
     }
 }

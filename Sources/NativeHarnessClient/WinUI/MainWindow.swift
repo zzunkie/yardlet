@@ -90,6 +90,7 @@ final class MainWindow {
     }
     private let windowID = UUID()
     private var isSeen = true
+    private var hasSavedForQuit = false
     var onTrayPreferenceChange: () -> Void = {}
 
     init(model: AppModel, directory: RemoteHostDirectory, updater: WindowsUpdater? = nil) {
@@ -1380,7 +1381,18 @@ final class MainWindow {
         homeWorkspace?.setPaused(!isSeen || !showsHomeWorkspace)
     }
 
+    var dialogOwner: FrameworkElement { root }
+
+    func hideForQuit() {
+        saveBeforeQuit()
+        for hostWindow in Array(hostWindows.values) { hostWindow.close() }
+        TaskResourceWindow.close()
+        try? window.appWindow?.hide()
+    }
+
     func saveBeforeQuit() {
+        guard !hasSavedForQuit else { return }
+        hasSavedForQuit = true
         model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
         model.mailbox.putWritingAside()
         directory.persistNow()

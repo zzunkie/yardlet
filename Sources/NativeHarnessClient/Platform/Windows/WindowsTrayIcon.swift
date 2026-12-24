@@ -106,7 +106,6 @@ final class WindowsTrayIcon {
     private var taskbarCreated: UINT = 0
     private var commands: [UINT: WindowsTrayMenu.Command] = [:]
     private(set) var isShown = false
-    private(set) var isQuitting = false
 
     init(content: @escaping @MainActor () -> MenuBarMenu, actions: Actions,
          checkUsage: @escaping @MainActor () async -> Void = {}, defaults: UserDefaults = .yardlet) {
@@ -253,7 +252,6 @@ final class WindowsTrayIcon {
             defaults.set(false, forKey: KeepScreenAwakePreference.key)
         case .quit:
             log.write("tray: quit")
-            isQuitting = true
             let quit = actions.quit
             Task { @MainActor in quit() }
         }
@@ -360,6 +358,7 @@ final class WindowsCloseToTray {
     fileprivate private(set) var original: LONG_PTR = 0
     private var sessionEnding = false
     private let keepsRunning: @MainActor () -> Bool
+    private let mayClose: @MainActor () -> Bool
     private let onHide: @MainActor () -> Void
     private let onSeen: @MainActor (Bool) -> Void
     private var isSeen = true
@@ -367,12 +366,14 @@ final class WindowsCloseToTray {
     private let onSleep: @MainActor (Bool) -> Void
     private let onPowerChange: @MainActor () -> Void
 
-    init(window: HWND, keepsRunning: @escaping @MainActor () -> Bool, onHide: @escaping @MainActor () -> Void,
+    init(window: HWND, keepsRunning: @escaping @MainActor () -> Bool,
+         mayClose: @escaping @MainActor () -> Bool = { true }, onHide: @escaping @MainActor () -> Void,
          onSeen: @escaping @MainActor (Bool) -> Void = { _ in }, onSessionEnd: @escaping @MainActor () -> Void,
          onSleep: @escaping @MainActor (Bool) -> Void = { _ in },
          onPowerChange: @escaping @MainActor () -> Void = {}) {
         self.window = window
         self.keepsRunning = keepsRunning
+        self.mayClose = mayClose
         self.onHide = onHide
         self.onSeen = onSeen
         self.onSessionEnd = onSessionEnd
@@ -412,6 +413,8 @@ final class WindowsCloseToTray {
             _ = ShowWindow(window, SW_HIDE)
             QAEventLog.shared.write("window: hidden to tray")
             onHide()
+            return 0
+        case UINT(WM_CLOSE) where !sessionEnding && !mayClose():
             return 0
         default:
             break
