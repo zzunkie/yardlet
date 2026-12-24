@@ -765,8 +765,17 @@ final class TaskSidePanel {
             item.icon = task.harness.flatMap { HarnessIcon.element(for: $0, size: 16) }
             submenu.items.append(item)
         }
+        submenu.items.append(MenuFlyoutSeparator())
+        submenu.items.append(TaskActions.item(L10n.string("All Tasks…")) { [weak self] in self?.showAllTasks() })
         addMenu.items.append(MenuFlyoutSeparator())
         addMenu.items.append(submenu)
+    }
+
+    private func showAllTasks() {
+        openChoice(Navigation.launcherID)
+        Task { @MainActor [weak self] in
+            if case let .launcher(pane) = self?.content { pane.focus() }
+        }
     }
 
     private func taskChoices(limit: Int? = nil) -> [WorkSurfaceTab] {
