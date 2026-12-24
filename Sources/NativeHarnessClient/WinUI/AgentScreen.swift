@@ -7,7 +7,7 @@ import WinUI
 final class AgentScreen {
     struct Doors {
         var accounts: @MainActor () -> Void
-        var openWeb: @MainActor (URL) -> Void
+        var openWeb: @MainActor (URL) -> Bool
         var windowHandle: @MainActor () -> UInt64
     }
 

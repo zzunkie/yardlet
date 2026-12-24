@@ -8,7 +8,7 @@ import WinUI
 final class AgentPane {
     struct Doors {
         var accounts: @MainActor () -> Void
-        var openWeb: @MainActor (URL) -> Void
+        var openWeb: @MainActor (URL) -> Bool
         var toggleDetails: @MainActor () -> Void
         var windowHandle: @MainActor () -> UInt64
     }
@@ -498,7 +498,7 @@ final class AgentPane {
 
     private func openWeb() {
         guard let agent = center.selected, let page = DotsLinks.web(for: agent) else { return }
-        doors.openWeb(page)
+        _ = doors.openWeb(page)
     }
 
     private func open(_ attachment: PersonalAgentAttachment) {

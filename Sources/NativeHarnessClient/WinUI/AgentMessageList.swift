@@ -5,7 +5,7 @@ import WinUI
 final class AgentMessageList {
     struct Doors {
         var open: @MainActor (PersonalAgentAttachment) -> Void
-        var openWeb: @MainActor (URL) -> Void
+        var openWeb: @MainActor (URL) -> Bool
     }
 
     private let center: PersonalAgentCenter
@@ -66,7 +66,7 @@ final class AgentMessageList {
     private var rowDoors: AgentMessageRow.Doors {
         AgentMessageRow.Doors(
             look: { [center] in center.selected.map { .init($0, in: center) } },
-            open: doors.open, openWeb: doors.openWeb,
+            open: doors.open, openWeb: { [doors] in _ = doors.openWeb($0) },
             picture: { [center] picture in
                 guard let agent = center.selected else { return nil }
                 return await AgentPictures.of(center).picture(picture, for: agent.id, in: center)

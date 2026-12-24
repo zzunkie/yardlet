@@ -9,7 +9,7 @@ final class AgentRequestCard {
     struct Doors {
         var respond: @MainActor (PersonalAgentInputRequest, DotsInputResult) -> Void
         var check: @MainActor (PersonalAgentInputRequest) -> Void
-        var openLink: @MainActor (URL) -> Void
+        var openLink: @MainActor (URL) -> Bool
     }
 
     private struct Reading: Equatable {
@@ -29,6 +29,7 @@ final class AgentRequestCard {
     private let doors: Doors
     private let page: URL?
     private let content = StackPanel()
+    private let linkProblem = ConnectorSetupParts.problem()
     private var host: StackPanel?
     private var reading: Reading?
     private var form: MCPFormFields?
@@ -177,16 +178,20 @@ final class AgentRequestCard {
         if request.reason == .link, let link = PersonalAgentHandoff.url(request.link) {
             add(note(L10n.string("This request continues on a web page. Open it in your browser, finish there, then come back.")))
             add(detail(L10n.string("Site"), link.host() ?? link.absoluteString))
-            let open = ConversationStyle.grayButton(L10n.string("Open in Browser")) { [doors] in doors.openLink(link) }
+            let open = ConversationStyle.grayButton(L10n.string("Open in Browser")) { [doors, linkProblem] in
+                let words = L10n.format("Could not open %@.", link.host() ?? link.absoluteString)
+                ConnectorSetupParts.show(doors.openLink(link) ? nil : words, in: linkProblem)
+            }
             open.horizontalAlignment = .left
             add(open)
+            add(linkProblem)
         } else if request.reason == .link, request.link != nil {
             add(note(L10n.string("This request opens a link that isn't a secure https address, so Yardlet doesn't open it.")))
         } else {
             add(note(PersonalAgentRequestWords.reason(request.reason)))
         }
         guard let page else { return }
-        let open = ConnectorSetupParts.link(L10n.string("Open This Dot on the Web")) { [doors] in doors.openLink(page) }
+        let open = ConnectorSetupParts.link(L10n.string("Open This Dot on the Web")) { [doors] in _ = doors.openLink(page) }
         open.fontSize = ConversationStyle.captionSize
         open.horizontalAlignment = .left
         add(open)

@@ -7,7 +7,7 @@ import WinUI
 final class AgentDetailsPane {
     struct Doors {
         var close: @MainActor () -> Void
-        var openWeb: @MainActor (URL) -> Void
+        var openWeb: @MainActor (URL) -> Bool
     }
 
     private typealias Part = PersonalAgentDetails.Part
@@ -493,7 +493,11 @@ final class AgentDetailsPane {
                 try await center.download(file, for: agent.id)
             }, report: report)
         case let .link(url):
-            if PersonalAgentOutputScan.namesItsOwnComputer(url) { report(.failed(.remoteAddress)) } else { doors.openWeb(url) }
+            if PersonalAgentOutputScan.namesItsOwnComputer(url) {
+                report(.failed(.remoteAddress))
+            } else if !doors.openWeb(url) {
+                report(.failed(.unavailable))
+            }
         }
         follow()
     }
