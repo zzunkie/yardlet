@@ -68,8 +68,10 @@ final class SettingsPane {
                               windowHandle: windowHandle)
         }
         let vault = model.settingsVault
+        var source = SettingRowSource.app(context)
+        source.isEditable = { $0.id != YardletSetting.hideKeysAndTokens.id || vault?.isAllowedBuild != false }
         browser = CatalogSettingRows(YardletSettingCatalog.rowsWithChoices(in: .browser, context: context()), log: log,
-                                     context: context)
+                                     source: source)
         browserProfiles = BrowserProfileSettings(browser: .shared, log: log)
         passwords = vault.map { PasswordSettings(vault: $0, log: log, windowHandle: windowHandle, context: context) }
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
@@ -113,6 +115,7 @@ final class SettingsPane {
         general.refresh()
         notifications.refreshRows()
         browser.refresh()
+        browser.note(context().vault?.isAllowedBuild == false ? HostWords.keyHidingFixed : nil, for: .hideKeysAndTokens)
         if browserMissing.visibility == .visible, AppBrowser.isAvailable { showMissingBrowser() }
         accounts.refreshSwitches()
         usage.refresh()
