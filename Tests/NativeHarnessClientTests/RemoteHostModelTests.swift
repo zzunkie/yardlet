@@ -1632,6 +1632,9 @@ final class RemoteHostModelTests: XCTestCase {
         try await waitUntil { client.hostSettings != nil }
         XCTAssertEqual(client.hostSettings?.writable, false)
         XCTAssertEqual(client.hostSettings?.instructions?.text, "Initial host instructions")
+        client.unsavedInstructions = "Not allowed yet"
+        await client.saveHostInstructions("Not allowed yet")
+        XCTAssertNil(client.unsavedInstructions, "words the host refuses aren't sent again")
 
         let devices = await stack.server.devicesForSettings()
         let deviceID = try XCTUnwrap(devices.first?.id)
@@ -1646,11 +1649,23 @@ final class RemoteHostModelTests: XCTestCase {
         try await waitUntil { instructions.text == "Updated from client" }
         XCTAssertEqual(client.hostSettings?.instructions?.text, "Updated from client")
 
+        async let earlier = client.saveHostInstructions("Typed first")
+        client.scheduleHostInstructionsSave("Typed first, then more")
+        _ = await earlier
+        XCTAssertEqual(client.hostSettings?.instructions?.text, "Typed first, then more")
+        try await waitUntil { instructions.text == "Typed first, then more" }
+
         defaults.set("steer", forKey: FollowUpMode.preferenceKey)
         try await waitUntil { client.hostSettings?.values["follow_up_behavior"] == "steer" }
 
+        client.scheduleHostInstructionsSave("Typed just before closing")
         client.closeSettings()
         XCTAssertFalse(client.showsSettings)
+        try await waitUntil { instructions.text == "Typed just before closing" }
+
+        client.unsavedInstructions = "Typed while away"
+        client.resumeHostInstructionsSave()
+        try await waitUntil { instructions.text == "Typed while away" }
         directory.close(paired.id)
     }
 

@@ -47,7 +47,7 @@ enum SettingsStyle {
 final class SettingsNavigation {
     let view = Border()
     var onOpen: (SettingsDestination) -> Void = { _ in }
-    private let sections: [SettingsSection]
+    private var sections: [SettingsSection]
     private let items: @MainActor () -> [SettingsSearchItem]
     private let search = TextBox()
     private let scroller = ScrollViewer()
@@ -88,6 +88,12 @@ final class SettingsNavigation {
         try? Grid.setRow(field, 1)
         column.children.append(field)
 
+        sectionPanel.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .down || args.key == .up else { return }
+            args.handled = true
+            self.moveSection(by: args.key == .down ? 1 : -1)
+            _ = try? self.rows[self.section]?.focus(.keyboard)
+        }
         makeSections()
         makeResults()
         let content = StackPanel()
@@ -104,6 +110,16 @@ final class SettingsNavigation {
     func choose(_ section: SettingsSection) {
         self.section = section
         for list in lists { list.choose(list.keys.contains(section.rawValue) ? section.rawValue : nil) }
+    }
+
+    func offer(_ sections: [SettingsSection]) {
+        guard sections != self.sections else { return }
+        self.sections = sections
+        sectionPanel.children.clear()
+        lists = []
+        rows = [:]
+        makeSections()
+        choose(section)
     }
 
     func focusSearch() {
@@ -176,12 +192,6 @@ final class SettingsNavigation {
             }
             lists.append(list)
             sectionPanel.children.append(list.view)
-        }
-        sectionPanel.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, args.key == .down || args.key == .up else { return }
-            args.handled = true
-            self.moveSection(by: args.key == .down ? 1 : -1)
-            _ = try? self.rows[self.section]?.focus(.keyboard)
         }
     }
 

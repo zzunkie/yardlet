@@ -819,4 +819,15 @@ enum YardletSettingCatalog {
         all.filter { $0.section == section && $0.shownWhileOn.flatMap(setting)?.section != section
             && $0.isShown(in: context) }
     }
+
+    static func rowsWithChoices(in section: SettingsSection, context: YardletSettingsContext) -> [YardletSetting] {
+        let rows = rows(in: section, context: context)
+        return withChoices(rows) { !withoutEffectHere.contains($0.id) && $0.offered?(context) ?? true }
+    }
+
+    static func withChoices(_ rows: [YardletSetting], offers: (YardletSetting) -> Bool) -> [YardletSetting] {
+        rows.flatMap { row in
+            [row] + all.filter { $0.shownWhileOn == row.id && $0.section == row.section && offers($0) }
+        }
+    }
 }

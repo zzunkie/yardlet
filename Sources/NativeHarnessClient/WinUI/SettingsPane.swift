@@ -7,14 +7,10 @@ import YardletRemote
 
 @MainActor
 final class SettingsPane {
-    let view = Grid()
+    var view: Grid { frame.view }
+    private let frame = SettingsPageFrame()
     private let log: QAEventLog
     private let context: @MainActor () -> YardletSettingsContext
-    private let page = Grid()
-    private let title = TextBlock()
-    private let body = Border()
-    private let scroller = ScrollViewer()
-    private let highlight = SettingsHighlight()
     private let sections: [SettingsSection]
     private var panels: [SettingsSection: UIElement] = [:]
     private(set) var section: SettingsSection
@@ -64,7 +60,8 @@ final class SettingsPane {
                               windowHandle: windowHandle)
         }
         browser = AppBrowser.isAvailable
-            ? CatalogSettingRows(YardletSettingCatalog.rows(in: .browser, context: context()), log: log, context: context) : nil
+            ? CatalogSettingRows(YardletSettingCatalog.rowsWithChoices(in: .browser, context: context()), log: log,
+                                 context: context) : nil
         browserProfiles = AppBrowser.isAvailable ? BrowserProfileSettings(browser: .shared, log: log) : nil
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
@@ -74,30 +71,9 @@ final class SettingsPane {
         sections = Self.sections(model: model)
         section = SettingsSection.initial(UserDefaults.yardlet.string(forKey: Self.sectionKey), available: sections)
 
-        SidebarStyle.columns(view, [SidebarStyle.pixels(SettingsStyle.listWidth), SidebarStyle.star])
         navigation.onOpen = { [weak self] in self?.open($0) }
         harnesses.onShowAccounts = { [weak self] in self?.revealAccounts(of: $0, adding: false) }
-        view.children.append(navigation.view)
-
-        let column = StackPanel()
-        column.padding = Thickness(left: SettingsStyle.pageInset, top: SettingsStyle.pageInset,
-                                   right: SettingsStyle.pageInset, bottom: 2 * SettingsStyle.pageInset)
-        title.fontSize = SettingsStyle.titleFontSize
-        title.lineHeight = SettingsStyle.titleHeight
-        title.fontWeight = UWP.FontWeight(weight: 600)
-        title.foreground = WindowsTheme.text.brush
-        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: SettingsStyle.headerSpacing)
-        try? AutomationProperties.setHeadingLevel(title, .level1)
-        column.children.append(title)
-        column.children.append(body)
-        page.maxWidth = 860
-        page.children.append(column)
-        page.children.append(highlight.layer)
-        scroller.content = page
-        scroller.verticalScrollBarVisibility = .auto
-        scroller.horizontalScrollBarVisibility = .disabled
-        try? Grid.setColumn(scroller, 1)
-        view.children.append(scroller)
+        frame.add(navigation)
     }
 
     static func sections(model: AppModel) -> [SettingsSection] {
@@ -127,12 +103,9 @@ final class SettingsPane {
     func open(_ destination: SettingsDestination) {
         show(destination.section)
         if section == .keyboardShortcuts { shortcuts.search(destination.shortcutQuery ?? "") }
-        guard section == destination.section, let place = destination.anchor.flatMap({ places[$0] }) else {
-            highlight.hide()
-            return
-        }
-        try? view.updateLayout()
-        highlight.show(place, in: scroller)
+        let place = section == destination.section ? destination.anchor.flatMap { places[$0] } : nil
+        frame.point(at: place)
+        guard place != nil else { return }
         log.write("settings found: \(destination.anchor ?? "")")
     }
 
@@ -198,14 +171,11 @@ final class SettingsPane {
     }
 
     func show(_ section: SettingsSection, force: Bool = false) {
-        guard sections.contains(section), force || section != self.section || body.child == nil else { return }
+        guard sections.contains(section), force || section != self.section || frame.isEmpty else { return }
         self.section = section
         UserDefaults.yardlet.set(section.rawValue, forKey: Self.sectionKey)
         navigation.choose(section)
-        highlight.hide()
-        title.text = section.title
-        body.child = panel(for: section)
-        _ = try? scroller.changeView(nil, 0, nil, true)
+        frame.show(section, panel: panel(for: section))
         log.write("settings section: \(section.rawValue)")
     }
 

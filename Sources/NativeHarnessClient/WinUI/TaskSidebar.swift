@@ -797,6 +797,11 @@ final class TaskSidebar {
 
     private func fillHostMenu(_ menu: MenuFlyout, hostID: String, state: SidebarHostHeader.State) {
         guard let directory = hosts?.directory else { return }
+        if state.connection == .connected, directory.liveModel(hostID)?.offersHostSettings == true {
+            menu.items.append(TaskActions.item(L10n.string("Host settings…")) { [weak self] in
+                self?.hostEvents.openSettings(hostID)
+            })
+        }
         menu.items.append(TaskActions.item(L10n.string("Open in new window")) { [weak self] in
             self?.hostEvents.openWindow(hostID)
         })

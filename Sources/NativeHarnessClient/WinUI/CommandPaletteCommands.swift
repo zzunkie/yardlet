@@ -69,7 +69,11 @@ struct CommandPaletteCommands {
                                             subtitle: L10n.string("Bring in the conversations open in the Claude and Codex apps."),
                                             systemName: "square.and.arrow.down.on.square", action: { importFromOtherApps() }))
         }
-        if let showSettings {
+        if let showSettings, case let .remote(model) = source {
+            items.append(CommandPaletteItem(id: "settings", title: L10n.string("Settings"),
+                                            subtitle: L10n.format("Change %@'s settings.", model.name),
+                                            systemName: "gearshape.2", keys: WindowsShortcut.settings.keys, action: { showSettings(nil) }))
+        } else if let showSettings {
             items.append(CommandPaletteItem(id: "harnesses", title: L10n.string("Harnesses"),
                                             subtitle: L10n.string("Connect harnesses and check account status."),
                                             systemName: "square.grid.2x2", action: { showSettings(.harnesses) }))

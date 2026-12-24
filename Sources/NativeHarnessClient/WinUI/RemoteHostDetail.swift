@@ -37,6 +37,7 @@ final class RemoteHostDetail {
     private var mail: MailPane?
     private var calendar: CalendarPane?
     private var schedules: SchedulesPane?
+    private var settings: RemoteHostSettingsPane?
     private var over: (place: Place, selection: RemoteHostModel.Selection)?
     private let refusal = Border()
     private let doors: Doors
@@ -51,12 +52,14 @@ final class RemoteHostDetail {
         case mail
         case calendar
         case schedules
+        case settings
 
         var title: String {
             switch self {
             case .mail: L10n.string("Mail")
             case .calendar: L10n.string("Calendar")
             case .schedules: L10n.string("Scheduled tasks")
+            case .settings: L10n.string("Settings")
             }
         }
     }
@@ -199,7 +202,16 @@ final class RemoteHostDetail {
         case .mail: model.mailbox.isEnabled
         case .calendar: model.calendar.isEnabled
         case .schedules: model.offersSchedules
+        case .settings: model.offersHostSettings
         }
+    }
+
+    func showSettings(_ section: SettingsSection? = nil) {
+        guard offers(.settings) else { return }
+        let pane = settings ?? RemoteHostSettingsPane(model: model, log: log)
+        settings = pane
+        if let section { pane.open(section) }
+        show(.settings)
     }
 
     private func showSchedule(_ id: UUID) {
@@ -283,7 +295,8 @@ final class RemoteHostDetail {
 
     func openFind() -> Bool {
         if showing == .place(.mail) { mail?.focusSearch() }
-        return showing == .place(.mail) || showing == .task && pane.openFind()
+        if showing == .place(.settings) { settings?.focusSearch() }
+        return showing == .place(.mail) || showing == .place(.settings) || showing == .task && pane.openFind()
     }
 
     func findNext(backward: Bool) -> Bool {
@@ -336,7 +349,7 @@ final class RemoteHostDetail {
         if let place = shown.place {
             pane.show(nil)
             showPanels(of: nil)
-            show(place, allowed: isAllowed || place == .schedules)
+            show(place, allowed: isAllowed || place == .schedules || place == .settings)
             return
         }
         over = nil
@@ -385,6 +398,8 @@ final class RemoteHostDetail {
             calendar?.hide()
         case .place(.schedules):
             schedules?.hide()
+        case .place(.settings):
+            settings?.hide()
         default:
             break
         }
@@ -417,6 +432,11 @@ final class RemoteHostDetail {
         case .schedules:
             model.schedules.load()
             let pane = schedules ?? makeSchedules()
+            body.child = pane.view
+            pane.show()
+        case .settings:
+            let pane = settings ?? RemoteHostSettingsPane(model: model, log: log)
+            settings = pane
             body.child = pane.view
             pane.show()
         }

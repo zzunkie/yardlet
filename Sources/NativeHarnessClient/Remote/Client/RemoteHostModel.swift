@@ -83,6 +83,7 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored var readingHostSettings = false
     @ObservationIgnored var dirtyHostSettings = false
     @ObservationIgnored var instructionsSaveTask: Task<Void, Never>?
+    @ObservationIgnored var unsavedInstructions: String?
     @ObservationIgnored var hostSummaryFollowers = 0
     @ObservationIgnored var hostSummaryRead: Task<Void, Never>?
     @ObservationIgnored var hostSummaryFollowTask: Task<Void, Never>?
@@ -415,6 +416,7 @@ final class RemoteHostModel: Identifiable {
             } else if showsSettings || hostSummaryFollowers > 0 {
                 Task { await readHostSettings(watching: true) }
             }
+            resumeHostInstructionsSave()
             let full = response.fullConversation == true
             if full != sendsFullConversation {
                 sendsFullConversation = full

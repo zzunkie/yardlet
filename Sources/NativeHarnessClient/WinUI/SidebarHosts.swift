@@ -61,6 +61,7 @@ struct SidebarHostEvents {
     var newTask: @MainActor (DesktopHostID) -> Void = { _ in }
     var newTaskInProject: @MainActor (String, URL) -> Void = { _, _ in }
     var openWindow: @MainActor (String) -> Void = { _ in }
+    var openSettings: @MainActor (String) -> Void = { _ in }
     var remove: @MainActor (String) -> Void = { _ in }
     var settings: @MainActor () -> Void = {}
     var connectAnother: @MainActor () -> Void = {}

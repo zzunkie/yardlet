@@ -11,6 +11,7 @@ final class RemoteHostFooter {
 
     let view = Grid()
     var onRemove: () -> Void = {}
+    var onSettings: () -> Void = {}
 
     private let model: RemoteHostModel
     private let directory: RemoteHostDirectory
@@ -22,6 +23,8 @@ final class RemoteHostFooter {
     private let menu = MenuFlyout()
     private let tryAgain = MenuFlyoutItem()
     private let tryAgainLine = MenuFlyoutSeparator()
+    private let settings = MenuFlyoutItem()
+    private let settingsLine = MenuFlyoutSeparator()
 
     init(model: RemoteHostModel, directory: RemoteHostDirectory, log: QAEventLog) {
         self.model = model
@@ -66,6 +69,10 @@ final class RemoteHostFooter {
         tryAgain.click.addHandler { [weak self] _, _ in self?.model.reconnectNow() }
         menu.items.append(tryAgain)
         menu.items.append(tryAgainLine)
+        settings.text = L10n.string("Settings…")
+        settings.click.addHandler { [weak self] _, _ in self?.onSettings() }
+        menu.items.append(settings)
+        menu.items.append(settingsLine)
         let remove = MenuFlyoutItem()
         remove.text = L10n.string("Remove…")
         remove.click.addHandler { [weak self] _, _ in self?.confirmRemoval() }
@@ -76,8 +83,8 @@ final class RemoteHostFooter {
     }
 
     private func follow() {
-        let (connection, isConnected) = withObservationTracking {
-            (model.connection, model.isConnected)
+        let (connection, isConnected, offersSettings) = withObservationTracking {
+            (model.connection, model.isConnected, model.offersHostSettings)
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }
@@ -86,6 +93,8 @@ final class RemoteHostFooter {
         line.visibility = words.isEmpty ? .collapsed : .visible
         tryAgain.visibility = isConnected ? .collapsed : .visible
         tryAgainLine.visibility = tryAgain.visibility
+        settings.visibility = offersSettings ? .visible : .collapsed
+        settingsLine.visibility = settings.visibility
         try? AutomationProperties.setName(host, L10n.format("%@, %@", model.name, words))
     }
 

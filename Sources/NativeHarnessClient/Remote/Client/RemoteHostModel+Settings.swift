@@ -14,6 +14,7 @@ extension RemoteHostModel {
     func closeSettings() {
         instructionsSaveTask?.cancel()
         instructionsSaveTask = nil
+        if let unsavedInstructions, isConnected { Task { await saveHostInstructions(unsavedInstructions) } }
         showsSettings = false
         requestedSettingsSection = nil
         if offersHostSettings, isConnected, hostSummaryFollowers == 0 {
@@ -89,8 +90,8 @@ extension RemoteHostModel {
                 requestInOrder(.hostSettings(watching: watching)) { continuation.resume(returning: $0) }
             }
             guard offersHostSettings else { return }
-            if answer.ok, let page = answer.settingsPage, hostSettings != page {
-                hostSettings = page
+            if answer.ok, let page = answer.settingsPage {
+                take(page)
             } else if !answer.ok {
                 commandError = Self.message(for: answer.error, host: name)
             }
@@ -105,11 +106,17 @@ extension RemoteHostModel {
             }
         }
         if answer.ok, let page = answer.settingsPage {
-            hostSettings = page
+            take(page)
             return true
         }
         commandError = Self.message(for: answer.error, host: name)
         return false
+    }
+
+    private func take(_ page: RemoteHostSettings) {
+        var page = page
+        if let unsavedInstructions { page.instructions?.text = unsavedInstructions }
+        if hostSettings != page { hostSettings = page }
     }
 
     @discardableResult
@@ -119,15 +126,26 @@ extension RemoteHostModel {
                 continuation.resume(returning: $0)
             }
         }
+        if unsavedInstructions == text, !Self.mayTakeLater(answer) { unsavedInstructions = nil }
         if answer.ok, let page = answer.settingsPage {
-            hostSettings = page
+            take(page)
             return true
         }
         commandError = Self.message(for: answer.error, host: name)
         return false
     }
 
+    private static func mayTakeLater(_ answer: RemoteResponse) -> Bool {
+        guard let code = answer.error?.code else { return false }
+        return [.unavailable, .busy, .rateLimited].contains(code)
+    }
+
+    func resumeHostInstructionsSave() {
+        if offersHostSettings, let unsavedInstructions { scheduleHostInstructionsSave(unsavedInstructions) }
+    }
+
     func scheduleHostInstructionsSave(_ text: String) {
+        unsavedInstructions = text
         hostSettings?.instructions?.text = text
         instructionsSaveTask?.cancel()
         instructionsSaveTask = Task { @MainActor [weak self] in
@@ -145,7 +163,7 @@ extension RemoteHostModel {
             }
         }
         if answer.ok, let page = answer.settingsPage {
-            hostSettings = page
+            take(page)
             return true
         }
         commandError = Self.message(for: answer.error, host: name)

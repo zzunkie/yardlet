@@ -28,6 +28,7 @@ final class RemoteHostWindow {
     private var loggedTaskCount: Int?
     var onClose: (() -> Void)?
     var onRemove: (() -> Void)?
+    var onOpenLocalSettings: (() -> Void)?
     private var activityButton: ActivityButton?
 
     init(model: RemoteHostModel, directory: RemoteHostDirectory, drafts: RemoteComposerDrafts, log: QAEventLog) {
@@ -60,6 +61,7 @@ final class RemoteHostWindow {
             close()
             remove?()
         }
+        footer.onSettings = { [weak self] in self?.showSettings() }
         let sidebar = TaskSidebar(source: .remote(model), actions: actions, footer: footer.view)
         sidebar.onChoose = { [weak self] place in self?.show(place) }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
@@ -119,6 +121,7 @@ final class RemoteHostWindow {
             }
         }
         keys.newTask = { [weak self] in self?.show(.home) }
+        keys.openSettings = { [weak self] in self?.showSettings() }
         keys.openPalette = { [weak self] focused in self?.showPalette(actions: actions, splitter: splitter, from: focused) }
         keys.panel = { [weak self] in self?.detail?.panel }
         keys.toggleRail = { [weak self] in
@@ -139,7 +142,13 @@ final class RemoteHostWindow {
         commands.panel = detail?.panel
         commands.rail = detail?.railFrame
         if model.newTask != nil { commands.newTask = { [weak self] in self?.show(.home) } }
+        if model.offersHostSettings { commands.showSettings = { [weak self] in self?.showSettings($0) } }
         palette.show(.init(commands: commands.items, tasks: commands.tasks), in: root, from: focused)
+    }
+
+    func showSettings(_ section: SettingsSection? = nil) {
+        guard model.offersHostSettings else { return onOpenLocalSettings?() ?? () }
+        detail?.showSettings(section)
     }
 
     private func followConnection() {
@@ -178,7 +187,9 @@ final class RemoteHostWindow {
             detail?.show(.calendar)
         case .schedules:
             detail?.show(.schedules)
-        case .settings, .archived, .split, .remoteTask, .personalAgent:
+        case .settings:
+            detail?.showSettings()
+        case .archived, .split, .remoteTask, .personalAgent:
             break
         }
     }
@@ -192,6 +203,7 @@ final class RemoteHostWindow {
         case (.mail?, _): .mail
         case (.calendar?, _): .calendar
         case (.schedules?, _): .schedules
+        case (.settings?, _): .settings
         case (nil, .newTask): .home
         case let (nil, .task(id)): .task(RemoteSidebarMirror.sessionID(for: id))
         default: nil

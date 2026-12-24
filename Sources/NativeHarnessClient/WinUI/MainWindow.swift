@@ -166,6 +166,10 @@ final class MainWindow {
             newTask: { [weak self] host in self?.showNewTask(on: host) },
             newTaskInProject: { [weak self] hostID, folder in self?.showRemoteNewTask(hostID, folder: folder) },
             openWindow: { [weak self] hostID in self?.openHost(hostID) },
+            openSettings: { [weak self] hostID in
+                self?.openHost(hostID)
+                self?.hostWindows[hostID]?.showSettings()
+            },
             remove: { [weak self] hostID in self?.confirmRemoval(of: hostID) },
             settings: { [weak self] in self?.showSettings() },
             connectAnother: { [weak self] in self?.showSettings(connecting: true) })
@@ -1366,6 +1370,10 @@ final class MainWindow {
         guard let hostModel = directory.model(for: hostID) else { return }
         let hostWindow = RemoteHostWindow(model: hostModel, directory: directory, drafts: drafts(for: hostModel), log: log)
         hostWindow.onClose = { [weak self] in self?.hostWindows[hostID] = nil }
+        hostWindow.onOpenLocalSettings = { [weak self] in
+            self?.model.bringForwardFromMenuBar()
+            self?.showSettings()
+        }
         hostWindow.onRemove = { [weak self] in
             self?.hostWindows[hostID] = nil
             self?.forgetHost(hostID)

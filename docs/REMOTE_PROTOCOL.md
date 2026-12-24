@@ -2881,7 +2881,9 @@ snapshot flag and the new event.
     with 30-day token/cost totals, plan limit windows and pace (`runsOutAt`), and range/grouping breakdowns.
 - While a connection watches (`watching: true`), the server pushes `{"event": "hostSettingsChanged"}` when the
   host's settings, instructions, CLI update rows, usage summary, or the device's `settings` permission change;
-  closing the sheet sends `{"type": "hostSettings", "watching": false}`.
+  closing the sheet sends `{"type": "hostSettings", "watching": false}`. The client keeps instructions typed since
+  the last save over what a page says until the host has answered their save, and saves them at once when the
+  settings close.
 - Reading (`hostSettings`) is open to any paired device. Changing any host setting requires
   `RemoteDevicePermission.settings` (§15.28):
   - `setHostSetting` takes `setting` (a `YardletSetting.id`), `value`, and optional `confirmed` (default

@@ -712,7 +712,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   over `RemoteSidebarMirror`), with its search, pinned tasks, chats, projects, nesting and marks, whose row, title and
   project menus ask the host (pin, archive, mark read, and rename, delete, mark unread, move to a project, nest, resume and archive a project's
   chats where the host allows them, `RemoteHostModel.taskActions`) and leave out what changes this computer's projects
-  and folders; the host at the sidebar's foot with Try Again while it is not connected and Remove…
+  and folders; the host at the sidebar's foot with Try Again while it is not connected, Settings… and Remove…
   (`WinUI/RemoteHostFooter.swift`); the chosen task's header (`WinUI/TaskHeader.swift`); an orange line while the host
   cannot be reached, closed its connection or removed this computer, with Try Again, or Remove to forget the host here
   (`WinUI/RemoteConnectionBanner.swift`); and with no task chosen, that the window is connecting or to choose one or
@@ -740,6 +740,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   host's key in Credential Manager and the list and cache under `%LOCALAPPDATA%\Yardlet`. Without Bonjour, a host is
   reached at the direct addresses it named, on the same network or over Tailscale, and through its relay. A host's
   sidebar is drawn again only when what it shows changes, not as a task's marks and times change while it streams.
+  Settings… there, Ctrl+comma, the command palette and Host settings… in the main window's sidebar show the host's own
+  settings in place of its tasks (`WinUI/RemoteHostSettingsPane.swift`, docs/REMOTE_PROTOCOL.md §15.36): General,
+  Browser, Yardlet Instructions and CLI Updates, with the settings page's own rows over the host's values
+  (`SettingRowSource`), its section list and search. A change that asks every time asks in a dialog first, and without
+  the permission every control is disabled under a line that says where to allow it. With a host that offers no
+  settings, Ctrl+comma opens this computer's in the main window.
 - **Several computers in the main window.** The app starts `RemoteHostDirectory`'s automatic connections at launch
   (docs/ARCHITECTURE.md, "Several computers in one sidebar"). With no paired computer the main window's sidebar is
   the single-machine sidebar above, unchanged. With one or more, `TaskSidebar` draws `MultiHostSidebarProjection`:
@@ -748,7 +754,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   computer's name under it, then each paired host (`WinUI/SidebarHosts.swift`): its mark, name and a dot (green
   connected, orange reconnecting, gray offline), while connected how many of its tasks need attention or else how many
   are unread, and a heading that collapses it. On hover the heading shows New task, where the host is connected and can start one, and
-  a menu: This PC's opens Settings; a paired host's has Open in new window, which keeps the host's own window
+  a menu: This PC's opens Settings; a paired host's has Host settings…, Open in new window, which keeps the host's own window
   (`WinUI/RemoteHostWindow.swift`), Reconnect while it is not connected, Connect automatically
   (`RemoteHostDirectory.setAutoConnect`), and Remove computer…, which asks first, closes the host's window, leaves its
   task for Home and forgets it. An offline host starts collapsed, offers Offline · Reconnect under its name, and lists

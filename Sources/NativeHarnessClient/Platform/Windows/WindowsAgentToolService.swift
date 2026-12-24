@@ -90,7 +90,7 @@ final class WindowsAgentToolService {
         model.sessionTools.runDirectory = FileManager.default.homeDirectoryForCurrentUser
             .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)
             .appending(path: "agent-runs", directoryHint: .isDirectory)
-        if model.yardletInstructions == nil { model.yardletInstructions = YardletInstructionsStore.live() }
+        if model.yardletInstructions == nil { model.yardletInstructions = Self.instructions() }
         model.connectorCenter = connectors
         connectors.googleWorkspaceResponder = { [weak model] in model?.googleWorkspaceResponder(for: $0) }
         connectors.setNativeHomes { [weak model] in
@@ -139,6 +139,15 @@ final class WindowsAgentToolService {
             environment.programFolders = root.appending(path: "ConnectorPrograms", directoryHint: .isDirectory)
         }
         return environment
+    }
+
+    private static func instructions() -> YardletInstructionsStore {
+#if DEBUG
+        if let folder = ProcessInfo.processInfo.environment["YARDLET_INSTRUCTIONS_QA_FOLDER"], !folder.isEmpty {
+            return YardletInstructionsStore(directory: URL(filePath: folder))
+        }
+#endif
+        return YardletInstructionsStore.live()
     }
 
     private static func connectorList() -> any ConnectorRepository {
