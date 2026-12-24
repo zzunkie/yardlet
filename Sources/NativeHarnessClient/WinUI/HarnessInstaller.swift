@@ -9,6 +9,7 @@ import WinUI
 final class HarnessInstaller {
     enum Phase: Equatable {
         case installing
+        case installed
         case failed
     }
 
@@ -19,6 +20,14 @@ final class HarnessInstaller {
     init(model: AppModel, log: QAEventLog) {
         self.model = model
         self.log = log
+#if DEBUG
+        guard QABackground.isOn, let name = ProcessInfo.processInfo.environment["YARDLET_INSTALLED_QA"] else { return }
+        phases[HarnessKind(rawValue: name)] = .installed
+#endif
+    }
+
+    static func offersSignIn(_ phase: Phase?, _ snapshot: HarnessAccountSnapshot?) -> Bool {
+        phase == .installed && snapshot?.state != .signedIn && snapshot?.canLogin != false
     }
 
     func install(_ option: CLIInstallOption) {
@@ -33,6 +42,7 @@ final class HarnessInstaller {
             guard isInstalled else { return }
             await model.connections.check(defaultsOf: [harness], savedOf: [harness], policy: .restart,
                                           runtimeSelections: model.runtimeSelections)
+            phases[harness] = .installed
         }
     }
 

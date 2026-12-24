@@ -61,7 +61,7 @@ final class SettingsPane {
         notifications = NotificationSettings(center: model.systemNotificationCenter, log: log, context: context)
         accounts = HarnessAccountSettings(model: model, signIn: signIn, log: log, chosenHarness: chosenHarness,
                                           windowHandle: windowHandle)
-        harnesses = HarnessSettings(model: model, log: log, windowHandle: windowHandle)
+        harnesses = HarnessSettings(model: model, signIn: signIn, log: log, windowHandle: windowHandle)
         cliUpdates = CLIUpdateSettings(model: model, log: log, context: context)
         usage = TokenUsageSettings(model: model, log: log, context: context)
         connectors = model.connectorCenter.map {

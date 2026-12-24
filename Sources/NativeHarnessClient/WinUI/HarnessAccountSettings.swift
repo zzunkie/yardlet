@@ -361,20 +361,8 @@ final class HarnessAccountSettings {
         Task { await recheck(sharing.connection, policy: .restart) }
     }
 
-    private func confirm(_ words: AccountConfirmation, then: @escaping @MainActor () -> Void) {
-        let dialog = AccountDialogs.dialog(title: words.title, in: view)
-        dialog.content = AccountDialogs.words(words.message)
-        dialog.primaryButtonText = words.action
-        dialog.closeButtonText = L10n.string("Cancel")
-        dialog.defaultButton = .close
-        Task {
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
-            then()
-        }
-    }
-
     private func confirmSignOut(_ choice: AccountChoice, signsInAfter: Bool) {
-        confirm(.signOut(of: choice.harness, signsInAfter: signsInAfter)) { [weak self] in
+        AccountDialogs.confirm(.signOut(of: choice.harness, signsInAfter: signsInAfter), in: view) { [weak self] in
             self?.computer?.signIn.signOut(choice, signsInAfter: signsInAfter)
         }
     }
@@ -385,7 +373,7 @@ final class HarnessAccountSettings {
         let tasks = model.accountTasks(on: connection)
         let targets = store.taskMoveTargets(for: connection)
         guard kind == .fromList, tasks.total > 0, !targets.isEmpty else {
-            confirm(.removal(kind, of: connection, tasks: tasks.total, store: store)) { [weak self] in
+            AccountDialogs.confirm(.removal(kind, of: connection, tasks: tasks.total, store: store), in: view) { [weak self] in
                 self?.remove(connection, AccountConfirmation.performed(kind, tasks: model.accountTasks(on: connection).total))
             }
             return
@@ -432,6 +420,18 @@ enum AccountDialogs {
         block.text = text
         block.textWrapping = .wrap
         return block
+    }
+
+    static func confirm(_ words: AccountConfirmation, in view: FrameworkElement, then: @escaping @MainActor () -> Void) {
+        let dialog = dialog(title: words.title, in: view)
+        dialog.content = self.words(words.message)
+        dialog.primaryButtonText = words.action
+        dialog.closeButtonText = L10n.string("Cancel")
+        dialog.defaultButton = .close
+        Task {
+            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+            then()
+        }
     }
 
     static func note(_ text: String, in view: FrameworkElement) {

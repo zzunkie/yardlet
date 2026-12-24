@@ -10,7 +10,6 @@ final class HarnessSettings {
     let view = StackPanel()
     var onShowAccounts: (HarnessKind) -> Void = { _ in }
     private static let rowLogoSize: Double = 28
-    private static let detailLogoSize: Double = 42
     private static let rowHeight: Double = 44
     private let connections: ProviderConnectionStore
     private let runtimeSelections: RuntimeSelectionStore
@@ -19,7 +18,7 @@ final class HarnessSettings {
     private let log: QAEventLog
     private let note = SettingsGroup.text("")
     private let listPage = StackPanel()
-    private let detailPage = StackPanel()
+    private lazy var page = HarnessPage { [weak self] in self?.perform($0) }
     private let search = TextBox()
     private let filters = WrappingRow(spacing: 4)
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh"), size: 13,
@@ -36,15 +35,17 @@ final class HarnessSettings {
 
     private struct Computer {
         var model: AppModel
+        var signIn: HarnessSignIn
         var installer: HarnessInstaller
         var windowHandle: @MainActor () -> UInt64
     }
 
-    private struct Row: Equatable {
+    struct Row: Equatable {
         var harness: HarnessKind
         var isInstalled: Bool
         var phase: HarnessInstaller.Phase?
         var isInstallable = false
+        var offersSignIn = false
 
         var canInstall: Bool { isInstallable && !isInstalled && phase != .installing }
 
@@ -57,30 +58,17 @@ final class HarnessSettings {
         }
     }
 
-    private struct Version: Equatable {
-        var text: String
-        var isVerified: Bool
-    }
-
-    private struct Detail: Equatable {
-        var row: Row
-        var runtime: String?
-        var version: Version?
-        var accounts: [String]
-        var reading: [String]
-        var choices: [RemoteHarnessRuntime.Choice] = []
-        var canChoose = true
-    }
-
     private struct State: Equatable {
         var note: String?
         var rows: [Row]
-        var detail: Detail?
+        var page: HarnessPage.State?
     }
 
-    convenience init(model: AppModel, log: QAEventLog, windowHandle: @escaping @MainActor () -> UInt64) {
+    convenience init(model: AppModel, signIn: HarnessSignIn, log: QAEventLog,
+                     windowHandle: @escaping @MainActor () -> UInt64) {
         self.init(connections: model.connections, runtimeSelections: model.runtimeSelections,
-                  computer: Computer(model: model, installer: HarnessInstaller(model: model, log: log), windowHandle: windowHandle),
+                  computer: Computer(model: model, signIn: signIn, installer: HarnessInstaller(model: model, log: log),
+                                     windowHandle: windowHandle),
                   host: nil, log: log)
     }
 
@@ -103,9 +91,8 @@ final class HarnessSettings {
         listPage.children.append(makeHeader())
         listPage.children.append(filters.view)
         listPage.children.append(rows)
-        detailPage.spacing = 12
         view.children.append(listPage)
-        view.children.append(detailPage)
+        view.children.append(page.view)
         drawFilters()
         view.loaded.addHandler { [weak self] _, _ in self?.appear() }
         view.unloaded.addHandler { [weak self] _, _ in self?.disappear() }
@@ -154,6 +141,7 @@ final class HarnessSettings {
         generation += 1
         opened = nil
         drawn = nil
+        page.close()
     }
 
     private func lookAgain() {
@@ -185,9 +173,10 @@ final class HarnessSettings {
     }
 
     private func row(_ harness: HarnessKind) -> Row {
-        Row(harness: harness, isInstalled: runtimeSelections.knownURL(for: harness) != nil,
-            phase: computer?.installer.phases[harness],
-            isInstallable: computer != nil && HarnessCatalog.descriptor(for: harness)?.isLegacy == false)
+        let phase = computer?.installer.phases[harness]
+        return Row(harness: harness, isInstalled: runtimeSelections.knownURL(for: harness) != nil, phase: phase,
+                   isInstallable: computer != nil && HarnessCatalog.descriptor(for: harness)?.isLegacy == false,
+                   offersSignIn: HarnessInstaller.offersSignIn(phase, connections.defaultSnapshots[harness]))
     }
 
     private func state() -> State {
@@ -195,38 +184,97 @@ final class HarnessSettings {
             query: search.text, filter: filter, withTasks: host?.remoteAccountHarnessUsage.withTasks ?? withTasks,
             store: connections, runtimeSelections: runtimeSelections)
         return State(note: host.flatMap { $0.hostAccountsState == nil ? nil : $0.remoteHarnessesNote },
-                     rows: harnesses.map { row($0.id) }, detail: opened.map(detail))
+                     rows: harnesses.map { row($0.id) }, page: opened.map(pageState))
     }
 
-    private func detail(_ harness: HarnessKind) -> Detail {
+    private func pageState(_ harness: HarnessKind) -> HarnessPage.State {
         let snapshot = connections.defaultSnapshots[harness]
-        let saved = connections.choices(for: [harness])
-        let accounts = saved.contains { $0.connection != nil } ? saved.map(\.title)
-            : snapshot.map { [$0.state == .signedIn ? $0.accountLabel : nil, $0.detail].compactMap(\.self) } ?? []
+        let model = computer?.model
+        return HarnessPage.State(
+            harness: harness, heading: heading(harness, snapshot), isReady: runtimeSelections.knownURL(for: harness) != nil,
+            provider: provider(harness, snapshot), runtime: runtime(harness, snapshot),
+            usage: snapshot.flatMap { $0.usage.isEmpty ? nil : usage(harness, $0) },
+            thread: LocalSessionUsageProjection.overview(for: harness, session: model?.store.selectedSession) {
+                model?.codexPresentationBySessionID[$0]
+            })
+    }
+
+    private func signInPhase(_ harness: HarnessKind) -> HarnessSignIn.Phase? {
+        computer?.signIn.phases[AccountChoice.nativeID(for: harness)]
+    }
+
+    private func heading(_ harness: HarnessKind, _ snapshot: HarnessAccountSnapshot?) -> HarnessPage.Heading {
+        let accounts = connections.choices(for: [harness])
+        let hasSaved = accounts.contains { $0.connection != nil }
+        let isChecking = snapshot == nil && connections.isCheckingDefault(harness)
+        var heading = HarnessPage.Heading(accounts: [])
+        if hasSaved {
+            heading.accounts = accounts.map(\.title)
+            heading.state = AccountConnectionPresentation.state(of: accounts)
+            heading.status = AccountConnectionPresentation.status(of: accounts)
+            heading.defaultLogin = snapshot.map {
+                L10n.string("Default login") + " · " + AccountConnectionPresentation.status(for: $0)
+            }
+        } else if let snapshot {
+            heading.accounts = [snapshot.state == .signedIn ? snapshot.accountLabel : nil, snapshot.detail].compactMap(\.self)
+            heading.state = snapshot.state
+            heading.status = AccountConnectionPresentation.status(for: snapshot)
+        } else {
+            heading.accounts = [L10n.string(isChecking ? "Checking account status…" : "Unknown")]
+            heading.isChecking = isChecking
+        }
+        heading.accounts.removeAll(where: \.isEmpty)
+        guard computer != nil, !AccountConnectionPresentation.usesProviderLanguage(harness) else { return heading }
+        let phase = signInPhase(harness)
+        heading.button = HarnessPage.SignInButton.offered(for: snapshot, phase: phase)
+        heading.note = phase?.note(for: harness)
+        return heading
+    }
+
+    private func provider(_ harness: HarnessKind, _ snapshot: HarnessAccountSnapshot?) -> HarnessPage.Provider? {
+        guard AccountConnectionPresentation.usesProviderLanguage(harness) else { return nil }
+        guard computer != nil else { return HarnessPage.Provider() }
+        let phase = signInPhase(harness)
+        return HarnessPage.Provider(connects: snapshot?.canLogin == true && phase?.isRunning != true,
+                                    disconnects: snapshot?.canLogout == true && phase?.isRunning != true,
+                                    note: phase?.note(for: harness))
+    }
+
+    private func usage(_ harness: HarnessKind, _ snapshot: HarnessAccountSnapshot) -> HarnessPage.Usage {
+        let account = snapshot.accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return HarnessPage.Usage(
+            account: account.isEmpty ? nil : account,
+            freshness: AccountFreshnessProjection.text(
+                checkedAt: snapshot.checkedAt,
+                status: connections.readingStatus[AccountSnapshotCache.defaultKey(for: harness)],
+                isChecking: connections.isCheckingDefault(harness)),
+            quotas: snapshot.quotas, totals: snapshot.usageTotals)
+    }
+
+    private func runtime(_ harness: HarnessKind, _ snapshot: HarnessAccountSnapshot?) -> HarnessPage.Runtime {
         var reading: [String] = []
         if let snapshot {
             if !snapshot.credentialOwner.isEmpty { reading.append(L10n.format("Stored by: %@", snapshot.credentialOwner)) }
-            if snapshot.checkedAt != .distantPast {
-                reading.append(L10n.format("Last checked: %@",
-                                           snapshot.checkedAt.formatted(date: .abbreviated, time: .shortened)))
-            }
+            if snapshot.checkedAt != .distantPast { reading.append(AccountLimits.checked(snapshot.checkedAt)) }
         }
-        var detail = Detail(row: row(harness), accounts: accounts.filter { !$0.isEmpty }, reading: reading)
+        var state = HarnessPage.Runtime(row: row(harness), reading: reading)
         if let host {
             let runtime = runtimeSelections.remoteRuntimes?[harness]
-            detail.runtime = runtime?.label
-            detail.version = runtime?.versionNote.map { Version(text: $0, isVerified: runtime?.versionVerified != false) }
-            detail.choices = runtime?.choices ?? []
-            detail.canChoose = host.canEditHostSettings && !detail.choices.isEmpty
+            state.path = runtime?.label
+            state.version = runtime?.versionNote.map { .init(text: $0, isVerified: runtime?.versionVerified != false) }
+            state.choices = runtime?.choices ?? []
+            state.canChoose = host.canEditHostSettings && !state.choices.isEmpty
+            state.isOnHost = true
         } else if let url = runtimeSelections.knownURL(for: harness) {
-            detail.runtime = ExecutableLookup.current.nativePath(url)
-            detail.version = versions[url].map { Version(text: $0.text, isVerified: $0.standing == .verified) }
+            state.path = ExecutableLookup.current.nativePath(url)
+            state.version = versions[url].map { .init(text: $0.text, isVerified: $0.standing == .verified) }
         }
-        return detail
+        return state
     }
 
     private func open(_ harness: HarnessKind?) {
         opened = harness
+        page.close()
         log.write("settings harness: \(harness?.rawValue ?? "list")")
         follow()
         if let harness { readVersion(harness) }
@@ -248,11 +296,15 @@ final class HarnessSettings {
     private func draw(_ state: State) {
         note.text = state.note ?? ""
         note.visibility = state.note == nil ? .collapsed : .visible
-        let shows = state.detail == nil
-        listPage.visibility = shows ? .visible : .collapsed
-        detailPage.visibility = shows ? .collapsed : .visible
-        if let detail = state.detail { return draw(detail) }
-        detailPage.children.clear()
+        listPage.visibility = state.page == nil ? .visible : .collapsed
+        page.view.visibility = state.page == nil ? .collapsed : .visible
+        if let shown = state.page {
+            page.show(shown)
+            log.write("settings harness page: \(shown.harness.rawValue) \(shown.heading.state?.rawValue ?? "none") "
+                + "quotas \(shown.usage?.quotas.count ?? 0) totals \(shown.usage?.totals.count ?? 0)")
+            return
+        }
+        page.close()
         rows.children.clear()
         if state.rows.isEmpty {
             rows.children.append(noMatch())
@@ -314,15 +366,16 @@ final class HarnessSettings {
         button.cornerRadius = ConversationStyle.corners(SettingsStyle.rowCornerRadius)
         try? AutomationProperties.setItemStatus(button, row.status)
         grid.children.append(button)
-        if row.canInstall {
-            let install = installButton(harness)
-            try? Grid.setColumn(install, 1)
-            grid.children.append(install)
+        let action = row.canInstall ? Self.installButton(harness) { [weak self] in self?.install(harness) }
+            : row.offersSignIn ? signInButton(harness) : nil
+        if let action {
+            try? Grid.setColumn(action, 1)
+            grid.children.append(action)
         }
         return grid
     }
 
-    private static func status(_ row: Row) -> StackPanel {
+    static func status(_ row: Row) -> StackPanel {
         let words = SettingsGroup.text(row.status)
         words.textWrapping = .noWrap
         if row.phase == .failed, !row.isInstalled { words.foreground = ComposerParts.orange.brush }
@@ -333,12 +386,24 @@ final class HarnessSettings {
         return status
     }
 
-    private func installButton(_ harness: HarnessKind) -> Button {
-        let button = ConversationStyle.grayButton(L10n.string("Install…")) { [weak self] in self?.install(harness) }
+    static func installButton(_ harness: HarnessKind, action: @escaping @MainActor () -> Void) -> Button {
+        smallButton(L10n.string("Install…"), name: L10n.format("Install %@", harness.displayName), action: action)
+    }
+
+    private func signInButton(_ harness: HarnessKind) -> Button {
+        Self.smallButton(AccountConnectionPresentation.connectAction(for: harness),
+                         name: L10n.format("Sign in with %@", harness.displayName)) { [weak self] in
+            self?.open(harness)
+            if !AccountConnectionPresentation.usesProviderLanguage(harness) { self?.signIn(harness) }
+        }
+    }
+
+    private static func smallButton(_ title: String, name: String, action: @escaping @MainActor () -> Void) -> Button {
+        let button = ConversationStyle.grayButton(title, action: action)
         button.fontSize = SettingsStyle.detailFontSize
         button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
         button.verticalAlignment = .center
-        try? AutomationProperties.setName(button, L10n.format("Install %@", harness.displayName))
+        try? AutomationProperties.setName(button, name)
         return button
     }
 
@@ -349,86 +414,36 @@ final class HarnessSettings {
         HarnessInstallDialog.show(descriptor, options: options, in: view) { [weak self] in self?.computer?.installer.install($0) }
     }
 
-    private func draw(_ detail: Detail) {
-        let harness = detail.row.harness
-        detailPage.children.clear()
-        let back = ConversationStyle.grayButton(L10n.string("Back")) { [weak self] in self?.open(nil) }
-        back.horizontalAlignment = .left
-        detailPage.children.append(back)
-        detailPage.children.append(SettingsGroup([heading(detail)]).view)
-
-        let choose = host == nil ? SettingsGroup.button(L10n.string("Choose…")) { [weak self] in self?.choose(harness) }
-            : choiceButton(detail)
-        choose.isEnabled = detail.canChoose
-        try? AutomationProperties.setName(choose, L10n.string("Select runtime"))
-        let controls = ConversationStyle.row((detail.row.canInstall ? [installButton(harness)] : []) + [choose], spacing: 8)
-        let runtime = StackPanel()
-        runtime.spacing = 6
-        runtime.children.append(SettingsGroup.row(title: L10n.string("Runtime"), control: controls).row)
-        runtime.children.append(Self.status(detail.row))
-        if let words = detail.runtime {
-            let path = SettingsGroup.text(words)
-            path.fontFamily = ConversationStyle.codeFont()
-            path.isTextSelectionEnabled = true
-            runtime.children.append(path)
+    private func perform(_ action: HarnessPage.Action) {
+        guard let harness = opened else { return }
+        switch action {
+        case .back: open(nil)
+        case .accounts: onShowAccounts(harness)
+        case .install: install(harness)
+        case .chooseRuntime: choose(harness)
+        case let .chooseHostRuntime(id):
+            runtimeSelections.onSelectRemoteRuntime?(harness, id)
+            log.write("settings harness runtime chosen: \(harness.rawValue)")
+        case .signIn: signIn(harness)
+        case .cancelSignIn: computer?.signIn.cancel(defaultLogin(harness))
+        case .signOut: confirmSignOut(harness)
         }
-        if let version = detail.version {
-            let words = SettingsGroup.text(version.text)
-            if !version.isVerified { words.foreground = ComposerParts.orange.brush }
-            runtime.children.append(words)
-        }
-        if detail.row.phase == .failed, !detail.row.isInstalled, let site = HarnessCatalog.descriptor(for: harness)?.websiteURL {
-            let guide = SettingsGroup.button(L10n.string("Installation guide")) { _ = WindowsBrowser.open(site) }
-            runtime.children.append(guide)
-        }
-        let group = SettingsGroup([runtime])
-        if !detail.reading.isEmpty { group.append(SettingsGroup.text(detail.reading.joined(separator: "\n"))) }
-        detailPage.children.append(group.view)
     }
 
-    private func heading(_ detail: Detail) -> Grid {
-        let harness = detail.row.harness
-        let grid = Grid()
-        grid.columnSpacing = 12
-        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        if let logo = HarnessIcon.element(for: harness, size: Self.detailLogoSize) {
-            logo.verticalAlignment = .top
-            grid.children.append(logo)
-        }
-        let words = StackPanel()
-        words.spacing = 4
-        words.verticalAlignment = .center
-        let name = SettingsGroup.text(harness.displayName, isTitle: true)
-        name.fontSize = 15
-        name.fontWeight = UWP.FontWeight(weight: 600)
-        try? AutomationProperties.setHeadingLevel(name, .level2)
-        words.children.append(name)
-        for account in detail.accounts { words.children.append(SettingsGroup.text(account)) }
-        try? Grid.setColumn(words, 1)
-        grid.children.append(words)
-        let accounts = SettingsGroup.button(SettingsSection.accounts.title) { [weak self] in self?.onShowAccounts(harness) }
-        accounts.verticalAlignment = .top
-        try? Grid.setColumn(accounts, 2)
-        grid.children.append(accounts)
-        return grid
+    private func defaultLogin(_ harness: HarnessKind) -> AccountChoice {
+        connections.choice(for: harness, connection: nil)
     }
 
-    private func choiceButton(_ detail: Detail) -> Button {
-        let harness = detail.row.harness
-        let menu = MenuFlyout()
-        for choice in detail.choices {
-            let item = ToggleMenuFlyoutItem()
-            item.text = choice.label
-            item.isChecked = choice.selected
-            item.click.addHandler { [weak self] _, _ in
-                self?.runtimeSelections.onSelectRemoteRuntime?(harness, choice.id)
-                self?.log.write("settings harness runtime chosen: \(harness.rawValue)")
-            }
-            menu.items.append(item)
+    private func signIn(_ harness: HarnessKind) {
+        let choice = defaultLogin(harness)
+        computer?.signIn.start(choice, email: choice.signInEmail)
+    }
+
+    private func confirmSignOut(_ harness: HarnessKind) {
+        AccountDialogs.confirm(.signOut(of: harness, signsInAfter: false), in: view) { [weak self] in
+            guard let self else { return }
+            self.computer?.signIn.signOut(self.defaultLogin(harness))
         }
-        let button = SettingsGroup.button(L10n.string("Choose…")) {}
-        button.flyout = menu
-        return button
     }
 
     private func choose(_ harness: HarnessKind) {

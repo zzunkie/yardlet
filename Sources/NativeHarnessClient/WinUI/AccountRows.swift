@@ -45,7 +45,7 @@ struct AccountRowState: Equatable {
 
     var isExcluded: Bool { assignment == false && choice.snapshot?.state == .signedIn }
 
-    var isSigningIn: Bool { phase == .browser || phase == .console }
+    var isSigningIn: Bool { phase?.isRunning == true }
 
     var moveLine: String? {
         guard let move else { return nil }
@@ -55,15 +55,7 @@ struct AccountRowState: Equatable {
             : L10n.format("%lld tasks move to %@ when their turns end", Int64(move.waiting), target)
     }
 
-    var signInNote: String? {
-        let name = choice.harness.displayName
-        return switch phase {
-        case .browser?: L10n.format("Finish signing in to %@ in your browser.", name)
-        case .console?: L10n.format("Finish signing in to %@ in the window that opened.", name)
-        case let .notSignedIn(reason)?: reason ?? L10n.format("%@ is still not signed in.", name)
-        case .signedIn?, nil: nil
-        }
-    }
+    var signInNote: String? { phase?.note(for: choice.harness) }
 }
 
 struct AccountHeaderState: Equatable {
@@ -779,6 +771,33 @@ enum AccountLimits {
         return row
     }
 
+    static func total(_ metric: AccountUsageMetric) -> UIElement {
+        let names = Grid()
+        names.columnSpacing = 8
+        SidebarStyle.columns(names, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        let size = SettingsStyle.detailFontSize
+        let parts = [SidebarStyle.label(metric.label, size: size, color: WindowsTheme.text),
+                     SidebarStyle.label(metric.evidence.displayName, size: size, color: WindowsTheme.tertiaryText),
+                     SidebarStyle.label(metric.detail, size: size)]
+        for (column, part) in parts.enumerated() {
+            try? Grid.setColumn(part, Int32(column))
+            names.children.append(part)
+        }
+        let row = StackPanel()
+        row.spacing = 4
+        row.children.append(names)
+        if let used = metric.usedFraction {
+            row.children.append(LimitBar.make(1 - used, tint: used >= 0.9 ? ComposerParts.orange : WindowsTheme.accent))
+            if let date = metric.resetsAt {
+                let line = SettingsGroup.text(L10n.format("Resets %@", date.formatted(date: .abbreviated, time: .shortened)))
+                line.fontSize = AccountListStyle.detailSize
+                row.children.append(line)
+            }
+        }
+        try? AutomationProperties.setName(row, metric.label + ", " + AccountUsageAccessibilityProjection.value(for: metric))
+        return row
+    }
+
     static func bars(_ metrics: [AccountUsageMetric]) -> Grid {
         bars(metrics.map { metric in
             let window = AccountLimitWindow(metric: metric)
@@ -786,7 +805,14 @@ enum AccountLimits {
         })
     }
 
-    static func bars(_ windows: [(window: AccountLimitWindow, value: String)], runsOut: [String: String] = [:]) -> Grid {
+    static func pace(_ window: AccountLimitWindow, runsOutAt: Date) -> String {
+        [L10n.format("At the last hour's pace this limit runs out %@.", ProviderNoticeText.resetTime(runsOutAt)),
+         window.resetsAt.map { L10n.format("Resets %@", ProviderNoticeText.resetTime($0)) }]
+            .compactMap { $0 }.joined(separator: "\n")
+    }
+
+    static func bars(_ windows: [(window: AccountLimitWindow, value: String)], runsOutAt: [String: Date] = [:],
+                     now: Date = Date()) -> Grid {
         let grid = Grid()
         grid.columnSpacing = 10
         grid.rowSpacing = 4
@@ -815,8 +841,11 @@ enum AccountLimits {
                 place(level, 1)
             }
             place(words(entry.value, tint), 2)
-            if let warning = runsOut[window.id] {
-                place(words(warning, ComposerParts.orange), 3)
+            if let date = runsOutAt[window.id] {
+                let warning = words(L10n.format("runs out in %@ at this pace",
+                                                TokenUsageFormat.duration(date.timeIntervalSince(now))), ComposerParts.orange)
+                try? ToolTipService.setToolTip(warning, pace(window, runsOutAt: date))
+                place(warning, 3)
             } else if let date = window.resetsAt {
                 place(words(L10n.format("Resets %@", ProviderNoticeText.resetTime(date)), WindowsTheme.secondaryText), 3)
             }

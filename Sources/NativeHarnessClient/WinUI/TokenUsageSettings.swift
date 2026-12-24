@@ -166,9 +166,7 @@ final class TokenUsageSettings {
             let windows = line.windows.map { AccountLimitWindow(metric: $0) }
             account.children.append(AccountLimits.bars(
                 windows.map { ($0, $0.remainingPercent.map { L10n.format("%.0f%% remaining", $0) } ?? "—") },
-                runsOut: line.runsOutAt.mapValues {
-                    L10n.format("runs out in %@ at this pace", TokenUsageFormat.duration($0.timeIntervalSince(now)))
-                }))
+                runsOutAt: line.runsOutAt, now: now))
             limits.children.append(account)
         }
     }

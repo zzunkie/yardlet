@@ -11,6 +11,18 @@ final class HarnessSignIn {
         case console
         case signedIn
         case notSignedIn(String?)
+
+        var isRunning: Bool { self == .browser || self == .console }
+
+        func note(for harness: HarnessKind) -> String? {
+            let name = harness.displayName
+            return switch self {
+            case .browser: L10n.format("Finish signing in to %@ in your browser.", name)
+            case .console: L10n.format("Finish signing in to %@ in the window that opened.", name)
+            case let .notSignedIn(reason): reason ?? L10n.format("%@ is still not signed in.", name)
+            case .signedIn: nil
+            }
+        }
     }
 
     private(set) var phases: [String: Phase] = [:]

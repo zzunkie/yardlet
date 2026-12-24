@@ -580,6 +580,33 @@ final class AccountBoundaryTests: XCTestCase {
         XCTAssertTrue(AccountConnectionPresentation.usesProviderLanguage(.hermes))
     }
 
+    func testAHarnessCountsAsConnectedWhenOneOfItsAccountsIs() {
+        func account(_ state: AccountAuthState) -> AccountChoice {
+            AccountChoice(harness: .codex, connection: nil, snapshot: HarnessAccountSnapshot(
+                id: "codex", harness: .codex, providerID: nil, state: state, accountLabel: nil, detail: "",
+                credentialOwner: "Codex", checkedAt: .distantPast, usage: [], canLogin: false, canLogout: false))
+        }
+        let mixed = [account(.signedOut), account(.signedIn)]
+        XCTAssertEqual(AccountConnectionPresentation.state(of: mixed), .signedIn)
+        XCTAssertEqual(AccountConnectionPresentation.status(of: mixed), L10n.string("Connected"))
+        XCTAssertEqual(AccountConnectionPresentation.state(of: [account(.actionRequired), account(.signedOut)]), .actionRequired)
+        XCTAssertEqual(AccountConnectionPresentation.status(of: []), AccountAuthState.unknown.displayName)
+    }
+
+    func testAnAccountsLimitsAndTotalsAreReadWithoutItsDays() {
+        func metric(_ id: String, _ evidence: UsageEvidenceKind) -> AccountUsageMetric {
+            AccountUsageMetric(id: id, label: id, usedFraction: nil, detail: "", resetsAt: nil, evidence: evidence)
+        }
+        let snapshot = HarnessAccountSnapshot(
+            id: "codex", harness: .codex, providerID: nil, state: .signedIn, accountLabel: nil, detail: "",
+            credentialOwner: "Codex", checkedAt: .distantPast,
+            usage: [metric("weekly", .exactQuota), metric("lifetime", .accountUsage),
+                    metric(HarnessAccountBroker.dailyUsageIDPrefix + "2026-01-01", .accountUsage)],
+            canLogin: false, canLogout: true)
+        XCTAssertEqual(snapshot.quotas.map(\.id), ["weekly"])
+        XCTAssertEqual(snapshot.usageTotals.map(\.id), ["lifetime"])
+    }
+
     func testProviderAccessibilityUsesConnectionLanguage() {
         let snapshot = HarnessAccountSnapshot(
             id: "pi:openai-codex",

@@ -126,6 +126,12 @@ struct LocalSessionUsageOverview: Equatable, Sendable {
 }
 
 enum LocalSessionUsageProjection {
+    static func overview(for harness: HarnessKind, session: SessionRecord?,
+                         state: (UUID) -> CodexTaskState?) -> LocalSessionUsageOverview? {
+        guard let session, session.harness == harness else { return nil }
+        return overview(session: session, state: state(session.id))
+    }
+
     static func overview(
         session: SessionRecord?,
         state: CodexTaskState?
@@ -296,6 +302,14 @@ struct HarnessAccountSnapshot: Identifiable, Codable, Equatable, Sendable {
     }
 }
 
+extension HarnessAccountSnapshot {
+    var quotas: [AccountUsageMetric] { usage.filter { $0.evidence == .exactQuota } }
+
+    var usageTotals: [AccountUsageMetric] {
+        usage.filter { $0.evidence != .exactQuota && !$0.id.hasPrefix(HarnessAccountBroker.dailyUsageIDPrefix) }
+    }
+}
+
 enum AccountConnectionPresentation {
     static func usesProviderLanguage(_ harness: HarnessKind) -> Bool {
         harness == .openCode || harness == .pi || harness == .hermes
@@ -317,6 +331,16 @@ enum AccountConnectionPresentation {
         case .unknown:
             return L10n.string("Provider status unknown")
         }
+    }
+
+    static func state(of accounts: [AccountChoice]) -> AccountAuthState {
+        accounts.contains { $0.snapshot?.state == .signedIn } ? .signedIn
+            : accounts.compactMap(\.snapshot?.state).first ?? .unknown
+    }
+
+    static func status(of accounts: [AccountChoice]) -> String {
+        let state = state(of: accounts)
+        return state == .signedIn ? L10n.string("Connected") : state.displayName
     }
 
     static func connectAction(for harness: HarnessKind) -> String {
