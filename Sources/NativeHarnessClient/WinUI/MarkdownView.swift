@@ -278,7 +278,19 @@ enum MarkdownView {
                               links: ConversationLinks) -> (block: TextBlock, links: [ConversationLinks.Placed]) {
         let block = ConversationStyle.text("", size: size, tone: tone)
         block.lineHeight = ConversationStyle.proseLineHeight(size)
-        let attributed = links.words(content)
+        let words = links.words(content), files = RememberedFileLinks.shared
+        guard let (names, folder) = links.waitingFiles(in: words) else { return (block, fill(block, with: words, links: links)) }
+        Task {
+            guard await files.ask(names, in: folder), block.selectedText.isEmpty else { return }
+            block.inlines.clear()
+            let words = links.words(content, found: files.known(names, in: folder))
+            TextMenu.replaceLinks(of: block, with: fill(block, with: words, links: links))
+        }
+        return (block, fill(block, with: links.words(content, found: files.known(names, in: folder)), links: links))
+    }
+
+    private static func fill(_ block: TextBlock, with attributed: AttributedString,
+                             links: ConversationLinks) -> [ConversationLinks.Placed] {
         var placed: [ConversationLinks.Placed] = []
         for run in attributed.runs {
             let words = Run()
@@ -297,7 +309,7 @@ enum MarkdownView {
                 block.inlines.append(words)
             }
         }
-        return (block, placed)
+        return placed
     }
 
     private static func link(_ words: Run, to url: URL, links: ConversationLinks) -> Hyperlink {

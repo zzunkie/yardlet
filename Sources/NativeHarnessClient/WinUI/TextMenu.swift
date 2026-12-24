@@ -47,6 +47,12 @@ enum TextMenu {
         let perform: @MainActor (TextBlock) -> Void
     }
 
+    static func replaceLinks(of block: TextBlock, with links: [ConversationLinks.Placed]) {
+        guard let text = block.tag as? ShownText else { return offer(on: block, links: links) }
+        guard let texts = text.texts else { return }
+        block.tag = ShownText(text.key, in: texts, links: links, actions: text.actions)
+    }
+
     static func offer(on block: TextBlock, links: [ConversationLinks.Placed]) {
         let menu = MenuFlyout()
         menu.items.append(MenuFlyoutItem())

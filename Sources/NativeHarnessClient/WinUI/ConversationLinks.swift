@@ -53,10 +53,16 @@ struct ConversationLinks {
         }
     }
 
-    func words(_ content: TranscriptInlineContent) -> AttributedString {
+    func words(_ content: TranscriptInlineContent, found files: [String: URL] = [:]) -> AttributedString {
         guard openFile != nil else { return content.attributed }
         return filesAreOnHost ? RemoteFileReference.links(in: content.attributed, of: hostDocument)
-            : content.resolved(relativeTo: workspace)
+            : content.resolved(relativeTo: workspace, found: files)
+    }
+
+    func waitingFiles(in words: AttributedString) -> (names: [String], folder: URL)? {
+        guard openFile != nil, !filesAreOnHost, let workspace else { return nil }
+        let names = TranscriptFileReference.waiting(in: words, workspace: workspace)
+        return names.isEmpty ? nil : (names, workspace)
     }
 
     func placed(_ url: URL) -> URL? {

@@ -50,7 +50,11 @@ final class WindowsAnswerPictureTests: XCTestCase {
             XCTAssertFalse(WorkspaceFileLocation.canLookQuickly(at: "//server/share/a.png", from: workspace))
         }
         let shared = URL(filePath: "//server/share/work", directoryHint: .isDirectory)
-        XCTAssertTrue(WorkspaceFileLocation.canLookQuickly(at: "//server/share/work/a.png", from: shared))
+        for path in ["//server/share/work/a.png", "Sources/a.png"] {
+            XCTAssertTrue(WorkspaceFileLocation.mayLook(at: path, from: shared), path)
+            XCTAssertFalse(WorkspaceFileLocation.canLookQuickly(at: path, from: shared), path)
+        }
+        XCTAssertFalse(WorkspaceFileLocation.mayLook(at: "//other/share/a.png", from: shared))
         XCTAssertTrue(WorkspaceFileLocation.canLookQuickly(at: "Sources/a.png", from: work))
         for path in ["/Users/dana/a.png", "\\home\\dana\\a.png"] {
             XCTAssertTrue(WorkspaceFileLocation.canLookQuickly(at: path, from: nil), path)

@@ -19,21 +19,20 @@ extension WorkspaceFileLocation {
     }
 
     static func canLookQuickly(at path: String, from workspace: URL?) -> Bool {
+        let rules = PathRules.current, isWhole = rules.isAbsolute(path) || rules.isNetworkOrDevice(path)
+        return mayLook(at: path, from: workspace) && DiskLook.isQuick(isWhole ? path : workspace.map(rules.path) ?? path)
+    }
+
+    static func mayLook(at path: String, from workspace: URL?) -> Bool {
         if let workspace, !names(aFileHere: path, from: workspace) { return false }
 #if os(Windows)
-        guard let drive = drive(of: path) else { return workspace != nil || !PathRules.current.isNetworkOrDevice(path) }
-        if let workspace, drive == self.drive(of: PathRules.current.path(of: workspace)) { return true }
+        let isElsewhere = PathRules.current.isNetworkOrDevice(path)
+        guard !isElsewhere, let drive = DiskLook.root(of: path) else { return workspace != nil || !isElsewhere }
+        if let workspace, drive == DiskLook.root(of: PathRules.current.path(of: workspace)) { return true }
         let kind = "\(drive)\\".withCString(encodedAs: UTF16.self) { GetDriveTypeW($0) }
         return kind == UINT(DRIVE_FIXED) || kind == UINT(DRIVE_NO_ROOT_DIR)
 #else
         return true
 #endif
     }
-
-#if os(Windows)
-    private static func drive(of path: String) -> String? {
-        let name = PathRules.current.names(path).first { !$0.isEmpty }
-        return name.flatMap { $0.count == 2 && $0.hasSuffix(":") ? $0.uppercased() : nil }
-    }
-#endif
 }
