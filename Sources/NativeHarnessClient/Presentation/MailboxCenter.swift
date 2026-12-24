@@ -681,7 +681,8 @@ final class MailWindowState {
                 center.writing.saved(saved)
                 guard !Task.isCancelled else { return }
                 self.drafts[snapshot.accountID, default: [:]][snapshot.id] = DraftState(openedContent: snapshot.content, draftID: saved.draftID)
-                if self.composition?.id == snapshot.id, self.composition?.draftID != saved.draftID {
+                if self.composition?.id == snapshot.id, self.composition?.accountID == snapshot.accountID,
+                   self.composition?.draftID != saved.draftID {
                     self.composition?.draftID = saved.draftID
                 }
                 if self.composition?.id == snapshot.id, self.unsentNote == nil { self.writingFailure = nil }

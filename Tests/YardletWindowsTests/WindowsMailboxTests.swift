@@ -44,6 +44,7 @@ private actor WritingMailbox: MailAccountTransport {
     func change(_ threadID: String, _ change: MailThreadChange) async throws {}
 
     func saveDraft(_ composition: MailComposition) async throws -> String {
+        while isHeld { try await Task.sleep(for: .milliseconds(5)) }
         if refusesDrafts { throw MailFailure(kind: .unavailable, message: "The server did not answer.") }
         let id = composition.draftID ?? "draft-\(drafts.count + 1)"
         drafts[id] = composition
@@ -317,6 +318,31 @@ final class WindowsMailboxTests: XCTestCase {
         await transport.hold(false)
         try await settle { window.draftInHand == nil }
         XCTAssertEqual(window.composition?.subject, "Offer")
+    }
+
+    func testADraftSavedInOneAccountIsNotTakenToAnother() async throws {
+        let transport = WritingMailbox(), other = WritingMailbox()
+        let center = await center([(first, transport), (second, other)])
+        let window = MailWindowState()
+        window.write(.new, account: first, center: center)
+        window.composition?.subject = "Offer"
+        await transport.hold(true)
+        let saving = Task { await window.save(in: center) }
+        try await settle { window.isSaving }
+        window.composition?.accountID = second.id
+        await transport.hold(false)
+        await saving.value
+        let kept = await transport.drafts.count
+        XCTAssertEqual(kept, 1)
+        XCTAssertNil(window.composition?.draftID)
+
+        await other.hold(true)
+        window.close(in: center)
+        XCTAssertEqual(center.writing.kept.map(\.composition.accountID), [second.id])
+        await other.hold(false)
+        try await settle { await other.drafts.count == 1 && center.writing.kept.isEmpty }
+        let moved = await other.drafts.values.map(\.draftID)
+        XCTAssertEqual(moved, [nil])
     }
 
     func testAKeptMessageTakesNoDraftOfAnotherAccount() {
