@@ -354,7 +354,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   screen in the main window (`WinUI/SchedulesPane.swift`, over the engine's `ScheduledTaskCenter`): New scheduled
   task and Import Schedules from Other Apps… (`WinUI/ScheduleImportPane.swift`, over the Mac's
   `OtherAppScheduleCatalog`), then the schedules by the day they run next (`ScheduleListSections`, `ScheduleText`), the Claude sessions' own
-  schedules, and Off and Completed folded, with Delete All… on Completed; each row has the harness's mark, the next
+  schedules with their harness's mark and next run, and Off and Completed folded (`WinUI/ScheduleFoldHeader.swift`):
+  Off with a warning while a schedule in it stopped itself, Completed with Delete All… in its "…" button, and either
+  unfolds when a schedule in it is opened from elsewhere. Each row has the harness's mark, the next
   run, its state and a menu with Run now, Pause or Resume, Edit… and Delete…. The chosen one's page has the same
   buttons, the notice of a schedule that turned itself off or came from another app, its details, instructions and
   runs by day, a run opening the task it started (`ScheduledTaskDetailProjection`, `ScheduledRunRow`, which the Mac's

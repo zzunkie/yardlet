@@ -13,6 +13,7 @@ final class SchedulesPane {
     private let list = StackPanel()
     private let page = StackPanel()
     private var selection: UUID?
+    private var unfolded: UUID?
     private var expanded: Set<ScheduleListSections.Section> = []
     private var generation = 0
     private var shown: String?
@@ -62,6 +63,7 @@ final class SchedulesPane {
 
     func select(_ id: UUID) {
         selection = id
+        unfolded = nil
         shown = nil
         follow()
     }
@@ -145,6 +147,11 @@ final class SchedulesPane {
         let schedules = state.schedules, canEdit = state.canEdit && source.editor != nil
         if state.note == nil, let selection, !schedules.contains(where: { $0.id == selection }) { self.selection = nil }
         if selection == nil { selection = ScheduleListSections(schedules, nextRun: source.nextRun).all.first?.id }
+        if selection != unfolded, let chosen = schedules.first(where: { $0.id == selection }) {
+            unfolded = chosen.id
+            let section = ScheduleListSections.section(of: chosen)
+            if section != .upcoming { expanded.insert(section) }
+        }
         let signature = "\(schedules)|\(state.starting)|\(state.now.timeIntervalSince1970)|\(state.jobs.map(\.id))"
             + "|\(selection?.uuidString ?? "")|\(expanded.map { "\($0)" }.sorted())|\(state.marks)"
             + "|\(state.note ?? "")|\(state.problem ?? "")|\(state.canEdit)"
@@ -180,11 +187,14 @@ final class SchedulesPane {
             let ordered = jobs.sorted {
                 ($0.job.nextRun(after: now)?.date ?? .distantFuture) < ($1.job.nextRun(after: now)?.date ?? .distantFuture)
             }
-            for item in ordered { list.children.append(sessionJobRow(item, now: now)) }
+            for item in ordered { list.children.append(sessionJobRow(item, now: now, calendar: calendar)) }
         }
         for section in [ScheduleListSections.Section.off, .finished] where !sections[section].isEmpty {
-            list.children.append(foldHeader(section, count: sections[section].count, canEdit: state.canEdit))
-            guard expanded.contains(section) else { continue }
+            let isOpen = expanded.contains(section)
+            list.children.append(ScheduleFoldHeader.view(
+                section, sections[section], isOpen: isOpen, offersDeletion: section == .finished && state.canEdit,
+                deleteAll: { [weak self] in self?.confirmDeleteCompleted() }, toggle: { [weak self] in self?.toggle(section) }))
+            guard isOpen else { continue }
             for entry in sections[section] {
                 list.children.append(row(entry, state, titles: titles))
             }
@@ -210,36 +220,10 @@ final class SchedulesPane {
         return header
     }
 
-    private func foldHeader(_ section: ScheduleListSections.Section, count: Int, canEdit: Bool) -> FrameworkElement {
-        let isOpen = expanded.contains(section)
-        let button = Button()
-        SidebarStyle.stylePlain(button)
-        button.height = SidebarStyle.secondaryLineHeight
-        button.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
-        let line = StackPanel()
-        line.orientation = .horizontal
-        line.spacing = 6
-        let title = section == .off ? L10n.string("Off scheduled tasks group")
-            : L10n.string("Completed scheduled tasks group")
-        line.children.append(SidebarStyle.label(title, size: SidebarStyle.labelFontSize, color: WindowsTheme.secondaryText))
-        line.children.append(SidebarStyle.label("\(count)", size: SidebarStyle.labelFontSize, color: WindowsTheme.tertiaryText))
-        line.children.append(SidebarStyle.glyph(isOpen ? "\u{E70D}" : "\u{E76C}", size: 8, color: WindowsTheme.secondaryText))
-        line.margin = Thickness(left: SidebarStyle.labelLeading - SidebarStyle.rowInset, top: 0, right: 0, bottom: 0)
-        button.content = line
-        try? AutomationProperties.setName(button, "\(title), \(count), "
-            + (isOpen ? L10n.string("Expanded") : L10n.string("Collapsed")))
-        button.click.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            if self.expanded.contains(section) { self.expanded.remove(section) } else { self.expanded.insert(section) }
-            self.shown = nil
-            self.follow()
-        }
-        if section == .finished, canEdit {
-            let menu = MenuFlyout()
-            menu.items.append(TaskActions.item(L10n.string("Delete All…")) { [weak self] in self?.confirmDeleteCompleted() })
-            button.contextFlyout = menu
-        }
-        return button
+    private func toggle(_ section: ScheduleListSections.Section) {
+        if expanded.contains(section) { expanded.remove(section) } else { expanded.insert(section) }
+        shown = nil
+        follow()
     }
 
     private func row(_ entry: ScheduleListSections.Entry, _ state: ScheduleSource.State,
@@ -275,36 +259,15 @@ final class SchedulesPane {
         let lines = StackPanel()
         lines.spacing = 1
         lines.verticalAlignment = .center
-        let top = Grid()
-        SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto])
-        top.columnSpacing = 6
-        let name = SidebarStyle.label(schedule.name, size: SidebarStyle.titleFontSize,
-                                      color: quiet ? WindowsTheme.secondaryText : WindowsTheme.text)
-        top.children.append(name)
-        if isStarting {
-            let ring = ProgressRing()
-            ring.isActive = true
-            ring.width = 12
-            ring.height = 12
-            try? Grid.setColumn(ring, 1)
-            top.children.append(ring)
-        } else if let time = shown.time {
-            let words = SidebarStyle.label(time, size: 11, color: WindowsTheme.secondaryText)
-            try? Grid.setColumn(words, 1)
-            top.children.append(words)
-        }
-        lines.children.append(top)
+        lines.children.append(Self.titleLine(
+            schedule.name, color: quiet ? WindowsTheme.secondaryText : WindowsTheme.text,
+            trailing: isStarting ? ConversationStyle.spinner() : shown.time.map(Self.timeLabel)))
         let bottom = StackPanel()
         bottom.orientation = .horizontal
         bottom.spacing = 4
         if let mark = Self.stateMark(schedule) { bottom.children.append(mark) }
         bottom.children.append(SidebarStyle.label(shown.line ?? status, size: 11, color: WindowsTheme.secondaryText))
-        if destination.mode == .continueTask {
-            bottom.children.append(SidebarStyle.glyph("\u{E7A7}", size: 9, color: WindowsTheme.secondaryText))
-            if let continued {
-                bottom.children.append(SidebarStyle.label(continued, size: 11, color: WindowsTheme.secondaryText))
-            }
-        }
+        if destination.mode == .continueTask { Self.appendContinued(continued, to: bottom) }
         lines.children.append(bottom)
         try? Grid.setColumn(lines, 1)
         grid.children.append(lines)
@@ -330,29 +293,60 @@ final class SchedulesPane {
         return nil
     }
 
-    private func sessionJobRow(_ item: ScheduledSessionJob, now: Date) -> FrameworkElement {
+    private static func titleLine(_ title: String, color: ThemeColor, trailing: FrameworkElement?) -> Grid {
+        let line = Grid()
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
+        line.columnSpacing = 6
+        line.children.append(SidebarStyle.label(title, size: SidebarStyle.titleFontSize, color: color))
+        if let trailing {
+            try? Grid.setColumn(trailing, 1)
+            line.children.append(trailing)
+        }
+        return line
+    }
+
+    private static func timeLabel(_ time: String) -> FrameworkElement {
+        SidebarStyle.label(time, size: 11, color: WindowsTheme.secondaryText)
+    }
+
+    private static func appendContinued(_ title: String?, to line: StackPanel) {
+        line.children.append(SidebarStyle.glyph("\u{E7A7}", size: 9, color: WindowsTheme.secondaryText))
+        if let title { line.children.append(SidebarStyle.label(title, size: 11, color: WindowsTheme.secondaryText)) }
+    }
+
+    private func sessionJobRow(_ item: ScheduledSessionJob, now: Date, calendar: Calendar) -> FrameworkElement {
+        let title = SessionJobText.title(item.job), detail = SessionJobText.detail(item.job, now: now)
         let button = Button()
         SidebarStyle.stylePlain(button)
         button.height = Self.rowHeight
-        button.horizontalContentAlignment = .stretch
+        button.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
         let grid = Grid()
         SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star])
-        let mark = SidebarStyle.glyph("\u{E823}", size: 12, color: WindowsTheme.secondaryText)
-        mark.horizontalAlignment = .center
-        grid.children.append(mark)
+        if let icon = HarnessIcon.element(for: item.session.harness) {
+            icon.horizontalAlignment = .center
+            icon.verticalAlignment = .center
+            grid.children.append(icon)
+        }
         let lines = StackPanel()
         lines.spacing = 1
         lines.verticalAlignment = .center
-        lines.children.append(SidebarStyle.label(SessionJobText.title(item.job), size: SidebarStyle.titleFontSize,
-                                                 color: WindowsTheme.text))
-        lines.children.append(SidebarStyle.label(
-            [SessionJobText.schedule(item.job), item.session.title].joined(separator: " · "), size: 11,
-            color: WindowsTheme.secondaryText))
+        let next = item.job.nextRun(after: now).map {
+            Self.timeLabel(ScheduleText.shortMoment($0.date, relativeTo: now, calendar: calendar))
+        }
+        lines.children.append(Self.titleLine(title, color: WindowsTheme.text, trailing: next))
+        let bottom = StackPanel()
+        bottom.orientation = .horizontal
+        bottom.spacing = 4
+        bottom.children.append(SidebarStyle.label(SessionJobText.schedule(item.job, calendar: calendar), size: 11,
+                                                  color: WindowsTheme.secondaryText))
+        Self.appendContinued(item.session.title, to: bottom)
+        lines.children.append(bottom)
         try? Grid.setColumn(lines, 1)
         grid.children.append(lines)
         button.content = grid
-        try? AutomationProperties.setName(button, SessionJobText.title(item.job))
-        try? ToolTipService.setToolTip(button, SessionJobText.detail(item.job, now: now))
+        try? AutomationProperties.setName(button, title)
+        try? AutomationProperties.setHelpText(button, "\(detail), \(L10n.format("Continues “%@”", item.session.title))")
+        try? ToolTipService.setToolTip(button, [title, detail, item.session.title].joined(separator: "\n"))
         button.click.addHandler { [weak self] _, _ in self?.onOpenTask(item.session.id) }
         return button
     }
@@ -596,7 +590,9 @@ final class SchedulesPane {
         words.spacing = 2
         words.children.append(ConversationStyle.text(row.title ?? row.stateText, size: 13, selectable: false))
         if !row.detailText.isEmpty {
-            words.children.append(ConversationStyle.text(row.detailText, size: 12, tone: .secondary, selectable: false))
+            let detail = ConversationStyle.text(row.detailText, size: 12, tone: .secondary, selectable: false)
+            detail.foreground = Self.tint(row.state).brush
+            words.children.append(detail)
         }
         try? Grid.setColumn(words, 2)
         line.children.append(words)
@@ -610,6 +606,14 @@ final class SchedulesPane {
         try? AutomationProperties.setName(button, L10n.string("Open task") + ", " + (row.title ?? row.stateText))
         button.click.addHandler { [weak self] _, _ in self?.onOpenTask(taskID) }
         return button
+    }
+
+    private static func tint(_ state: ScheduledRunRow.State) -> ThemeColor {
+        switch state {
+        case .failed, .notStarted: SidebarStyle.red
+        case .waiting: SidebarStyle.orange
+        default: WindowsTheme.secondaryText
+        }
     }
 
     private func runNow(_ id: UUID) {
