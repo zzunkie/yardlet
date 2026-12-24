@@ -54,7 +54,8 @@ final class PDFPages {
     private var wanted: [Drawn] = []
     private var isDrawing = false
 
-    static func view(_ url: URL, name: String, unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
+    static func view(_ url: URL, name: String, ready: @escaping @MainActor (WinUI.Control) -> Void = { _ in },
+                     unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
         let place = Border()
         place.child = SidePanelParts.loading(L10n.string("Loading…"))
         Task {
@@ -65,6 +66,7 @@ final class PDFPages {
             let scroller = pages.scroller(name: name)
             SidePanelParts.offerMenu(on: scroller) { FilePreviews.menu(for: url) }
             place.child = scroller
+            ready(scroller)
             QAEventLog.shared.write("files pdf: \(pages.aspects.count) pages")
         }
         return place

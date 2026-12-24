@@ -9,19 +9,20 @@ enum FilePreviews {
     static let rowsAtOnce = 100
 
     static func image(_ url: URL, in workspace: URL? = nil, name: String,
+                      ready: @escaping @MainActor (WinUI.Control) -> Void = { _ in },
                       unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
         let reading = AnswerPictureReading.of(url, in: workspace, isLarge: true)
         let place = Border()
         place.padding = Thickness(left: 16, top: 16, right: 16, bottom: 16)
-        fill(place, reading, url, name: name, unavailable: unavailable)
+        fill(place, reading, url, name: name, ready: ready, unavailable: unavailable)
         if case .reading = reading.state {
-            reading.follow { fill(place, reading, url, name: name, unavailable: unavailable) }
+            reading.follow { fill(place, reading, url, name: name, ready: ready, unavailable: unavailable) }
         }
         return place
     }
 
     private static func fill(_ place: Border, _ reading: AnswerPictureReading, _ url: URL, name: String,
-                             unavailable: @MainActor () -> UIElement) {
+                             ready: @MainActor (WinUI.Control) -> Void, unavailable: @MainActor () -> UIElement) {
         switch reading.state {
         case .reading: place.child = SidePanelParts.loading(L10n.string("Loading…"))
         case .failed: place.child = unavailable()
@@ -32,7 +33,13 @@ enum FilePreviews {
             button.maxHeight = Double(size.height)
             button.horizontalAlignment = .center
             button.verticalAlignment = .center
+            button.previewKeyDown.addHandler { _, args in
+                guard let args, args.key == .c, ComposerKeys.isControlDown else { return }
+                args.handled = true
+                Task { if let data = await picture.originalData() { await ImageActions.copy(data) } }
+            }
             place.child = button
+            ready(button)
         }
     }
 

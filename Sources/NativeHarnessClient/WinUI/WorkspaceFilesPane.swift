@@ -40,6 +40,7 @@ final class WorkspaceFilesPane {
     private var isStopped = false
     private var shown: (any FileTextView)?
     private var find: FileFind?
+    private var preview: WinUI.Control?
     private var fileHasKeyboard = false
     private let fileTasks: FileTasksRow
     private var fileTasksPlace: Border?
@@ -133,6 +134,12 @@ final class WorkspaceFilesPane {
         }
     }
 
+    private func open(_ path: String) {
+        if let file = localFile(path) { return open(file) }
+        state.open(WorkspaceFileLocation(relativePath: path), in: workspace)
+        takeKeyboard()
+    }
+
     private func load(force: Bool) {
         guard !isStopped else { return }
         guard showsList else {
@@ -194,6 +201,12 @@ final class WorkspaceFilesPane {
             if self.state.preferences.query != query { self.state.preferences.query = query }
             if case .remote = self.source, self.state.preferences.selectedPath != nil { self.state.showPicker() }
         }
+        search.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .enter else { return }
+            args.handled = true
+            if self.state.preferences.query != self.search.text { self.state.preferences.query = self.search.text }
+            if let path = self.state.matches.first { self.open(path) }
+        }
         search.visibility = showsList ? .visible : .collapsed
         view.children.append(search)
 
@@ -229,7 +242,11 @@ final class WorkspaceFilesPane {
         problem.visibility = next.error == nil ? .collapsed : .visible
     }
 
-    private func save() {
+    var canSave: Bool { !isExplorer && state.isDirty && state.canEdit }
+
+    func keepEdits() { editor?.edited() }
+
+    func save() {
         editor?.edited()
         guard state.isDirty, edits?.canSave == true, let path = state.document?.path else { return }
         Task { [state, workspace, log] in
@@ -299,6 +316,7 @@ final class WorkspaceFilesPane {
             shown = nil
             find = nil
             editor = nil
+            preview = nil
         }
         switch next.place {
         case let .media(path): fileTasks.show(localFile(path))
@@ -348,9 +366,10 @@ final class WorkspaceFilesPane {
         guard let media = state.media else { return noPreview(words, of: path) }
         let name = PathRules.current.names(path).last ?? path
         let unavailable: @MainActor () -> UIElement = { [weak self] in self?.noPreview(words, of: path) ?? Border() }
+        let ready: @MainActor (WinUI.Control) -> Void = { [weak self] in self?.offerKeyboard(to: $0) }
         return switch media.kind {
-        case .image: FilePreviews.image(media.url, in: workspace, name: name, unavailable: unavailable)
-        case .pdf: PDFPages.view(media.url, name: name, unavailable: unavailable)
+        case .image: FilePreviews.image(media.url, in: workspace, name: name, ready: ready, unavailable: unavailable)
+        case .pdf: PDFPages.view(media.url, name: name, ready: ready, unavailable: unavailable)
         case .movie, .audio: FilePreviews.film(media.url, name: name, unavailable: unavailable)
         }
     }
@@ -382,16 +401,18 @@ final class WorkspaceFilesPane {
             guard let self, self.drawn?.place == .file(document.id, .preview) else { return }
             switch read {
             case let .markdown(file):
-                self.fileSlot.child = self.fileFrame(path: document.path, notice: nil, body: FilePreviews.markdown(
-                    file, name: document.path, links: self.links(from: document.path)))
+                let page = FilePreviews.markdown(file, name: document.path, links: self.links(from: document.path))
+                self.fileSlot.child = self.fileFrame(path: document.path, notice: nil, body: page)
+                self.offerKeyboard(to: page)
             case let .table(table):
                 let notice: String? = switch table.notice {
                 case .limited?: L10n.string("Table preview is limited")
                 case .malformed?: L10n.string("Table preview stopped at a malformed row")
                 case nil: nil
                 }
-                self.fileSlot.child = self.fileFrame(path: document.path, notice: notice,
-                                                     body: FilePreviews.table(table, name: document.path))
+                let page = FilePreviews.table(table, name: document.path)
+                self.fileSlot.child = self.fileFrame(path: document.path, notice: notice, body: page)
+                if let page = page as? ScrollViewer { self.offerKeyboard(to: page) }
             case .sourceOnly:
                 let notice = document.isPartial ? nil : L10n.string("File is too large to preview")
                 self.fileSlot.child = self.source(document, notice: notice)
@@ -425,11 +446,7 @@ final class WorkspaceFilesPane {
             return
         }
         for path in matches.prefix(Self.listedLimit) {
-            let row = SidePanelParts.row(SidePanelParts.path(path), name: path, isSelected: false) { [weak self] in
-                guard let self else { return }
-                if let file = self.localFile(path) { return self.open(file) }
-                self.state.open(WorkspaceFileLocation(relativePath: path), in: self.workspace)
-            }
+            let row = SidePanelParts.row(SidePanelParts.path(path), name: path, isSelected: false) { [weak self] in self?.open(path) }
             offerMenu(on: row, of: path)
             list.children.append(row)
         }
@@ -529,13 +546,27 @@ final class WorkspaceFilesPane {
         showRequestedLine()
     }
 
+    private func offerKeyboard(to control: WinUI.Control) {
+        control.isTabStop = true
+        control.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
+        preview = control
+        giveKeyboard()
+    }
+
     private func giveKeyboard() {
-        guard wantsKeyboard, let shown, shown.isLoaded else { return }
-        wantsKeyboard = false
-        shown.focus(line: shown.line)
+        guard wantsKeyboard, !state.isLoading, drawn?.place == currentPlace() else { return }
+        if let shown {
+            guard shown.isLoaded else { return }
+            wantsKeyboard = false
+            shown.focus(line: shown.line)
+        } else if let preview, preview.isLoaded {
+            wantsKeyboard = false
+            _ = try? preview.focus(.programmatic)
+        }
     }
 
     private func showRequestedLine() {
+        guard !state.isLoading else { return }
         defer { giveKeyboard() }
         guard let shown, let wanted = state.requestedLocation else { return }
         state.didNavigate(state.navigationID)

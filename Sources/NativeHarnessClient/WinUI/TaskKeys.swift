@@ -94,7 +94,7 @@ final class TaskKeys {
             if typing, press.key == UWP.VirtualKey.f2.rawValue, command == .rename { continue }
             if let action = action(for: command, focused: focused) { return action }
         }
-        return nil
+        return chord == .letter("S") ? panel()?.saveFile : nil
     }
 
     private func action(for command: WindowsShortcut, focused: Control?) -> (@MainActor () -> Void)? {
@@ -122,7 +122,7 @@ final class TaskKeys {
         case .back: goBack
         case .forward: goForward
         case .newTab: newTab
-        case .closeTab: closeTab
+        case .closeTab: panel()?.closeFile ?? closeTab
         case .reopenClosedTab: reopenClosedTab
         case .nextTab: tabAction(1)
         case .previousTab: tabAction(-1)

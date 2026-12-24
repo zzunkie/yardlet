@@ -369,6 +369,19 @@ final class TaskSidePanel {
         if case let .files(pane) = content { pane } else { nil }
     }
 
+    var saveFile: (@MainActor () -> Void)? {
+        guard let pane = filesPane, pane.canSave else { return nil }
+        return { pane.save() }
+    }
+
+    var closeFile: (@MainActor () -> Void)? {
+        guard frame.hasKeyboard, case .file = state.mode, let id = panels.trailingSurfaceID else { return nil }
+        return { [weak self] in
+            self?.filesPane?.keepEdits()
+            self?.closeTabs([id])
+        }
+    }
+
     func openFind() -> Bool { filesPane?.openFind() ?? false }
 
     func findNext(backward: Bool) -> Bool { filesPane?.findNext(backward: backward) ?? false }
