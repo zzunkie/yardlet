@@ -10,6 +10,7 @@ struct ConversationLineContext {
     let links: ConversationLinks
     let connectorViews: ConnectorViewHost?
     var agents: ConversationAgentActions?
+    var loadDetail: (@MainActor (String) -> Void)?
 }
 
 @MainActor
@@ -344,8 +345,10 @@ enum ConversationWorkLines {
             trailing.append(failed())
         }
         if tool.isApproved { trailing.append(allowedMark()) }
+        let loadDetail = tool.loadsDetailOnOpen ? context.loadDetail : nil
+        let isLoading = loadDetail != nil && tool.output == nil && tool.diff == nil && tool.diffs.isEmpty
         let hasDetail = !texts.isEmpty || !mcpBlocks.isEmpty || tool.diff != nil || !tool.diffs.isEmpty
-            || !tool.images.isEmpty
+            || !tool.images.isEmpty || loadDetail != nil
         let words = tool.kind.wordedLines
             ?? [ConversationLineWording.tool(tool, phase: item.phase, harness: context.harness,
                                              workspaceURL: context.workspaceURL)]
@@ -386,13 +389,24 @@ enum ConversationWorkLines {
                     let row = ConversationFileChangeProjection.row(for: diff, phase: item.phase, workspaceURL: nil)
                     if row.canExpand { stack.children.append(FileChangeView.diffBox(row, title: diff.path)) }
                 }
+                if isLoading { stack.children.append(loadingMark()) }
                 return stack
             }
         }
         if tool.drawsView { detail = viewDetail(item, tool, context: context, otherwise: detail) }
         return statusLine(words: words, phase: item.phase, name: tool.name.isEmpty ? tool.kind.label : tool.name,
                           startsOpen: startsOpen, trailing: trailing, actions: actions, pictures: pictures,
-                          detail: detail, onToggle: record)
+                          detail: detail) { open in
+            record(open)
+            if open { loadDetail?(item.id) }
+        }
+    }
+
+    private static func loadingMark() -> UIElement {
+        let mark = ConversationStyle.spinner()
+        mark.horizontalAlignment = .left
+        try? AutomationProperties.setName(mark, L10n.string("Loading"))
+        return mark
     }
 
     private static func viewDetail(_ item: ConversationItem, _ tool: ConversationTool, context: ConversationLineContext,

@@ -26,6 +26,7 @@ final class ConversationTimeline {
     var confirmAnswer: (@MainActor (ConversationRequest, ConversationRequestResponse) async -> Bool)?
     var loadEarlier: (() -> Void)?
     var loadMoreItems: (@MainActor (String) -> Void)? { didSet { actionsChanged = true } }
+    var loadLineDetail: (@MainActor (String) -> Void)?
     private var topLoading = TranscriptTopLoading()
     private var earlierKey: String?
     private var lastSeen: (offset: Double, height: Double, viewport: Double)?
@@ -379,6 +380,7 @@ final class ConversationTimeline {
             if followsEnd { self?.scrollToEnd() }
         }
         context.loadMoreItems = loadMoreItems
+        context.loadLineDetail = loadLineDetail
         context.links = placedLinks
         context.connectorViews = connectorViews
         context.surface = surface

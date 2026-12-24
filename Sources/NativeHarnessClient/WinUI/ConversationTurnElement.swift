@@ -27,6 +27,7 @@ struct ConversationTurnContext {
     var shellRun: (@MainActor (UUID) -> ClaudeShellCommandRun?)? = nil
     var keepEnd: @MainActor (() -> Void) -> Void = { $0() }
     var loadMoreItems: (@MainActor (String) -> Void)? = nil
+    var loadLineDetail: (@MainActor (String) -> Void)? = nil
     var links = ConversationLinks()
     var connectorViews: ConnectorViewHost?
     var surface = PrivateFeedbackContext.Surface.localTask
@@ -94,7 +95,8 @@ final class ConversationTurnElement {
 
     private var lineContext: ConversationLineContext {
         ConversationLineContext(harness: context.harness, workspaceURL: context.workspaceURL, choices: choices, links: context.links,
-                                connectorViews: context.connectorViews, agents: context.agents)
+                                connectorViews: context.connectorViews, agents: context.agents,
+                                loadDetail: context.loadLineDetail)
     }
 
     private func draw() {

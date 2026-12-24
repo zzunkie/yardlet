@@ -96,6 +96,10 @@ final class RemoteTaskPane {
         timeline.docksPlan = true
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
         timeline.confirmAnswer = { [weak self] _, response in await self?.confirm(response) ?? false }
+        timeline.loadLineDetail = { [weak self] itemID in
+            guard let self, let taskID = self.taskID else { return }
+            self.model.loadDetail(taskID, itemID: itemID)
+        }
         timeline.loadEarlier = { [weak self] in
             guard let self, let taskID = self.taskID else { return }
             self.model.loadOlder(taskID)
