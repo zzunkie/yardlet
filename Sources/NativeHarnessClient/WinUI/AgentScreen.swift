@@ -14,9 +14,9 @@ final class AgentScreen {
     private enum Place { case hidden, beside, raised }
 
     static let conversationWidth: Double = 500
-    private static let belowToolbar = Thickness(left: 0, top: SidePanelParts.toolbarHeight, right: 0, bottom: 0)
 
     let view = Grid()
+    let heading = Border()
     private let agents: PersonalAgentsWindowState
     private let doors: Doors
     private let log: QAEventLog
@@ -39,6 +39,8 @@ final class AgentScreen {
     private var place = Place.hidden
     private var reads = 0
 
+    var headingButtons: [FrameworkElement] { activity?.headingButtons ?? pane.headingButtons }
+
     private var center: PersonalAgentCenter { agents.center }
     private var fits: Bool { view.actualWidth >= Self.conversationWidth + Double(SessionRailPlacement.width) }
 
@@ -56,14 +58,21 @@ final class AgentScreen {
         try? Grid.setColumn(beside, 1)
         view.children.append(beside)
         raised.onDismiss = { [weak self] in self?.dismiss() }
-        raised.view.margin = Self.belowToolbar
-        try? Grid.setColumnSpan(raised.view, 2)
-        view.children.append(raised.view)
+        let line = SidePanelParts.rule()
+        line.verticalAlignment = .top
+        for part in [line, raised.view] as [FrameworkElement] {
+            try? Grid.setColumnSpan(part, 2)
+            view.children.append(part)
+        }
+        heading.padding = Thickness(left: 12, top: 0, right: 0, bottom: 0)
+        heading.child = pane.toolbar
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
-        view.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, args.key == .escape, self.place == .raised else { return }
-            args.handled = true
-            self.dismiss()
+        for part in [view, heading] as [UIElement] {
+            part.previewKeyDown.addHandler { [weak self] _, args in
+                guard let self, let args, args.key == .escape, self.place == .raised else { return }
+                args.handled = true
+                self.dismiss()
+            }
         }
     }
 
@@ -83,16 +92,6 @@ final class AgentScreen {
         reads += 1
         pane.hide()
         details.hide()
-    }
-
-    func lendHeading() -> FrameworkElement {
-        raised.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        return pane.lendToolbar()
-    }
-
-    func takeHeadingBack() {
-        raised.view.margin = Self.belowToolbar
-        pane.takeToolbarBack()
     }
 
     func windowHidden(_ isHidden: Bool) {
@@ -139,6 +138,7 @@ final class AgentScreen {
         } else if hadActivity {
             log.write("agent task: closed")
         }
+        heading.child = activity?.toolbar ?? pane.toolbar
         pane.isCovered = activity != nil
         ConnectorSetupParts.show(pane.view, when: activity == nil)
         if hadActivity, activity == nil, isShown { pane.focus() }

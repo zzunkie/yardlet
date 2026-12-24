@@ -62,10 +62,30 @@ enum AgentParts {
         Task { _ = try? await dialog.showAsync()?.get() }
     }
 
-    static func detailsButton() -> Button { MailParts.iconButton("\u{E90D}", name: L10n.string("Show details")) {} }
+    static func heading(_ leading: FrameworkElement, _ buttons: [FrameworkElement]) -> Grid {
+        let line = Grid(), end = ConnectorSetupParts.line(spacing: 8, buttons)
+        line.columnSpacing = 8
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
+        leading.verticalAlignment = .center
+        line.children.append(leading)
+        end.verticalAlignment = .center
+        try? Grid.setColumn(end, 1)
+        line.children.append(end)
+        return line
+    }
+
+    static func headerButton(_ glyph: String, name: String, size: Double = 12,
+                             action: @escaping @MainActor () -> Void = {}) -> Button {
+        let button = ComposerParts.iconButton(glyph, name: name, size: size, foreground: WindowsTheme.secondaryText, fill: nil,
+                                              radius: 7)
+        button.click.addHandler { _, _ in action() }
+        return button
+    }
+
+    static func detailsButton() -> Button { headerButton("\u{E90D}", name: L10n.string("Show details")) }
 
     static func mark(_ details: Button, isOn: Bool) {
-        details.background = isOn ? WindowsTheme.selectedFill.brush : ComposerParts.clear
+        (details.content as? FontIcon)?.foreground = (isOn ? WindowsTheme.text : WindowsTheme.secondaryText).brush
         MailParts.change(details, glyph: "\u{E90D}", name: L10n.string(isOn ? "Hide details" : "Show details"))
     }
 

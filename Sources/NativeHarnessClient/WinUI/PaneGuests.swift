@@ -39,7 +39,7 @@ final class AgentPaneGuest: PaneGuest {
         leave()
         self.frame = frame
         frame.guest = self
-        frame.showHeading(screen.lendHeading())
+        frame.showHeading(screen.heading)
         screen.show(identity)
     }
 
@@ -48,7 +48,6 @@ final class AgentPaneGuest: PaneGuest {
         self.frame = nil
         frame.guest = nil
         frame.showHeading(nil)
-        screen.takeHeadingBack()
         screen.emphasize(.alone)
         screen.hide()
     }

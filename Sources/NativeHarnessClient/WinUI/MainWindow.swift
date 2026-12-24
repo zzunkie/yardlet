@@ -61,6 +61,7 @@ final class MainWindow {
     private var isShowingCalendar = false
     private let agents: PersonalAgentsWindowState?
     private var agentScreen: AgentScreen?
+    private let agentTitle = AgentTitle()
     private var agentsKey: String?
     private var agentsLoading: Task<Void, Never>?
     private let updater: WindowsUpdater?
@@ -193,10 +194,11 @@ final class MainWindow {
         let titles = Grid()
         titles.children.append(header.view)
         titles.children.append(splitTitle.view)
+        titles.children.append(agentTitle.view)
         let chrome = WindowChrome(header: titles, leading: history.view) { [weak self, weak header] in
             guard let self else { return [] }
             let titles = self.showsTabs ? self.tabRow.interactive : (header?.interactive ?? []) + [self.splitTitle.view]
-            return self.history.interactive + titles
+            return self.history.interactive + titles + (self.showsTabs ? [] : self.agentTitle.interactive)
         }
         self.chrome = chrome
         connectTabs()
@@ -436,6 +438,7 @@ final class MainWindow {
             showsTabs = isShown
             chrome?.show(tabs: isShown ? tabRow.view : nil)
             header?.isBelowTabs = isShown
+            agentTitle.isBelowTabs = isShown
             log.write("window tabs: \(isShown ? "\(drawing.tabs.count) shown" : "hidden")")
         }
         splitTitle.show(name)
@@ -897,6 +900,7 @@ final class MainWindow {
         chrome?.body.child = element
         showMail(element === mail?.view)
         showCalendar(element === calendar?.view)
+        agentTitle.show(element === agentScreen?.view ? agentScreen : nil)
         if element !== agentScreen?.view, !panes.holdsAgent || !isSplitShown { agentScreen?.hide() }
     }
 

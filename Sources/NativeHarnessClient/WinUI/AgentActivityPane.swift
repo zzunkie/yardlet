@@ -15,6 +15,8 @@ final class AgentActivityPane {
     private let center: PersonalAgentCenter
     private let agent: PersonalAgent
     private let doors: Doors
+    private(set) lazy var toolbar = makeToolbar()
+    private let back: Button
     private let refresh: Button
     private let details = AgentParts.detailsButton()
     private let notices = StackPanel()
@@ -29,24 +31,26 @@ final class AgentActivityPane {
         self.agent = agent
         self.center = center
         self.doors = doors
-        refresh = MailParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh task")) {}
+        back = AgentParts.headerButton(ConversationStyle.Glyph.chevronLeft, name: L10n.format("Back to %@", agent.name))
+        refresh = AgentParts.headerButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh task"))
         view.background = WindowsTheme.canvas.brush
-        MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
-        view.children.append(toolbar())
+        MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.star])
         notices.spacing = 8
         WindowsTheme.conversationColumn(notices, top: 8, bottom: 8)
-        try? Grid.setRow(notices, 1)
         view.children.append(notices)
-        try? Grid.setRow(slot, 2)
+        try? Grid.setRow(slot, 1)
         view.children.append(slot)
+        back.click.addHandler { [weak self] _, _ in self?.doors.close() }
         refresh.click.addHandler { [weak self] _, _ in self?.center.reloadActivity() }
         details.click.addHandler { [weak self] _, _ in self?.doors.toggleDetails() }
         timeline.links.opensOnlyPages = true
         timeline.loadMoreItems = { [center] in center.loadActivityItems(of: $0) }
-        view.keyDown.addHandler { [weak self] _, args in
-            guard let self, let args, args.key == .escape, !args.handled else { return }
-            args.handled = true
-            self.doors.close()
+        for part in [view, toolbar] {
+            part.keyDown.addHandler { [weak self] _, args in
+                guard let self, let args, args.key == .escape, !args.handled else { return }
+                args.handled = true
+                self.doors.close()
+            }
         }
         follow()
     }
@@ -57,15 +61,15 @@ final class AgentActivityPane {
 
     func focus() { _ = try? refresh.focus(.programmatic) }
 
+    var headingButtons: [FrameworkElement] { [back, refresh, details] }
+
     private var backTitle: String { L10n.format("Back to %@", agent.name) }
 
-    private func toolbar() -> Border {
-        let back = MailParts.iconButton(ConversationStyle.Glyph.chevronLeft, name: backTitle) { [weak self] in
-            self?.doors.close()
-        }
+    private func makeToolbar() -> Grid {
         let title = ComposerParts.label(reading.activity.title, size: 13, color: WindowsTheme.text, weight: 600)
         let line = Grid()
         line.columnSpacing = 8
+        line.horizontalAlignment = .left
         SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         var parts: [FrameworkElement] = [back, ComposerParts.glyph(AgentParts.glyph(reading.activity), size: 13), title]
         if let status = PersonalAgentDetailWords.status(reading.activity) {
@@ -76,7 +80,7 @@ final class AgentActivityPane {
             try? Grid.setColumn(part, Int32(column))
             line.children.append(part)
         }
-        return MailParts.toolbar(line, [refresh, details])
+        return AgentParts.heading(line, [refresh, details])
     }
 
     private func follow() {

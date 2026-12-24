@@ -58,6 +58,7 @@ final class AgentPane {
     }
 
     let view = Grid()
+    let toolbar: Grid
     var isCovered = false {
         didSet { if isCovered != oldValue { fitMotion() } }
     }
@@ -68,7 +69,7 @@ final class AgentPane {
     private let avatar = AgentAvatar(size: 24, plays: true)
     private let name = ComposerParts.label("", size: 13, color: WindowsTheme.text, weight: 600)
     private let status = ComposerParts.label("", size: ConversationStyle.captionSize, weight: 400)
-    private let person = Border()
+    private let person = Grid()
     private let web: Button
     private let refresh: Button
     private let details = AgentParts.detailsButton()
@@ -84,7 +85,6 @@ final class AgentPane {
     private let answer = Border()
     private let placeholder = Border()
     private let composer: AgentComposer
-    private let toolbar: Border
     private var showing: PersonalAgentIdentity?
     private var isShown = false
     private var isHidden = false
@@ -105,11 +105,11 @@ final class AgentPane {
         self.files = files
         self.doors = doors
         self.log = log
-        web = MailParts.iconButton(MailParts.Glyph.outside, name: L10n.string("Open This Dot on the Web")) {}
-        refresh = MailParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh conversation")) {}
+        web = AgentParts.headerButton(MailParts.Glyph.outside, name: L10n.string("Open This Dot on the Web"))
+        refresh = AgentParts.headerButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh conversation"))
         composer = AgentComposer(center: agents.center, windowHandle: doors.windowHandle, log: log)
         history = EndFollowingScroll(stack, widest: WindowsTheme.contentWidth)
-        toolbar = MailParts.toolbar(person, [web, refresh, details])
+        toolbar = AgentParts.heading(person, [web, refresh, details])
         let opening = Opening()
         let rows = AgentMessageList.Doors(open: { opening.open($0) }, openWeb: doors.openWeb)
         list = AgentMessageList(agents.center, doors: rows)
@@ -162,30 +162,19 @@ final class AgentPane {
 
     func emphasize(_ emphasis: ComposerCard.Emphasis) { composer.emphasize(emphasis) }
 
-    func lendToolbar() -> FrameworkElement {
-        if toolbar.parent != nil { view.children.removeAt(0) }
-        toolbar.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        toolbar.padding = Thickness(left: 12, top: 0, right: 0, bottom: 0)
-        return toolbar
-    }
-
-    func takeToolbarBack() {
-        guard toolbar.parent == nil else { return }
-        toolbar.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
-        toolbar.padding = MailParts.toolbarPadding
-        view.children.insertAt(0, toolbar)
-    }
+    var headingButtons: [FrameworkElement] { [web, refresh, details] }
 
     private func layOut() {
         view.background = WindowsTheme.canvas.brush
-        MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.star])
         let words = StackPanel()
         words.verticalAlignment = .center
         words.children.append(name)
         words.children.append(status)
         avatar.view.verticalAlignment = .center
-        person.child = ConnectorSetupParts.line(spacing: 8, [avatar.view, words])
-        view.children.append(toolbar)
+        avatar.view.margin = Thickness(left: 0, top: 0, right: 8, bottom: 0)
+        SidebarStyle.columns(person, [SidebarStyle.auto, SidebarStyle.star])
+        try? Grid.setColumn(words, 1)
+        for part in [avatar.view, words] as [UIElement] { person.children.append(part) }
         web.click.addHandler { [weak self] _, _ in self?.openWeb() }
         refresh.click.addHandler { [weak self] _, _ in self?.reload() }
         details.click.addHandler { [weak self] _, _ in self?.doors.toggleDetails() }
@@ -193,10 +182,8 @@ final class AgentPane {
         MailParts.rows(content, [
             SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto
         ])
-        try? Grid.setRow(content, 1)
         view.children.append(content)
         placeholder.verticalAlignment = .stretch
-        try? Grid.setRow(placeholder, 1)
         view.children.append(placeholder)
 
         WindowsTheme.conversationColumn(failure, top: 8, bottom: 8)

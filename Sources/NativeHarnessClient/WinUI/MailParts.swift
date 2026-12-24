@@ -92,8 +92,6 @@ enum MailParts {
         return ConnectorSetupParts.line(spacing: 6, parts)
     }
 
-    static let toolbarPadding = Thickness(left: 16, top: 0, right: 10, bottom: 0)
-
     static func toolbar(_ leading: UIElement, _ trailing: [FrameworkElement], right: Double = 10) -> Border {
         let frame = Border()
         frame.height = SidePanelParts.toolbarHeight
