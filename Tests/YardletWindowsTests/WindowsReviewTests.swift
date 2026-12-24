@@ -80,7 +80,7 @@ final class WindowsReviewTests: XCTestCase {
         try git("add", "--all")
         try git("commit", "-q", "-m", "둘째 커밋")
         try write("mine\n", to: "new.txt")
-        for setting in ["diff.noprefix", "diff.mnemonicPrefix", "diff.suppressBlankEmpty"] {
+        for setting in ["diff.noprefix", "diff.mnemonicPrefix", "diff.suppressBlankEmpty", "core.splitIndex", "core.ignoreStat"] {
             try git("config", setting, "true")
             try write("changed\n\nlast\n", to: "a/one.txt")
             try write("new\n", to: "a/new.txt")
@@ -88,6 +88,7 @@ final class WindowsReviewTests: XCTestCase {
             XCTAssertEqual(seen.snapshot.files.map(\.path), ["a/one.txt", "a/new.txt"], setting)
             XCTAssertEqual(seen.snapshot.files.map(\.status), [L10n.string("Modified"), L10n.string("Added")], setting)
             XCTAssertEqual(seen.snapshot.files.first?.lines.last?.newLine, 3, setting)
+            XCTAssertEqual(seen.snapshot.files.last?.additionCount, 1, setting)
             try await service.mutate(.discard, workspaceURL: root, expected: seen.snapshot)
             XCTAssertEqual(try text(of: "a/one.txt"), "first\n\nlast\n", setting)
             XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "a/new.txt").nativePath), setting)
@@ -122,6 +123,44 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(read.files.map(\.path), ["a.bin", "c.txt"])
         XCTAssertEqual(read.files.first?.lines.count, 3)
         XCTAssertEqual([read.additionCount, read.deletionCount], [1, 1])
+    }
+
+    func testHundredsOfNewFilesAreReadAndStagedTogether() async throws {
+        let paths = (100..<350).map { "새 폴더/\($0).txt" }
+        for path in paths { try write("new\n", to: path) }
+        try write("", to: "empty.txt")
+        try FileManager.default.createDirectory(at: root.appending(path: "inner"), withIntermediateDirectories: true)
+        try git("init", "-q", "inner")
+        try write("inner\n", to: "inner/in.txt")
+        let seen = try await read(.unstaged)
+        XCTAssertFalse(seen.snapshot.isTruncated)
+        XCTAssertEqual(seen.snapshot.files.map(\.path).sorted(), (paths + ["empty.txt"]).sorted())
+        XCTAssertEqual(Set(seen.snapshot.files.map(\.status)), [L10n.string("Added")])
+        XCTAssertEqual(seen.snapshot.additionCount, paths.count)
+        let untouched = try await read(.staged)
+        XCTAssertTrue(untouched.snapshot.isEmpty)
+        try await service.mutate(.stage, workspaceURL: root, expected: seen.snapshot)
+        let staged = try await read(.staged)
+        XCTAssertEqual(staged.snapshot.fileCount, paths.count + 1)
+    }
+
+    func testMoreThanFitsIsCutAtAWholeLine() async throws {
+        let line = String(repeating: "x", count: 99) + "\n"
+        try write(String(repeating: line, count: 30_000), to: "large.txt")
+        let seen = try await read(.unstaged)
+        XCTAssertTrue(seen.snapshot.isTruncated)
+        XCTAssertEqual(seen.snapshot.files.map(\.path), ["large.txt"])
+        XCTAssertGreaterThan(seen.snapshot.additionCount, 20_000)
+        XCTAssertEqual(seen.snapshot.lines.last?.text.count, 100)
+    }
+
+    func testAChangeInAnotherEncodingLeavesNoRoomForNewFiles() async throws {
+        let line = Data(repeating: 0xB0, count: 99) + Data([0x0A])
+        try Data(repeatElement(line, count: 9_000).joined()).write(to: root.appending(path: "글 하나.txt"))
+        try write("new\n", to: "new.txt")
+        let seen = try await read(.unstaged)
+        XCTAssertTrue(seen.snapshot.isTruncated)
+        XCTAssertEqual(seen.snapshot.files.map(\.path), ["글 하나.txt"])
     }
 
     func testManyLongPathsAreChangedInOneGo() async throws {
