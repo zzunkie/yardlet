@@ -93,7 +93,8 @@ final class RemoteHostWindow {
         detail.onUpdate = { [weak self] shown in
             self?.markSelection(shown)
             self?.tabs.note(Self.item(shown.selection), isCovered: shown.place != nil)
-            self?.header?.show(shown.session, panel: self?.detail?.panel, rail: self?.detail?.railFrame)
+            self?.header?.show(shown.session, panel: self?.detail?.panel, rail: self?.detail?.railFrame,
+                               find: self?.detail?.findDoor)
         }
         self.detail = detail
 

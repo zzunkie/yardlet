@@ -27,6 +27,7 @@ final class RemoteHostDetail {
     }
     private let rail: RemoteHostRail
     var railFrame: RailFrame { rail.frame }
+    var findDoor: ConversationFindDoor { pane.findDoor }
     private let terminal: TaskTerminalPanel
     private let newTask: RemoteNewTaskPane
     var newTaskTitle: NewTaskTitle { newTask.heroTitle }

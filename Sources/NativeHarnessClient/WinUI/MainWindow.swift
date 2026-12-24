@@ -1167,7 +1167,8 @@ final class MainWindow {
         guard shownHost == hostID, let hostModel = hostDetails[hostID]?.model else { return }
         header?.show(shown.session, actions: hostTaskActions(hostID),
                      host: TaskHeader.Host(name: hostModel.name, connection: shown.connection),
-                     panel: hostDetails[hostID]?.panel, rail: hostDetails[hostID]?.railFrame)
+                     panel: hostDetails[hostID]?.panel, rail: hostDetails[hostID]?.railFrame,
+                     find: hostDetails[hostID]?.findDoor)
         if shown.selection == .newTask {
             if pickerChosen != .remote(hostID) { followPicker(chosen: .remote(hostID)) }
         } else {
@@ -1329,7 +1330,8 @@ final class MainWindow {
 
     private func surfaceShowed(_ session: SessionRecord?, on surface: TaskSurfacePane) {
         let paneHeader = panes.header(of: surface)
-        paneHeader?.show(session, actions: actions, panel: surface.sidePanel, rail: surface.rail)
+        paneHeader?.show(session, actions: actions, panel: surface.sidePanel, rail: surface.rail,
+                         find: surface.timeline.findDoor)
         guard surface === panes.current else { return }
         if session == nil, shown == .task {
             Task { @MainActor [weak self] in
@@ -1343,7 +1345,8 @@ final class MainWindow {
         }
         guard paneHeader == nil else { return }
         if shown == .task {
-            header?.show(session, actions: actions, panel: surface.sidePanel, rail: surface.rail)
+            header?.show(session, actions: actions, panel: surface.sidePanel, rail: surface.rail,
+                         find: surface.timeline.findDoor)
         } else if shown != .remote {
             header?.show(nil)
         }

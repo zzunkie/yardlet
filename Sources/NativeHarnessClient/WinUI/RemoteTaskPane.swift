@@ -86,6 +86,7 @@ final class RemoteTaskPane {
         self.log = log
         composer = RemoteComposer(model: model, drafts: drafts, log: log)
         make()
+        findDoor.open = { [weak self] in _ = self?.openFind() }
     }
 
     var windowHandle: () -> UInt64 {
@@ -160,6 +161,8 @@ final class RemoteTaskPane {
 
     var suggestions: TaskSuggestionActions? { timeline.suggestions }
     var taskLinks: ConversationLinks { timeline.links }
+
+    var findDoor: ConversationFindDoor { timeline.findDoor }
 
     func openFind() -> Bool {
         timeline.openFind { [weak self] in self?.composer.focus() }

@@ -6,23 +6,8 @@ import WinUI
 final class TaskHeader {
     let view = Grid()
     private let line = Grid()
-    private let panelButtons = StackPanel()
-    private let reviewButton = ComposerParts.iconButton(ComposerParts.Glyph.file, name: L10n.string("Review"), size: 12,
-                                                        foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
-    private let browserButton = ComposerParts.iconButton("\u{E774}", name: L10n.string("Browser"), size: 12,
-                                                         foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
-    private let filesButton = ComposerParts.iconButton(ComposerParts.Glyph.folder, name: L10n.string("Files"), size: 12,
-                                                       foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
-    private let sideChatButton = ComposerParts.iconButton("\u{E8F2}", name: L10n.string("Side chat"), size: 12,
-                                                          foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
-    private let railButton = ComposerParts.iconButton("\u{E8FD}", name: L10n.string("Show session rail"), size: 12,
-                                                      foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
-    private let terminalButton = ComposerParts.iconButton("\u{E756}", name: L10n.string("Terminal"), size: 12,
-                                                          foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
-    private weak var rail: RailFrame?
-    private var railIsShown: Bool?
+    private let panelButtons = HeaderPanelButtons()
     private weak var panel: TaskSidePanel?
-    private var shownPanel: TaskSidePanel.State?
     private var actions: TaskActions
     private let title = DropDownButton()
     private let titleText = TextBlock()
@@ -40,7 +25,6 @@ final class TaskHeader {
         didSet { view.height = isBelowTabs ? Self.heightBelowTabs : WindowChrome.titleBarHeight }
     }
     private static let heightBelowTabs: Double = 36
-    private static let foldedWidth: Double = 362
 
     struct Host: Equatable {
         var name: String
@@ -66,30 +50,8 @@ final class TaskHeader {
         SidebarStyle.columns(line, [SidebarStyle.star] + Array(repeating: SidebarStyle.auto, count: 5))
         line.columnSpacing = 8
         view.children.append(line)
-        let plusMinus = ComposerParts.label("\u{00B1}", size: 14, color: WindowsTheme.secondaryText, weight: 400)
-        plusMinus.horizontalAlignment = .center
-        reviewButton.content = plusMinus
-        panelButtons.orientation = .horizontal
-        panelButtons.spacing = 4
-        panelButtons.verticalAlignment = .center
-        railButton.visibility = .collapsed
-        railButton.click.addHandler { [weak self] _, _ in self?.rail?.toggle() }
-        panelButtons.children.append(railButton)
-        terminalButton.visibility = .collapsed
-        terminalButton.click.addHandler { [weak self] _, _ in self?.panel?.terminal?.toggle() }
-        panelButtons.children.append(terminalButton)
-        for (button, mode) in panelModes {
-            button.visibility = .collapsed
-            button.click.addHandler { [weak self] _, _ in self?.panel?.toggle(mode) }
-            panelButtons.children.append(button)
-        }
-        panelButtons.visibility = .collapsed
-        WindowsShortcutPreferences.follow { [weak self] in
-            self?.describeKeys()
-            return self != nil
-        }
-        try? Grid.setColumn(panelButtons, 1)
-        view.children.append(panelButtons)
+        try? Grid.setColumn(panelButtons.view, 1)
+        view.children.append(panelButtons.view)
 
         titleText.fontSize = 13
         titleText.fontWeight = UWP.FontWeight(weight: 500)
@@ -153,11 +115,13 @@ final class TaskHeader {
         if let servers { add(servers) }
         view.sizeChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
-            let next: Visibility = self.view.actualWidth < Self.foldedWidth ? .collapsed : .visible
+            let isFolded = self.view.actualWidth < HeaderPanelButtons.foldedWidth
+            let next: Visibility = isFolded ? .collapsed : .visible
             if self.harnessName.visibility != next { self.harnessName.visibility = next }
+            self.panelButtons.isFolded = isFolded
             self.fitServers()
         }
-        panelButtons.sizeChanged.addHandler { [weak self] _, _ in self?.fitServers() }
+        panelButtons.view.sizeChanged.addHandler { [weak self] _, _ in self?.fitServers() }
     }
 
     private func add(_ read: @escaping @MainActor (UUID) -> [TaskServerPort]) {
@@ -174,37 +138,34 @@ final class TaskHeader {
     }
 
     private func fitServers() {
-        servers?.fit(view.actualWidth - (panelButtons.visibility == .visible ? panelButtons.actualWidth : 0))
+        servers?.fit(view.actualWidth - (panelButtons.view.visibility == .visible ? panelButtons.view.actualWidth : 0))
     }
 
     var dragHandle: ButtonBase { title }
 
     var interactive: [FrameworkElement] {
         guard view.visibility == .visible else { return [] }
-        let buttons = [railButton, terminalButton, reviewButton, browserButton, filesButton, sideChatButton]
-            .filter { $0.visibility == .visible }
-        if showsHome { return buttons }
+        if showsHome { return panelButtons.interactive }
         return (activity.visibility == .visible ? [title, activity] : [title]) + (pullRequest?.interactive ?? [])
-            + (servers?.interactive ?? []) + buttons
+            + (servers?.interactive ?? []) + panelButtons.interactive
     }
 
     func showHome(_ panel: TaskSidePanel) {
         show(nil)
         showsHome = true
-        bind(panel)
+        offer(panel: panel)
         line.visibility = .collapsed
         view.visibility = .visible
     }
 
     func show(_ session: SessionRecord?, actions: TaskActions? = nil, host: Host? = nil, panel: TaskSidePanel? = nil,
-              rail: RailFrame? = nil) {
+              rail: RailFrame? = nil, find: ConversationFindDoor? = nil) {
         if showsHome {
             showsHome = false
             line.visibility = .visible
             view.visibility = .collapsed
         }
-        bind(session == nil ? nil : panel)
-        bind(session == nil ? nil : rail)
+        if session == nil { offer() } else { offer(find: find, rail: rail, panel: panel) }
         servers?.show(host == nil ? session?.id : nil)
         let isLocal = host == nil && (actions ?? self.actions).managesWorkspace
         let state = session.map {
@@ -239,70 +200,9 @@ final class TaskHeader {
         if before == nil || before?.host != state.host { showHost(state.host) }
     }
 
-    private func bind(_ panel: TaskSidePanel?) {
-        if self.panel !== panel {
-            self.panel?.onState = {}
-            self.panel = panel
-            panel?.onState = { [weak self, weak panel] in
-                guard let self, let panel, self.panel === panel else { return }
-                self.showPanel(panel.state)
-            }
-        }
-        showPanel(panel?.state)
-    }
-
-    private func bind(_ rail: RailFrame?) {
-        if self.rail !== rail {
-            self.rail?.onState = {}
-            self.rail = rail
-            rail?.onState = { [weak self] in self?.showRail() }
-        }
-        showRail()
-    }
-
-    private func describeKeys() {
-        for (button, title, shortcut) in [(terminalButton, "Terminal", WindowsShortcut.toggleTerminal),
-                                          (reviewButton, "Review", .surfaceReview), (browserButton, "Browser", .surfaceBrowser)] {
-            try? ToolTipService.setToolTip(button, shortcut.named(L10n.string(title)))
-        }
-        if let title = rail?.toggleTitle {
-            try? ToolTipService.setToolTip(railButton, WindowsShortcut.toggleSessionRail.named(title))
-        }
-    }
-
-    private func showRail() {
-        let isShown = rail?.state.isOnScreen
-        guard isShown != railIsShown else { return }
-        railIsShown = isShown
-        railButton.visibility = isShown == nil ? .collapsed : .visible
-        ComposerParts.styleFlat(railButton, rest: isShown == true ? WindowsTheme.selectedFill.brush : nil)
-        if let title = rail?.toggleTitle {
-            try? AutomationProperties.setName(railButton, title)
-        }
-        describeKeys()
-        showButtons()
-    }
-
-    private var panelModes: [(Button, TaskSidePanel.Mode)] {
-        [(reviewButton, .review), (browserButton, .browser), (filesButton, .files), (sideChatButton, .sideChat)]
-    }
-
-    private func showButtons() {
-        panelButtons.visibility = railIsShown == nil && shownPanel?.offered.isEmpty != false ? .collapsed : .visible
-    }
-
-    private func showPanel(_ state: TaskSidePanel.State?) {
-        guard state != shownPanel else { return }
-        shownPanel = state
-        let offered = state?.offered ?? []
-        terminalButton.visibility = state?.isTerminalShown == nil ? .collapsed : .visible
-        ComposerParts.styleFlat(terminalButton, rest: state?.isTerminalShown == true ? WindowsTheme.selectedFill.brush : nil)
-        for (button, mode) in panelModes {
-            button.visibility = offered.contains(mode) ? .visible : .collapsed
-            let isOn = state?.mode == mode
-            ComposerParts.styleFlat(button, rest: isOn ? WindowsTheme.selectedFill.brush : nil)
-        }
-        showButtons()
+    private func offer(find: ConversationFindDoor? = nil, rail: RailFrame? = nil, panel: TaskSidePanel? = nil) {
+        self.panel = panel
+        panelButtons.show(find: find, rail: rail, panel: panel)
     }
 
     private func showHost(_ host: Host?) {

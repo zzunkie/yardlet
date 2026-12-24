@@ -73,6 +73,7 @@ final class TaskSurfacePane {
         conversation = TaskConversationPane(model: model, conversations: conversations, signIn: signIn, log: log, window: window)
         conversation.onRead = { [weak self] in self?.showAround($0) }
         conversation.onDraw = { [weak self] in self?.drawAround($0) }
+        timeline.findDoor.open = { [weak self] in _ = self?.openFind() }
         connectRail()
         connectBackgroundTasks()
         connectTerminal()

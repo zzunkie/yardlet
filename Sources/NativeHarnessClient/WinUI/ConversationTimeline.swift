@@ -75,6 +75,7 @@ final class ConversationTimeline {
     private var findGeneration = 0
     private let selection: ConversationTextSelection
     private static let longestSearch = 500
+    let findDoor = ConversationFindDoor()
     private var scrolledTo: ConversationFindScrollRequest?
     private let marks = ConversationTurnMarks()
     private let latest = ConversationLatestButton()
@@ -117,6 +118,7 @@ final class ConversationTimeline {
         marks.onMore = { [weak self] in self?.showMore() }
         marks.onChoose = { [weak self] in self?.show(turn: $0) }
         view.children.append(findBar.view)
+        findDoor.close = { [weak self] in _ = self?.find.close() }
         stack.spacing = ConversationStyle.turnSpacing
         stack.padding = Thickness(left: WindowsTheme.conversationInset, top: ConversationStyle.topPadding,
                                   right: WindowsTheme.conversationInset, bottom: ConversationStyle.bottomPadding)
@@ -181,14 +183,15 @@ final class ConversationTimeline {
         findBar.show(find)
         findGeneration += 1
         let current = findGeneration
-        let (query, active, scroll) = withObservationTracking {
-            (find.result?.query, find.activeMatch, find.scrollRequest)
+        let (isOpen, query, active, scroll) = withObservationTracking {
+            (find.isPresented, find.result?.query, find.activeMatch, find.scrollRequest)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.findGeneration == current else { return }
                 self.followFind()
             }
         }
+        findDoor.show(isOpen: isOpen)
         for element in drawn.values { element.mark(query, active: active) }
         guard scroll != scrolledTo else { return }
         scrolledTo = scroll
