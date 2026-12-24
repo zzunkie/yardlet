@@ -93,7 +93,10 @@ final class MultiHostSidebarTests: XCTestCase {
         XCTAssertFalse(offline.offersNewTask)
         XCTAssertFalse(offline.offersHostSettings)
         XCTAssertEqual(offline.sessions.map(\.title), ["Last title"])
-        XCTAssertFalse(try XCTUnwrap(layout.section(.remote("re"))).isCollapsed)
+        XCTAssertEqual(offline.connectionNote, L10n.string("Offline"))
+        let reconnecting = try XCTUnwrap(layout.section(.remote("re")))
+        XCTAssertFalse(reconnecting.isCollapsed)
+        XCTAssertEqual(reconnecting.connectionNote, L10n.string("Reconnecting…"))
         XCTAssertEqual(layout.newTaskHosts.map(\.unavailable), [nil, .offline, .reconnecting])
         XCTAssertEqual(layout.newTaskHosts.map(\.isAvailable), [true, false, false])
     }

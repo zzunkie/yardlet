@@ -590,7 +590,7 @@ final class TaskSidebar {
                     isCollapsed: section.isCollapsed, offersNewTask: section.offersNewTask)
             case let .remote(id):
                 let header = SidebarHostHeader.State(
-                    host: section.host, title: section.name, subtitle: nil, os: section.os,
+                    host: section.host, title: section.name, subtitle: section.connectionNote, os: section.os,
                     connection: section.connection, unread: section.unreadCount, attention: section.attentionCount,
                     isCollapsed: section.isCollapsed, offersNewTask: section.offersNewTask,
                     autoConnect: section.autoConnect)

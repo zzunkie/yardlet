@@ -801,13 +801,14 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Home, Search and Pinned stay on top, a paired host's pinned rows and search results carry its name and are dimmed
   while it is offline, and a search lists every host's matches in one list. Below them come This PC, with this
   computer's name under it, then each paired host (`WinUI/SidebarHosts.swift`): its mark, name and a dot (green
-  connected, orange reconnecting, gray offline), while connected how many of its tasks need attention or else how many
-  are unread, and a heading that collapses it. On hover the heading shows New task, where the host is connected and can start one, and
+  connected, orange reconnecting, gray offline), under the name Reconnecting…, Offline or Offline · Auto-connect off
+  while it isn't connected (`MultiHostSidebarProjection.Section.connectionNote`), while connected how many of its tasks
+  need attention or else how many are unread, and a heading that collapses it. On hover the heading shows New task, where the host is connected and can start one, and
   a menu: This PC's opens Settings; a paired host's has Host settings…, Open in new window, which keeps the host's own window
   (`WinUI/RemoteHostWindow.swift`), Reconnect while it is not connected, Connect automatically
   (`RemoteHostDirectory.setAutoConnect`), and Remove computer…, which asks first, closes the host's window, leaves its
-  task for Home and forgets it. An offline host starts collapsed, offers Offline · Reconnect under its name, and lists
-  its last tasks dimmed. Connect another computer… at the end opens Settings at the connection link. A paired host's
+  task for Home and forgets it. An offline host starts collapsed; unfolded, it offers Offline · Reconnect and lists
+  its last tasks dimmed. A host without tasks says No tasks yet. Connect another computer… at the end opens Settings at the connection link. A paired host's
   task opens in the main window (`WinUI/RemoteHostDetail.swift`, the host window's banner, task pane, composer and
   New task, which both windows share with one `RemoteComposerDrafts` per host), its header naming the host with its
   dot beside the harness. Each view keeps its own choice of task: the host's window follows `RemoteHostModel.selection`

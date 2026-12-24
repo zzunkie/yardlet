@@ -49,6 +49,19 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertNil(state.subtitle)
     }
 
+    func testAHostSaysUnderItsNameWhyItIsNotConnected() {
+        func note(_ connection: DesktopHostConnectionState, autoConnect: Bool = true) -> String? {
+            MultiHostSidebarProjection.Section(
+                host: .remote("studio"), name: "Studio", os: .mac, connection: connection, autoConnect: autoConnect,
+                isCollapsed: true, unreadCount: 0, attentionCount: 0, canStartTasks: true, hasHostSettings: true,
+                layout: .init(), sessions: []).connectionNote
+        }
+        XCTAssertNil(note(.connected, autoConnect: false))
+        XCTAssertEqual(note(.reconnecting), L10n.string("Reconnecting…"))
+        XCTAssertEqual(note(.offline), L10n.string("Offline"))
+        XCTAssertEqual(note(.offline, autoConnect: false), L10n.string("Offline · Auto-connect off"))
+    }
+
     func testTheActivityListNamesTheTaskAndItsPlace() throws {
         let unread = session("Read me", minutesAgo: 5, unread: true), seen = session("Seen", minutesAgo: 6)
         let kept = TaskAttentionProjection.places(of: [seen, unread], details: [:], shellBusy: [], kept: [:])

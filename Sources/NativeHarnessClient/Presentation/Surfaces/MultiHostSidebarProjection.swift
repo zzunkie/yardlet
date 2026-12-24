@@ -81,6 +81,14 @@ enum MultiHostSidebarProjection {
         var offersHostSettings: Bool { hasHostSettings && isConnected }
         var hostBadge: String? { host == .local ? nil : name }
 
+        var connectionNote: String? {
+            switch connection {
+            case .connected: nil
+            case .reconnecting: L10n.string("Reconnecting…")
+            case .offline: autoConnect ? L10n.string("Offline") : L10n.string("Offline · Auto-connect off")
+            }
+        }
+
         func key(for session: SessionRecord) -> DesktopTaskKey {
             DesktopTaskKey(host: host, sessionID: session.id)
         }

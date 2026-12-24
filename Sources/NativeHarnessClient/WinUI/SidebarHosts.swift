@@ -243,10 +243,12 @@ final class SidebarHostHeader {
         counts.fontWeight = UWP.FontWeight(weight: needsAttention ? 600 : 400)
         counts.foreground = (needsAttention ? SidebarStyle.orange : WindowsTheme.secondaryText).brush
         newTask.visibility = state.offersNewTask ? .visible : .collapsed
-        offline.visibility = state.connection == .offline ? .visible : .collapsed
+        offline.visibility = state.connection == .offline && !state.isCollapsed ? .visible : .collapsed
 
         var spoken = [state.title] + (state.subtitle.map { [$0] } ?? [])
-        if let connection = state.connection { spoken.append(SidebarHostStyle.connectionName(connection)) }
+        if state.subtitle == nil, let connection = state.connection {
+            spoken.append(SidebarHostStyle.connectionName(connection))
+        }
         if state.attention > 0 { spoken.append(L10n.format("%lld need attention", state.attention)) }
         if state.unread > 0 { spoken.append(L10n.format("%lld unread", state.unread)) }
         let label = spoken.joined(separator: ", ")
@@ -271,6 +273,7 @@ final class SidebarHostSection {
     let header = SidebarHostHeader()
     let body: SidebarTaskBody
     let hasActions: Bool
+    private let empty = SidebarStyle.label(L10n.string("No tasks yet"), size: SidebarStyle.titleFontSize)
 
     init(id: String, actions: TaskActions?, disclosure: SidebarDisclosureStore) {
         self.id = id
@@ -279,12 +282,17 @@ final class SidebarHostSection {
                                isUnderHost: true)
         view.children.append(header.view)
         view.children.append(body.view)
+        empty.margin = Thickness(left: SidebarStyle.rowInset + SidebarStyle.gutterWidth, top: 6, right: 8, bottom: 6)
+        view.children.append(empty)
     }
 
     func show(_ state: SidebarHostHeader.State, body drawing: SidebarTaskBody.Drawing) {
         header.show(state)
         body.view.visibility = state.isCollapsed ? .collapsed : .visible
         body.view.opacity = state.connection == .offline ? 0.55 : 1
+        let hasRows = drawing.layout.chats != nil || !drawing.layout.sections.isEmpty || !drawing.layout.states.isEmpty
+        empty.visibility = state.isCollapsed || hasRows ? .collapsed : .visible
+        empty.opacity = body.view.opacity
         body.offersNewTask = state.offersNewTask
         body.draw(drawing)
     }
