@@ -161,7 +161,7 @@ struct RemoteUploadStore {
         guard !cleaned.isEmpty else { return "file" }
         guard cleaned.count > 120 || cleaned.utf8.count > 200 else { return cleaned }
         let ext = (cleaned as NSString).pathExtension
-        let keep = ext.isEmpty || ext.count > 16 ? "" : "." + ext
+        let keep = ext.isEmpty || ext.count > 16 || ext.utf8.count > 100 ? "" : "." + ext
         var stem = String(cleaned.dropLast(keep.count).prefix(120 - keep.count))
         while stem.utf8.count + keep.utf8.count > 200 { stem.removeLast() }
         return stem.isEmpty ? "file" + keep : stem + keep

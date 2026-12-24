@@ -351,6 +351,15 @@ final class WindowsRemoteFilesTests: XCTestCase {
         XCTAssertEqual(text, #"tool …/a.txt C:\work\shop\b.txt …/c.txt"#)
     }
 
+    func testAnUploadsNameMayHaveAnEndingOfManyBytes() {
+        let marks = String(repeating: "\u{0301}", count: 200)
+        for name in ["photo.a" + marks, "." + marks, "e" + marks + ".a" + marks, String(repeating: "각", count: 100) + ".각각"] {
+            let safe = RemoteUploadStore.safeName(name)
+            XCTAssertFalse(safe.isEmpty)
+            XCTAssertLessThanOrEqual(safe.utf8.count, 200)
+        }
+    }
+
     private func makeJunction(_ link: URL, to target: URL) throws {
         let process = Process()
         process.executableURL = URL(filePath: ProcessInfo.processInfo.environment["ComSpec"] ?? #"C:\Windows\System32\cmd.exe"#)
