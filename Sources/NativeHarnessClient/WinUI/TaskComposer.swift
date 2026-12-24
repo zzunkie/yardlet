@@ -173,7 +173,7 @@ final class TaskComposer {
             self.textChanged()
             return self.commandList.take(key) || self.mentionList.take(key)
         }
-        ComposerKeys.prepare(field, list: lists,
+        ComposerKeys.prepare(field, isMarkdown: { [weak self] in self?.card.isShellMode == false }, list: lists,
                              send: { [weak self] in self?.enter() },
                              alternate: { [weak self] in self?.alternate() ?? false },
                              escape: { [weak self] in self?.escape() ?? false })

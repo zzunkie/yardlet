@@ -187,7 +187,7 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         case .help: .init(.window, "Yardlet Help", Chord(0x70))
         case .newTask: .init(.window, "New task", .letter("N"))
         case .newWindow: .init(.window, "New window", .letter("N", shift: true))
-        case .toggleSidebar: .init(.window, "Show sidebar", .letter("B"), Chord(0xDC, control: true))
+        case .toggleSidebar: .init(.window, "Show sidebar", Chord(0xDC, control: true), .letter("B"))
         case .searchTasks: .init(.window, "Search tasks", .letter("F", shift: true))
         case .previousTask: .init(.window, "Previous task", Chord(0xDB, control: true, shift: true))
         case .nextTask: .init(.window, "Next task", Chord(0xDD, control: true, shift: true))

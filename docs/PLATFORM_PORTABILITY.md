@@ -273,8 +273,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   conversation, moves to the settings search while Settings is shown, and otherwise shows the sidebar and moves to its
   search, as Ctrl+Shift+F does everywhere. F3 and Shift+F3 go to the next and previous match. With the keyboard in an
   open file's text, all three search that file (`WinUI/FileFind.swift`). Ctrl+S saves the file the side panel shows, and
-  Ctrl+W closes its tab while the keyboard is in it. Ctrl+K opens the command palette. Ctrl+B or Ctrl+\ hides
-  or shows the sidebar. Ctrl+1 returns to the conversation alone, Ctrl+2 opens or closes Review, Ctrl+3 the terminal, Ctrl+4 the browser and Ctrl+Alt+B the side
+  Ctrl+W closes its tab while the keyboard is in it. Ctrl+K opens the command palette. Ctrl+\, or Ctrl+B outside a
+  message box, hides or shows the sidebar. Ctrl+1 returns to the conversation alone, Ctrl+2 opens or closes Review, Ctrl+3 the terminal, Ctrl+4 the browser and Ctrl+Alt+B the side
   panel, Alt+1 to Alt+9 open the pinned rows, the Mac's Control+1 to 9, and F1 opens Yardlet Help. A host's window takes
   the same keys, except Ctrl+, and the model
   menu's, with its own tasks while one is shown; F2 and Ctrl+Shift+U only where the host lets this computer change
@@ -318,7 +318,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   docs/NATIVE_SESSION_STORAGE.md, "Continuing after a task folder is removed"). The composer redraws its controls
   only when what they show changes, not for every event a turn streams. As in the Mac's composer and the harnesses'
   own apps, Enter sends and Shift+Enter starts a new line, unless Send shortcut in Settings asks for Ctrl+Enter, always
-  or for a text of more than one line (`WinUI/ComposerKeys.swift`); New task has the same field
+  or for a text of more than one line (`WinUI/ComposerKeys.swift`). The Mac's Markdown keys work in every message box
+  (`WinUI/ComposerMarkdownKeys.swift` over the shared `ComposerMarkdown`): Ctrl+B, Ctrl+I and Ctrl+E mark bold, italic
+  and code, a new line goes on with a list, Backspace after a marker removes it, and Tab and Shift+Tab indent a list and
+  leave the box anywhere else; each is one step to undo, and none runs while a word is being composed or in shell mode.
+  The Mac's live styling needs a rich text box and is not there. New task has the same field
   and Send, and a host's window the same card and chips (`WinUI/RemoteComposer.swift`). New task, under Home (`WinUI/NewTaskPane.swift`), is the Mac's home and starts a task
   as the Mac's does, from the Mac's home draft. Over it are the projects as the Mac's home lists them
   (`WinUI/NewTaskHomeListsView.swift`, from the engine's `NewTaskHomeListsProjection` and `NewTaskHomeListsLayout` over
