@@ -187,10 +187,8 @@ enum SidePanelParts {
         stack.verticalAlignment = .center
         let ring = ConversationStyle.spinner(size: 18)
         ring.horizontalAlignment = .center
+        try? AutomationProperties.setName(ring, title)
         stack.children.append(ring)
-        let words = ConversationStyle.text(title, size: ConversationStyle.captionSize, tone: .secondary, selectable: false)
-        words.textAlignment = .center
-        stack.children.append(words)
         return stack
     }
 }

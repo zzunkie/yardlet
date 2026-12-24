@@ -13,7 +13,7 @@ enum TaskSideDetail: Equatable {
         return title.isEmpty ? L10n.string(isOutput ? "Background terminal" : "Subagent") : title
     }
 
-    var symbol: String { isOutput ? "terminal" : "bubble.left.and.bubble.right" }
+    var symbol: String { isOutput ? "terminal" : "person.2" }
 
     private var isOutput: Bool {
         switch self {

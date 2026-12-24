@@ -44,6 +44,7 @@ final class ChildConversationPane {
             view.rowDefinitions.append(row)
         }
         note.visibility = .collapsed
+        note.textAlignment = .center
         try? AutomationProperties.setLiveSetting(note, .polite)
         view.children.append(note)
         try? Grid.setRow(slot, 1)

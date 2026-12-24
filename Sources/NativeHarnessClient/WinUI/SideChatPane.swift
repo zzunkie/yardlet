@@ -12,7 +12,7 @@ final class SideChatPane {
     private let log: QAEventLog
     private let identity = StackPanel()
     private let slot = Border()
-    private let start = Button()
+    private lazy var start = ConversationStyle.grayButton(L10n.string("Side chat")) { [weak self] in self?.open() }
     private var startHolder: StackPanel?
     private var parentID: SessionRecord.ID?
     private var asking: Set<SessionRecord.ID> = []
@@ -32,13 +32,11 @@ final class SideChatPane {
         }
         identity.orientation = .horizontal
         identity.spacing = 6
-        identity.margin = Thickness(left: 14, top: 6, right: 14, bottom: 6)
+        identity.margin = Thickness(left: 20, top: 6, right: 20, bottom: 6)
         view.children.append(identity)
         try? Grid.setRow(slot, 1)
         view.children.append(slot)
-        ComposerParts.styleFlat(start)
         start.horizontalAlignment = .center
-        start.click.addHandler { [weak self] _, _ in self?.open() }
         view.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
         conversation.onResume = { [weak self] in self?.markRead() }
     }
@@ -115,7 +113,8 @@ final class SideChatPane {
         start.content = title
         try? AutomationProperties.setName(start, title)
         startHolder?.children.clear()
-        let stack = SidePanelParts.emptyState(title: L10n.string("Side chat"), detail: reading.error, glyph: "\u{E8F2}")
+        let stack = reading.error.map { SidePanelParts.emptyState(title: $0, detail: nil, glyph: nil) } ?? StackPanel()
+        stack.verticalAlignment = .center
         stack.children.append(start)
         startHolder = stack
         return stack
