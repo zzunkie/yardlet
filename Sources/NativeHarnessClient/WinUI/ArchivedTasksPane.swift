@@ -7,40 +7,42 @@ import WinUI
 @MainActor
 final class ArchivedTasksPane {
     let view = Grid()
+    let list: ArchivedTaskList
+    var onOpen: () -> Void = {}
+    var onGone: () -> Void = {}
     var onUnarchived: (SessionRecord.ID) -> Void = { _ in }
     private let model: AppModel
     private let log: QAEventLog
-    private let search = TextBox()
-    private let list = SidebarList()
-    private let status = TextBlock()
     private let timeline = ConversationTimeline()
+    private let refusal = ConversationStyle.text("", size: ConversationStyle.calloutSize, tone: .secondary)
     private let note = Border()
-    private let noteWords = TextBlock()
-    private let unarchive = Button()
-    private var query = ""
-    private var shownRows: [Row]?
-    private var reading: ArchivedTaskReading?
+    private let ring = ConversationStyle.spinner(size: 16)
+    private var unarchive = Button()
+    private(set) var reading: ArchivedTaskReading?
+    private var opening: SessionRecord.ID?
     private var cache = ConversationProjectionCache()
+    private var isShown = false
     private var listGeneration = 0
     private var readingGeneration = 0
-
-    private struct Row: Equatable {
-        var record: ArchivedSessionRecord
-        var project: String
-        var isRestoring: Bool
-    }
 
     init(model: AppModel, log: QAEventLog) {
         self.model = model
         self.log = log
-        SidebarStyle.columns(view, [SidebarStyle.pixels(320), SidebarStyle.star])
-        view.children.append(makeList())
-        let preview = makePreview()
-        try? Grid.setColumn(preview, 1)
-        view.children.append(preview)
+        let doors = Doors()
+        list = ArchivedTaskList { doors.pane?.open($0) }
+        doors.pane = self
+        list.onUnarchive = { [weak self] in self?.restore($0, opens: false) }
+        makePage()
     }
 
+    private final class Doors {
+        weak var pane: ArchivedTasksPane?
+    }
+
+    var title: String? { reading?.session.title }
+
     func show() {
+        isShown = true
         follow()
         Task {
             await model.loadArchivedTasks()
@@ -48,92 +50,60 @@ final class ArchivedTasksPane {
         }
     }
 
-    private func makeList() -> FrameworkElement {
-        let frame = Border()
-        frame.borderBrush = WindowsTheme.separator.brush
-        frame.borderThickness = Thickness(left: 0, top: 0, right: 1, bottom: 0)
-        let column = Grid()
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
-            let row = RowDefinition()
-            row.height = height
-            column.rowDefinitions.append(row)
-        }
-        let title = TextBlock()
-        title.text = L10n.string("Archived tasks")
-        title.fontSize = 20
-        title.fontWeight = UWP.FontWeight(weight: 600)
-        title.foreground = WindowsTheme.text.brush
-        title.margin = Thickness(left: 16, top: 20, right: 16, bottom: 10)
-        column.children.append(title)
-        let searchRow = SearchRow.style(search, words: L10n.string("Search archived tasks"), fill: WindowsTheme.searchFill)
-        searchRow.margin = Thickness(left: 12, top: 0, right: 12, bottom: 8)
-        search.textChanged.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            let words = self.search.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard words != self.query else { return }
-            self.query = words
-            self.follow()
-        }
-        try? Grid.setRow(searchRow, 1)
-        column.children.append(searchRow)
-        let scroller = ScrollViewer()
-        scroller.verticalScrollBarVisibility = .auto
-        scroller.horizontalScrollBarVisibility = .disabled
-        let stack = StackPanel()
-        stack.padding = Thickness(left: 4, top: 0, right: 4, bottom: 12)
-        status.fontSize = 12
-        status.foreground = WindowsTheme.secondaryText.brush
-        status.textWrapping = .wrap
-        status.margin = Thickness(left: 12, top: 4, right: 12, bottom: 8)
-        stack.children.append(status)
-        try? AutomationProperties.setName(list.view, L10n.string("Archived tasks"))
-        list.onPick = { [weak self] key in self?.open(key) }
-        stack.children.append(list.view)
-        scroller.content = stack
-        try? Grid.setRow(scroller, 2)
-        column.children.append(scroller)
-        frame.child = column
-        return frame
+    func hide() {
+        isShown = false
+        listGeneration += 1
+        list.clearSearch()
+        close()
     }
 
-    private func makePreview() -> FrameworkElement {
-        let column = Grid()
-        for height in [SidebarStyle.star, SidebarStyle.auto] {
-            let row = RowDefinition()
-            row.height = height
-            column.rowDefinitions.append(row)
-        }
-        column.children.append(timeline.view)
+    func close() {
+        guard reading != nil else { return }
+        reading = nil
+        readingGeneration += 1
+        timeline.loadEarlier = nil
+        timeline.show(nil, conversationID: nil, placeholder: nil)
+        if isShown { follow() }
+    }
+
+    private func makePage() {
+        MailParts.rows(view, [SidebarStyle.star, SidebarStyle.auto])
+        view.children.append(timeline.view)
+        refusal.textAlignment = .center
+        refusal.horizontalAlignment = .center
+        refusal.verticalAlignment = .center
+        refusal.maxWidth = 380
+        refusal.margin = Thickness(left: 16, top: 16, right: 16, bottom: 16)
+        refusal.visibility = .collapsed
+        view.children.append(refusal)
+        note.background = WindowsTheme.input.brush
         note.borderBrush = WindowsTheme.separator.brush
-        note.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
-        note.padding = Thickness(left: 20, top: 12, right: 16, bottom: 12)
+        note.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        note.cornerRadius = ConversationStyle.corners(WindowsTheme.composerCornerRadius)
+        note.padding = Thickness(left: 14, top: 10, right: 10, bottom: 10)
+        WindowsTheme.conversationColumn(note, top: 6, bottom: 16)
         let bar = Grid()
-        bar.columnSpacing = 12
+        bar.columnSpacing = 10
         SidebarStyle.columns(bar, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         let mark = SidebarStyle.glyph("\u{E7B8}", size: 14, color: WindowsTheme.secondaryText)
         mark.verticalAlignment = .center
         bar.children.append(mark)
-        noteWords.text = L10n.string("This task is archived. Unarchive it to keep working in it.")
-        noteWords.fontSize = 13
-        noteWords.foreground = WindowsTheme.text.brush
-        noteWords.textWrapping = .wrap
-        noteWords.verticalAlignment = .center
-        try? Grid.setColumn(noteWords, 1)
-        bar.children.append(noteWords)
-        unarchive.content = L10n.string("Unarchive")
-        unarchive.verticalAlignment = .center
-        unarchive.click.addHandler { [weak self] _, _ in
-            guard let record = self?.reading?.record else { return }
-            self?.restore(record)
+        let words = ConversationStyle.text(L10n.string("This task is archived. Unarchive it to keep working in it."),
+                                           size: ConversationStyle.calloutSize, selectable: false)
+        words.verticalAlignment = .center
+        try? Grid.setColumn(words, 1)
+        bar.children.append(words)
+        unarchive = ConversationStyle.grayButton(L10n.string("Unarchive")) { [weak self] in
+            if let record = self?.reading?.record { self?.restore(record, opens: true) }
         }
-        try? Grid.setColumn(unarchive, 2)
-        bar.children.append(unarchive)
+        ring.visibility = .collapsed
+        let end = ConversationStyle.row([ring, unarchive], spacing: 10)
+        end.verticalAlignment = .center
+        try? Grid.setColumn(end, 2)
+        bar.children.append(end)
         note.child = bar
-        note.visibility = .collapsed
         try? Grid.setRow(note, 1)
-        column.children.append(note)
-        timeline.show(nil, conversationID: nil, placeholder: L10n.string("Choose a task"))
-        return column
+        view.children.append(note)
     }
 
     private func follow() {
@@ -143,134 +113,34 @@ final class ArchivedTasksPane {
             (model.store.archivedSessions, model.archivedTaskError, model.unarchivingSessionIDs)
         } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self, self.listGeneration == current else { return }
+                guard let self, self.isShown, self.listGeneration == current else { return }
                 self.follow()
             }
         }
-        let rows = Self.matches(archived ?? [], query: query, projectName: { model.projects.displayName(for: $0) })
-            .map { Row(record: $0, project: model.projects.displayName(for: $0.session), isRestoring: restoring.contains($0.id)) }
-        if let error {
-            status.text = error
-        } else if archived == nil {
-            status.text = L10n.string("Loading archived tasks…")
-        } else if rows.isEmpty {
-            status.text = L10n.string(query.isEmpty ? "No archived tasks." : "No matching archived tasks.")
-        } else {
-            status.text = ""
-        }
-        status.visibility = status.text.isEmpty ? .collapsed : .visible
-        if let reading {
-            let isRestoring = restoring.contains(reading.record.id)
+        if let record = reading?.record {
+            let isRestoring = restoring.contains(record.id)
             unarchive.isEnabled = !isRestoring
-            if archived?.contains(where: { $0.id == reading.record.id }) == false, !isRestoring { close() }
+            ring.isActive = isRestoring
+            ring.visibility = isRestoring ? .visible : .collapsed
+            if archived?.contains(where: { $0.id == record.id }) == false, !isRestoring, opening != record.id { return onGone() }
         }
-        guard rows != shownRows else { return }
-        shownRows = rows
-        list.empty()
-        list.fill(rows.map { (key: $0.record.id.uuidString, item: item($0)) })
-        list.choose(reading?.record.id.uuidString)
+        let projects = Dictionary((archived ?? []).map { ($0.id, model.projects.displayName(for: $0.session)) },
+                                  uniquingKeysWith: { first, _ in first })
+        list.show(.init(records: archived, projects: projects, problem: error, restoring: restoring, shown: reading?.record.id))
     }
 
-    static func matches(_ archived: [ArchivedSessionRecord], query: String,
-                        projectName: (SessionRecord) -> String) -> [ArchivedSessionRecord] {
-        let query = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !query.isEmpty else { return archived }
-        return archived.filter { record in
-            ([record.session.title, projectName(record.session), record.session.harness.displayName]
-                + record.session.previousTitles)
-                .contains { $0.localizedCaseInsensitiveContains(query) }
-        }
-    }
-
-    private func item(_ row: Row) -> SidebarItem {
-        let session = row.record.session
-        let grid = Grid()
-        grid.height = 44
-        grid.columnSpacing = 8
-        SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth - 8), SidebarStyle.star, SidebarStyle.auto])
-        let item = ListViewItem()
-        let plate = SidebarList.shape(item, around: grid)
-        if let icon = HarnessIcon.element(for: session.harness, size: 14) {
-            icon.horizontalAlignment = .center
-            icon.verticalAlignment = .center
-            grid.children.append(icon)
-        }
-        let words = StackPanel()
-        words.verticalAlignment = .center
-        words.spacing = 1
-        words.children.append(SidebarStyle.label(session.title, size: SidebarStyle.titleFontSize, color: WindowsTheme.text))
-        words.children.append(SidebarStyle.label("\(row.project) · \(session.harness.displayName)", size: 11))
-        try? Grid.setColumn(words, 1)
-        grid.children.append(words)
-        let end = row.isRestoring ? Self.ring() : unarchiveButton(for: row.record, on: item)
-        end.verticalAlignment = .center
-        try? Grid.setColumn(end, 2)
-        grid.children.append(end)
-        item.content = grid
-        try? AutomationProperties.setName(item, "\(session.title), \(session.harness.displayName)")
-        let help = [session.title, session.harness.displayName, session.workspaceURL.nativePath]
-        try? ToolTipService.setToolTip(item, help.joined(separator: "\n"))
-        SidePanelParts.offerMenu(on: item) { [weak self] in self?.menu(for: row.record) }
-        return SidebarItem(view: item, plate: plate)
-    }
-
-    private static func ring() -> FrameworkElement {
-        let ring = ProgressRing()
-        ring.isActive = true
-        ring.minWidth = 0
-        ring.minHeight = 0
-        ring.width = 14
-        ring.height = 14
-        return ring
-    }
-
-    private func unarchiveButton(for record: ArchivedSessionRecord, on item: ListViewItem) -> FrameworkElement {
-        let button = ConversationStyle.grayButton(L10n.string("Unarchive")) { [weak self] in self?.restore(record) }
-        button.fontSize = 11
-        button.padding = Thickness(left: 7, top: 2, right: 7, bottom: 3)
-        button.minHeight = 0
-        button.visibility = .collapsed
-        try? AutomationProperties.setName(button, L10n.format("Unarchive %@", record.session.title))
-        item.pointerEntered.addHandler { _, _ in button.visibility = .visible }
-        item.pointerExited.addHandler { _, _ in button.visibility = .collapsed }
-        return button
-    }
-
-    private func menu(for record: ArchivedSessionRecord) -> MenuFlyout {
-        let menu = MenuFlyout()
-        menu.items.append(TaskActions.item(L10n.string("Open")) { [weak self] in
-            let key = record.id.uuidString
-            self?.open(key)
-            self?.list.choose(key)
-        })
-        let restore = TaskActions.item(L10n.string("Unarchive")) { [weak self] in self?.restore(record) }
-        restore.isEnabled = !model.unarchivingSessionIDs.contains(record.id)
-        menu.items.append(restore)
-        return menu
-    }
-
-    private func open(_ key: String) {
-        guard let record = shownRows?.first(where: { $0.record.id.uuidString == key })?.record,
-              reading?.record.id != record.id else { return }
+    private func open(_ record: ArchivedSessionRecord) {
+        guard reading?.record.id != record.id else { return }
         let reading = ArchivedTaskReading(record: record)
         self.reading = reading
         cache = ConversationProjectionCache()
-        note.visibility = .visible
-        unarchive.isEnabled = !model.unarchivingSessionIDs.contains(record.id)
         try? AutomationProperties.setName(unarchive, L10n.format("Unarchive %@", record.session.title))
         timeline.workspaceURL = record.session.workspaceURL
-        log.write("archived task shown: \(record.session.title)")
+        log.write("archived task shown")
         Task { await model.readArchivedConversation(reading) }
         followReading()
-    }
-
-    private func close() {
-        reading = nil
-        readingGeneration += 1
-        note.visibility = .collapsed
-        list.choose(nil)
-        timeline.loadEarlier = nil
-        timeline.show(nil, conversationID: nil, placeholder: L10n.string("Choose a task"))
+        onOpen()
+        follow()
     }
 
     private func followReading() {
@@ -295,36 +165,33 @@ final class ArchivedTasksPane {
             timeline.loadEarlier = nil
         }
         let id = "archived:" + session.id.uuidString
-        switch outcome {
+        refusal.text = switch outcome {
         case .unsupported:
-            timeline.show(nil, conversationID: id, placeholder: L10n.format(
-                "Yardlet can't show archived %@ conversations. Unarchive the task to open it.", session.harness.displayName))
+            L10n.format("Yardlet can't show archived %@ conversations. Unarchive the task to open it.", session.harness.displayName)
         case .unavailable:
-            timeline.show(nil, conversationID: id, placeholder: L10n.format(
-                "This conversation could not be read from %@'s history.", session.harness.displayName))
-        case .reading, .shown:
-            let presentation = codex.map { cache.codex($0, workspaceURL: session.workspaceURL, historySelection: nil) }
-                ?? cache.transcript(transcript, harness: session.harness, status: .ready,
-                                    latestTurnIsComplete: session.completionState == .completed,
-                                    latestTurnWasCutOff: session.completionState == .interrupted)
-            timeline.show(presentation, conversationID: id, isLoading: outcome == .reading)
+            L10n.format("This conversation could not be read from %@'s history.", session.harness.displayName)
+        case .reading, .shown: ""
         }
+        refusal.visibility = refusal.text.isEmpty ? .collapsed : .visible
+        timeline.view.visibility = refusal.text.isEmpty ? .visible : .collapsed
+        guard refusal.text.isEmpty else { return timeline.show(nil, conversationID: id, placeholder: nil) }
+        let presentation = codex.map { cache.codex($0, workspaceURL: session.workspaceURL, historySelection: nil) }
+            ?? cache.transcript(transcript, harness: session.harness, status: .ready,
+                                latestTurnIsComplete: session.completionState == .completed,
+                                latestTurnWasCutOff: session.completionState == .interrupted)
+        timeline.show(presentation, conversationID: id, isLoading: outcome == .reading)
     }
 
-    private func restore(_ record: ArchivedSessionRecord) {
-        if reading?.record.id == record.id { unarchive.isEnabled = false }
-        log.write("unarchive: \(record.session.title)")
+    private func restore(_ record: ArchivedSessionRecord, opens: Bool) {
+        log.write("unarchive\(opens ? " and open" : "")")
+        if opens { opening = record.id }
         Task {
             await model.unarchive(record)
-            let isShown = reading?.record.id == record.id
-            guard model.store.sessions.contains(where: { $0.id == record.id }) else {
-                if isShown { unarchive.isEnabled = true }
-                return
-            }
-            log.write("unarchived: \(record.session.title)")
-            guard isShown else { return }
-            close()
-            onUnarchived(record.id)
+            let isBack = model.store.sessions.contains { $0.id == record.id }
+            log.write(isBack ? "unarchived" : "unarchive failed")
+            guard opens else { return }
+            opening = nil
+            if isBack { onUnarchived(record.id) }
         }
     }
 }

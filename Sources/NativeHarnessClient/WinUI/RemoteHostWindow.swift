@@ -20,6 +20,8 @@ final class RemoteHostWindow {
     private var detail: RemoteHostDetail?
     private var sidebar: TaskSidebar?
     private var column: SidebarColumn?
+    private var archive: RemoteHostArchivePane?
+    private var taskBesideArchive: String?
     private var header: TaskHeader?
     private var chrome: WindowChrome?
     private var splitter: SidebarSplitter?
@@ -53,6 +55,7 @@ final class RemoteHostWindow {
             drafts.save()
             detail?.leaveMail()
             detail?.hide()
+            archive?.hide()
             model.unfollowHostSummary()
             onClose?()
             Task { @MainActor in withExtendedLifetime(self) {} }
@@ -92,11 +95,16 @@ final class RemoteHostWindow {
                                       window: activity, windowHandle: windowHandle)
         detail.drag = drag
         detail.column = column
-        detail.onUnpaired = { [weak self] in self?.splitter?.isAvailable = false }
+        detail.onUnpaired = { [weak self] in
+            self?.closeArchive()
+            self?.splitter?.isAvailable = false
+        }
         detail.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
         detail.onUpdate = { [weak self] shown in
             self?.markSelection(shown)
-            self?.tabs.note(Self.item(shown.selection), isCovered: shown.place != nil)
+            self?.keepArchive(beside: shown)
+            self?.tabs.note(Self.item(shown.selection), isCovered: shown.place != nil,
+                            offersForward: shown.place != .mail && shown.place != .calendar)
             self?.header?.show(shown.session, panel: self?.detail?.panel, rail: self?.detail?.railFrame,
                                find: self?.detail?.findDoor)
         }
@@ -237,7 +245,28 @@ final class RemoteHostWindow {
         detail?.showSettings(section)
     }
 
-    func showArchived() { detail?.show(.archived) }
+    func showArchived() {
+        guard model.taskActions, let detail, let column else { return }
+        let pane = archive ?? RemoteHostArchivePane(model: model, log: log)
+        archive = pane
+        pane.list.page.onBack = { [weak self] in self?.closeArchive(returns: true) }
+        pane.list.page.onReplaced = { [weak self] in self?.archive?.hide() }
+        detail.leavePlace()
+        taskBesideArchive = detail.selection.taskID
+        pane.show()
+        column.show(pane.list.page)
+    }
+
+    private func closeArchive(returns: Bool = false) {
+        guard let archive else { return }
+        column?.close(archive.list.page, returns: returns)
+        archive.hide()
+    }
+
+    private func keepArchive(beside shown: RemoteHostDetail.Shown) {
+        let opensTask = shown.selection.taskID.map { $0 != taskBesideArchive } ?? false
+        if shown.place != nil || opensTask { closeArchive() }
+    }
 
     func showAccounts(of harness: HarnessKind?) { detail?.showAccounts(of: harness) }
 
@@ -313,7 +342,6 @@ final class RemoteHostWindow {
         case (.calendar?, _): .calendar
         case (.schedules?, _): .schedules
         case (.settings?, _): .settings
-        case (.archived?, _): .archived
         case (nil, .newTask): .home
         case let (nil, .task(id)): .task(RemoteSidebarMirror.sessionID(for: id))
         default: nil

@@ -52,7 +52,6 @@ final class RemoteHostDetail {
     private var calendar: CalendarPane?
     private var schedules: SchedulesPane?
     private var settings: RemoteHostSettingsPane?
-    private var archive: RemoteHostArchivePane?
     private var over: (place: Place, selection: RemoteHostModel.Selection)?
     private let refusal = Border()
     private let doors: Doors
@@ -68,7 +67,6 @@ final class RemoteHostDetail {
         case calendar
         case schedules
         case settings
-        case archived
 
         var needsMailAndCalendar: Bool { self == .mail || self == .calendar }
 
@@ -78,7 +76,6 @@ final class RemoteHostDetail {
             case .calendar: L10n.string("Calendar")
             case .schedules: L10n.string("Scheduled tasks")
             case .settings: L10n.string("Settings")
-            case .archived: L10n.string("Archived tasks")
             }
         }
     }
@@ -258,7 +255,6 @@ final class RemoteHostDetail {
         case .calendar: model.calendar.isEnabled
         case .schedules: model.offersSchedules
         case .settings: model.offersHostSettings
-        case .archived: model.taskActions
         }
     }
 
@@ -377,8 +373,7 @@ final class RemoteHostDetail {
     func openFind() -> Bool {
         if showing == .place(.mail) { mail?.focusSearch() }
         if showing == .place(.settings) { settings?.focusSearch() }
-        if showing == .place(.archived) { archive?.focusSearch() }
-        let searches: [Showing] = [.place(.mail), .place(.settings), .place(.archived)]
+        let searches: [Showing] = [.place(.mail), .place(.settings)]
         return showing.map(searches.contains) == true || showing == .task && pane.openFind()
     }
 
@@ -484,8 +479,6 @@ final class RemoteHostDetail {
             if let schedules { column?.close(schedules.list) }
         case .place(.settings):
             settings?.hide()
-        case .place(.archived):
-            archive?.hide()
         default:
             break
         }
@@ -523,11 +516,6 @@ final class RemoteHostDetail {
             column?.show(pane.list)
         case .settings:
             let pane = settingsPane
-            body.child = pane.view
-            pane.show()
-        case .archived:
-            let pane = archive ?? RemoteHostArchivePane(model: model, log: log)
-            archive = pane
             body.child = pane.view
             pane.show()
         }

@@ -10,6 +10,7 @@ final class SidebarPage {
     let foot = Border()
     var onBack: () -> Void = {}
     var onReplaced: () -> Void = {}
+    var onNearEnd: () -> Void = {}
     var chosenRow: () -> Control? = { nil }
     var search: TextBox?
     fileprivate(set) var hasKeyboard = false
@@ -17,6 +18,7 @@ final class SidebarPage {
     private var backRow = Button()
 
     static let rowHeight: Double = 32
+    private static let near = 600.0
 
     init(_ place: SidebarPlace, title: String, list: FrameworkElement) {
         self.place = place
@@ -30,10 +32,12 @@ final class SidebarPage {
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.content = list
+        scroller.viewChanged.addHandler { [weak self] _, _ in self?.moved() }
+        scroller.sizeChanged.addHandler { [weak self] _, _ in self?.moved() }
+        list.sizeChanged.addHandler { [weak self] _, _ in self?.moved() }
         try? Grid.setRow(scroller, 1)
         view.children.append(scroller)
         foot.borderBrush = WindowsTheme.separator.brush
-        foot.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
         foot.padding = Thickness(left: 0, top: 5, right: 0, bottom: 5)
         foot.visibility = .collapsed
         try? Grid.setRow(foot, 2)
@@ -47,8 +51,14 @@ final class SidebarPage {
         }
     }
 
-    func show(foot content: FrameworkElement) {
+    private func moved() {
+        guard scroller.viewportHeight > 0, scroller.verticalOffset > scroller.scrollableHeight - Self.near else { return }
+        onNearEnd()
+    }
+
+    func show(foot content: FrameworkElement, underLine: Bool = true) {
         foot.child = content
+        foot.borderThickness = Thickness(left: 0, top: underLine ? 1 : 0, right: 0, bottom: 0)
         foot.visibility = .visible
     }
 

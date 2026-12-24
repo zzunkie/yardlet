@@ -55,6 +55,7 @@ final class MainWindow {
     private var pickerChosen: DesktopHostID?
     private var settings: SettingsPane?
     private var archived: ArchivedTasksPane?
+    private let archivedTitle = SidebarStyle.label("", size: SidebarStyle.titleFontSize, color: WindowsTheme.text)
     private var schedules: SchedulesPane?
     private var isShowingSchedules = false
     private var mail: MailPane?
@@ -199,6 +200,11 @@ final class MainWindow {
         titles.children.append(header.view)
         titles.children.append(splitTitle.view)
         titles.children.append(agentTitle.view)
+        archivedTitle.fontWeight = UWP.FontWeight(weight: 500)
+        archivedTitle.margin = Thickness(left: 12, top: 0, right: 12, bottom: 0)
+        archivedTitle.isHitTestVisible = false
+        archivedTitle.visibility = .collapsed
+        titles.children.append(archivedTitle)
         let chrome = WindowChrome(header: titles, leading: history.view) { [weak self, weak header] in
             guard let self else { return [] }
             let titles = self.showsTabs ? self.tabRow.interactive
@@ -355,6 +361,7 @@ final class MainWindow {
         case let .remoteTask(hostID, id):
             showRemoteTask(hostID, id: id)
         case .settings:
+            closeArchived()
             leaveRemote()
             stopPicker()
             leaveHome()
@@ -363,14 +370,9 @@ final class MainWindow {
             pane.show()
             log.write("showing settings")
         case .archived:
-            leaveRemote()
-            stopPicker()
-            leaveHome()
-            let pane = archived ?? makeArchived()
-            showOther(pane.view)
-            pane.show()
-            log.write("showing archived tasks")
+            showArchived()
         case .schedules:
+            closeArchived()
             leaveRemote()
             stopPicker()
             leaveHome()
@@ -379,11 +381,13 @@ final class MainWindow {
             column?.show(pane.list)
             log.write("showing scheduled tasks")
         case .mail:
+            closeArchived()
             leaveRemote()
             stopPicker()
             leaveHome()
             showOther((mail ?? makeMail()).view)
         case .calendar:
+            closeArchived()
             leaveRemote()
             stopPicker()
             leaveHome()
@@ -448,6 +452,7 @@ final class MainWindow {
             chrome?.show(tabs: isShown ? tabRow.view : nil)
             header?.isBelowTabs = isShown
             agentTitle.isBelowTabs = isShown
+            archivedTitle.margin = Thickness(left: 12, top: isShown ? 9 : 0, right: 12, bottom: isShown ? 9 : 0)
             placePaneHeaders()
             log.write("window tabs: \(isShown ? "\(drawing.tabs.count) shown" : "hidden")")
         }
@@ -792,8 +797,27 @@ final class MainWindow {
     }
 
     private func showArchived() {
-        sidebar?.choose(.archived)
-        show(.archived)
+        guard !isEnded else { return }
+        if shown == .other, archived?.reading == nil { followPanes() }
+        let pane = archived ?? makeArchived()
+        pane.show()
+        column?.show(pane.list.page)
+        log.write("showing archived tasks")
+    }
+
+    private func readArchived() {
+        guard let archived, let title = archived.title else { return }
+        leaveRemote()
+        stopPicker()
+        leaveHome()
+        showOther(archived.view)
+        archivedTitle.text = title
+    }
+
+    private func closeArchived(returns: Bool = false) {
+        guard let archived else { return }
+        column?.close(archived.list.page, returns: returns)
+        archived.hide()
     }
 
     private func accountSource() -> SidebarAccountSource {
@@ -919,6 +943,8 @@ final class MainWindow {
         showCalendar(element === calendar?.view)
         agentTitle.show(element === agentScreen?.view ? agentScreen : nil)
         showSchedules(element === schedules?.view)
+        archivedTitle.visibility = element === archived?.view ? .visible : .collapsed
+        if element !== archived?.view { archived?.close() }
         if element !== agentScreen?.view, !panes.holdsAgent || !isSplitShown { agentScreen?.hide() }
     }
 
@@ -1494,6 +1520,7 @@ final class MainWindow {
         model.mailbox.setVisible(false, window: windowID)
         if isShowingCalendar { calendar?.hide() }
         schedules?.hide()
+        archived?.hide()
         header?.show(nil)
         agentScreen?.hide()
         agentsLoading?.cancel()
@@ -1582,7 +1609,18 @@ final class MainWindow {
 
     private func makeArchived() -> ArchivedTasksPane {
         let pane = ArchivedTasksPane(model: model, log: log)
-        pane.onUnarchived = { [weak self] id in self?.show(.task(id)) }
+        pane.onOpen = { [weak self] in self?.readArchived() }
+        pane.onGone = { [weak self] in self?.followPanes() }
+        pane.onUnarchived = { [weak self] id in
+            self?.closeArchived()
+            self?.show(.task(id))
+        }
+        pane.list.page.onBack = { [weak self] in
+            let wasReading = self?.archived?.reading != nil
+            self?.closeArchived(returns: true)
+            if wasReading { self?.followPanes() }
+        }
+        pane.list.page.onReplaced = { [weak self] in self?.archived?.hide() }
         archived = pane
         return pane
     }

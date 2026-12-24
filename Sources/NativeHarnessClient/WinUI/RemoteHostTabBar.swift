@@ -16,6 +16,7 @@ final class RemoteHostTabBar {
     private let log: QAEventLog
     private var shown: WindowItem?
     private var isCovered = false
+    private var offersForward = true
     private var generation = 0
 
     init(model: RemoteHostModel, log: QAEventLog) {
@@ -35,10 +36,11 @@ final class RemoteHostTabBar {
 
     var interactive: [FrameworkElement] { history.interactive + (isShown ? row.interactive : []) }
 
-    func note(_ item: WindowItem, isCovered: Bool) {
+    func note(_ item: WindowItem, isCovered: Bool, offersForward: Bool) {
         if let old = shown, item != old { tabs.noteShown(item, from: old) }
         shown = item
         self.isCovered = isCovered
+        self.offersForward = offersForward
         follow()
     }
 
@@ -68,7 +70,7 @@ final class RemoteHostTabBar {
     }
 
     func goForward() {
-        if let item = tabs.goForward(from: current, isVisitable: isVisitable) { show(item) }
+        if offersForward, let item = tabs.goForward(from: current, isVisitable: isVisitable) { show(item) }
     }
 
     private var current: WindowItem { shown ?? .home }
@@ -119,7 +121,8 @@ final class RemoteHostTabBar {
 
     private func read() -> (drawing: WindowTabRow.Drawing?, history: HistoryButtons.State) {
         let visits = HistoryButtons.State(canGoBack: isCovered || tabs.canGoBack(from: current, isVisitable: isVisitable),
-                                          canGoForward: tabs.canGoForward(from: current, isVisitable: isVisitable))
+                                          canGoForward: offersForward
+                                              && tabs.canGoForward(from: current, isVisitable: isVisitable))
         guard !isCovered, tabs.showsStrip else { return (nil, visits) }
         let mirror = model.sidebar
         let drawn = WindowTabProjection.tabs(tabs.items, sessions: mirror.sessions, splits: [], details: mirror.details)
