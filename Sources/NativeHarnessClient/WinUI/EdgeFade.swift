@@ -82,8 +82,16 @@ enum EdgeFade {
 
     private static func brush(_ paint: Paint) -> LinearGradientBrush {
         if let brush = brushes[paint] { return brush }
+        let brush = gradient(from: paint.edge)
+        brushes[paint] = brush
+        paint.ground.color.onApply = { repaint(paint.ground) }
+        repaint(paint.ground)
+        return brush
+    }
+
+    static func gradient(from edge: Edge) -> LinearGradientBrush {
         let brush = LinearGradientBrush()
-        let (start, end): (Point, Point) = switch paint.edge {
+        let (start, end): (Point, Point) = switch edge {
         case .top: (Point(x: 0, y: 0), Point(x: 0, y: 1))
         case .bottom: (Point(x: 0, y: 1), Point(x: 0, y: 0))
         case .left: (Point(x: 0, y: 0), Point(x: 1, y: 0))
@@ -96,9 +104,6 @@ enum EdgeFade {
             stop.offset = offset
             brush.gradientStops.append(stop)
         }
-        brushes[paint] = brush
-        paint.ground.color.onApply = { repaint(paint.ground) }
-        repaint(paint.ground)
         return brush
     }
 

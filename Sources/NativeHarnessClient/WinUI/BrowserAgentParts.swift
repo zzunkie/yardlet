@@ -1,22 +1,26 @@
 import Foundation
 import UWP
-import WindowsFoundation
+import WinAppSDK
+@preconcurrency import WindowsFoundation
 import WinUI
 
 @MainActor
 final class BrowserAgentHold {
     let view = Grid()
     var takeControl: @MainActor () -> Void = {}
-    private let edge = Border()
+    private let edge = Grid()
+    private let frame = Border()
     private let pill = Border()
-    private let words = ConversationStyle.text(L10n.string("The agent is using this tab"), size: ConversationStyle.calloutSize,
-                                               semibold: true)
+    private let shadow = CardShadow(cornerRadius: BrowserAgentHold.pillHeight / 2, fill: WindowsTheme.elevated, look: .pill)
+    private let words = ComposerParts.label(L10n.string("The agent is using this tab"), color: WindowsTheme.text)
+    private static let pillHeight: Double = 34
     private var answering: Task<Void, Never>?
 
     init() {
         view.background = SidebarStyle.clear
         view.visibility = .collapsed
         edge.isHitTestVisible = false
+        for part in BrowserAgentGlow.lines() + [frame] { edge.children.append(part) }
         view.children.append(edge)
         let mark = Border()
         mark.width = 24
@@ -24,23 +28,27 @@ final class BrowserAgentHold {
         mark.cornerRadius = CornerRadius(topLeft: 12, topRight: 12, bottomRight: 12, bottomLeft: 12)
         mark.background = WindowsTheme.selectedFill.brush
         mark.child = ComposerParts.glyph("\u{E945}", size: 12, color: WindowsTheme.accent)
-        words.verticalAlignment = .center
-        words.textWrapping = .noWrap
         let take = ConversationStyle.prominentButton(L10n.string("Take control")) { [weak self] in self?.takeControl() }
+        take.cornerRadius = ComposerParts.corners(12)
+        take.verticalAlignment = .center
         try? ToolTipService.setToolTip(take, L10n.string("Use this page yourself. The agent is told you are using it."))
         let row = StackPanel()
         row.orientation = .horizontal
         row.spacing = 8
+        row.verticalAlignment = .center
         for part in [mark, words, take] as [UIElement] { row.children.append(part) }
         pill.child = row
-        pill.padding = Thickness(left: 5, top: 5, right: 7, bottom: 5)
-        pill.margin = Thickness(left: 12, top: 0, right: 12, bottom: 16)
-        pill.cornerRadius = CornerRadius(topLeft: 19, topRight: 19, bottomRight: 19, bottomLeft: 19)
+        pill.height = Self.pillHeight
+        pill.padding = Thickness(left: 4, top: 0, right: 5, bottom: 0)
+        pill.cornerRadius = ComposerParts.corners(Self.pillHeight / 2)
         pill.background = WindowsTheme.elevated.brush
-        pill.horizontalAlignment = .center
-        pill.verticalAlignment = .bottom
+        let raised = Grid()
+        raised.margin = Thickness(left: 12, top: 0, right: 12, bottom: 16)
+        raised.horizontalAlignment = .center
+        raised.verticalAlignment = .bottom
+        for part in [shadow.view, pill] as [FrameworkElement] { raised.children.append(part) }
         try? AutomationProperties.setName(view, L10n.string("The agent is using this tab"))
-        view.children.append(pill)
+        view.children.append(raised)
         draw(isAnswering: false)
         view.pointerPressed.addHandler { [weak self] _, args in
             args?.handled = true
@@ -76,10 +84,10 @@ final class BrowserAgentHold {
 
     private func draw(isAnswering: Bool) {
         let accent = WindowsTheme.accent.brush
-        edge.borderBrush = accent
+        frame.borderBrush = accent
         edge.opacity = isAnswering ? 1 : 0.7
         let line: Double = isAnswering ? 4 : 2
-        edge.borderThickness = Thickness(left: line, top: line, right: line, bottom: line)
+        frame.borderThickness = Thickness(left: line, top: line, right: line, bottom: line)
         pill.borderBrush = accent
         let ring: Double = isAnswering ? 2 : 1
         pill.borderThickness = Thickness(left: ring, top: ring, right: ring, bottom: ring)
@@ -142,55 +150,121 @@ final class BrowserAgentSign {
 }
 
 @MainActor
+private enum BrowserAgentGlow {
+    private static let length: Double = 20
+    private static let strength = 0.4
+    private static var brushes: [EdgeFade.Edge: LinearGradientBrush] = [:]
+
+    static func lines() -> [Border] {
+        [EdgeFade.Edge.top, .bottom, .left, .right].map { edge in
+            let line = Border()
+            switch edge {
+            case .top, .bottom:
+                line.height = length
+                line.verticalAlignment = edge == .top ? .top : .bottom
+            case .left, .right:
+                line.width = length
+                line.horizontalAlignment = edge == .left ? .left : .right
+            }
+            line.background = brush(edge)
+            return line
+        }
+    }
+
+    private static func brush(_ edge: EdgeFade.Edge) -> LinearGradientBrush {
+        if let brush = brushes[edge] { return brush }
+        let brush = EdgeFade.gradient(from: edge)
+        brushes[edge] = brush
+        WindowsTheme.accent.onApply = { repaint() }
+        repaint()
+        return brush
+    }
+
+    private static func repaint() {
+        let color = WindowsTheme.accent.color
+        for brush in brushes.values {
+            brush.gradientStops.getAt(0)?.color = UWP.Color(a: UInt8(strength * 255), r: color.r, g: color.g, b: color.b)
+            brush.gradientStops.getAt(1)?.color = UWP.Color(a: 0, r: color.r, g: color.g, b: color.b)
+        }
+    }
+}
+
+@MainActor
 final class BrowserAgentPointer {
     let view = Grid()
-    private let dot = Ellipse()
+    private let arrow = Polygon()
+    private let ring = Ellipse()
+    private let ringPlace = Border()
     private let badge = Border()
     private let words = ComposerParts.label("", size: 11, color: ConversationStyle.prominentForeground, weight: 600)
+    private let settings = UWP.UISettings()
     private var spot: (x: Double, y: Double)?
     private var hiding: Task<Void, Never>?
     private static let lingers = Duration.milliseconds(1_600)
-    private static let size: Double = 16
+    private static let moveSeconds = 0.32
+    private static let arrowSize = (width: 16.0, height: 22.0)
+    private static let ringSize: Double = 36
+    private static let edge: Double = 8
 
     init() {
         view.isHitTestVisible = false
         view.visibility = .collapsed
-        dot.width = Self.size
-        dot.height = Self.size
-        dot.strokeThickness = 2
+        let corners = PointCollection()
+        for (x, y) in [(1, 1), (1, 18), (5.5, 14), (8.5, 20.5), (11.5, 19.2), (8.6, 12.8), (14.5, 12.8)] as [(Float, Float)] {
+            corners.append(WindowsFoundation.Point(x: x, y: y))
+        }
+        arrow.points = corners
+        arrow.width = Self.arrowSize.width
+        arrow.height = Self.arrowSize.height
+        arrow.stroke = ComposerParts.white.brush
+        arrow.strokeThickness = 1.5
+        arrow.strokeLineJoin = .round
+        ring.strokeThickness = 2
+        ringPlace.width = Self.ringSize
+        ringPlace.height = Self.ringSize
+        ringPlace.visibility = .collapsed
+        ringPlace.child = ring
         badge.child = words
-        badge.padding = Thickness(left: 8, top: 2, right: 8, bottom: 3)
+        badge.padding = Thickness(left: 10, top: 2, right: 10, bottom: 3)
         badge.cornerRadius = CornerRadius(topLeft: 9, topRight: 9, bottomRight: 9, bottomLeft: 9)
-        for part in [dot, badge] as [FrameworkElement] {
+        for part in [ringPlace, arrow, badge] as [FrameworkElement] {
             part.horizontalAlignment = .left
             part.verticalAlignment = .top
-            let moves = Vector3Transition()
-            moves.duration = TimeSpan(duration: 3_200_000)
-            part.translationTransition = moves
             view.children.append(part)
+        }
+        for part in [arrow, badge] as [FrameworkElement] {
+            let moves = Vector3Transition()
+            moves.duration = TimeSpan(duration: Int64(Self.moveSeconds * 10_000_000))
+            part.translationTransition = moves
         }
     }
 
     func show(_ action: BrowserAgentCue.Action, at point: (x: Double, y: Double)?) {
         hiding?.cancel()
-        let width = view.actualWidth, height = view.actualHeight
+        view.visibility = .visible
+        try? view.updateLayout()
+        let width = view.actualWidth, height = view.actualHeight, before = spot
         if let point { spot = (min(max(0, point.x), max(0, width)), min(max(0, point.y), max(0, height))) }
         words.text = BrowserPanelText.agentCue(action)
-        dot.fill = WindowsTheme.accent.brush
-        dot.stroke = ConversationStyle.prominentForeground.brush
+        arrow.fill = WindowsTheme.accent.brush
+        ring.stroke = WindowsTheme.accent.brush
         badge.background = WindowsTheme.accent.brush
-        dot.visibility = spot == nil ? .collapsed : .visible
-        view.visibility = .visible
+        arrow.visibility = spot == nil ? .collapsed : .visible
         try? badge.measure(WindowsFoundation.Size(width: 400, height: 100))
         let size = (width: Double(badge.desiredSize.width), height: Double(badge.desiredSize.height))
+        var place = (x: (width - size.width) / 2, y: 12.0)
         if let spot {
-            move(dot, to: (spot.x - Self.size / 2, spot.y - Self.size / 2))
-            let left = spot.x + Self.size, top = spot.y + Self.size
-            move(badge, to: (left + size.width <= width ? left : max(0, spot.x - Self.size - size.width),
-                             top + size.height <= height ? top : max(0, spot.y - Self.size - size.height)))
-        } else {
-            move(badge, to: (12, 12))
+            move(arrow, to: (spot.x - 1, spot.y - 1))
+            place = (spot.x + Self.arrowSize.width - 2, spot.y + Self.arrowSize.height - 4)
+            if place.x + size.width > width - Self.edge { place.x = spot.x - size.width - 4 }
+            if place.y + size.height > height - Self.edge { place.y = spot.y - size.height - 4 }
+            if action == .click, point != nil {
+                let moved = before.map { $0 != spot } ?? false
+                pulse(at: spot, delay: moved && settings.animationsEnabled ? Self.moveSeconds : 0)
+            }
         }
+        move(badge, to: (max(Self.edge, min(place.x, width - size.width - Self.edge)),
+                         max(Self.edge, min(place.y, height - size.height - Self.edge))))
         hiding = Task { [weak self] in
             try? await Task.sleep(for: Self.lingers)
             guard !Task.isCancelled else { return }
@@ -199,16 +273,36 @@ final class BrowserAgentPointer {
     }
 
     func hide() {
-        hiding?.cancel()
-        hiding = nil
+        yield()
         spot = nil
-        view.visibility = .collapsed
     }
 
     func yield() {
         hiding?.cancel()
         hiding = nil
         view.visibility = .collapsed
+        ringPlace.visibility = .collapsed
+    }
+
+    private func pulse(at spot: (x: Double, y: Double), delay: Double) {
+        guard let visual = try? ElementCompositionPreview.getElementVisual(ring), let compositor = visual.compositor else { return }
+        let whole = delay + 0.5, half = Self.ringSize / 2, moves = settings.animationsEnabled
+        move(ringPlace, to: (spot.x - half, spot.y - half))
+        visual.centerPoint = Vector3(x: Float(half), y: Float(half), z: 0)
+        func animate(_ property: String, before: Float, from first: Float, to last: Float) {
+            guard let change = try? compositor.createScalarKeyFrameAnimation() else { return }
+            if delay > 0 {
+                try? change.insertKeyFrame(0, before)
+                try? change.insertKeyFrame(Float(delay / whole), before)
+            }
+            try? change.insertKeyFrame(Float(delay / whole) + (delay > 0 ? 0.001 : 0), first)
+            try? change.insertKeyFrame(1, last)
+            change.duration = TimeSpan(duration: Int64(whole * 10_000_000))
+            try? visual.startAnimation(property, change)
+        }
+        ringPlace.visibility = .visible
+        animate("Opacity", before: 0, from: 0.9, to: 0)
+        for property in ["Scale.X", "Scale.Y"] { animate(property, before: 0.3, from: moves ? 0.3 : 1, to: moves ? 1.4 : 1) }
     }
 
     private func move(_ part: UIElement, to place: (x: Double, y: Double)) {
