@@ -20,6 +20,22 @@ final class ConnectorSettings {
     private var settingUp: RemoteConnectorDialog?
     private let imports: ConnectorImportList?
     private var tiles: ConnectorSetupTiles?
+    private let hostNote = SettingsGroup.text("")
+    private let warning = Border()
+    private let empty = Border()
+    private let list = StackPanel()
+    private let claudeSwitch = SettingsGroup.toggle(named: YardletSetting.claudeAIConnectors.title)
+    private lazy var addButton = ConnectorSetupParts.button(L10n.string("Add connector"), glyph: "\u{E710}") { [weak self] in
+        self?.addOrSetUp()
+    }
+    private lazy var firstAddButton = ConversationStyle.prominentButton(L10n.string("Add connector")) { [weak self] in
+        self?.addOrSetUp()
+    }
+    private lazy var rows = KeyedRows<Line>(spacing: 0) { [unowned self] in self.line($0.row) }
+    private var separators: [UUID: Border] = [:]
+    private var switches: [UUID: ToggleSwitch] = [:]
+    private var opened: [UUID: Opened] = [:]
+    private var asked: [String: [Bool]] = [:]
     private(set) var places: [String: FrameworkElement] = [:]
 
     private struct Row: Equatable {
@@ -38,6 +54,18 @@ final class ConnectorSettings {
         var menu: [ConnectorSettingsProjection.MenuItem]
         var asksForKey: Bool
         var oauthClientID: String?
+    }
+
+    private struct Line: Equatable {
+        var row: Row
+        var entry: ConnectorSettingsProjection.Entry?
+        var isEditable: Bool
+    }
+
+    private struct Opened {
+        var entry: ConnectorSettingsProjection.Entry
+        var view: FrameworkElement
+        var fields: [WinUI.Control]
     }
 
     private struct Drawn: Equatable {
@@ -69,6 +97,7 @@ final class ConnectorSettings {
         }
         self.tiles = tiles
         places.merge(tiles.places) { first, _ in first }
+        build()
         follow()
         view.loaded.addHandler { _, _ in
             Task { await center.loadNativeInventory() }
@@ -82,6 +111,7 @@ final class ConnectorSettings {
         externalAgents = nil
         imports = nil
         view.spacing = 8
+        build()
         follow()
     }
 
@@ -89,7 +119,7 @@ final class ConnectorSettings {
         generation += 1
         let current = generation
         let (state, offered, services) = withObservationTracking {
-            (Drawn(rows: ConnectorSettingsState.ordered(center).map(row), cannotRead: center.cannotReadSavedSettings,
+            (Drawn(rows: ordered().map(row), cannotRead: center.cannotReadSavedSettings,
                    entries: entries, host: host.map(Self.state)),
              imports == nil ? [] : ConnectorImportList.offered(in: center),
              tiles == nil ? [] : ConnectorSetupTile.all(in: center))
@@ -104,6 +134,17 @@ final class ConnectorSettings {
         guard state != drawn else { return }
         drawn = state
         draw(state)
+    }
+
+    private func ordered() -> [ConnectorRecord] {
+        let records = ConnectorSettingsState.ordered(center)
+        guard let drawn, drawn.rows.contains(where: { entries[$0.id] != nil }) else { return records }
+        return Self.keeping(drawn.rows.map(\.id), in: records, id: \.id)
+    }
+
+    nonisolated static func keeping<Item>(_ order: [UUID], in items: [Item], id: (Item) -> UUID) -> [Item] {
+        let known = order.compactMap { wanted in items.first { id($0) == wanted } }
+        return known + items.filter { !order.contains(id($0)) }
     }
 
     private static func state(of host: RemoteHostModel) -> HostState {
@@ -146,22 +187,10 @@ final class ConnectorSettings {
             asksForKey: record.preset?.tokenQueryParameter != nil, oauthClientID: record.oauthClientID)
     }
 
-    private func draw(_ state: Drawn) {
-        view.children.clear()
+    private func build() {
         let intro = SettingsGroup.text(L10n.string("Tools of the services you connect here work in every task, whichever harness or account it uses."))
         intro.margin = Thickness(left: 0, top: 0, right: 0, bottom: 4)
-        view.children.append(intro)
-        if let host = state.host { view.children.append(SettingsGroup.text(host.note)) }
-        if state.cannotRead {
-            let warning = SettingsGroup.text(L10n.format(
-                "Yardlet couldn't read %@, so your saved connectors aren't shown. The file is left as it is, and changes made here are lost when Yardlet quits.",
-                host == nil ? FileConnectorRepository.live().fileURL.nativePath
-                    : "~/\(YardletProduct.storageDirectoryName)/connectors.json"))
-            warning.foreground = WindowsTheme.text.brush
-            let mark = ComposerParts.glyph(ConversationStyle.Glyph.warning, color: ComposerParts.orange)
-            mark.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
-            view.children.append(ConversationStyle.marked(mark, warning, spacing: 8))
-        }
+        warning.child = unreadWarning()
 
         let header = Grid()
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
@@ -169,92 +198,131 @@ final class ConnectorSettings {
         title.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
         title.verticalAlignment = .center
         header.children.append(title)
-        if !state.rows.isEmpty, let add = addButton(state.host) {
-            add.verticalAlignment = .bottom
-            try? Grid.setColumn(add, 1)
-            header.children.append(add)
-        }
-        view.children.append(header)
+        addButton.verticalAlignment = .bottom
+        try? Grid.setColumn(addButton, 1)
+        header.children.append(addButton)
         places[SettingsSearch.Anchor.addConnector] = header
 
-        if state.rows.isEmpty {
-            let empty = StackPanel()
-            empty.spacing = 10
-            empty.horizontalAlignment = .center
-            empty.padding = Thickness(left: 16, top: 12, right: 16, bottom: 12)
-            empty.children.append(ComposerParts.glyph(SettingsStyle.glyph(.connectors), size: 22))
-            let words = SettingsGroup.text(L10n.string("No connectors yet"), isTitle: true)
-            words.fontWeight = UWP.FontWeight(weight: 600)
-            words.horizontalAlignment = .center
-            empty.children.append(words)
-            if let add = addButton(state.host, isProminent: true) {
-                add.horizontalAlignment = .center
-                empty.children.append(add)
-            }
-            view.children.append(SettingsGroup([empty]).view)
-        } else {
-            let group = SettingsGroup()
-            for row in state.rows {
-                group.append(draw(row, entry: state.entries[row.id], host: state.host), separatorInset: 42)
-            }
-            view.children.append(group.view)
-            view.children.append(SettingsGroup.text(
-                L10n.string("Claude Code tasks get changes from their next turn, and other tasks when they next start or resume.")))
-        }
+        let blank = StackPanel()
+        blank.spacing = 10
+        blank.horizontalAlignment = .center
+        blank.padding = Thickness(left: 16, top: 12, right: 16, bottom: 12)
+        blank.children.append(ComposerParts.glyph(SettingsStyle.glyph(.connectors), size: 22))
+        let words = SettingsGroup.text(L10n.string("No connectors yet"), isTitle: true)
+        words.fontWeight = UWP.FontWeight(weight: 600)
+        words.horizontalAlignment = .center
+        blank.children.append(words)
+        firstAddButton.horizontalAlignment = .center
+        blank.children.append(firstAddButton)
+        empty.child = SettingsGroup([blank]).view
 
-        if let imports { view.children.append(imports.view) }
-        if let tiles { view.children.append(tiles.view) }
+        let group = SettingsGroup()
+        group.append(rows.view, padding: 0)
+        list.spacing = view.spacing
+        list.children.append(group.view)
+        list.children.append(SettingsGroup.text(
+            L10n.string("Claude Code tasks get changes from their next turn, and other tasks when they next start or resume.")))
 
         let setting = YardletSetting.claudeAIConnectors
-        let toggle = SettingsGroup.toggle(named: setting.title)
-        toggle.isOn = state.host?.claudeAI ?? ClaudeAIConnectorPreference.isEnabled()
-        toggle.isEnabled = state.host?.isEditable != false
-        toggle.toggled.addHandler { [weak self] sender, _ in
-            guard let toggle = sender as? ToggleSwitch else { return }
-            if state.host == nil {
+        claudeSwitch.toggled.addHandler { [weak self] sender, _ in
+            guard let self, let toggle = sender as? ToggleSwitch, toggle.isOn != self.usesClaudeAI else { return }
+            if self.host == nil {
                 UserDefaults.yardlet.set(toggle.isOn, forKey: ClaudeAIConnectorPreference.key)
             } else {
-                self?.setOnHost(setting.id, to: toggle.isOn)
+                self.setOnHost(setting.id, to: toggle.isOn)
             }
         }
         let claude = SettingsGroup()
         places[setting.id] = claude.append(SettingsGroup.row(title: setting.title, description: setting.detail,
-                                                             control: toggle).row)
+                                                             control: claudeSwitch).row)
         claude.view.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
-        view.children.append(claude.view)
-        if let externalAgents {
-            view.children.append(externalAgents.view)
-            places[WindowsSettingsSearch.externalAgents] = externalAgents.view
+        if let externalAgents { places[WindowsSettingsSearch.externalAgents] = externalAgents.view }
+        let parts: [UIElement?] = [intro, host == nil ? nil : hostNote, warning, header, empty, list, imports?.view, tiles?.view,
+                                   claude.view, externalAgents?.view]
+        for part in parts.compactMap({ $0 }) { view.children.append(part) }
+    }
+
+    private func unreadWarning() -> UIElement {
+        let words = SettingsGroup.text(L10n.format(
+            "Yardlet couldn't read %@, so your saved connectors aren't shown. The file is left as it is, and changes made here are lost when Yardlet quits.",
+            host == nil ? FileConnectorRepository.live().fileURL.nativePath
+                : "~/\(YardletProduct.storageDirectoryName)/connectors.json"))
+        words.foreground = WindowsTheme.text.brush
+        let mark = ComposerParts.glyph(ConversationStyle.Glyph.warning, color: ComposerParts.orange)
+        mark.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
+        return ConversationStyle.marked(mark, words, spacing: 8)
+    }
+
+    private func draw(_ state: Drawn) {
+        if let host = state.host { hostNote.text = host.note }
+        ConnectorSetupParts.show(warning, when: state.cannotRead)
+        ConnectorSetupParts.show(empty, when: state.rows.isEmpty)
+        ConnectorSetupParts.show(list, when: !state.rows.isEmpty)
+        for (button, isFirst) in [(addButton, false), (firstAddButton, true)] {
+            ConnectorSetupParts.show(button, when: state.host?.setsUp != false && state.rows.isEmpty == isFirst)
+            ConnectorSetupParts.enable(button, state.host?.isEditable != false)
         }
-        let shown = state.rows.map { "\($0.name) \($0.state.word)" }.joined(separator: ", ")
+        opened = opened.filter { state.entries[$0.key] == $0.value.entry }
+        let held = HeldFocus(opened.values.flatMap(\.fields))
+        rows.show(state.rows.map { row in
+            var still = row
+            still.isOn = false
+            return KeyedRows<Line>.Entry(id: row.id.uuidString, row: Line(row: still, entry: state.entries[row.id],
+                                                                          isEditable: state.host?.isEditable != false))
+        })
+        if let held { Task { held.restore() } }
+        for (index, row) in state.rows.enumerated() {
+            separators[row.id]?.visibility = index == 0 ? .collapsed : .visible
+            if let toggle = switches[row.id], toggle.isOn != isOn(row.id) { toggle.isOn = isOn(row.id) }
+        }
+        claudeSwitch.isEnabled = state.host?.isEditable != false
+        refreshSwitch()
+        let shown = state.rows.map { "\(QAEventLog.masked($0.name)) \($0.state.word)" }.joined(separator: ", ")
         log.write((state.host == nil ? "" : "host ") + "settings connectors: \(shown)")
+    }
+
+    private var usesClaudeAI: Bool {
+        asked[YardletSetting.claudeAIConnectors.id]?.last ?? drawn?.host?.claudeAI ?? ClaudeAIConnectorPreference.isEnabled()
+    }
+
+    private func isOn(_ id: UUID) -> Bool { asked[id.uuidString]?.last ?? center.isOn(id) }
+
+    func refreshSwitch() {
+        if claudeSwitch.isOn != usesClaudeAI { claudeSwitch.isOn = usesClaudeAI }
+    }
+
+    private func line(_ line: Line) -> FrameworkElement {
+        let row = StackPanel(), separator = Border(), content = Border()
+        separator.height = 1
+        separator.background = WindowsTheme.separator.brush
+        separator.margin = Thickness(left: 42, top: 0, right: 0, bottom: 0)
+        separators[line.row.id] = separator
+        content.padding = Thickness(left: 0, top: 12, right: 0, bottom: 12)
+        content.child = draw(line.row, entry: line.entry, isEditable: line.isEditable)
+        row.children.append(separator)
+        row.children.append(content)
+        return row
     }
 
     private func setOnHost(_ id: String, to isOn: Bool) {
         guard let host else { return }
+        asked[id, default: []].append(isOn)
         Task { [weak self] in
-            guard await !host.performHostAccountMutation(.setHostConnector(id: id, enabled: isOn)), let self else { return }
-            self.log.write("host settings connectors: switch refused")
+            let isDone = await host.performHostAccountMutation(.setHostConnector(id: id, enabled: isOn))
+            guard let self else { return }
+            if !isDone { self.log.write("host settings connectors: switch refused") }
+            self.asked[id]?.removeFirst()
+            if self.asked[id]?.isEmpty == true { self.asked[id] = nil }
             self.drawn = nil
             self.follow()
         }
     }
 
-    private func addButton(_ host: HostState?, isProminent: Bool = false) -> Button? {
-        guard host?.setsUp != false else { return nil }
-        let title = L10n.string("Add connector")
-        let open: @MainActor () -> Void = { [weak self] in
-            guard let self else { return }
-            if self.host == nil { self.add() } else { self.setUpOnHost() }
-        }
-        let add = isProminent ? ConversationStyle.prominentButton(title, action: open)
-            : ConnectorSetupParts.button(title, glyph: "\u{E710}", action: open)
-        ConnectorSetupParts.enable(add, host?.isEditable != false)
-        return add
+    private func addOrSetUp() {
+        if host == nil { add() } else { setUpOnHost() }
     }
 
-    private func draw(_ row: Row, entry: ConnectorSettingsProjection.Entry?, host: HostState?) -> UIElement {
-        let isEditable = host?.isEditable != false
+    private func draw(_ row: Row, entry: ConnectorSettingsProjection.Entry?, isEditable: Bool) -> UIElement {
         let isWorking = row.state == .connecting || row.state == .waitingForBrowser
         let grid = Grid()
         grid.columnSpacing = 10
@@ -273,21 +341,19 @@ final class ConnectorSettings {
             words.children.append(ConnectorSetupParts.short(note))
         }
         if let code = row.deviceCode { words.children.append(gitHubCode(code)) }
-        switch entry {
-        case .token?: words.children.append(tokenEntry(row))
-        case .client?: words.children.append(clientEntry(row))
-        case nil: break
-        }
+        if let entry { words.children.append(self.entry(entry, for: row)) }
         grid.children.append(ConnectorIcon.leading(
             ConnectorIcon.element(row.name, presetID: row.presetID, sources: row.icons, size: 30), words, spacing: 12))
 
         var controls = [status(row.state)]
+        switches[row.id] = nil
         if row.showsSwitch {
             let toggle = SettingsGroup.toggle(named: row.name)
-            toggle.isOn = row.isOn
+            toggle.isOn = isOn(row.id)
             toggle.isEnabled = isEditable
+            switches[row.id] = toggle
             toggle.toggled.addHandler { [weak self] sender, _ in
-                guard let self, let toggle = sender as? ToggleSwitch else { return }
+                guard let self, let toggle = sender as? ToggleSwitch, toggle.isOn != self.isOn(row.id) else { return }
                 if self.host == nil {
                     self.center.setConnector(row.id, on: toggle.isOn)
                 } else {
@@ -316,6 +382,14 @@ final class ConnectorSettings {
         SettingsGroup.wrapControl(of: grid)
         try? AutomationProperties.setName(grid, row.displayName)
         return grid
+    }
+
+    private func entry(_ entry: ConnectorSettingsProjection.Entry, for row: Row) -> UIElement {
+        let made = opened[row.id] ?? (entry == .token ? tokenEntry(row) : clientEntry(row))
+        opened[row.id] = made
+        var index: UInt32 = 0
+        if let place = made.view.parent as? StackPanel, place.children.indexOf(made.view, &index) { place.children.removeAt(index) }
+        return made.view
     }
 
     private func status(_ state: ConnectorSettingsState) -> FrameworkElement {
@@ -353,7 +427,7 @@ final class ConnectorSettings {
         return line
     }
 
-    private func tokenEntry(_ row: Row) -> UIElement {
+    private func tokenEntry(_ row: Row) -> Opened {
         let key = "\(row.id.uuidString).token"
         let field = secretField(row.asksForKey ? L10n.string("API key") : L10n.string("Access token"), key: key)
         let send: @MainActor () -> Void = { [weak self] in
@@ -376,10 +450,10 @@ final class ConnectorSettings {
             SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.finishEntry(row.id) }, connect
         ])
         line.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
-        return line
+        return Opened(entry: .token, view: line, fields: [field])
     }
 
-    private func clientEntry(_ row: Row) -> UIElement {
+    private func clientEntry(_ row: Row) -> Opened {
         let idKey = "\(row.id.uuidString).client", secretKey = "\(row.id.uuidString).secret"
         if typed[idKey] == nil { typed[idKey] = row.oauthClientID ?? "" }
         let id = textField(L10n.string("OAuth client ID"), key: idKey)
@@ -417,7 +491,7 @@ final class ConnectorSettings {
         ]
         let panel = ConnectorSetupParts.column(spacing: 6, parts.compactMap { $0 })
         panel.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
-        return panel
+        return Opened(entry: .client, view: panel, fields: [id, secret])
     }
 
     static func redirectLine() -> UIElement {
@@ -469,6 +543,8 @@ final class ConnectorSettings {
     private func enter(_ entry: ConnectorSettingsProjection.Entry, for id: UUID) {
         entries[id] = entry
         follow()
+        try? view.updateLayout()
+        _ = try? opened[id]?.fields.first?.focus(.programmatic)
     }
 
     private func more(_ row: Row, canReconnect: Bool) -> Button {
@@ -488,7 +564,7 @@ final class ConnectorSettings {
     }
 
     private func choose(_ item: ConnectorSettingsProjection.MenuItem, for row: Row) {
-        log.write("connector menu: \(row.name) \(item.title)")
+        log.write("connector menu: \(QAEventLog.masked(row.name)) \(item.title)")
         switch item {
         case .reloadTools: center.connect(row.id)
         case .reconnect:

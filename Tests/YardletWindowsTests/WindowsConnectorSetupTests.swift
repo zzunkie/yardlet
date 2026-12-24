@@ -246,4 +246,11 @@ final class WindowsConnectorSetupTests: XCTestCase {
             XCTAssertFalse(word.localizedCaseInsensitiveContains("keychain") || word.contains("키체인"), word)
         }
     }
+
+    func testAListKeepsItsOrderWhileSomethingIsTyped() {
+        let (a, b, c, new) = (UUID(), UUID(), UUID(), UUID())
+        XCTAssertEqual(ConnectorSettings.keeping([a, b, c], in: [b, new, a, c], id: { $0 }), [a, b, c, new])
+        XCTAssertEqual(ConnectorSettings.keeping([a, b, c], in: [c, a], id: { $0 }), [a, c])
+        XCTAssertEqual(ConnectorSettings.keeping([], in: [b, a], id: { $0 }), [b, a])
+    }
 }
