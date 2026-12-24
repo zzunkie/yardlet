@@ -24,6 +24,7 @@ final class WindowsPiSignInTests: XCTestCase {
         let script = WindowsTypedCommand.script(["C:\\it's\\pi.exe", "one two"], typing: "/login 'x'\r")
         XCTAssertTrue(script.contains("::Later('/login ''x''\r', "), script)
         XCTAssertTrue(script.contains("; & 'C:\\it''s\\pi.exe' 'one two'; "), script)
+        XCTAssertEqual(WindowsInstallConsole.quoted("C:\\it\u{2019}s\\pi.exe"), "'C:\\it\u{2019}\u{2019}s\\pi.exe'")
     }
 
     func testOnlyAPiAccountWithoutAProviderAsksForOne() {

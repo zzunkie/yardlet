@@ -23,6 +23,6 @@ enum WindowsInstallConsole {
     }
 
     static func quoted(_ words: String) -> String {
-        "'" + words.replacingOccurrences(of: "'", with: "''") + "'"
+        PowerShellText.literal(words)
     }
 }
