@@ -3,6 +3,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import Synchronization
 import WinSDK
 
 struct WindowsOAuthUserAgent: OAuthUserAgent {
@@ -37,11 +38,15 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
     struct Failure: Error, LocalizedError {
         var call: String
         var code: Int32
+        var advice: String?
 
-        var errorDescription: String? { "\(call) failed with Winsock error \(code)" }
+        var errorDescription: String? { advice ?? "\(call) failed with Winsock error \(code)" }
     }
 
+    private static let held = Mutex<Set<UInt16>>([])
+
     let redirectURI: URL
+    private let port: UInt16
     private let state: String
     private let listening: SOCKET
     private let onCallback: @MainActor @Sendable () -> Void
@@ -53,6 +58,7 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
 
     private init(listening: SOCKET, port: UInt16, state: String, onCallback: @escaping @MainActor @Sendable () -> Void) {
         self.listening = listening
+        self.port = port
         self.state = state
         self.onCallback = onCallback
         redirectURI = OAuthLoopbackRequest.redirectURI(port: port)
@@ -80,7 +86,11 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
         let bound = withUnsafePointer(to: address) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(socket, $0, Int32(MemoryLayout<sockaddr_in>.size)) }
         }
-        guard bound == 0 else { throw failure("bind") }
+        guard bound == 0 else {
+            var refused = failure("bind")
+            if let fixedPort, [WSAEADDRINUSE, WSAEACCES].contains(refused.code) { refused.advice = advice(onTaken: fixedPort) }
+            throw refused
+        }
         guard listen(socket, 8) == 0 else { throw failure("listen") }
         var local = sockaddr_in()
         var length = Int32(MemoryLayout<sockaddr_in>.size)
@@ -90,10 +100,19 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
         guard named == 0 else { throw failure("getsockname") }
         let loopback = WindowsOAuthLoopback(listening: socket, port: UInt16(bigEndian: local.sin_port), state: state,
                                             onCallback: onCallback)
+        held.withLock { _ = $0.insert(loopback.port) }
         let thread = Thread { loopback.serve() }
         thread.name = "Yardlet connector sign-in"
         thread.start()
         return loopback
+    }
+
+    private static func advice(onTaken port: UInt16) -> String {
+        guard !held.withLock({ $0.contains(port) }) else {
+            return L10n.string("Another sign-in is still waiting for the browser. Finish or cancel it, then try again.")
+        }
+        return L10n.format(
+            "Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again.", String(port))
     }
 
     func callback() async throws -> URL {
@@ -137,6 +156,7 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
     private func serve() {
         defer {
             closesocket(listening)
+            Self.held.withLock { _ = $0.remove(port) }
             finished.signal()
         }
         while !lock.withLock({ stopping }) {

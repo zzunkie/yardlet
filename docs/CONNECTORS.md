@@ -96,7 +96,8 @@ OAuth steps (the MCP authorization spec):
    (`error=access_denied`) is the same as "Cancel" in Yardlet and is not kept as an error
    (`ConnectorOAuthError.declined`).
    On Windows the listener is a Winsock socket on `127.0.0.1` (`WindowsOAuthLoopback`), the authorization page opens
-   through `ShellExecuteW`, and a sign-in on another site asks in a dialog in the main window.
+   through `ShellExecuteW`, and a sign-in on another site asks in a dialog in the main window. Google,
+   Microsoft, Slack and Zoom share one fixed port, so a second sign-in says that another one still waits.
 7. A token request gets the access and refresh tokens, which are stored in Keychain, and then `initialize` and
    `tools/list` are sent again.
 

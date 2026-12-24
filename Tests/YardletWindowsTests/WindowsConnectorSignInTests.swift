@@ -2,16 +2,17 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import WinSDK
 import XCTest
 @testable import NativeHarnessClient
 
 final class WindowsConnectorSignInTests: XCTestCase {
     func testTheCredentialStoreKeepsOneSealedFilePerConnector() throws {
         let directory = FileManager.default.temporaryDirectory
-            .appending(path: "yardlet-connector-credentials-\(UUID().uuidString)", directoryHint: .isDirectory)
+            .appending(path: "yardlet-connector-credentials-\(Foundation.UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = WindowsConnectorCredentialStore(directory: directory)
-        let id = UUID()
+        let id = Foundation.UUID()
         XCTAssertNil(try store.load(id))
 
         let first = ConnectorCredential(kind: .oauth, accessToken: "secret-access", refreshToken: "secret-refresh",
@@ -26,7 +27,7 @@ final class WindowsConnectorSignInTests: XCTestCase {
         try store.save(long, for: id)
         XCTAssertEqual(try store.load(id), long, "Saving again replaces the file, past Credential Manager's size limit")
 
-        let other = UUID()
+        let other = Foundation.UUID()
         try store.save(.token("other"), for: other)
         try store.delete(id)
         XCTAssertNil(try store.load(id))
@@ -36,9 +37,9 @@ final class WindowsConnectorSignInTests: XCTestCase {
 
     func testACredentialSealedForAnotherPurposeIsRefused() throws {
         let directory = FileManager.default.temporaryDirectory
-            .appending(path: "yardlet-connector-credentials-\(UUID().uuidString)", directoryHint: .isDirectory)
+            .appending(path: "yardlet-connector-credentials-\(Foundation.UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let id = UUID()
+        let id = Foundation.UUID()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         try Data("{\"kind\":\"token\",\"accessToken\":\"planted\"}".utf8)
             .write(to: directory.appending(path: id.uuidString))
@@ -75,10 +76,33 @@ final class WindowsConnectorSignInTests: XCTestCase {
         let first = try WindowsOAuthLoopback.start(state: "a")
         defer { first.stop() }
         let port = try XCTUnwrap(first.redirectURI.port)
-        XCTAssertThrowsError(try WindowsOAuthLoopback.start(port: UInt16(port), state: "b"))
+        XCTAssertThrowsError(try WindowsOAuthLoopback.start(port: UInt16(port), state: "b")) {
+            XCTAssertEqual($0.localizedDescription, L10n.string(
+                "Another sign-in is still waiting for the browser. Finish or cancel it, then try again."))
+        }
         first.stop()
         let again = try WindowsOAuthLoopback.start(port: UInt16(port), state: "c")
         again.stop()
+    }
+
+    func testAPortAnotherAppHoldsIsNotCalledASignIn() throws {
+        XCTAssertTrue(WindowsSockets.isStarted)
+        let other = socket(AF_INET, SOCK_STREAM, 0)
+        defer { closesocket(other) }
+        var address = sockaddr_in()
+        address.sin_family = ADDRESS_FAMILY(AF_INET)
+        XCTAssertEqual(inet_pton(AF_INET, "127.0.0.1", &address.sin_addr), 1)
+        var length = Int32(MemoryLayout<sockaddr_in>.size)
+        let isBound = withUnsafeMutablePointer(to: &address) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(other, $0, length) == 0 && getsockname(other, $0, &length) == 0 }
+        }
+        XCTAssertTrue(isBound)
+        let port = UInt16(bigEndian: address.sin_port)
+        XCTAssertThrowsError(try WindowsOAuthLoopback.start(port: port, state: "a")) {
+            XCTAssertEqual($0.localizedDescription, L10n.format(
+                "Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again.",
+                String(port)))
+        }
     }
 
     func testWaitingForTheRedirectEndsWhenCancelledOrStopped() async throws {

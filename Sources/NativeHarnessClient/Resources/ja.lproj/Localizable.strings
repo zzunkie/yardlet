@@ -2088,6 +2088,8 @@
 "Sign in with %@" = "%@ でサインイン";
 "The sign-in did not finish." = "サインインが完了しませんでした。";
 "Finish signing in in your browser." = "ブラウザでサインインを完了してください。";
+"Another sign-in is still waiting for the browser. Finish or cancel it, then try again." = "別のサインインがまだブラウザでの操作を待っています。完了するかキャンセルしてから、もう一度お試しください。";
+"Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again." = "このサインインに必要なポート %@ を別のアプリが使用しています。そのアプリを終了するか PC を再起動してから、もう一度お試しください。";
 "Your Yardlet sign-in has expired. Sign in again." = "Yardlet のサインインの有効期限が切れました。もう一度サインインしてください。";
 "The Yardlet server couldn't finish the request. Try again later." = "Yardlet のサーバーがリクエストを完了できませんでした。しばらくしてからもう一度お試しください。";
 "The Yardlet server couldn't finish the request. Try again." = "Yardlet のサーバーがリクエストを完了できませんでした。もう一度お試しください。";

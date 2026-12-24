@@ -2088,6 +2088,8 @@
 "Sign in with %@" = "使用 %@ 登录";
 "The sign-in did not finish." = "登录未完成。";
 "Finish signing in in your browser." = "请在浏览器中完成登录。";
+"Another sign-in is still waiting for the browser. Finish or cancel it, then try again." = "另一次登录仍在等待浏览器中的操作。请完成或取消该登录，然后重试。";
+"Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again." = "此登录需要的端口 %@ 正被其他应用占用。请关闭该应用或重启电脑，然后重试。";
 "Your Yardlet sign-in has expired. Sign in again." = "你的 Yardlet 登录已过期。请重新登录。";
 "The Yardlet server couldn't finish the request. Try again later." = "Yardlet 服务器未能完成请求。请稍后重试。";
 "The Yardlet server couldn't finish the request. Try again." = "Yardlet 服务器未能完成请求。请重试。";

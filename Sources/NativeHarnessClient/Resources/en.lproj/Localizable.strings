@@ -2155,6 +2155,8 @@
 "Sign in with %@" = "Sign in with %@";
 "The sign-in did not finish." = "The sign-in did not finish.";
 "Finish signing in in your browser." = "Finish signing in in your browser.";
+"Another sign-in is still waiting for the browser. Finish or cancel it, then try again." = "Another sign-in is still waiting for the browser. Finish or cancel it, then try again.";
+"Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again." = "Port %@ is in use by another app, and this sign-in needs it. Close that app or restart the PC, then try again.";
 "Your Yardlet sign-in has expired. Sign in again." = "Your Yardlet sign-in has expired. Sign in again.";
 "The Yardlet server couldn't finish the request. Try again later." = "The Yardlet server couldn't finish the request. Try again later.";
 "The Yardlet server couldn't finish the request. Try again." = "The Yardlet server couldn't finish the request. Try again.";
