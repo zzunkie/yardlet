@@ -6,12 +6,18 @@ import WinUI
 
 @MainActor
 final class WindowChrome {
+    private struct LayerPlace: Equatable {
+        var leading: Double
+        var hasTabs: Bool
+    }
+
     static let titleBarHeight: Double = 48
 
     let surface = Grid()
     let body = Border()
     let footer = Border()
     private let layer = Border()
+    private let titleLayer = Border()
     private let band = Border()
     private let bandLine = Grid()
     private let title = Border()
@@ -33,12 +39,11 @@ final class WindowChrome {
     private var isPlacing = false
     private var isClosed = false
     private var brand: Grid?
-    private var sidebarButton: FrameworkElement?
+    private var buttons: SidebarTitleButtons?
+    private var place = SidebarTitlePlace()
+    private var layerPlace: LayerPlace?
     private var scaled: ScaledWindowRoot?
     private var zoom = 1.0
-    private static let brandLeading: Double = 16
-    private static let brandTrailing: Double = 12
-    private static let sidebarButtonWidth: Double = 30
 
     init(header: FrameworkElement, leading: FrameworkElement? = nil, passthrough: @escaping () -> [FrameworkElement]) {
         self.passthrough = passthrough
@@ -52,6 +57,10 @@ final class WindowChrome {
         layer.background = WindowsTheme.canvas.brush
         try? Grid.setRowSpan(layer, 4)
         surface.children.append(layer)
+        titleLayer.borderBrush = Self.layerStroke.brush
+        titleLayer.borderThickness = Thickness(left: 1, top: 0, right: 0, bottom: 0)
+        titleLayer.visibility = .collapsed
+        surface.children.append(titleLayer)
         SidebarStyle.columns(bandLine, [SidebarStyle.auto, SidebarStyle.star])
         if let leading { bandLine.children.append(leading) }
         try? Grid.setColumn(title, 1)
@@ -72,12 +81,24 @@ final class WindowChrome {
         area.child = nil
         title.child = tabs ?? header
         area.child = tabs == nil ? nil : header
-        try? Grid.setRow(layer, tabs == nil ? 0 : 1)
-        try? Grid.setRowSpan(layer, tabs == nil ? 4 : 3)
+        placeLayer()
+    }
+
+    private func placeLayer() {
+        let next = LayerPlace(leading: layout.leading, hasTabs: tabs != nil)
+        guard next != layerPlace else { return }
+        layerPlace = next
+        let isParted = next.leading > 0
+        titleLayer.visibility = isParted ? .visible : .collapsed
+        titleLayer.margin = Thickness(left: next.leading, top: 0, right: 0, bottom: 0)
+        titleLayer.background = next.hasTabs ? SidebarStyle.clear : WindowsTheme.canvas.brush
+        let coversTitle = !next.hasTabs && !isParted
+        try? Grid.setRow(layer, coversTitle ? 0 : 1)
+        try? Grid.setRowSpan(layer, coversTitle ? 4 : 3)
     }
 
     func frame(_ window: Window, title: String, subtitle: TextBlock? = nil, sidebar: FrameworkElement,
-               sidebarButton: FrameworkElement, content: Grid, keys: TaskKeys?) {
+               buttons: SidebarTitleButtons, content: Grid, keys: TaskKeys?) {
         self.window = window
         window.title = title
         window.extendsContentIntoTitleBar = true
@@ -90,13 +111,12 @@ final class WindowChrome {
         root.children.append(content)
         let (bar, brand) = Self.titleBar(title, subtitle: subtitle)
         self.brand = brand
-        brand.width = Self.brandWidth(sidebar.width)
         root.children.append(bar)
-        self.sidebarButton = sidebarButton
-        sidebarButton.horizontalAlignment = .left
-        sidebarButton.verticalAlignment = .top
-        placeSidebarButton(sidebarWidth: sidebar.width, isShown: true)
-        root.children.append(sidebarButton)
+        self.buttons = buttons
+        place.namesHost = subtitle != nil
+        place.sidebarWidth = sidebar.width
+        placeButtons()
+        root.children.append(buttons.view)
         let scaled = ScaledWindowRoot(root: root) { [weak self] in self?.follow(zoom: $0) }
         self.scaled = scaled
         window.content = scaled.view
@@ -131,32 +151,31 @@ final class WindowChrome {
         window.appWindow.titleBar.preferredTheme = dark ? .dark : .light
     }
 
-    func follow(sidebarWidth: Double, isShown: Bool) {
-        brand?.width = Self.brandWidth(isShown ? sidebarWidth : DesktopSidebarWidth.standard)
-        placeSidebarButton(sidebarWidth: sidebarWidth, isShown: isShown)
-        layout.take(leading: isShown ? 0 : DesktopSidebarWidth.standard - Self.brandTrailing)
+    func follow(sidebarWidth: Double, isShown: Bool, isOffered: Bool = true) {
+        place.sidebarWidth = sidebarWidth
+        place.isShown = isShown
+        place.isOffered = isOffered
+        placeButtons()
+        layout.take(leading: isShown && isOffered ? 0 : place.width)
+        placeLayer()
         applyLayout()
+    }
+
+    func offer(newTask: Bool) {
+        guard place.offersNewTask != newTask else { return }
+        place.offersNewTask = newTask
+        placeButtons()
+    }
+
+    private func placeButtons() {
+        buttons?.show(place)
+        brand?.margin = Thickness(left: place.brandLeading, top: 0, right: 0, bottom: 0)
+        brand?.width = place.brandWidth
     }
 
     private func applyLayout() {
         guard !isClosed else { return }
         padding.apply(layout)
-    }
-
-    private func placeSidebarButton(sidebarWidth: Double, isShown: Bool) {
-        guard let sidebarButton else { return }
-        let width = Self.usable(sidebarWidth) - Self.sidebarButtonWidth - 8
-        sidebarButton.margin = Thickness(left: max(0, width), top: (Self.titleBarHeight - Self.sidebarButtonWidth) / 2,
-                                         right: 0, bottom: 0)
-        sidebarButton.visibility = isShown ? .visible : .collapsed
-    }
-
-    private static func usable(_ sidebarWidth: Double) -> Double {
-        sidebarWidth.isFinite && sidebarWidth > 0 ? sidebarWidth : DesktopSidebarWidth.standard
-    }
-
-    private static func brandWidth(_ sidebarWidth: Double) -> Double {
-        max(0, usable(sidebarWidth) - brandLeading - brandTrailing - sidebarButtonWidth)
     }
 
     static func styleContent(_ content: Border) {
@@ -180,7 +199,7 @@ final class WindowChrome {
         }
         applyLayout()
         guard let scale = DisplayScale.usable(rawScale) else { return }
-        let rects = (passthrough() + [sidebarButton].compactMap(\.self)).compactMap { Self.bounds(of: $0, scale: scale) }
+        let rects = (passthrough() + (buttons?.interactive ?? [])).compactMap { Self.bounds(of: $0, scale: scale) }
         let edges = rects.map { [$0.x, $0.y, $0.width, $0.height] }
         guard edges != shownPassthrough, let pointerSource else { return }
         shownPassthrough = edges
@@ -213,8 +232,7 @@ final class WindowChrome {
         bar.verticalAlignment = .top
         let row = Grid()
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
-        row.columnSpacing = 12
-        row.margin = Thickness(left: brandLeading, top: 0, right: 0, bottom: 0)
+        row.columnSpacing = 8
         row.horizontalAlignment = .left
         row.verticalAlignment = .center
         if let mark = PackagedImage.bitmap(named: "yardlet", subdirectory: "AppMark") {

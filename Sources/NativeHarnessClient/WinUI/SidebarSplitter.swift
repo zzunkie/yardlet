@@ -55,7 +55,7 @@ final class SidebarSplitter {
         let visible = isAvailable && isShown
         sidebar.visibility = visible ? .visible : .collapsed
         grip.visibility = visible ? .visible : .collapsed
-        chrome.follow(sidebarWidth: sidebar.width, isShown: visible)
+        chrome.follow(sidebarWidth: sidebar.width, isShown: visible, isOffered: isAvailable)
     }
 
     private func handlePointer() {

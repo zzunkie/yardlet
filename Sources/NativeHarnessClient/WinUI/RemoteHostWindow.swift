@@ -106,7 +106,8 @@ final class RemoteHostWindow {
         installKeys(sidebar: sidebar, splitter: splitter, actions: actions)
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
-        chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: sidebar.view, sidebarButton: bell.view,
+        let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.show(SidebarPlace.home) }
+        chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: sidebar.view, buttons: buttons,
                      content: root, keys: keys)
         window.activated.addHandler { [weak self, activity] _, args in
             activity.note(isActive: args?.windowActivationState != .deactivated)
@@ -124,6 +125,7 @@ final class RemoteHostWindow {
         followConnection()
         model.followHostSummary()
         followTasks()
+        followNewTask()
         detail.show()
     }
 
@@ -252,6 +254,14 @@ final class RemoteHostWindow {
         let line = RemoteConnectionText.line(connection)
         connectionLine.text = line
         log.write("remote connection: \(line)")
+    }
+
+    private func followNewTask() {
+        chrome?.offer(newTask: withObservationTracking {
+            model.newTask != nil
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followNewTask() }
+        })
     }
 
     private func followTasks() {

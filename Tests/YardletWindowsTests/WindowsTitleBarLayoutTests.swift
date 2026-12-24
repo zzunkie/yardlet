@@ -64,6 +64,30 @@ final class WindowsTitleBarLayoutTests: XCTestCase {
         XCTAssertEqual(layout, applied, "a reading that failed to apply is tried again with the same value")
     }
 
+    func testTheTitleBarKeepsTheSidebarButtonWhenTheSidebarIsHidden() {
+        var place = SidebarTitlePlace(sidebarWidth: 300)
+        XCTAssertEqual(place.width, 300)
+        XCTAssertTrue(place.showsToggle && place.showsBell && place.showsNewTask)
+        XCTAssertEqual(place.brandLeading, 44)
+        XCTAssertEqual(place.brandWidth, 300 - 44 - 79)
+        place.isShown = false
+        XCTAssertEqual(place.width, 154)
+        XCTAssertTrue(place.showsToggle && place.showsNewTask)
+        XCTAssertFalse(place.showsBell)
+        XCTAssertEqual(place.brandWidth, 154 - 44 - 43)
+        place.namesHost = true
+        XCTAssertEqual(place.width, DesktopSidebarWidth.standard, "a host window keeps room for the computer's name")
+    }
+
+    func testAWindowWithoutASidebarHasNoSidebarButtons() {
+        let place = SidebarTitlePlace(sidebarWidth: 300, isShown: false, isOffered: false)
+        XCTAssertFalse(place.showsToggle || place.showsBell || place.showsNewTask)
+        XCTAssertEqual(place.brandLeading, 16)
+        XCTAssertEqual(place.brandWidth, DesktopSidebarWidth.standard - 28)
+        XCTAssertEqual(SidebarTitlePlace(sidebarWidth: .nan).width, DesktopSidebarWidth.standard)
+        XCTAssertFalse(SidebarTitlePlace(offersNewTask: false).showsNewTask)
+    }
+
     private struct Refusal: Error {}
 
     private static func layout(trailing inset: Int32) -> TitleBarLayout {

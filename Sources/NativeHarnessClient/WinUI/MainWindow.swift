@@ -297,8 +297,8 @@ final class MainWindow {
         self.keys = keys
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
-        chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, sidebarButton: bell.view, content: root,
-                     keys: keys)
+        let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.showHome() }
+        chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, buttons: buttons, content: root, keys: keys)
         window.activated.addHandler { [weak self] _, args in
             guard let self, !self.isEnded else { return }
             self.windows.activityChanged(of: self, isActive: args?.windowActivationState != .deactivated)
