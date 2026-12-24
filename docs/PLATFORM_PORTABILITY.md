@@ -491,7 +491,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   buttons to stop it or to move it to the background. A paired device with the Terminal permission opens and types into
   this PC's terminals as it does a Mac's (`Platform/Terminal/RemoteTerminalBridge.swift`, REMOTE_PROTOCOL.md §15.29): the
   shell is an ordinary tab of the task, has the size of the view used last, and waits for a device that reads slowly. A
-  shell taller than the panel shows the rows around its cursor. Not there yet: a host's terminals.
+  shell taller than the panel shows the rows around its cursor. A task in a host's window has the same panel on the
+  host's terminals when the host allows them: `NativeTerminalSession` then runs over `RemoteTerminalHosting`
+  (`Platform/Terminal/`, shared with the Mac) instead of a console here, and closing the window leaves the host's shells
+  running. The host's own console answers what programs ask of the terminal, a web link opens in the default browser, and
+  a link to the host's localhost or to a file is refused, as the window has no browser or files of the host to show it in.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,
@@ -977,7 +981,7 @@ DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage")
 adds, sets up, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). A Windows layer for the rest of what `Platform/Portable/` stands in for:
 credential storage for the vault; signing in to a saved account other than the one New task uses; answering the questions Codex asks
 in a message while it works (`request_user_input_async`); and a new task's account and attachments. Until the app is installed with a Start menu shortcut, its notifications carry the
-executable's name. A host's task offers the read-only Review and Files panels where the host does, but a host's window has none of its other panels (terminals, the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
+executable's name. A host's task offers the read-only Review and Files panels where the host does, and the host's terminals below the conversation, but a host's window has none of its other panels (the browser, the session rail, mail, calendar) or its Settings, and its sidebar none of the
 host's schedules, archived tasks, activity view, tabs or splits, and its composer has no connectors in "+".
 
 ## Installing and updating the Windows app

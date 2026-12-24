@@ -79,11 +79,14 @@ final class TaskSidePanel {
     var onState: @MainActor () -> Void = {}
     var onLeave: @MainActor () -> Void = {}
     var terminal: TaskTerminalPanel? {
-        didSet {
-            terminal?.onState = { [weak self] in self?.apply() }
-            terminal?.isBesidePanel = { [weak self] in self?.state.mode != nil }
+        get { terminalPanel.flatMap { $0.isOffered ? $0 : nil } }
+        set {
+            terminalPanel = newValue
+            newValue?.onState = { [weak self] in self?.apply() }
+            newValue?.isBesidePanel = { [weak self] in self?.state.mode != nil }
         }
     }
+    private var terminalPanel: TaskTerminalPanel?
     var sideChat: (@MainActor () -> SideChatPane?)?
     var tasks: SidePanelTasks?
     var makeDetail: (@MainActor (TaskSideDetail, Target) -> (any TaskSideDetailPane)?)?
@@ -101,8 +104,8 @@ final class TaskSidePanel {
     private let addMenu = MenuFlyout()
     private let body = Grid()
     private let slot = Border()
-    private var remoteLayout = TaskWorkspacePreferences()
-    private var remotePanels: [String: Navigation.PanelState] = [:]
+    private let hostSizes = TaskWorkspaceSizeStore()
+    private var hostLayouts: [String: TaskWorkspaceState] = [:]
     private var target: Target?
     private var details: [String: TaskSideDetail] = [:]
     private var behindDetail: [String: String] = [:]
@@ -206,14 +209,20 @@ final class TaskSidePanel {
     }
 
     private var panels: Navigation.PanelState {
-        get { localWorkspace?.panels ?? target.flatMap { remotePanels[$0.key] } ?? Navigation.PanelState() }
-        set {
-            if let workspace = localWorkspace {
-                workspace.setPanels(newValue)
-            } else if let target {
-                remotePanels[target.key] = Navigation.reconciled(newValue)
-            }
-        }
+        get { layout?.panels ?? Navigation.PanelState() }
+        set { layout?.setPanels(newValue) }
+    }
+
+    private var layout: TaskWorkspaceState? {
+        guard case let .remote(taskID) = target else { return localWorkspace }
+        return hostLayout(taskID)
+    }
+
+    func hostLayout(_ taskID: String) -> TaskWorkspaceState {
+        if let layout = hostLayouts[taskID] { return layout }
+        let layout = TaskWorkspaceState(sizes: hostSizes)
+        hostLayouts[taskID] = layout
+        return layout
     }
 
     func toggle(_ mode: Mode) {
@@ -376,7 +385,7 @@ final class TaskSidePanel {
     }
 
     func forgetAll() {
-        remotePanels = [:]
+        hostLayouts = [:]
         details = [:]
         behindDetail = [:]
         show(nil)
@@ -394,7 +403,7 @@ final class TaskSidePanel {
     private func followWorkspace() {
         workspaceReads += 1
         let read = workspaceReads
-        guard let workspace = localWorkspace else { return }
+        guard let workspace = layout else { return }
         isBrowserElsewhere = withObservationTracking {
             _ = workspace.panels
             _ = workspace.hasRepository
@@ -444,7 +453,7 @@ final class TaskSidePanel {
         case .launcher: offered.isEmpty ? nil : mode
         case .file: localWorkspace == nil ? nil : mode
         case let .task(task): canOpenTask(task) ? mode : nil
-        case .terminal: terminal == nil || localWorkspace == nil ? nil : mode
+        case .terminal: terminal == nil ? nil : mode
         default: offered.contains(mode) ? mode : nil
         }
     }
@@ -675,14 +684,14 @@ final class TaskSidePanel {
                 pane.show(id)
                 content = .sideChat(pane)
             }
-        case (.terminal, .local):
+        case (.terminal, _):
             content = terminal.map { .terminal($0) }
         case let (.task(id), .local):
             if let pane = tasks?.pane() {
                 pane.show(id)
                 content = .task(pane)
             }
-        case (.browser, .remote), (.sideChat, .remote), (.terminal, .remote), (.file, .remote), (.task, .remote):
+        case (.browser, .remote), (.sideChat, .remote), (.file, .remote), (.task, .remote):
             break
         case let (.detail(detail), target):
             content = makeDetail?(detail, target).map { .detail($0) }
@@ -740,14 +749,8 @@ final class TaskSidePanel {
     }
 
     private var preferences: TaskWorkspacePreferences {
-        get {
-            guard case let .local(id, _, _) = target, let workspaces else { return remoteLayout }
-            return workspaces.state(for: id).layout
-        }
-        set {
-            guard case let .local(id, _, _) = target, let workspaces else { return remoteLayout = newValue }
-            workspaces.state(for: id).layout = newValue
-        }
+        get { layout?.layout ?? TaskWorkspacePreferences() }
+        set { layout?.layout = newValue }
     }
 }
 

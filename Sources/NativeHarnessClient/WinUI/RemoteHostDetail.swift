@@ -17,6 +17,7 @@ final class RemoteHostDetail {
     private let banner: RemoteConnectionBanner
     private let pane: RemoteTaskPane
     let panel: TaskSidePanel
+    private let terminal: TaskTerminalPanel
     private let newTask: RemoteNewTaskPane
     private let placeholder = StackPanel()
     private let placeholderText = TextBlock()
@@ -35,6 +36,12 @@ final class RemoteHostDetail {
     private var calendar: CalendarPane?
     private var over: (place: Place, selection: RemoteHostModel.Selection)?
     private let refusal = Border()
+    private let doors: Doors
+
+    private final class Doors {
+        var openLink: @MainActor (URL, String) -> Void = { _, _ in }
+    }
+
     private enum Showing: Equatable { case task, newTask, placeholder, unpaired, place(Place), refused(Place) }
 
     enum Place: Equatable {
@@ -62,7 +69,20 @@ final class RemoteHostDetail {
         banner = RemoteConnectionBanner(model: model, directory: directory, log: log)
         banner.onRemove = { [drafts] in drafts.stopSaving() }
         pane = RemoteTaskPane(model: model, drafts: drafts, log: log)
-        panel = TaskSidePanel(conversation: pane.view, host: model, log: log)
+        let panel = TaskSidePanel(conversation: pane.view, host: model, log: log)
+        self.panel = panel
+        let doors = Doors()
+        self.doors = doors
+        terminal = TaskTerminalPanel(above: panel.view, places: .init(
+            layout: { [weak panel] in $0.hostTaskID.flatMap { panel?.hostLayout($0) } },
+            terminals: { [model] in
+                $0.hostTaskID.map { id in model.terminals.workspace(for: id) { [weak doors] in doors?.openLink($0, id) } }
+            }, note: { [model] in
+                L10n.string(model.offersTerminalReattach
+                    ? "Terminals keep running on the host when this window closes or the connection drops."
+                    : "Closing this window or losing the connection ends its terminals.")
+            }), log: log)
+        terminal.isOffered = false
         newTask = RemoteNewTaskPane(model: model, drafts: drafts, log: log)
         pane.windowHandle = windowHandle
         newTask.windowHandle = windowHandle
@@ -71,6 +91,15 @@ final class RemoteHostDetail {
         pane.openTask = { [weak self] taskID in self?.choose(.task(taskID)) }
         pane.openDetail = { [weak self] in self?.panel.open($0) }
         panel.onLeave = { [weak self] in self?.pane.focus() }
+        panel.terminal = terminal
+        doors.openLink = { [weak self] in self?.openTerminalLink($0, of: $1) }
+        terminal.windowHandle = { windowHandle() }
+        terminal.onLeave = { [weak self] in self?.pane.focus() }
+        terminal.attachSelection = { [weak self] selection, title in
+            guard let self, let taskID = self.selectedTaskID else { return }
+            TerminalSelectionText.attach(selection, from: title, to: self.drafts.draft(for: taskID))
+            self.pane.focus()
+        }
         panel.makeDetail = { [model] detail, target in
             guard case let .remote(taskID) = target, case let .subtask(activityID, _) = detail else { return nil }
             return TaskDetailPanes.remoteSubtask(activityID, taskID: taskID, model: model)
@@ -148,7 +177,28 @@ final class RemoteHostDetail {
         showing = nil
         body.child = nil
         pane.show(nil)
-        panel.show(nil)
+        showPanels(of: nil)
+    }
+
+    private func showPanels(of taskID: String?) {
+        panel.show(taskID.map { .remote(taskID: $0) })
+        terminal.show(taskID.map {
+            .init(id: RemoteSidebarMirror.sessionID(for: $0), folder: RemoteTerminalModel.placeholderFolder(for: $0),
+                  additionalFolders: [], hostTaskID: $0)
+        })
+    }
+
+    private func openTerminalLink(_ url: URL, of taskID: String) {
+        switch ConversationLinkKind(url) {
+        case let .task(.task(id)), let .task(.conversation(id)):
+            if model.task(id.uuidString) == nil { WindowsBeep.refuse() } else { choose(.task(id.uuidString)) }
+        case .web where url.host().map(BrowserURLPolicy.isLoopback) == true:
+            model.commandError = L10n.string("Open this address in the remote task's browser.")
+        case .web:
+            WindowsBrowser.openLink(url)
+        default:
+            WindowsBeep.refuse()
+        }
     }
 
     private func watchOwnTask() {
@@ -184,20 +234,21 @@ final class RemoteHostDetail {
     private func follow() {
         generation += 1
         let current = generation
-        let (taskID, isNewTask, isPaired, hasSnapshot, startsTasks, problem, shown, isAllowed) = withObservationTracking {
+        let (taskID, isNewTask, isPaired, hasSnapshot, startsTasks, problem, shown, isAllowed, terminals) = withObservationTracking {
             let place = over.flatMap { $0.selection == selection && offers($0.place) ? $0.place : nil }
             let taskID = selectedTaskID.flatMap { model.conversations[$0] == nil ? nil : $0 }
             return (taskID, selection == .newTask, directory.host(model.id) != nil, model.hasSnapshot,
                     model.newTask != nil, model.commandError,
                     Shown(selection: selection, session: place == nil ? shownSession : nil,
                           connection: DesktopHostConnectionState(model.connection), place: place),
-                    !model.needsMailCalendarPermission)
+                    !model.needsMailCalendarPermission, model.offersTerminals)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.isShown, self.generation == current else { return }
                 self.follow()
             }
         }
+        terminal.isOffered = terminals
         onUpdate(shown)
         guard isPaired else {
             if showing != .unpaired {
@@ -206,7 +257,7 @@ final class RemoteHostDetail {
                 showing = .unpaired
                 body.child = unpaired
                 pane.show(nil)
-                panel.show(nil)
+                showPanels(of: nil)
                 log.write("remote unpaired: \(model.name)")
                 onUnpaired()
             }
@@ -214,7 +265,7 @@ final class RemoteHostDetail {
         }
         if let place = shown.place {
             pane.show(nil)
-            panel.show(nil)
+            showPanels(of: nil)
             show(place, allowed: isAllowed)
             return
         }
@@ -223,13 +274,13 @@ final class RemoteHostDetail {
             if showing != .task {
                 leave()
                 showing = .task
-                body.child = panel.view
+                body.child = terminal.view
             }
             pane.show(taskID)
-            panel.show(.remote(taskID: taskID))
+            showPanels(of: taskID)
         } else if isNewTask {
             pane.show(nil)
-            panel.show(nil)
+            showPanels(of: nil)
             if showing != .newTask {
                 leave()
                 showing = .newTask
@@ -239,7 +290,7 @@ final class RemoteHostDetail {
             }
         } else {
             pane.show(nil)
-            panel.show(nil)
+            showPanels(of: nil)
             if showing != .placeholder {
                 leave()
                 showing = .placeholder

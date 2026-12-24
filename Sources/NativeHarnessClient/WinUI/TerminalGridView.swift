@@ -84,17 +84,14 @@ final class TerminalGridView {
     }
 
     func attach() {
-        session.panelAppeared()
-        session.onScreenChange = { [weak self] in self?.setNeedsDraw() }
-        session.onCopy = { _ = ConversationStyle.copy($0) }
+        session.show(on: self, .init(changed: { [weak self] in self?.setNeedsDraw() },
+                                     copy: { _ = ConversationStyle.copy($0) }))
         fit()
         setNeedsDraw()
     }
 
     func detach() {
-        session.onScreenChange = nil
-        session.onCopy = nil
-        session.panelDisappeared()
+        session.hide(from: self)
     }
 
     func focus() { _ = try? input.focus(.programmatic) }
@@ -569,8 +566,8 @@ final class TerminalGridView {
     private func report(_ button: Int, release: Bool = false, moved: Bool = false, at place: TerminalSelection.Place) {
         let flags = terminal.encodeButton(button: button, release: release, shift: TaskKeys.isShiftDown, meta: TaskKeys.isAltDown,
                                           control: TaskKeys.isControlDown)
-        session.use(.panel)
-        terminal.sendEvent(buttonFlags: flags + (moved ? 32 : 0), x: place.column, y: place.row - endTop)
+        let row = place.row - endTop
+        session.point { $0.sendEvent(buttonFlags: flags + (moved ? 32 : 0), x: place.column, y: row) }
     }
 
     private func pointerPressed(at point: WindowsFoundation.Point, isLeft: Bool) {

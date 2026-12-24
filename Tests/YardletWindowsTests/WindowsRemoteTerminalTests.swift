@@ -218,3 +218,129 @@ private actor Viewer {
         }
     }
 }
+
+@MainActor
+final class WindowsHostTerminalTests: XCTestCase {
+    func testAHostsShellDrawsItsOutputAndGetsTheTyping() {
+        let host = FakeHost()
+        let session = NativeTerminalSession(workspaceURL: RemoteTerminalModel.placeholderFolder(for: "task 1"),
+                                            launch: Fixture.launch, hosting: host)
+        session.markRemoteOrigin()
+        session.resize(columns: 90, rows: 20)
+        XCTAssertEqual(host.size, TerminalGrid(columns: 90, rows: 20))
+        session.type(Array("early".utf8))
+        XCTAssertTrue(host.sent.isEmpty, "Typing waits for the host's shell")
+
+        session.start()
+        XCTAssertTrue(session.hasShell)
+        XCTAssertFalse(session.isRunning)
+        XCTAssertEqual(session.statusText, "Connecting…")
+        host.statusMessage = nil
+        host.onReady?()
+        XCTAssertTrue(session.isRunning)
+        XCTAssertTrue(session.foregroundIsUnknown)
+        XCTAssertFalse(session.isAtPrompt)
+        host.isAtPrompt = true
+        XCTAssertTrue(session.isAtPrompt)
+
+        host.onOutput?(Array("한글 from the host\r\n$ ".utf8)[...])
+        XCTAssertTrue(session.bufferText.contains("한글 from the host"))
+        session.type(Array("ls\r".utf8))
+        XCTAssertEqual(host.sent, "ls\r")
+        session.end()
+        XCTAssertTrue(host.isStopped)
+    }
+
+    func testOnlyTheHostAnswersItsProgramsQuestions() {
+        let host = FakeHost()
+        let session = NativeTerminalSession(workspaceURL: URL(filePath: #"C:\work"#), launch: Fixture.launch, hosting: host)
+        session.start()
+        host.onReady?()
+        host.onOutput?(Array("\u{1B}[6n\u{1B}[c".utf8)[...])
+        XCTAssertEqual(host.sent, "", "A second answer would arrive as typing")
+        host.onOutput?(Array("\u{1B}[?1000h\u{1B}[?1006h".utf8)[...])
+        session.point { $0.sendEvent(buttonFlags: 0, x: 4, y: 2) }
+        XCTAssertEqual(host.sent, "\u{1B}[<0;5;3M")
+        session.end()
+    }
+
+    func testAHostsShellEndsWithItsExitCodeOrSignal() {
+        for (status, code, signal) in [(7 << 8, 7, nil), (9, nil, 9), (nil, nil, nil)] as [(Int32?, Int32?, Int32?)] {
+            let host = FakeHost()
+            let session = NativeTerminalSession(workspaceURL: URL(filePath: #"C:\work"#), launch: Fixture.launch, hosting: host)
+            session.start()
+            host.statusMessage = nil
+            host.onReady?()
+            host.onExit?(status)
+            XCTAssertFalse(session.isRunning)
+            XCTAssertEqual(session.exitCode, code)
+            XCTAssertEqual(session.terminationSignal, signal)
+            session.end()
+        }
+    }
+
+    func testATerminalWithoutAConnectionSaysSo() {
+        let stream = RemoteTerminalStream(owner: nil, taskID: "task")
+        let session = NativeTerminalSession(workspaceURL: RemoteTerminalModel.placeholderFolder(for: "task"),
+                                            launch: Fixture.launch, hosting: RemoteTerminalHosting(stream: stream))
+        XCTAssertEqual(TerminalTabTitle.defaultTitle(of: session), L10n.string("Terminal"))
+        session.start()
+        XCTAssertFalse(session.isRunning)
+        XCTAssertEqual(session.hostStatus, L10n.string("The remote terminal is unavailable."))
+        session.end()
+    }
+
+    func testEveryTaskOfAHostKeepsItsOwnTerminals() {
+        let terminals = RemoteTerminalModel()
+        var opened: [String] = []
+        let first = terminals.workspace(for: "one") { opened.append($0.absoluteString) }
+        XCTAssertTrue(terminals.workspace(for: "one") === first)
+        XCTAssertFalse(terminals.workspace(for: "two") === first)
+        let folder = RemoteTerminalModel.placeholderFolder(for: "one")
+        let session = terminals.workspace(for: "one") { opened.append("again " + $0.absoluteString) }
+            .terminal(in: folder, launch: Fixture.launch, taskID: nil)
+        XCTAssertNotNil(session.hosting)
+        XCTAssertFalse(session.allowsClipboard)
+        session.open(URL(string: "https://example.com/")!) { _ in XCTFail("The task's window opens it") }
+        XCTAssertEqual(opened, ["again https://example.com/"])
+        session.open(URL(string: "ms-settings:display")!) { _ in XCTFail("Not another program's address") }
+        XCTAssertEqual(session.actionError, L10n.string("This link is not supported in a remote terminal."))
+        XCTAssertEqual(opened.count, 1)
+        terminals.close()
+        XCTAssertTrue(terminals.workspaces.isEmpty)
+        XCTAssertTrue(session.hasEnded)
+    }
+
+    func testTheHostPanelsTerminalFollowsItsOwnLayout() {
+        let panel = TaskWorkspaceState(), terminals = TaskWorkspaceState()
+        let target = TaskTerminalPanel.Target(id: UUID(), folder: RemoteTerminalModel.placeholderFolder(for: "one"),
+                                              additionalFolders: [], hostTaskID: "one")
+        let places = TaskTerminalPanel.Places(layout: { _ in panel }, terminals: { _ in terminals })
+        XCTAssertTrue(places.layout(target) === panel)
+        XCTAssertTrue(places.terminals(target) === terminals)
+        XCTAssertNil(target.taskID, "A host's task isn't one of this PC's")
+        XCTAssertTrue(target.contains(URL(filePath: "/Users/someone/project")))
+    }
+}
+
+@MainActor
+private final class FakeHost: TerminalHosting {
+    var onOutput: ((ArraySlice<UInt8>) -> Void)?
+    var onExit: ((Int32?) -> Void)?
+    var onReady: (() -> Void)?
+    var isReady = false
+    var statusMessage: String? = "Connecting…"
+    var isAtPrompt: Bool?
+    private(set) var sent = ""
+    private(set) var size: TerminalGrid?
+    private(set) var isStopped = false
+    var processID: Int32? { nil }
+    var foregroundProcessGroup: Int32? { nil }
+    var workspaceURL: URL? { nil }
+
+    func refreshPromptState() async -> Bool? { isAtPrompt }
+    func start() {}
+    func send(_ bytes: ArraySlice<UInt8>) { sent += String(decoding: bytes, as: UTF8.self) }
+    func resize(columns: Int, rows: Int) { size = TerminalGrid(columns: columns, rows: rows) }
+    func stop() { isStopped = true }
+}

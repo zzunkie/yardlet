@@ -1,37 +1,39 @@
 import Foundation
 import Observation
+@preconcurrency import SwiftTerm
 
 @MainActor
 @Observable
 final class NativeTerminalSession: NativeSurfaceResource {
     let id = UUID()
-    let workspaceURL: URL
     let launch: ShellLaunchEnvironment
-    let terminationSignal: Int32? = nil
-    let foregroundIsUnknown = false
+    @ObservationIgnored let hosting: (any TerminalHosting)?
+    private let folder: URL
     var name: String?
     var number = 1
     var dismissedFolderNotice: URL?
     private(set) var isRunning = false
     private(set) var hasEnded = false
     private(set) var exitCode: Int32?
+    private(set) var terminationSignal: Int32?
     private(set) var actionError: String?
     private(set) var generation = 0
     @ObservationIgnored var focusesWhenShown = false
     @ObservationIgnored var onEnd: (() -> Void)?
-    @ObservationIgnored var onScreenChange: (() -> Void)?
-    @ObservationIgnored var onCopy: ((String) -> Void)?
     @ObservationIgnored var onOutput: ((ArraySlice<UInt8>) -> Void)?
     @ObservationIgnored var onExit: ((Int32?) -> Void)?
     @ObservationIgnored var onStop: (() -> Void)?
     @ObservationIgnored var onResize: ((TerminalGrid) -> Void)?
+    @ObservationIgnored var onOpenLink: ((URL) -> Void)?
     @ObservationIgnored var outputConsumer: (@Sendable (TerminalStreamUpdate) async -> Void)?
     @ObservationIgnored private(set) var allowsClipboard = true
     @ObservationIgnored private(set) var screen: WindowsTerminalScreen
     @ObservationIgnored private(set) var size = TerminalGrid(columns: 80, rows: 24)
     @ObservationIgnored private var viewers = TerminalViewerSizes()
-    @ObservationIgnored private var shownPanels = 0
+    @ObservationIgnored private var displays: [ObjectIdentifier: Display] = [:]
     @ObservationIgnored private var isRemoteOrigin = false
+    @ObservationIgnored private var hostSize: TerminalGrid?
+    @ObservationIgnored private var isPointing = false
     @ObservationIgnored private var taskID: UUID?
     @ObservationIgnored private var console: WindowsPseudoConsole?
     @ObservationIgnored private var output: TerminalOutputBuffer?
@@ -40,17 +42,37 @@ final class NativeTerminalSession: NativeSurfaceResource {
     @ObservationIgnored private var lastOutputAt: ContinuousClock.Instant?
     @ObservationIgnored private var registeredShell: Int32?
 
-    init(workspaceURL: URL, launch: ShellLaunchEnvironment = .userLoginShell(), taskID: UUID? = nil) {
-        self.workspaceURL = workspaceURL
+    struct Display {
+        let changed: @MainActor () -> Void
+        let copy: @MainActor (String) -> Void
+    }
+
+    init(workspaceURL: URL, launch: ShellLaunchEnvironment = .userLoginShell(), taskID: UUID? = nil,
+         hosting: (any TerminalHosting)? = nil) {
+        folder = workspaceURL
         self.launch = launch
         self.taskID = taskID
+        self.hosting = hosting
         screen = WindowsTerminalScreen(size: size)
+        hosting?.onOutput = { [weak self] in self?.feed(Array($0)) }
+        hosting?.onExit = { [weak self] in self?.hostEnded($0) }
+        hosting?.onReady = { [weak self] in
+            self?.isRunning = true
+            self?.screenChanged()
+        }
+        (hosting as? RemoteTerminalHosting)?.onResize = { [weak self] in self?.hostResized($0) }
         NativeSurfaceResourceRegistry.shared.register(self)
     }
 
+    var workspaceURL: URL { hosting?.workspaceURL ?? folder }
+
     var hasShell: Bool { started }
 
-    var hasVisiblePanel: Bool { shownPanels > 0 }
+    var hostStatus: String? { hosting?.statusMessage }
+
+    var foregroundIsUnknown: Bool { isRunning && hosting != nil }
+
+    var hasVisiblePanel: Bool { !displays.isEmpty }
 
     var bufferText: String { screen.terminal.unwrappedText }
 
@@ -60,18 +82,22 @@ final class NativeTerminalSession: NativeSurfaceResource {
     }
 
     var statusText: String {
+        if let hostStatus { return hostStatus }
         if isRunning { return L10n.string("Running") }
+        if let terminationSignal { return L10n.format("Stopped by signal %d", terminationSignal) }
         if let exitCode { return L10n.format("Exited (%d)", exitCode) }
         return L10n.string("Stopped")
     }
 
     var isRunningProgram: Bool {
+        if hosting != nil { return isRunning }
         guard isRunning, let console else { return false }
         return WindowsProcessAncestry.hasConsoleChild(console.processID)
     }
 
     var isAtPrompt: Bool {
-        isRunning && screen.terminal.getCursorLocation().x > 0 && !isRunningProgram
+        if let hosting { return isRunning && hosting.isAtPrompt == true }
+        return isRunning && screen.terminal.getCursorLocation().x > 0 && !isRunningProgram
     }
 
     func move(toTask id: UUID) {
@@ -96,25 +122,46 @@ final class NativeTerminalSession: NativeSurfaceResource {
         }
     }
 
-    func panelAppeared() { shownPanels += 1 }
-
-    func panelDisappeared() {
-        shownPanels = max(0, shownPanels - 1)
-        Task {
-            if shownPanels == 0 { removeViewer(.panel) }
+    func open(_ link: URL, elsewhere: @MainActor (URL) -> Void) {
+        guard opens(link) else {
+            actionError = L10n.string("This link is not supported in a remote terminal.")
+            return
         }
+        actionError = nil
+        if let onOpenLink { onOpenLink(link) } else { elsewhere(link) }
+    }
+
+    func show(on viewer: AnyObject, _ display: Display) { displays[ObjectIdentifier(viewer)] = display }
+
+    func hide(from viewer: AnyObject) {
+        displays[ObjectIdentifier(viewer)] = nil
+        Task {
+            if displays.isEmpty { removeViewer(.panel) }
+        }
+    }
+
+    private func screenChanged() {
+        for display in displays.values { display.changed() }
     }
 
     func start() {
         guard !started, !hasEnded else { return }
         started = true
         exitCode = nil
+        terminationSignal = nil
         actionError = nil
         lastOutputAt = nil
+        hostSize = nil
         screen = WindowsTerminalScreen(size: size)
-        screen.onAnswer = { [weak self] in self?.console?.write(Array($0)) }
+        screen.onAnswer = { [weak self] in self?.answer($0) }
         screen.onCopy = { [weak self] in
-            if self?.allowsClipboard == true { self?.onCopy?($0) }
+            if self?.allowsClipboard == true { self?.displays.values.first?.copy($0) }
+        }
+        defer { screenChanged() }
+        if let hosting {
+            hosting.start()
+            isRunning = hosting.isReady
+            return
         }
         do {
             let console = try WindowsPseudoConsole(program: launch.executable, arguments: launch.arguments,
@@ -134,13 +181,27 @@ final class NativeTerminalSession: NativeSurfaceResource {
         } catch {
             actionError = error.localizedDescription
         }
-        onScreenChange?()
     }
 
     func send(_ bytes: [UInt8]) {
         guard isRunning, !bytes.isEmpty else { return }
         actionError = nil
-        console?.write(bytes)
+        if let hosting { hosting.send(bytes[...]) } else { console?.write(bytes) }
+    }
+
+    private func answer(_ bytes: ArraySlice<UInt8>) {
+        if let hosting {
+            if isPointing, isRunning { hosting.send(bytes) }
+        } else {
+            console?.write(Array(bytes))
+        }
+    }
+
+    func point(_ report: (Terminal) -> Void) {
+        use(.panel)
+        isPointing = true
+        report(screen.terminal)
+        isPointing = false
     }
 
     func send(_ bytes: ArraySlice<UInt8>) { send(Array(bytes)) }
@@ -155,8 +216,14 @@ final class NativeTerminalSession: NativeSurfaceResource {
     func resize(columns: Int, rows: Int) { request(.panel, columns: columns, rows: rows) }
 
     func request(_ viewer: TerminalViewer, columns: Int, rows: Int) {
-        viewers.request(viewer, .allowed(columns: columns, rows: rows))
-        applyViewerSize()
+        let next = TerminalGrid.allowed(columns: columns, rows: rows)
+        guard let hosting else {
+            viewers.request(viewer, next)
+            return applyViewerSize()
+        }
+        size = next
+        hosting.resize(columns: next.columns, rows: next.rows)
+        fitScreen(to: hostSize ?? next)
     }
 
     func use(_ viewer: TerminalViewer) {
@@ -171,9 +238,19 @@ final class NativeTerminalSession: NativeSurfaceResource {
         guard let next = viewers.shown, next != size else { return }
         size = next
         console?.resize(next)
-        screen.terminal.resize(cols: next.columns, rows: next.rows)
         onResize?(next)
-        onScreenChange?()
+        fitScreen(to: next)
+    }
+
+    private func hostResized(_ size: TerminalGrid) {
+        hostSize = size
+        fitScreen(to: size)
+    }
+
+    private func fitScreen(to size: TerminalGrid) {
+        guard screen.terminal.cols != size.columns || screen.terminal.rows != size.rows else { return }
+        screen.terminal.resize(cols: size.columns, rows: size.rows)
+        screenChanged()
     }
 
     func runWhenReady(_ command: String) async -> Bool {
@@ -182,7 +259,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
             return false
         }
         let isBracketed = screen.terminal.bracketedPasteMode
-        guard let text = isBracketed ? command : Self.typed(command, in: launch.executable) else {
+        guard let text = isBracketed ? command : Self.typed(command, in: hosting == nil ? launch.executable : nil) else {
             actionError = L10n.string(
                 "The command was not sent because it has characters this shell would take for keys, such as tabs.")
             return false
@@ -216,13 +293,17 @@ final class NativeTerminalSession: NativeSurfaceResource {
         onStop?()
         output?.close()
         output = nil
+        hosting?.stop()
         console?.stop()
         console = nil
         started = false
         isRunning = false
     }
 
-    func terminateForApplicationShutdown() { stop() }
+    func terminateForApplicationShutdown() {
+        (hosting as? RemoteTerminalHosting)?.stream.leave()
+        stop()
+    }
 
     func end() {
         guard !hasEnded else { return }
@@ -254,7 +335,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
         lastOutputAt = .now
         screen.terminal.feed(byteArray: bytes)
         onOutput?(bytes[...])
-        onScreenChange?()
+        screenChanged()
     }
 
     private func shellEnded(_ output: TerminalOutputBuffer, code: Int32) {
@@ -263,10 +344,19 @@ final class NativeTerminalSession: NativeSurfaceResource {
         exitCode = code
         isRunning = false
         unregisterShell()
-        onScreenChange?()
+        screenChanged()
         let status = Self.waitStatus(ofExit: code)
         onExit?(status)
         if let outputConsumer { Task { await outputConsumer(.exited(status)) } }
+    }
+
+    private func hostEnded(_ status: Int32?) {
+        onExit?(status)
+        let signal = status.map { $0 & 0x7f }
+        exitCode = signal == 0 ? status.map { ($0 >> 8) & 0xff } : nil
+        terminationSignal = signal.flatMap { $0 != 0 && $0 != 0x7f ? $0 : nil }
+        isRunning = false
+        screenChanged()
     }
 
     nonisolated static func waitStatus(ofExit code: Int32) -> Int32 {
@@ -277,8 +367,9 @@ final class NativeTerminalSession: NativeSurfaceResource {
     private func waitUntilReady(quietPeriod: Duration = .milliseconds(300), limit: Duration = .seconds(10)) async -> Bool {
         let deadline = ContinuousClock.now + limit
         while ContinuousClock.now < deadline, !Task.isCancelled {
+            if let hosting, await hosting.refreshPromptState() == nil { return false }
             if let lastOutputAt, ContinuousClock.now - lastOutputAt >= quietPeriod, isAtPrompt { return true }
-            try? await Task.sleep(for: .milliseconds(50))
+            try? await Task.sleep(for: .milliseconds(hosting == nil ? 50 : 250))
         }
         return false
     }

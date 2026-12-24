@@ -10,11 +10,30 @@ final class TaskTerminalPanel {
         let id: UUID
         let folder: URL
         let additionalFolders: [URL]
+        var hostTaskID: String?
 
-        @MainActor var taskID: UUID? { id == TaskWorkspaceStore.draftID ? nil : id }
+        @MainActor var taskID: UUID? { id == TaskWorkspaceStore.draftID || hostTaskID != nil ? nil : id }
 
         func contains(_ folder: URL) -> Bool {
-            ([self.folder] + additionalFolders).contains { Project.isSamePath($0, folder) }
+            hostTaskID != nil || ([self.folder] + additionalFolders).contains { Project.isSamePath($0, folder) }
+        }
+    }
+
+    struct Places {
+        let layout: @MainActor (Target) -> TaskWorkspaceState?
+        let terminals: @MainActor (Target) -> TaskWorkspaceState?
+        var note: @MainActor () -> String? = { nil }
+
+        init(layout: @escaping @MainActor (Target) -> TaskWorkspaceState?,
+             terminals: @escaping @MainActor (Target) -> TaskWorkspaceState?,
+             note: @escaping @MainActor () -> String? = { nil }) {
+            self.layout = layout
+            self.terminals = terminals
+            self.note = note
+        }
+
+        init(_ store: TaskWorkspaceStore) {
+            self.init(layout: { store.state(for: $0.id) }, terminals: { store.state(for: $0.id) })
         }
     }
 
@@ -33,6 +52,7 @@ final class TaskTerminalPanel {
         var outsideFolder: URL?
         var height = TaskWorkspaceSizes.defaultTerminalHeight
         var handoff: TerminalCommandRequest?
+        var note: String?
     }
 
     private static let handleHeight: Double = 6
@@ -45,11 +65,18 @@ final class TaskTerminalPanel {
     var isBesidePanel: @MainActor () -> Bool = { false }
     var attachSelection: (@MainActor (_ selection: String, _ title: String) -> Void)?
     let sideView = Border()
+    var isOffered = true {
+        didSet {
+            guard isOffered != oldValue else { return }
+            read()
+            onState()
+        }
+    }
     private(set) var isShown = false
     private var isInSidePanel = false
     private var location = TerminalLocation.current()
-    private var changes: (any NSObjectProtocol)?
-    private let workspaces: TaskWorkspaceStore
+    nonisolated(unsafe) private var changes: (any NSObjectProtocol)?
+    private let places: Places
     private let log: QAEventLog
     private let handle = Border()
     private let line = Border()
@@ -63,6 +90,7 @@ final class TaskTerminalPanel {
     private let noticeText = ComposerParts.label("", size: 12)
     private let noticeButton = Button()
     private let screens = Grid()
+    private let note = ComposerParts.label("", size: 11.5, color: WindowsTheme.secondaryText)
     private let divider = Border()
     private let start = Button()
     private var grids: [UUID: TerminalGridView] = [:]
@@ -73,8 +101,12 @@ final class TaskTerminalPanel {
     private var dragStart: (y: Double, height: Double)?
     private var runningHandoff: TerminalCommandRequest.ID?
 
-    init(above: UIElement, workspaces: TaskWorkspaceStore, log: QAEventLog) {
-        self.workspaces = workspaces
+    convenience init(above: UIElement, workspaces: TaskWorkspaceStore, log: QAEventLog) {
+        self.init(above: above, places: Places(workspaces), log: log)
+    }
+
+    init(above: UIElement, places: Places, log: QAEventLog) {
+        self.places = places
         self.log = log
         for height in [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto] {
             let row = RowDefinition()
@@ -92,6 +124,10 @@ final class TaskTerminalPanel {
         ) { [weak self] _ in
             Task { @MainActor in self?.followLocation() }
         }
+    }
+
+    deinit {
+        if let changes { NotificationCenter.default.removeObserver(changes) }
     }
 
     func show(_ target: Target?) {
@@ -120,18 +156,19 @@ final class TaskTerminalPanel {
     }
 
     private func relocate() {
-        guard let workspace else { return }
-        let next = TaskSurfaceNavigationProjection.relocatingTerminal(workspace.panels, to: location)
-        if next != workspace.panels { workspace.setPanels(next) }
+        guard isOffered, let layout else { return }
+        let next = TaskSurfaceNavigationProjection.relocatingTerminal(layout.panels, to: location)
+        if next != layout.panels { layout.setPanels(next) }
     }
 
     func toggle() {
-        guard let workspace else { return }
+        guard isOffered, let layout, let workspace else { return }
         let next = TaskSurfaceNavigationProjection.toggledPanelState(
-            current: workspace.panels, targetID: TaskSurfaceNavigationProjection.terminalID, terminalLocation: location)
+            current: layout.panels, targetID: TaskSurfaceNavigationProjection.terminalID, terminalLocation: location)
         let opens = next.showsTerminal
         if !opens { endFinished(workspace) }
-        workspace.setPanels(next)
+        layout.setPanels(next)
+        workspace.terminalStartRequested = opens
         log.write("terminal: \(opens ? "shown" : "hidden")")
         read()
         if opens { focus() } else { onLeave() }
@@ -140,7 +177,7 @@ final class TaskTerminalPanel {
     func run(_ command: String) {
         guard let workspace, let target else { return }
         workspace.handOffToTerminal(command, in: target.folder, launch: .userLoginShell(), taskID: target.taskID)
-        guard workspace.panels.showsTerminal else { return toggle() }
+        guard layout?.panels.showsTerminal == true else { return toggle() }
         read()
         focus()
     }
@@ -154,7 +191,9 @@ final class TaskTerminalPanel {
         }
     }
 
-    private var workspace: TaskWorkspaceState? { target.map { workspaces.state(for: $0.id) } }
+    private var layout: TaskWorkspaceState? { target.flatMap(places.layout) }
+
+    private var workspace: TaskWorkspaceState? { target.flatMap(places.terminals) }
 
     private func session(_ id: UUID?) -> NativeTerminalSession? {
         workspace?.terminals.first { $0.id == id }
@@ -165,15 +204,15 @@ final class TaskTerminalPanel {
         let read = reads
         let target = target
         let next: Drawing? = withObservationTracking {
-            guard let target, let workspace, workspace.panels.showsTerminal else { return nil }
-            return draw(workspace, target)
+            guard isOffered, let target, let layout, layout.panels.showsTerminal, let workspace else { return nil }
+            return draw(workspace, target, height: layout.layout.terminalHeight)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, read == self.reads else { return }
                 self.read()
             }
         }
-        if next != nil { place(inSidePanel: workspace?.panels.trailingSurfaceID == TaskSurfaceNavigationProjection.terminalID) }
+        if next != nil { place(inSidePanel: layout?.panels.trailingSurfaceID == TaskSurfaceNavigationProjection.terminalID) }
         if let next { apply(next) }
         if isShown != (next != nil) {
             isShown = next != nil
@@ -202,7 +241,7 @@ final class TaskTerminalPanel {
         handle.visibility = isShown && !inSidePanel ? .visible : .collapsed
     }
 
-    private func draw(_ workspace: TaskWorkspaceState, _ target: Target) -> Drawing {
+    private func draw(_ workspace: TaskWorkspaceState, _ target: Target, height: Double) -> Drawing {
         _ = workspace.terminalRevision
         let shown = workspace.terminal(in: target.folder, launch: .userLoginShell(), taskID: target.taskID)
         if workspace.terminalStartRequested || workspace.terminalHandoff != nil {
@@ -216,12 +255,13 @@ final class TaskTerminalPanel {
         return Drawing(
             tabs: sessions.map { session in
                 Drawing.Tab(id: session.id, title: titles[ObjectIdentifier(session)] ?? TerminalTabTitle.defaultTitle(of: session),
-                            status: session.actionError ?? (session.isRunning || !session.hasShell ? nil : session.statusText),
+                            status: session.actionError ?? session.hostStatus
+                                ?? (session.isRunning || !session.hasShell ? nil : session.statusText),
                             hasFailed: session.actionError != nil || session.exitCode.map { $0 != 0 } ?? false)
             },
             shown: shown.id, split: workspace.splitTerminal?.id, hasStarted: shown.hasShell,
-            outsideFolder: isOutside ? shown.workspaceURL : nil, height: workspace.layout.terminalHeight,
-            handoff: workspace.terminalHandoff)
+            outsideFolder: isOutside ? shown.workspaceURL : nil, height: height,
+            handoff: workspace.terminalHandoff, note: places.note())
     }
 
     private func apply(_ next: Drawing) {
@@ -239,6 +279,10 @@ final class TaskTerminalPanel {
         if let folder = next.outsideFolder, let target {
             noticeText.text = L10n.format("This terminal opened in %@, outside the task's folder.", folder.lastPathComponent)
             noticeButton.content = L10n.format("Restart in %@", target.folder.lastPathComponent)
+        }
+        if next.note != before.note {
+            note.text = next.note ?? ""
+            note.visibility = next.note == nil ? .collapsed : .visible
         }
         if let handoff = next.handoff { run(handoff) }
     }
@@ -283,7 +327,7 @@ final class TaskTerminalPanel {
         guard let session = session(id) else { return nil }
         let grid = TerminalGridView(session: session)
         grid.windowHandle = { [weak self] in self?.windowHandle() ?? 0 }
-        grid.openLink = { if session.opens($0) { _ = WindowsBrowser.openLink($0) } }
+        grid.openLink = { session.open($0) { _ = WindowsBrowser.openLink($0) } }
         if attachSelection != nil {
             grid.attachSelection = { [weak self] selection in
                 guard let self else { return }
@@ -352,18 +396,18 @@ extension TaskTerminalPanel {
             self?.line.background = WindowsTheme.separator.brush
         }
         handle.doubleTapped.addHandler { [weak self] _, _ in
-            self?.workspace?.layout.terminalHeight = TaskWorkspaceSizes.defaultTerminalHeight
+            self?.layout?.layout.terminalHeight = TaskWorkspaceSizes.defaultTerminalHeight
         }
     }
 
     private func dragged(to height: Double) {
-        guard let workspace else { return }
+        guard let layout else { return }
         guard height >= TaskWorkspaceSizes.terminalClosingHeight else {
             dragStart = nil
             _ = try? handle.releasePointerCaptures()
             return toggle()
         }
-        workspace.layout.terminalHeight = TaskWorkspaceSizes.terminalHeight(height, available: view.actualHeight,
+        layout.layout.terminalHeight = TaskWorkspaceSizes.terminalHeight(height, available: view.actualHeight,
                                                                            isBesidePanel: isBesidePanel())
     }
 
@@ -375,7 +419,7 @@ extension TaskTerminalPanel {
     }
 
     private func makePanel() {
-        for height in [SidebarStyle.pixels(34), SidebarStyle.auto, SidebarStyle.star] {
+        for height in [SidebarStyle.pixels(34), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto] {
             let row = RowDefinition()
             row.height = height
             panel.rowDefinitions.append(row)
@@ -428,6 +472,10 @@ extension TaskTerminalPanel {
         }
         try? Grid.setRow(start, 2)
         panel.children.append(start)
+        note.margin = Thickness(left: 12, top: 5, right: 12, bottom: 6)
+        note.visibility = .collapsed
+        try? Grid.setRow(note, 3)
+        panel.children.append(note)
         try? Grid.setRow(panel, 2)
         view.children.append(panel)
     }
