@@ -317,7 +317,7 @@ private final class LivePage: PageInDialog {
     }
 
     func setDark(_ isDark: Bool) {
-        core?.profile?.preferredColorScheme = isDark ? .dark : .light
+        if let core { try? WebViewCalls.setDark(isDark, core) }
         connector?.setDark(isDark)
     }
 

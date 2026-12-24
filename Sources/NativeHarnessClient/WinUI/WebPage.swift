@@ -107,7 +107,7 @@ final class WebPage {
         }
     }
 
-    var address: String { core?.source ?? "" }
+    var address: String { core.flatMap { try? WebViewCalls.source(of: $0) } ?? "" }
 
     var viewport: BrowserViewport {
         guard !isParked, view.actualWidth > 0, view.actualHeight > 0 else {
@@ -205,7 +205,7 @@ final class WebPage {
             setHidden(isHidden)
             if !isHidden, releaseQuestion != nil { refuseRelease("shown") }
         case .focus(_, let isFocused): if isFocused { _ = try? view.focus(.programmatic) }
-        case .audioMuted(_, let isMuted): core.isMuted = isMuted
+        case .audioMuted(_, let isMuted): try? WebViewCalls.setMuted(isMuted, core)
         case .zoom(_, let action): zoom(action)
         case .find(_, let text, let forward, let matchCase, let findNext):
             find(core, text, forward: forward, matchCase: matchCase, next: findNext)
@@ -234,11 +234,13 @@ final class WebPage {
     }
 
     func deleteProfile() {
-        try? core?.profile?.delete()
+        guard let core else { return }
+        try? WebViewCalls.profile(of: core)?.delete()
     }
 
     func setDark(_ isDark: Bool) {
-        core?.profile?.preferredColorScheme = isDark ? .dark : .light
+        guard let core else { return }
+        try? WebViewCalls.setDark(isDark, core)
     }
 
     func blockedAddress(_ popup: BrowserTabID) -> String? {
@@ -439,8 +441,8 @@ extension WebPage {
     }
 
     private func tellLoading() {
-        guard let core else { return }
-        let now = (loading: isLoading, back: core.canGoBack, forward: core.canGoForward)
+        guard let core, let history = try? WebViewCalls.history(of: core) else { return }
+        let now = (loading: isLoading, back: history.back, forward: history.forward)
         if let toldLoading, toldLoading == now { return }
         toldLoading = now
         tell(.loading(tab: tab, isLoading: now.loading, canGoBack: now.back, canGoForward: now.forward))
@@ -509,7 +511,7 @@ extension WebPage {
         let asked = permissions
         permissions = []
         for (index, permission) in asked.enumerated() {
-            permission.args.state = .deny
+            try? WebViewCalls.answer(.deny, permission.args)
             try? permission.deferral?.complete()
             if index == 0 { tell(.permissionPromptDismissed(tab: tab, prompt: permission.prompt.id)) }
         }
@@ -557,7 +559,7 @@ extension WebPage {
     private func answerPermission(_ id: Int, _ result: BrowserPermissionResult) {
         guard let asked = permissions.first, asked.prompt.id == id else { return }
         permissions.removeFirst()
-        asked.args.state = result == .allow ? .allow : .deny
+        try? WebViewCalls.answer(result == .allow ? .allow : .deny, asked.args)
         if result == .allow { noteCapture(asked.prompt.permissions) }
         if result == .block || result == .allow && !asked.isAgents, let name = asked.prompt.permissions.first {
             owner?.choices.setPermission(name, allowed: result == .allow, of: asked.prompt.origin, profile: profile)
@@ -688,7 +690,7 @@ extension WebPage {
     private func signalsNow(_ core: CoreWebView2) -> WebPageSignals {
         var now = signals
         now.isLoading = isLoading
-        now.isMuted = core.isMuted
+        now.isMuted = (try? WebViewCalls.isMuted(core)) ?? false
         now.hasDevTools = openedDevTools
         now.mayNotify = owner?.choices.permission("notifications", of: address, profile: profile) == true
         return now
