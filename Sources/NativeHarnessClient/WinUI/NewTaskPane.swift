@@ -12,8 +12,14 @@ final class NewTaskPane {
     var onOpenTask: ((SessionRecord.ID) -> Void)?
     var onOpenSchedule: ((UUID) -> Void)?
     var onOpenEvent: ((CalendarEvent) -> Void)?
-    var onImportConversation: (() -> Void)?
-    var onImportFromOtherApps: (() -> Void)?
+    var onImportConversation: (() -> Void)? {
+        get { recent.onImportConversation }
+        set { recent.onImportConversation = newValue }
+    }
+    var onImportFromOtherApps: (() -> Void)? {
+        get { recent.onImportFromOtherApps }
+        set { recent.onImportFromOtherApps = newValue }
+    }
     var onOpenUsage: (() -> Void)?
     var onManageAccounts: ((_ harness: HarnessKind, _ adding: Bool) -> Void)?
     var onManageHarnesses: (() -> Void)?
@@ -34,7 +40,7 @@ final class NewTaskPane {
     private let chips = ComposerOptionChips()
     private var accountPicker: NewTaskAccountPicker?
     private let attachments: ComposerAttachments
-    private let recent = StackPanel()
+    private let recent = NewTaskRecentTasks()
     private let home: NewTaskHomeFrame
     private var bottom: StackPanel { home.bottom }
     private let hero = StackPanel()
@@ -129,8 +135,7 @@ final class NewTaskPane {
     }
 
     private func make() {
-        recent.spacing = 2
-        home.projects.children.insertAt(1, recent)
+        home.projects.children.insertAt(1, recent.view)
         home.onAction = { [weak self] action in self?.perform(action) }
         home.onRedraw = { [weak self] in self?.redrawLists() }
         view.children.append(home.view)
@@ -345,7 +350,7 @@ final class NewTaskPane {
         if recent != shownRecent || showsRecent != shownRecentRows {
             shownRecent = recent
             shownRecentRows = showsRecent
-            showRecent(withRows: showsRecent)
+            showRecent(showsRecent)
         }
         if heading != shownTitle {
             shownTitle = heading
@@ -459,35 +464,9 @@ final class NewTaskPane {
         draft.setStartsInNewWorktree(chosen, projectID: project)
     }
 
-    private func showRecent(withRows: Bool) {
-        recent.children.clear()
-        let header = Grid()
-        let wide = ColumnDefinition()
-        wide.width = GridLength(value: 1, gridUnitType: .star)
-        header.columnDefinitions.append(wide)
-        let links = ColumnDefinition()
-        links.width = GridLength(value: 0, gridUnitType: .auto)
-        header.columnDefinitions.append(links)
-        header.margin = Thickness(left: 10, top: 0, right: 0, bottom: 6)
-        if withRows { header.children.append(ComposerParts.label(L10n.string("Recent tasks"), size: 12, weight: 600)) }
-        let link = ComposerParts.control(title: L10n.string("Import conversation…"), name: L10n.string("Import conversation"))
-        try? ToolTipService.setToolTip(link, L10n.string("Continue a conversation started in another app or CLI."))
-        link.click.addHandler { [weak self] _, _ in self?.onImportConversation?() }
-        let apps = ComposerParts.control(title: L10n.string("Import Conversations from Other Apps…"),
-                                         name: L10n.string("Import Conversations from Other Apps"))
-        try? ToolTipService.setToolTip(apps, L10n.string("Bring in the conversations open in the Claude and Codex apps."))
-        apps.click.addHandler { [weak self] _, _ in self?.onImportFromOtherApps?() }
-        let imports = ConversationStyle.row([link, apps], spacing: 2)
-        try? Grid.setColumn(imports, 1)
-        header.children.append(imports)
-        recent.children.append(header)
-        guard withRows else { return }
-        for session in model.store.listedSessions.prefix(6) {
-            let id = session.id
-            recent.children.append(NewTaskParts.recentRow(session, place: model.projects.displayName(for: session)) {
-                [weak self] in self?.onOpenTask?(id)
-            })
-        }
+    private func showRecent(_ isShown: Bool) {
+        let sessions = isShown ? Array(model.store.listedSessions.prefix(6)) : nil
+        recent.show(sessions, place: { [model] in model.projects.displayName(for: $0) }) { [weak self] in self?.onOpenTask?($0) }
     }
 
     private func perform(_ action: NewTaskHomeAction) {

@@ -25,7 +25,7 @@ final class RemoteNewTaskPane {
     private let chips = ComposerOptionChips()
     private var accountPicker: NewTaskAccountPicker?
     private let attachments: ComposerAttachments
-    private let recent = StackPanel()
+    private let recent = NewTaskRecentTasks()
     private let home: NewTaskHomeFrame
     private let heroTitle = NewTaskTitle()
     private let accountLine = TextBlock()
@@ -107,9 +107,7 @@ final class RemoteNewTaskPane {
     }
 
     private func make() {
-        recent.spacing = 2
-        recent.visibility = .collapsed
-        home.projects.children.insertAt(1, recent)
+        home.projects.children.insertAt(1, recent.view)
         home.onAction = { [weak self] action in self?.perform(action) }
         home.onRedraw = { [weak self] in self?.follow() }
         view.children.append(home.view)
@@ -330,17 +328,8 @@ final class RemoteNewTaskPane {
             .joined(separator: "\u{1F}") }
         guard rows != shownRecent else { return }
         shownRecent = rows
-        recent.children.clear()
-        recent.visibility = sessions.isEmpty ? .collapsed : .visible
-        guard !sessions.isEmpty else { return }
-        let header = ComposerParts.label(L10n.string("Recent tasks"), size: 12, weight: 600)
-        header.margin = Thickness(left: 10, top: 0, right: 0, bottom: 6)
-        recent.children.append(header)
-        for session in sessions {
-            let id = session.id
-            recent.children.append(NewTaskParts.recentRow(session, place: names[id] ?? L10n.string("Chats")) {
-                [weak self] in self?.open(id)
-            })
+        recent.show(sessions.isEmpty ? nil : sessions, place: { names[$0.id] ?? L10n.string("Chats") }) { [weak self] in
+            self?.open($0)
         }
     }
 

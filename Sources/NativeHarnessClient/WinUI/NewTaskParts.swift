@@ -252,46 +252,4 @@ enum NewTaskParts {
         button.flyout = menu
         return button
     }
-
-    static func recentRow(_ session: SessionRecord, place: String,
-                          open: @escaping @MainActor () -> Void) -> Button {
-        let button = Button()
-        ComposerParts.styleFlat(button, radius: 8)
-        button.horizontalAlignment = .stretch
-        button.horizontalContentAlignment = .stretch
-        button.padding = Thickness(left: 10, top: 6, right: 10, bottom: 6)
-        button.minHeight = 48
-        let row = Grid()
-        row.columnSpacing = 11
-        for width in [GridLength(value: 24, gridUnitType: .pixel), GridLength(value: 1, gridUnitType: .star),
-                      GridLength(value: 0, gridUnitType: .auto), GridLength(value: 0, gridUnitType: .auto)] {
-            let column = ColumnDefinition()
-            column.width = width
-            row.columnDefinitions.append(column)
-        }
-        if let icon = HarnessIcon.element(for: session.harness) {
-            icon.verticalAlignment = .center
-            icon.horizontalAlignment = .center
-            row.children.append(icon)
-        }
-        let words = StackPanel()
-        words.spacing = 2
-        words.verticalAlignment = .center
-        words.children.append(ComposerParts.label(session.title, size: 14, color: WindowsTheme.text))
-        words.children.append(ComposerParts.label("\(place) · \(session.harness.displayName)", size: 12, weight: 400))
-        try? Grid.setColumn(words, 1)
-        row.children.append(words)
-        let state = ComposerParts.label(session.status.displayName, size: 12,
-                                        color: session.status == .failed ? ComposerParts.red : WindowsTheme.secondaryText,
-                                        weight: 400)
-        try? Grid.setColumn(state, 2)
-        row.children.append(state)
-        let chevron = ComposerParts.glyph("\u{E76C}", size: 10, color: WindowsTheme.tertiaryText)
-        try? Grid.setColumn(chevron, 3)
-        row.children.append(chevron)
-        button.content = row
-        try? AutomationProperties.setName(button, session.title)
-        button.click.addHandler { _, _ in open() }
-        return button
-    }
 }

@@ -276,7 +276,7 @@ final class NewTaskHomeFrame {
         switch form {
         case let .projects(columns, hasHeader):
             listed.maxWidth = columns > 1 ? grid : composer
-            listed.margin = Thickness(left: inset, top: hasHeader ? 4 : 28, right: inset, bottom: 16)
+            listed.margin = Thickness(left: inset, top: hasHeader ? 4 : 28, right: inset, bottom: 24)
         case .desk:
             listed.maxWidth = isWide ? .infinity : composer
             listed.margin = Thickness(left: isWide ? 0 : inset, top: 0, right: isWide ? 0 : inset, bottom: isZones ? 16 : 12)
@@ -325,7 +325,8 @@ final class NewTaskHomeHeader {
 
     private let date = ComposerParts.label("", size: 18, color: WindowsTheme.text, weight: 600)
     private let summary = ComposerParts.label("", size: 13, weight: 400)
-    private let choices = StackPanel()
+    private let choices = Border()
+    private var choice: NewTaskHomeView?
     private var titles: [(words: String, width: Double)] = []
     private var choicesWidth: Double = 0
     private var shown: Shown?
@@ -346,51 +347,37 @@ final class NewTaskHomeHeader {
         summary.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
         try? Grid.setColumn(summary, 1)
         view.children.append(summary)
-        choices.orientation = .horizontal
-        choices.spacing = 2
-        let frame = Border()
-        frame.background = WindowsTheme.subtleFill.brush
-        frame.cornerRadius = ComposerParts.corners(8)
-        frame.padding = Thickness(left: 2, top: 2, right: 2, bottom: 2)
-        frame.verticalAlignment = .center
-        frame.child = choices
-        try? AutomationProperties.setName(choices, L10n.string("Home view"))
-        try? Grid.setColumn(frame, 2)
-        view.children.append(frame)
+        choices.verticalAlignment = .center
+        try? Grid.setColumn(choices, 2)
+        view.children.append(choices)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
     }
 
     func show(_ reading: Shown?) {
         guard reading != shown else { return }
-        let old = shown
         shown = reading
         view.visibility = reading == nil ? .collapsed : .visible
         guard let reading else { return }
         summary.text = reading.summary ?? ""
-        if reading.chosen != old?.chosen { showChoices(reading.chosen) }
+        if reading.chosen != choice { showChoices(reading.chosen) }
         let words = DeskDay.titles.map(reading.date.formatted)
         if words != titles.map(\.words) {
-            titles = words.map { ($0, Self.width(ComposerParts.label($0, size: 18, weight: 600))) }
+            titles = words.map { ($0, HomeRows.width(ComposerParts.label($0, size: 18, weight: 600))) }
         }
         fit()
     }
 
     private func showChoices(_ chosen: NewTaskHomeView) {
-        var focused = FocusState.unfocused
-        for index in 0..<choices.children.size {
-            if let button = choices.children.getAt(index) as? Button, button.focusState != .unfocused {
-                focused = button.focusState
-            }
+        choice = chosen
+        let options = NewTaskHomeView.allCases.map { (value: $0.rawValue, title: L10n.string($0 == .now ? "Now" : "Projects")) }
+        let segments = ChoiceSegments.make(named: L10n.string("Home view"), options: options, selected: chosen.rawValue) {
+            [weak self] value in
+            guard let self, let chosen = NewTaskHomeView(rawValue: value) else { return }
+            self.choice = chosen
+            self.onChoose(chosen)
         }
-        choices.children.clear()
-        for choice in NewTaskHomeView.allCases {
-            let title = choice == .now ? L10n.string("Now") : L10n.string("Projects")
-            let button = SidePanelParts.segment(title, isOn: choice == chosen) { [weak self] in self?.onChoose(choice) }
-            try? AutomationProperties.setItemStatus(button, choice == chosen ? L10n.string("Selected") : "")
-            choices.children.append(button)
-            if choice == chosen, focused != .unfocused { _ = try? button.focus(focused) }
-        }
-        choicesWidth = Self.width(choices) + 4
+        choices.child = segments
+        choicesWidth = HomeRows.width(segments)
     }
 
     private func fit() {
@@ -398,10 +385,5 @@ final class NewTaskHomeHeader {
         let room = view.actualWidth - view.padding.left - view.padding.right - choicesWidth - 2 * view.columnSpacing
         let words = (titles.first { $0.width <= room } ?? last).words
         if date.text != words { date.text = words }
-    }
-
-    private static func width(_ element: UIElement) -> Double {
-        try? element.measure(.init(width: .infinity, height: .infinity))
-        return Double(element.desiredSize.width)
     }
 }

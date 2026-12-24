@@ -1,0 +1,129 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class NewTaskRecentTasks {
+    let view = StackPanel()
+    var onImportConversation: (() -> Void)?
+    var onImportFromOtherApps: (() -> Void)?
+
+    private static let linkInset: Double = 6
+
+    init() {
+        view.spacing = 2
+        view.visibility = .collapsed
+    }
+
+    func show(_ sessions: [SessionRecord]?, place: (SessionRecord) -> String,
+              open: @escaping @MainActor (SessionRecord.ID) -> Void) {
+        view.children.clear()
+        view.visibility = sessions == nil ? .collapsed : .visible
+        guard let sessions else { return }
+        guard !sessions.isEmpty else {
+            if let link = links(isAlone: true).last { view.children.append(link) }
+            return
+        }
+        view.children.append(header())
+        for session in sessions {
+            let id = session.id
+            view.children.append(Self.row(session, place: place(session)) { open(id) })
+        }
+    }
+
+    private func header() -> Grid {
+        let header = Grid(), links = links(isAlone: false)
+        header.margin = Thickness(left: HomeRows.padding, top: 0, right: HomeRows.padding, bottom: 6)
+        SidebarStyle.columns(header, [SidebarStyle.auto, SidebarStyle.star])
+        header.children.append(ComposerParts.label(L10n.string("Recent tasks"), size: 12, weight: 600))
+        for link in links {
+            let column = ColumnDefinition()
+            column.width = GridLength(value: 1000, gridUnitType: .star)
+            column.maxWidth = ((link.content as? TextBlock).map(HomeRows.width) ?? 0) + 2 * Self.linkInset + 1
+            header.columnDefinitions.append(column)
+            try? Grid.setColumn(link, Int32(header.columnDefinitions.size) - 1)
+            header.children.append(link)
+        }
+        return header
+    }
+
+    private func links(isAlone: Bool) -> [Button] {
+        var links: [Button] = []
+        if onImportConversation != nil {
+            let link = Self.link(L10n.string("Import conversation…"), name: L10n.string("Import conversation"),
+                                 help: L10n.string("Continue a conversation started in another app or CLI."), isAlone: isAlone)
+            link.click.addHandler { [weak self] _, _ in self?.onImportConversation?() }
+            links.append(link)
+        }
+        if onImportFromOtherApps != nil {
+            let link = Self.link(L10n.string("Import Conversations from Other Apps…"),
+                                 name: L10n.string("Import Conversations from Other Apps"),
+                                 help: L10n.string("Bring in the conversations open in the Claude and Codex apps."),
+                                 isAlone: isAlone)
+            link.click.addHandler { [weak self] _, _ in self?.onImportFromOtherApps?() }
+            links.append(link)
+        }
+        return links
+    }
+
+    private static func link(_ title: String, name: String, help: String, isAlone: Bool) -> Button {
+        let button = Button()
+        ComposerParts.styleFlat(button)
+        let words = ComposerParts.label(title, size: isAlone ? 13 : 12,
+                                        color: isAlone ? WindowsTheme.accentText : WindowsTheme.secondaryText,
+                                        weight: isAlone ? 500 : 400)
+        if isAlone {
+            button.height = 28
+            button.padding = Thickness(left: HomeRows.padding, top: 0, right: HomeRows.padding, bottom: 0)
+            button.horizontalAlignment = .left
+            let mark = ComposerParts.glyph("\u{E8B5}", size: 13, color: WindowsTheme.accentText)
+            button.content = ConversationStyle.marked(mark, words, spacing: 6)
+            mark.verticalAlignment = .center
+        } else {
+            button.height = 20
+            button.padding = Thickness(left: linkInset, top: 0, right: linkInset, bottom: 0)
+            button.content = words
+        }
+        button.verticalAlignment = .center
+        try? AutomationProperties.setName(button, name)
+        try? ToolTipService.setToolTip(button, help)
+        return button
+    }
+
+    private static func row(_ session: SessionRecord, place: String,
+                            open: @escaping @MainActor () -> Void) -> Button {
+        let button = Button()
+        ComposerParts.styleFlat(button, radius: 8)
+        button.horizontalAlignment = .stretch
+        button.horizontalContentAlignment = .stretch
+        button.padding = Thickness(left: 10, top: 6, right: 10, bottom: 6)
+        button.minHeight = 48
+        let row = Grid()
+        row.columnSpacing = 11
+        SidebarStyle.columns(row, [SidebarStyle.pixels(24), SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        if let icon = HarnessIcon.element(for: session.harness) {
+            icon.verticalAlignment = .center
+            icon.horizontalAlignment = .center
+            row.children.append(icon)
+        }
+        let words = StackPanel()
+        words.spacing = 2
+        words.verticalAlignment = .center
+        words.children.append(ComposerParts.label(session.title, size: 13, color: WindowsTheme.text))
+        words.children.append(ComposerParts.label("\(place) · \(session.harness.displayName)", size: 12, weight: 400))
+        try? Grid.setColumn(words, 1)
+        row.children.append(words)
+        let state = ComposerParts.label(session.status.displayName, size: 12,
+                                        color: session.status == .failed ? ComposerParts.red : WindowsTheme.secondaryText,
+                                        weight: 400)
+        try? Grid.setColumn(state, 2)
+        row.children.append(state)
+        let chevron = ComposerParts.glyph(HomeRows.Glyph.chevron, size: 10, color: WindowsTheme.tertiaryText)
+        try? Grid.setColumn(chevron, 3)
+        row.children.append(chevron)
+        button.content = row
+        try? AutomationProperties.setName(button, session.title)
+        button.click.addHandler { _, _ in open() }
+        return button
+    }
+}

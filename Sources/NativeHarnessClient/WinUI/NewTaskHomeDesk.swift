@@ -15,11 +15,12 @@ final class NewTaskHomeDesk {
     private let log: QAEventLog
     private let screenID = UUID()
     private let sections: [DeskZone: DeskSection] = [
-        .waiting: DeskSection(), .running: DeskSection(), .finished: DeskSection(), .today: DeskSection(),
+        .waiting: DeskSection(), .running: DeskSection(), .finished: DeskSection(), .today: DeskSection(rowSpacing: 0),
     ]
     private let work = StackPanel()
     private let dayLines = StackPanel()
     private let axis = DeskAxisView()
+    private let axisShadow = CardShadow(cornerRadius: WindowsTheme.panelCornerRadius, fill: WindowsTheme.elevated)
     private var places: [DeskZone: [String]] = [:]
     private var unfolded: Set<DeskReading.Fold> = []
     private var targets: [TaskPullRequestTarget] = []
@@ -38,9 +39,11 @@ final class NewTaskHomeDesk {
         finished.verticalAlignment = .top
         MailParts.rows(day, [SidebarStyle.auto, SidebarStyle.star])
         day.children.append(dayLines)
-        axis.view.margin = Thickness(left: 0, top: 8, right: 0, bottom: 16)
-        try? Grid.setRow(axis.view, 1)
-        day.children.append(axis.view)
+        for part in [axisShadow.view, axis.view] as [FrameworkElement] {
+            part.margin = Thickness(left: 0, top: 8, right: 0, bottom: 16)
+            try? Grid.setRow(part, 1)
+            day.children.append(part)
+        }
         try? AutomationProperties.setName(day, L10n.string("Today"))
         axis.onChoose = { [weak self] choice in
             switch choice {
@@ -105,8 +108,8 @@ final class NewTaskHomeDesk {
         return .init(row: row, view: view, rows: made)
     }
 
-    private func button(_ key: String, vertical: Double = 0) -> Button {
-        let button = HomeRows.button(vertical: vertical)
+    private func button(_ key: String, vertical: Double = 0, isAnswering: Bool = false) -> Button {
+        let button = HomeRows.button(vertical: vertical, isAnswering: isAnswering)
         made.append(.init(key: key, button: button))
         return button
     }
@@ -173,6 +176,15 @@ final class NewTaskHomeDesk {
         }
     }
 
+    private static func wordColor(_ tone: DeskWaitingTone) -> ThemeColor {
+        switch tone {
+        case .approval: HomeRows.Words.green
+        case .attention: HomeRows.Words.orange
+        case .failure: HomeRows.Words.red
+        case .report: WindowsTheme.accentText
+        }
+    }
+
     private static func time(_ words: String) -> TextBlock { ComposerParts.label(words, size: 12, weight: 400) }
 
     private static func icon(_ harness: HarnessKind) -> [FrameworkElement] {
@@ -180,13 +192,12 @@ final class NewTaskHomeDesk {
     }
 
     private func waitingRow(_ row: DeskReading.WaitingRow) -> FrameworkElement {
-        let button = button("\(row.id)", vertical: 6)
-        let color = Self.color(row.tone)
+        let button = button("\(row.id)", vertical: 6, isAnswering: row.isAnswering)
         let content = Grid()
         content.columnSpacing = 9
         SidebarStyle.columns(content, [SidebarStyle.pixels(3), SidebarStyle.star, SidebarStyle.auto])
         let bar = Border()
-        bar.background = color.brush
+        bar.background = Self.color(row.tone).brush
         bar.cornerRadius = ComposerParts.corners(1.5)
         bar.margin = Thickness(left: 0, top: 2, right: 0, bottom: 2)
         content.children.append(bar)
@@ -197,7 +208,8 @@ final class NewTaskHomeDesk {
         let mark = HomeRows.mark(row.status.map(SidebarStatusMark.view)
             ?? HomeRows.smallGlyph(HomeRows.Glyph.checksFailed, color: SidebarStyle.red))
         words.children.append(HomeRows.line(
-            leading: [mark, ComposerParts.label(row.label, size: 12, color: color, weight: 600)] + Self.icon(row.harness),
+            leading: [mark, ComposerParts.label(row.label, size: 12, color: Self.wordColor(row.tone), weight: 600)]
+                + Self.icon(row.harness),
             title: ComposerParts.label(row.title, size: 13, color: WindowsTheme.text),
             place: ComposerParts.label(row.place, size: 12, weight: 400), trailing: Self.time(row.time)))
         if let detail = row.detail { words.children.append(Self.detail(detail, lines: row.detailLines)) }
@@ -236,15 +248,16 @@ final class NewTaskHomeDesk {
 
     private func answered(_ button: Button, id: UUID, isAnswering: Bool, title: String, chevron: FrameworkElement,
                           canMarkRead: Bool) -> FrameworkElement {
-        if isAnswering {
-            button.background = WindowsTheme.selectedFill.brush
-            try? AutomationProperties.setItemStatus(button, L10n.string("Selected"))
-        }
+        if isAnswering { try? AutomationProperties.setItemStatus(button, L10n.string("Selected")) }
         try? ToolTipService.setToolTip(button, title)
         button.click.addHandler { [weak self] _, _ in self?.onAction(isAnswering ? .openTask(id) : .reply(id)) }
         button.doubleTapped.addHandler { [weak self] _, _ in self?.onAction(.openTask(id)) }
-        guard canMarkRead else { return button }
-        let dismissable = HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Mark task as read")) { [weak self] in
+        guard canMarkRead else {
+            HomeRows.reveal(chevron, in: button, isAnswering: isAnswering)
+            return button
+        }
+        let dismissable = HomeRows.withDismiss(button, chevron: chevron, isAnswering: isAnswering,
+                                               label: L10n.string("Mark task as read")) { [weak self] in
             self?.markRead([id])
         }
         made.append(.init(key: "dismiss \(id)", button: dismissable.dismiss))
@@ -265,7 +278,8 @@ final class NewTaskHomeDesk {
             trailing: Self.time(row.elapsed ?? "")))
         words.children.append(Self.secondLine(row.facts))
         content.children.append(words)
-        let chevron = HomeRows.chevron(replies: false, isAnswering: false)
+        let chevron = HomeRows.chevron()
+        HomeRows.reveal(chevron, in: button)
         try? Grid.setColumn(chevron, 1)
         content.children.append(chevron)
         button.content = content
@@ -327,7 +341,7 @@ final class NewTaskHomeDesk {
     }
 
     private func finishedRow(_ row: DeskReading.FinishedRow) -> FrameworkElement {
-        let button = button("\(row.id)", vertical: 4)
+        let button = button("\(row.id)", vertical: 4, isAnswering: row.isAnswering)
         let content = Grid()
         content.columnSpacing = HomeRows.markSpacing
         SidebarStyle.columns(content, [SidebarStyle.star, SidebarStyle.auto])
@@ -462,11 +476,11 @@ private final class DeskSection {
 
     var focusable: [HomeRowFocus.Row] { shown?.rows.flatMap { views[$0.id]?.rows ?? [] } ?? [] }
 
-    init() {
+    init(rowSpacing: Double = 2) {
         title.orientation = .horizontal
         title.spacing = 7
-        title.margin = Thickness(left: HomeRows.padding, top: 0, right: HomeRows.padding, bottom: 7)
-        rows.spacing = 2
+        title.margin = Thickness(left: HomeRows.padding, top: 0, right: HomeRows.padding, bottom: 5 + rowSpacing)
+        rows.spacing = rowSpacing
         view.children.append(title)
         view.children.append(rows)
         view.visibility = .collapsed

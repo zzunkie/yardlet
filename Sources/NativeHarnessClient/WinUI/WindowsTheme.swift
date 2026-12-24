@@ -44,6 +44,8 @@ enum WindowsTheme {
     static let historyMatchFill = accentColor(light: 0.055, dark: 0.055)
     static let composerFocusBorder = accentColor(light: 0.32, dark: 0.38)
     static let composerFocusHalo = accentColor(light: 0.07, dark: 0.11)
+    static let accentSoftFill = accentColor(light: 0.08, dark: 0.12)
+    static let accentSoftBorder = accentColor(light: 0.22, dark: 0.22)
 
     private static func accentColor(light: Double = 1, dark: Double = 1) -> ThemeColor {
         let standard = WindowsThemeAccent.standard
@@ -116,6 +118,8 @@ enum WindowsTheme {
                                      (composerFocusHalo, light.accent.with(alpha: 0.07), dark.accent.with(alpha: 0.11)),
                                      (dropFill, light.accent.with(alpha: 0.12), dark.accent.with(alpha: 0.12)),
                                      (dropBorder, light.accent.with(alpha: 0.6), dark.accent.with(alpha: 0.6)),
+                                     (accentSoftFill, light.accent.with(alpha: 0.08), dark.accent.with(alpha: 0.12)),
+                                     (accentSoftBorder, light.accent.with(alpha: 0.22), dark.accent.with(alpha: 0.22)),
                                      (elevated, light[.elevated], dark[.elevated]), (input, light[.input], dark[.input]),
                                      (searchFill, light[.elevated].with(alpha: 0.65), dark[.elevated].with(alpha: 0.65)),
                                      (requestPanelFill, light[.panel], dark[.panel]),
