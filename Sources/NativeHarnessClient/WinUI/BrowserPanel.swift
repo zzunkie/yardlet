@@ -78,7 +78,9 @@ final class BrowserPanel {
     private var noticeTask: Task<Void, Never>?
     private var alwaysAllowsApp = false
     private var statusText: String?
-    private var findResult: BrowserFindResult?
+    private var findResult: BrowserFindResult? {
+        didSet { if findResult != oldValue { findRow.show(findResult) } }
+    }
     private var drawnBars = Bars()
     private var drawnCover: Cover?
     private var drawnDialog: BrowserJavaScriptDialog?
@@ -960,7 +962,6 @@ extension BrowserPanel {
         drawZoom()
         drawBars()
         drawCover()
-        findRow.show(findResult)
         let status = drawnCover == nil ? statusText : nil
         bubble.visibility = status == nil ? .collapsed : .visible
         if let status { bubbleText.text = status }
