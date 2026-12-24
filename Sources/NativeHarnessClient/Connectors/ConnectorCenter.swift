@@ -1171,19 +1171,17 @@ final class ConnectorCenter: ConnectorToolProviding {
             try Task.checkCancellation()
             let target = try await settleAccount(accountID, provider: provider, address: identity, credential: credential)
             ConnectorSignInContext.onAccountSettled?(target)
-        } catch let error where Self.isCancellation(error) {
+        } catch let error where Task.isCancelled || Self.isCancellation(error) {
             ConnectorSignInContext.onCancel?()
             if address == nil {
                 for record in accountRecords(accountID) where record.account == nil { remove(record.id) }
             }
             return
         } catch OAuthAPISession.Failure.signInRequired {
-            if Task.isCancelled { return }
             for record in accountRecords(accountID) where record.googleAgentDisabled != true {
                 update(record.id) { $0.status = .signInRequired }
             }
         } catch {
-            if Task.isCancelled { return }
             let text = message(for: error, connector: first)
             for record in accountRecords(accountID) { failures[record.id] = text }
         }

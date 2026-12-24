@@ -13,6 +13,33 @@ final class WindowsConnectorSetupTests: XCTestCase {
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) }
     }
 
+    private struct SignedInAgent: OAuthUserAgent {
+        struct Loopback: OAuthLoopbackReceiving {
+            let redirectURI = URL(filePath: "/callback")
+            let state: String
+
+            func callback() async throws -> URL {
+                try XCTUnwrap(URL(string: "http://127.0.0.1/callback?code=abc&state=\(state)"))
+            }
+
+            func stop() {}
+        }
+
+        func startLoopback(port: UInt16?, state: String) async throws -> any OAuthLoopbackReceiving { Loopback(state: state) }
+        func open(_ url: URL) async -> Bool { true }
+        func confirm(_ confirmation: ConnectorSignInConfirmation) async -> Bool { true }
+    }
+
+    private actor SlowServer: ConnectorHTTPTransport {
+        private(set) var asked = 0
+
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+            asked += 1
+            try? await Task.sleep(for: .seconds(30))
+            throw URLError(Task.isCancelled ? .cancelled : .timedOut)
+        }
+    }
+
     private func center(_ records: [ConnectorRecord] = [], googleClient: String? = nil,
                         microsoftApp: MicrosoftOAuth.App? = nil) -> ConnectorCenter {
         ConnectorCenter(environment: ConnectorCenter.Environment(
@@ -155,6 +182,26 @@ final class WindowsConnectorSetupTests: XCTestCase {
         XCTAssertFalse(row.needsClient)
         XCTAssertEqual(row.title, L10n.string("Not signed in yet"))
         XCTAssertEqual(row.name, L10n.string("Microsoft account"))
+    }
+
+    func testASignInCancelledWhileTheServerAnswersLeavesNoAccountBehind() async throws {
+        let server = SlowServer()
+        let center = ConnectorCenter(environment: ConnectorCenter.Environment(
+            repository: InMemoryConnectorRepository(
+                records: [], microsoftApp: MicrosoftOAuth.App(clientID: "11111111-2222-3333-4444-555555555555", tenant: nil)),
+            credentials: InMemoryConnectorCredentialStore(), http: server, userAgent: SignedInAgent(),
+            sha256: WindowsOAuthUserAgent.sha256, clientVersion: "1"))
+        let account = try XCTUnwrap(center.addAccount(services: [.outlookMail]))
+        for _ in 0..<1_500 {
+            guard await server.asked == 0 else { break }
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        let asked = await server.asked
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(center.accounts(.microsoft).count, 1)
+        center.cancelConnect(account.id)
+        await center.waitForConnection(account.id)
+        XCTAssertTrue(center.connectors.isEmpty)
     }
 
     func testEveryServiceWithStepsHasAPage() throws {
