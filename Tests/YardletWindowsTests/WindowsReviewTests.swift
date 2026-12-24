@@ -57,6 +57,23 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertTrue(rest.snapshot.isEmpty)
     }
 
+    func testDiscardingNewFilesGitWasToldAboutRemovesThem() async throws {
+        try write("new\n", to: "Sources/new.txt")
+        try FileManager.default.moveItem(at: root.appending(path: "Sources/one.txt"), to: root.appending(path: "Sources/moved.txt"))
+        try git("add", "--intent-to-add", "Sources/new.txt", "Sources/moved.txt")
+        let seen = try await read(.unstaged)
+        XCTAssertEqual(Set(seen.snapshot.files.map(\.path)), ["Sources/moved.txt", "Sources/new.txt"])
+        try await service.mutate(.discard, workspaceURL: root, expected: seen.snapshot)
+        XCTAssertEqual(try text(of: "Sources/one.txt"), "one\n")
+        for path in ["Sources/new.txt", "Sources/moved.txt"] {
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: path).nativePath), path)
+        }
+        for scope in [GitDiffScope.unstaged, .staged] {
+            let rest = try await read(scope)
+            XCTAssertTrue(rest.snapshot.isEmpty, "\(scope)")
+        }
+    }
+
     func testAPersonsGitSettingsDoNotChangeWhichFilesAreMeant() async throws {
         try write("/new.txt\n", to: ".gitignore")
         try write("first\n\nlast\n", to: "a/one.txt")

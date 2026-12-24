@@ -288,6 +288,15 @@ actor GitDiffService {
                 try check(indexed, allowed: [0])
                 tracked.formUnion(indexed.text.split(separator: "\0").map(String.init))
             }
+            let named = try await read(workspaceURL: root, arguments: ["diff", "--no-ext-diff", "--no-renames", "--name-only",
+                                                                       "--diff-filter=A", "-z"], deadline: deadline)
+            try check(named, allowed: [0])
+            let announced = tracked.intersection(named.text.split(separator: "\0").map(String.init)).intersection(paths)
+            if !announced.isEmpty {
+                try await change(announced.sorted(), with: ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch"], in: root,
+                                 deadline: deadline, authorizing: authorize)
+                tracked.subtract(announced)
+            }
             let trackedPaths = paths.filter(tracked.contains)
             if !trackedPaths.isEmpty {
                 try await change(trackedPaths, with: ["restore", "--worktree"], in: root,
