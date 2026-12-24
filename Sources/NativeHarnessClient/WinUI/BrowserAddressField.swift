@@ -17,6 +17,7 @@ final class BrowserAddressField {
         history: { AppBrowser.shared.addressHistory }, service: AppBrowser.shared.searchSuggest)
     private var placedAddress = ""
     private var placedText: String?
+    private var suggestedFor: String?
     private var isComposing = false
     private var isDeleting = false
     private var reads = 0
@@ -79,6 +80,7 @@ final class BrowserAddressField {
 
     private func setText(_ text: String, selecting range: (start: Int, length: Int)? = nil) {
         placedText = text
+        suggestedFor = nil
         if field.text != text { field.text = text }
         try? field.select(Int32(range?.start ?? text.utf16.count), Int32(range?.length ?? 0))
     }
@@ -99,6 +101,7 @@ final class BrowserAddressField {
         let text = field.text
         guard text != placedText else { return }
         placedText = nil
+        suggestedFor = text
         guard hasKeyboard, text != placedAddress else { return autocomplete.close() }
         let isAtEnd = Int(field.selectionStart) == text.utf16.count && field.selectionLength == 0
         autocomplete.update(typed: text, allowsInline: isAtEnd && !isDeleting && !isComposing)
@@ -122,7 +125,9 @@ final class BrowserAddressField {
             isDeleting = key == VK_BACK || key == VK_DELETE || (TaskKeys.isControlDown && key == Int32(UInt8(ascii: "X")))
         }
         switch key {
-        case VK_RETURN: submit()
+        case VK_RETURN:
+            if field.text != suggestedFor { changed() }
+            submit()
         case VK_ESCAPE: escape()
         case VK_DOWN: return move(by: 1)
         case VK_UP: return move(by: -1)

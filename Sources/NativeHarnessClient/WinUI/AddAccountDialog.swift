@@ -13,6 +13,7 @@ final class AddAccountDialog {
     private let dialog = ContentDialog()
     private let choices = WrappingRow(spacing: 4)
     private let provider = ComboBox()
+    private let name = TextBox()
     private let folder = SettingsGroup.text("")
     private let linkNote = SettingsGroup.text("")
     private let problem = SettingsGroup.text("")
@@ -69,12 +70,11 @@ final class AddAccountDialog {
     }
 
     private func makeAdvanced() -> Expander {
-        let name = TextBox()
         name.header = L10n.string("Account name (optional)")
         try? AutomationProperties.setName(name, L10n.string("Account name (optional)"))
-        name.textChanged.addHandler { [weak self] sender, _ in
-            guard let field = sender as? TextBox else { return }
-            self?.addition.name = field.text
+        name.textChanged.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.addition.name = self.name.text
         }
         let choose = SettingsGroup.button(L10n.string("Choose existing account folder…")) { [weak self] in self?.chooseFolder() }
         let new = SettingsGroup.button(L10n.string("Use a new account")) { [weak self] in
@@ -134,6 +134,7 @@ final class AddAccountDialog {
     }
 
     private func add() -> Bool {
+        addition.name = name.text
         let isNew = addition.home == nil
         do {
             let connection = try addition.save(to: model.connections)

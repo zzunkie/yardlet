@@ -48,10 +48,7 @@ final class ConversationFindBar {
         field.placeholderText = L10n.string("Search chat…")
         field.verticalAlignment = .center
         try? AutomationProperties.setName(field, L10n.string("Find in chat"))
-        field.textChanged.addHandler { [weak self] _, _ in
-            guard let self, let find = self.find, find.query != self.field.text else { return }
-            find.query = self.field.text
-        }
+        field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         try? Grid.setColumn(field, 1)
         top.children.append(field)
         try? Grid.setColumn(close, 2)
@@ -99,11 +96,18 @@ final class ConversationFindBar {
         follow()
     }
 
+    private func typed() {
+        guard let find, find.query != field.text else { return }
+        find.query = field.text
+    }
+
     private func take(_ key: UWP.VirtualKey) -> Bool {
         guard let find else { return false }
         switch key {
         case .escape: find.close()
-        case .enter where field.focusState != .unfocused: find.submit(backward: ComposerKeys.isShiftDown)
+        case .enter where field.focusState != .unfocused:
+            typed()
+            find.submit(backward: ComposerKeys.isShiftDown)
         default: return false
         }
         return true

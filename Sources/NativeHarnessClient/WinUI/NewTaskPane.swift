@@ -143,6 +143,7 @@ final class NewTaskPane {
         let field = card.field
         let lists: @MainActor (ComposerListKey) -> Bool = { [weak self] key in
             guard let self else { return false }
+            self.textChanged()
             return self.commandList.take(key) || self.mentionList.take(key)
         }
         ComposerKeys.prepare(field, list: lists, send: { [weak self] in self?.startTask() })

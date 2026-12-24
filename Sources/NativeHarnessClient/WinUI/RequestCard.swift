@@ -19,6 +19,7 @@ final class RequestCard {
     private var customChosen: Set<String> = []
     private var host: StackPanel?
     private var refreshers: [() -> Void] = []
+    private let typing = RequestTyping()
     private var mcpFields: MCPFormFields?
     private var fields: [Control] = []
     private let keys = QuestionKeys()
@@ -73,6 +74,7 @@ final class RequestCard {
     private func draw() {
         content.children.clear()
         refreshers = []
+        typing.finish()
         fields = []
         keys.reset()
         mcpFields?.takeTyped()
@@ -599,12 +601,8 @@ final class RequestCard {
             field.placeholderText = placeholder
             field.password = input.text[step.id] ?? ""
             field.isEnabled = isAnswerable
-            field.passwordChanged.addHandler { [weak self] sender, _ in
-                guard let self, let field = sender as? PasswordBox, field.password != (self.input.text[step.id] ?? "") else { return }
-                self.input.setCustomAnswer(field.password, for: step)
-                if !field.password.isEmpty { self.customChosen.remove(step.id) }
-                self.refresh()
-            }
+            typing.follow({ field.password }) { [weak self] in self?.answer(step, with: $0) }
+            field.passwordChanged.addHandler { [weak self] _, _ in self?.typing.take() }
             field.keyDown.addHandler { _, args in
                 guard let args, args.key == .enter else { return }
                 args.handled = true
@@ -619,12 +617,8 @@ final class RequestCard {
         field.text = input.text[step.id] ?? ""
         field.textWrapping = .wrap
         field.isEnabled = isAnswerable
-        field.textChanged.addHandler { [weak self] sender, _ in
-            guard let self, let field = sender as? TextBox, field.text != (self.input.text[step.id] ?? "") else { return }
-            self.input.setCustomAnswer(field.text, for: step)
-            if !field.text.isEmpty { self.customChosen.remove(step.id) }
-            self.refresh()
-        }
+        typing.follow({ field.text }) { [weak self] in self?.answer(step, with: $0) }
+        field.textChanged.addHandler { [weak self] _, _ in self?.typing.take() }
         field.keyDown.addHandler { _, args in
             guard let args, args.key == .enter else { return }
             args.handled = true
@@ -640,6 +634,7 @@ final class RequestCard {
         if step.canSkip {
             let skip = ConversationStyle.grayButton(L10n.string("Skip")) { [weak self] in
                 guard let self else { return }
+                self.typing.take()
                 self.input.skip(step)
                 self.goOn(from: step, steps: steps)
             }
@@ -664,7 +659,14 @@ final class RequestCard {
         draw()
     }
 
+    private func answer(_ step: ConversationQuestionStep, with words: String) {
+        input.setCustomAnswer(words, for: step)
+        if !words.isEmpty { customChosen.remove(step.id) }
+        refresh()
+    }
+
     private func goOn(from step: ConversationQuestionStep, steps: [ConversationQuestionStep]) {
+        typing.take()
         guard answersForm, input.isSettled(step) else { return }
         let stepper = ConversationQuestionStepper(steps: steps, index: questionIndex)
         if !stepper.isLast {
@@ -733,10 +735,8 @@ final class RequestCard {
         reason.text = input.reason
         reason.textWrapping = .wrap
         try? AutomationProperties.setName(reason, L10n.string("Tell Claude what to change"))
-        reason.textChanged.addHandler { [weak self] sender, _ in
-            guard let self, let reason = sender as? TextBox else { return }
-            self.input.reason = reason.text
-        }
+        typing.follow({ reason.text }) { [weak self] in self?.input.reason = $0 }
+        reason.textChanged.addHandler { [weak self] _, _ in self?.typing.take() }
         fields.append(reason)
         panel.children.append(reason)
     }
@@ -832,6 +832,7 @@ final class RequestCard {
     }
 
     private func send(_ response: ConversationRequestResponse) {
+        typing.take()
         mcpFields?.takeTyped()
         guard respond != nil, let route = request.route(for: response, input: input) else { return }
         let recordsForm = response.route == .structured && request.form?.questionSteps.isEmpty == false
@@ -951,6 +952,30 @@ final class RequestCard {
 }
 
 @MainActor
+private final class RequestTyping {
+    private var takes: [@MainActor () -> Void] = []
+
+    func follow(_ read: @escaping @MainActor () -> String, _ write: @escaping @MainActor (String) -> Void) {
+        var known = read()
+        takes.append {
+            let words = read()
+            guard words != known else { return }
+            known = words
+            write(words)
+        }
+    }
+
+    func take() {
+        for take in takes { take() }
+    }
+
+    func finish() {
+        take()
+        takes = []
+    }
+}
+
+@MainActor
 final class CodexQuestionCard {
     let view = Border()
     private let content = StackPanel()
@@ -964,6 +989,7 @@ final class CodexQuestionCard {
     private var customChosen: Set<String> = []
     private var host: StackPanel?
     private var refreshers: [() -> Void] = []
+    private let typing = RequestTyping()
     private var fields: [Control] = []
     private let keys = QuestionKeys()
 
@@ -1010,6 +1036,7 @@ final class CodexQuestionCard {
     private func draw() {
         content.children.clear()
         refreshers = []
+        typing.finish()
         fields = []
         keys.reset()
         let steps = self.steps
@@ -1146,12 +1173,8 @@ final class CodexQuestionCard {
         field.text = input.text[step.id] ?? ""
         field.textWrapping = .wrap
         field.isEnabled = isAnswerable
-        field.textChanged.addHandler { [weak self] sender, _ in
-            guard let self, let field = sender as? TextBox, field.text != (self.input.text[step.id] ?? "") else { return }
-            self.input.setCustomAnswer(field.text, for: step)
-            if !field.text.isEmpty { self.customChosen.remove(step.id) }
-            self.refresh()
-        }
+        typing.follow({ field.text }) { [weak self] in self?.answer(step, with: $0) }
+        field.textChanged.addHandler { [weak self] _, _ in self?.typing.take() }
         field.keyDown.addHandler { [weak self] _, args in
             guard let args, args.key == .enter else { return }
             args.handled = true
@@ -1167,6 +1190,7 @@ final class CodexQuestionCard {
         if step.canSkip {
             let skip = ConversationStyle.grayButton(L10n.string("Skip")) { [weak self] in
                 guard let self else { return }
+                self.typing.take()
                 self.input.skip(step)
                 self.goOn(from: step, steps: steps)
             }
@@ -1196,7 +1220,14 @@ final class CodexQuestionCard {
         draw()
     }
 
+    private func answer(_ step: ConversationQuestionStep, with words: String) {
+        input.setCustomAnswer(words, for: step)
+        if !words.isEmpty { customChosen.remove(step.id) }
+        refresh()
+    }
+
     private func goOn(from step: ConversationQuestionStep, steps: [ConversationQuestionStep]) {
+        typing.take()
         guard onAnswer != nil, input.isSettled(step) else { return }
         let stepper = ConversationQuestionStepper(steps: steps, index: questionIndex)
         if !stepper.isLast {
@@ -1217,6 +1248,7 @@ final class CodexQuestionCard {
     }
 
     private func submit() {
+        typing.take()
         let steps = self.steps
         guard let onAnswer, steps.allSatisfy(input.isSettled) else { return }
         let reply = CodexAsyncQuestionReply.message(questions.compactMap { question in

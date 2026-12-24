@@ -79,6 +79,8 @@ final class ScheduleEditorDialog {
     }
 
     private func save(confirmed: Bool) {
+        draft.name = name.text
+        draft.prompt = prompt.text
         guard !isSaving, problemText() == nil, desk.isReady(picks, mode: draft.mode) else { return }
         isSaving = true
         changed()

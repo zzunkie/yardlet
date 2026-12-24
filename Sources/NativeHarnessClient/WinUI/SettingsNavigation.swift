@@ -138,14 +138,10 @@ final class SettingsNavigation {
         search.minHeight = SettingsStyle.searchHeight
         search.padding = Thickness(left: SettingsStyle.listRowInset + SettingsStyle.iconWidth, top: 4, right: 6, bottom: 4)
         SidebarStyle.styleSearch(search, cornerRadius: SettingsStyle.searchCornerRadius, fill: WindowsTheme.input)
-        search.textChanged.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            let words = self.search.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard words != self.query else { return }
-            self.look(for: words)
-        }
+        search.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         search.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
+            self.typed()
             switch args.key {
             case .down: self.query.isEmpty ? self.moveSection(by: 1) : self.moveResult(by: 1)
             case .up: self.query.isEmpty ? self.moveSection(by: -1) : self.moveResult(by: -1)
@@ -207,6 +203,11 @@ final class SettingsNavigation {
             self.open(item)
         }
         resultPanel.children.append(results.view)
+    }
+
+    private func typed() {
+        let words = search.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if words != query { look(for: words) }
     }
 
     private func look(for words: String) {

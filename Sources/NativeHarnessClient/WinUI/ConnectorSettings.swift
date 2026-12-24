@@ -384,19 +384,19 @@ final class ConnectorSettings {
         let key = "\(row.id.uuidString).token"
         let field = secretField(row.asksForKey ? L10n.string("API key") : L10n.string("Access token"), key: key)
         field.width = 260
-        let connect: @MainActor @Sendable () -> Void = { [weak self] in
-            guard let self, let value = Self.trimmed(self.typed[key]) else { return }
+        let connect: @MainActor @Sendable (PasswordBox) -> Void = { [weak self] field in
+            guard let self, let value = Self.trimmed(field.password) else { return }
             self.finishEntry(row.id)
             Task { try? await self.center.useToken(value, for: row.id) }
         }
-        field.keyDown.addHandler { _, args in
-            guard let args, args.key == .enter else { return }
+        field.keyDown.addHandler { sender, args in
+            guard let args, args.key == .enter, let field = sender as? PasswordBox else { return }
             args.handled = true
-            connect()
+            connect(field)
         }
         line.children.append(field)
         line.children.append(SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.finishEntry(row.id) })
-        line.children.append(SettingsGroup.button(L10n.string("Connect"), action: connect))
+        line.children.append(SettingsGroup.button(L10n.string("Connect")) { connect(field) })
         return line
     }
 
@@ -423,8 +423,8 @@ final class ConnectorSettings {
         buttons.spacing = 6
         buttons.children.append(SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.finishEntry(row.id) })
         buttons.children.append(SettingsGroup.button(L10n.string("Sign in")) { [weak self] in
-            guard let self, let clientID = Self.trimmed(self.typed[idKey]) else { return }
-            let secret = self.typed[secretKey] ?? ""
+            guard let self, let clientID = Self.trimmed(id.text) else { return }
+            let secret = secret.password
             self.finishEntry(row.id)
             Task { try? await self.center.useRegisteredClient(id: clientID, secret: secret, for: row.id) }
         })

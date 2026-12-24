@@ -414,7 +414,7 @@ final class ConnectorAddDialog {
             }
             entry.children.append(field)
             entry.children.append(SettingsGroup.button(L10n.string("Add and connect")) { [weak self] in
-                guard let self, let token = ConnectorSettings.trimmed(self.typed[key]) else { return }
+                guard let self, let token = ConnectorSettings.trimmed(field.password) else { return }
                 self.add(row: preset.id, name: preset.name, serverURL: preset.serverURL, token: token, preset: preset)
             })
             panel.children.append(entry)
@@ -443,8 +443,13 @@ final class ConnectorAddDialog {
                                                 description: L10n.string("A remote MCP server (Streamable HTTP)"),
                                                 control: toggle).row)
         guard isOpen else { return panel }
-        panel.children.append(field(L10n.string("Name"), key: "name"))
-        panel.children.append(field(L10n.string("MCP server URL"), key: "url", placeholder: "https://"))
+        let name = field(L10n.string("Name"), key: "name")
+        let url = field(L10n.string("MCP server URL"), key: "url", placeholder: "https://")
+        let token = secret(L10n.string("Access token"), key: "token")
+        let client = field(L10n.string("OAuth client ID"), key: "client")
+        let clientSecret = secret(L10n.string("Client secret (optional)"), key: "secret")
+        panel.children.append(name)
+        panel.children.append(url)
         let note = SettingsGroup.text(L10n.string("Only for a server without a sign-in Yardlet can use: an access token, or an OAuth client you registered with it."))
         let details = Expander()
         details.header = L10n.string("Sign-in details (optional)")
@@ -453,13 +458,17 @@ final class ConnectorAddDialog {
         let inner = StackPanel()
         inner.spacing = 6
         inner.children.append(note)
-        inner.children.append(secret(L10n.string("Access token"), key: "token"))
-        inner.children.append(field(L10n.string("OAuth client ID"), key: "client"))
-        inner.children.append(secret(L10n.string("Client secret (optional)"), key: "secret"))
+        inner.children.append(token)
+        inner.children.append(client)
+        inner.children.append(clientSecret)
         inner.children.append(ConnectorSettings.redirectLine())
         details.content = inner
         panel.children.append(details)
-        let add = SettingsGroup.button(L10n.string("Add and connect")) { [weak self] in self?.addCustom() }
+        let add = SettingsGroup.button(L10n.string("Add and connect")) { [weak self] in
+            self?.typed = ["name": name.text, "url": url.text, "token": token.password, "client": client.text,
+                           "secret": clientSecret.password]
+            self?.addCustom()
+        }
         add.horizontalAlignment = .right
         panel.children.append(add)
         if let failure, failure.row == Self.customID { panel.children.append(error(failure.message)) }

@@ -24,6 +24,7 @@ final class CommandPalettePane {
     private var offer = Offer(commands: [], tasks: [])
     private var shown: [CommandPaletteItem] = []
     private var selected: Int?
+    private var query = ""
     private var returnFocus: HeldFocus?
 
     var isShown: Bool { root != nil }
@@ -55,7 +56,7 @@ final class CommandPalettePane {
         field.placeholderText = L10n.string("Search tasks and commands")
         field.verticalAlignment = .center
         try? AutomationProperties.setName(field, L10n.string("Search tasks and commands"))
-        field.textChanged.addHandler { [weak self] _, _ in self?.draw() }
+        field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         try? Grid.setColumn(field, 1)
         search.children.append(field)
         let cancel = Button()
@@ -143,7 +144,12 @@ final class CommandPalettePane {
         returnFocus = nil
     }
 
+    private func typed() {
+        if field.text != query { draw() }
+    }
+
     private func take(_ key: ComposerListKey) -> Bool {
+        typed()
         switch key {
         case .previous: move(by: -1)
         case .next: move(by: 1)
@@ -172,8 +178,9 @@ final class CommandPalettePane {
 
     private func draw() {
         guard isShown else { return }
+        query = field.text
         shown = CommandPaletteSelection.shown(commands: offer.commands, tasks: offer.tasks, settings: offer.settings,
-                                              query: field.text)
+                                              query: query)
         rows.clear(isShown: !shown.isEmpty)
         nothing.visibility = shown.isEmpty ? .visible : .collapsed
         for (index, item) in shown.enumerated() {
