@@ -51,7 +51,7 @@ enum WindowsTheme {
         let settings = UWP.UISettings()
         systemColors = settings
         applySystemAccent(settings)
-        settings.colorValuesChanged.addHandler { _, _ in
+        settings.colorValuesChanged.addHandler { @Sendable _, _ in
             Task { @MainActor in
                 guard let settings = WindowsTheme.systemColors else { return }
                 WindowsTheme.applySystemAccent(settings)
