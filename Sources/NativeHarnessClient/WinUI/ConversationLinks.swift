@@ -9,6 +9,7 @@ struct ConversationLinks {
     var openTask: (@MainActor (TaskLink, TaskLinkPlace?) -> Void)?
     var openFile: (@MainActor (URL) -> Void)?
     var openInPanel: (@MainActor (URL) -> Void)?
+    var openChanges: (@MainActor (String) -> Void)?
     var pages = EmbeddedPageActions()
     var webImages: TranscriptWebImages?
     var opensOnlyPages = false
@@ -47,6 +48,25 @@ struct ConversationLinks {
         case .place: break
         case .other: WindowsBrowser.openLink(url)
         }
+    }
+
+    @MainActor
+    func text(_ words: String, to url: URL?, size: Double, color: ThemeColor = WindowsTheme.text) -> TextBlock {
+        let block = ConversationStyle.text("", size: size, wraps: false)
+        let run = Run()
+        run.text = words
+        guard let url = url.flatMap(target) else {
+            block.inlines.append(run)
+            return block
+        }
+        let link = Hyperlink()
+        link.foreground = color.brush
+        link.underlineStyle = .none
+        link.inlines.append(run)
+        link.click.addHandler { _, _ in open(url) }
+        block.inlines.append(link)
+        offerMenu(on: block, for: [(link, url, words)])
+        return block
     }
 
     @MainActor

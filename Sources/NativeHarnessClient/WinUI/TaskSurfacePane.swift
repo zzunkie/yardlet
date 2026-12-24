@@ -179,6 +179,7 @@ final class TaskSurfacePane {
                                            },
                                            openFile: { [weak self] in self?.sidePanel.openFile($0) },
                                            openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
+                                           openChanges: { [weak self] _ in self?.openChanges() },
                                            pages: EmbeddedPageActions(draft: { [weak self] in self?.composer.add($0) }))
         terminal.attachSelection = { [weak self] selection, title in self?.composer.attach(selection, from: title) }
     }
@@ -259,10 +260,7 @@ final class TaskSurfacePane {
         actions.openURL = { WindowsBrowser.openLink($0) }
         actions.reveal = { WindowsFileExplorer.reveal($0) }
         actions.openFile = { WindowsFileExplorer.openOrReveal($0) }
-        actions.openChanges = { [weak self] in
-            guard let self, self.sidePanel.state.mode != .review else { return }
-            self.sidePanel.toggle(.review)
-        }
+        actions.openChanges = { [weak self] in self?.openChanges() }
         if TaskAccountSwitch.supports(session.harness) {
             actions.chooseAccount = { [weak self] in self?.window.actions()?.chooseAccount(session.id) }
         }
@@ -279,6 +277,10 @@ final class TaskSurfacePane {
         actions.pullRequest = pullRequestActions(session)
         connectStops(reading, to: &actions)
         return actions
+    }
+
+    private func openChanges() {
+        if sidePanel.state.mode != .review { sidePanel.toggle(.review) }
     }
 
     private func railAnswers(_ session: SessionRecord) -> RailAnswers {

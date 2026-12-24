@@ -116,6 +116,16 @@ final class WindowsConversationLinkTests: XCTestCase {
         XCTAssertFalse(WindowsFileExplorer.runs(workspace), "A folder is shown, whatever its name")
     }
 
+    func testAChangedFileOpensAtItsFirstChangedLine() throws {
+        let diff = HarnessActivityDiff(path: "Sources/a.swift", unified: "@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n")
+        let row = ConversationFileChangeProjection.row(for: diff, phase: .completed, workspaceURL: workspace)
+        let place = try WorkspaceFileLocation.opening(XCTUnwrap(row.location()), in: workspace)
+        XCTAssertEqual(place.relativePath, "Sources/a.swift")
+        XCTAssertEqual(place.line, 2)
+        XCTAssertNotNil(ConversationLinks(openFile: { _ in }).target(try XCTUnwrap(row.location())))
+        XCTAssertNil(ConversationFileChangeProjection.row(for: diff, phase: .completed, workspaceURL: nil).location())
+    }
+
     func testWhatALinksMenuOffers() {
         var links = ConversationLinks(workspace: workspace)
         let file = workspace.appending(path: "Sources/a.swift"), task = TaskLink.url(UUID())

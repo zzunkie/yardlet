@@ -317,7 +317,10 @@ enum ConversationWorkLines {
             detail = {
                 let stack = StackPanel()
                 stack.spacing = 6
-                for row in shown { stack.children.append(FileChangeView.diffBox(row, title: row.displayPath)) }
+                for row in shown {
+                    let handoff = change.handoffs.first { $0.relativePath == row.id }
+                    stack.children.append(FileChangeView.diffBox(row, title: row.displayPath, handoff: handoff, links: context.links))
+                }
                 if let error { stack.children.append(errorText(error)) }
                 return stack
             }
@@ -377,17 +380,19 @@ enum ConversationWorkLines {
                         if let index = resultPictures.firstIndex(where: { $0.key == key }) {
                             stack.children.append(ConversationImages.tile(at: index, of: resultPictures))
                         }
-                    case .resourceLink:
-                        break
+                    case let .resourceLink(_, link):
+                        stack.children.append(ToolResourceLink.view(link, links: context.links))
                     }
                 }
                 if let diff = tool.diff {
                     let row = ConversationFileChangeProjection.row(for: diff, phase: item.phase, workspaceURL: workspaceURL)
-                    if row.canExpand { stack.children.append(FileChangeView.diffBox(row, title: row.displayPath)) }
+                    if row.canExpand {
+                        stack.children.append(FileChangeView.diffBox(row, title: row.displayPath, links: context.links))
+                    }
                 }
                 for diff in tool.diffs {
                     let row = ConversationFileChangeProjection.row(for: diff, phase: item.phase, workspaceURL: nil)
-                    if row.canExpand { stack.children.append(FileChangeView.diffBox(row, title: diff.path)) }
+                    if row.canExpand { stack.children.append(FileChangeView.diffBox(row, title: diff.path, links: context.links)) }
                 }
                 if isLoading { stack.children.append(loadingMark()) }
                 return stack

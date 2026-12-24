@@ -122,14 +122,7 @@ struct CodexFileChangeLink: View {
     }
 
     private func open() {
-        guard let url = target else { return }
-        let line = handoff?.line.map(Int.init)
-            ?? (row.preview == .available ? row.previewLines.firstChangedLine : nil)
-        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)
-        if let line {
-            components?.fragment = "L\(line)" + (handoff?.column.map { "C\($0)" } ?? "")
-        }
-        openURL(components?.url ?? url)
+        if let place = row.location(handoff) { openURL(place) }
     }
 }
 
