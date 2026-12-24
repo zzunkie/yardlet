@@ -27,7 +27,7 @@ final class MailThreadPane {
     private let noteWords = ConversationStyle.text("", size: 12.5)
     private let subject = ConversationStyle.text("", size: 20, semibold: true)
     private let messages = StackPanel()
-    private let replies = StackPanel()
+    private let replies = WrappingRow(spacing: 8)
     private let replyAll: Button
     private let ask: Button
     private let notSpam: Button
@@ -80,13 +80,11 @@ final class MailThreadPane {
         view.children.append(note)
         subject.margin = Thickness(left: 0, top: 0, right: 0, bottom: 14)
         try? AutomationProperties.setHeadingLevel(subject, .level1)
-        replies.orientation = .horizontal
-        replies.spacing = 8
-        replies.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
+        replies.view.margin = Thickness(left: 0, top: 16, right: 0, bottom: 0)
         let column = StackPanel()
         column.maxWidth = Self.readingWidth + 2 * WindowsTheme.conversationInset
         column.padding = Thickness(left: WindowsTheme.conversationInset, top: 24, right: WindowsTheme.conversationInset, bottom: 24)
-        for part in [subject, messages, replies] as [UIElement] { column.children.append(part) }
+        for part in [subject, messages, replies.view] as [UIElement] { column.children.append(part) }
         let ground = Grid()
         ground.children.append(column)
         scroller.content = ground
@@ -103,9 +101,9 @@ final class MailThreadPane {
         let reply = Self.replyButton(L10n.string("Mail reply"), glyph: MailParts.Glyph.reply)
         let forward = Self.replyButton(L10n.string("Mail forward"), glyph: MailParts.Glyph.forward)
         for (button, kind) in [(reply, MailComposition.Kind.reply), (replyAll, .replyAll), (forward, .forward)] {
-            replies.children.append(button)
             button.click.addHandler { [weak self] _, _ in self?.write(kind) }
         }
+        replies.fill([reply, replyAll, forward])
         ask.click.addHandler { [weak self] _, _ in
             guard let self, let thread = self.shown?.thread else { return }
             self.doors.askAgent(thread)
@@ -149,7 +147,7 @@ final class MailThreadPane {
         subject.text = MailText.subject(summary.subject)
         showMessages(state)
         let last = answered(in: state.thread)
-        ConnectorSetupParts.show(replies, when: last != nil)
+        ConnectorSetupParts.show(replies.view, when: last != nil)
         ConnectorSetupParts.show(replyAll, when: last.map { $0.to.count + $0.cc.count > 1 } ?? false)
     }
 

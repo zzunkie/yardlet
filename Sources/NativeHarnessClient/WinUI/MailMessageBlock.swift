@@ -215,7 +215,7 @@ final class MailMessageBlock {
                 Self.draftAction("Mail edit draft") { [doors] in doors.editDraft() },
                 Self.draftAction("Mail discard draft") { [doors] in doors.discardDraft() }
             ]
-            parts.append(ConnectorSetupParts.line(spacing: 8, draftButtons))
+            parts.append(WrappingRow(spacing: 8, draftButtons).view)
         }
         for part in parts {
             part.margin = Thickness(left: Self.inset, top: 0, right: 0, bottom: 0)
