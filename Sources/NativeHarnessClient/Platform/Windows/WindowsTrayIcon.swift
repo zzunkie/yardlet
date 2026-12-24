@@ -118,6 +118,8 @@ final class WindowsTrayIcon {
     private static let menuTick: UINT = 100
     private static let allowMessage: DWORD = 1
     private static let toolWindow: DWORD = 0x80
+    private static let mostTries = 20
+    private static let retryDelay: Duration = .seconds(3)
     fileprivate static var current: WindowsTrayIcon?
 
     private let content: @MainActor () -> MenuBarMenu
@@ -132,6 +134,8 @@ final class WindowsTrayIcon {
     private var commands: [UINT: WindowsTrayMenu.Command] = [:]
     private var openUsage: (menu: HMENU, first: Int, rows: [String])?
     private(set) var isShown = false
+    private var triesLeft = WindowsTrayIcon.mostTries
+    private var retry: Task<Void, Never>?
 
     init(content: @escaping @MainActor () -> MenuBarMenu, actions: Actions,
          checkUsage: @escaping @MainActor () async -> Void = {}, defaults: UserDefaults = .yardlet) {
@@ -159,6 +163,7 @@ final class WindowsTrayIcon {
     }
 
     func remove() {
+        retry?.cancel()
         hide()
         if let window { DestroyWindow(window) }
         window = nil
@@ -180,14 +185,25 @@ final class WindowsTrayIcon {
         data.uCallbackMessage = Self.callbackMessage
         data.hIcon = icon
         Self.setTip(YardletProduct.name, in: &data)
-        guard Shell_NotifyIconW(Self.addIcon, &data) else {
+        guard Shell_NotifyIconW(Self.addIcon, &data) || Shell_NotifyIconW(Self.modifyIcon, &data) else {
             log.write("tray: not added")
-            return
+            return tryAgain()
         }
         data.uVersion = Self.versionFour
         _ = Shell_NotifyIconW(Self.setVersion, &data)
         isShown = true
+        triesLeft = Self.mostTries
         log.write("tray: added")
+    }
+
+    private func tryAgain() {
+        retry?.cancel()
+        guard triesLeft > 0 else { return }
+        triesLeft -= 1
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: Self.retryDelay)
+            if !Task.isCancelled { self?.update() }
+        }
     }
 
     private func hide() {
@@ -240,6 +256,7 @@ final class WindowsTrayIcon {
         }
         if taskbarCreated != 0, message == taskbarCreated {
             isShown = false
+            triesLeft = Self.mostTries
             redrawIcon()
             update()
             return 0
