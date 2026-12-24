@@ -41,6 +41,14 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(subtitles, [L10n.string("Chats"), "yardlet"])
     }
 
+    func testAFoundTaskKeepsItsProject() {
+        let group = WorkspaceGroup(workspaceURL: folder, sessions: [session("Find me", minutesAgo: 5), session("Other", minutesAgo: 6)],
+                                   project: Project(name: "Site", primaryRoot: folder))
+        let found = TaskNavigationProjection.filteredGroups(in: [group], query: "find")
+        XCTAssertEqual(found.first?.sessions.map(\.title), ["Find me"])
+        XCTAssertEqual(found.first?.project, group.project)
+    }
+
     func testASubtaskHasNoSecondLine() throws {
         let top = session("Top", minutesAgo: 5), nested = session("Nested", minutesAgo: 6, parent: top.id)
         let rows = try XCTUnwrap(drawing([top, nested]).groups?.first?.rows)

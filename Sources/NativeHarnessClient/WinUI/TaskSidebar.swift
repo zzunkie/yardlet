@@ -748,7 +748,7 @@ final class TaskSidebar {
 
     var drops: SidebarDrops {
         var drops = SidebarDrops(viewport: scroller, layout: layout)
-        guard source.managesTasks, query == nil, column?.page == nil else { return drops }
+        guard source.managesTasks, column?.page == nil else { return drops }
         guard !isShowingActivity else {
             if splits != nil { drops.combining = Array(activityList.rows.values) }
             return drops
