@@ -334,7 +334,7 @@ final class SidebarTaskRow {
     private var isHovering = false
     private var hasKeyboard = false
     private let family: @MainActor () -> TaskActions.Family?
-    private let subtitle = SidebarStyle.label("", size: 11)
+    private let subtitle = SidebarStyle.label("", size: 12)
     private lazy var end = SidebarRowEnd { [weak self] in
         guard let self, let actions = self.actions else { return SidebarRowFacts() }
         return actions.rowFacts(of: self.isSplit ? self.drawn?.members.map(\.id) ?? [] : [self.id], isTask: !self.isSplit)
@@ -364,6 +364,7 @@ final class SidebarTaskRow {
         title.textTrimming = .characterEllipsis
         title.maxLines = 1
         words.verticalAlignment = .center
+        words.spacing = 1
         words.children.append(title)
         subtitle.visibility = .collapsed
         words.children.append(subtitle)
@@ -541,13 +542,16 @@ final class SidebarTaskRow {
 
 @MainActor
 enum SidebarStatusMark {
+    private static let success = ThemeColor(light: .rgb(0.141, 0.541, 0.239), dark: .rgb(0.196, 0.843, 0.294))
+    private static let warning = ThemeColor(light: .rgb(0.780, 0.361, 0.0), dark: .rgb(1.00, 0.62, 0.04))
+
     static func view(_ status: SidebarTaskStatus) -> FrameworkElement {
         switch status {
-        case .awaitingApproval: dot(SidebarStyle.green)
-        case .needsInput: dot(SidebarStyle.orange)
-        case .waitingInBrowser: symbol("\u{E774}", SidebarStyle.orange)
+        case .awaitingApproval: dot(success)
+        case .needsInput: dot(warning)
+        case .waitingInBrowser: symbol("\u{E774}", warning)
         case .failed: symbol(ConversationStyle.Glyph.warning, SidebarStyle.red)
-        case .usageLimit: symbol("\u{EC4A}", SidebarStyle.orange)
+        case .usageLimit: symbol("\u{EC4A}", warning)
         case .running: SidebarBlink.shared.blinking(dot(WindowsTheme.secondaryText))
         case .reconnecting: symbol("\u{E895}", WindowsTheme.secondaryText)
         case .unread: dot(WindowsTheme.accent)
