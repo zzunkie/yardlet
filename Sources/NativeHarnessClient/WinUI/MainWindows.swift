@@ -106,8 +106,10 @@ final class MainWindows {
     }
 
     func activityChanged(of window: MainWindow, isActive: Bool) {
+        let comesForward = isActive && !active.contains(window.splits.id)
         if isActive { active.insert(window.splits.id) } else { active.remove(window.splits.id) }
         if isActive { use(window) }
+        if comesForward { Task { await model.refreshVisibleProviderTitles() } }
         tellActivity()
     }
 

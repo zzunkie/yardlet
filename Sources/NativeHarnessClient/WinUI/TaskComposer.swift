@@ -154,6 +154,10 @@ final class TaskComposer {
             guard let self, let session = self.session, let shown = self.shown, shown.id == session.id else { return nil }
             return self.model.composerConnectorList(for: session, slot: shown.options.connectors)
         }
+        attachments.refreshConnectors = { [weak self] in
+            guard let self, let session = self.session else { return }
+            await self.model.refreshMCPServers(for: session)
+        }
         attachments.onConnectorSwitch = { [weak self] id, on in
             guard let self, let session = self.session else { return }
             self.log.write("composer connector: \(on ? "on" : "off")")

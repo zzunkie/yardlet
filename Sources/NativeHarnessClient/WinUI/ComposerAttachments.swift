@@ -16,6 +16,7 @@ final class ComposerAttachments {
     var captureReplacement: (BrowserComment.ID) -> (URL) -> Void = { _ in { _ in } }
     var removeReviewComments: () -> Void = {}
     var connectors: () -> ComposerConnectorList? = { nil }
+    var refreshConnectors: (@MainActor () async -> Void)?
     var onConnectorSwitch: (UUID, Bool) -> Void = { _, _ in }
     var onConnectorSignIn: ((UUID) -> Void)?
     var onManageConnectors: ((_ adding: Bool) -> Void)?
@@ -27,6 +28,7 @@ final class ComposerAttachments {
     private var shownComments: [BrowserComment] = []
     private var shownReviewComments: [DiffComment] = []
     private var menuCarriesImages: Bool?
+    private var listedConnectors: ComposerConnectorList?
 
     private static let thumbnailSide: Double = 48
 
@@ -81,13 +83,24 @@ final class ComposerAttachments {
             commandItem.visibility = canStart == nil ? .collapsed : .visible
             commandItem.isEnabled = canStart == true
             self?.fillConnectors(connectorItem)
+            self?.readConnectorsAgain(connectorItem)
         }
         plusButton.flyout = menu
     }
 
+    private func readConnectorsAgain(_ item: MenuFlyoutSubItem) {
+        guard let refreshConnectors else { return }
+        Task { [weak self] in
+            await refreshConnectors()
+            guard let self, self.plusButton.flyout?.isOpen == true, self.connectors() != self.listedConnectors else { return }
+            self.fillConnectors(item)
+        }
+    }
+
     private func fillConnectors(_ item: MenuFlyoutSubItem) {
         item.items.clear()
-        guard let list = connectors() else {
+        listedConnectors = connectors()
+        guard let list = listedConnectors else {
             item.visibility = .collapsed
             return
         }

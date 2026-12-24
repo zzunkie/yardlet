@@ -25,9 +25,15 @@ final class TaskConversationPane {
     private var reads = 0
     private let pace = RedrawPace()
     private var drawnSessionID: SessionRecord.ID?
+    private var followed: Followed?
     private var loggedAnswer: String?
     private(set) var isPaused = false
     private var missedDrawing = false
+
+    private struct Followed: Equatable {
+        let id: SessionRecord.ID
+        let isAttached: Bool
+    }
 
     init(model: AppModel, conversations: TaskConversations, signIn: HarnessSignIn, log: QAEventLog,
          window: TaskSurfacePane.Window, place: TaskComposer.Place = .task) {
@@ -48,7 +54,6 @@ final class TaskConversationPane {
 
     func show(_ id: SessionRecord.ID?) {
         sessionID = id
-        if let session { conversations.prepare(session) }
         if !isPaused { backgroundTasks.show(id) }
         read()
     }
@@ -57,9 +62,17 @@ final class TaskConversationPane {
         guard paused != isPaused else { return }
         isPaused = paused
         backgroundTasks.show(paused ? nil : sessionID)
-        guard !paused else { return }
-        if missedDrawing { read() }
+        guard !paused else { return follow(nil) }
+        if missedDrawing { read() } else { follow(session) }
         onResume()
+    }
+
+    private func follow(_ session: SessionRecord?) {
+        let next = session.map { Followed(id: $0.id, isAttached: model.isAttached($0.id)) }
+        guard next != followed else { return }
+        if let followed, followed.id != next?.id { conversations.stopFollowing(followed.id, in: self) }
+        followed = next
+        if let next { conversations.follow(next.id, isAttached: next.isAttached, in: self) }
     }
 
     func setCover(_ width: Double) {
@@ -153,6 +166,7 @@ final class TaskConversationPane {
 
     private func leave() {
         reads += 1
+        follow(nil)
         drawnSessionID = nil
         composer.show(nil)
         errorCard.show(nil)
@@ -166,6 +180,7 @@ final class TaskConversationPane {
         let (session, presentation, error, loading, hasTasks, notices, forks, wanted,
              startsTurns, retries) = withObservationTracking {
             let session = session, notices = session.flatMap { model.providerNotices(for: $0) }
+            _ = session.map { model.isAttached($0.id) }
             return (session, session.map(conversations.presentation(of:)),
                     session.flatMap { TaskErrorCard.Reading(of: $0, in: model, notices: notices) },
                     session.map { model.isReadingSavedConversation($0.id) } ?? false,
@@ -180,6 +195,7 @@ final class TaskConversationPane {
                 self.pace.drawSoon { [weak self] in self?.read() }
             }
         }
+        follow(session)
         onRead(session)
         if session?.id != drawnSessionID {
             drawnSessionID = session?.id

@@ -6,16 +6,28 @@ final class TaskConversations {
     private let log: QAEventLog
     private var caches: [(id: SessionRecord.ID, cache: ConversationProjectionCache)] = []
     private static let keptCaches = 12
-    private var prepared: Set<SessionRecord.ID> = []
+    private lazy var follows = ConversationFollows { [weak self] in self?.startFollowing($0) ?? [] }
 
     init(model: AppModel, log: QAEventLog) {
         self.model = model
         self.log = log
     }
 
-    func prepare(_ session: SessionRecord) {
-        guard prepared.insert(session.id).inserted else { return }
-        Task { await model.refreshConversationStatus(for: session) }
+    func follow(_ id: SessionRecord.ID, isAttached: Bool, in pane: TaskConversationPane) {
+        follows.enter(id, isAttached: isAttached, from: pane)
+    }
+
+    func stopFollowing(_ id: SessionRecord.ID, in pane: TaskConversationPane) {
+        follows.leave(id, from: pane)
+    }
+
+    private func startFollowing(_ id: SessionRecord.ID) -> [Task<Void, Never>] {
+        guard let session = model.store.sessions.first(where: { $0.id == id }) else { return [] }
+        let model = model
+        log.write("conversation: read and followed")
+        model.prefetchSavedConversation(of: id)
+        return [Task { await model.refreshConversationStatus(for: session) },
+                Task { await model.followDetachedConversation(for: session) }]
     }
 
     func presentation(of session: SessionRecord) -> ConversationPresentation {
