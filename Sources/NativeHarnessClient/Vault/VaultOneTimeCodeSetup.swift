@@ -29,6 +29,16 @@ struct OneTimeCodeSetup: Equatable, Sendable {
         }
     }
 
+    static func setups(in messages: [String]) -> (setups: [OneTimeCodeSetup], unsupported: Int) {
+        messages.reduce(into: ([OneTimeCodeSetup](), 0)) { found, message in
+            let codes = setups(in: message)
+            for setup in codes.setups where !found.0.contains(where: { $0.secret.key == setup.secret.key }) {
+                found.0.append(setup)
+            }
+            found.1 += codes.unsupported
+        }
+    }
+
     private static func cleanLabel(prefix: String, rest: String, issuer: String, fullLabel: String)
         -> (issuer: String, account: String) {
         let account = prefix.isEmpty || issuer.isEmpty
@@ -147,7 +157,10 @@ extension VaultCenter {
                 name += " (\(setup.account))"
             }
             let item = VaultItem(name: name, sites: [], username: setup.account, policy: .always)
-            guard (try? await saveItem(item, secret: VaultSecret(oneTimeCode: setup.secret))) != nil else { continue }
+            guard (try? await saveItem(item, secret: VaultSecret(oneTimeCode: setup.secret))) != nil else {
+                if isClosed { break }
+                continue
+            }
             saved += 1
         }
         if saved > 0 { _ = await linkSavedCodes() }
@@ -161,7 +174,8 @@ extension VaultCenter {
     }
 
     func hasStoredCode(_ secret: OneTimeCodeSecret) async -> Bool {
-        for item in items where item.hasOneTimeCode {
+        if isClosed, items.contains(where: \.hasOneTimeCode) { try? await open() }
+        for item in items where item.hasOneTimeCode && !isClosed {
             if await self.secret(of: item.id)?.oneTimeCode?.key == secret.key { return true }
         }
         return false

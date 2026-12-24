@@ -824,7 +824,7 @@ extension BrowserHostPaneController {
             let shot = try? await tab.devTools.send("Page.captureScreenshot", ["format": .string("png")], timeout: .seconds(10))
             let image = shot?["data"]?.stringValue.flatMap { Data(base64Encoded: $0) }
             let found = await Task.detached(priority: .utility) {
-                VaultQRCodeReader.setups(in: image.map(VaultQRCodeReader.messages(in:)) ?? [])
+                OneTimeCodeSetup.setups(in: image.map(VaultQRCodeReader.messages(in:)) ?? [])
             }.value
             guard let self else { return }
             self.isScanningForCodes = false

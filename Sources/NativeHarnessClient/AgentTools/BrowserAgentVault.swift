@@ -1522,7 +1522,7 @@ extension BrowserAgentTools {
         request.framedBy = frame.framedBy
         request.afterAgentScript = page.scriptMayReach(frame.pageLoaderID)
         var kept = ""
-        if kind == .oneTimeCode, let setup = await setupShown(on: page, objectID: objectID, in: frame) {
+        if kind == .oneTimeCode, let setup = await setupShown(on: page, objectID: objectID, in: frame, sessionID: sessionID) {
             let item = try await askToKeep(setup, origin: frame.frame.origin, on: page, sessionID: sessionID)
             request.itemID = item.id
             kept = "The person saved the page's two-factor setup in “\(item.name)”. "
@@ -1619,7 +1619,8 @@ extension BrowserAgentTools {
             + (submitted ? " and submitted it." : ".") + " The values are not shown to you." + chosen)
     }
 
-    private func setupShown(on page: BrowserAgentPage, objectID: String, in frame: VaultFillFrame) async -> OneTimeCodeSetup? {
+    private func setupShown(on page: BrowserAgentPage, objectID: String, in frame: VaultFillFrame,
+                            sessionID: UUID) async -> OneTimeCodeSetup? {
         guard let vault, vault.isAllowedBuild, vault.isEnabled else { return nil }
         if !frame.isMain {
             guard let site = VaultSite.suggestion(for: frame.frame.origin, suffixes: vault.suffixes),
@@ -1638,7 +1639,10 @@ extension BrowserAgentTools {
         spellings.forEach { vaultScrub.add($0) }
         await VaultPageScripts.noteSecretsShown(spellings, on: page.cdp, fills: page.vaultFills, in: frame.recordedPlace)
         var new: [OneTimeCodeSetup] = []
-        for setup in setups where await !vault.holds(setup.secret) { new.append(setup) }
+        await vault.openForCodes(on: frame.frame.origin, sessionID: sessionID)
+        for setup in setups {
+            if vault.isClosed { new.append(setup) } else if await !vault.holds(setup.secret) { new.append(setup) }
+        }
         return new.count == 1 ? new[0] : nil
     }
 

@@ -525,12 +525,7 @@ final class VaultCenter: ObservableObject {
         let confirmation: VaultUse.Confirmation
         switch item.policy {
         case .always where !request.afterAgentScript:
-            if environment.isClosed() {
-                notify(L10n.string("Waiting for you to sign in"),
-                       L10n.format("“%@” is waiting to sign in to %@ with “%@”.",
-                                   describeTask(request.sessionID)?.title ?? L10n.string("A task"), host, item.name),
-                       request.sessionID)
-            }
+            if environment.isClosed() { tellWaiting(request.sessionID, host: host, item: item) }
             confirmation = .always
         case .whileUnlocked where isUnlocked && !request.afterAgentScript:
             confirmation = .unlocked
@@ -585,6 +580,18 @@ final class VaultCenter: ObservableObject {
             return refuse(request, item: item, "A new password is made for a sign-up form, not filled from “\(item.name)”.")
         }
         return .success(grant)
+    }
+
+    private func tellWaiting(_ sessionID: UUID, host: String, item: VaultItem) {
+        notify(L10n.string("Waiting for you to sign in"),
+               L10n.format("“%@” is waiting to sign in to %@ with “%@”.",
+                           describeTask(sessionID)?.title ?? L10n.string("A task"), host, item.name), sessionID)
+    }
+
+    func openForCodes(on origin: String, sessionID: UUID) async {
+        guard isClosed, let item = items(for: origin).first(where: \.hasOneTimeCode) else { return }
+        tellWaiting(sessionID, host: VaultSite.host(of: origin), item: item)
+        try? await open()
     }
 
     static let previousPasswordsKept = 5

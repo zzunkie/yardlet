@@ -433,7 +433,7 @@ struct VaultSettingsView: View {
         panel.allowsMultipleSelection = true
         panel.prompt = L10n.string("Import")
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
-        let found = VaultQRCodeReader.setups(in: panel.urls.flatMap(VaultQRCodeReader.messages(in:)))
+        let found = OneTimeCodeSetup.setups(in: panel.urls.flatMap(VaultQRCodeReader.messages(in:)))
         let count = await vault.importOneTimeCodes(found.setups)
         var title = found.setups.isEmpty && found.unsupported == 0
             ? L10n.string("No two-factor QR code is in the picture.")

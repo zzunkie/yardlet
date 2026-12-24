@@ -262,6 +262,28 @@ final class WindowsVaultTests: XCTestCase {
         XCTAssertFalse(center.isClosed)
     }
 
+    @MainActor
+    func testAPageWithATwoFactorSetupTellsThePersonBeforeWindowsHelloAsks() async throws {
+        let keys = FakeKeys(), item = VaultItem(name: "Example", sites: ["example.com"], username: "dana")
+        try WindowsVaultSecretStore(directory: directory, keys: keys).save(VaultSecret(password: "one"), for: item.id)
+        let closed = WindowsVaultSecretStore(directory: directory, keys: keys)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "yardlet-vault-\(UUID().uuidString)"))
+        var saved = item
+        saved.hasOneTimeCode = true
+        let center = VaultCenter(environment: VaultCenter.Environment(
+            secrets: closed, repository: InMemoryVaultRepository(items: [saved]), hmac: WindowsVault.hmac, isAllowedBuild: true,
+            defaults: defaults, isClosed: { !closed.isOpen }))
+        var notes: [Int] = []
+        center.notify = { _, _, _ in notes.append(keys.asked.count) }
+        keys.asked = []
+        await center.openForCodes(on: "https://example.org", sessionID: UUID())
+        XCTAssertEqual(keys.asked, [])
+        await center.openForCodes(on: "https://example.com", sessionID: UUID())
+        await center.openForCodes(on: "https://example.com", sessionID: UUID())
+        XCTAssertEqual(keys.asked, [false])
+        XCTAssertEqual(notes, [0])
+    }
+
     func testOneTimeCodesMatchThePublishedExamples() {
         let key = Data("12345678901234567890".utf8), date = Date(timeIntervalSince1970: 59)
         let sha1 = OneTimeCodeSecret(key: key, digits: 8, period: 30, algorithm: .sha1)

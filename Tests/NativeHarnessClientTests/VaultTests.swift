@@ -179,7 +179,7 @@ final class VaultTests: XCTestCase {
         generator.message = Data(export.utf8)
         let picture = try XCTUnwrap(generator.outputImage).transformed(by: CGAffineTransform(scaleX: 6, y: 6))
         let png = try XCTUnwrap(NSBitmapImageRep(ciImage: picture).representation(using: .png, properties: [:]))
-        let found = VaultQRCodeReader.setups(in: VaultQRCodeReader.messages(in: png))
+        let found = OneTimeCodeSetup.setups(in: VaultQRCodeReader.messages(in: png))
         XCTAssertEqual(found.unsupported, 1)
         XCTAssertEqual(found.setups.map(\.issuer), ["Example", "Second"])
         XCTAssertEqual(found.setups.map(\.account), ["ada@example.test", "grace@example.test"])
