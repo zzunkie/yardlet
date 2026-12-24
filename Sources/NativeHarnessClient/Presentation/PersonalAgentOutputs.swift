@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import YardletRemote
 
 struct PersonalAgentOutput: Identifiable, Equatable, Sendable {
     enum Kind: Equatable, Sendable {
@@ -25,7 +26,7 @@ struct PersonalAgentRemoteFile: Equatable, Sendable {
     let threadID: String
     let environmentID: String?
 
-    var name: String { path.split(separator: "/").last.map(String.init) ?? path }
+    var name: String { PersonalAgentOutputScan.names(of: path).last ?? path }
 }
 
 enum PersonalAgentOutputEnvironment: Equatable, Sendable {
@@ -44,7 +45,7 @@ enum PersonalAgentOutputEnvironment: Equatable, Sendable {
             return
         }
         guard let id, !id.isEmpty else { self = .unavailable; return }
-        let cwd = first["cwd"]?.stringValue.flatMap { $0.hasPrefix("/") ? PersonalAgentOutputScan.normalized($0) : nil }
+        let cwd = first["cwd"]?.stringValue.flatMap { PersonalAgentOutputScan.resolve($0, cwd: nil) }
         self = .computer(id: id, cwd: cwd)
     }
 
@@ -120,12 +121,12 @@ enum PersonalAgentOutputScan {
 
     private static func imagePath(_ raw: JSONValue) -> String? {
         if let saved = raw["savedPath"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines), !saved.isEmpty {
-            return saved.hasPrefix("/") ? saved : nil
+            return isAbsolute(saved) ? saved : nil
         }
         if let file = raw["fileId"]?.stringValue, !file.isEmpty { return nil }
         guard let result = raw["result"]?.stringValue?.trimmingCharacters(in: .whitespacesAndNewlines),
-              result.hasPrefix("/"), result.count <= 4096, !result.contains("\n"),
-              result.split(separator: "/").last?.contains(".") == true else { return nil }
+              isAbsolute(result), result.count <= 4096, !result.contains("\n"),
+              names(of: result).last?.contains(".") == true else { return nil }
         return result
     }
 
@@ -213,7 +214,8 @@ enum PersonalAgentOutputScan {
             guard let url = URL(string: value), url.host == nil || url.host == "" else { return nil }
             return url.path
         }
-        if value.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*:"#, options: .regularExpression) != nil { return nil }
+        let hasScheme = value.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*:"#, options: .regularExpression) != nil
+        if hasScheme, drive(of: value) == nil { return nil }
         if value.hasPrefix("#") { return nil }
         let path = value.split(separator: "#", maxSplits: 1).first.map(String.init) ?? value
         return path.removingPercentEncoding ?? path
@@ -222,19 +224,35 @@ enum PersonalAgentOutputScan {
     static func resolve(_ raw: String, cwd: String?) -> String? {
         let path = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !path.isEmpty else { return nil }
-        if path.hasPrefix("/") { return normalized(path) }
-        guard let cwd else { return nil }
+        if drive(of: path) != nil, let cwd, drive(of: cwd) == nil { return nil }
+        if isAbsolute(path) { return normalized(path) }
+        guard let cwd, drive(of: cwd) == nil || PathRules.windows.isRelative(path) else { return nil }
         return normalized(cwd + "/" + path)
     }
 
+    static func isAbsolute(_ path: String) -> Bool { path.hasPrefix("/") || drive(of: path) != nil }
+
+    static func drive(of path: String) -> String? {
+        let start = path.hasPrefix("/") ? path.dropFirst() : path[...]
+        guard start.first?.isLetter == true, PathRules.windows.isAbsolute(String(start)) else { return nil }
+        return start.prefix(2).uppercased()
+    }
+
+    static func names(of path: String) -> [String] {
+        let isWindows = drive(of: path) != nil
+        return path.split { $0 == "/" || isWindows && $0 == "\\" }.map(String.init)
+    }
+
     static func normalized(_ path: String) -> String? {
-        var parts: [Substring] = []
-        for part in path.split(separator: "/", omittingEmptySubsequences: true) {
+        let drive = drive(of: path)
+        var parts: [String] = []
+        for part in names(of: path).dropFirst(drive == nil ? 0 : 1) {
             if part == "." { continue }
             if part == ".." { guard !parts.isEmpty else { return nil }; parts.removeLast(); continue }
             parts.append(part)
         }
         guard !parts.isEmpty else { return nil }
+        if let drive { return ([drive] + parts).joined(separator: "\\") }
         return "/" + parts.joined(separator: "/")
     }
 

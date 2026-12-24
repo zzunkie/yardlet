@@ -502,7 +502,7 @@ actor DotsService: PersonalAgentClient {
 
     func outputFile(_ file: PersonalAgentRemoteFile, for agent: PersonalAgent) async throws -> PersonalAgentDownload {
         try await verifyOutput(file.threadID, for: agent)
-        guard file.path.hasPrefix("/"), PersonalAgentOutputScan.normalized(file.path) == file.path else {
+        guard PersonalAgentOutputScan.normalized(file.path) == file.path else {
             throw PersonalAgentFailure.remoteFile
         }
         var current = file.threadID, visited = Set<String>()

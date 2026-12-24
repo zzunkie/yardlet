@@ -346,6 +346,49 @@ final class WindowsPersonalAgentTests: XCTestCase {
         XCTAssertEqual(long.words, L10n.format("%@ characters, over the limit Hermes keeps", "6 / 5"))
     }
 
+    func testWhatADotMakesOnAWindowsPCIsAnOutput() throws {
+        func item(_ raw: [String: JSONValue]) -> CodexItemState {
+            CodexTaskDecoder().item(from: .object(raw), fallbackID: "item", lifecycle: .historical)
+        }
+        let turn = try XCTUnwrap(CodexTaskDecoder().turn(from: .object(["id": .string("turn"), "status": .string("completed")]),
+                                                         fallbackID: "turn"))
+        let answer = #"""
+            The plan is :codex-file-citation{path="C:\work\plan.md" purpose="output"}, beside [the chart](charts/sales.png)
+            and [the table](<c:\work\my tables\sales.xlsx>).
+            [Notes](file:///C:/work/a%20b.md), [the list](/C:/work/drafts/../list.md) and [the page](ms-word:C:/work/no.docx).
+            """#
+        let items = [
+            item(["id": .string("a"), "type": .string("agentMessage"), "phase": .string("final_answer"), "text": .string(answer)]),
+            item(["id": .string("b"), "type": .string("imageGeneration"), "status": .string("completed"),
+                  "savedPath": .string(#"C:\work\drawn.png"#)])
+        ]
+        let environment = PersonalAgentOutputEnvironment(thread: .object(["environments": .array([
+            .object(["environmentId": .string("pc"), "cwd": .string(#"C:\work\"#)])
+        ])]))
+        XCTAssertEqual(environment, .computer(id: "pc", cwd: #"C:\work"#))
+        let files = PersonalAgentOutputScan.outputs(of: turn, items: items, threadID: "thread", environment: environment)
+            .compactMap { if case let .remoteFile(file, _) = $0.kind { file } else { nil } }
+        XCTAssertEqual(files.map(\.path), [#"C:\work\plan.md"#, #"C:\work\charts\sales.png"#, #"C:\work\my tables\sales.xlsx"#,
+                                          #"C:\work\a b.md"#, #"C:\work\list.md"#, #"C:\work\drawn.png"#])
+        XCTAssertEqual(files.map(\.name), ["plan.md", "sales.png", "sales.xlsx", "a b.md", "list.md", "drawn.png"])
+    }
+
+    func testAnOutputsPathFollowsTheComputerItIsOn() {
+        XCTAssertEqual(PersonalAgentOutputScan.resolve("plan.md", cwd: "/work"), "/work/plan.md")
+        XCTAssertEqual(PersonalAgentOutputScan.normalized(#"/work/a\b.md"#), #"/work/a\b.md"#)
+        XCTAssertEqual(PersonalAgentOutputScan.normalized(#"C:\work/./plan.md"#), #"C:\work\plan.md"#)
+        XCTAssertNil(PersonalAgentOutputScan.normalized(#"C:\work\..\..\plan.md"#))
+        for elsewhere in [#"\\server\share\plan.md"#, #"\plan.md"#, "D:plan.md"] {
+            XCTAssertNil(PersonalAgentOutputScan.resolve(elsewhere, cwd: #"C:\work"#), elsewhere)
+        }
+        XCTAssertNil(PersonalAgentOutputScan.resolve("plan.md", cwd: nil))
+        for path in ["C:/Users/me/x.ini", #"C:\Users\me\x.ini"#, "/C:/Users/me/x.ini"] {
+            XCTAssertNil(PersonalAgentOutputScan.resolve(path, cwd: "/home/me"), path)
+            XCTAssertEqual(PersonalAgentOutputScan.resolve(path, cwd: #"D:\work"#), #"C:\Users\me\x.ini"#, path)
+            XCTAssertEqual(PersonalAgentOutputScan.resolve(path, cwd: nil), #"C:\Users\me\x.ini"#, path)
+        }
+    }
+
     func testACitedWindowsPathKeepsItsBackslashes() throws {
         let text = #"{path="C:\work\new.md" title="The \"new\" plan" folder="C:\\work"}"#
         let directive = try XCTUnwrap(CodexDirectiveSyntax.read("codex" + text, from: "codex".startIndex))

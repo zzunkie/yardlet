@@ -1291,6 +1291,10 @@ final class PersonalAgentTests: XCTestCase {
 
         XCTAssertEqual(PersonalAgentOutputEnvironment(thread: .object(["environments": .array([])])), .unavailable)
         XCTAssertEqual(PersonalAgentOutputEnvironment(thread: .object([:])), .parents)
+        XCTAssertEqual(PersonalAgentOutputEnvironment(thread: .object(["environments": .array([
+            .object(["environmentId": .string("pc"), "cwd": .string(#"C:\work\"#)])])])), .computer(id: "pc", cwd: #"C:\work"#))
+        XCTAssertEqual(PersonalAgentOutputScan.resolve(#"charts\sales.png"#, cwd: #"C:\work"#), #"C:\work\charts\sales.png"#)
+        XCTAssertNil(PersonalAgentOutputScan.resolve("C:/Users/me/x.ini", cwd: "/home/me"))
         XCTAssertEqual(PersonalAgentOutputEnvironment(thread: .object([
             "environments": .array([.object(["environmentId": .string("managed")])]),
             "connectedEnvironmentIds": .array([.string("a"), .string("b")])])), .unavailable)
