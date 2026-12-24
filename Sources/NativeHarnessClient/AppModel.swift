@@ -2589,7 +2589,28 @@ final class AppModel {
 
     @discardableResult
     func taskFolderMissing(_ session: SessionRecord) -> TaskFolderMissing? {
-        guard checksTaskFolders, var missing = TaskFolderMissing(workspaceURL: session.workspaceURL) else {
+        guard checksTaskFolders else { return noteTaskFolder(nil, of: session) }
+        guard DiskLook.isQuick(session.workspaceURL) else { return missingTaskFolders[session.id] }
+        return noteTaskFolder(TaskFolderMissing(workspaceURL: session.workspaceURL), of: session)
+    }
+
+    private static var taskFolderLooks: [URL: Task<TaskFolderMissing?, Never>] = [:]
+
+    private func lookForTaskFolder(_ session: SessionRecord) async -> TaskFolderMissing? {
+        let folder = session.workspaceURL
+        guard checksTaskFolders, !DiskLook.isQuick(folder) else { return taskFolderMissing(session) }
+        let look = Self.taskFolderLooks[folder] ?? Task {
+            await DiskLook.wait(at: folder) { TaskFolderMissing(workspaceURL: folder) }
+        }
+        Self.taskFolderLooks[folder] = look
+        let missing = await look.value
+        if Self.taskFolderLooks[folder] == look { Self.taskFolderLooks[folder] = nil }
+        guard store.sessions.first(where: { $0.id == session.id })?.workspaceURL == folder else { return missing }
+        return noteTaskFolder(missing, of: session)
+    }
+
+    private func noteTaskFolder(_ missing: TaskFolderMissing?, of session: SessionRecord) -> TaskFolderMissing? {
+        guard var missing else {
             if let previous = missingTaskFolders[session.id] {
                 missingTaskFolders.removeValue(forKey: session.id)
                 if let draft = composerDrafts.tasks.existingDraft(for: session.id),
@@ -2607,20 +2628,20 @@ final class AppModel {
     }
 
     func refreshTaskFolder(_ id: UUID) async {
-        guard let session = store.sessions.first(where: { $0.id == id }), taskFolderMissing(session) != nil,
+        guard let session = store.sessions.first(where: { $0.id == id }), await lookForTaskFolder(session) != nil,
               await !followMovedClaudeFolder(of: session) else { return }
         let recovery = await worktrees.folderRecovery(
             workspaceURL: session.workspaceURL, repositoryURL: session.originWorkspaceURL, branch: session.branch,
             worktreeName: session.worktreeName
         )
-        guard matchingSession(session) != nil, var missing = taskFolderMissing(session) else { return }
+        let folder = session.workspaceURL
+        let canCreate = await DiskLook.answer(at: folder) { recovery == .emptyFolder && MissingTaskDirectory.canCreate(folder) }
+        var origin = session.originWorkspaceURL
+        if let place = origin, await !DiskLook.answer(at: place, { DiskLook.holdsFolder(place) }) { origin = nil }
+        guard var missing = await lookForTaskFolder(session), matchingSession(session) != nil else { return }
         missing.worktreeBranch = if case let .worktree(branch) = recovery { branch } else { nil }
-        missing.canRecreateEmptyFolder = recovery == .emptyFolder && MissingTaskDirectory.canCreate(session.workspaceURL)
-        missing.availableOrigin = session.originWorkspaceURL.flatMap { origin in
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: origin.nativePath, isDirectory: &isDirectory)
-                && isDirectory.boolValue ? origin : nil
-        }
+        missing.canRecreateEmptyFolder = canCreate
+        missing.availableOrigin = origin
         if missingTaskFolders[id] != missing { missingTaskFolders[id] = missing }
     }
 
@@ -2684,13 +2705,12 @@ final class AppModel {
               taskFolderMissing(source) != nil, recoveringTaskFolders.insert(id).inserted else { return nil }
         defer { recoveringTaskFolders.remove(id); taskMayHaveSettled(id) }
         let selection = store.selectedSessionID
-        func destinationExists() -> Bool {
-            var directory: ObjCBool = false
-            return folder.isFileURL && FileManager.default.fileExists(atPath: folder.nativePath, isDirectory: &directory)
-                && directory.boolValue
+        func destinationExists() async -> Bool {
+            guard folder.isFileURL else { return false }
+            return await DiskLook.answer(at: folder) { DiskLook.holdsFolder(folder) }
         }
         do {
-            guard destinationExists() else { throw CocoaError(.fileReadNoSuchFile) }
+            guard await destinationExists() else { throw CocoaError(.fileReadNoSuchFile) }
             if source.harness == .codex, let moved = try await continueCodexInFolder(source, to: folder) {
                 return moved
             }
@@ -2703,8 +2723,8 @@ final class AppModel {
                 default: await replayACPConversation(for: source)
                 }
             }
+            guard await destinationExists() else { throw CocoaError(.fileReadNoSuchFile) }
             guard let current = matchingSession(source), taskFolderMissing(current) != nil else { return nil }
-            guard destinationExists() else { throw CocoaError(.fileReadNoSuchFile) }
             flushTranscriptDeltas(for: id)
             var entries = transcriptBuilders[id]?.entries ?? []
             if let state = codexPresentationBySessionID[id], state.thread?.turns.isEmpty == false {
@@ -2748,7 +2768,7 @@ final class AppModel {
 
     func archiveTaskWithMissingFolder(_ id: UUID) async {
         guard let task = store.listedSessions.first(where: { $0.id == id }), !Self.isWorking(task),
-              taskFolderMissing(task) != nil, recoveringTaskFolders.insert(id).inserted else { return }
+              await lookForTaskFolder(task) != nil, recoveringTaskFolders.insert(id).inserted else { return }
         defer { recoveringTaskFolders.remove(id); taskMayHaveSettled(id) }
         await archiveTask(task, ifStillEligible: { current in
             current.workspaceURL == task.workspaceURL && !Self.isWorking(current)
@@ -2758,7 +2778,9 @@ final class AppModel {
 
     func sendRefusal(for session: SessionRecord) -> TaskSendRefusal? {
         if isHeldElsewhere(session) { return .heldElsewhere }
-        return taskFolderMissing(session).map(TaskSendRefusal.folderMissing)
+        guard let missing = taskFolderMissing(session) else { return nil }
+        if !DiskLook.isQuick(session.workspaceURL) { Task { await refreshTaskFolder(session.id) } }
+        return .folderMissing(missing)
     }
 
     private func keepUnsent(_ unsent: CodexComposerDraft, for sessionID: UUID, reason: String) {
@@ -2930,13 +2952,14 @@ final class AppModel {
         var archived = 0
         var firstFailure: String?
         for task in plan.tasks {
-            guard let current = store.sessions.first(where: { $0.id == task.id }),
-                  current.workspaceURL == task.workspaceURL, current.projectID == task.projectID,
-                  Self.folderIsAbsent(current.workspaceURL), canArchiveMissingFolderTask(current),
+            let folder = task.workspaceURL
+            guard await DiskLook.answer(at: folder, { Self.folderIsAbsent(folder) }),
+                  let current = store.sessions.first(where: { $0.id == task.id }),
+                  current.workspaceURL == folder, current.projectID == task.projectID, canArchiveMissingFolderTask(current),
                   await hasNoCodexBackgroundTerminals(current) else { continue }
             if await archiveTask(current, ifStillEligible: { listed in
-                listed.workspaceURL == task.workspaceURL && listed.projectID == task.projectID
-                    && Self.folderIsAbsent(listed.workspaceURL) && self.canArchiveMissingFolderTask(listed)
+                listed.workspaceURL == folder && listed.projectID == task.projectID
+                    && (!DiskLook.isQuick(folder) || Self.folderIsAbsent(folder)) && self.canArchiveMissingFolderTask(listed)
             }) != nil {
                 archived += 1
             } else if firstFailure == nil {
@@ -6257,7 +6280,10 @@ final class AppModel {
             if isHeldElsewhere(session) { throw ConversationHeldElsewhere() }
         }
         if HarnessCatalog.retired.contains(session.harness) { throw UnsupportedHarnessAdapter.unavailable(session.harness) }
-        let missing = workspaceRecovery == nil ? taskFolderMissing(session) : TaskFolderMissing(workspaceURL: session.workspaceURL)
+        let folder = session.workspaceURL
+        let missing = if workspaceRecovery == nil { await lookForTaskFolder(session) } else {
+            await DiskLook.answer(at: folder) { TaskFolderMissing(workspaceURL: folder) }
+        }
         if let missing { throw missing }
         let session = workspaceRecovery == nil ? await sessionWithCurrentRuntime(session) : session
         if session.harness != .codex, await isSignedOut(session.harness, connection: session.connection) {
