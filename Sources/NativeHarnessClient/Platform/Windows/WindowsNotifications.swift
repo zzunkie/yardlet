@@ -77,7 +77,18 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
         }
         registration = true
         QAEventLog.shared.write("notifications: registered")
+        if WindowsNotificationLaunch.isClick(CommandLine.arguments) { readFirstClick() }
         return true
+    }
+
+    private func readFirstClick() {
+        Task { [weak self] in
+            guard let argument = await WindowsNotificationLaunch.argument() else {
+                return QAEventLog.shared.write("start: for a notification, no click came")
+            }
+            QAEventLog.shared.write("start: by a click on a notification")
+            self?.invoked(argument)
+        }
     }
 
     private func invoked(_ argument: String) {

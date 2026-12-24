@@ -666,7 +666,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `HKCU\Software\Classes` (`AppUserModelId` and the click's COM activator under `CLSID`) and takes its name and icon
   from its Start menu shortcut, else from its executable; removing the app calls `UnregisterAll()`, which removes the
   entry ("Installing and updating the Windows app" below). A click after the app
-  quit opens it without choosing the task. The Windows App SDK offers app notifications only to a process that is not
+  quit starts it through that COM activator, straight from its executable with `----AppNotificationActivated:`, and
+  the Windows App SDK keeps that first click for `AppInstance.GetActivatedEventArgs()` rather than sending the event
+  (`Platform/Windows/WindowsNotificationLaunch.swift` reads it once the app has registered); the task opens when the
+  task index is read, as on the Mac. The Windows App SDK offers app notifications only to a process that is not
   elevated (`AppNotificationManager.IsSupported()`, confirmed in its source), so Yardlet run as administrator shows
   none, nor does the app on a GitHub Actions runner, whose processes run elevated (its event log says
   `notifications: not supported`) unless the install check opens it at medium integrity.

@@ -36,6 +36,12 @@ final class WindowsNotificationTests: XCTestCase {
         XCTAssertFalse(payload.unicodeScalars.contains { refused.contains($0) })
     }
 
+    func testAStartByAClickIsToldFromTheOthers() {
+        XCTAssertTrue(WindowsNotificationLaunch.isClick(["Yardlet.exe", "----AppNotificationActivated:", "-Embedding"]))
+        XCTAssertFalse(WindowsNotificationLaunch.isClick(["Yardlet.exe"]))
+        XCTAssertFalse(WindowsNotificationLaunch.isClick(["Yardlet.exe", "yardlet-remote://pair?x=----AppNotificationActivated:"]))
+    }
+
     func testOnlyWindowsSoundsAreOffered() {
         XCTAssertEqual(NotificationSound.offered("Mail"), "Mail")
         XCTAssertEqual(NotificationSound.offered("none"), "none")
