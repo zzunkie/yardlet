@@ -52,6 +52,8 @@ struct CodexHistorySearchHit: Equatable, Sendable, Identifiable {
 }
 
 enum CodexHistorySearchProjection {
+    static func searches(_ harness: HarnessKind) -> Bool { harness == .codex }
+
     static func segments(_ text: String, query: String) -> [CodexHistorySearchSegment] {
         guard !text.isEmpty, !query.isEmpty else {
             return text.isEmpty ? [] : [CodexHistorySearchSegment(text: text, isMatch: false)]

@@ -77,6 +77,7 @@ final class ConversationTurnElement {
     private var drawnScheduleRows: Set<String> = []
     private var planCards: [String: ProposedPlanCard] = [:]
     private var drawnPlanCards: Set<String> = []
+    private var historyMarks: [@MainActor () -> Void] = []
     private var findable: [String: FindableTexts] = [:]
     private var found: (query: String?, active: ConversationFindMatch?) = (nil, nil)
 
@@ -116,6 +117,8 @@ final class ConversationTurnElement {
         drawnScheduleRows = []
         drawnPlanCards = []
         findable = [:]
+        for unmark in historyMarks { unmark() }
+        historyMarks = []
         liveDetail = nil
         limitReset?.cancel()
         limitReset = nil
@@ -259,6 +262,14 @@ final class ConversationTurnElement {
 
     private func add(_ item: ConversationItem, offersEdit: Bool = false) {
         guard !item.isReadByQuestionCard else { return }
+        let drawnBefore = nextChildren.count
+        draw(item, offersEdit: offersEdit)
+        guard item.isHistoryMatch, nextChildren.count > drawnBefore, let element = nextChildren.last,
+              let unmark = ConversationStyle.markHistoryMatch(element) else { return }
+        historyMarks.append(unmark)
+    }
+
+    private func draw(_ item: ConversationItem, offersEdit: Bool) {
         switch item.kind {
         case let .request(request):
             place(context.card(request, turn))

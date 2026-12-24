@@ -13,6 +13,9 @@ final class ImportConversationPane {
     private let stack = StackPanel()
     private let harnessRow = StackPanel()
     private let pickers = StackPanel()
+    private let searchRow = Grid()
+    private let searchField = TextBox()
+    private let searchButton = Button()
     private let list = StackPanel()
     private let loadMoreButton = Button()
     private let status = TextBlock()
@@ -31,6 +34,7 @@ final class ImportConversationPane {
     private var importingID: String?
     private var listGeneration = 0
     private var lookedForRuntimes = false
+    private var search = ""
 
     private struct Folder {
         let name: String
@@ -69,6 +73,7 @@ final class ImportConversationPane {
         pickers.orientation = .horizontal
         pickers.spacing = 24
         stack.children.append(pickers)
+        makeSearch()
 
         list.spacing = 2
         let scroll = ScrollViewer()
@@ -84,6 +89,59 @@ final class ImportConversationPane {
         stack.children.append(status)
         let note = Self.detail(L10n.string("A conversation still open in another app can be read here, and continues here once you close it there."))
         stack.children.append(note)
+    }
+
+    private var searches: Bool { CodexHistorySearchProjection.searches(harness) }
+
+    private var typedSearch: String { searchField.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    private func makeSearch() {
+        searchRow.columnSpacing = 8
+        SidebarStyle.columns(searchRow, [SidebarStyle.star, SidebarStyle.auto])
+        let name = L10n.string("Search Codex history")
+        searchField.placeholderText = name
+        try? AutomationProperties.setName(searchField, name)
+        try? AutomationProperties.setHelpText(searchField, L10n.string("Searches Codex history when submitted."))
+        searchField.textChanged.addHandler { [weak self] _, _ in self?.showSearchable() }
+        searchField.keyDown.addHandler { [weak self] _, args in
+            guard let self, let args else { return }
+            switch args.key {
+            case .enter:
+                args.handled = true
+                self.submitSearch()
+            case .escape where !self.searchField.text.isEmpty || !self.search.isEmpty:
+                args.handled = true
+                self.searchField.text = ""
+                self.submitSearch()
+            default: break
+            }
+        }
+        searchButton.content = L10n.string("Search")
+        searchButton.click.addHandler { [weak self] _, _ in self?.submitSearch() }
+        try? Grid.setColumn(searchButton, 1)
+        searchRow.children.append(searchField)
+        searchRow.children.append(searchButton)
+        stack.children.append(searchRow)
+        showSearchable()
+    }
+
+    private func showSearchable() {
+        searchRow.visibility = searches ? .visible : .collapsed
+        searchButton.isEnabled = typedSearch != search
+    }
+
+    private func clearSearch() {
+        search = ""
+        searchField.text = ""
+        showSearchable()
+    }
+
+    private func submitSearch() {
+        guard typedSearch != search else { return }
+        search = typedSearch
+        log.write("import search: \(search.isEmpty ? "all" : "\(search.count) characters")")
+        showSearchable()
+        load()
     }
 
     func present(over root: XamlRoot?) {
@@ -157,6 +215,7 @@ final class ImportConversationPane {
         log.write("import harness: \(kind.displayName)")
         guard kind != harness else { return }
         harness = kind
+        clearSearch()
         showHarnesses()
         selectAccount()
         showPickers()
@@ -284,7 +343,7 @@ final class ImportConversationPane {
         Task {
             do {
                 let found = try await model.importableConversations(harness: harness, workspaceURL: folder.url,
-                                                                    connection: connection)
+                                                                    connection: connection, searchTerm: search)
                 guard generation == listGeneration else { return }
                 page = found
                 log.write("import conversations: \(found.conversations.map(\.title).joined(separator: " | "))")
@@ -312,7 +371,7 @@ final class ImportConversationPane {
             }
             do {
                 let next = try await model.importableConversations(harness: harness, workspaceURL: folder.url,
-                                                                   connection: connection, cursor: cursor)
+                                                                   connection: connection, searchTerm: search, cursor: cursor)
                 guard generation == listGeneration else { return }
                 page = page.appending(next)
                 showRows()
@@ -328,7 +387,8 @@ final class ImportConversationPane {
         if isLoading {
             list.children.append(Self.detail(L10n.string("Loading…")))
         } else if folder != nil, page.conversations.isEmpty, status.text.isEmpty {
-            list.children.append(Self.detail(L10n.string("No conversations in this folder.")))
+            list.children.append(Self.detail(L10n.string(search.isEmpty ? "No conversations in this folder."
+                                                            : "No matching Codex history")))
         }
         let now = Date()
         for conversation in page.conversations { list.children.append(row(conversation, now: now)) }
@@ -339,10 +399,13 @@ final class ImportConversationPane {
         let words = StackPanel()
         words.spacing = 2
         words.children.append(ComposerParts.label(conversation.title, size: 14, color: WindowsTheme.text))
-        if conversation.updatedAt != .distantPast {
-            words.children.append(Self.detail(now.timeIntervalSince(conversation.updatedAt) < 60 ? RelativeTime.now()
-                : RelativeTime.ago(conversation.updatedAt, relativeTo: now)))
+        if let snippet = conversation.snippet, !snippet.isEmpty, snippet != conversation.title {
+            words.children.append(highlighted(snippet))
         }
+        let updated = conversation.updatedAt == .distantPast ? ""
+            : now.timeIntervalSince(conversation.updatedAt) < 60 ? RelativeTime.now()
+            : RelativeTime.ago(conversation.updatedAt, relativeTo: now)
+        if !updated.isEmpty { words.children.append(Self.detail(updated)) }
         let content = Grid()
         content.columnSpacing = 12
         let wordsColumn = ColumnDefinition()
@@ -369,9 +432,26 @@ final class ImportConversationPane {
         button.horizontalContentAlignment = .stretch
         button.padding = Thickness(left: 12, top: 8, right: 12, bottom: 8)
         button.isEnabled = importingID == nil
-        try? AutomationProperties.setName(button, conversation.title)
+        try? AutomationProperties.setName(button, CodexHistorySearchProjection.accessibleSummary(
+            title: conversation.title, snippet: conversation.snippet, updatedLabel: updated))
         button.click.addHandler { [weak self] _, _ in self?.importConversation(conversation) }
         return button
+    }
+
+    private func highlighted(_ snippet: String) -> TextBlock {
+        let block = Self.detail("")
+        block.maxLines = 2
+        block.textTrimming = .characterEllipsis
+        for segment in CodexHistorySearchProjection.segments(snippet, query: search) {
+            let run = Run()
+            run.text = segment.text
+            if segment.isMatch {
+                run.foreground = WindowsTheme.accentText.brush
+                run.fontWeight = UWP.FontWeight(weight: 700)
+            }
+            block.inlines.append(run)
+        }
+        return block
     }
 
     private func importConversation(_ conversation: ImportableConversation) {
@@ -380,8 +460,10 @@ final class ImportConversationPane {
         status.text = ""
         showRows()
         let connection = account?.connection
+        let selection = search.isEmpty ? nil : CodexHistorySearchSelection(
+            query: search, snippet: conversation.snippet, threadID: conversation.providerSessionID)
         Task {
-            let task = await model.importConversation(conversation, connection: connection)
+            let task = await model.importConversation(conversation, connection: connection, historySelection: selection)
             importingID = nil
             if let task {
                 log.write("imported: \(task.title)")

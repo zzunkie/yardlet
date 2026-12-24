@@ -132,7 +132,7 @@ struct ConversationTimeline: View {
                 let restoresReading = !handledInitialSearch && readingPosition?.bookmark.followsLatest == false
                 handledInitialSearch = true
                 guard !restoresReading else { return }
-                guard historySelection != nil, let targetTurnID = Self.firstHistoryMatch(in: loaded.whole)
+                guard historySelection != nil, let targetTurnID = loaded.whole.firstHistoryMatch
                 else { return }
                 reveal.end()
                 if let window, window.hides(targetTurnID, in: loaded.whole) { earliestReadTurnID = targetTurnID }
@@ -314,12 +314,6 @@ struct ConversationTimeline: View {
     private var historySelection: CodexHistorySearchSelection? {
         if case let .codex(_, _, selection) = source { return selection }
         return nil
-    }
-
-    static func firstHistoryMatch(in presentation: ConversationPresentation) -> String? {
-        presentation.turns.first { turn in
-            [turn.prompt, turn.notices, turn.work, turn.answers].contains { $0.contains(where: \.isHistoryMatch) }
-        }?.id
     }
 
     private var docksRequests: Bool { placement != .panel }

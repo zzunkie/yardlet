@@ -22,7 +22,8 @@ final class TaskConversations {
         caches[session.id] = cache
         var presentation: ConversationPresentation
         if let state = AppModelRemoteBridge.codexState(of: session, in: model) {
-            presentation = cache.codex(state, workspaceURL: session.workspaceURL, historySelection: nil)
+            presentation = cache.codex(state, workspaceURL: session.workspaceURL,
+                                       historySelection: model.codexHistorySelectionBySessionID[session.id])
             presentation.limitCardEntryID = presentation.latestLimitCard(in: nil)
         } else {
             let entries = model.transcriptBySessionID[session.id] ?? []

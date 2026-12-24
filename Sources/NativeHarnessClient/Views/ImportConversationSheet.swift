@@ -28,7 +28,7 @@ struct ImportConversationSheet: View {
         self.initialWorkspace = initialWorkspace
         self.onDismiss = onDismiss
         let harness = initialHarness ?? .claudeCode
-        let search = harness == .codex ? (initialSearchTerm ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
+        let search = CodexHistorySearchProjection.searches(harness) ? (initialSearchTerm ?? "").trimmingCharacters(in: .whitespacesAndNewlines) : ""
         let other = initialWorkspace.flatMap { url in
             projects.contains { $0.contains(root: url) } ? nil : url.standardizedFileURL
         }
@@ -105,7 +105,7 @@ struct ImportConversationSheet: View {
 
     private var account: AccountChoice? { accounts.first { $0.id == accountID } ?? accounts.first }
 
-    private var searches: Bool { harness == .codex }
+    private var searches: Bool { CodexHistorySearchProjection.searches(harness) }
 
     var body: some View {
         ScrollViewReader { proxy in

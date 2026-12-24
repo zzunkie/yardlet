@@ -6,6 +6,31 @@ import WinUI
 enum ConversationStyle {
 
     static let turnSpacing: Double = 15
+
+    static func markHistoryMatch(_ element: UIElement) -> (@MainActor () -> Void)? {
+        let fill = WindowsTheme.historyMatchFill.brush, round = corners(8)
+        let before: (background: Brush?, corners: CornerRadius)
+        let paint: @MainActor (Brush?, CornerRadius) -> Void
+        switch element {
+        case let stack as StackPanel:
+            before = (stack.background, stack.cornerRadius)
+            paint = { stack.background = $0; stack.cornerRadius = $1 }
+        case let grid as Grid:
+            before = (grid.background, grid.cornerRadius)
+            paint = { grid.background = $0; grid.cornerRadius = $1 }
+        case let border as Border:
+            before = (border.background, border.cornerRadius)
+            paint = { border.background = $0; border.cornerRadius = $1 }
+        default: return nil
+        }
+        paint(fill, round)
+        try? AutomationProperties.setItemStatus(element, L10n.string("History match"))
+        return {
+            paint(before.background, before.corners)
+            try? AutomationProperties.setItemStatus(element, "")
+        }
+    }
+
     static let itemSpacing: Double = 10
     static let topPadding: Double = 24
     static let bottomPadding: Double = 28

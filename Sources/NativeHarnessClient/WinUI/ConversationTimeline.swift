@@ -77,6 +77,8 @@ final class ConversationTimeline {
     private let planDock = ConversationPlanDock()
     private var chosenTurn: String?
     private var returnsTo: ConversationPlaces.Place?
+    var historySelection: CodexHistorySearchSelection?
+    private var shownHistory: [String: CodexHistorySearchSelection] = [:]
     private var dockedPlanTurnID: String?
     var docksPlan = false
 
@@ -256,8 +258,18 @@ final class ConversationTimeline {
         marks.show(windowed.turns.map(ConversationTurnMarks.Mark.init), hasMore: loadsMore)
         draw(windowed, requestNote: requestNote)
         if find.isPresented { find.updateSource(.conversation(presentation)) }
+        let keepsPlace = returnsTo != nil
         returnToPlace(in: presentation)
-        followPlace(byReader: false)
+        if !showHistoryMatch(in: presentation, keepsPlace: keepsPlace) { followPlace(byReader: false) }
+    }
+
+    private func showHistoryMatch(in presentation: ConversationPresentation, keepsPlace: Bool) -> Bool {
+        guard let historySelection, let conversationID, shownHistory[conversationID] != historySelection else { return false }
+        shownHistory[conversationID] = historySelection
+        guard !keepsPlace, let turnID = presentation.firstHistoryMatch else { return false }
+        show(turn: turnID, animated: false)
+        try? view.updateLayout()
+        return true
     }
 
     private func top(of turnID: String) -> Double? {
@@ -303,13 +315,13 @@ final class ConversationTimeline {
         try? view.updateLayout()
     }
 
-    private func show(turn turnID: String) {
+    private func show(turn turnID: String, animated: Bool = true) {
         returnsTo = nil
         chosenTurn = turnID
         guard element(of: turnID) != nil else { return }
         try? view.updateLayout()
         guard let top = top(of: turnID) else { return }
-        scroll(to: max(0, top - ConversationStyle.topPadding), animated: true)
+        scroll(to: max(0, top - ConversationStyle.topPadding), animated: animated)
     }
 
     private func showLatest() {

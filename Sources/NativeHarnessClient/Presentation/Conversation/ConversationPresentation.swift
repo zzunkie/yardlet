@@ -21,6 +21,12 @@ struct ConversationPresentation: Equatable, Sendable {
         return entryID
     }
 
+    var firstHistoryMatch: String? {
+        turns.first { turn in
+            [turn.prompt, turn.notices, turn.work, turn.answers].contains { $0.contains(where: \.isHistoryMatch) }
+        }?.id
+    }
+
     func turnID(holding callID: String) -> String? {
         turns.first { turn in
             [turn.prompt, turn.notices, turn.work, turn.answers].contains { items in

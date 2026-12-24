@@ -37,6 +37,7 @@ enum WindowsTheme {
     static let accentPressed = accentColor(light: 0.8, dark: 0.8)
     static let dropFill = accentColor(light: 0.12, dark: 0.12)
     static let dropBorder = accentColor(light: 0.6, dark: 0.6)
+    static let historyMatchFill = accentColor(light: 0.055, dark: 0.055)
     static let composerFocusBorder = accentColor(light: 0.32, dark: 0.38)
     static let composerFocusHalo = accentColor(light: 0.07, dark: 0.11)
 
@@ -102,6 +103,7 @@ enum WindowsTheme {
                                      (onAccent, light.onAccent, dark.onAccent),
                                      (accentPointerOver, light.accent.with(alpha: 0.9), dark.accent.with(alpha: 0.9)),
                                      (accentPressed, light.accent.with(alpha: 0.8), dark.accent.with(alpha: 0.8)),
+                                     (historyMatchFill, light.accent.with(alpha: 0.055), dark.accent.with(alpha: 0.055)),
                                      (composerFocusBorder, light.accent.with(alpha: 0.32), dark.accent.with(alpha: 0.38)),
                                      (composerFocusHalo, light.accent.with(alpha: 0.07), dark.accent.with(alpha: 0.11)),
                                      (elevated, light[.elevated], dark[.elevated]), (input, light[.input], dark[.input]),
