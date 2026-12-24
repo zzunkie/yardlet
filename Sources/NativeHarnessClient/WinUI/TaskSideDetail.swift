@@ -41,6 +41,7 @@ extension TaskWorkspaceState {
 protocol TaskSideDetailPane: AnyObject {
     var view: Grid { get }
     var headerActions: [FrameworkElement] { get }
+    func setPaused(_ paused: Bool)
     func close()
 }
 

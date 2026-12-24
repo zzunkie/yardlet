@@ -15,8 +15,14 @@ final class TaskOutputPane {
     private let note = SidePanelParts.notice(L10n.string("(Earlier output not shown)"))
     private var work: Task<Void, Never>?
     private var shown: Output?
+    private var isPaused = false
+    private var isOver = false
+    private let isRunning: @MainActor () -> Bool
+    private let read: @MainActor () async -> Output?
 
     init(isRunning: @escaping @MainActor () -> Bool, read: @escaping @MainActor () async -> Output?) {
+        self.isRunning = isRunning
+        self.read = read
         words = ConversationStyle.text("", size: ConversationStyle.smallCodeSize)
         words.fontFamily = ConversationStyle.codeFont()
         view.children.append(slot)
@@ -32,15 +38,7 @@ final class TaskOutputPane {
             guard let self else { return }
             CodeFont.shared.apply(to: self.words, size: 12)
         }
-        work = Task { [weak self] in
-            while !Task.isCancelled {
-                let next = await read()
-                guard !Task.isCancelled, let self else { return }
-                self.show(next)
-                guard isRunning() else { return }
-                try? await Task.sleep(for: .seconds(1))
-            }
-        }
+        follow()
     }
 
     var headerActions: [FrameworkElement] { [copyButton] }
@@ -48,6 +46,27 @@ final class TaskOutputPane {
     func close() {
         work?.cancel()
         work = nil
+    }
+
+    func setPaused(_ paused: Bool) {
+        guard paused != isPaused else { return }
+        isPaused = paused
+        if paused { close() } else if !isOver { follow() }
+    }
+
+    private func follow() {
+        work = Task { [weak self, isRunning, read] in
+            while !Task.isCancelled {
+                let next = await read()
+                guard !Task.isCancelled, let self else { return }
+                self.show(next)
+                guard isRunning() else {
+                    self.isOver = true
+                    return
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 
     private func show(_ next: Output?) {

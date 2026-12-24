@@ -112,7 +112,10 @@ final class TaskSurfacePane {
     }
 
     private func pauseConversations() {
-        for conversation in [conversation] + besides.map(\.conversation) { conversation.setPaused(isPaused || isResting) }
+        let isUnseen = isPaused || isResting
+        conversation.setPaused(isUnseen)
+        for beside in besides { beside.setPaused(isUnseen) }
+        sidePanel.isPaused = isUnseen
     }
 
     func windowChanged(isActive: Bool) {

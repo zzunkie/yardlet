@@ -57,6 +57,11 @@ final class BesideConversation {
         }
     }
 
+    func setPaused(_ paused: Bool) {
+        conversation.setPaused(paused)
+        shown?.pane.setPaused(paused)
+    }
+
     private func open(_ detail: TaskSideDetail) {
         guard let owner = conversation.sessionID, shown?.detail != detail || shown?.owner != owner,
               let pane = details.make(detail, in: owner, links: conversation.timeline.links) else { return }

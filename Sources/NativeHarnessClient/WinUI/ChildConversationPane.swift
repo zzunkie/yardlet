@@ -32,6 +32,7 @@ final class ChildConversationPane {
     private var savedChanges: String?
     private var stop: (@MainActor () -> Void)?
     private var hasShown = false
+    private var isPaused = false
 
     init(id: String, workspaceURL: URL?, links: ConversationLinks, source: Source) {
         self.id = id
@@ -62,6 +63,12 @@ final class ChildConversationPane {
         generation += 1
         work?.cancel()
         work = nil
+    }
+
+    func setPaused(_ paused: Bool) {
+        guard paused != isPaused else { return }
+        isPaused = paused
+        if paused { generation += 1 } else { follow() }
     }
 
     private func follow() {

@@ -89,6 +89,9 @@ final class TaskSidePanel {
     private var terminalPanel: TaskTerminalPanel?
     var sideChat: (@MainActor () -> SideChatPane?)?
     var tasks: SidePanelTasks?
+    var isPaused = false {
+        didSet { if isPaused != oldValue { content?.setPaused(isPaused) } }
+    }
     private let dragOwner = UUID()
     var makeDetail: (@MainActor (TaskSideDetail, Target) -> (any TaskSideDetailPane)?)?
     private let host: RemoteHostModel?
@@ -154,6 +157,10 @@ final class TaskSidePanel {
             case let .task(pane): pane.show(nil)
             case let .detail(pane): pane.close()
             }
+        }
+
+        func setPaused(_ paused: Bool) {
+            if case let .detail(pane) = self { pane.setPaused(paused) }
         }
 
         var actions: [FrameworkElement] {
@@ -875,6 +882,7 @@ final class TaskSidePanel {
         case let (.files, .remote(taskID)):
             content = host.map { .files(WorkspaceFilesPane(source: .remote($0, taskID: taskID), log: log)) }
         }
+        if isPaused { content?.setPaused(true) }
         strip.show(actions: content?.actions ?? [])
         slot.child = content?.element ?? (fileReading == nil ? nil : FilePreviews.loading())
         if !frame.isShown { frame.show(body) }
