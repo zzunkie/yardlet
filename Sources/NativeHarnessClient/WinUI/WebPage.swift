@@ -491,6 +491,7 @@ extension WebPage {
     }
 
     private func askForApp(_ address: String, origin: String, gesture: Bool) {
+        guard WebPageRules.destination(of: address) == .app else { return tell(.navigationBlocked(tab: tab, url: address)) }
         let origin = WebPageSiteChoices.origin(of: origin) ?? ""
         let remembered = owner?.choices.opensApp(for: address, from: origin, profile: profile) ?? false
         tell(.externalApp(tab: tab, request: BrowserExternalAppRequest(
