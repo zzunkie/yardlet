@@ -535,13 +535,21 @@ final class NewTaskPane {
         let chip: (title: String, glyph: String)? = draft.workspaceURL != nil ? nil
             : draft.startsChat ? (L10n.string("Chat (no project)"), "\u{E8BD}")
             : (L10n.string("Choose project"), ComposerParts.Glyph.folder)
-        heroTitle.show(kind, chip: chip) { [weak self] in self?.destinationMenu() ?? MenuFlyout() }
+        heroTitle.show(kind, chip: chip, clear: { [weak self] in self?.startChat() }) { [weak self] in
+            self?.destinationMenu() ?? MenuFlyout()
+        }
         heroTitle.showParent(draft.parentTask?.title) { [weak self] in self?.draft.parentTask = nil }
         fitTitle()
     }
 
     private func fitTitle() {
         heroTitle.fit(width: home.composerWidth)
+    }
+
+    private func startChat() {
+        draft.chooseChat()
+        log.write("new task place: chat")
+        refreshSettings()
     }
 
     private func destinationMenu() -> MenuFlyout {
@@ -552,12 +560,7 @@ final class NewTaskPane {
         let chat = ToggleMenuFlyoutItem()
         chat.text = L10n.string("Chat (no project)")
         chat.isChecked = draft.startsChat
-        chat.click.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.draft.chooseChat()
-            self.log.write("new task place: chat")
-            self.refreshSettings()
-        }
+        chat.click.addHandler { [weak self] _, _ in self?.startChat() }
         menu.items.append(chat)
         let projects = visibleProjects
         if !projects.isEmpty {

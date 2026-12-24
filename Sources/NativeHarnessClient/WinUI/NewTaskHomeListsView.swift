@@ -460,6 +460,7 @@ final class NewTaskHomeListsView {
         button.content = row
         try? ToolTipService.setToolTip(button, panel.help)
         try? AutomationProperties.setName(button, panel.name)
+        try? AutomationProperties.setItemStatus(button, panel.isChosen ? L10n.string("New tasks start here") : "")
         let action = panel.choose
         let url = panel.pill?.url
         button.click.addHandler { [weak self] _, _ in

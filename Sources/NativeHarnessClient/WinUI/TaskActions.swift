@@ -39,6 +39,8 @@ final class TaskActions {
 
     var startsNestedTasks: Bool { model != nil }
 
+    var managesWorkspace: Bool { model != nil }
+
     func rowFacts(of ids: [UUID], isTask: Bool) -> SidebarRowFacts {
         guard let model else { return SidebarRowFacts() }
         var facts = SidebarRowFacts(cpuPercent: SidebarTaskIndicatorProjection.cpuPercent(

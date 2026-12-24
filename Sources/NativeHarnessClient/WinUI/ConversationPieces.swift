@@ -36,7 +36,8 @@ final class ConversationPieces {
             message = kept
             message.show(text, isStreaming: isStreaming)
         } else {
-            message = ConversationAgentMessage(text, label: label, isStreaming: isStreaming, harness: harness, links: links)
+            message = ConversationAgentMessage(text, label: label, isSummary: item.isSummary, isStreaming: isStreaming,
+                                               harness: harness, links: links)
         }
         used[id] = Piece(source: label, element: message.view, texts: message.texts, message: message)
         return message
@@ -80,7 +81,7 @@ final class ConversationAgentMessage {
         return words.joined(separator: " · ")
     }
 
-    init(_ text: String, label: String, isStreaming: Bool, harness: HarnessKind, links: ConversationLinks) {
+    init(_ text: String, label: String, isSummary: Bool, isStreaming: Bool, harness: HarnessKind, links: ConversationLinks) {
         let dialect = TranscriptMarkdownDialect(messagesOf: harness)
         let shown = Shown(text)
         self.shown = shown
@@ -93,7 +94,12 @@ final class ConversationAgentMessage {
         let body = StackPanel()
         body.spacing = 4
         if !label.isEmpty {
-            body.children.append(ConversationStyle.text(label, size: ConversationStyle.captionSize, tone: .secondary))
+            let words = ConversationStyle.text(label, size: ConversationStyle.captionSize, tone: .secondary)
+            if isSummary {
+                try? ToolTipService.setToolTip(words, L10n.string(
+                    "A summary that came as thinking. Claude's own wording did not come through."))
+            }
+            body.children.append(words)
         }
         body.children.append(markdown.view)
         let stack = StackPanel()

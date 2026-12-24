@@ -29,7 +29,7 @@ final class NewTaskTitle {
     }
 
     func show(_ kind: NewTaskHeroTitleKind, chip: (title: String, glyph: String)?,
-              menu: @MainActor () -> MenuFlyout) {
+              clear: @escaping @MainActor () -> Void, menu: @MainActor () -> MenuFlyout) {
         let parts = kind.parts
         title.children.clear()
         texts = []
@@ -51,6 +51,16 @@ final class NewTaskTitle {
             title.children.append(name)
         }
         if !parts.after.isEmpty { title.children.append(text(parts.after)) }
+        if parts.project != nil {
+            let button = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: L10n.string("Switch to chat"), size: 11,
+                                                  foreground: WindowsTheme.secondaryText, fill: nil, radius: 10)
+            button.width = 20
+            button.height = 20
+            button.margin = Thickness(left: 4, top: 0, right: 0, bottom: 0)
+            button.verticalAlignment = .center
+            button.click.addHandler { _, _ in clear() }
+            title.children.append(button)
+        }
         try? AutomationProperties.setName(title, kind.sentence)
         fit(width: width)
 

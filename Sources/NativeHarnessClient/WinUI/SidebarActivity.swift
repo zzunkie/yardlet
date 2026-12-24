@@ -103,6 +103,7 @@ final class ActivityButton {
                                         foreground: WindowsTheme.text, fill: nil, radius: 15)
         view.width = 30
         view.height = 30
+        try? AutomationProperties.setHelpText(view, L10n.string("See chats that are unread, active, or awaiting a response"))
         let mark = Grid(), bell = view.content as? FrameworkElement
         view.content = nil
         if let bell { mark.children.append(bell) }

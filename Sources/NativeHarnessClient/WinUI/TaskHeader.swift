@@ -53,6 +53,7 @@ final class TaskHeader {
         let harness: HarnessKind
         let status: SessionStatus
         let host: Host?
+        let folder: String?
     }
 
     init(actions: TaskActions, servers: (@MainActor (UUID) -> [TaskServerPort])? = nil) {
@@ -97,6 +98,7 @@ final class TaskHeader {
         titleText.textTrimming = .characterEllipsis
         titleText.maxLines = 1
         title.content = titleText
+        try? AutomationProperties.setHelpText(title, L10n.string("Task actions"))
         SidebarStyle.stylePlain(title)
         title.horizontalAlignment = .left
         title.cornerRadius = CornerRadius(topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6)
@@ -204,7 +206,11 @@ final class TaskHeader {
         bind(session == nil ? nil : panel)
         bind(session == nil ? nil : rail)
         servers?.show(host == nil ? session?.id : nil)
-        let state = session.map { State(id: $0.id, title: $0.title, harness: $0.harness, status: $0.status, host: host) }
+        let isLocal = host == nil && (actions ?? self.actions).managesWorkspace
+        let state = session.map {
+            State(id: $0.id, title: $0.title, harness: $0.harness, status: $0.status, host: host,
+                  folder: isLocal ? $0.workspaceURL.nativePath : nil)
+        }
         let swapped = actions.map { $0 !== self.actions } ?? false
         if let actions { self.actions = actions }
         pullRequest?.show(session?.id, again: swapped)
@@ -221,7 +227,9 @@ final class TaskHeader {
         if before?.title != state.title {
             titleText.text = state.title
             try? AutomationProperties.setName(title, state.title)
-            try? ToolTipService.setToolTip(title, state.title)
+        }
+        if before?.title != state.title || before?.folder != state.folder {
+            try? ToolTipService.setToolTip(title, [state.title, state.folder].compactMap { $0 }.joined(separator: "\n"))
         }
         if before?.harness != state.harness {
             harnessMark.child = HarnessIcon.element(for: state.harness, size: 14)

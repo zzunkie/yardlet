@@ -27,6 +27,7 @@ final class ArchivedTasksPane {
     private struct Row: Equatable {
         var record: ArchivedSessionRecord
         var project: String
+        var isRestoring: Bool
     }
 
     init(model: AppModel, log: QAEventLog) {
@@ -148,7 +149,7 @@ final class ArchivedTasksPane {
             }
         }
         let rows = Self.matches(archived ?? [], query: query, projectName: { model.projects.displayName(for: $0) })
-            .map { Row(record: $0, project: model.projects.displayName(for: $0.session)) }
+            .map { Row(record: $0, project: model.projects.displayName(for: $0.session), isRestoring: restoring.contains($0.id)) }
         if let error {
             status.text = error
         } else if archived == nil {
@@ -187,7 +188,7 @@ final class ArchivedTasksPane {
         let grid = Grid()
         grid.height = 44
         grid.columnSpacing = 8
-        SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth - 8), SidebarStyle.star])
+        SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth - 8), SidebarStyle.star, SidebarStyle.auto])
         let item = ListViewItem()
         let plate = SidebarList.shape(item, around: grid)
         if let icon = HarnessIcon.element(for: session.harness, size: 14) {
@@ -202,10 +203,38 @@ final class ArchivedTasksPane {
         words.children.append(SidebarStyle.label("\(row.project) · \(session.harness.displayName)", size: 11))
         try? Grid.setColumn(words, 1)
         grid.children.append(words)
+        let end = row.isRestoring ? Self.ring() : unarchiveButton(for: row.record, on: item)
+        end.verticalAlignment = .center
+        try? Grid.setColumn(end, 2)
+        grid.children.append(end)
         item.content = grid
         try? AutomationProperties.setName(item, "\(session.title), \(session.harness.displayName)")
+        let help = [session.title, session.harness.displayName, session.workspaceURL.nativePath]
+        try? ToolTipService.setToolTip(item, help.joined(separator: "\n"))
         SidePanelParts.offerMenu(on: item) { [weak self] in self?.menu(for: row.record) }
         return SidebarItem(view: item, plate: plate)
+    }
+
+    private static func ring() -> FrameworkElement {
+        let ring = ProgressRing()
+        ring.isActive = true
+        ring.minWidth = 0
+        ring.minHeight = 0
+        ring.width = 14
+        ring.height = 14
+        return ring
+    }
+
+    private func unarchiveButton(for record: ArchivedSessionRecord, on item: ListViewItem) -> FrameworkElement {
+        let button = ConversationStyle.grayButton(L10n.string("Unarchive")) { [weak self] in self?.restore(record) }
+        button.fontSize = 11
+        button.padding = Thickness(left: 7, top: 2, right: 7, bottom: 3)
+        button.minHeight = 0
+        button.visibility = .collapsed
+        try? AutomationProperties.setName(button, L10n.format("Unarchive %@", record.session.title))
+        item.pointerEntered.addHandler { _, _ in button.visibility = .visible }
+        item.pointerExited.addHandler { _, _ in button.visibility = .collapsed }
+        return button
     }
 
     private func menu(for record: ArchivedSessionRecord) -> MenuFlyout {

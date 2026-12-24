@@ -373,7 +373,8 @@ final class RemoteNewTaskPane {
 
     private func showTitle(_ title: Title) {
         let chip: (title: String, glyph: String)? = title.isChat ? (L10n.string("Chat (no project)"), "\u{E8BD}") : nil
-        heroTitle.show(title.kind, chip: chip) { [weak self] in self?.projectMenu() ?? MenuFlyout() }
+        let clear: @MainActor () -> Void = { [weak self] in self?.form?.projectID = RemoteTaskProjection.chatsProjectID }
+        heroTitle.show(title.kind, chip: chip, clear: clear) { [weak self] in self?.projectMenu() ?? MenuFlyout() }
         heroTitle.fit(width: home.composerWidth)
     }
 
