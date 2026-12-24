@@ -165,6 +165,8 @@ final class MenuBarMenuTests: XCTestCase {
             7 day limit 40% · 20 Oct
             Opus · 7 day limit 10%
             """)
+        XCTAssertNil(usage()[0].resets)
+        XCTAssertEqual(usage()[3].resets, L10n.format("Resets %@", ProviderNoticeText.resetTime(reset, now: now)))
         XCTAssertEqual(usage()[0].help, "codex@example.test · Codex\ncodex · 5 hour limit 0% · now\ncodex · 7 day limit –")
 
         store.selection[.codex] = otherCodex.id

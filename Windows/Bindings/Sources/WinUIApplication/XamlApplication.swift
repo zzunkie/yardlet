@@ -17,6 +17,11 @@ open class XamlApplication: Application, IXamlMetadataProvider {
 
     @MainActor public static var keyDown: (@MainActor (MSG) -> Bool)?
 
+    @MainActor
+    public static func runMainQueue() {
+        _dispatch_main_queue_callback_4CF(nil)
+    }
+
     open class func willStart() {}
 
     open func launched() {}

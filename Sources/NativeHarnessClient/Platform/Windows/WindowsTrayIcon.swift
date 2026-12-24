@@ -1,5 +1,6 @@
 import Foundation
 import WinSDK
+import WinUIApplication
 
 enum WindowsTrayMenu {
     enum Command: Equatable {
@@ -21,13 +22,12 @@ enum WindowsTrayMenu {
 
     static func entries(for menu: MenuBarMenu) -> [Entry] {
         var groups: [[Entry]] = menu.sections.map { section in
-            [.label(section.kind.title)] + section.rows.map(task)
-                + (section.more.isEmpty ? [] : [.submenu(L10n.string("More"), section.more.map(task))])
+            func row(_ row: MenuBarMenu.TaskRow) -> Entry { task(row, in: section.kind) }
+            return [.label(section.kind.title)] + section.rows.map(row)
+                + (section.more.isEmpty ? [] : [.submenu(L10n.string("More"), section.more.map(row))])
         }
-        if !menu.usage.isEmpty || menu.usageToday != nil {
-            groups.append([.label(L10n.string("Usage"))] + (menu.usageToday.map { [.label($0)] } ?? [])
-                          + menu.usage.map { .label(line($0.line, $0.detail)) })
-        }
+        let usage = usage(menu)
+        if !usage.isEmpty { groups.append([usageTitle] + usage.map(Entry.label)) }
         if menu.keepsScreenAwake || menu.screenAwakePausedForBattery {
             let state = menu.keepsScreenAwake ? "Keeping the screen unlocked"
                 : "Not keeping the screen unlocked: battery under 20%"
@@ -45,8 +45,25 @@ enum WindowsTrayMenu {
         return entries + [.command(L10n.format("Quit %@", YardletProduct.name), .quit)]
     }
 
-    private static func task(_ row: MenuBarMenu.TaskRow) -> Entry {
-        .command(line(row.title, row.subtitle), row.remoteTask.map(Command.openRemoteTask) ?? .openTask(row.sessionID))
+    static var usageTitle: Entry { .label(L10n.string("Usage")) }
+
+    static func usage(_ menu: MenuBarMenu) -> [String] {
+        (menu.usageToday.map { [$0] } ?? []) + menu.usage.flatMap { account in
+            [line(account.line, account.detail)] + (account.resets.map { [line("", $0)] } ?? [])
+        }
+    }
+
+    private static func task(_ row: MenuBarMenu.TaskRow, in section: MenuBarMenu.SectionKind) -> Entry {
+        let state = says(row.status, in: section) ? row.status?.accessibilityName ?? "" : ""
+        let detail = [state, row.subtitle].filter { !$0.isEmpty }.joined(separator: " · ")
+        return .command(line(row.title, detail), row.remoteTask.map(Command.openRemoteTask) ?? .openTask(row.sessionID))
+    }
+
+    private static func says(_ status: SidebarTaskStatus?, in section: MenuBarMenu.SectionKind) -> Bool {
+        switch (status, section) {
+        case (nil, _), (.running?, .running), (.unread?, .unread): false
+        default: true
+        }
     }
 
     static func line(_ title: String, _ detail: String) -> String {
@@ -96,6 +113,9 @@ final class WindowsTrayIcon {
     private static let popupItem: UINT = 0x10
     private static let separatorItem: UINT = 0x800
     private static let menuFlags: UINT = 0x2 | 0x20
+    private static let byPosition: UINT = 0x400
+    private static let menuTimer: UINT_PTR = 1
+    private static let menuTick: UINT = 100
     private static let allowMessage: DWORD = 1
     private static let toolWindow: DWORD = 0x80
     fileprivate static var current: WindowsTrayIcon?
@@ -110,6 +130,7 @@ final class WindowsTrayIcon {
     private var ownsIcon = false
     private var taskbarCreated: UINT = 0
     private var commands: [UINT: WindowsTrayMenu.Command] = [:]
+    private var openUsage: (menu: HMENU, first: Int, rows: [String])?
     private(set) var isShown = false
 
     init(content: @escaping @MainActor () -> MenuBarMenu, actions: Actions,
@@ -213,6 +234,10 @@ final class WindowsTrayIcon {
             if let command = command(for: UINT(truncatingIfNeeded: wParam & 0xFFFF)) { run(command) }
             return 0
         }
+        if message == UINT(WM_TIMER), wParam == WPARAM(Self.menuTimer) {
+            XamlApplication.runMainQueue()
+            return 0
+        }
         if taskbarCreated != 0, message == taskbarCreated {
             isShown = false
             redrawIcon()
@@ -275,13 +300,39 @@ final class WindowsTrayIcon {
     private func showMenu(x: Int32, y: Int32) {
         guard let window, let menu = CreatePopupMenu() else { return }
         defer { DestroyMenu(menu) }
-        Task { [checkUsage] in await checkUsage() }
         commands = [:]
         var next = Self.firstTaskCommand
-        append(WindowsTrayMenu.entries(for: content()), to: menu, next: &next)
+        let shown = content(), entries = WindowsTrayMenu.entries(for: shown)
+        append(entries, to: menu, next: &next)
+        openUsage = entries.firstIndex(of: WindowsTrayMenu.usageTitle).map { (menu, $0 + 1, WindowsTrayMenu.usage(shown)) }
+        Task { [weak self, checkUsage] in
+            await checkUsage()
+            self?.showCheckedUsage()
+        }
         _ = SetForegroundWindow(window)
+        _ = SetTimer(window, Self.menuTimer, Self.menuTick, nil)
         _ = TrackPopupMenuEx(menu, Self.menuFlags, x, y, window, nil)
+        KillTimer(window, Self.menuTimer)
+        openUsage = nil
         _ = PostMessageW(window, UINT(WM_NULL), 0, 0)
+    }
+
+    private func showCheckedUsage() {
+        guard let (menu, first, rows) = openUsage else { return }
+        let checked = WindowsTrayMenu.usage(content())
+        guard !checked.isEmpty, checked != rows else { return }
+        for (index, title) in checked.enumerated() where index >= rows.count || title != rows[index] {
+            let position = UINT(first + index)
+            _ = Self.escaped(title).withCString(encodedAs: UTF16.self) { words in
+                index < rows.count ? ModifyMenuW(menu, position, Self.byPosition | Self.grayedItem, 0, words)
+                    : InsertMenuW(menu, position, Self.byPosition | Self.grayedItem, 0, words)
+            }
+        }
+        for _ in 0..<max(0, rows.count - checked.count) {
+            _ = DeleteMenu(menu, UINT(first + checked.count), Self.byPosition)
+        }
+        openUsage?.rows = checked
+        log.write("tray: checked usage shown in the open menu")
     }
 
     private func append(_ entries: [WindowsTrayMenu.Entry], to menu: HMENU, next: inout UINT) {
@@ -315,10 +366,10 @@ final class WindowsTrayIcon {
 
     @discardableResult
     private static func append(_ title: String, to menu: HMENU, flags: UINT, id: UINT_PTR) -> Bool {
-        title.replacingOccurrences(of: "&", with: "&&").withCString(encodedAs: UTF16.self) { words in
-            AppendMenuW(menu, flags, id, words)
-        }
+        escaped(title).withCString(encodedAs: UTF16.self) { AppendMenuW(menu, flags, id, $0) }
     }
+
+    private static func escaped(_ title: String) -> String { title.replacingOccurrences(of: "&", with: "&&") }
 
     private static func notifyData(_ window: HWND) -> NOTIFYICONDATAW {
         var data = NOTIFYICONDATAW()

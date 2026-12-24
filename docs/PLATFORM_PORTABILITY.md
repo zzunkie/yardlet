@@ -702,7 +702,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   stretched at 150%. A click brings the main window forward as it was left, and marks its task read if it finished while
   hidden; a right click opens a Win32 menu built from the same projection
   as the Mac's menu bar item (`AppModel.menuBarMenu()`, `WindowsTrayMenu`): running, unread, pinned and recent tasks,
-  usage, New task, Open Yardlet and Quit Yardlet, and choosing a task opens it as a notification's click does. The
+  usage, New task, Open Yardlet and Quit Yardlet, and choosing a task opens it as a notification's click does. Where the
+  Mac's row has a mark for the task's state, this one has its words before the project, unless the section's title says it
+  already, and an account's reset times, which the Mac shows on hover, stand in a line under it. Windows runs a message
+  loop of its own while a menu is open, so a timer on the icon's window runs the main queue meanwhile
+  (`XamlApplication.runMainQueue()`): tasks go on, and the usage lines change in the open menu once the check that opening
+  it started has ended. The
   icon is added again when Explorer restarts (`TaskbarCreated`) and removed when the app quits. While the icon is
   shown, closing the last main window hides it and the app keeps running, with its tasks, the remote and its schedules;
   the window comes back from the icon, a notification's click, or New task. Each main window's `WM_CLOSE` is caught by

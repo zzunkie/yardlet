@@ -37,6 +37,31 @@ final class WindowsTrayMenuTests: XCTestCase {
         XCTAssertEqual(WindowsTrayMenu.entries(for: .empty).first, .command(L10n.string("New task"), .newTask))
     }
 
+    func testARowSaysATasksStateUnlessItsSectionDoes() {
+        func titles(_ kind: MenuBarMenu.SectionKind, _ status: SidebarTaskStatus?) -> String? {
+            let row = MenuBarMenu.TaskRow(sessionID: UUID(), title: "Fix the build", subtitle: "app", status: status)
+            let menu = MenuBarMenu(sections: [MenuBarMenu.Section(kind: kind, rows: [row], more: [])])
+            guard case let .command(title, _) = WindowsTrayMenu.entries(for: menu)[1] else { return nil }
+            return title
+        }
+        XCTAssertEqual(titles(.running, .awaitingApproval), "Fix the build\t\(L10n.string("Needs approval")) · app")
+        XCTAssertEqual(titles(.running, .running), "Fix the build\tapp")
+        XCTAssertEqual(titles(.pinned, .running), "Fix the build\t\(L10n.string("Running")) · app")
+        XCTAssertEqual(titles(.unread, .unread), "Fix the build\tapp")
+        XCTAssertEqual(titles(.recent, .unread), "Fix the build\t\(L10n.string("Unread response")) · app")
+        XCTAssertEqual(titles(.recent, nil), "Fix the build\tapp")
+    }
+
+    func testAnAccountsResetTimesStandUnderIt() {
+        var menu = MenuBarMenu.empty
+        menu.usageToday = "Today"
+        menu.usage = [MenuBarMenu.UsageAccount(harness: .codex, line: "me", help: "", detail: "5h", resets: "Resets 15:40"),
+                      MenuBarMenu.UsageAccount(harness: .claudeCode, line: "you", help: "")]
+        XCTAssertEqual(WindowsTrayMenu.usage(menu), ["Today", "me\t5h", "\tResets 15:40", "you"])
+        XCTAssertEqual(Array(WindowsTrayMenu.entries(for: menu).prefix(5)),
+                       [WindowsTrayMenu.usageTitle] + WindowsTrayMenu.usage(menu).map(WindowsTrayMenu.Entry.label))
+    }
+
     func testADownloadedUpdateIsOfferedAboveQuit() {
         var menu = MenuBarMenu.empty
         menu.update = .ready(build: "1.1.0")
