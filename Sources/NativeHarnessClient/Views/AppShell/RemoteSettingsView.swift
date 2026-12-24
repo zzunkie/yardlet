@@ -117,7 +117,7 @@ struct RemoteSettingsView: View {
                             Text(L10n.string("Scan this code with Yardlet on your phone."))
                                 .font(SettingsMetrics.titleFont)
                                 .fixedSize(horizontal: false, vertical: true)
-                            Button(L10n.string("Get the Android app")) { OutsideBrowser.open(Self.phoneAppPage) }
+                            Button(L10n.string("Get the Android app")) { OutsideBrowser.open(YardletProduct.phoneAppURL) }
                                 .parityLinkButton()
                                 .font(SettingsMetrics.detailFont)
                         }
@@ -230,7 +230,6 @@ struct RemoteSettingsView: View {
         return accessDetail(permissions.tier)
     }
 
-    static let phoneAppPage = URL(string: "https://yardlet.app/#phone")!
 
     private var pairingDescription: String {
         if let name = service.pairedDeviceName { return L10n.format("%@ is paired.", name) }

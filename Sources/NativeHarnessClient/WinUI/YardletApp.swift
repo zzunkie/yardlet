@@ -76,6 +76,7 @@ final class YardletApp: XamlApplication {
             XamlApplication.keyDown = { WebPageKeys.take($0) }
             WindowsAgentToolService.shared.attach(to: model)
             WindowsProblemReport.runtimeSelections = model.runtimeSelections
+            AppBrowser.shared.notifications = model.systemNotificationCenter
             let remote = RemoteControlService.live(model: model)
             model.remoteControl = remote
             Task { await remote.start() }

@@ -10,6 +10,7 @@ final class AppBrowser {
     private(set) lazy var addressHistory = BrowserAddressHistory(file: root.appending(path: "AddressHistory.json"))
     private(set) lazy var choices = WebPageSiteChoices(file: root.appending(path: "SiteChoices.json"))
     private(set) weak var host: WebPageHost?
+    weak var notifications: (any SystemNotificationCenter)?
     let searchSuggest = BrowserSearchSuggestService()
     private var started: BrowserHostClient?
     private var preferences: (any NSObjectProtocol)?
@@ -81,6 +82,15 @@ final class AppBrowser {
             let uses = BrowserTaskProfiles.cacheUse(in: folder, folders: WebPageRules.keptProfileFolders(names)
                 .filter { !left.contains($0) })
             BrowserTaskProfiles.pruneCaches(of: BrowserTaskProfiles.cachesToPrune(uses, now: Date()), in: folder)
+        }
+    }
+
+    func downloadFinished(_ download: BrowserDownload) {
+        guard let notifications else { return }
+        Task {
+            guard await notifications.authorization().isDeliverable else { return }
+            await notifications.post(title: L10n.string("Download finished"), body: download.fileName,
+                                     identifier: "yardlet-download-\(download.id)-\(download.path.hashValue)")
         }
     }
 

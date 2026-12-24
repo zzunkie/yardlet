@@ -107,6 +107,58 @@ final class NewTaskTitle {
 }
 
 @MainActor
+final class NewTaskGuidance {
+    let view = StackPanel()
+    var onManageHarnesses: (() -> Void)?
+    private let words = ComposerParts.label("", size: 12)
+    private let plain = Button()
+    private let prominent = ConversationStyle.prominentButton(L10n.string("Manage harnesses")) {}
+    private static let buttonRoom: Double = 200
+    private static let narrow: Double = 560
+
+    enum Need: Equatable {
+        case connection
+        case runtime
+
+        var words: String {
+            L10n.string(self == .connection
+                ? "Connect a harness, such as Claude Code or Codex, to start a task."
+                : "The selected harness is unavailable. Choose another harness or manage harnesses.")
+        }
+    }
+
+    init() {
+        words.textWrapping = .wrap
+        words.maxLines = 0
+        plain.content = L10n.string("Manage harnesses")
+        view.children.append(words)
+        for button in [plain, prominent] {
+            button.verticalAlignment = .center
+            button.click.addHandler { [weak self] _, _ in self?.onManageHarnesses?() }
+            view.children.append(button)
+        }
+        view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 12)
+        fit(width: Self.narrow)
+        show(nil)
+    }
+
+    func show(_ need: Need?) {
+        view.visibility = need == nil ? .collapsed : .visible
+        guard let need else { return }
+        words.text = need.words
+        prominent.visibility = need == .connection ? .visible : .collapsed
+        plain.visibility = need == .connection ? .collapsed : .visible
+    }
+
+    func fit(width: Double) {
+        let isNarrow = width < Self.narrow
+        view.orientation = isNarrow ? .vertical : .horizontal
+        view.spacing = isNarrow ? 6 : 10
+        words.maxWidth = isNarrow ? .infinity : width - Self.buttonRoom
+    }
+}
+
+@MainActor
 enum NewTaskParts {
     static func harnessControl(_ harness: HarnessKind?, name: String?, choices: [(kind: HarnessKind, name: String)],
                                choose: @escaping @MainActor (HarnessKind) -> Void) -> Button {

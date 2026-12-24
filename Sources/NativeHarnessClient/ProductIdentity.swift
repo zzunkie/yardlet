@@ -6,6 +6,7 @@ enum YardletProduct {
     static let applicationSupportDirectoryName = "Yardlet"
     static let storageDirectoryName = ".yardlet"
     static let helpURL = URL(string: "https://github.com/zzunkie/yardlet#readme")!
+    static let phoneAppURL = URL(string: "https://yardlet.app/#phone")!
 
     static func storageRootURL(
         homeURL: URL = FileManager.default.homeDirectoryForCurrentUser,

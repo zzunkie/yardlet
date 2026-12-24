@@ -121,6 +121,10 @@ final class MainWindow {
             self?.settings?.show(.usage)
         }
         newTask.onManageAccounts = { [weak self] in self?.showAccounts(of: $0, adding: $1) }
+        newTask.onManageHarnesses = { [weak self] in
+            self?.showSettings()
+            self?.settings?.show(.harnesses)
+        }
         newTask.onImportConversation = { [weak self] in
             guard let self else { return }
             self.importPane?.present(over: self.root.xamlRoot)

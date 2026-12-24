@@ -975,7 +975,6 @@
 "Runtime and connection details" = "실행 파일과 연결 상세";
 "Last checked: %@" = "마지막 확인: %@";
 "The task could not start. Your draft is still here." = "작업을 시작하지 못했습니다. 작성한 내용은 유지됩니다.";
-"Add a harness to start a task." = "작업을 시작하려면 하네스를 추가하세요.";
 "Connect a harness, such as Claude Code or Codex, to start a task." = "작업을 시작하려면 Claude Code나 Codex 같은 하네스를 연결하세요.";
 "Project" = "프로젝트";
 "No available harnesses" = "사용 가능한 하네스 없음";

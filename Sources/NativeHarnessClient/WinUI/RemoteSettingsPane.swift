@@ -210,7 +210,11 @@ final class RemoteSettingsPane {
         row.children.append(Self.qrCode(link))
         let words = StackPanel()
         words.spacing = 8
-        words.children.append(SettingsGroup.text(L10n.string("Scan this code with Yardlet on your phone."), isTitle: true))
+        let phone = StackPanel()
+        phone.spacing = 2
+        phone.children.append(SettingsGroup.text(L10n.string("Scan this code with Yardlet on your phone."), isTitle: true))
+        phone.children.append(SettingsGroup.link(L10n.string("Get the Android app")) { WindowsBrowser.open(YardletProduct.phoneAppURL) })
+        words.children.append(phone)
         words.children.append(SettingsGroup.text(L10n.string("On another computer, copy the link and open it in Yardlet there.")))
         let countdown = SettingsGroup.text("")
         words.children.append(countdown)

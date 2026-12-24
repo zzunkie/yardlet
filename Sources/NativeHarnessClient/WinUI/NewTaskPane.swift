@@ -16,6 +16,7 @@ final class NewTaskPane {
     var onImportFromOtherApps: (() -> Void)?
     var onOpenUsage: (() -> Void)?
     var onManageAccounts: ((_ harness: HarnessKind, _ adding: Bool) -> Void)?
+    var onManageHarnesses: (() -> Void)?
     var takesWorkspace: @MainActor () -> Bool = { false }
     var reply: NewTaskHomeReplyPane? {
         didSet { attachReply() }
@@ -38,7 +39,9 @@ final class NewTaskPane {
     private let heroTitle = NewTaskTitle()
     private let sendButton = ComposerParts.sendButton(name: L10n.string("Start task"))
     private let starting = ProgressRing()
-    private let guidance = TextBlock()
+    private let guidance = NewTaskGuidance()
+    private let accountLine = ComposerParts.label("", size: 12)
+    private var startingAccount: AccountAssignment?
     private let signInRow: SignInRow
     private var harnesses: [HarnessKind] = []
     private var lookedForRuntimes = false
@@ -85,6 +88,7 @@ final class NewTaskPane {
         var hasRuntime: Bool
         var send: ComposerSendKeys.Choice
         var worktree: Bool?
+        var accountLine: String?
     }
 
     init(model: AppModel, log: QAEventLog, signIn: HarnessSignIn, windowHandle: @escaping () -> UInt64) {
@@ -173,14 +177,16 @@ final class NewTaskPane {
             guard let self, let options = self.optionsNow() else { return nil }
             return (self.draft, options.input)
         }
-        guidance.textWrapping = .wrap
-        guidance.fontSize = 12
-        guidance.foreground = WindowsTheme.secondaryText.brush
-        guidance.margin = Thickness(left: 0, top: 0, right: 0, bottom: 10)
-        guidance.visibility = .collapsed
-        card.extras.children.append(guidance)
+        guidance.onManageHarnesses = { [weak self] in self?.onManageHarnesses?() }
+        card.extras.children.append(guidance.view)
+        card.extras.sizeChanged.addHandler { [weak self] _, args in
+            if let width = args?.newSize.width { self?.guidance.fit(width: Double(width)) }
+        }
         signInRow.place(in: card.extras)
         signInRow.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 12)
+        accountLine.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
+        accountLine.visibility = .collapsed
+        card.extras.children.append(accountLine)
 
         starting.isActive = true
         starting.minWidth = 0
@@ -388,7 +394,7 @@ final class NewTaskPane {
                         needsSignIn: harness.map { signIn.needsSignIn($0) } ?? false,
                         isCreating: draft.isCreating, failure: draft.creationFailed ? draft.creationError ?? "" : nil,
                         notice: draft.notice, limit: draft.planLimit(in: connections), hasRuntime: runtimeURL != nil,
-                        send: ComposerSendKeys.shared.choice, worktree: worktreeChoice)
+                        send: ComposerSendKeys.shared.choice, worktree: worktreeChoice, accountLine: automaticAccountLine)
     }
 
     private func isInRepository(_ folder: URL?) -> Bool {
@@ -631,14 +637,10 @@ final class NewTaskPane {
             card.showLimit(nil)
         }
         showDraftNotice()
-        if harness != nil, runtimeURL == nil {
-            showGuidance(L10n.string("The selected harness is unavailable. Choose another harness or manage harnesses."))
-        } else if harnesses.isEmpty {
-            showGuidance(L10n.string("Add a harness to start a task."))
-        } else {
-            showGuidance(nil)
-        }
-        signInRow.show(harness)
+        guidance.show(harnesses.isEmpty ? .connection : harness != nil && runtimeURL == nil ? .runtime : nil)
+        let startsAutomatically = harness.map { model.connections.startsNewTasksAutomatically(for: $0) } == true
+        signInRow.show(startsAutomatically ? nil : harness)
+        showAccountLine()
         showSendable()
     }
 
@@ -650,9 +652,20 @@ final class NewTaskPane {
                         reportPublicly: { WindowsProblemReport.open(harness: harness, message: message) })
     }
 
-    private func showGuidance(_ text: String?) {
-        guidance.text = text ?? ""
-        guidance.visibility = text == nil ? .collapsed : .visible
+    private var automaticAccountLine: String? {
+        guard let harness = chosenHarness else { return nil }
+        let options = draft.modelChoices[harness]?.providerOptions(for: harness)
+        let assignment = startingAccount
+            ?? model.newTaskAccountPreview(harness: harness, model: options.flatMap { AppModel.modelOption($0, harness: harness) })
+        return assignment.map { $0.accountName + " · " + $0.reasonLine() }
+    }
+
+    private func showAccountLine() {
+        let line = automaticAccountLine
+        accountLine.visibility = line == nil ? .collapsed : .visible
+        guard let line, line != accountLine.text else { return }
+        accountLine.text = line
+        try? ToolTipService.setToolTip(accountLine, line)
     }
 
     private func harnessControl() -> Button {
@@ -674,17 +687,22 @@ final class NewTaskPane {
         let connections = model.connections
         let choices = connections.choices(for: [harness])
         let selected = choices.first { $0.connection?.id == connections.selection[harness] }
-        let display = ProviderConnectionDisplay(choice: selected, automatic: connections.startsNewTasksAutomatically(for: harness))
+        let startsAutomatically = connections.startsNewTasksAutomatically(for: harness)
+        let display = ProviderConnectionDisplay(choice: selected, automatic: startsAutomatically)
         let control = ComposerParts.control(title: display.title, glyph: "\u{E77B}", chevron: true,
                                             name: L10n.string("Choose account"))
         try? ToolTipService.setToolTip(control, display.accessibilityTitle)
         let menu = MenuFlyout()
         menu.placement = .top
+        if connections.offersAutomaticNewTaskAccount(for: harness) {
+            menu.items.append(automaticItem(harness, isChecked: startsAutomatically))
+            menu.items.append(MenuFlyoutSeparator())
+        }
         for choice in choices {
             let item = RadioMenuFlyoutItem()
             item.text = choice.title
             item.groupName = "account"
-            item.isChecked = choice.connection?.id == selected?.connection?.id
+            item.isChecked = !startsAutomatically && choice.connection?.id == selected?.connection?.id
             item.isEnabled = choice.canSelect
             item.click.addHandler { [weak self] _, _ in
                 guard let self else { return }
@@ -708,6 +726,21 @@ final class NewTaskPane {
         })
         control.flyout = menu
         return control
+    }
+
+    private func automaticItem(_ harness: HarnessKind, isChecked: Bool) -> RadioMenuFlyoutItem {
+        let item = RadioMenuFlyoutItem()
+        item.text = L10n.string("Automatic")
+        item.groupName = "account"
+        item.isChecked = isChecked
+        try? ToolTipService.setToolTip(item, L10n.string("Each new task starts on the account with the most room left in its limits"))
+        item.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.model.connections.chooseAutomaticNewTaskAccount(for: harness)
+            self.log.write("new task account: automatic")
+            self.refreshSettings()
+        }
+        return item
     }
 
     private func showSendable() {
@@ -829,6 +862,8 @@ final class NewTaskPane {
                 model: AppModel.modelOption(submission.providerOptions, harness: harness)) {
                 submission.connection = account.connection
                 submission.accountAssignment = account.assignment
+                startingAccount = account.assignment
+                showAccountLine()
             }
             do {
                 let created = try await model.createTask(submission)
@@ -852,6 +887,7 @@ final class NewTaskPane {
             } catch {
                 draft.complete(submission, succeeded: false, error: error.localizedDescription)
             }
+            startingAccount = nil
             showControls()
         }
     }

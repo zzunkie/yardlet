@@ -546,6 +546,15 @@ final class SettingsGroup {
         return block
     }
 
+    static func link(_ title: String, open: @escaping @MainActor () -> Void) -> HyperlinkButton {
+        let link = HyperlinkButton()
+        link.content = title
+        link.fontSize = 12
+        link.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        link.click.addHandler { _, _ in open() }
+        return link
+    }
+
     static func toggle(named name: String) -> ToggleSwitch {
         let toggle = ToggleSwitch()
         toggle.onContent = ""

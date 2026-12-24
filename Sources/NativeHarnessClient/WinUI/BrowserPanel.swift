@@ -395,6 +395,7 @@ final class BrowserPanel {
             downloads.append(download)
             if downloads.count > 3 { downloads.removeFirst(downloads.count - 3) }
         }
+        if download.state == .completed { AppBrowser.shared.downloadFinished(download) }
     }
 }
 
