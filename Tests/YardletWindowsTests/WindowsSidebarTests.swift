@@ -70,6 +70,14 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(SidebarFamilyCaret.title(isFolded: false), L10n.string("Hide nested sessions"))
     }
 
+    func testTheSidebarGivesWayInANarrowWindow() {
+        XCTAssertEqual(DesktopSidebarWidth.fitting(400, windowWidth: 1200), 400)
+        XCTAssertEqual(DesktopSidebarWidth.fitting(520, windowWidth: 760), 439)
+        XCTAssertEqual(DesktopSidebarWidth.fitting(400, windowWidth: 507), 240, "it is never narrower than its least width")
+        XCTAssertEqual(DesktopSidebarWidth.fitting(400, windowWidth: 0), 400, "the window has no size yet")
+        XCTAssertEqual(DesktopSidebarWidth.fitting(900, windowWidth: 4000), 520)
+    }
+
     func testAHostSaysUnderItsNameWhyItIsNotConnected() {
         func note(_ connection: DesktopHostConnectionState, autoConnect: Bool = true) -> String? {
             MultiHostSidebarProjection.Section(

@@ -62,6 +62,12 @@ enum DesktopSidebarWidth {
         min(max(width.rounded(), minimum), maximum)
     }
 
+    static func fitting(_ width: Double, windowWidth: Double) -> Double {
+        let set = clamped(width)
+        guard windowWidth.isFinite, windowWidth > 0 else { return set }
+        return max(minimum, min(set, (windowWidth - 1 - SplitPaneSizes.minimumWidth).rounded(.down)))
+    }
+
     static func saved(in defaults: UserDefaults = .yardlet) -> Double {
         let width = defaults.double(forKey: key)
         return width > 0 ? clamped(width) : standard
