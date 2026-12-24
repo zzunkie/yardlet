@@ -245,6 +245,11 @@ final class BrowserAddressField {
         }
     }
 
+    func leaveRoom(_ room: Double) {
+        guard field.padding.right != room else { return }
+        field.padding = Thickness(left: 10, top: 5, right: room, bottom: 4)
+    }
+
     private static func words(_ row: BrowserAddressSuggestion, typed: String) -> TextBlock {
         let block = ComposerParts.label("", size: 12.5, color: WindowsTheme.text, weight: 400)
         func add(_ text: String, _ color: ThemeColor? = nil, bold: Bool = false) {

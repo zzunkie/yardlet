@@ -1082,8 +1082,9 @@ extension BrowserPanel {
     }
 
     private func drawZoom() {
-        let percent = tab?.zoomPercent ?? 100
-        zoom.visibility = percent == 100 || isBlankPage ? .collapsed : .visible
+        let percent = tab?.zoomPercent ?? 100, isShown = percent != 100 && !isBlankPage
+        zoom.visibility = isShown ? .visible : .collapsed
+        address.leaveRoom(isShown ? 56 : 10)
         zoom.content = "\(percent)%"
         try? AutomationProperties.setName(zoom, L10n.string("Reset zoom") + ", \(percent)%")
         try? ToolTipService.setToolTip(zoom, WindowsShortcut.browserReset.named(L10n.string("Reset zoom")))
