@@ -37,6 +37,7 @@ final class ConversationProjectionCache {
 
     private var kept: AnyObject?
     let codexItems = CodexItemMemo()
+    let transcriptItems = TranscriptItemMemo()
     var lastCodex: (state: CodexTaskState, workspaceURL: URL, historySelection: CodexHistorySearchSelection?,
                     connectorLabels: Int, presentation: ConversationPresentation)?
     var transcriptRequests = TranscriptRequestIndex()
