@@ -790,7 +790,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   out of the clipboard's history and off other devices; and the paired devices with their permissions and Remove. The
   remote is the engine's `RemoteControlService`, as on the Mac. `Platform/Windows/WindowsRemoteHost.swift` keeps its
   keys in Credential Manager and its devices and audit log under `%LOCALAPPDATA%\Yardlet\remote`, in the Mac's
-  format. Keep this computer awake on power, the Mac's switch, holds a power request for the system while the
+  format. The small pictures a device sees in a conversation are made with Windows' own codecs
+  (`Platform/Windows/WindowsImagePreviews.swift`), never from a file on another computer's share. Keep this computer awake on power, the Mac's switch, holds a power request for the system while the
   remote is on and the computer runs on mains power or has no battery (`Platform/Windows/WindowsPower.swift`,
   `PowerCreateRequest`, shown in `powercfg /requests`); the display can still turn off. While the remote is off it opens nothing, and turning it off closes its listener, its connections and its
   room on the relay. The first time the listener opens, Windows Defender Firewall asks whether Yardlet may take

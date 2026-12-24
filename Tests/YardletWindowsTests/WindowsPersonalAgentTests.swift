@@ -289,7 +289,7 @@ final class WindowsPersonalAgentTests: XCTestCase {
         DotsResponseKey(accountID: "a", userID: "u", roomID: "r", threadID: "t", turnID: nil, requestID: request)
     }
 
-    private static func bitmap(width: Int, height: Int) -> Data {
+    static func bitmap(width: Int, height: Int) -> Data {
         let row = (width * 3 + 3) / 4 * 4, size = 54 + row * height
         var data = Data("BM".utf8)
         func append(_ value: Int, bytes: Int) { for index in 0..<bytes { data.append(UInt8(truncatingIfNeeded: value >> (8 * index))) } }
