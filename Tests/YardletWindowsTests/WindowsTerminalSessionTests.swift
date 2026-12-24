@@ -8,7 +8,7 @@ final class WindowsTerminalSessionTests: XCTestCase {
         let console = try WindowsPseudoConsole(program: Self.commandPrompt, arguments: ["/d", "/c", "echo 한글 words&exit 7"],
                                                environment: ProcessInfo.processInfo.environment,
                                                folder: ExecutableLookup.current.nativePath(FileManager.default.temporaryDirectory),
-                                               size: WindowsPseudoConsole.Size(columns: 60, rows: 10))
+                                               size: TerminalGrid(columns: 60, rows: 10))
         let seen = SeenOutput()
         let code = await withCheckedContinuation { done in
             console.follow { seen.add($0) } exit: { done.resume(returning: $0) }
@@ -19,7 +19,7 @@ final class WindowsTerminalSessionTests: XCTestCase {
 
     func testAMissingProgramSaysWhy() {
         XCTAssertThrowsError(try WindowsPseudoConsole(program: #"C:\nothing\here.exe"#, arguments: [], environment: [:],
-                                                      folder: #"C:\"#, size: WindowsPseudoConsole.Size(columns: 80, rows: 24)))
+                                                      folder: #"C:\"#, size: TerminalGrid(columns: 80, rows: 24)))
     }
 
     @MainActor

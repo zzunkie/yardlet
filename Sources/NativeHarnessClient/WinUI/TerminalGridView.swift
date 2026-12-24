@@ -38,6 +38,7 @@ final class TerminalGridView {
     private var fontSize: Double { CodeFont.shared.size(12) }
     private var cell: Cell?
     private var rows: [Row] = []
+    private var visibleRows = 24
     private var top = 0
     private var followsEnd = true
     private var isDrawPending = false
@@ -83,6 +84,7 @@ final class TerminalGridView {
     }
 
     func attach() {
+        session.panelAppeared()
         session.onScreenChange = { [weak self] in self?.setNeedsDraw() }
         session.onCopy = { _ = ConversationStyle.copy($0) }
         fit()
@@ -92,6 +94,7 @@ final class TerminalGridView {
     func detach() {
         session.onScreenChange = nil
         session.onCopy = nil
+        session.panelDisappeared()
     }
 
     func focus() { _ = try? input.focus(.programmatic) }
@@ -107,6 +110,14 @@ final class TerminalGridView {
     private var firstRow: Int { terminal.buffer.totalLinesTrimmed }
 
     private var endTop: Int { firstRow + terminal.getTopVisibleRow() }
+
+    private var lastTop: Int {
+        endTop + Self.firstShownRow(cursor: terminal.getCursorLocation().y, of: terminal.rows, visible: visibleRows)
+    }
+
+    nonisolated static func firstShownRow(cursor: Int, of rows: Int, visible: Int) -> Int {
+        rows > visible ? min(max(0, cursor - visible + 1), rows - visible) : 0
+    }
 
     private func makeText(_ size: Double) -> TextBlock {
         let block = TextBlock()
@@ -211,7 +222,7 @@ final class TerminalGridView {
     private func send(_ bytes: [UInt8]) {
         selection = nil
         followsEnd = true
-        session.send(bytes)
+        session.type(bytes)
         setNeedsDraw()
     }
 
@@ -234,7 +245,7 @@ final class TerminalGridView {
         case .attachSelection: attachSelected()
         case let .scrollPages(pages): scroll(by: pages * max(1, rows.count - 1))
         case let .scrollLines(lines): scroll(by: lines)
-        case let .scrollToEnd(isTop): scroll(by: isTop ? firstRow - endTop : endTop - top)
+        case let .scrollToEnd(isTop): scroll(by: isTop ? firstRow - lastTop : lastTop - top)
         }
     }
 
@@ -282,8 +293,9 @@ final class TerminalGridView {
     }
 
     private func scroll(by lines: Int) {
-        top = min(max(top + lines, firstRow), endTop)
-        followsEnd = top == endTop
+        let last = lastTop
+        top = min(max(top + lines, firstRow), last)
+        followsEnd = top == last
         setNeedsDraw()
     }
 
@@ -340,7 +352,8 @@ final class TerminalGridView {
         guard let cell, view.actualWidth > 0, view.actualHeight > 0 else { return }
         let width = view.actualWidth - Self.padding.left - Self.padding.right
         let height = view.actualHeight - Self.padding.top - Self.padding.bottom
-        session.resize(columns: Int(width / cell.width), rows: Int(height / cell.height))
+        visibleRows = max(2, Int(height / cell.height))
+        session.resize(columns: Int(width / cell.width), rows: visibleRows)
         setNeedsDraw()
     }
 
@@ -357,14 +370,15 @@ final class TerminalGridView {
     private func draw() {
         guard let cell else { return }
         let terminal = terminal
-        if followsEnd { top = endTop } else { top = min(max(top, firstRow), endTop) }
-        while rows.count < terminal.rows {
+        let last = lastTop, shown = min(terminal.rows, visibleRows)
+        top = followsEnd ? last : min(max(top, firstRow), last)
+        while rows.count < shown {
             let row = Grid()
             row.height = cell.height
             lines.children.append(row)
             rows.append(Row(view: row))
         }
-        while rows.count > terminal.rows {
+        while rows.count > shown {
             rows.removeLast()
             lines.children.removeAtEnd()
         }
@@ -478,7 +492,7 @@ final class TerminalGridView {
         }
         thumb.pointerMoved.addHandler { [weak self] _, args in
             guard let self, let args, let drag = self.thumbDrag, let point = try? args.getCurrentPoint(self.view) else { return }
-            let total = self.endTop - self.firstRow + self.rows.count
+            let total = self.lastTop - self.firstRow + self.rows.count
             let moved = (Double(point.position.y) - drag.y) / max(1, self.view.actualHeight) * Double(total)
             self.scroll(by: drag.top + Int(moved.rounded()) - self.top)
             args.handled = true
@@ -493,7 +507,7 @@ final class TerminalGridView {
     }
 
     private func drawThumb() {
-        let hidden = endTop - firstRow, total = hidden + rows.count
+        let hidden = lastTop - firstRow, total = hidden + rows.count
         guard hidden > 0, view.actualHeight > 0 else {
             thumb.visibility = .collapsed
             return
@@ -555,6 +569,7 @@ final class TerminalGridView {
     private func report(_ button: Int, release: Bool = false, moved: Bool = false, at place: TerminalSelection.Place) {
         let flags = terminal.encodeButton(button: button, release: release, shift: TaskKeys.isShiftDown, meta: TaskKeys.isAltDown,
                                           control: TaskKeys.isControlDown)
+        session.use(.panel)
         terminal.sendEvent(buttonFlags: flags + (moved ? 32 : 0), x: place.column, y: place.row - endTop)
     }
 
@@ -613,7 +628,7 @@ final class TerminalGridView {
             let key = TerminalKeys.Press(key: steps > 0 ? 0x26 : 0x28)
             guard case let .send(bytes)? = TerminalKeys.action(for: key, hasSelection: false,
                                                                applicationCursor: terminal.applicationCursor) else { return }
-            for _ in 0..<(abs(steps) * Int(Self.wheelLines)) { session.send(bytes) }
+            for _ in 0..<(abs(steps) * Int(Self.wheelLines)) { session.type(bytes) }
         } else {
             scroll(by: -Int((Double(steps) * Self.wheelLines).rounded()))
         }

@@ -20,20 +20,22 @@ final class RemoteTerminalBridge {
         }
     }
     private(set) var sessions: [String: Entry] = [:]
-    var launch: ShellLaunchEnvironment = .userLoginShell()
+    lazy var launch: ShellLaunchEnvironment = .userLoginShell()
 
-    func open(model: AppModel, task: SessionRecord, terminalID: String, columns: Int, rows: Int,
+    func open(in workspace: TaskWorkspaceState, task: SessionRecord, terminalID: String, columns: Int, rows: Int,
               permit: RemoteTerminalPermit, output: @escaping @Sendable (RemoteTerminalUpdate) async -> Void) -> RemoteError? {
         guard permit.isValid else { return RemoteError(.notAllowed) }
         guard sessions[terminalID] == nil else { return RemoteError(.badRequest) }
-        let workspace = model.taskWorkspaces.state(for: task.id)
         let session = workspace.openTerminalTab(in: task.workspaceURL, launch: launch, taskID: task.id, allowsClipboard: false)
         session.markRemoteOrigin()
         let entry = Entry(taskID: task.id.uuidString, session: session)
         entry.permit = permit
         entry.output = output
         sessions[terminalID] = entry
-        guard let hosting = session.hosting as? LocalTerminalHosting else {
+        session.outputConsumer = { [weak self] update in
+            await self?.consume(update, terminalID: terminalID)
+        }
+        guard session.outputConsumer != nil else {
             session.end(); sessions[terminalID] = nil; return RemoteError(.unavailable)
         }
         session.onStop = { [weak self] in self?.stopped(terminalID) }
@@ -44,9 +46,6 @@ final class RemoteTerminalBridge {
         session.onResize = { [weak entry] size in
             guard let entry, entry.output != nil else { return }
             entry.pending.append(.resized(columns: size.columns, rows: size.rows))
-        }
-        hosting.outputConsumer = { [weak self] update in
-            await self?.consume(update, terminalID: terminalID)
         }
         session.request(.remote(terminalID), columns: columns, rows: rows)
         session.use(.remote(terminalID))
@@ -170,6 +169,6 @@ final class RemoteTerminalBridge {
         entry.session.onExit = nil
         entry.session.onStop = nil
         entry.session.onResize = nil
-        (entry.session.hosting as? LocalTerminalHosting)?.outputConsumer = nil
+        entry.session.outputConsumer = nil
     }
 }

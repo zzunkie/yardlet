@@ -5,7 +5,8 @@ extension AppModelRemoteBridge {
     func openTerminal(taskID: String, terminalID: String, columns: Int, rows: Int, permit: RemoteTerminalPermit,
                       output: @escaping @Sendable (RemoteTerminalUpdate) async -> Void) async -> RemoteError? {
         guard let model, let task = session(taskID) else { return RemoteError(.notFound) }
-        return terminals.open(model: model, task: task, terminalID: terminalID, columns: columns, rows: rows, permit: permit, output: output)
+        return terminals.open(in: model.taskWorkspaces.state(for: task.id), task: task, terminalID: terminalID,
+                              columns: columns, rows: rows, permit: permit, output: output)
     }
     func attachTerminal(taskID: String, terminalID: String, columns: Int, rows: Int, permit: RemoteTerminalPermit,
                         output: @escaping @Sendable (RemoteTerminalUpdate) async -> Void) async -> RemoteError? {

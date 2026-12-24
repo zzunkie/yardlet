@@ -1,8 +1,6 @@
 import Foundation
 @preconcurrency import SwiftTerm
 
-enum TerminalStreamUpdate: Sendable { case output(Data), exited(Int32?) }
-
 final class BackpressuredTerminalDelegate: LocalProcessDelegate, @unchecked Sendable {
     let queue = DispatchQueue(label: "yardlet.terminal.output", qos: .userInitiated)
     private let dimensions = NSLock()

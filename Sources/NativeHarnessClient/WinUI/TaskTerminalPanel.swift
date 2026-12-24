@@ -283,7 +283,7 @@ final class TaskTerminalPanel {
         guard let session = session(id) else { return nil }
         let grid = TerminalGridView(session: session)
         grid.windowHandle = { [weak self] in self?.windowHandle() ?? 0 }
-        grid.openLink = { _ = WindowsBrowser.openLink($0) }
+        grid.openLink = { if session.opens($0) { _ = WindowsBrowser.openLink($0) } }
         if attachSelection != nil {
             grid.attachSelection = { [weak self] selection in
                 guard let self else { return }

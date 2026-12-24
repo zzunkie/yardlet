@@ -2506,8 +2506,9 @@ connection drops. Listing and attaching host terminals this device did not open 
 sequences cannot read or write either the client clipboard or the host clipboard when the remote-created
 shell is shown in a local panel. Output-driven clipboard reads are also disabled for local task terminals;
 explicit user Paste is unchanged. Remote-origin links accept web, file and recognized task links through the task's
-routing callback, and do not launch unrelated application schemes. Exit status is the host's raw `waitpid` status;
-the client decodes its exit code or terminating signal as the local panel does. Links use the remote
+routing callback, and do not launch unrelated application schemes. Exit status is the host's raw `waitpid` status
+(a Windows host, whose programs have an exit code only, sends the code's low byte as such a status, and 1 for another
+code that byte leaves out); the client decodes its exit code or terminating signal as the local panel does. Links use the remote
 window's existing file and browser routing; without that route, the terminal never opens a host path
 or localhost address through the client's system applications.
 

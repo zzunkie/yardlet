@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 final class TaskShellProcess: NativeSurfaceResource, TaskShell {
-    static let size = WindowsPseudoConsole.Size(columns: 120, rows: 30)
+    static let size = TerminalGrid(columns: 120, rows: 30)
     static let scrollbackLines = 4_000
     private static let interrupt: UInt8 = 3
 

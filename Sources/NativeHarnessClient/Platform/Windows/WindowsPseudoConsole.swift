@@ -7,15 +7,6 @@ final class WindowsPseudoConsole: @unchecked Sendable {
         var errorDescription: String? { "Windows error \(code)" }
     }
 
-    struct Size: Equatable, Sendable {
-        var columns: Int
-        var rows: Int
-
-        fileprivate var coordinates: COORD {
-            COORD(X: SHORT(max(2, min(columns, 500))), Y: SHORT(max(2, min(rows, 300))))
-        }
-    }
-
     private static let consoleAttribute: DWORD_PTR = 0x0002_0016
     private static let endedByYardlet: UINT = 0xC000_013A
 
@@ -28,7 +19,7 @@ final class WindowsPseudoConsole: @unchecked Sendable {
     private let writes = DispatchQueue(label: "Yardlet terminal input")
     private let readerEnded = DispatchSemaphore(value: 0)
 
-    init(program: String, arguments: [String], environment: [String: String], folder: String, size: Size) throws {
+    init(program: String, arguments: [String], environment: [String: String], folder: String, size: TerminalGrid) throws {
         var inputEnds: (read: HANDLE?, write: HANDLE?) = (nil, nil)
         var outputEnds: (read: HANDLE?, write: HANDLE?) = (nil, nil)
         guard CreatePipe(&inputEnds.read, &inputEnds.write, nil, 0) else { throw Failure(code: GetLastError()) }
@@ -39,7 +30,7 @@ final class WindowsPseudoConsole: @unchecked Sendable {
             throw Failure(code: code)
         }
         var console: HPCON?
-        let status = CreatePseudoConsole(size.coordinates, inputEnds.read, outputEnds.write, 0, &console)
+        let status = CreatePseudoConsole(Self.coordinates(size), inputEnds.read, outputEnds.write, 0, &console)
         CloseHandle(inputEnds.read)
         CloseHandle(outputEnds.write)
         do {
@@ -102,10 +93,10 @@ final class WindowsPseudoConsole: @unchecked Sendable {
         }
     }
 
-    func resize(_ size: Size) {
+    func resize(_ size: TerminalGrid) {
         lock.withLock {
             guard let console else { return }
-            _ = ResizePseudoConsole(console, size.coordinates)
+            _ = ResizePseudoConsole(console, Self.coordinates(size))
         }
     }
 
@@ -122,6 +113,11 @@ final class WindowsPseudoConsole: @unchecked Sendable {
             return self.console
         }
         if let console { ClosePseudoConsole(console) }
+    }
+
+    private static func coordinates(_ size: TerminalGrid) -> COORD {
+        let size = TerminalGrid.allowed(columns: size.columns, rows: size.rows)
+        return COORD(X: SHORT(size.columns), Y: SHORT(size.rows))
     }
 
     private static func start(program: String, arguments: [String], environment: [String: String], folder: String,

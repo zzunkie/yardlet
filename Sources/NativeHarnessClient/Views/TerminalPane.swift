@@ -408,16 +408,6 @@ enum TerminalAppearance {
     }
 }
 
-enum TerminalViewer: Hashable {
-    case panel
-    case remote(String)
-}
-
-struct TerminalGrid: Equatable {
-    var columns: Int
-    var rows: Int
-}
-
 @MainActor
 @Observable
 final class NativeTerminalSession: NSObject, @MainActor TerminalViewDelegate, NativeSurfaceResource {
@@ -455,6 +445,10 @@ final class NativeTerminalSession: NSObject, @MainActor TerminalViewDelegate, Na
     @ObservationIgnored let hosting: any TerminalHosting
     @ObservationIgnored private var started = false
     var process: LocalProcess? { (hosting as? LocalTerminalHosting)?.process }
+    var outputConsumer: (@Sendable (TerminalStreamUpdate) async -> Void)? {
+        get { (hosting as? LocalTerminalHosting)?.outputConsumer }
+        set { (hosting as? LocalTerminalHosting)?.outputConsumer = newValue }
+    }
     @ObservationIgnored var onOutput: ((ArraySlice<UInt8>) -> Void)?
     @ObservationIgnored var onExit: ((Int32?) -> Void)?
     @ObservationIgnored var onStop: (() -> Void)?
@@ -465,8 +459,7 @@ final class NativeTerminalSession: NSObject, @MainActor TerminalViewDelegate, Na
     @ObservationIgnored private var mirror: TerminalBufferMirror?
     @ObservationIgnored private var columns = 80
     @ObservationIgnored private var rows = 24
-    @ObservationIgnored private var viewerSizes: [TerminalViewer: TerminalGrid] = [:]
-    @ObservationIgnored private var recentViewers: [TerminalViewer] = []
+    @ObservationIgnored private var viewers = TerminalViewerSizes()
     @ObservationIgnored private var hostSize: TerminalGrid?
     @ObservationIgnored var onResize: ((TerminalGrid) -> Void)?
     @ObservationIgnored private var lastOutputAt: ContinuousClock.Instant?
@@ -601,7 +594,7 @@ final class NativeTerminalSession: NSObject, @MainActor TerminalViewDelegate, Na
     }
 
     func request(_ viewer: TerminalViewer, columns: Int, rows: Int) {
-        let size = TerminalGrid(columns: max(2, min(columns, 500)), rows: max(2, min(rows, 300)))
+        let size = TerminalGrid.allowed(columns: columns, rows: rows)
         guard hosting is LocalTerminalHosting else {
             self.columns = size.columns
             self.rows = size.rows
@@ -609,30 +602,22 @@ final class NativeTerminalSession: NSObject, @MainActor TerminalViewDelegate, Na
             fitEmulator()
             return
         }
-        viewerSizes[viewer] = size
-        if !recentViewers.contains(viewer) { recentViewers.insert(viewer, at: 0) }
+        viewers.request(viewer, size)
         applyViewerSize()
     }
 
     func use(_ viewer: TerminalViewer) {
-        guard recentViewers.last != viewer else { return }
-        recentViewers.removeAll { $0 == viewer }
-        recentViewers.append(viewer)
-        applyViewerSize()
+        if viewers.use(viewer) { applyViewerSize() }
     }
 
     func removeViewer(_ viewer: TerminalViewer) {
-        guard recentViewers.contains(viewer) else { return }
-        viewerSizes[viewer] = nil
-        recentViewers.removeAll { $0 == viewer }
-        applyViewerSize()
+        if viewers.remove(viewer) { applyViewerSize() }
     }
 
     var size: TerminalGrid { TerminalGrid(columns: columns, rows: rows) }
 
     private func applyViewerSize() {
-        guard hosting is LocalTerminalHosting,
-              let viewer = recentViewers.last(where: { viewerSizes[$0] != nil }), let size = viewerSizes[viewer] else { return }
+        guard hosting is LocalTerminalHosting, let size = viewers.shown else { return }
         if size != self.size {
             columns = size.columns
             rows = size.rows
