@@ -56,6 +56,12 @@ final class TaskConversations {
             && model.followUps.queue(for: session.id).isEmpty
     }
 
+    func canRetry(in session: SessionRecord) -> Bool {
+        (session.status == .ready || session.status == .failed)
+            && model.composerDrafts.tasks.existingDraft(for: session.id)?.editState == nil
+            && model.followUps.queue(for: session.id).isEmpty
+    }
+
     func implementPlan(_ plan: String, in session: SessionRecord) {
         log.write("implementing codex plan")
         Task { await model.implementCodexPlan(plan, in: session) }

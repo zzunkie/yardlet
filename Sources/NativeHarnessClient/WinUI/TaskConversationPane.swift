@@ -133,14 +133,16 @@ final class TaskConversationPane {
     private func draw() {
         reads += 1
         let read = reads
-        let (session, presentation, error, loading, hasTasks, notices, forks, wanted, startsTurns) = withObservationTracking {
+        let (session, presentation, error, loading, hasTasks, notices, forks, wanted,
+             startsTurns, retries) = withObservationTracking {
             let session = session
             return (session, session.map(conversations.presentation(of:)), session.flatMap { model.errorBySessionID[$0.id] },
                     session.map { model.isReadingSavedConversation($0.id) } ?? false,
                     !model.store.sessions.isEmpty, session.flatMap { model.providerNotices(for: $0) },
                     session.map { model.canBranch($0) } ?? false,
                     place == .sideChat ? nil : session.flatMap { model.conversationPlaceRequests[$0.id] },
-                    session.map { conversations.startsCodexTurns(in: $0) } ?? false)
+                    session.map { conversations.startsCodexTurns(in: $0) } ?? false,
+                    session.map { conversations.canRetry(in: $0) } ?? false)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, read == self.reads else { return }
@@ -167,6 +169,7 @@ final class TaskConversationPane {
         }
         timeline.notices = notices
         timeline.startsTurns = startsTurns
+        timeline.offersRetry = retries
         timeline.show(presentation, conversationID: session?.id.uuidString, placeholder: placeholder)
         if let wanted, let session {
             log.write("conversation place: \(timeline.show(call: wanted.callID) ? "shown" : "not found")")

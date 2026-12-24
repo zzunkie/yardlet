@@ -42,7 +42,8 @@ final class ConversationTimeline {
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var implementPlan: (@MainActor (String, String) -> Void)? { didSet { actionsChanged = true } }
     var startsTurns = true
-    private var drawnStartsTurns = true
+    var offersRetry = true
+    private var drawnOffers = [true, true]
     var showHarnessSettings: (@MainActor () -> Void)?
     var links = ConversationLinks() { didSet { if links.doors != oldValue.doors { actionsChanged = true } } }
     private var placedLinks: ConversationLinks {
@@ -393,8 +394,9 @@ final class ConversationTimeline {
         let limit = LimitState(context.notices, card: presentation.limitCardEntryID)
         let limitChanged = limit != limitState
         limitState = limit
-        let latestChanged = limitChanged || startsTurns != drawnStartsTurns
-        drawnStartsTurns = startsTurns
+        let offers = [startsTurns, offersRetry]
+        let latestChanged = limitChanged || offers != drawnOffers
+        drawnOffers = offers
         var next: [String: ConversationTurnElement] = [:]
         var activeQuestionKeys = Set<String>()
         var front: RequestCard?
@@ -477,7 +479,7 @@ final class ConversationTimeline {
                 self?.questionCard(for: turn, questions: questions, answers: answers, onAnswer: onAnswer)
                     ?? CodexQuestionCard(questions: questions, answers: answers, onAnswer: onAnswer)
             },
-            retry: retry, signIn: signIn, restoreRequest: restoreRequest, editMessage: editMessage,
+            retry: offersRetry ? retry : nil, signIn: signIn, restoreRequest: restoreRequest, editMessage: editMessage,
             fork: fork, restoreFiles: restoreFiles,
             answerQuestion: startsTurns ? answerQuestion : nil, answerQuestionWhileWorking: answerQuestionWhileWorking,
             implementPlan: startsTurns ? implementPlan : nil,
