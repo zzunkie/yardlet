@@ -57,7 +57,6 @@ struct AccountChoice: Identifiable, Equatable {
     }
     var connectionTitle: String {
         guard let connection, !connection.hasAutomaticName,
-              connection.name.caseInsensitiveCompare(identity.displayLabel) != .orderedSame,
               connection.name.caseInsensitiveCompare(title) != .orderedSame else { return harness.displayName }
         return connection.name
     }

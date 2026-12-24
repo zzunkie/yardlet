@@ -20,6 +20,20 @@ final class WindowsNewTaskAccountTests: XCTestCase {
         }
     }
 
+    func testASignedOutAccountKeepsItsSavedName() {
+        func choice(_ name: String, known: String?) -> AccountChoice {
+            let saved = ProviderConnection(id: "saved", name: name, harness: .claudeCode, providerID: nil,
+                                           homePath: nil, credentialSelector: nil)
+            return AccountChoice(harness: .claudeCode, connection: saved, snapshot: nil, knownLabel: known)
+        }
+        let laptop = choice("Work laptop", known: "owner@example.test")
+        XCTAssertEqual(laptop.title, "owner@example.test")
+        XCTAssertEqual(laptop.connectionTitle, "Work laptop")
+        XCTAssertEqual(choice("Work laptop", known: nil).connectionTitle, HarnessKind.claudeCode.displayName)
+        XCTAssertEqual(choice("Owner@example.test", known: "owner@example.test").connectionTitle,
+                       HarnessKind.claudeCode.displayName)
+    }
+
     func testAHostsAccountsShowWhatIsLeftAndWhichOneStarts() throws {
         let accounts = [account("own", current: true), account("second")]
         let first = NewTaskAccountPicker.State.host(accounts, chosen: nil, harness: .claudeCode, isChecking: false)

@@ -153,6 +153,9 @@ import XCTest
         XCTAssertEqual(choice.title, "owner@example.test", "New-task selection leads with the account name")
         XCTAssertEqual(choice.connectionTitle, "Work laptop", "Under an account the row names its connection")
 
+        let signedOut = AccountChoice(harness: .openCode, connection: saved, snapshot: nil, knownLabel: "owner@example.test")
+        XCTAssertEqual(signedOut.connectionTitle, "Work laptop", "A signed-out account keeps its connection's name")
+
         let unread = AccountChoice(harness: .hermes, connection: nil, snapshot: nil)
         XCTAssertEqual(unread.title, L10n.string("Checking account…"))
         XCTAssertEqual(unread.connectionTitle, HarnessKind.hermes.displayName)
