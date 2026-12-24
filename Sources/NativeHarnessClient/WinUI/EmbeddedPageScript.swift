@@ -15,7 +15,8 @@ enum EmbeddedPageScript {
     window.addEventListener('message', (event) => {
       const frame = document.getElementById('view');
       if (!frame || event.source !== frame.contentWindow || !event.data) { return; }
-      if (typeof event.data.yardletWheel === 'number') { window.chrome.webview.postMessage('w' + event.data.yardletWheel); }
+      const text = event.data.yardletScroll;
+      if (typeof text === 'string' && /^[wk]/.test(text)) { window.chrome.webview.postMessage(text); }
     });
 
     """
@@ -31,26 +32,10 @@ enum EmbeddedPageScript {
         """
     }
 
-    static let wheel = """
+    static let scrolling = """
     (() => {
       if (window === window.top) { return; }
-      const scrolls = (element, down, isPage) => {
-        if (element.scrollHeight <= element.clientHeight) { return false; }
-        const style = getComputedStyle(element).overflowY;
-        if (isPage ? /hidden|clip/.test(style) : !/auto|scroll|overlay/.test(style)) { return false; }
-        return down ? Math.ceil(element.scrollTop + element.clientHeight) < element.scrollHeight : element.scrollTop > 0;
-      };
-      window.addEventListener('wheel', (event) => {
-        if (event.defaultPrevented || event.ctrlKey || !event.deltaY) { return; }
-        const down = event.deltaY > 0;
-        for (const element of event.composedPath()) {
-          if (element instanceof Element && element !== document.scrollingElement && element !== document.body
-              && scrolls(element, down, false)) { return; }
-        }
-        if (document.scrollingElement && scrolls(document.scrollingElement, down, true)) { return; }
-        const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? window.innerHeight : 1;
-        window.parent.postMessage({ yardletWheel: event.deltaY * unit }, '*');
-      }, { passive: true });
+      \(PageScroll.script(hand: "window.parent.postMessage({ yardletScroll: text }, '*')"))
     })();
     """
 }

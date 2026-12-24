@@ -6,7 +6,7 @@ import YardletRemote
 
 struct EmbeddedPageActions {
     var draft: (@MainActor (String) -> Void)?
-    var scroll: (@MainActor (Double) -> Void)?
+    var scroll: (@MainActor (PageScroll) -> Void)?
     var keepPlace: (@MainActor (_ block: FrameworkElement, _ change: @MainActor () -> Void) -> Void)?
 
     @MainActor

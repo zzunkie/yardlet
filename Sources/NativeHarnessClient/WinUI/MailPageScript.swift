@@ -4,11 +4,6 @@ enum MailPageScript {
       if (window !== window.top) { return; }
       const post = (text) => window.chrome.webview.postMessage(text);
       let width = 0, tries = 0;
-      const room = (down) => {
-        const root = document.documentElement;
-        return root.style.overflowY === 'auto'
-          && (down ? Math.ceil(root.scrollTop + root.clientHeight) < root.scrollHeight : root.scrollTop > 0);
-      };
       const tell = () => {
         const root = document.documentElement;
         if (!root || !document.body) { return; }
@@ -29,17 +24,7 @@ enum MailPageScript {
           if (tries < 3) { tell(); } else { root.style.overflowY = 'auto'; }
         }
       });
-      window.addEventListener('wheel', (event) => {
-        if (event.ctrlKey || event.shiftKey || !event.deltaY || room(event.deltaY > 0)) { return; }
-        const unit = event.deltaMode === 1 ? 40 : event.deltaMode === 2 ? 400 : 1;
-        post('w' + event.deltaY * unit);
-      }, { passive: true });
-      const steps = { ArrowDown: 40, ArrowUp: -40, PageDown: 400, PageUp: -400, ' ': 400 };
-      window.addEventListener('keydown', (event) => {
-        const step = event.key === ' ' && event.shiftKey ? -400 : steps[event.key];
-        if (event.ctrlKey || event.altKey || event.metaKey || !step || room(step > 0)) { return; }
-        post('w' + step);
-      });
+      \(PageScroll.script(hand: "post(text)"))
     })();
     """
 }

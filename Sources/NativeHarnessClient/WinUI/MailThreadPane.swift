@@ -196,7 +196,7 @@ final class MailThreadPane {
             sendDraft: { [weak self] in self?.withMessage(id) { $0.window.sendDraft($1, in: $2, center: $0.center) } },
             editDraft: { [weak self] in self?.withMessage(id) { $0.window.edit($1, in: $2, center: $0.center) } },
             discardDraft: { [weak self] in self?.withMessage(id) { $0.window.discardDraft($1, in: $2, center: $0.center) } },
-            page: .init(openLink: { [doors] in doors.openLink($0) }, wheel: { [weak self] in self?.wheel.turn($0) })))
+            page: .init(openLink: { [doors] in doors.openLink($0) }, scroll: { [weak self] in self?.wheel.turn($0) })))
     }
 
     private func withMessage(_ id: String, _ action: (MailThreadPane, MailMessage, MailThread) -> Void) {

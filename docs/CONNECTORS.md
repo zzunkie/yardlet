@@ -1597,8 +1597,10 @@ not part of this. The design record is [MCP_APPS_CONNECTORS](design/MCP_APPS_CON
   messages from the outer page only; the view cannot reach it, being another origin in a sandboxed frame. With each
   message goes whether the person is clicking in the page (`navigator.userActivation`), which following up, opening a
   link and copying need. Every other navigation, window, download, permission, dialog and app link is refused, host
-  objects and DevTools are off, and the right-click menu holds only editing and the row's own commands. Since the wheel
-  goes to the page under the pointer, a page that fits hands its distance to the conversation.
+  objects and DevTools are off, and the right-click menu holds only editing and the row's own commands. The wheel
+  goes to the page under the pointer and the keys to the page clicked last, so a page that cannot scroll further hands the
+  wheel's distance, the arrow keys, Page Up, Page Down, Space, Home and End to the conversation (`PageScroll`), unless it
+  used them itself or the key belongs to a field. A mail's page does the same.
 - **The bridge** (`MCPAppBridge`). `ui/initialize` answers with the supported protocol version, `hostInfo` Yardlet, the capabilities
   `openLinks`, `serverTools`, `serverResources` and `logging`, and `hostContext`: the tool as its server listed it,
   `theme`, style variables as `light-dark()` pairs, `displayMode` `inline`, `maxHeight` 600, locale, time zone and

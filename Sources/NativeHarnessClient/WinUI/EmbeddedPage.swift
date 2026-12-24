@@ -35,7 +35,7 @@ final class EmbeddedPage {
     struct Doors {
         var openLink: @MainActor (URL) -> Void
         var followUp: (@MainActor (String) -> Void)?
-        var scroll: (@MainActor (Double) -> Void)?
+        var scroll: (@MainActor (PageScroll) -> Void)?
         var saveState: @MainActor (String) -> Void = { _ in }
         var menu: @MainActor () -> [MenuAction] = { [] }
     }
@@ -218,12 +218,13 @@ final class EmbeddedPage {
     }
 
     fileprivate func received(_ text: String, from live: LivePage) {
-        guard self.live === live, let mark = text.first else { return }
-        let rest = String(text.dropFirst())
-        if mark == "w" {
-            if !isExpanded, let distance = Double(rest), distance.isFinite { doors.scroll?(min(max(distance, -2_000), 2_000)) }
+        guard self.live === live else { return }
+        if let scroll = PageScroll(message: text) {
+            if !isExpanded { doors.scroll?(scroll) }
             return
         }
+        guard let mark = text.first, mark == "0" || mark == "1" else { return }
+        let rest = String(text.dropFirst())
         isPressed = mark == "1"
         defer { isPressed = false }
         live.connector?.receive(rest)
@@ -308,7 +309,7 @@ private final class LivePage: PageInDialog {
         follow(core, in: environment)
         try core.addWebResourceRequestedFilter("https://*.invalid/*", .all, .all)
         try core.addWebResourceRequestedFilter("*", .document, .all)
-        _ = try await core.addScriptToExecuteOnDocumentCreatedAsync(EmbeddedPageScript.wheel)?.get()
+        _ = try await core.addScriptToExecuteOnDocumentCreatedAsync(EmbeddedPageScript.scrolling)?.get()
     }
 
     func navigate() throws {

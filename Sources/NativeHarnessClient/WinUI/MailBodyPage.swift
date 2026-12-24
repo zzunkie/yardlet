@@ -8,7 +8,7 @@ import WinUI
 final class MailBodyPage {
     struct Doors {
         var openLink: @MainActor (URL) -> Void
-        var wheel: @MainActor (Double) -> Void
+        var scroll: @MainActor (PageScroll) -> Void
     }
 
     private static let shortest = 40.0
@@ -206,12 +206,12 @@ private final class LiveMailPage {
     }
 
     private func received(_ text: String) {
-        guard let mark = text.first, let amount = Double(text.dropFirst()), amount.isFinite else { return }
-        switch mark {
-        case "h": owner?.fit(amount)
-        case "w": owner?.doors.wheel(min(max(amount, -2_000), 2_000))
-        default: break
+        if let scroll = PageScroll(message: text) {
+            owner?.doors.scroll(scroll)
+            return
         }
+        guard text.first == "h", let height = Double(text.dropFirst()), height.isFinite else { return }
+        owner?.fit(height)
     }
 
     private func open(_ address: String) {
