@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 @MainActor
@@ -80,6 +81,25 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(note(.reconnecting), L10n.string("Reconnecting…"))
         XCTAssertEqual(note(.offline), L10n.string("Offline"))
         XCTAssertEqual(note(.offline, autoConnect: false), L10n.string("Offline · Auto-connect off"))
+    }
+
+    func testASearchKeepsTheProjectsOfOtherComputersWithTheirHits() {
+        func task(_ id: String, _ title: String, project: String? = nil) -> RemoteTask {
+            RemoteTask(id: id, title: title, harness: "codex", harnessName: "Codex", projectId: project, attention: .idle,
+                       unread: false, pinned: false, lastActivityAt: 1_800_000_000_000)
+        }
+        let mirror = RemoteSidebarMirror(
+            hostID: "studio", projects: [RemoteProject(id: "app", name: "App", kind: .project)],
+            tasks: [task("a", "Fix login", project: "app"), task("b", "Release notes", project: "app"), task("c", "Login words")])
+        let remote = MultiHostSidebarProjection.RemoteHost(
+            id: "studio", name: "Studio", connection: .connected, capabilities: DesktopHostCapabilities(canStartTasks: true),
+            sidebar: mirror)
+        func rows(_ query: String?) -> [String] {
+            MultiHostSidebarProjection.section(for: remote, collapsed: [:], matching: query).layout.rows.map(\.title).sorted()
+        }
+        XCTAssertEqual(rows(nil), ["Fix login", "Login words", "Release notes"])
+        XCTAssertEqual(rows("login"), ["Fix login", "Login words"])
+        XCTAssertEqual(rows("nothing"), [])
     }
 
     func testTheActivityListNamesTheTaskAndItsPlace() throws {

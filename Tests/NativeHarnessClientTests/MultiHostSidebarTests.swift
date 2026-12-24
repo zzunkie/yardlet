@@ -101,30 +101,26 @@ final class MultiHostSidebarTests: XCTestCase {
         XCTAssertEqual(layout.newTaskHosts.map(\.isAvailable), [true, false, false])
     }
 
-    func testPinnedAndSearchRowsNameTheirRemoteHost() {
-        let layout = MultiHostSidebarProjection.layout(local: local([task("l", "Fix login", pinned: true)]), remotes: [
+    func testPinnedRowsNameTheirRemoteHostAndASearchKeepsEveryHost() {
+        let here = local([task("l", "Fix login", pinned: true)]), remotes = [
             remote("mbp", "MacBook Pro", capabilities: fullAccess, tasks: [
                 task("r1", "Fix login on phone", pinned: true, at: 1_800_000_100_000),
                 task("r2", "Fix logout", at: 1_800_000_200_000)
             ]),
             remote("off", "Mini", connection: .offline, capabilities: fullAccess,
                    tasks: [task("r3", "Fix login offline", pinned: true)])
-        ])
+        ]
+        let layout = MultiHostSidebarProjection.layout(local: here, remotes: remotes)
         XCTAssertEqual(layout.pinnedRows.map(\.session.title), ["Fix login", "Fix login on phone", "Fix login offline"])
         XCTAssertEqual(layout.pinnedRows.map(\.hostBadge), [nil, "MacBook Pro", "Mini"])
         XCTAssertEqual(layout.pinnedRows.map(\.isOffline), [false, false, true])
         XCTAssertEqual(layout.pinnedRows[1].key,
                        DesktopTaskKey(host: .remote("mbp"), sessionID: RemoteSidebarMirror.sessionID(for: "r1")))
 
-        let found = layout.searchRows(matching: "login")
-        XCTAssertEqual(found.map(\.session.title), ["Fix login", "Fix login on phone", "Fix login offline"])
-        XCTAssertEqual(found.map(\.hostBadge), [nil, "MacBook Pro", "Mini"])
-        XCTAssertEqual(layout.searchRows(matching: "log").map(\.session.title).prefix(3),
-                       ["Fix login", "Fix logout", "Fix login on phone"])
-        XCTAssertTrue(layout.searchRows(matching: "  ").isEmpty)
-        let inside = layout.searchRows(matching: "said in the conversation") { _, _ in true }
-        XCTAssertFalse(inside.isEmpty)
-        XCTAssertTrue(inside.allSatisfy { $0.key.host == .local }, "only this computer's conversations are read")
+        let found = MultiHostSidebarProjection.layout(local: here, remotes: remotes, matching: "logout")
+        XCTAssertEqual(found.sections.map(\.host), [.local, .remote("mbp"), .remote("off")])
+        XCTAssertEqual(found.sections.dropFirst().map { $0.layout.rows.map(\.title) }, [["Fix logout"], []])
+        XCTAssertEqual(found.sections[2].sessions.count, 1, "the header's counts are of all tasks")
     }
 
     func testSidebarCacheRoundTripsListsAndSkipsUnreadableOnes() async throws {
@@ -342,7 +338,6 @@ final class MultiHostSidebarTests: XCTestCase {
                        ["host:local", "host:remote:a", "host:remote:b", "host:remote:empty"])
         XCTAssertEqual(Set(layout.pinnedRows.map(\.key)).count, 2)
         XCTAssertEqual(layout.pinnedRows.map(\.hostBadge), ["Mac mini", "Mac mini"])
-        XCTAssertEqual(Set(layout.searchRows(matching: "Build").map(\.id)).count, 2)
         let empty = try XCTUnwrap(layout.section(.remote("empty")))
         XCTAssertTrue(empty.sessions.isEmpty)
         XCTAssertTrue(empty.layout.rows.isEmpty)

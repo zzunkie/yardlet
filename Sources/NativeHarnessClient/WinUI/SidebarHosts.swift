@@ -116,8 +116,7 @@ final class SidebarHostHeader {
 
     init() {
         let words = Grid()
-        SidebarStyle.columns(words, [SidebarStyle.pixels(SidebarHostStyle.titleLeading), SidebarStyle.auto, SidebarStyle.auto,
-                                     SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(words, [SidebarStyle.pixels(SidebarHostStyle.titleLeading), SidebarStyle.star, SidebarStyle.auto])
         mark.width = SidebarHostStyle.markWidth
         mark.horizontalAlignment = .left
         mark.verticalAlignment = .center
@@ -125,25 +124,27 @@ final class SidebarHostHeader {
         words.children.append(mark)
         let lines = StackPanel()
         lines.verticalAlignment = .center
-        let top = StackPanel()
-        top.orientation = .horizontal
-        top.spacing = 5
+        let top = Grid()
+        top.horizontalAlignment = .left
+        SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         top.children.append(name)
         dot.verticalAlignment = .center
+        dot.margin = Thickness(left: 5, top: 0, right: 0, bottom: 0)
+        try? Grid.setColumn(dot, 1)
         top.children.append(dot)
+        caret.margin = Thickness(left: 5, top: 1, right: 0, bottom: 0)
+        caret.verticalAlignment = .center
+        try? Grid.setColumn(caret, 2)
+        top.children.append(caret)
         lines.children.append(top)
         subtitle.visibility = .collapsed
         lines.children.append(subtitle)
         try? Grid.setColumn(lines, 1)
         words.children.append(lines)
-        caret.margin = Thickness(left: 4, top: 1, right: 0, bottom: 0)
-        caret.verticalAlignment = .center
-        try? Grid.setColumn(caret, 2)
-        words.children.append(caret)
         counts.fontSize = 11
         counts.verticalAlignment = .center
         counts.margin = Thickness(left: 4, top: 0, right: 2, bottom: 0)
-        try? Grid.setColumn(counts, 4)
+        try? Grid.setColumn(counts, 2)
         words.children.append(counts)
 
         SidebarStyle.stylePlain(header)
@@ -244,6 +245,7 @@ final class SidebarHostHeader {
         counts.fontWeight = UWP.FontWeight(weight: needsAttention ? 600 : 400)
         counts.foreground = (needsAttention ? SidebarStyle.orange : WindowsTheme.secondaryText).brush
         newTask.visibility = state.offersNewTask ? .visible : .collapsed
+        options.visibility = state.host == .local ? .collapsed : .visible
         offline.visibility = state.connection == .offline && !state.isCollapsed ? .visible : .collapsed
 
         var spoken = [state.title] + (state.subtitle.map { [$0] } ?? [])
@@ -274,7 +276,7 @@ final class SidebarHostSection {
     let header = SidebarHostHeader()
     let body: SidebarTaskBody
     let hasActions: Bool
-    private let empty = SidebarStyle.label(L10n.string("No tasks yet"), size: SidebarStyle.titleFontSize)
+    private let empty = SidebarStyle.label("", size: SidebarStyle.titleFontSize)
 
     init(id: String, actions: TaskActions?, disclosure: SidebarDisclosureStore) {
         self.id = id
@@ -289,11 +291,12 @@ final class SidebarHostSection {
 
     var visibleLists: [SidebarList] { body.view.visibility == .visible ? body.visibleLists : [] }
 
-    func show(_ state: SidebarHostHeader.State, body drawing: SidebarTaskBody.Drawing) {
+    func show(_ state: SidebarHostHeader.State, body drawing: SidebarTaskBody.Drawing, isSearching: Bool) {
         header.show(state)
-        body.view.visibility = state.isCollapsed ? .collapsed : .visible
+        body.view.visibility = state.isCollapsed && !isSearching ? .collapsed : .visible
         body.view.opacity = state.connection == .offline ? 0.55 : 1
         let hasRows = drawing.layout.chats != nil || !drawing.layout.sections.isEmpty || !drawing.layout.states.isEmpty
+        empty.text = L10n.string(isSearching ? "No matching tasks." : "No tasks yet")
         empty.visibility = state.isCollapsed || hasRows ? .collapsed : .visible
         empty.opacity = body.view.opacity
         body.offersNewTask = state.offersNewTask

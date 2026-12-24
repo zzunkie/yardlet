@@ -296,7 +296,6 @@ final class SidebarTaskRow {
         var status: SidebarTaskStatus?
         var place: SidebarFamilyPlace?
         var isFamilyFolded: Bool?
-        var hostBadge: String?
         var isOffline = false
         var worktree: String?
         var members: [Member] = []
@@ -332,7 +331,6 @@ final class SidebarTaskRow {
     private var hasKeyboard = false
     private let family: @MainActor () -> TaskActions.Family?
     private let subtitle = SidebarStyle.label("", size: 11)
-    private let badge = TextBlock()
     private lazy var end = SidebarRowEnd { [weak self] in
         guard let self, let actions = self.actions else { return SidebarRowFacts() }
         return actions.rowFacts(of: self.isSplit ? self.drawn?.members.map(\.id) ?? [] : [self.id], isTask: !self.isSplit)
@@ -348,11 +346,11 @@ final class SidebarTaskRow {
         self.isSplit = isSplit
         self.family = family
         grid.height = SidebarStyle.rowHeight
-        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         let item = ListViewItem()
         entry = SidebarItem(view: item, plate: SidebarList.shape(item, around: grid))
         guides.isHitTestVisible = false
-        try? Grid.setColumnSpan(guides, 4)
+        try? Grid.setColumnSpan(guides, 3)
         grid.children.append(guides)
         mark.width = SidebarStyle.gutterWidth
         grid.children.append(mark)
@@ -367,18 +365,7 @@ final class SidebarTaskRow {
         words.children.append(subtitle)
         try? Grid.setColumn(words, 1)
         grid.children.append(words)
-        badge.fontSize = 11
-        badge.foreground = WindowsTheme.tertiaryText.brush
-        badge.textWrapping = .noWrap
-        badge.textTrimming = .characterEllipsis
-        badge.maxLines = 1
-        badge.maxWidth = 88
-        badge.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
-        badge.verticalAlignment = .center
-        badge.visibility = .collapsed
-        try? Grid.setColumn(badge, 2)
-        grid.children.append(badge)
-        try? Grid.setColumn(end.view, 3)
+        try? Grid.setColumn(end.view, 2)
         grid.children.append(end.view)
         end.onFacts = { [weak self] in self?.describe() }
         item.content = grid
@@ -516,10 +503,6 @@ final class SidebarTaskRow {
             end.show(status: state.status, isWorktree: state.worktree != nil)
         }
         if let before, before.members.map(\.id) != state.members.map(\.id) { end.follow() }
-        if before?.hostBadge != state.hostBadge {
-            badge.text = state.hostBadge ?? ""
-            badge.visibility = state.hostBadge == nil ? .collapsed : .visible
-        }
         if before?.isOffline != state.isOffline { grid.opacity = state.isOffline ? 0.55 : 1 }
         describe()
     }
@@ -533,7 +516,7 @@ final class SidebarTaskRow {
         }
         let status = state.members.isEmpty ? state.status.map { [$0.help] } ?? [] : state.members.map(\.help)
         var help = [state.title]
-        help += [state.subtitle, state.hostBadge].compactMap(\.self)
+        if let subtitle = state.subtitle { help.append(subtitle) }
         help += status
         help += end.facts.help(worktree: state.worktree)
         try? ToolTipService.setToolTip(entry.view, help.joined(separator: "\n"))
