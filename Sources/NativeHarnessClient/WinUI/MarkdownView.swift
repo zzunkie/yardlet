@@ -19,6 +19,7 @@ final class GrowingMarkdown {
     func show(_ markdown: String) {
         let blocks = TranscriptMarkdownDocument(markdown, dialect: dialect, readings: .shared).blocks
         let same = zip(blocks, shown).prefix { $0 == $1.block }.count
+        place.message.blocks = blocks
         for old in shown[same...] where old.element != nil { view.children.removeAtEnd() }
         shown.removeSubrange(same...)
         place.texts?.removeBlocks(from: same)
@@ -36,12 +37,18 @@ private final class MarkdownFolds {
 }
 
 @MainActor
+private final class MarkdownMessage {
+    var blocks: [TranscriptMarkdownBlock] = []
+}
+
+@MainActor
 enum MarkdownView {
     fileprivate struct Place {
         var texts: FindableTexts?
         var path: [Int] = []
         var links = ConversationLinks()
         var folds = MarkdownFolds()
+        var message = MarkdownMessage()
         var unfold: (@MainActor () -> Void)?
 
         func inside(_ index: Int) -> Place {
@@ -64,7 +71,10 @@ enum MarkdownView {
 
     static func element(_ markdown: String, dialect: TranscriptMarkdownDialect = .standard,
                         texts: FindableTexts? = nil, links: ConversationLinks = ConversationLinks()) -> StackPanel {
-        stack(TranscriptMarkdownDocument(markdown, dialect: dialect).blocks, tone: .primary, at: Place(texts: texts, links: links))
+        let blocks = TranscriptMarkdownDocument(markdown, dialect: dialect).blocks
+        let place = Place(texts: texts, links: links)
+        place.message.blocks = blocks
+        return stack(blocks, tone: .primary, at: place)
     }
 
     static func pageElement(_ entry: WorkspaceMarkdownFile.Entry, links: ConversationLinks) -> FrameworkElement? {
@@ -142,7 +152,8 @@ enum MarkdownView {
         case let .details(summary, isOpen, blocks):
             return details(summary, isOpen: isOpen, blocks, tone: tone, at: place)
         case let .pictures(pictures):
-            return AnswerPictures.view(pictures, links: place.links)
+            let message = place.message
+            return AnswerPictures.view(pictures, of: { message.blocks.allPictures }, links: place.links)
         case let .visualization(visualization):
             return EmbeddedPageBlock.visualization(visualization, links: place.links)
         case let .suggestedTask(task):

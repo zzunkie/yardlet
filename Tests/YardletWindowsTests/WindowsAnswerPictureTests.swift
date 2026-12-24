@@ -29,6 +29,19 @@ final class WindowsAnswerPictureTests: XCTestCase {
         XCTAssertFalse(TranscriptPictureTarget("https://example.test/a.png", workspace: workspace).isLocalFile)
     }
 
+    func testTheViewerGoesThroughThePicturesOfTheWholeAnswer() {
+        func pictures(_ sources: String...) -> TranscriptMarkdownBlock {
+            .pictures(sources.map { TranscriptMarkdownPicture(source: $0, alt: "") })
+        }
+        let blocks: [TranscriptMarkdownBlock] = [
+            pictures("a.png", "b.png"), .paragraph("Words between."), .blockQuote([pictures("c.png")]),
+            .orderedList(start: 1, items: ["First", TranscriptMarkdownListItem(blocks: [.paragraph("Second"), pictures("d.png")])]),
+            .details(summary: "More", isOpen: false, blocks: [.unorderedList([TranscriptMarkdownListItem(blocks: [pictures("e.png")])])])
+        ]
+        XCTAssertEqual(blocks.allPictures.map(\.source), ["a.png", "b.png", "c.png", "d.png", "e.png"])
+        XCTAssertEqual([TranscriptMarkdownBlock]().allPictures, [])
+    }
+
     func testOnlyAPictureThatAnswersQuicklyIsLookedUpBeforeItIsDrawn() {
         let work = URL(filePath: "C:\\work\\shop", directoryHint: .isDirectory)
         for workspace in [work, nil] {

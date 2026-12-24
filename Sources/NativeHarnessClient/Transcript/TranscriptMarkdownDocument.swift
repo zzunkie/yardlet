@@ -18,6 +18,19 @@ enum TranscriptMarkdownBlock: Equatable, Sendable {
     case visualization(CodexVisualization)
 }
 
+extension [TranscriptMarkdownBlock] {
+    var allPictures: [TranscriptMarkdownPicture] {
+        flatMap { block -> [TranscriptMarkdownPicture] in
+            switch block {
+            case let .pictures(pictures): pictures
+            case let .blockQuote(blocks), let .details(_, _, blocks): blocks.allPictures
+            case let .unorderedList(items, _), let .orderedList(_, items, _): items.flatMap(\.blocks.allPictures)
+            default: []
+            }
+        }
+    }
+}
+
 enum TranscriptMarkdownDialect: Equatable, Sendable {
     case standard
     case codex

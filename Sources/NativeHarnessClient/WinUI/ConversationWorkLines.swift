@@ -176,13 +176,10 @@ enum ConversationWorkLines {
         let caret = ConversationStyle.caret(isOpen: false)
         if face.opens { pieces.append(caret) }
         let thumbnails = ConversationImages.thumbnails(face.pictures)
-        if let thumbnails {
-            thumbnails.margin = Thickness(left: 4, top: 0, right: 0, bottom: 0)
-            pieces.append(thumbnails)
-        }
+        thumbnails?.margin = Thickness(left: 4, top: 0, right: 0, bottom: 0)
         let label = ConversationStyle.row(pieces)
         label.minHeight = ConversationStyle.statusLineHeight
-        return .init(label: label, name: face.activity.text) { open in
+        return .init(label: label, name: face.activity.text, beside: thumbnails) { open in
             caret.glyph = open ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
             thumbnails?.visibility = open ? .collapsed : .visible
         }

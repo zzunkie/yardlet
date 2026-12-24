@@ -57,30 +57,19 @@ struct TranscriptMarkdownPictures: View {
     private static func images(in blocks: [TranscriptMarkdownBlock], workspace: URL?,
                                webImages: TranscriptWebImages?, allowsLocalFiles: Bool = true) -> [(name: String, url: URL)] {
         var found: [(name: String, url: URL)] = []
-        func visit(_ blocks: [TranscriptMarkdownBlock]) {
-            for block in blocks {
-                switch block {
-                case let .pictures(pictures):
-                    for picture in pictures {
-                        let url: URL
-                        switch TranscriptPictureTarget(picture.source, workspace: workspace) {
-                        case let .image(image) where allowsLocalFiles || !image.isFileURL: url = image
-                        case let .web(web):
-                            guard let loaded = webImages?.loaded(web) else { continue }
-                            url = loaded
-                        default: continue
-                        }
-                        guard TranscriptImageThumbnails.shared.cachedPreview(for: url, size: .inline).map(\.isImage) ?? true
-                        else { continue }
-                        found.append((picture.label, url))
-                    }
-                case let .blockQuote(inner), let .details(_, _, inner): visit(inner)
-                case let .unorderedList(items, _), let .orderedList(_, items, _): items.forEach { visit($0.blocks) }
-                default: break
-                }
+        for picture in blocks.allPictures {
+            let url: URL
+            switch TranscriptPictureTarget(picture.source, workspace: workspace) {
+            case let .image(image) where allowsLocalFiles || !image.isFileURL: url = image
+            case let .web(web):
+                guard let loaded = webImages?.loaded(web) else { continue }
+                url = loaded
+            default: continue
             }
+            guard TranscriptImageThumbnails.shared.cachedPreview(for: url, size: .inline).map(\.isImage) ?? true
+            else { continue }
+            found.append((picture.label, url))
         }
-        visit(blocks)
         return found
     }
 }

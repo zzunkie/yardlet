@@ -17,11 +17,11 @@ enum ConversationImages {
             image.source = bitmap
             image.stretch = .uniformToFill
             Self.centerCrop(image)
-            let frame = framed(image, corner: 8, name: picture.name)
-            frame.width = side
-            frame.height = side
-            opensViewer(frame, pictures, at: index)
-            return frame
+            image.width = side - 2
+            image.height = side - 2
+            let button = button(image, corner: 8, name: picture.name)
+            opensViewer(button, pictures, at: index)
+            return button
         }
         let rows = StackPanel()
         rows.spacing = 6
@@ -46,7 +46,7 @@ enum ConversationImages {
             more.margin = Thickness(left: 0, top: 0, right: 4, bottom: 0)
             pieces.append(more)
         }
-        for picture in kept {
+        for (index, picture) in zip(shown.indices, shown).suffix(kept.count) {
             guard let bitmap = bitmap(for: picture, decodeHeight: 48) else { continue }
             let image = Image()
             image.source = bitmap
@@ -55,7 +55,9 @@ enum ConversationImages {
             image.height = 24
             image.minWidth = 12
             image.maxWidth = 44
-            pieces.append(framed(image, corner: 4, name: picture.name))
+            let button = button(image, corner: 4, name: picture.name)
+            opensViewer(button, shown, at: index)
+            pieces.append(button)
         }
         let row = ConversationStyle.row(pieces, spacing: 4)
         row.verticalAlignment = .center
@@ -81,24 +83,16 @@ enum ConversationImages {
             guard let shown = sender as? Image, bitmap.pixelWidth > 0 else { return }
             shown.maxWidth = Double(bitmap.pixelWidth)
         }
-        let frame = framed(image, corner: 8, name: picture.name)
-        frame.horizontalAlignment = .left
-        opensViewer(frame, pictures, at: index)
-        return frame
+        let button = button(image, corner: 8, name: picture.name)
+        opensViewer(button, pictures, at: index)
+        return button
     }
 
-    static func opensViewer(_ frame: FrameworkElement, _ pictures: [ConversationPicture], at index: Int,
+    static func opensViewer(_ button: Button, _ pictures: [ConversationPicture], at index: Int,
                             markUp: (@MainActor (XamlRoot) -> Void)? = nil) {
         let picture = pictures[index]
-        if let button = frame as? Button {
-            button.click.addHandler { sender, _ in
-                view(pictures, at: index, over: (sender as? UIElement)?.xamlRoot, markUp: markUp)
-            }
-        } else {
-            frame.tapped.addHandler { sender, args in
-                args?.handled = true
-                view(pictures, at: index, over: (sender as? UIElement)?.xamlRoot, markUp: markUp)
-            }
+        button.click.addHandler { sender, _ in
+            view(pictures, at: index, over: (sender as? UIElement)?.xamlRoot, markUp: markUp)
         }
         let menu = MenuFlyout()
         let root = ImageActions.root(of: menu)
@@ -107,7 +101,7 @@ enum ConversationImages {
             menu.items.append(TaskActions.item(L10n.string("Mark Up")) { if let root = root() { markUp(root) } })
         }
         ImageActions.add(to: menu, name: picture.name, root: root) { await picture.originalData() }
-        frame.contextFlyout = menu
+        button.contextFlyout = menu
     }
 
     private static func view(_ pictures: [ConversationPicture], at index: Int, over root: XamlRoot?,
@@ -124,16 +118,18 @@ enum ConversationImages {
         image.verticalAlignment = .center
     }
 
-    private static func framed(_ image: Image, corner: Double, name: String) -> Border {
+    private static func button(_ image: Image, corner: Double, name: String) -> Button {
         let frame = Border()
         frame.cornerRadius = ConversationStyle.corners(corner)
         frame.background = WindowsTheme.subtleFill.brush
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.child = image
-        try? AutomationProperties.setName(frame, name)
-        try? ToolTipService.setToolTip(frame, name)
-        return frame
+        let button = ConversationStyle.plainButton(frame, name: name) {}
+        button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        button.cornerRadius = ConversationStyle.corners(corner)
+        try? ToolTipService.setToolTip(button, L10n.string("View the image"))
+        return button
     }
 
     static func nameChip(_ name: String) -> UIElement {

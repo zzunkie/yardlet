@@ -43,6 +43,7 @@ final class ConversationWorkFold {
             column.width = width
             header.columnDefinitions.append(column)
         }
+        header.horizontalAlignment = .left
         header.children.append(toggle)
         beside.verticalAlignment = .top
         try? Grid.setColumn(beside, 1)

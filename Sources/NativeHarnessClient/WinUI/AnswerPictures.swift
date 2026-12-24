@@ -44,6 +44,10 @@ final class AnswerPictureReading {
         return "\(url.absoluteString) \(changed) \(file[.size] ?? 0)"
     }
 
+    static func hasFailed(_ url: URL, in workspace: URL?) -> Bool {
+        if case .failed? = kept[key(for: url, in: workspace)]?.reading?.state { true } else { false }
+    }
+
     func follow(_ change: @escaping @MainActor () -> Void) { followers.append(change) }
 
     private func read(_ url: URL, limit: ImagePixelSize, moves: Bool) {
@@ -91,12 +95,14 @@ final class AnswerPictures {
     }
 
     private var places: [Place]
+    private let message: @MainActor () -> [TranscriptMarkdownPicture]
     private let links: ConversationLinks
     private let placement: TranscriptPicturePlacement
     private var width: CGFloat = 0
 
-    static func view(_ pictures: [TranscriptMarkdownPicture], links: ConversationLinks) -> UIElement {
-        let rows = AnswerPictures(pictures, links: links)
+    static func view(_ pictures: [TranscriptMarkdownPicture], of message: @escaping @MainActor () -> [TranscriptMarkdownPicture],
+                     links: ConversationLinks) -> UIElement {
+        let rows = AnswerPictures(pictures, of: message, links: links)
         let view = Grid()
         for place in rows.places { view.children.append(place.holder) }
         view.sizeChanged.addHandler { _, change in
@@ -106,7 +112,9 @@ final class AnswerPictures {
         return view
     }
 
-    private init(_ pictures: [TranscriptMarkdownPicture], links: ConversationLinks) {
+    private init(_ pictures: [TranscriptMarkdownPicture], of message: @escaping @MainActor () -> [TranscriptMarkdownPicture],
+                 links: ConversationLinks) {
+        self.message = message
         self.links = links
         let highest = TranscriptPicturePlacement.maximumHeight(isOneOfSeveral: pictures.count > 1)
         placement = TranscriptPicturePlacement(maximumHeight: highest)
@@ -274,14 +282,22 @@ final class AnswerPictures {
     }
 
     private func open(_ url: URL, over root: XamlRoot?) {
-        var items: [ImageViewer.Item] = [], index = 0
-        for place in places {
-            guard let shown = place.image, case .shown? = place.reading?.state else { continue }
-            if shown == url { index = items.count }
-            let picture = ConversationPicture(key: shown.absoluteString, name: place.picture.label, source: .url(shown))
-            items.append(ImageViewer.Item(picture))
+        var shown = pictures(in: message())
+        if !shown.contains(where: { $0.url == url }) { shown = pictures(in: places.map(\.picture)) }
+        guard let index = shown.firstIndex(where: { $0.url == url }) else { return }
+        ImageViewer.open(shown.map(\.item), at: index, over: root)
+    }
+
+    private func pictures(in pictures: [TranscriptMarkdownPicture]) -> [(url: URL, item: ImageViewer.Item)] {
+        pictures.compactMap { picture in
+            let url: URL? = switch Self.shown(picture.source, links: links) {
+            case let .image(url): url
+            case let .web(url): links.webImages?.loaded(url)
+            default: nil
+            }
+            guard let url, !AnswerPictureReading.hasFailed(url, in: links.workspace) else { return nil }
+            return (url, .init(ConversationPicture(key: url.absoluteString, name: picture.label, source: .url(url))))
         }
-        ImageViewer.open(items, at: index, over: root)
     }
 
     static func button(_ bitmap: BitmapImage, _ picture: ConversationPicture, link: URL? = nil,
