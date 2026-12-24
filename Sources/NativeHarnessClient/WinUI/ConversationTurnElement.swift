@@ -110,6 +110,10 @@ final class ConversationTurnElement {
         draw()
     }
 
+    var blocks: [FrameworkElement] { shownChildren.compactMap { $0 as? FrameworkElement } }
+
+    var textBlocks: [TextBlock] { texts.flatMap { texts in texts.selectable().compactMap(texts.block(at:)) } }
+
     private var lineContext: ConversationLineContext {
         ConversationLineContext(harness: context.harness, workspaceURL: context.workspaceURL, choices: choices, links: context.links,
                                 connectorViews: context.connectorViews, agents: context.agents,

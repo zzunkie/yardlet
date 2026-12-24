@@ -89,6 +89,8 @@ final class ConversationTimeline {
     private var returnsTo: ConversationPlaces.Place?
     private var rest = ConversationEndRest()
     private var lastPress: ContinuousClock.Instant?
+    private var held: HeldLine?
+    private var wrapWidth: Double = 0
     var historySelection: CodexHistorySearchSelection?
     var threadID: String?
     private var news = ConversationNews()
@@ -280,6 +282,7 @@ final class ConversationTimeline {
             self.placeholder = nil
         }
         shown = (presentation, requestNote)
+        held = nil
         let windowed = window.apply(to: presentation)
         let loadsMore = windowed.earlier != .none && (loadEarlier != nil || windowed.earlier.isLocal)
         earlierKey = loadsMore ? "\(windowed.earlier)|\(windowed.turns.first?.id ?? "")" : nil
@@ -309,9 +312,11 @@ final class ConversationTimeline {
     }
 
     private func top(of turnID: String) -> Double? {
-        guard let element = drawn[turnID],
-              let top = try? element.view.transformToVisual(stack)?.transformPoint(Point(x: 0, y: 0)).y else { return nil }
-        return Double(top)
+        drawn[turnID].flatMap { top(of: $0.view) }
+    }
+
+    private func top(of block: FrameworkElement) -> Double? {
+        (try? block.transformToVisual(stack)?.transformPoint(Point(x: 0, y: 0)).y).map(Double.init)
     }
 
     private var turnInView: String? {
@@ -325,12 +330,61 @@ final class ConversationTimeline {
         return order.isEmpty ? nil : order[max(0, low - 1)]
     }
 
+    private struct HeldLine {
+        let block: FrameworkElement
+        let height: Double
+        let into: Double
+
+        func place(in now: Double) -> Double { into < height ? into * now / height : now + into - height }
+    }
+
+    private var lineInView: HeldLine? {
+        guard let row = turnInView, let element = drawn[row] else { return nil }
+        let line = history.verticalOffset + ConversationStyle.topPadding
+        func held(_ blocks: [FrameworkElement]) -> HeldLine? {
+            last(of: blocks, above: line).map {
+                HeldLine(block: $0.block, height: $0.block.actualHeight, into: line - $0.top)
+            }
+        }
+        if let words = held(element.textBlocks), words.into < words.height { return words }
+        return held(element.blocks)
+    }
+
+    private func last(of blocks: [FrameworkElement], above line: Double) -> (block: FrameworkElement, top: Double)? {
+        var low = 0, high = blocks.count
+        var found: (block: FrameworkElement, top: Double)?
+        while low < high {
+            let middle = (low + high) / 2
+            guard let top = top(of: blocks[middle]) else { return nil }
+            if top <= line {
+                low = middle + 1
+                found = (blocks[middle], top)
+            } else {
+                high = middle
+            }
+        }
+        return found
+    }
+
+    private func scroll(to line: HeldLine, at top: Double) {
+        scroll(to: max(0, top + line.place(in: line.block.actualHeight) - ConversationStyle.topPadding), animated: false)
+    }
+
     private func pressed(_ key: VirtualKey?) {
         if key == .enter || key == .space { lastPress = .now }
     }
 
+    private var wasJustPressed: Bool { lastPress.map { $0.duration(to: .now) < .milliseconds(300) } ?? false }
+
     private func contentResized() {
-        if let lastPress, lastPress.duration(to: .now) < .milliseconds(300) {
+        let width = turnsPanel.actualWidth, isWrappedAnew = width != wrapWidth
+        wrapWidth = width
+        if isWrappedAnew {
+            if let held, !rest.isResting, let top = top(of: held.block) {
+                scroll(to: held, at: top)
+                self.held = held
+            }
+        } else if wasJustPressed {
             rest.stands(at: history.verticalOffset, of: history.scrollableHeight, byReader: true)
         }
         keepEnd()
@@ -391,7 +445,10 @@ final class ConversationTimeline {
     }
 
     private func fitColumn() {
-        stack.width = min(WindowsTheme.contentWidth, max(0, view.actualWidth))
+        let width = min(WindowsTheme.contentWidth, max(0, view.actualWidth))
+        guard width != stack.width else { return }
+        if held == nil, !rest.isResting, returnsTo == nil { held = lineInView }
+        stack.width = width
     }
 
     private func showMore() {
@@ -414,7 +471,10 @@ final class ConversationTimeline {
         lastSeen = now
         let byReader = moved && !scrollsItself
         if !isMoving { scrollsItself = false }
-        if byReader { returnsTo = nil }
+        if byReader {
+            returnsTo = nil
+            held = nil
+        }
         followPlace(byReader: byReader)
         guard now.viewport >= 60, topLoading.shouldLoad(offset: now.offset, userDriven: byReader, key: earlierKey)
         else { return }
@@ -422,6 +482,7 @@ final class ConversationTimeline {
     }
 
     private func scroll(to offset: Double, animated: Bool) {
+        held = nil
         let target = min(offset, history.scrollableHeight)
         rest.scrolls(to: target, of: history.scrollableHeight)
         guard abs(target - history.verticalOffset) > 0.5 else { return }
