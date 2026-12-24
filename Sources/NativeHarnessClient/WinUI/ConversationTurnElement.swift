@@ -30,6 +30,7 @@ struct ConversationTurnContext {
     var loadMoreItems: (@MainActor (String) -> Void)? = nil
     var loadLineDetail: (@MainActor (String) -> Void)? = nil
     var links = ConversationLinks()
+    var selection: ConversationTextSelection?
     var connectorViews: ConnectorViewHost?
     var surface = PrivateFeedbackContext.Surface.localTask
     var codeFont = CodeFont.shared.value
@@ -82,6 +83,7 @@ final class ConversationTurnElement {
     private var drawnPlanCards: Set<String> = []
     private var historyMarks: [@MainActor () -> Void] = []
     private var findable: [String: FindableTexts] = [:]
+    private(set) var texts: [FindableTexts] = []
     private var found: (query: String?, active: ConversationFindMatch?) = (nil, nil)
 
     init(turn: ConversationTurn, context: ConversationTurnContext) {
@@ -121,6 +123,7 @@ final class ConversationTurnElement {
         drawnScheduleRows = []
         drawnPlanCards = []
         findable = [:]
+        texts = []
         for unmark in historyMarks { unmark() }
         historyMarks = []
         liveDetail = nil
@@ -247,7 +250,7 @@ final class ConversationTurnElement {
             return make(texts)
         }
         guard let piece else { return }
-        findable[item.id] = piece.texts
+        register(piece.texts, of: item)
         put(piece.element)
     }
 
@@ -256,8 +259,14 @@ final class ConversationTurnElement {
                                      harness: context.harness, links: context.links)
         message.details = item.copyDetails
         message.offer(isCommentary ? .init() : buttons(on: item), sentAt: item.recordedAt, make: views(of:))
-        findable[item.id] = message.texts
+        register(message.texts, of: item)
         put(message.view)
+    }
+
+    private func register(_ texts: FindableTexts, of item: ConversationItem) {
+        findable[item.id] = texts
+        self.texts.append(texts)
+        texts.menu?.selection = context.selection
     }
 
     private func place(_ card: CodexQuestionCard) {
@@ -340,13 +349,13 @@ final class ConversationTurnElement {
         drawnPlanCards.insert(item.id)
         if let card = planCards[item.id] {
             card.show(text, isWriting: isWriting)
-            findable[item.id] = card.texts
+            register(card.texts, of: item)
             put(card.view)
         } else {
             let card = ProposedPlanCard(text, isWriting: isWriting, dialect: TranscriptMarkdownDialect(messagesOf: context.harness),
                                         links: context.links)
             planCards[item.id] = card
-            findable[item.id] = card.texts
+            register(card.texts, of: item)
             put(card.view)
         }
     }

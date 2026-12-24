@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UWP
 @preconcurrency import WindowsFoundation
 import WinUI
 
@@ -73,7 +74,7 @@ final class ConversationTimeline {
     private var finds: [String: ConversationFindModel] = [:]
     private var find = ConversationFindModel()
     private var findGeneration = 0
-    private var focusedText: TextBlock?
+    private let selection: ConversationTextSelection
     private static let longestSearch = 500
     private var scrolledTo: ConversationFindScrollRequest?
     private let marks = ConversationTurnMarks()
@@ -86,8 +87,8 @@ final class ConversationTimeline {
     }
     private var chosenTurn: String?
     private var returnsTo: ConversationPlaces.Place?
-    private var restsAtEnd = true
-    private var knownHeight = 0.0
+    private var rest = ConversationEndRest()
+    private var lastPress: ContinuousClock.Instant?
     var historySelection: CodexHistorySearchSelection?
     var threadID: String?
     private var news = ConversationNews()
@@ -97,6 +98,7 @@ final class ConversationTimeline {
 
     init(answersFromComposer: Bool = false, fadesTop: Bool = false) {
         self.answersFromComposer = answersFromComposer
+        selection = ConversationTextSelection(in: stack, scrolledBy: history)
         history.content = stack
         historyArea = fadesTop ? EdgeFade.area(history, [.top], length: 16) : history
         let transcriptRow = RowDefinition()
@@ -126,7 +128,7 @@ final class ConversationTimeline {
             self.dock.fit(height: self.view.actualHeight)
         }
         turnsPanel.spacing = ConversationStyle.turnSpacing
-        turnsPanel.sizeChanged.addHandler { [weak self] _, change in self?.turnsResized(change) }
+        turnsPanel.sizeChanged.addHandler { [weak self] _, _ in self?.contentResized() }
         history.sizeChanged.addHandler { [weak self] _, _ in self?.keepEnd() }
         history.horizontalScrollBarVisibility = .disabled
         loadMore.content = L10n.string("Load more history")
@@ -136,9 +138,17 @@ final class ConversationTimeline {
         stack.children.append(loadMore)
         stack.children.append(turnsPanel)
         history.viewChanged.addHandler { [weak self] _, args in self?.scrolled(isMoving: args?.isIntermediate == true) }
-        stack.pointerWheelChanged.addHandler { [weak self] _, _ in self?.topLoading.readerBeganScrolling() }
-        stack.gotFocus.addHandler { [weak self] _, args in self?.focusedText = args?.originalSource as? TextBlock }
-        stack.lostFocus.addHandler { [weak self] _, _ in self?.focusedText = nil }
+        stack.pointerWheelChanged.addHandler { [weak self] _, _ in
+            self?.topLoading.readerBeganScrolling()
+            self?.scrollsItself = false
+        }
+        stack.tapped.addHandler { [weak self] _, _ in self?.lastPress = .now }
+        stack.previewKeyDown.addHandler { [weak self] _, args in self?.pressed(args?.key) }
+        stack.previewKeyUp.addHandler { [weak self] _, args in self?.pressed(args?.key) }
+        selection.texts = { [weak self] in
+            guard let self else { return [] }
+            return self.order.flatMap { self.drawn[$0]?.texts ?? [] }
+        }
         followFind()
         CodeFont.shared.follow(self) { [weak self] in
             guard let self, let shown = self.shown else { return }
@@ -149,7 +159,7 @@ final class ConversationTimeline {
 
     func openFind(returnFocus: @escaping @MainActor () -> Void) -> Bool {
         guard conversationID != nil, let shown else { return false }
-        let words = focusedText?.selectedText ?? ""
+        let words = selection.words
         find.open(selection: words.utf16.count <= Self.longestSearch ? words : nil) {
             returnFocus()
             return true
@@ -231,6 +241,7 @@ final class ConversationTimeline {
             returnsTo = conversationID.flatMap(ConversationPlaces.shared.place)
             planDock.show(nil, of: nil)
             window = ConversationTurnWindow()
+            selection.forget()
             dock.show(nil, count: 0)
             self.placeholder = nil
             turnsPanel.children.clear()
@@ -313,21 +324,27 @@ final class ConversationTimeline {
         return order.isEmpty ? nil : order[max(0, low - 1)]
     }
 
-    private func keepEnd() {
-        knownHeight = history.viewportHeight
-        guard restsAtEnd, returnsTo == nil else { return followPlace(byReader: false) }
-        scroll(to: history.scrollableHeight, animated: false)
+    private func pressed(_ key: VirtualKey?) {
+        if key == .enter || key == .space { lastPress = .now }
     }
 
-    private func turnsResized(_ change: SizeChangedEventArgs?) {
-        guard let change, change.previousSize.width > 0, change.newSize.width != change.previousSize.width,
-              restsAtEnd, returnsTo == nil else { return followPlace(byReader: false) }
-        scroll(to: history.scrollableHeight, animated: false)
+    private func contentResized() {
+        if let lastPress, lastPress.duration(to: .now) < .milliseconds(300) {
+            rest.stands(at: history.verticalOffset, of: history.scrollableHeight, byReader: true)
+        }
+        keepEnd()
+    }
+
+    private func keepEnd() {
+        if rest.isResting, returnsTo == nil { scroll(to: history.scrollableHeight, animated: false) }
+        followPlace(byReader: false)
     }
 
     private func followPlace(byReader: Bool) {
-        let isAtEnd = isAtEnd
-        if history.viewportHeight == knownHeight { restsAtEnd = isAtEnd }
+        if byReader || !scrollsItself {
+            rest.stands(at: history.verticalOffset, of: history.scrollableHeight, byReader: byReader)
+        }
+        let isAtEnd = isAtEnd || (rest.isResting && returnsTo == nil)
         latest.isShown = shown != nil && !isAtEnd && history.viewportHeight >= 60
         if byReader { chosenTurn = nil }
         marks.focus(on: chosenTurn ?? (isAtEnd ? order.last : turnInView))
@@ -335,7 +352,7 @@ final class ConversationTimeline {
 
     private func rememberPlace() {
         guard let conversationID, shown != nil, !order.isEmpty, returnsTo == nil else { return }
-        guard !isAtEnd, let turn = turnInView, let top = top(of: turn) else {
+        guard !rest.isResting, let turn = turnInView, let top = top(of: turn) else {
             ConversationPlaces.shared.forget(conversationID)
             return
         }
@@ -405,13 +422,14 @@ final class ConversationTimeline {
 
     private func scroll(to offset: Double, animated: Bool) {
         let target = min(offset, history.scrollableHeight)
+        rest.scrolls(to: target, of: history.scrollableHeight)
         guard abs(target - history.verticalOffset) > 0.5 else { return }
         scrollsItself = true
         if (try? history.changeView(nil, target, nil, !animated)) != true { scrollsItself = false }
     }
 
     private func draw(_ presentation: ConversationPresentation, requestNote: String?) {
-        let followsEnd = opensAtEnd || isAtEnd
+        let followsEnd = opensAtEnd || rest.isResting
         opensAtEnd = false
         let belowTop = history.scrollableHeight - history.verticalOffset
         let ids = presentation.turns.map(\.id)
@@ -434,6 +452,7 @@ final class ConversationTimeline {
         context.loadMoreItems = loadMoreItems
         context.loadLineDetail = loadLineDetail
         context.links = placedLinks
+        context.selection = selection
         context.connectorViews = connectorViews
         context.surface = surface
         let plan = docksPlan ? presentation.composerPlan(hasWaitingRequest: presentation.turns.contains { !$0.requests.isEmpty }) : nil
@@ -491,6 +510,7 @@ final class ConversationTimeline {
         }
         drawn = next
         order = ids
+        selection.contentChanged()
         dock.show(front, count: pendingCount)
         if followsEnd {
             scrollToEnd()
@@ -501,7 +521,7 @@ final class ConversationTimeline {
     }
 
     private func keepPlace(around block: FrameworkElement, _ change: @MainActor () -> Void) {
-        let followsEnd = isAtEnd, belowTop = history.scrollableHeight - history.verticalOffset
+        let followsEnd = rest.isResting && returnsTo == nil, belowTop = history.scrollableHeight - history.verticalOffset
         let bottom = try? block.transformToVisual(history)?.transformPoint(Point(x: 0, y: Float(block.actualHeight))).y
         change()
         if followsEnd {
@@ -521,7 +541,7 @@ final class ConversationTimeline {
     }
 
     private var isAtEnd: Bool {
-        history.verticalOffset >= history.scrollableHeight - 48
+        ConversationEndRest.isAtEnd(history.verticalOffset, of: history.scrollableHeight)
     }
 
     private func turnContext(harness: HarnessKind) -> ConversationTurnContext {
@@ -577,6 +597,21 @@ final class ConversationTimeline {
 
     private static func cardKey(for request: ConversationRequest, in turn: ConversationTurn) -> String {
         turn.id + "\n" + request.id
+    }
+}
+
+struct ConversationEndRest: Equatable {
+    private(set) var isResting = true
+
+    static func isAtEnd(_ offset: Double, of height: Double) -> Bool { offset >= height - 48 }
+
+    mutating func scrolls(to offset: Double, of height: Double) {
+        isResting = Self.isAtEnd(offset, of: height)
+    }
+
+    mutating func stands(at offset: Double, of height: Double, byReader: Bool) {
+        let isAtEnd = Self.isAtEnd(offset, of: height)
+        if byReader || isAtEnd { isResting = isAtEnd }
     }
 }
 

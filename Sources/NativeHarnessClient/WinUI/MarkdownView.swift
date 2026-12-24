@@ -50,19 +50,32 @@ enum MarkdownView {
         var folds = MarkdownFolds()
         var message = MarkdownMessage()
         var unfold: (@MainActor () -> Void)?
+        var isShown: (@MainActor () -> Bool)?
+        var marker = ""
+        var listDepth = 0
 
         func inside(_ index: Int) -> Place {
             var place = self
             place.path.append(index)
+            if index > 0 { place.marker = "" }
+            return place
+        }
+
+        func item(_ index: Int, marked mark: String) -> Place {
+            var place = self
+            place.path.append(index)
+            place.marker = String(repeating: "  ", count: listDepth) + mark + " "
+            place.listDepth += 1
             return place
         }
 
         @MainActor
         func mark(_ block: TextBlock, _ text: String, byLine: Bool = false, links placed: [ConversationLinks.Placed] = [],
-                  actions: [TextMenu.Action] = [], here: (@MainActor (Bool) -> Void)? = nil) {
+                  actions: [TextMenu.Action] = [], code: String? = nil, here: (@MainActor (Bool) -> Void)? = nil) {
             if let texts {
+                let marker = code == nil || self.marker.isEmpty ? self.marker : self.marker + "\n"
                 texts.add(block, at: .block(path), showing: text, byLine: byLine, links: placed, actions: actions,
-                          unfold: unfold, here: here)
+                          part: .init(marker: marker, whole: code, isShown: isShown), unfold: unfold, here: here)
             } else if !placed.isEmpty {
                 TextMenu.offer(on: block, links: placed)
             }
@@ -179,6 +192,8 @@ enum MarkdownView {
             state?.open()
         }
         let folds = place.folds, path = place.path
+        let isShownAround = place.isShown
+        inner.isShown = { folds.isOpen[path] ?? isOpen && isShownAround?() != false }
         let made = CodexAnswerCards.details(heading, name: summary, isOpen: folds.isOpen[path] ?? isOpen,
                                             body: stack(blocks, tone: tone, at: inner)) { folds.isOpen[path] = $0 }
         state.open = made.open
@@ -252,7 +267,7 @@ enum MarkdownView {
             try? Grid.setRow(mark, Int32(index))
             grid.children.append(mark)
             let content = stack(entry.item.blocks, tone: tone, spacing: ConversationStyle.proseLineSpacing,
-                                at: place.inside(index))
+                                at: place.item(index, marked: entry.mark))
             try? Grid.setRow(content, Int32(index))
             try? Grid.setColumn(content, 1)
             grid.children.append(content)
@@ -319,7 +334,8 @@ enum MarkdownView {
                 let (text, placed) = words(cell, size: ConversationStyle.calloutSize, tone: tone, links: place.links)
                 if let texts = place.texts {
                     texts.add(text, at: .cell(place.path, row: rowIndex == 0 ? nil : rowIndex - 1, column: column),
-                              showing: cell.plainText, links: placed, actions: actions, unfold: place.unfold)
+                              showing: cell.plainText, links: placed, actions: actions, part: .init(isShown: place.isShown),
+                              unfold: place.unfold)
                 } else if !placed.isEmpty {
                     TextMenu.offer(on: text, links: placed)
                 }
@@ -423,7 +439,7 @@ enum MarkdownView {
         let window = TranscriptCodeWindow(code)
         let body = highlighted(window.text, language: language)
         let menu = [TextMenu.Action(title: L10n.string("Copy code")) { _ in ConversationStyle.copy(code) }]
-        place.mark(body, window.text, byLine: true, actions: menu, here: findIsHere)
+        place.mark(body, window.text, byLine: true, actions: menu, code: window.text, here: findIsHere)
         let scroller = ScrollViewer()
         scroller.horizontalScrollBarVisibility = .auto
         scroller.horizontalScrollMode = .enabled
@@ -443,7 +459,7 @@ enum MarkdownView {
             more.margin = Thickness(left: 6, top: 2, right: 6, bottom: 6)
             more.click.addHandler { sender, _ in
                 let whole = highlighted(code, language: language)
-                place.mark(whole, window.text, byLine: true, actions: menu, here: findIsHere)
+                place.mark(whole, window.text, byLine: true, actions: menu, code: code, here: findIsHere)
                 scroller.content = whole
                 (sender as? HyperlinkButton)?.visibility = .collapsed
             }
