@@ -316,6 +316,7 @@ final class TaskSidebar {
         statusLine.children.append(restoring)
         statusLine.children.append(status)
         pinnedTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: 8, bottom: 2)
+        try? AutomationProperties.setHeadingLevel(pinnedTitle, .level2)
         lists.children.append(activityList.view)
         lists.children.append(pinnedTitle)
         lists.children.append(pinned.view)
@@ -1044,8 +1045,9 @@ final class SidebarTaskBody {
                                          right: SidebarStyle.labelLeading, bottom: 0)
         SidebarStyle.columns(projectsTitle, [SidebarStyle.star, SidebarStyle.auto])
         projectsTitle.minHeight = 22
-        projectsTitle.children.append(
-            SidebarStyle.label(L10n.string("Projects"), size: SidebarStyle.sectionFontSize, semibold: true))
+        let title = SidebarStyle.label(L10n.string("Projects"), size: SidebarStyle.sectionFontSize, semibold: true)
+        try? AutomationProperties.setHeadingLevel(title, .level2)
+        projectsTitle.children.append(title)
         let add = Button()
         SidebarStyle.stylePlain(add)
         _ = add.resources?.insert("ButtonBackgroundPointerOver", SidebarStyle.clear)
@@ -1350,6 +1352,7 @@ final class SidebarProjectSection {
         header.padding = Thickness(left: SidebarStyle.labelLeading - SidebarStyle.rowInset, top: 0,
                                    right: SidebarStyle.rowTrailingPadding, bottom: 0)
         header.content = words
+        try? AutomationProperties.setHeadingLevel(header, .level3)
         header.click.addHandler { [weak self] _, _ in self?.onToggle() }
         headerRow.margin = Thickness(left: SidebarStyle.rowInset, top: 4, right: SidebarStyle.rowInset, bottom: 0)
         headerRow.children.append(header)

@@ -150,6 +150,7 @@ final class SidebarHostHeader {
         SidebarStyle.stylePlain(header)
         header.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
         header.content = words
+        try? AutomationProperties.setHeadingLevel(header, .level2)
         header.click.addHandler { [weak self] _, _ in self?.onToggle() }
         spaceAbove()
         row.children.append(header)

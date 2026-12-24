@@ -346,6 +346,7 @@ final class RequestCard {
         row.children.append(ConversationStyle.icon(symbol, size: 13, brush: WindowsTheme.accent.brush))
         let label = ConversationStyle.text(title, size: ConversationStyle.calloutSize, semibold: true, wraps: wraps)
         label.verticalAlignment = .center
+        try? AutomationProperties.setHeadingLevel(label, .level3)
         try? Grid.setColumn(label, 1)
         row.children.append(label)
         return row
@@ -384,6 +385,7 @@ final class RequestCard {
                                                        brush: WindowsTheme.accent.brush))
         let titleLabel = ConversationStyle.text(title, size: ConversationStyle.calloutSize, semibold: true, wraps: false)
         titleLabel.verticalAlignment = .center
+        try? AutomationProperties.setHeadingLevel(titleLabel, .level3)
         try? Grid.setColumn(titleLabel, 1)
         leading.children.append(titleLabel)
         if let header = stepper.current?.header, !header.isEmpty {

@@ -101,6 +101,7 @@ final class SidebarStateGroup {
                                    right: SidebarStyle.rowTrailingPadding, bottom: 0)
         header.margin = Thickness(left: SidebarStyle.rowInset, top: 4, right: SidebarStyle.rowInset, bottom: 0)
         header.content = words
+        try? AutomationProperties.setHeadingLevel(header, .level2)
         header.click.addHandler { [weak self] _, _ in self?.onToggle() }
         header.pointerEntered.addHandler { [weak self] _, _ in self?.hover(true) }
         header.pointerExited.addHandler { [weak self] _, _ in self?.hover(false) }

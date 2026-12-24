@@ -68,6 +68,7 @@ final class NewTaskTitle {
         before = parts.before.isEmpty ? nil : Self.text(parts.before)
         project = parts.project.map { NewTaskProjectName(Self.text($0), menu: menu()) }
         after = parts.after.isEmpty ? nil : Self.text(parts.after)
+        if let words = before ?? after { try? AutomationProperties.setHeadingLevel(words, .level1) }
         self.clear = parts.project == nil ? nil : Self.clearButton(clear)
         for part in [before, project?.view, after, self.clear] as [FrameworkElement?] {
             if let part { title.children.append(part) }

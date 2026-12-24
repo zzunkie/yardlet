@@ -174,6 +174,7 @@ final class SidebarAgents {
         ConnectorSetupParts.show(unread, when: !next.isExpanded && next.hasUnread)
         let words = [L10n.string(next.isExpanded ? "Expanded" : "Collapsed"), next.hasUnread ? L10n.string("Unread") : ""]
         try? AutomationProperties.setName(heading, L10n.string("Personal agents"))
+        try? AutomationProperties.setHeadingLevel(heading, .level2)
         try? AutomationProperties.setItemStatus(heading, words.filter { !$0.isEmpty }.joined(separator: ", "))
         ConnectorSetupParts.show(account, when: next.isExpanded && next.accounts.count > 1)
         ConnectorSetupParts.show(refresh, when: next.isExpanded && !next.isLoading)

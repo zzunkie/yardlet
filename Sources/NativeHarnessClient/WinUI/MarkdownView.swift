@@ -98,6 +98,8 @@ enum MarkdownView {
             let sizes: [Int: Double] = [1: 26, 2: 21, 3: 17, 4: 15]
             let words = text(content, size: sizes[level] ?? 14, links: links)
             words.fontWeight = UWP.FontWeight(weight: level == 1 ? 700 : 600)
+            let levels: [Int: AutomationHeadingLevel] = [1: .level1, 2: .level2, 3: .level3]
+            try? AutomationProperties.setHeadingLevel(words, levels[level] ?? .level4)
             guard level <= 2 else { return words }
             let heading = StackPanel()
             heading.spacing = level == 1 ? 10 : 8

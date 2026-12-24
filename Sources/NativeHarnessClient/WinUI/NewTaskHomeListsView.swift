@@ -659,6 +659,7 @@ final class NewTaskHomeListsView {
         clock.horizontalAlignment = .center
         title.children.append(clock)
         let words = ComposerParts.label(L10n.string("Left for a while"), size: 14.5, weight: 600)
+        try? AutomationProperties.setHeadingLevel(words, .level2)
         try? Grid.setColumn(words, 1)
         title.children.append(words)
         stack.children.append(title)
