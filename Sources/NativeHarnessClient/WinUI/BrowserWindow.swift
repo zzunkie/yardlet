@@ -129,14 +129,12 @@ final class BrowserElsewherePane {
         let words = ConversationStyle.text(L10n.string("This browser is open in a separate window."),
                                            size: ConversationStyle.calloutSize, tone: .secondary)
         words.textAlignment = .center
-        let showButton = Button(), dockButton = Button()
-        showButton.content = L10n.string("Show Window")
-        showButton.click.addHandler { _, _ in show() }
-        dockButton.content = L10n.string("Dock Back into Panel")
-        dockButton.click.addHandler { _, _ in dock() }
-        let buttons = ConversationStyle.row([showButton, dockButton], spacing: 8)
+        let buttons = ConversationStyle.row([
+            ConversationStyle.grayButton(L10n.string("Show Window"), action: show),
+            ConversationStyle.grayButton(L10n.string("Dock Back into Panel"), action: dock)
+        ], spacing: 8)
         buttons.horizontalAlignment = .center
-        let icon = ConversationStyle.icon("\u{E8A7}", size: 26)
+        let icon = ConversationStyle.icon("\u{E7C4}", size: 28)
         icon.horizontalAlignment = .center
         let stack = StackPanel()
         stack.spacing = 12

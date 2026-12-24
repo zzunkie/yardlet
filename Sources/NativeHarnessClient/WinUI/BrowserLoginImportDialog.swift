@@ -6,7 +6,7 @@ import WinUI
 @MainActor
 final class BrowserLoginImportDialog {
     private static let width: Double = 480
-    private static let listHeight: Double = 220
+    private static let listHeight: Double = 240
     private static let batch = 100
 
     private let request: BrowserLoginImportRequest
@@ -197,6 +197,9 @@ final class BrowserLoginImportDialog {
                 if isOn { self.chosen.insert(site.domain) } else { self.chosen.remove(site.domain) }
                 self.changed()
             }
+            box.minHeight = 24
+            box.fontSize = 13
+            box.padding = Thickness(left: 8, top: 3, right: 0, bottom: 0)
             rows.children.append(box)
             first = first ?? box
         }
