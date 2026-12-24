@@ -99,6 +99,7 @@ struct MailComposeView: View {
             .fixedSize()
             .accessibilityLabel(L10n.string("From"))
             .accessibilityValue(address)
+            .disabled(window.sendsAt != nil || window.isSending)
         } else {
             Text(address).font(.system(size: 12.5 * scale)).foregroundStyle(.secondary)
         }

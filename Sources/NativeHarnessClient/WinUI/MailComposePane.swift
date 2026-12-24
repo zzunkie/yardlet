@@ -88,6 +88,7 @@ final class MailComposePane {
     private let addBcc: Button
     private let attachments = StackPanel()
     private var removers: [Button] = []
+    private var sender: Button?
     private var showsBcc = false
     private var drawn: Drawing?
     private var timed: [String]?
@@ -287,7 +288,9 @@ final class MailComposePane {
         sending.isActive = next.isGoing
         ConnectorSetupParts.show(undo, when: next.isWaiting)
         ConnectorSetupParts.show(next.failure, in: failure)
-        for button in [attach, discard, close, send, addBcc] + removers { ConnectorSetupParts.enable(button, !next.isGoing) }
+        for button in [attach, discard, close, send, addBcc] + removers + [sender].compactMap(\.self) {
+            ConnectorSetupParts.enable(button, !next.isGoing)
+        }
         for box in entries.map(\.box) + [body.box] { box.isEnabled = !next.isGoing }
         saveLater(composition.content)
     }
@@ -310,6 +313,7 @@ final class MailComposePane {
     }
 
     private func showFrom(_ drawing: Drawing) {
+        sender = nil
         guard !drawing.choices.isEmpty else {
             from.child = ComposerParts.label(drawing.address, size: 12.5, weight: 400)
             return
@@ -325,6 +329,7 @@ final class MailComposePane {
             })
         }
         button.flyout = menu
+        sender = button
         from.child = button
     }
 
