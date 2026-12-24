@@ -489,7 +489,7 @@ final class ComposerCard {
 
     private func hideLimit(at end: Date) -> Task<Void, Never> {
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+            await UsageLimitAutoContinue.wait(until: end)
             guard !Task.isCancelled else { return }
             self?.showLimit(nil)
         }

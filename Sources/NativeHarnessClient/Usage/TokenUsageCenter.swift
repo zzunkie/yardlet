@@ -87,7 +87,7 @@ final class TokenUsageCenter {
             while !Task.isCancelled {
                 let calendar = Calendar.current
                 let next = calendar.startOfDay(for: calendar.date(byAdding: .day, value: 1, to: Date()) ?? Date())
-                try? await Task.sleep(for: .seconds(max(1, next.timeIntervalSinceNow + 1)))
+                await UsageLimitAutoContinue.wait(until: next.addingTimeInterval(1))
                 guard !Task.isCancelled, let ledger = self?.ledger else { return }
                 await ledger.republish()
             }

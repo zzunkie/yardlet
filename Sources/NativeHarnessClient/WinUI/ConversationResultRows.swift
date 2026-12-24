@@ -290,7 +290,7 @@ final class ProviderNoticeLines {
         expiry?.cancel()
         expiry = reading.warning?.resetsAt.map { reset in
             Task { @MainActor [weak self] in
-                try? await Task.sleep(for: .seconds(max(1, reset.timeIntervalSinceNow)))
+                await UsageLimitAutoContinue.wait(until: reset)
                 if !Task.isCancelled { self?.show(notices) }
             }
         }

@@ -117,7 +117,7 @@ extension AppModel {
         if let look = accountMoveLook, look.at <= date { return }
         accountMoveLook?.task.cancel()
         let task = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(max(0, date.timeIntervalSinceNow)))
+            await UsageLimitAutoContinue.wait(until: date)
             guard !Task.isCancelled, let self else { return }
             self.accountMoveLook = nil
             await self.lookForAccountMoves()

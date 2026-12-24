@@ -626,7 +626,7 @@ final class ConversationTurnElement {
             usageResets = made.resets
             if let resetsAt = made.resetsAt {
                 limitReset = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .seconds(max(1, resetsAt.timeIntervalSinceNow)))
+                    await UsageLimitAutoContinue.wait(until: resetsAt)
                     guard !Task.isCancelled, let self else { return }
                     self.draw()
                 }

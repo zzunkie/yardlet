@@ -21,6 +21,15 @@ final class WindowsLimitCardTests: XCTestCase {
         XCTAssertEqual(presentation.latestLimitCard(in: [stop, note]), stop.id)
     }
 
+    func testAResetThatPassedWhileThePCSleptIsNoticedWithinAMinute() async {
+        var clock = Date(timeIntervalSince1970: 0), waits: [Duration] = []
+        await UsageLimitAutoContinue.wait(until: clock.addingTimeInterval(7_200), now: { clock }, sleep: {
+            waits.append($0)
+            clock.addTimeInterval(waits.count == 2 ? 7_110 : 60)
+        })
+        XCTAssertEqual(waits, [.seconds(60), .seconds(60), .seconds(30)])
+    }
+
     func testAConversationWithoutEntriesGoesByItsOwnCard() {
         let card = UUID()
         var presentation = ConversationPresentation(harness: .codex, turns: [])

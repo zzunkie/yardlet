@@ -325,9 +325,9 @@ final class TaskContinuationCoordinator {
         usageLimitAutoContinue[sessionID] = armed
         saveUsageLimitAutoContinues()
         if armed.armedBy == .setting { followUsageLimitAutoContinuePreference() }
-        let wait = Duration.seconds(max(0, armed.resetsAt.timeIntervalSinceNow)) + usageLimitResumeGrace
+        let due = max(Date(), armed.resetsAt).addingTimeInterval(usageLimitResumeGrace / .seconds(1))
         usageLimitAutoContinueTasks[sessionID] = Task { [weak self] in
-            try? await Task.sleep(for: wait)
+            await UsageLimitAutoContinue.wait(until: due)
             guard !Task.isCancelled else { return }
             await self?.continueAfterUsageLimitReset(sessionID, armed: armed)
         }
