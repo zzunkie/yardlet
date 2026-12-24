@@ -5,7 +5,6 @@ import WinUI
 @MainActor
 final class FileTasksRow {
     let view = Border()
-    var onChange: @MainActor () -> Void = {}
     private let services: FileTaskServices?
     private let log: QAEventLog
     private var file: URL?
@@ -20,8 +19,6 @@ final class FileTasksRow {
         view.visibility = .collapsed
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
     }
-
-    var isShown: Bool { view.visibility == .visible }
 
     func show(_ next: URL?, refresh: Bool = false) {
         guard let services else { return }
@@ -48,7 +45,6 @@ final class FileTasksRow {
         others = []
         view.child = next.isEmpty ? nil : line(next)
         view.visibility = next.isEmpty ? .collapsed : .visible
-        onChange()
         fit()
     }
 

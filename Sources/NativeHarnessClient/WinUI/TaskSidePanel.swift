@@ -840,8 +840,7 @@ final class TaskSidePanel {
         guard let mode, let target else { return frame.show(nil) }
         switch (mode, target) {
         case let (.review, .local(_, workspace, roots)):
-            content = .review(DiffReviewPane(source: .local(workspace: workspace, additionalRoots: roots),
-                                             context: reviewContext(target), log: log))
+            content = reviewContent(.local(workspace: workspace, additionalRoots: roots), of: target)
         case let (.files, .local(_, folder, _)):
             guard let files = localWorkspace?.files else { break }
             let source = WorkspaceFilesPane.Source.explorer(workspace: folder, files) { [weak self] in self?.openFile($0) }
@@ -874,9 +873,7 @@ final class TaskSidePanel {
         case let (.detail(detail), target):
             content = makeDetail?(detail, target).map { .detail($0) }
         case let (.review, .remote(taskID)):
-            content = host.map {
-                .review(DiffReviewPane(source: .remote($0, taskID: taskID), context: reviewContext(target), log: log))
-            }
+            content = host.map { reviewContent(.remote($0, taskID: taskID), of: target) }
         case let (.files, .remote(taskID)):
             content = host.map { .files(WorkspaceFilesPane(source: .remote($0, taskID: taskID), log: log)) }
         }
@@ -920,6 +917,12 @@ final class TaskSidePanel {
     private func attachment(to id: UUID) -> (@MainActor (BrowserComment) -> Void)? {
         guard !isHome else { return nil }
         return { [attachElement] in attachElement(id, $0) }
+    }
+
+    private func reviewContent(_ source: DiffReviewPane.Source, of target: Target) -> Content {
+        let pane = DiffReviewPane(source: source, context: reviewContext(target), log: log)
+        pane.onState = { [weak self] in self?.strip.show(status: $0, isAlert: $1) }
+        return .review(pane)
     }
 
     private func browserContent(_ id: UUID) -> Content? {

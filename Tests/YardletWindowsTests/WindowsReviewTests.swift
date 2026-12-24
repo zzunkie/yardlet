@@ -182,6 +182,16 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(Rows.rows(count: 0, cardsAfter: [-1]), [.cards(after: -1)])
     }
 
+    func testALongPathLosesItsMiddleAndKeepsItsFile() {
+        XCTAssertEqual(DiffFileList.shortened("Sources/App/a.swift", to: 40), "Sources/App/a.swift")
+        XCTAssertEqual(DiffFileList.shortened("Sources/NativeHarnessClient/WinUI/WorkspaceFilesPane.swift", to: 40),
+                       "Sources/Native…/WorkspaceFilesPane.swift")
+        XCTAssertEqual(DiffFileList.shortened("문서/보고서/아주 긴 이름의 파일.md", to: 26), "문…/아주 긴 이름의 파일.md")
+        XCTAssertEqual(DiffFileList.shortened("a/" + String(repeating: "b", count: 50), to: 40),
+                       "…/" + String(repeating: "b", count: 50))
+        XCTAssertEqual(DiffFileList.shortened(String(repeating: "b", count: 50), to: 40), String(repeating: "b", count: 50))
+    }
+
     func testEveryLineOfTheDiffStaysOneLineOnScreen() {
         XCTAssertEqual(DiffLineRows.shown("+plain\r"), "+plain")
         XCTAssertEqual(DiffLineRows.shown("+a\rb\u{0B}c\u{0C}d\u{85}e\u{2028}f\u{2029}g\r"), "+a↵b↵c↵d↵e↵f↵g")

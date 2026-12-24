@@ -5,37 +5,30 @@ import YardletRemote
 
 extension DiffReviewPane {
     func drawFiles() {
-        fileList.children.clear()
-        for file in snapshot.files {
-            fileList.children.append(fileRow(file, isSelected: file.path == review.selectedPath))
+        guard isBeside == true else { return }
+        fileList.show(snapshot.files, selected: review.selectedPath)
+    }
+
+    var fileChoices: [PanelPicker.Choice] {
+        snapshot.files.map { file in
+            PanelPicker.Choice(title: file.path, isOn: file.path == review.selectedPath) { [weak self] in self?.pick(file) }
         }
     }
 
-    private func fileRow(_ file: DiffFile, isSelected: Bool) -> UIElement {
-        let grid = Grid()
-        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        grid.columnSpacing = 8
-        let badge = SidePanelParts.statusBadge(file)
-        grid.children.append(badge)
-        let path = SidePanelParts.path(file.path)
-        try? Grid.setColumn(path, 1)
-        grid.children.append(path)
-        let counts = SidePanelParts.counts(added: file.additionCount, removed: file.deletionCount)
-        try? Grid.setColumn(counts, 2)
-        grid.children.append(counts)
-        let name = L10n.format("%@, %@", file.path, file.status)
-        let button = SidePanelParts.row(grid, name: name, isSelected: isSelected) { [weak self] in
-            guard let self, self.review.selectedPath != file.path else { return }
-            self.asked = nil
-            self.review.selectedPath = file.path
-            self.drawFiles()
-            self.drawDiff()
-        }
-        SidePanelParts.offerMenu(on: button) { [weak self] in self?.fileMenu(file) }
-        return button
+    func pick(_ file: DiffFile) {
+        guard review.selectedPath != file.path else { return }
+        asked = nil
+        review.selectedPath = file.path
+        drawFiles()
+        drawDiff()
     }
 
-    private func fileMenu(_ file: DiffFile) -> MenuFlyout {
+    func togglePreview() {
+        review.rendersMarkdown = review.rendersMarkdown == true ? nil : true
+        drawDiff()
+    }
+
+    func fileMenu(_ file: DiffFile) -> MenuFlyout {
         let menu = MenuFlyout()
         menu.items.append(TaskActions.item(L10n.string("Copy path")) { ConversationStyle.copy(file.path) })
         menu.items.append(TaskActions.item(L10n.string("Copy diff")) { ConversationStyle.copy(file.diffText) })
@@ -58,12 +51,6 @@ extension DiffReviewPane {
         return PathRules.current.isRelative(file.path) ? root.appending(path: file.path) : URL(filePath: file.path)
     }
 
-    func fitTop() {
-        let isAlone = fileHead.visibility == .collapsed
-        fileTop.visibility = isAlone && !fileTasks.isShown ? .collapsed : .visible
-        fileTasks.view.padding = Thickness(left: 12, top: isAlone ? 6 : 0, right: 8, bottom: 6)
-    }
-
     var chosenFile: DiffFile? { snapshot.files.first { $0.path == review.selectedPath } }
 
     func drawDiff(isNew: Bool = false) {
@@ -72,33 +59,14 @@ extension DiffReviewPane {
             return forgetLines()
         }
         fileTasks.show(tasksFile(file), refresh: isNew)
-        drawHead(file)
-        if review.rendersMarkdown == true, let place = markdownPlace(of: file) {
+        let place = markdownPlace(of: file), isRendered = review.rendersMarkdown == true
+        fileHead.show(file, of: snapshot.files.count, rendered: place == nil ? nil : isRendered)
+        if isRendered, let place {
             showMarkdown(file, at: place)
         } else {
             leaveMarkdown()
             showLines(file)
         }
-    }
-
-    func drawHead(_ file: DiffFile) {
-        let offersMarkdown = markdownPlace(of: file) != nil
-        fileHead.children.clear()
-        fileHead.visibility = isBeside == true || offersMarkdown ? .visible : .collapsed
-        fileHead.children.append(SidePanelParts.path(file.path))
-        let counts = SidePanelParts.counts(added: file.additionCount, removed: file.deletionCount)
-        try? Grid.setColumn(counts, 1)
-        fileHead.children.append(counts)
-        fitTop()
-        guard offersMarkdown else { return }
-        let isRendered = review.rendersMarkdown == true
-        let toggle = SidePanelParts.segment(L10n.string("Rendered preview"), isOn: isRendered) { [weak self] in
-            guard let self else { return }
-            self.review.rendersMarkdown = self.review.rendersMarkdown == true ? nil : true
-            self.drawDiff()
-        }
-        try? Grid.setColumn(toggle, 2)
-        fileHead.children.append(toggle)
     }
 
     private func markdownPlace(of file: DiffFile) -> MarkdownReviewDiff.Place? {
@@ -114,7 +82,7 @@ extension DiffReviewPane {
         leaveMarkdown()
         shownMarkdown = id
         showsLines = false
-        diffSlot.child = SidePanelParts.loading(L10n.string("Loading preview…"))
+        diffSlot.child = SidePanelParts.loading(L10n.string("Loading preview…"), showsTitle: true)
         let folder = (file.url(in: place.root) ?? place.root.appending(path: file.path)).deletingLastPathComponent()
         let links = reading.isRemote ? hostLinks(from: file, in: place.root)
             : ConversationLinks(workspace: folder, openFile: context.openFile, openInPanel: context.openPage)
@@ -127,7 +95,7 @@ extension DiffReviewPane {
                 self.diffSlot.child = MarkdownReviewPage.view(rows, name: file.path, links: links)
             case let .unavailable(words):
                 self.log.write("review markdown: unavailable")
-                self.fileNote.child = SidePanelParts.notice(words)
+                self.fileNote.child = PanelBand.make(words, glyph: "\u{F000}")
                 self.fileNote.visibility = .visible
                 self.showLines(file)
             }

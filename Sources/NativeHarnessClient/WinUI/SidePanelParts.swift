@@ -102,38 +102,6 @@ enum SidePanelParts {
         return grid
     }
 
-    static func statusBadge(_ file: DiffFile) -> Border {
-        let letter: String
-        let tint: ThemeColor
-        if file.oldPath == nil {
-            letter = "A"; tint = ConversationStyle.green.solid
-        } else if file.newPath == nil {
-            letter = "D"; tint = ConversationStyle.red.solid
-        } else if file.oldPath != file.newPath {
-            letter = "R"; tint = WindowsTheme.accent
-        } else {
-            letter = "M"; tint = ConversationStyle.orange.solid
-        }
-        let text = TextBlock()
-        text.text = letter
-        text.fontSize = 10
-        text.fontWeight = UWP.FontWeight(weight: 600)
-        text.foreground = tint.brush
-        text.horizontalAlignment = .center
-        text.verticalAlignment = .center
-        let badge = Border()
-        badge.width = 16
-        badge.height = 16
-        badge.cornerRadius = ConversationStyle.corners(4)
-        badge.borderBrush = tint.brush
-        badge.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        badge.verticalAlignment = .center
-        badge.child = text
-        try? AutomationProperties.setName(badge, file.status)
-        try? ToolTipService.setToolTip(badge, file.status)
-        return badge
-    }
-
     static func code(_ string: String, tone: ConversationStyle.Tone) -> TextBlock {
         let block = ConversationStyle.text(string.withoutTrailingReturn, size: ConversationStyle.smallCodeSize, tone: tone,
                                            selectable: false, wraps: false)
@@ -180,7 +148,7 @@ enum SidePanelParts {
         return stack
     }
 
-    static func loading(_ title: String) -> StackPanel {
+    static func loading(_ title: String, showsTitle: Bool = false) -> StackPanel {
         let stack = StackPanel()
         stack.spacing = 8
         stack.horizontalAlignment = .center
@@ -189,6 +157,10 @@ enum SidePanelParts {
         ring.horizontalAlignment = .center
         try? AutomationProperties.setName(ring, title)
         stack.children.append(ring)
+        if showsTitle {
+            stack.children.append(ConversationStyle.text(title, size: ConversationStyle.calloutSize, tone: .secondary,
+                                                         selectable: false))
+        }
         return stack
     }
 }

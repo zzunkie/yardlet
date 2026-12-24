@@ -31,8 +31,9 @@ final class DiffReviewPane {
         var turn: String?
     }
 
-    static let listWidth: Double = 201
+    static let listWidth: Double = 200
     static let besideWidth: Double = 620
+    private static let gap = 8.0
 
     let view = Grid()
     let source: Source
@@ -40,7 +41,6 @@ final class DiffReviewPane {
     let log: QAEventLog
     let reading: any GitDiffReading
     private let remoteReading: RemoteGitDiffReading?
-    private let status = ComposerParts.label("", size: 12, weight: 400)
     private let bar = Grid()
     private let pickers = Grid()
     private let changes = StackPanel()
@@ -54,16 +54,14 @@ final class DiffReviewPane {
     private let unstage = ConversationStyle.grayButton(L10n.string("Unstage all")) {}
     private let problem = Border()
     private let codexChanges: CodexChangesRow
-    let fileList = StackPanel()
-    private let fileScroller = ScrollViewer()
-    private let rule = SidePanelParts.rule()
-    private let fileArea = Grid()
-    let fileTop = StackPanel()
-    let fileHead = Grid()
+    lazy var fileList = DiffFileList(choose: { [weak self] in self?.pick($0) }, menu: { [weak self] in self?.fileMenu($0) })
+    private let listPlace = Border()
+    lazy var fileHead = DiffFileHead(tasks: fileTasks, files: { [weak self] in self?.fileChoices ?? [] },
+                                     togglePreview: { [weak self] in self?.togglePreview() })
     let fileTasks: FileTasksRow
     let fileNote = Border()
     let diffSlot = Border()
-    private let limited = SidePanelParts.notice(L10n.string("Preview limited. Some changes are not shown."))
+    private let limited = PanelBand.make(L10n.string("Preview limited. Some changes are not shown."), glyph: "\u{E8C6}")
     private let body = Grid()
     private let message = Border()
     private let refresh = SidePanelParts.headerButton(ConversationStyle.Glyph.sync, "Refresh")
@@ -115,6 +113,7 @@ final class DiffReviewPane {
         ticket += 1
         loadTask?.cancel()
         loadTask = nil
+        onState = { _, _ in }
         fileTasks.show(nil)
         codexChanges.stop()
         forgetLines()
@@ -128,7 +127,13 @@ final class DiffReviewPane {
         diffSlot.child = nil
     }
 
-    var headerActions: [FrameworkElement] { [status, refresh] }
+    var headerActions: [FrameworkElement] { [refresh] }
+    var onState: @MainActor (String?, Bool) -> Void = { _, _ in } {
+        didSet { onState(headerState.words, headerState.isAlert) }
+    }
+    private var headerState: (words: String?, isAlert: Bool) = (nil, false) {
+        didSet { onState(headerState.words, headerState.isAlert) }
+    }
 
     private func make() {
         for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
@@ -138,7 +143,8 @@ final class DiffReviewPane {
         }
         refresh.click.addHandler { [weak self] _, _ in self?.load() }
         makeBar()
-        problem.background = WindowsTheme.subtleFill.brush
+        problem.borderBrush = WindowsTheme.separator.brush
+        problem.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
         problem.visibility = .collapsed
         try? Grid.setRow(problem, 2)
         view.children.append(problem)
@@ -158,22 +164,22 @@ final class DiffReviewPane {
             row.height = SidebarStyle.auto
             bar.rowDefinitions.append(row)
         }
-        bar.padding = Thickness(left: 8, top: 5, right: 8, bottom: 5)
+        bar.padding = Thickness(left: 10, top: 6, right: 10, bottom: 6)
         bar.borderBrush = WindowsTheme.separator.brush
         bar.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
         SidebarStyle.columns(pickers, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
-        pickers.columnSpacing = 2
         for (column, picker) in [repositoryPicker, scopePicker, commitPicker].enumerated() {
             picker.button.horizontalAlignment = .left
+            picker.button.margin = Thickness(left: 0, top: 0, right: Self.gap, bottom: 0)
             try? Grid.setColumn(picker.button, Int32(column))
             pickers.children.append(picker.button)
         }
         bar.children.append(pickers)
         changes.orientation = .horizontal
-        changes.spacing = 6
+        changes.spacing = Self.gap
         changes.horizontalAlignment = .right
         for button in [stage, discard, unstage] {
-            button.fontSize = 12
+            button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
             changes.children.append(button)
         }
         stage.click.addHandler { [weak self] _, _ in self?.perform(.stage) }
@@ -191,29 +197,31 @@ final class DiffReviewPane {
     private func fitBar() {
         guard changes.visibility == .visible, bar.actualWidth > 0 else { return }
         let picked = [repositoryPicker, scopePicker, commitPicker].map(\.button).filter { $0.visibility == .visible }
-            .reduce(0) { $0 + $1.actualWidth + 2 }
-        let isBelow = picked + changes.actualWidth + 28 > bar.actualWidth
+            .reduce(0) { $0 + $1.actualWidth + Self.gap }
+        let isBelow = picked + changes.actualWidth + bar.padding.left + bar.padding.right > bar.actualWidth
+        changes.margin = Thickness(left: 0, top: isBelow ? 6 : 0, right: 0, bottom: 0)
         try? Grid.setRow(changes, isBelow ? 1 : 0)
         try? Grid.setColumn(changes, isBelow ? 0 : 1)
         try? Grid.setColumnSpan(changes, isBelow ? 2 : 1)
     }
 
     private func makeBody() {
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto] {
+        for height in [SidebarStyle.star, SidebarStyle.auto] {
             let row = RowDefinition()
             row.height = height
             body.rowDefinitions.append(row)
         }
-        SidebarStyle.columns(body, [SidebarStyle.star, SidebarStyle.pixels(0)])
-        fileScroller.content = fileList
-        fileScroller.verticalScrollBarVisibility = .auto
-        fileScroller.horizontalScrollBarVisibility = .disabled
-        fileList.padding = Thickness(left: 6, top: 4, right: 6, bottom: 6)
+        SidebarStyle.columns(body, [SidebarStyle.auto, SidebarStyle.star])
+        listPlace.width = Self.listWidth + 1
+        listPlace.borderBrush = WindowsTheme.separator.brush
+        listPlace.borderThickness = Thickness(left: 0, top: 0, right: 1, bottom: 0)
+        listPlace.child = fileList.view
+        let fileArea = fileArea()
+        try? Grid.setColumn(fileArea, 1)
         limited.visibility = .collapsed
-        try? Grid.setRow(limited, 3)
+        try? Grid.setRow(limited, 1)
         try? Grid.setColumnSpan(limited, 2)
-        makeFileArea()
-        for element in [fileScroller, rule, fileArea, limited] as [UIElement] { body.children.append(element) }
+        for element in [listPlace, fileArea, limited] as [UIElement] { body.children.append(element) }
         arrange(beside: false)
         body.sizeChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -223,43 +231,31 @@ final class DiffReviewPane {
         view.children.append(body)
     }
 
-    private func makeFileArea() {
+    private func fileArea() -> Grid {
+        let area = Grid()
         for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
-            fileArea.rowDefinitions.append(row)
+            area.rowDefinitions.append(row)
         }
-        SidebarStyle.columns(fileHead, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        fileHead.columnSpacing = 10
-        fileHead.padding = Thickness(left: 12, top: 6, right: 8, bottom: 6)
-        fileTasks.view.padding = Thickness(left: 12, top: 0, right: 8, bottom: 6)
-        fileTasks.onChange = { [weak self] in self?.fitTop() }
-        fileTop.borderBrush = WindowsTheme.separator.brush
-        fileTop.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
-        for element in [fileHead, fileTasks.view] as [UIElement] { fileTop.children.append(element) }
-        fileNote.background = WindowsTheme.subtleFill.brush
+        SidePanelParts.offerMenu(on: fileHead.view) { [weak self] in
+            guard let self, let file = self.chosenFile else { return nil }
+            return self.fileMenu(file)
+        }
         fileNote.visibility = .collapsed
-        for (row, element) in ([fileTop, fileNote, diffSlot] as [FrameworkElement]).enumerated() {
+        for (row, element) in ([fileHead.view, fileNote, diffSlot] as [FrameworkElement]).enumerated() {
             try? Grid.setRow(element, Int32(row))
-            fileArea.children.append(element)
+            area.children.append(element)
         }
+        return area
     }
 
     private func arrange(beside: Bool) {
         guard beside != isBeside else { return }
         isBeside = beside
-        body.columnDefinitions.getAt(0)?.width = beside ? SidebarStyle.pixels(Self.listWidth) : SidebarStyle.star
-        body.columnDefinitions.getAt(1)?.width = beside ? SidebarStyle.star : SidebarStyle.pixels(0)
-        fileScroller.maxHeight = beside ? .infinity : 196
-        rule.width = beside ? 1 : .nan
-        rule.height = beside ? .nan : 1
-        rule.horizontalAlignment = beside ? .right : .stretch
-        for element in [fileScroller, rule] as [FrameworkElement] { try? Grid.setRowSpan(element, beside ? 3 : 1) }
-        try? Grid.setRow(rule, beside ? 0 : 1)
-        try? Grid.setRow(fileArea, beside ? 0 : 2)
-        try? Grid.setRowSpan(fileArea, beside ? 3 : 1)
-        try? Grid.setColumn(fileArea, beside ? 1 : 0)
-        if let file = chosenFile { drawHead(file) }
+        listPlace.visibility = beside ? .visible : .collapsed
+        fileHead.arrange(besideList: beside)
+        drawFiles()
     }
 
     private var lastTurn: ReviewLastTurn { remoteLastTurn ?? context.lastTurn?() ?? .notOffered }
@@ -333,12 +329,14 @@ final class DiffReviewPane {
             if let reason { try? ToolTipService.setToolTip(button, reason) }
         }
         changes.visibility = offersChange && (review.scope == .unstaged || review.scope == .staged) ? .visible : .collapsed
-        status.text = isLoading ? L10n.string("Loading") : shown == nil ? "" : snapshot.countsTitle
+        headerState = (isLoading ? L10n.string("Loading") : shown == nil ? nil : snapshot.countsTitle, false)
         fitBar()
     }
 
     private func showProblem(_ words: String?) {
-        problem.child = words.map { SidePanelParts.notice($0) }
+        problem.child = words.map {
+            PanelBand.make($0, glyph: ConversationStyle.Glyph.warning, size: ConversationStyle.calloutSize)
+        }
         problem.visibility = words == nil ? .collapsed : .visible
     }
 
@@ -383,7 +381,7 @@ final class DiffReviewPane {
         loadTask?.cancel()
         isLoading = true
         showProblem(nil)
-        if shown == nil { showMessage(SidePanelParts.loading(L10n.string("Loading diff…"))) }
+        if shown == nil { showMessage(SidePanelParts.loading(L10n.string("Loading diff…"), showsTitle: true)) }
         drawBar()
     }
 
@@ -524,16 +522,15 @@ final class DiffReviewPane {
             log.write("review: not a repository")
             showMessage(SidePanelParts.emptyState(
                 title: L10n.string("Changes need a Git repository"),
-                detail: L10n.string("None was found for this task, or its folder couldn’t be reached."), glyph: "\u{E8B7}"))
+                detail: L10n.string("None was found for this task, or its folder couldn’t be reached."), glyph: nil))
             return
         }
         log.write("review: unavailable")
-        status.text = L10n.string("Unavailable")
+        headerState = (L10n.string("Unavailable"), true)
         let state = SidePanelParts.emptyState(title: L10n.string("Diff unavailable"), detail: error.localizedDescription,
                                               glyph: ConversationStyle.Glyph.warning)
         let retry = ConversationStyle.grayButton(L10n.string("Refresh")) { [weak self] in self?.load() }
         retry.horizontalAlignment = .center
-        retry.fontSize = 12
         state.children.append(retry)
         showMessage(state)
     }
@@ -552,8 +549,7 @@ final class DiffReviewPane {
         log.write("review: \(snapshot.fileCount) files, \(shown.scope.rawValue)")
         drawBar()
         guard !snapshot.isEmpty else {
-            showMessage(SidePanelParts.emptyState(title: read.emptyTitle ?? shown.scope.emptyTitle, detail: nil,
-                                                  glyph: "\u{E73E}"))
+            showMessage(SidePanelParts.emptyState(title: read.emptyTitle ?? shown.scope.emptyTitle, detail: nil, glyph: nil))
             return
         }
         message.child = nil
