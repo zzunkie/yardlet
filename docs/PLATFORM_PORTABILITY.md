@@ -676,7 +676,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   user's display languages (`GetUserPreferredUILanguages`), chooses the bundle's localization they name, and reads its
   `Localizable.strings` itself. A language chosen in Settings › General › Language (`AppLanguagePreference`) takes the
   place of Windows' at the next launch; `L10n` reads it from `UserDefaults.yardlet`, since Foundation would look for it
-  only in the standard preferences. The QA event log's `language:` line says which it chose.
+  only in the standard preferences. The QA event log's `language:` line says which it chose. While the
+  chosen language isn't the shown one, that row has the Mac's Relaunch: Yardlet quits as it does from the tray, asking
+  first while tasks work (`AppQuit.restart`), and starts itself again once its windows and its link window are gone
+  (`Platform/Windows/WindowsRelaunch.swift`); with a downloaded update, the update's own restart opens it.
 - **One copy per data folder.** On the Mac, opening Yardlet again brings the running app forward. Windows starts another
   process instead, which would write the same task index, run the same schedules and continue the same interrupted
   tasks as the first. So the first thing a start does after Velopack's hooks is claim its data folder

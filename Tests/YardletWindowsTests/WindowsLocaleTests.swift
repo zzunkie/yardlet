@@ -22,6 +22,15 @@ final class WindowsLocaleTests: XCTestCase {
             .format(date))
     }
 
+    func testOnlyAnotherLanguageNeedsARestart() throws {
+        let shown = try XCTUnwrap(L10n.shownLocalization).lowercased()
+        let named = AppLanguagePreference.availableCases.filter { $0 != .system }
+        XCTAssertTrue(named.contains { $0.rawValue.lowercased() == shown })
+        for language in named {
+            XCTAssertEqual(language.changesShownLanguage(), language.rawValue.lowercased() != shown, language.rawValue)
+        }
+    }
+
     func testAKoreanAgeReadsAsKorean() {
         let ago = RelativeTime.ago(date.addingTimeInterval(-46_800), relativeTo: date, locale: Locale(identifier: "ko-KR"))
         XCTAssertEqual(ago, "13시간 전")

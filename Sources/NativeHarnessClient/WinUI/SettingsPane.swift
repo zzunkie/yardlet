@@ -47,6 +47,10 @@ final class SettingsPane {
         get { general.onOfferUpdate }
         set { general.onOfferUpdate = newValue }
     }
+    var onRestart: () -> Void {
+        get { general.onRestart }
+        set { general.onRestart = newValue }
+    }
 
     init(model: AppModel, directory: RemoteHostDirectory, signIn: HarnessSignIn, updater: WindowsUpdater?,
          log: QAEventLog, windowHandle: @escaping @MainActor () -> UInt64, chosenHarness: @escaping @MainActor () -> HarnessKind?) {
@@ -230,6 +234,7 @@ final class GeneralSettings {
     let view = StackPanel()
     var onTrayPreferenceChange: () -> Void = {}
     var onOfferUpdate: () -> Void = {}
+    var onRestart: () -> Void = {}
     private let trayToggle = SettingsGroup.toggle(named: YardletSetting.showInMenuBar.title)
     private let activeCountToggle = SettingsGroup.toggle(named: YardletSetting.anonymousActiveCounts.title)
     private let updateToggle = SettingsGroup.toggle(named: YardletSetting.checkForUpdates.title)
@@ -242,6 +247,7 @@ final class GeneralSettings {
     private let terminal: CatalogSettingRows
     private var appPlaces: [String: FrameworkElement] = [:]
     private let checkButton = Button()
+    private let restartButton = Button()
     private var updateLine = TextBlock()
     private var isChecking = false
 
@@ -262,7 +268,7 @@ final class GeneralSettings {
                                      description: YardletSetting.showInMenuBar.detail, control: trayToggle).row
         let language = SettingsGroup.row(title: L10n.string("Language"),
                                          description: L10n.string("Applies the next time you open Yardlet"),
-                                         control: Self.languageChoice()).row
+                                         control: languageChoice()).row
         activeCountToggle.isOn = ActiveCountPreference.isOn()
         activeCountToggle.toggled.addHandler { [weak self] _, _ in
             guard let self, self.activeCountToggle.isOn != ActiveCountPreference.isOn() else { return }
@@ -398,17 +404,27 @@ final class GeneralSettings {
         }
     }
 
-    private static func languageChoice() -> Button {
+    private func languageChoice() -> FrameworkElement {
         let stored = (UserDefaults.yardlet.stringArray(forKey: AppLanguagePreference.key)?.first)
             .flatMap { code in AppLanguagePreference.availableCases.first { $0 != .system && code.hasPrefix($0.rawValue) } }
             ?? .system
-        return SettingsGroup.choice(named: L10n.string("Language"),
-                                    options: AppLanguagePreference.availableCases.map { ($0.rawValue, $0.title) },
-                                    selected: stored.rawValue) { value in
+        restartButton.content = L10n.string("Relaunch")
+        restartButton.visibility = stored.changesShownLanguage() ? .visible : .collapsed
+        restartButton.click.addHandler { [weak self] _, _ in self?.onRestart() }
+        let choice = SettingsGroup.choice(named: L10n.string("Language"),
+                                          options: AppLanguagePreference.availableCases.map { ($0.rawValue, $0.title) },
+                                          selected: stored.rawValue) { [weak self] value in
             guard let language = AppLanguagePreference(rawValue: value) else { return }
             AppLanguagePreference.store(language, in: .yardlet)
+            self?.restartButton.visibility = language.changesShownLanguage() ? .visible : .collapsed
             QAEventLog.shared.write("settings: language \(value)")
         }
+        let row = StackPanel()
+        row.orientation = .horizontal
+        row.spacing = 8
+        row.children.append(restartButton)
+        row.children.append(choice)
+        return row
     }
 }
 

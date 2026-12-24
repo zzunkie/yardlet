@@ -18,6 +18,7 @@ final class AppQuit {
     private var ending: CheckedContinuation<Bool, Never>?
     var onLeave: @MainActor () -> Void = {}
     var onEnd: @MainActor () -> Void = {}
+    private(set) var reopens = false
     var isLeaving: Bool { stage == .leaving || stage == .ended }
 
     init(model: AppModel, updater: WindowsUpdater?, owner: @escaping @MainActor () -> FrameworkElement?) {
@@ -33,6 +34,12 @@ final class AppQuit {
 
     func start() {
         ask({ await $0.askToQuit() }, else: { $0.leave() })
+    }
+
+    func restart() {
+        guard stage == .running else { return start() }
+        reopens = true
+        start()
     }
 
     func offerUpdate() {
@@ -93,6 +100,7 @@ final class AppQuit {
     }
 
     private func keepOpen() {
+        reopens = false
         settle { log.write("quit: kept open") }
     }
 
@@ -132,7 +140,9 @@ final class AppQuit {
     private func leave(_ restart: AppUpdateRestart = .none) {
         guard !isLeaving else { return }
         stage = .leaving
-        updater?.restart = restart
+        let updates = reopens && updater?.downloaded != nil
+        updater?.restart = updates ? .whileWatched : restart
+        reopens = reopens && !updates
         log.write("quit: leaving")
         onLeave()
         Task {

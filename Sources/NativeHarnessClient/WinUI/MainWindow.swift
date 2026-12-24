@@ -94,6 +94,7 @@ final class MainWindow {
     private var hasSavedForQuit = false
     var onTrayPreferenceChange: () -> Void = {}
     var onOfferUpdate: () -> Void = {}
+    var onRestart: () -> Void = {}
 
     init(model: AppModel, directory: RemoteHostDirectory, updater: WindowsUpdater? = nil) {
         self.model = model
@@ -1527,6 +1528,7 @@ final class MainWindow {
         pane.onRemoveHost = { [weak self] hostID in self?.forgetHost(hostID) }
         pane.onTrayPreferenceChange = { [weak self] in self?.onTrayPreferenceChange() }
         pane.onOfferUpdate = { [weak self] in self?.onOfferUpdate() }
+        pane.onRestart = { [weak self] in self?.onRestart() }
         settings = pane
         return pane
     }

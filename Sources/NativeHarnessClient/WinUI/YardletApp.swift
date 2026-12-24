@@ -55,7 +55,11 @@ final class YardletApp: XamlApplication {
         }
         self.updater = nil
         workActivity = nil
-        quit = nil
+        let quit = quit
+        MainActor.assumeIsolated {
+            if quit?.reopens == true { QAEventLog.shared.write("quit: opening again: \(WindowsRelaunch.open())") }
+        }
+        self.quit = nil
         self.tray = nil
         closeToTray = nil
         mainWindow = nil
@@ -98,6 +102,7 @@ final class YardletApp: XamlApplication {
                                             installUpdate: { [weak quit] in quit?.offerUpdate() },
                                             quit: { [weak quit] in quit?.start() })
             window.onOfferUpdate = { [weak quit] in quit?.offerUpdate() }
+            window.onRestart = { [weak quit] in quit?.restart() }
             quit.onLeave = { [weak window, weak tray, weak links] in
                 links?.remove()
                 window?.hideForQuit()
