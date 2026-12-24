@@ -1675,6 +1675,7 @@
 "%lld / %lld results" = "%lld / %lld件の結果";
 "%lld / %lld+ results" = "%lld / %lld+件の結果";
 "A shell command is already running" = "シェルコマンドはすでに実行中です";
+"Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again." = "Yardlet はすでに管理者権限で開いているため、ここからは前面に出せません。そのウインドウを使うか、そちらで Yardlet を終了してからもう一度開いてください。";
 "Working directory “%@” does not exist" = "作業ディレクトリ「%@」が存在しません";
 "Could not start %@" = "%@ を開始できませんでした";
 "The shell did not become ready within %lld seconds" = "シェルが %lld秒以内に準備完了になりませんでした";

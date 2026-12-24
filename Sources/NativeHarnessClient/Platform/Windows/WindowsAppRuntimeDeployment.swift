@@ -4,6 +4,7 @@ import WinSDK
 enum WindowsAppRuntimeDeployment {
     static let folderName = "WindowsAppRuntime"
     static let inventoryName = "MSIX.identities"
+    static let startLimit = 180
 
     struct Package: Equatable, Sendable {
         let file: String

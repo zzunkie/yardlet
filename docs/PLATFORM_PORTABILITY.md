@@ -597,6 +597,18 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `Localizable.strings` itself. A language chosen in Settings › General › Language (`AppLanguagePreference`) takes the
   place of Windows' at the next launch; `L10n` reads it from `UserDefaults.yardlet`, since Foundation would look for it
   only in the standard preferences. The QA event log's `language:` line says which it chose.
+- **One copy per data folder.** On the Mac, opening Yardlet again brings the running app forward. Windows starts another
+  process instead, which would write the same task index, run the same schedules and continue the same interrupted
+  tasks as the first. So the first thing a start does after Velopack's hooks is claim its data folder
+  (`Platform/Windows/WindowsSingleCopy.swift`): a named mutex the main thread keeps until the process ends, which
+  Windows gives to the next one also after a crash. When another copy has it, the start asks that copy to come forward
+  (`WM_COPYDATA` to its message-only window, the way a link is handed over) and ends. A copy that is still starting or
+  closing has no such window: the start waits for it, and goes on by itself once that copy has ended. When nothing
+  answers for four minutes, longer than a first start may take to put the Windows App Runtime in place, or the window
+  is there and does not answer for ten seconds, the app opens anyway and says so in its log, so a stuck process never
+  keeps a person out. A copy that runs with administrator rights can't be reached from a normal start, which Windows
+  refuses the mutex: if that copy doesn't end within ten seconds, the start says so in a message and ends. Copies with
+  another data folder (`LOCALAPPDATA`), as the checks use, are left alone.
 - **Time zone.** Foundation on Windows names the current time zone from `GetTimeZoneInformation`'s `StandardName`
   (confirmed in swift-foundation's source), which Windows writes in its display language, while ICU maps only the
   zone's registry name (`Korea Standard Time`); on a Korean Windows `TimeZone.current` was GMT, and a chat started at
@@ -741,7 +753,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`HKCU\Software\Classes\yardlet-remote`, the executable with the link as its argument) as the app starts: an
   installed app always, a build run from elsewhere only when nothing else is registered. Windows starts a second
   process for a link; before the Windows App Runtime starts, it finds the running app's message-only window (class
-  `YardletLinkWindow`), hands it the link with `WM_COPYDATA`, lets it come forward and ends. The running app passes a
+  `YardletLinkWindow`, titled with the data folder), hands it the link with `WM_COPYDATA`, lets it come forward and
+  ends. The running app passes a
   sign-in's answer to `RemoteControlService.receiveSignInCallback(_:)` and shows Settings › Remote, and puts a pairing
   link in Connect to a Mac's field without connecting, as the Mac does: the person chooses Connect, so a link a page
   opens never pairs on its own. With no app running, the new process starts as usual and takes the link itself, and
@@ -961,13 +974,15 @@ automatic lookup.
 
 In the app (`Platform/Windows/WindowsUpdates.swift`), the library is looked for in the executable's folder alone, with
 its dependencies from System32, so a build run from its build folder has none and runs as before. Velopack's start
-runs first, before the Windows App Runtime (`XamlApplication.willStart()`): it answers an installer's hook (installed,
+runs before the Windows App Runtime (`XamlApplication.willStart()`): it answers an installer's hook (installed,
 updated, replaced, about to be removed) and ends the process, as Setup.exe and Update.exe wait for it to, after the
 install and update hooks have put the Windows App Runtime's packages in place within the time Velopack gives them
 (25 of the install hook's 30 seconds, 12 of the update hook's 15), and the uninstall hook has let go of the app's
-notifications (45 of its 60 seconds); it
-puts in an update downloaded earlier that is not yet in place and opens the app again; and it gives the process the
-AppUserModelID of the app's shortcut (`velopack.YardletApp`). An installed app whose package names a feed then does
+notifications (45 of its 60 seconds). A hook is answered before anything else; any other start claims the data folder
+first, and only the copy that has it lets Velopack put in an update downloaded earlier that is not yet in place and
+open the app again: for that, Velopack ends every process of the installed app, a copy with working tasks too.
+Velopack's start also gives the process the AppUserModelID of the app's shortcut (`velopack.YardletApp`). An installed
+app whose package names a feed then does
 what Sparkle does on the Mac: it looks for an update when it opens and every four hours, unless Settings › General ›
 "Automatically check for updates" is off (`YardletChecksForUpdates`), downloads one in the background,
 and once it quits (Quit Yardlet in its notification area menu, or closing its window while that icon is off), hands

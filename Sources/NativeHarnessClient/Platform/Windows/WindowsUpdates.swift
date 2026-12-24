@@ -113,7 +113,11 @@ final class WindowsUpdater {
 enum VelopackStart {
     static let appUserModelID = "velopack.YardletApp"
 
-    static func run() {
+    static func isHook(_ arguments: [String]) -> Bool {
+        arguments.dropFirst().first?.lowercased().hasPrefix("--veloapp-") == true
+    }
+
+    static func run(appliesWaitingUpdate: Bool) {
         guard let library = VelopackLibrary.shared else { return }
         library.setHookAfterInstall { _, _ in VelopackStart.deployRuntime(within: 25) }
         library.setHookAfterUpdate { _, _ in VelopackStart.deployRuntime(within: 12) }
@@ -124,6 +128,7 @@ enum VelopackStart {
                 executableFolder: Bundle.main.executableURL?.deletingLastPathComponent()))
             QAEventLog.append("startup entry: \(WindowsStartupEntry(command: "").remove() ? "removed" : "not removed")")
         }
+        library.setAutoApplyOnStartup(appliesWaitingUpdate)
         library.appRun(nil)
     }
 
@@ -230,8 +235,10 @@ final class VelopackLibrary: @unchecked Sendable {
     typealias LastError = @convention(c) (UnsafeMutablePointer<CChar>?, Int) -> Int
     typealias Hook = @convention(c) (Pointer?, UnsafePointer<CChar>?) -> Void
     typealias SetHook = @convention(c) (Hook?) -> Void
+    typealias SetFlag = @convention(c) (Bool) -> Void
 
     let appRun: Free
+    let setAutoApplyOnStartup: SetFlag
     let setHookAfterInstall: SetHook
     let setHookAfterUpdate: SetHook
     let setHookBeforeUninstall: SetHook
@@ -260,6 +267,7 @@ final class VelopackLibrary: @unchecked Sendable {
             GetProcAddress(module, name).map { unsafeBitCast($0, to: F.self) }
         }
         guard let appRun = load("vpkc_app_run", as: Free.self),
+              let setAutoApplyOnStartup = load("vpkc_app_set_auto_apply_on_startup", as: SetFlag.self),
               let setHookAfterInstall = load("vpkc_app_set_hook_after_install", as: SetHook.self),
               let setHookAfterUpdate = load("vpkc_app_set_hook_after_update", as: SetHook.self),
               let setHookBeforeUninstall = load("vpkc_app_set_hook_before_uninstall", as: SetHook.self),
@@ -279,6 +287,7 @@ final class VelopackLibrary: @unchecked Sendable {
               let getLastError = load("vpkc_get_last_error", as: LastError.self)
         else { return nil }
         self.appRun = appRun
+        self.setAutoApplyOnStartup = setAutoApplyOnStartup
         self.setHookAfterInstall = setHookAfterInstall
         self.setHookAfterUpdate = setHookAfterUpdate
         self.setHookBeforeUninstall = setHookBeforeUninstall

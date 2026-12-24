@@ -1675,6 +1675,7 @@
 "%lld / %lld results" = "%lld/%lld개의 결과";
 "%lld / %lld+ results" = "결과 %lld / %lld+개";
 "A shell command is already running" = "셸 명령이 이미 실행 중입니다";
+"Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again." = "Yardlet이 이미 관리자 권한으로 열려 있어 여기에서는 앞으로 가져올 수 없습니다. 열려 있는 창을 쓰거나, 그 창에서 Yardlet을 종료한 뒤 다시 여세요.";
 "Working directory “%@” does not exist" = "작업 폴더 “%@”가 없습니다";
 "Could not start %@" = "%@을(를) 시작하지 못했습니다";
 "The shell did not become ready within %lld seconds" = "셸이 %lld초 안에 준비되지 않았습니다";

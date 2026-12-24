@@ -1675,6 +1675,7 @@
 "%lld / %lld results" = "%lld / %lld 个结果";
 "%lld / %lld+ results" = "%lld / %lld+ 个结果";
 "A shell command is already running" = "已有 Shell 命令正在运行";
+"Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again." = "Yardlet 已经以管理员权限打开，因此无法从这里将它调到前台。请使用它的窗口，或在那里退出 Yardlet 后再重新打开。";
 "Working directory “%@” does not exist" = "工作目录“%@”不存在";
 "Could not start %@" = "无法启动 %@";
 "The shell did not become ready within %lld seconds" = "Shell 未在 %lld 秒内就绪";

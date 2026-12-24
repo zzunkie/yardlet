@@ -19,23 +19,30 @@ final class YardletApp: XamlApplication {
 
     override class func willStart() {
         let timeZone = WindowsTimeZone.adopt()
-        VelopackStart.run()
-        if let link = WindowsLinkProtocol.link(in: CommandLine.arguments), WindowsLinkForwarding.forward(link) {
+        if VelopackStart.isHook(CommandLine.arguments) { VelopackStart.run(appliesWaitingUpdate: false) }
+        let start = WindowsSingleCopy.start(link: WindowsLinkProtocol.link(in: CommandLine.arguments))
+        if start == .handedOver { ExitProcess(0) }
+        if start == .administratorsCopy {
+            if let note = start.note { QAEventLog.append(note) }
+            WindowsSingleCopy.tellOfAdministratorsCopy()
             ExitProcess(0)
         }
-        MainActor.assumeIsolated { QAEventLog.shared.write(timeZone) }
-        let note = WindowsAppRuntimeDeployment.ensure(within: 180)
+        VelopackStart.run(appliesWaitingUpdate: start == .only)
+        MainActor.assumeIsolated {
+            QAEventLog.shared.write(timeZone)
+            if let note = start.note { QAEventLog.shared.write(note) }
+        }
+        let note = WindowsAppRuntimeDeployment.ensure(within: WindowsAppRuntimeDeployment.startLimit)
         MainActor.assumeIsolated { QAEventLog.shared.write(note) }
     }
 
     override func shutDown(exitCode: Int32) {
-        let (updater, tray) = (updater, tray)
+        let (updater, tray, links) = (updater, tray, links)
         MainActor.assumeIsolated {
+            links?.remove()
             tray?.remove()
             updater?.applyOnExit()
         }
-        let links = links
-        MainActor.assumeIsolated { links?.remove() }
         self.links = nil
         let activeCounter = activeCounter
         MainActor.assumeIsolated { activeCounter?.stop() }
@@ -74,13 +81,15 @@ final class YardletApp: XamlApplication {
             let executable = Bundle.main.executableURL
             QAEventLog.shared.write(WindowsLinkProtocol.register(
                 executable: executable, replacing: WindowsUpdater.feed(besides: executable) != nil))
-            let links = WindowsLinkReceiver { [weak window] link in window?.receive(link) }
+            let links = WindowsLinkReceiver(open: { [weak model] in model?.bringForwardFromMenuBar() },
+                                            receive: { [weak window] link in window?.receive(link) })
             if let link = WindowsLinkProtocol.link(in: CommandLine.arguments) { window.receive(link) }
             directory.startAutoConnect()
             let handle = HWND(bitPattern: UInt(window.windowHandle))
             attention.mainWindow = handle
             attention.onBringForward = { [weak window] in window?.cameForward() }
-            let tray = WindowsTrayIcon.live(model: model) { [weak window] in
+            let tray = WindowsTrayIcon.live(model: model) { [weak window, weak links] in
+                links?.remove()
                 window?.close()
                 PostQuitMessage(0)
             }

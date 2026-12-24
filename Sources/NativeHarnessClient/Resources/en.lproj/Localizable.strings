@@ -1742,6 +1742,7 @@
 "%lld / %lld results" = "%lld / %lld results";
 "%lld / %lld+ results" = "%lld / %lld+ results";
 "A shell command is already running" = "A shell command is already running";
+"Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again." = "Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again.";
 "Working directory “%@” does not exist" = "Working directory “%@” does not exist";
 "Could not start %@" = "Could not start %@";
 "The shell did not become ready within %lld seconds" = "The shell did not become ready within %lld seconds";
