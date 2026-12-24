@@ -194,6 +194,7 @@ enum WindowsTheme {
     private static func apply(dark: Bool) {
         isDark = dark
         for color in colors { color.apply(dark: dark) }
+        PackagedImage.showTheme(dark: dark)
         onChange?()
         QAEventLog.shared.write("theme: \(dark ? "dark" : "light")")
     }

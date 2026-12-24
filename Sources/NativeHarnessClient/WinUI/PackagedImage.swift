@@ -7,8 +7,9 @@ import WinUI
 enum PackagedImage {
     private static var bitmaps: [String: BitmapImage?] = [:]
     private static var icons: [Data: BitmapImage] = [:]
+    private static var pairs: [(bitmap: BitmapImage, light: URL, dark: URL, showsDark: Bool)] = []
 
-    static func bitmap(named name: String, subdirectory: String? = nil) -> BitmapImage? {
+    static func bitmap(named name: String, dark darkName: String? = nil, subdirectory: String? = nil) -> BitmapImage? {
         let key = (subdirectory.map { $0 + "/" } ?? "") + name
         if let known = bitmaps[key] { return known }
         guard let file = file(named: name, subdirectory: subdirectory) else {
@@ -17,8 +18,23 @@ enum PackagedImage {
         }
         let bitmap = BitmapImage()
         bitmaps[key] = bitmap
-        Task { await read(file, into: bitmap) }
+        let dark = darkName.flatMap { self.file(named: $0, subdirectory: subdirectory) }
+        let isDark = WindowsTheme.isDark
+        if let dark { pairs.append((bitmap, file, dark, isDark)) }
+        let first = isDark ? dark ?? file : file
+        Task { await read(first, into: bitmap) }
         return bitmap
+    }
+
+    static func showTheme(dark isDark: Bool) {
+        for index in pairs.indices where pairs[index].showsDark != isDark {
+            pairs[index].showsDark = isDark
+            let pair = pairs[index]
+            Task {
+                guard WindowsTheme.isDark == isDark else { return }
+                await read(isDark ? pair.dark : pair.light, into: pair.bitmap)
+            }
+        }
     }
 
     static func thumbnail(of file: URL, height: Int32) -> BitmapImage {
