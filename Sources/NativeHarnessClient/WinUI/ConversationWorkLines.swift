@@ -9,6 +9,7 @@ struct ConversationLineContext {
     let choices: ConversationDisclosureChoices
     let links: ConversationLinks
     let connectorViews: ConnectorViewHost?
+    var agents: ConversationAgentActions?
 }
 
 @MainActor
@@ -234,7 +235,10 @@ enum ConversationWorkLines {
         let actions = copyDetails(item.copyDetails)
         switch item.kind {
         case let .command(command):
-            return commandLine(item, command, context: context, startsOpen: startsOpen, actions: actions, record: record)
+            let controls = CommandLineControls.make(item, command, context: context)
+            let line = commandLine(item, command, context: context, startsOpen: startsOpen,
+                                   actions: (controls?.buttons ?? []) + runInTerminal(command, context) + actions, record: record)
+            return controls?.under(line) ?? line
         case let .fileChange(change):
             return fileChangeLine(item, change, context: context, startsOpen: startsOpen, actions: actions, record: record)
         case let .tool(tool):
@@ -447,19 +451,37 @@ enum ConversationWorkLines {
         return mark
     }
 
+    private static func runInTerminal(_ command: ConversationCommand, _ context: ConversationLineContext) -> [UIElement] {
+        guard let run = context.links.runInTerminal, let command = AgentCommandInTerminal(command),
+              !command.needsBash || WindowsGitBash.installed != nil else { return [] }
+        return [markButton(mark(ConversationStyle.Glyph.terminal), title: L10n.string("Run in terminal")) {
+            let terminal = ShellLaunchEnvironment.userLoginShell().executable
+            if let text = command.text(bash: WindowsGitBash.installed, terminal: terminal) { run(text) }
+        }]
+    }
+
     static func copyDetails(_ details: String?) -> [UIElement] {
         guard let details else { return [] }
-        let mark = ConversationStyle.icon(ConversationStyle.Glyph.copy, size: 11, brush: WindowsTheme.tertiaryText.brush)
+        let mark = mark(ConversationStyle.Glyph.copy)
+        return [markButton(mark, title: L10n.string("Copy item details")) {
+            if ConversationStyle.copy(details) { mark.glyph = ConversationStyle.Glyph.check }
+        }]
+    }
+
+    static func mark(_ glyph: String) -> FontIcon {
+        let mark = ConversationStyle.icon(glyph, size: 11, brush: WindowsTheme.tertiaryText.brush)
+        mark.horizontalAlignment = .center
+        return mark
+    }
+
+    static func markButton(_ mark: FontIcon, title: String, action: @escaping @MainActor () -> Void) -> Button {
         let frame = Border()
         frame.width = 22
         frame.height = 22
         frame.child = mark
-        mark.horizontalAlignment = .center
-        let button = ConversationStyle.plainButton(frame, name: L10n.string("Copy item details")) {
-            if ConversationStyle.copy(details) { mark.glyph = ConversationStyle.Glyph.check }
-        }
+        let button = ConversationStyle.plainButton(frame, name: title, action: action)
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        try? ToolTipService.setToolTip(button, L10n.string("Copy item details"))
-        return [button]
+        try? ToolTipService.setToolTip(button, title)
+        return button
     }
 }

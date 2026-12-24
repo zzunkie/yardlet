@@ -89,6 +89,10 @@ enum CodexShellCommand {
         return powerShellScript(of: command)
     }
 
+    static func namesUnixShell(_ command: String) -> Bool {
+        shells.contains { command.hasPrefix($0 + " -lc ") }
+    }
+
     private static func powerShellScript(of command: String) -> String? {
         guard let (shell, options) = leadingWord(command[...]),
               powerShells.contains(shell.split(whereSeparator: { $0 == "\\" || $0 == "/" }).last?.lowercased() ?? "") else {

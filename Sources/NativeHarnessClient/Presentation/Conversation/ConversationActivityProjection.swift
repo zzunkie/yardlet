@@ -78,7 +78,8 @@ enum ConversationActivityProjection {
             description: isShellCall
                 ? ClaudeToolArguments(tool: activity.kind, input: activity.input, lead: activity.detail)["description"]
                 : activity.title,
-            task: activity.subtask.map { ConversationCommandTask(activityID: activity.id, reference: $0) }
+            task: activity.subtask.map { ConversationCommandTask(activityID: activity.id, reference: $0) },
+            shell: activity.kind == "PowerShell" ? .powerShell : .bash
         )
     }
 

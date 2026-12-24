@@ -484,8 +484,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (Ctrl+Shift+L) puts the selection in the message box. Agents read the task's tabs with `read_terminal` while Settings › General ›
   "Share the terminal with agents" is on. A code block marked as PowerShell offers Run in terminal; one marked for a
   Unix shell offers it only when each line is a plain call of a common tool, as an unmarked one does on the Mac
-  (`TerminalCodeBlockCommand`). Not there yet: Run in terminal on a command a harness ran, the terminal's place beside
-  the conversation, and a host's terminals.
+  (`TerminalCodeBlockCommand`). A command an agent ran offers it too: the script of a PowerShell command goes in as it
+  is, and one written for Bash goes through Git Bash unless PowerShell reads it the same way
+  (`Platform/Windows/AgentCommandInTerminal.swift`). While Claude Code runs a command, its line also has the Mac's
+  buttons to stop it or to move it to the background. Not there yet: a host's terminals.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,

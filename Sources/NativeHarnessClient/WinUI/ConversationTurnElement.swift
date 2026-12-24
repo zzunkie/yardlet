@@ -88,7 +88,7 @@ final class ConversationTurnElement {
 
     private var lineContext: ConversationLineContext {
         ConversationLineContext(harness: context.harness, workspaceURL: context.workspaceURL, choices: choices, links: context.links,
-                                connectorViews: context.connectorViews)
+                                connectorViews: context.connectorViews, agents: context.agents)
     }
 
     private func draw() {

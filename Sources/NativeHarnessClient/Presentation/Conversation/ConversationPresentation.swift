@@ -584,6 +584,12 @@ struct ConversationCommand: Equatable, Sendable {
     var actions: [ConversationCommandAction] = []
     var description: String? = nil
     var task: ConversationCommandTask? = nil
+    var shell: ConversationCommandShell? = nil
+}
+
+enum ConversationCommandShell: Equatable, Sendable {
+    case bash
+    case powerShell
 }
 
 struct ConversationCommandTask: Equatable, Sendable {
