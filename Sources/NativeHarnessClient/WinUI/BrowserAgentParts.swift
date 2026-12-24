@@ -9,19 +9,25 @@ final class BrowserAgentHold {
     let view = Grid()
     var takeControl: @MainActor () -> Void = {}
     private let edge = Grid()
+    private let aura = Grid()
     private let frame = Border()
+    private let settings = UWP.UISettings()
+    private var isBreathing = false
+    private var followsWindow = false
     private let pill = Border()
     private let raised = Grid()
     private let shadow = CardShadow(cornerRadius: BrowserAgentHold.pillHeight / 2, fill: WindowsTheme.elevated, look: .pill)
     private let words = ComposerParts.label(L10n.string("The agent is using this tab"), color: WindowsTheme.text)
     private static let pillHeight: Double = 34
+    private static let breath: Int64 = 44_000_000
     private var answering: Task<Void, Never>?
 
     init() {
         view.background = SidebarStyle.clear
         view.visibility = .collapsed
         edge.isHitTestVisible = false
-        for part in BrowserAgentGlow.lines() + [frame] { edge.children.append(part) }
+        for part in BrowserAgentGlow.lines() { aura.children.append(part) }
+        for part in [aura, frame] as [FrameworkElement] { edge.children.append(part) }
         view.children.append(edge)
         let mark = Border()
         mark.width = 24
@@ -46,6 +52,7 @@ final class BrowserAgentHold {
         raised.margin = Thickness(left: 12, top: 0, right: 12, bottom: 16)
         raised.horizontalAlignment = .center
         raised.verticalAlignment = .bottom
+        raised.scaleTransition = Vector3Transition()
         for part in [shadow.view, pill] as [FrameworkElement] { raised.children.append(part) }
         try? AutomationProperties.setName(view, L10n.string("The agent is using this tab"))
         view.children.append(raised)
@@ -58,6 +65,31 @@ final class BrowserAgentHold {
         view.sizeChanged.addHandler { [weak self] _, args in
             self?.fit(Double(args?.newSize.width ?? 0))
         }
+        view.loaded.addHandler { [weak self] _, _ in self?.breathe() }
+        view.onLeavingPage { [weak self] in self?.breathe() }
+    }
+
+    private func followWindow() {
+        guard !followsWindow, let root = view.xamlRoot else { return }
+        followsWindow = true
+        root.changed.addHandler { [weak self] _, _ in self?.breathe() }
+    }
+
+    private func breathe() {
+        let isHeld = view.visibility == .visible && view.isLoaded
+        if isHeld { followWindow() }
+        let moves = isHeld && view.xamlRoot?.isHostVisible == true && settings.animationsEnabled
+        guard moves != isBreathing, let visual = try? ElementCompositionPreview.getElementVisual(aura) else { return }
+        isBreathing = moves
+        guard moves, let breathing = try? visual.compositor?.createScalarKeyFrameAnimation() else {
+            try? visual.stopAnimation("Opacity")
+            visual.opacity = 1
+            return
+        }
+        for (place, opacity) in [(0, 1), (0.5, 0.6), (1, 1)] as [(Float, Float)] { try? breathing.insertKeyFrame(place, opacity) }
+        breathing.duration = TimeSpan(duration: Self.breath)
+        breathing.iterationBehavior = .forever
+        try? visual.startAnimation("Opacity", breathing)
     }
 
     private func fit(_ width: Double) {
@@ -69,6 +101,7 @@ final class BrowserAgentHold {
         guard isHeld != (view.visibility == .visible) else { return }
         view.visibility = isHeld ? .visible : .collapsed
         if !isHeld { settle() }
+        breathe()
     }
 
     func answer() {
@@ -96,6 +129,9 @@ final class BrowserAgentHold {
         pill.borderBrush = accent
         let ring: Double = isAnswering ? 2 : 1
         pill.borderThickness = Thickness(left: ring, top: ring, right: ring, bottom: ring)
+        let scale: Float = isAnswering && settings.animationsEnabled ? 1.04 : 1
+        raised.centerPoint = Vector3(x: Float(raised.actualWidth / 2), y: Float(raised.actualHeight / 2), z: 0)
+        raised.scale = Vector3(x: scale, y: scale, z: 1)
     }
 }
 
