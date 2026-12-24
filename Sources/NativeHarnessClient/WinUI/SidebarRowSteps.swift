@@ -18,6 +18,16 @@ enum SidebarRowSteps {
         return rows[(next + rows.count) % rows.count]
     }
 
+    @MainActor private static var stepped: ListViewItem?
+
+    @MainActor static var holdsKeyboard: Bool { stepped?.focusState == .keyboard }
+
+    @MainActor
+    static func step(to row: ListViewItem) {
+        stepped = row
+        _ = try? row.focus(.keyboard)
+    }
+
     @MainActor
     static func follow(_ panel: UIElement, lists: @escaping @MainActor () -> [SidebarList]) {
         panel.previewKeyDown.addHandler { _, args in
@@ -34,6 +44,30 @@ enum SidebarRowSteps {
                 return
             }
         }
+    }
+}
+
+@MainActor
+struct SidebarHeldRow {
+    private let key: String
+    private let index: Int
+    private let state: FocusState
+
+    init?(in lists: [SidebarList]) {
+        let rows = lists.flatMap(\.listed)
+        guard let index = rows.firstIndex(where: { $0.view.focusState != .unfocused }) else { return nil }
+        self.index = index
+        key = rows[index].key
+        state = rows[index].view.focusState
+    }
+
+    func restore(in lists: [SidebarList]) {
+        let rows = lists.flatMap(\.listed)
+        guard let last = rows.last else { return }
+        let row = (rows.first { $0.key == key } ?? (rows.indices.contains(index) ? rows[index] : last)).view
+        guard row.focusState == .unfocused else { return }
+        try? row.updateLayout()
+        _ = try? row.focus(state)
     }
 }
 

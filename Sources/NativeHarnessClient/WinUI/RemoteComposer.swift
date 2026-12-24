@@ -91,7 +91,9 @@ final class RemoteComposer {
 
     private func make() {
         let field = card.field
-        field.loaded.addHandler { [weak self] _, _ in self?.focus() }
+        field.loaded.addHandler { [weak self] _, _ in
+            if !SidebarRowSteps.holdsKeyboard { self?.focus() }
+        }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
         typing.keep = { [weak self] in self?.keepTyped() }
         field.gotFocus.addHandler { [weak self] _, _ in self?.showCommands() }

@@ -562,7 +562,9 @@ final class TaskSidebar {
                 self.follow()
             }
         }
+        let held = SidebarHeldRow(in: [places] + visibleLists)
         draw(drawing)
+        held?.restore(in: [places] + visibleLists)
     }
 
     private func read() -> Drawing {

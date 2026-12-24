@@ -177,6 +177,8 @@ final class SidebarList {
         return rows.indices.contains(index) ? rows[index].view : nil
     }
 
+    var listed: [(key: String, view: ListViewItem)] { zip(keys, rows).map { ($0, $1.view) } }
+
     func index(of row: ListViewItem) -> Int? {
         let index = Int((try? view.indexFromContainer(row)) ?? -1)
         return keys.indices.contains(index) ? index : nil
@@ -184,7 +186,7 @@ final class SidebarList {
 
     func step(to index: Int) {
         guard rows.indices.contains(index) else { return }
-        _ = try? rows[index].view.focus(.keyboard)
+        SidebarRowSteps.step(to: rows[index].view)
         if !stepsPast.contains(keys[index]) { view.selectedIndex = Int32(index) }
     }
 
