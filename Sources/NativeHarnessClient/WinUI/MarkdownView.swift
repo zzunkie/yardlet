@@ -127,7 +127,7 @@ enum MarkdownView {
                 codeBlock(language: "mermaid", code: code, at: place, action: back, findIsHere: findIsHere)
             }
         case let .table(headers, rows, alignments):
-            return table(headers: headers, rows: rows, alignments: alignments, tone: tone, at: place)
+            return table(AnswerTable(headers: headers, rows: rows, alignments: alignments), tone: tone, at: place)
         case .divider:
             let rule = Border()
             rule.height = 1
@@ -239,8 +239,37 @@ enum MarkdownView {
 
     private static let tableInset: Double = 10
 
-    private static func table(headers: [TranscriptInlineContent], rows: [[TranscriptInlineContent]],
-                              alignments: [TranscriptTableAlignment], tone: ConversationStyle.Tone, at place: Place) -> UIElement {
+    private static func table(_ table: AnswerTable, tone: ConversationStyle.Tone, at place: Place) -> UIElement {
+        let (grid, sizes) = cells(of: table, tone: tone, at: place)
+        let scroller = ScrollViewer()
+        scroller.horizontalScrollBarVisibility = .auto
+        scroller.horizontalScrollMode = .enabled
+        scroller.verticalScrollBarVisibility = .disabled
+        scroller.verticalScrollMode = .disabled
+        scroller.content = grid
+        scroller.sizeChanged.addHandler { _, change in
+            guard let change, change.newSize.width != change.previousSize.width else { return }
+            fit(grid, sizes: sizes, into: CGFloat(change.newSize.width))
+        }
+        let card = Border()
+        card.background = WindowsTheme.subtleFill.brush
+        card.borderBrush = WindowsTheme.separator.brush
+        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        card.cornerRadius = ConversationStyle.corners(8)
+        card.child = scroller
+        return table.actions(on: card, links: place.links)
+    }
+
+    static func wide(_ table: AnswerTable, links: ConversationLinks) -> Grid {
+        let (grid, sizes) = cells(of: table, tone: .primary, at: Place(links: links))
+        for (column, width) in zip(grid.columnDefinitions, sizes.content) {
+            column?.width = GridLength(value: Double(min(width, 520)), gridUnitType: .pixel)
+        }
+        return grid
+    }
+
+    private static func cells(of table: AnswerTable, tone: ConversationStyle.Tone, at place: Place) -> (Grid, TableSizes) {
+        let (headers, rows, alignments) = (table.headers, table.rows, table.alignments)
         let grid = Grid()
         grid.padding = Thickness(left: tableInset, top: tableInset, right: tableInset, bottom: tableInset)
         grid.columnSpacing = Double(TranscriptTableWidths.columnSpacing)
@@ -280,23 +309,7 @@ enum MarkdownView {
                 grid.children.append(holder)
             }
         }
-        let scroller = ScrollViewer()
-        scroller.horizontalScrollBarVisibility = .auto
-        scroller.horizontalScrollMode = .enabled
-        scroller.verticalScrollBarVisibility = .disabled
-        scroller.verticalScrollMode = .disabled
-        scroller.content = grid
-        scroller.sizeChanged.addHandler { _, change in
-            guard let change, change.newSize.width != change.previousSize.width else { return }
-            fit(grid, sizes: sizes, into: CGFloat(change.newSize.width))
-        }
-        let card = Border()
-        card.background = WindowsTheme.subtleFill.brush
-        card.borderBrush = WindowsTheme.separator.brush
-        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        card.cornerRadius = ConversationStyle.corners(8)
-        card.child = scroller
-        return card
+        return (grid, sizes)
     }
 
     private static func fit(_ table: Grid, sizes: TableSizes, into width: CGFloat) {

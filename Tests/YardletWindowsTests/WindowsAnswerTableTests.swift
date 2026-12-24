@@ -1,0 +1,35 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+final class WindowsAnswerTableTests: XCTestCase {
+    func testACopiedTableIsAlsoHTMLWithItsPlacesInBytes() throws {
+        let table = "<table><tr><td>표 하나</td></tr></table>"
+        let document = ClipboardHTML.document(table)
+        let bytes = Array(document.utf8)
+        func place(_ name: String) throws -> Int {
+            let line = try XCTUnwrap(document.components(separatedBy: "\r\n").first { $0.hasPrefix(name + ":") })
+            return try XCTUnwrap(Int(line.dropFirst(name.count + 1)))
+        }
+        let inside = try bytes[place("StartFragment")..<place("EndFragment")]
+        XCTAssertEqual(String(decoding: inside, as: UTF8.self), table)
+        let page = try String(decoding: bytes[place("StartHTML")..<place("EndHTML")], as: UTF8.self)
+        XCTAssertTrue(page.hasPrefix("<html>"))
+        XCTAssertTrue(page.hasSuffix("</html>"))
+        XCTAssertEqual(try place("EndHTML"), bytes.count)
+    }
+
+    @MainActor
+    func testAColumnWithoutANameIsCalledByItsNumber() {
+        let table = DelimitedFilePreview(headers: ["name", ""], rows: [["a", "b", "c"]])
+        XCTAssertEqual((0..<table.columnCount).map { FileTableCells.title(of: table, column: $0) },
+                       ["name", L10n.format("Column %d", 2), L10n.format("Column %d", 3)])
+    }
+
+    func testAPressIsReadAsTheCellItLandedOn() {
+        XCTAssertEqual(FileTableCells.index(at: 0, in: [10, 20]), 0)
+        XCTAssertEqual(FileTableCells.index(at: 10, in: [10, 20]), 1)
+        XCTAssertNil(FileTableCells.index(at: 30, in: [10, 20]))
+        XCTAssertNil(FileTableCells.index(at: -1, in: [10, 20]))
+    }
+}

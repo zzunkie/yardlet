@@ -190,9 +190,10 @@ enum ConversationStyle {
     }
 
     @discardableResult
-    static func copy(_ text: String) -> Bool {
+    static func copy(_ text: String, html: String? = nil) -> Bool {
         let package = DataPackage()
         guard (try? package.setText(text)) != nil else { return false }
+        if let html { try? package.setHtmlFormat(ClipboardHTML.document(html)) }
         return (try? Clipboard.setContentWithOptions(package, ClipboardContentOptions())) == true
     }
 

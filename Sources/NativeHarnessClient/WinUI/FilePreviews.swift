@@ -138,14 +138,13 @@ enum FilePreviews {
             column.maxWidth = 320
             grid.columnDefinitions.append(column)
         }
-        func add(_ words: String, row: Int, column: Int, isHeader: Bool) {
+        let cells = FileTableCells(table)
+        func add(_ words: FrameworkElement, row: Int, column: Int) {
             let cell = Border()
             cell.padding = Thickness(left: 6, top: 4, right: 12, bottom: 4)
             cell.borderBrush = WindowsTheme.separator.brush
             cell.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
-            let text = ConversationStyle.text(words, size: 12, semibold: isHeader, wraps: false)
-            if words.count > 40 { try? ToolTipService.setToolTip(text, words) }
-            cell.child = text
+            cell.child = words
             try? Grid.setRow(cell, Int32(row))
             try? Grid.setColumn(cell, Int32(column))
             grid.children.append(cell)
@@ -156,15 +155,13 @@ enum FilePreviews {
             grid.rowDefinitions.append(row)
         }
         addRow()
-        for column in 0..<table.columnCount {
-            add(table.headers.indices.contains(column) ? table.headers[column] : "", row: 0, column: column, isHeader: true)
-        }
+        for column in 0..<table.columnCount { add(cells.header(column), row: 0, column: column) }
+        FileTableCells.offerCopy(on: grid, of: cells)
+        grid.background = ConversationStyle.clear.brush
         page.children.append(grid)
         extend(page, by: max(10, min(rowsAtOnce, 4_000 / table.columnCount)), of: table.rows.count) { index in
             addRow()
-            for column in 0..<table.columnCount {
-                add(table.cell(row: index, column: column), row: index + 1, column: column, isHeader: false)
-            }
+            for (column, words) in cells.row(index).enumerated() { add(words, row: index + 1, column: column) }
         }
         return page
     }
