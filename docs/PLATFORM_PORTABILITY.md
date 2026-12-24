@@ -285,7 +285,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   rounded card at most as wide as the conversation, its text above a bottom row with the task's session controls
   (the mode or Codex's Plan indicator, the permissions and the model menu, from `ComposerSessionOptionsProjection`,
   `WinUI/ComposerOptionChips.swift`; the model in Windows' own menu, the mode and the permissions with each choice's
-  explanation under it as the Mac shows them, `WinUI/ComposerChoicesFlyout.swift`), the context ring where the harness reports its window,
+  explanation under it as the Mac shows them, `WinUI/ComposerChoicesFlyout.swift`; while a menu's choices are read, a
+  spinner stands where it opens, then the menu, or Models unavailable with Retry, and nothing opens once it is closed,
+  `WinUI/ComposerWaitFlyout.swift`), the context ring where the harness reports its window,
   and Send, which Stop replaces while the turn runs and which stops it through the harness's own cancel
   (`AppModel.interrupt`). When the card is too narrow for one row, the controls on the right move to a second row, in
   New task's composer as in a task's. The card casts the Mac's two shadows (`WinUI/CardShadow.swift`), deeper while its text has the focus,

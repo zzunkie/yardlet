@@ -170,6 +170,7 @@ final class RemoteComposer {
         }
         drafts.save()
         self.taskID = taskID
+        chips.leaveTask()
         shown = nil
         shownDraftNotice = nil
         hostNotice = nil

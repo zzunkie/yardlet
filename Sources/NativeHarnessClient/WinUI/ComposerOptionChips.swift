@@ -13,15 +13,34 @@ final class ComposerOptionChips {
     var host: () -> FrameworkElement? = { nil }
     var confirm: ((ComposerPermissionSlot.Confirmation, @escaping @MainActor () -> Void) -> Void)?
 
+    private struct Opening {
+        static let life: Swift.Duration = .seconds(2)
+        var key: String
+        var until: ContinuousClock.Instant
+    }
+
     private var isPreparing = false
-    private var opensAfterPreparing: String?
-    private var openModel: (() -> Void)?
+    private var waitFlyout: ComposerWaitFlyout?
+    private var waitingKey: String?
+    private var opening: Opening?
+    private var startsAtEffort = false
+    private var openModel: ((_ atEffort: Bool) -> Void)?
     private var menus: [FlyoutBase] = []
     private var redrawsAfterMenu = false
     private var drawn: [String: Button] = [:]
     private var focused: String?
+    private var visit = 0
 
     private(set) var modelLabel: ComposerParts.ControlLabel?
+
+    func leaveTask() {
+        visit += 1
+        isPreparing = false
+        waitingKey = nil
+        opening = nil
+        startsAtEffort = false
+        closeMenus()
+    }
 
     func holdsForMenu() -> Bool {
         guard menus.contains(where: \.isOpen) else {
@@ -121,26 +140,32 @@ final class ComposerOptionChips {
         attach(key: "model", to: control, canChoose: canChoose) { [weak self] in
             self?.modelMenu(menu, apply: slot.apply)
         }
-        openModel = { [weak self] in
-            guard control.isEnabled else { return }
+        openModel = { [weak self] atEffort in
+            guard let self, control.isEnabled else { return }
+            self.startsAtEffort = atEffort
             if let flyout = control.flyout {
                 try? flyout.showAt(control)
-            } else if !canChoose {
-                self?.prepareThenOpen("model")
+            } else {
+                self.wait(for: "model", at: control)
             }
         }
         return [control]
     }
 
-    func openModelMenu() {
-        openModel?()
+    func openModelMenu(atEffort: Bool = false) {
+        openModel?(atEffort)
     }
 
     private func attach(key: String, to control: Button, canChoose: Bool, menu: @escaping () -> FlyoutBase?) {
         drawn[key] = control
         if focused == key { focusWhenLoaded(control, key: key) }
+        if opening?.key == key { openWhenLoaded(control, key: key, unprepared: menu) }
         guard canChoose else {
-            control.click.addHandler { [weak self] _, _ in self?.prepareThenOpen(key) }
+            control.click.addHandler { [weak self] sender, _ in
+                guard let self, let control = sender as? Button else { return }
+                self.startsAtEffort = false
+                self.wait(for: key, at: control)
+            }
             return
         }
         guard let made = menu() else { return }
@@ -152,13 +177,36 @@ final class ComposerOptionChips {
         }
         control.flyout = made
         hold(for: made)
-        if opensAfterPreparing == key {
-            control.loaded.addHandler { [weak self] sender, _ in
-                guard let self, self.opensAfterPreparing == key, let control = sender as? Button else { return }
-                self.opensAfterPreparing = nil
-                try? control.flyout?.showAt(control)
+    }
+
+    private func openWhenLoaded(_ control: Button, key: String, unprepared: @escaping () -> FlyoutBase?) {
+        control.loaded.addHandler { [weak self] sender, _ in
+            guard let self, let opening = self.opening, opening.key == key, let control = sender as? Button else { return }
+            self.opening = nil
+            guard ContinuousClock.now < opening.until else { return }
+            if let flyout = control.flyout {
+                try? flyout.showAt(control)
+            } else if key == "model" {
+                self.sayUnavailable(at: control)
+            } else if let flyout = unprepared() {
+                flyout.placement = .top
+                self.hold(for: flyout)
+                try? flyout.showAt(control)
             }
         }
+    }
+
+    private func sayUnavailable(at control: Button) {
+        let flyout = ComposerWaitFlyout()
+        flyout.sayUnavailable { [weak self] in self?.prepareWaiting("model") }
+        show(flyout, at: control)
+    }
+
+    private func show(_ flyout: ComposerWaitFlyout, at control: Button) {
+        waitFlyout = flyout
+        hold(for: flyout.view)
+        flyout.view.opened.addHandler { [weak self] _, _ in self?.finishWaiting() }
+        try? flyout.view.showAt(control)
     }
 
     private func focusWhenLoaded(_ control: Button, key: String) {
@@ -173,16 +221,38 @@ final class ComposerOptionChips {
         if let prepareModels { await prepareModels(hasChoices) } else { await prepare() }
     }
 
-    private func prepareThenOpen(_ key: String) {
+    private func wait(for key: String, at control: Button) {
+        show(ComposerWaitFlyout(), at: control)
+        prepareWaiting(key)
+    }
+
+    private func prepareWaiting(_ key: String) {
+        waitFlyout?.sayLoading()
+        waitingKey = key
+        redrawsAfterMenu = true
         guard !isPreparing else { return }
         isPreparing = true
-        redraw()
+        let visit = visit
         Task {
             if key == "model" { await readModelChoices(hasChoices: false) } else { await prepare() }
+            await Task.yield()
+            guard visit == self.visit else { return }
             isPreparing = false
-            opensAfterPreparing = key
-            redraw()
+            guard waitFlyout?.view.isOpen == true else {
+                startsAtEffort = false
+                redraw()
+                return
+            }
+            finishWaiting()
         }
+    }
+
+    private func finishWaiting() {
+        guard !isPreparing, let key = waitingKey, let flyout = waitFlyout?.view, flyout.isOpen else { return }
+        waitingKey = nil
+        opening = Opening(key: key, until: .now + Opening.life)
+        redrawsAfterMenu = true
+        try? flyout.hide()
     }
 
     private func flyout(_ choices: ComposerChoicesFlyout, apply: ComposerApplyPath,
@@ -196,9 +266,9 @@ final class ComposerOptionChips {
     }
 
     @discardableResult
-    private func append(_ selector: ProviderCapabilitySelector, to menu: MenuFlyout,
-                        apply: ComposerApplyPath) -> [RadioMenuFlyoutItem] {
-        selector.choices.map { choice in
+    private func append(_ selector: ProviderCapabilitySelector, _ choices: [ProviderCapabilityChoice]? = nil,
+                        to menu: MenuFlyout, apply: ComposerApplyPath) -> [RadioMenuFlyoutItem] {
+        (choices ?? selector.choices).map { choice in
             let item = RadioMenuFlyoutItem()
             item.text = choice.name
             item.groupName = selector.id
@@ -218,14 +288,16 @@ final class ComposerOptionChips {
 
     private func modelMenu(_ menu: ComposerModelMenu, apply: ComposerApplyPath) -> MenuFlyout {
         let flyout = MenuFlyout()
-        let models = menu.model.map { append($0, to: flyout, apply: apply) }
+        let models = menu.model.map { append($0, to: flyout, apply: apply) } ?? []
+        var levels: [RadioMenuFlyoutItem] = []
         if let effort = menu.effort {
             if menu.model != nil { flyout.items.append(MenuFlyoutSeparator()) }
             let heading = MenuFlyoutItem()
             heading.text = effort.name
             heading.isEnabled = false
             flyout.items.append(heading)
-            append(effort, to: flyout, apply: apply)
+            let choices = ConversationSessionStatusProjection.orderedReasoningChoices(effort.choices)
+            levels = append(effort, choices, to: flyout, apply: apply)
         }
         if let speed = menu.speed {
             if menu.model != nil || menu.effort != nil { flyout.items.append(MenuFlyoutSeparator()) }
@@ -246,7 +318,14 @@ final class ComposerOptionChips {
                 append(speed, to: flyout, apply: apply)
             }
         }
-        if let model = menu.model, let models { takeNumbers(model, models, in: flyout, apply: apply) }
+        if let model = menu.model { takeNumbers(model, models, in: flyout, apply: apply) }
+        let model = models.first(where: \.isChecked) ?? models.first
+        let level = levels.first(where: \.isChecked) ?? levels.first
+        flyout.opened.addHandler { [weak self] _, _ in
+            let startsAtEffort = self?.startsAtEffort == true
+            self?.startsAtEffort = false
+            _ = try? (startsAtEffort ? level ?? model : model ?? level)?.focus(.programmatic)
+        }
         return flyout
     }
 
@@ -255,8 +334,6 @@ final class ComposerOptionChips {
         for (index, item) in choices.prefix(NumberKeys.last).enumerated() where !item.isChecked {
             item.keyboardAcceleratorTextOverride = "\(index + 1)"
         }
-        let shown = choices.first(where: \.isChecked) ?? choices.first
-        menu.opened.addHandler { _, _ in _ = try? shown?.focus(.programmatic) }
         let values = selector.choices.prefix(NumberKeys.last).map(\.value)
         for item in menu.items {
             item?.keyDown.addHandler { [weak self] _, args in

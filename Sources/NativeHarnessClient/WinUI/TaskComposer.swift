@@ -214,6 +214,7 @@ final class TaskComposer {
         shown = nil
         shownDraftNotice = nil
         isPreparingCommands = false
+        chips.leaveTask()
         status.show(place == .home ? nil : id)
         card.showNotice(nil)
         textInDraft = nil
@@ -667,7 +668,7 @@ final class TaskComposer {
     private func run(_ command: CodexComposerCommand, in session: SessionRecord) {
         switch command {
         case .model, .reasoning:
-            chips.openModelMenu()
+            chips.openModelMenu(atEffort: command == .reasoning)
         case let .skill(name, path):
             model.composerDrafts.tasks.draft(for: session.id).attachments.append(.skill(name: name, path: URL(filePath: path)))
             focus()
