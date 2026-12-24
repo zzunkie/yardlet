@@ -4,7 +4,7 @@ import WinUI
 
 @MainActor
 final class EditedFileView: FileTextView {
-    private static let top = 4.0
+    private static let top = 12.0
     private static let mostMarks = 300
 
     let view = ScrollViewer()
@@ -30,7 +30,7 @@ final class EditedFileView: FileTextView {
         numbers = SidePanelParts.code(Self.numbers(lines), tone: .tertiary)
         numbers.textAlignment = .right
         numbers.verticalAlignment = .top
-        numbers.minWidth = 28
+        numbers.minWidth = 32
         marks.isHitTestVisible = false
         let text = Grid()
         text.children.append(marks)

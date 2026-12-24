@@ -165,7 +165,7 @@ final class FileEditor {
 
 @MainActor
 enum FileLines {
-    static var height: Double { (CodeFont.shared.size(12) * 1.4).rounded() }
+    static var height: Double { (CodeFont.shared.size(12) * 1.25).rounded() }
 
     static func space(_ block: TextBlock) {
         block.lineStackingStrategy = .blockLineHeight

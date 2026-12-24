@@ -100,6 +100,7 @@ struct AnswerTable {
 final class FileTableCells {
     static let narrowest = 72.0
     static let widest = 320.0
+    private static let rowsMeasured = 200
 
     private let table: DelimitedFilePreview
     private var order: [Int]?
@@ -116,6 +117,26 @@ final class FileTableCells {
     static func title(of table: DelimitedFilePreview, column: Int) -> String {
         let title = table.headers.indices.contains(column) ? table.headers[column] : ""
         return title.isEmpty ? L10n.format("Column %d", column + 1) : String(title.prefix(160))
+    }
+
+    nonisolated static func longest(in table: DelimitedFilePreview, column: Int, rows: Int) -> String {
+        (0..<min(rows, table.rows.count)).map { String(table.cell(row: $0, column: column).prefix(160)) }
+            .max { $0.displayColumns < $1.displayColumns } ?? ""
+    }
+
+    func widths() -> [Double] {
+        let words = ConversationStyle.text("", size: 12, wraps: false)
+        let heading = ConversationStyle.text("", size: 12, semibold: true, wraps: false)
+        func width(of text: String, in block: TextBlock) -> Double {
+            block.text = text
+            try? block.measure(.init(width: .infinity, height: .infinity))
+            return Double(block.desiredSize.width) + 1
+        }
+        return (0..<table.columnCount).map { column in
+            let title = width(of: Self.title(of: table, column: column), in: heading) + 13
+            let longest = width(of: Self.longest(in: table, column: column, rows: Self.rowsMeasured), in: words)
+            return min(Self.widest, max(Self.narrowest, (max(title, longest) + 16).rounded(.up)))
+        }
     }
 
     func row(_ index: Int) -> [TextBlock] {
@@ -147,16 +168,14 @@ final class FileTableCells {
         return button
     }
 
-    func grip(for column: ColumnDefinition) -> Border {
+    func grip(for columns: [ColumnDefinition], width: Double) -> Border {
         let grip = SidePanelGrip(in: nil, name: L10n.string("Resize column"), growsRight: true)
-        grip.width = { column.actualWidth }
-        grip.onDrag = {
-            column.maxWidth = .infinity
-            column.width = SidebarStyle.pixels(max(Self.narrowest, $0))
+        grip.width = { columns.first?.actualWidth ?? width }
+        grip.onDrag = { wanted in
+            for column in columns { column.width = SidebarStyle.pixels(max(Self.narrowest, wanted)) }
         }
         grip.onReset = {
-            column.width = SidebarStyle.auto
-            column.maxWidth = Self.widest
+            for column in columns { column.width = SidebarStyle.pixels(width) }
         }
         grip.view.horizontalAlignment = .right
         grips.append(grip)
@@ -202,12 +221,13 @@ final class FileTableCells {
             var point = Point(x: 0, y: 0)
             guard (try? args.tryGetPosition(grid, &point)) == true,
                   let column = index(at: Double(point.x), in: grid.columnDefinitions.map { $0?.actualWidth ?? 0 }),
-                  let row = index(at: Double(point.y), in: grid.rowDefinitions.map { $0?.actualHeight ?? 0 }), row > 0
+                  let row = index(at: Double(point.y), in: grid.rowDefinitions.map { $0?.actualHeight ?? 0 }),
+                  column < cells.table.columnCount
             else { return }
             args.handled = true
             let menu = MenuFlyout()
             menu.items.append(TaskActions.item(L10n.string("Copy cell")) {
-                ConversationStyle.copy(cells.value(row: row - 1, column: column))
+                ConversationStyle.copy(cells.value(row: row, column: column))
             })
             let options = FlyoutShowOptions()
             options.position = point

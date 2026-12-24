@@ -62,7 +62,7 @@ final class FileLinesView: FileTextView {
         case character, word, line
     }
 
-    private static let top = 4.0
+    private static let top = 12.0
     private static let left = 10.0
     private static let near = 400.0
     private static let mostColors = 1_500
@@ -79,7 +79,7 @@ final class FileLinesView: FileTextView {
     private let menu = MenuFlyout()
     private var blocks: [Block] = []
     private var rowHeight = FileLines.height
-    private var gutter = 28.0
+    private var gutter = 32.0
     private var bookmark: FileReadingBookmark?
     private let keep: @MainActor (FileReadingBookmark) -> Void
     private var wantsLine = false
@@ -137,7 +137,7 @@ final class FileLinesView: FileTextView {
     private func fit() {
         rowHeight = FileLines.height
         let width = CodeFont.shared.characterWidth(12)
-        gutter = max(28, (Double(String(rows.lineCount).count) * width).rounded(.up) + 1)
+        gutter = max(32, (Double(String(rows.lineCount).count) * width).rounded(.up) + 1)
         page.height = Self.top + Double(rows.count) * rowHeight + 12
         page.minWidth = max(Double(view.viewportWidth), textLeft + Double(rows.columns + 1) * width + 16)
     }

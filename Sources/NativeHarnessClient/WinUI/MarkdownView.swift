@@ -107,7 +107,7 @@ enum MarkdownView {
         case let .block(block, _), let .listItems(block, _, _, _):
             return element(block, tone: .primary, at: Place(links: links)) as? FrameworkElement
         case let .table(table, _):
-            return sideways(FilePreviews.rows(of: table))
+            return FileTable.framed(table)
         }
     }
 

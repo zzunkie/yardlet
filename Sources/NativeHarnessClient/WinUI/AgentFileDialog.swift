@@ -73,7 +73,8 @@ final class AgentFileDialog {
             return switch media.kind {
             case .image: FilePreviews.image(media.url, name: name, unavailable: unavailable)
             case .pdf: PDFPages.view(media.url, name: name, unavailable: unavailable)
-            case .movie, .audio: FilePreviews.film(media.url, name: name, unavailable: unavailable)
+            case .movie, .audio: FilePreviews.film(media.url, name: name, isSound: media.kind == .audio,
+                                                   unavailable: unavailable)
             }
         }
         let folder = file.deletingLastPathComponent()
@@ -85,7 +86,7 @@ final class AgentFileDialog {
         }.value
         switch read {
         case let (.markdown(markdown), _)?: return FilePreviews.markdown(markdown, name: name, links: ConversationLinks())
-        case let (.table(table), _)?: return FilePreviews.table(table, name: name)
+        case let (.table(table), _)?: return FileTable.make(table, name: name).view
         case let (.sourceOnly, text)?:
             let lines = SidePanelParts.code(String(text.prefix(textLimit)), tone: .primary)
             return FilePreviews.scroller(lines, name: name, sideways: true)

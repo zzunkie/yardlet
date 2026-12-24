@@ -399,7 +399,7 @@ final class WorkspaceFilesPane {
         case .image: FilePreviews.image(media.url, in: workspace, name: name, ready: ready, unavailable: unavailable)
         case .pdf: PDFPages.view(media.url, name: name, openPage: localFile(path) == nil ? nil : openPage, ready: ready,
                                   unavailable: unavailable)
-        case .movie, .audio: FilePreviews.film(media.url, name: name, unavailable: unavailable)
+        case .movie, .audio: FilePreviews.film(media.url, name: name, isSound: media.kind == .audio, unavailable: unavailable)
         }
     }
 
@@ -430,9 +430,9 @@ final class WorkspaceFilesPane {
                                                : "Table preview stopped at a malformed row"),
                                    actions: [(L10n.string("View source"), openSource)])
                 }
-                let page = FilePreviews.table(table, name: document.path)
-                self.fileSlot.child = self.fileFrame(page, band: band)
-                if let page = page as? ScrollViewer { self.offerKeyboard(to: page) }
+                let page = FileTable.make(table, name: document.path)
+                self.fileSlot.child = self.fileFrame(page.view, band: band)
+                if let scroller = page.scroller { self.offerKeyboard(to: scroller) }
             case .sourceOnly:
                 self.showBar(for: .file(document.id, .preview), allowsPreview: false)
                 let notice = document.isPartial ? nil : L10n.string("File is too large to preview")

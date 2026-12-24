@@ -26,6 +26,13 @@ final class WindowsAnswerTableTests: XCTestCase {
                        ["name", L10n.format("Column %d", 2), L10n.format("Column %d", 3)])
     }
 
+    func testAColumnIsMeasuredByItsWidestText() {
+        let table = DelimitedFilePreview(headers: ["name"], rows: [["abcde"], ["가나다"], [], ["the longest text"]])
+        XCTAssertEqual(FileTableCells.longest(in: table, column: 0, rows: 3), "가나다")
+        XCTAssertEqual(FileTableCells.longest(in: table, column: 0, rows: 9), "the longest text")
+        XCTAssertEqual(FileTableCells.longest(in: table, column: 1, rows: 9), "")
+    }
+
     func testAPressIsReadAsTheCellItLandedOn() {
         XCTAssertEqual(FileTableCells.index(at: 0, in: [10, 20]), 0)
         XCTAssertEqual(FileTableCells.index(at: 10, in: [10, 20]), 1)

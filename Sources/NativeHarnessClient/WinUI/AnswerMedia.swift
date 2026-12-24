@@ -42,13 +42,27 @@ final class AnswerMediaReading {
         try? await StorageFile.getFileFromPathAsync(url.nativePath)?.get()
     }
 
-    private static func film(_ url: URL) async -> Film? {
-        guard let file = await file(url), let facts = try? await file.properties?.getVideoPropertiesAsync()?.get(),
-              facts.width > 0, facts.height > 0 else { return nil }
+    static func source(of file: StorageFile) async -> MediaSource? {
+        guard let source = try? MediaSource.createFromStorageFile(file),
+              (try? await source.openAsync()?.get()) != nil else { return nil }
+        return source
+    }
+
+    static func size(of file: StorageFile) async -> ImagePixelSize? {
+        (try? await file.properties?.getVideoPropertiesAsync()?.get()).flatMap { size(of: $0) }
+    }
+
+    private static func size(of facts: VideoProperties) -> ImagePixelSize? {
+        guard facts.width > 0, facts.height > 0 else { return nil }
         let isOnItsSide = facts.orientation == .rotate90 || facts.orientation == .rotate270
         let (width, height) = isOnItsSide ? (facts.height, facts.width) : (facts.width, facts.height)
-        return Film(size: ImagePixelSize(width: Int(width), height: Int(height)), seconds: seconds(facts.duration),
-                    still: await still(of: file))
+        return ImagePixelSize(width: Int(width), height: Int(height))
+    }
+
+    private static func film(_ url: URL) async -> Film? {
+        guard let file = await file(url), let facts = try? await file.properties?.getVideoPropertiesAsync()?.get(),
+              let size = size(of: facts) else { return nil }
+        return Film(size: size, seconds: seconds(facts.duration), still: await still(of: file))
     }
 
     private static func still(of file: StorageFile) async -> BitmapImage? {
@@ -97,7 +111,7 @@ final class AnswerMediaPlayer {
     }
 
     private func start(_ url: URL) async {
-        guard let file = await AnswerMediaReading.file(url), let source = try? MediaSource.createFromStorageFile(file) else {
+        guard let file = await AnswerMediaReading.file(url), let source = await AnswerMediaReading.source(of: file) else {
             return end(hasFailed: true)
         }
         guard !isOver else { return }

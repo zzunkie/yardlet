@@ -6,7 +6,6 @@ import WinUI
 @MainActor
 enum FilePreviews {
     static let entriesAtOnce = 200
-    static let rowsAtOnce = 100
 
     static func loading() -> FrameworkElement {
         let ring = ConversationStyle.spinner(size: 16)
@@ -50,20 +49,20 @@ enum FilePreviews {
         }
     }
 
-    static func film(_ url: URL, name: String, unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
+    static func film(_ url: URL, name: String, isSound: Bool, unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
         let place = Border()
         place.child = loading()
         Task {
-            guard let file = try? await StorageFile.getFileFromPathAsync(url.nativePath)?.get(),
-                  let source = try? MediaSource.createFromStorageFile(file) else {
+            guard let file = await AnswerMediaReading.file(url), let source = await AnswerMediaReading.source(of: file) else {
                 place.child = unavailable()
                 return
             }
+            var size: ImagePixelSize?
+            if !isSound { size = await AnswerMediaReading.size(of: file) ?? ImagePixelSize(width: 640, height: 360) }
             let player = MediaPlayerElement()
             player.autoPlay = false
             player.areTransportControlsEnabled = true
             player.source = source
-            player.margin = Thickness(left: 16, top: 16, right: 16, bottom: 16)
             player.loaded.addHandler { sender, _ in
                 guard let player = sender as? MediaPlayerElement, player.source == nil else { return }
                 player.source = try? MediaSource.createFromStorageFile(file)
@@ -73,16 +72,35 @@ enum FilePreviews {
                 player.source = nil
             }
             try? AutomationProperties.setName(player, name)
+            fit(player, showing: size, in: place)
+            place.sizeChanged.addHandler { sender, _ in
+                guard let place = sender as? Border, let player = place.child as? MediaPlayerElement else { return }
+                fit(player, showing: size, in: place)
+            }
             place.child = player
             QAEventLog.shared.write("files film: \(name)")
         }
         return place
     }
 
+    private static func fit(_ player: MediaPlayerElement, showing film: ImagePixelSize?, in place: Border) {
+        guard place.actualWidth > 0, place.actualHeight > 0 else { return }
+        (player.width, player.height) = playerSize(of: film, in: (place.actualWidth, place.actualHeight))
+    }
+
+    nonisolated static func playerSize(of film: ImagePixelSize?, in room: (width: Double, height: Double))
+        -> (width: Double, height: Double) {
+        let width = max(1, room.width - 32), height = max(1, room.height - 32)
+        guard let film else { return (min(640, width), 160) }
+        let natural = (width: Double(max(1, film.width)), height: Double(max(1, film.height)))
+        let scale = min(1, width / natural.width, height / natural.height)
+        return (natural.width * scale, natural.height * scale)
+    }
+
     static func markdown(_ file: WorkspaceMarkdownFile, name: String, links: ConversationLinks) -> ScrollViewer {
         let page = StackPanel()
-        page.maxWidth = 760
-        page.padding = Thickness(left: 24, top: 16, right: 24, bottom: 40)
+        page.maxWidth = 808
+        page.padding = Thickness(left: 24, top: 22, right: 24, bottom: 40)
         if !file.frontMatter.isEmpty { page.children.append(frontMatter(file.frontMatter)) }
         let entries = StackPanel()
         page.children.append(entries)
@@ -132,58 +150,6 @@ enum FilePreviews {
         frame.child = grid
         try? AutomationProperties.setName(frame, L10n.string("Front matter"))
         return frame
-    }
-
-    static func table(_ table: DelimitedFilePreview, name: String) -> UIElement {
-        guard table.columnCount > 0 else {
-            return SidePanelParts.emptyState(title: L10n.string("No table data"), detail: nil, glyph: "\u{E80A}")
-        }
-        return scroller(rows(of: table), name: name, sideways: true)
-    }
-
-    static func rows(of table: DelimitedFilePreview) -> StackPanel {
-        let page = StackPanel()
-        page.padding = Thickness(left: 10, top: 6, right: 16, bottom: 16)
-        let grid = Grid()
-        grid.horizontalAlignment = .left
-        let columns = (0..<table.columnCount).map { _ in
-            let column = ColumnDefinition()
-            column.width = SidebarStyle.auto
-            column.maxWidth = FileTableCells.widest
-            grid.columnDefinitions.append(column)
-            return column
-        }
-        let cells = FileTableCells(table)
-        func add(_ words: FrameworkElement, row: Int, column: Int) {
-            let cell = Border()
-            cell.padding = Thickness(left: 6, top: 4, right: 12, bottom: 4)
-            cell.borderBrush = WindowsTheme.separator.brush
-            cell.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
-            cell.child = words
-            try? Grid.setRow(cell, Int32(row))
-            try? Grid.setColumn(cell, Int32(column))
-            grid.children.append(cell)
-        }
-        func addRow() {
-            let row = RowDefinition()
-            row.height = SidebarStyle.auto
-            grid.rowDefinitions.append(row)
-        }
-        addRow()
-        for (index, column) in columns.enumerated() {
-            add(cells.header(index), row: 0, column: index)
-            let grip = cells.grip(for: column)
-            try? Grid.setColumn(grip, Int32(index))
-            grid.children.append(grip)
-        }
-        FileTableCells.offerCopy(on: grid, of: cells)
-        grid.background = ConversationStyle.clear.brush
-        page.children.append(grid)
-        extend(page, by: max(10, min(rowsAtOnce, 4_000 / table.columnCount)), of: table.rows.count) { index in
-            addRow()
-            for (column, words) in cells.row(index).enumerated() { add(words, row: index + 1, column: column) }
-        }
-        return page
     }
 
     static func extend(_ page: StackPanel, by step: Int, of count: Int, add: @escaping @MainActor (Int) -> Void) {
