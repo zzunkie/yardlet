@@ -575,6 +575,7 @@ extension TaskTerminalPanel {
             let isLast = !workspace.closeTerminalTabs(sessions)
             guard let self else { return }
             self.log.write("terminal: closed \(sessions.count)")
+            guard self.workspace === workspace, self.isShown else { return }
             guard !isLast else { return self.toggle() }
             self.read()
             self.focus()
