@@ -116,9 +116,12 @@ final class AppBrowser {
         }
     }
 
+    func saveAddresses() {
+        if started != nil { addressHistory.saveBeforeQuitting() }
+    }
+
     func shutDown() {
-        guard let started else { return }
-        started.terminateHost()
-        addressHistory.saveBeforeQuitting()
+        started?.terminateHost()
+        saveAddresses()
     }
 }
