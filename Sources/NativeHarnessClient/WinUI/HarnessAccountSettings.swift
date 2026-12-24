@@ -222,14 +222,16 @@ final class HarnessAccountSettings {
         let isWaiting = host.map { $0.hostAccountsState == nil } ?? false
         let access: AccountListAccess = host.map { $0.canEditHostSettings ? .chooses : .looks } ?? .manages
         let choices = AccountListProjection.choices(.manage, store: store, manageHarnesses: harnesses, search: search.text)
+        let found = host == nil ? store.foundAccounts(harnesses: harnesses, search: search.text) : []
         return State(filters: FilterState(harnesses: available, chosen: filter),
                      sections: AccountListProjection.groups(choices).map {
                          AccountListEntry.entries($0, mode: .manage, store: store, phases: computer?.signIn.phases ?? [:],
                                                   access: access)
                      },
-                     found: host == nil ? store.foundAccounts(harnesses: harnesses, search: search.text) : [],
+                     found: found,
                      note: isWaiting ? nil : host?.remoteAccountsNote,
-                     empty: isWaiting ? nil : AccountListProjection.emptyText(.manage, choices: choices, search: search.text),
+                     empty: isWaiting ? nil : AccountListProjection.emptyText(.manage, choices: choices, search: search.text,
+                                                                                findsAddable: !found.isEmpty),
                      problem: store.errorMessage,
                      isChecking: store.isChecking(anyOf: harnesses))
     }

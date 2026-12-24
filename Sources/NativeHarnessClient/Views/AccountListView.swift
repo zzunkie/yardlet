@@ -52,7 +52,8 @@ struct AccountList: View {
                 SendProblemReportLink(surface: feedbackSurface, failure: .init(
                     kind: "accountCheck"), message: error)
             }
-            if let empty = AccountListProjection.emptyText(mode, choices: choices, search: search) {
+            if let empty = AccountListProjection.emptyText(mode, choices: choices, search: search,
+                                                           findsAddable: onAddFound != nil && !found.isEmpty) {
                 Text(empty).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             list(choices: choices)

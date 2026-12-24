@@ -34,6 +34,14 @@ final class WindowsNewTaskAccountTests: XCTestCase {
                        HarnessKind.claudeCode.displayName)
     }
 
+    func testASearchThatFindsOnlyAccountsToAddDoesNotSayNothingMatches() {
+        XCTAssertNil(AccountListProjection.emptyText(.manage, choices: [], search: "work", findsAddable: true))
+        XCTAssertEqual(AccountListProjection.emptyText(.manage, choices: [], search: "work", findsAddable: false),
+                       L10n.string("No matching accounts."))
+        XCTAssertEqual(AccountListProjection.emptyText(.manage, choices: [], findsAddable: true),
+                       L10n.string("Connect a harness to use an account."))
+    }
+
     func testAHostsAccountsShowWhatIsLeftAndWhichOneStarts() throws {
         let accounts = [account("own", current: true), account("second")]
         let first = NewTaskAccountPicker.State.host(accounts, chosen: nil, harness: .claudeCode, isChecking: false)

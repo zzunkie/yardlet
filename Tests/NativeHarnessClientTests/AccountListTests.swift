@@ -119,6 +119,8 @@ import YardletRemote
         let none = AccountListProjection.choices(.manage, store: store, manageHarnesses: harnesses, search: "nobody")
         XCTAssertEqual(AccountListProjection.emptyText(.manage, choices: none, search: "nobody"),
             L10n.string("No matching accounts."))
+        XCTAssertNil(AccountListProjection.emptyText(.manage, choices: none, search: "nobody", findsAddable: true),
+            "An account to add below matches")
         XCTAssertEqual(AccountListProjection.emptyText(.manage, choices: [], search: ""),
             L10n.string("Connect a harness to use an account."))
 
