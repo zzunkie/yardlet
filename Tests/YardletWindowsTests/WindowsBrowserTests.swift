@@ -289,6 +289,68 @@ final class WindowsBrowserTests: XCTestCase {
         ], keeping: [kept]), ["WV2Profile_temporary-3ee4", "WV2Profile_profile-0e2b1a9c-0000-4000-8000-000000000002"])
     }
 
+    func testAListThatCannotBeReadLosesNoNamedProfile() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = try XCTUnwrap(UUID(uuidString: "0E2B1A9C-0000-4000-8000-000000000001"))
+        let folders = ["Default", "WV2Profile_temporary-3ee4", "WV2Profile_profile-" + id.uuidString.lowercased()]
+        for name in folders {
+            try FileManager.default.createDirectory(at: WebPageRules.dataFolder(in: root).appending(path: name),
+                                                    withIntermediateDirectories: true)
+        }
+        let list = root.appending(path: "TaskProfiles.json")
+
+        let missing = BrowserTaskProfiles(root: root, profileFolders: WebPageRules.profileFolders)
+        XCTAssertFalse(missing.cannotReadList)
+        XCTAssertEqual(missing.namedProfiles.map(\.id), [id])
+
+        try Data("{".utf8).write(to: list)
+        let damaged = BrowserTaskProfiles(root: root, profileFolders: WebPageRules.profileFolders)
+        XCTAssertTrue(damaged.cannotReadList)
+        XCTAssertEqual(damaged.namedProfiles.map(\.id), [id])
+        XCTAssertEqual(damaged.namedProfiles.first?.name, L10n.string("Profile") + " 1")
+
+        XCTAssertNotNil(damaged.addNamedProfile(name: "Work"))
+        let next = BrowserTaskProfiles(root: root, profileFolders: WebPageRules.profileFolders)
+        XCTAssertFalse(next.cannotReadList)
+        let kept = Set(next.namedProfiles.map { BrowserTaskProfiles.namedFolderPrefix + $0.id.uuidString })
+        XCTAssertEqual(WebPageRules.leftProfileFolders(folders, keeping: kept), ["WV2Profile_temporary-3ee4"],
+                       "the next start still knows the profile")
+
+        XCTAssertEqual(next.removeNamedProfile(id), [])
+        let last = BrowserTaskProfiles(root: root, profileFolders: WebPageRules.profileFolders)
+        XCTAssertEqual(last.namedProfiles.map(\.name), ["Work"], "a profile the person deleted doesn't come back")
+    }
+
+    func testOnlyAnIdleProfilesCachesAreRemoved() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let idle = "WV2Profile_profile-0e2b1a9c-0000-4000-8000-000000000001", now = Date()
+        let old = now.addingTimeInterval(-9 * 86_400)
+        for name in ["Default", idle, "ShaderCache"] {
+            for path in ["Cache/Cache_Data/data_0", "Network/Cookies"] {
+                let file = root.appending(path: "\(name)/\(path)")
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(repeating: 1, count: 4096).write(to: file)
+            }
+        }
+        let folder = root.appending(path: idle, directoryHint: .isDirectory)
+        let items = (FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL]) ?? []
+        for item in items + [folder] {
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: item.nativePath)
+        }
+
+        let names = WebPageRules.keptProfileFolders(["ShaderCache", "Default", idle, "WV2Profile_temporary-3ee4"])
+        XCTAssertEqual(names, ["Default", idle])
+        let chosen = BrowserTaskProfiles.cachesToPrune(BrowserTaskProfiles.cacheUse(in: root, folders: names), now: now)
+        XCTAssertEqual(chosen, [idle])
+        XCTAssertEqual(BrowserTaskProfiles.pruneCaches(of: chosen, in: root), 1)
+        func left(_ path: String) -> Bool { FileManager.default.fileExists(atPath: root.appending(path: path).nativePath) }
+        XCTAssertFalse(left("\(idle)/Cache"))
+        XCTAssertTrue(left("\(idle)/Network/Cookies"), "the sign-ins stay")
+        XCTAssertTrue(left("Default/Cache"))
+    }
+
     func testAPermissionIsKeptForItsSite() throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: folder) }

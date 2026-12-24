@@ -38,12 +38,28 @@ enum WebPageRules {
         }
     }
 
+    private static let folderPrefix = "wv2profile_"
+
+    static func dataFolder(in root: URL) -> URL { root.appending(path: "EBWebView", directoryHint: .isDirectory) }
+
+    static func profileFolders(in root: URL) -> [String] {
+        BrowserTaskProfiles.contents(of: dataFolder(in: root)).filter { $0.lowercased().hasPrefix(folderPrefix) }
+            .map { String($0.dropFirst(folderPrefix.count)) }
+    }
+
     static func leftProfileFolders(_ names: [String], keeping kept: Set<String>) -> [String] {
-        let prefix = "wv2profile_", kept = Set(kept.map { prefix + $0.lowercased() })
+        let prefix = folderPrefix, kept = Set(kept.map { prefix + $0.lowercased() })
         return names.filter { name in
             let name = name.lowercased()
             return name.hasPrefix(prefix + "temporary-")
                 || name.hasPrefix(prefix + BrowserTaskProfiles.namedFolderPrefix.lowercased()) && !kept.contains(name)
+        }
+    }
+
+    static func keptProfileFolders(_ names: [String]) -> [String] {
+        names.filter { name in
+            name == BrowserTaskProfiles.defaultFolderName
+                || name.lowercased().hasPrefix(folderPrefix + BrowserTaskProfiles.namedFolderPrefix.lowercased())
         }
     }
 

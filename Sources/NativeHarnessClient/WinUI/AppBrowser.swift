@@ -6,7 +6,7 @@ final class AppBrowser {
     nonisolated static var isAvailable: Bool { WebPageHost.installedRuntime != nil }
 
     let root: URL
-    private(set) lazy var profiles = BrowserTaskProfiles(root: root)
+    private(set) lazy var profiles = BrowserTaskProfiles(root: root, profileFolders: WebPageRules.profileFolders)
     private(set) lazy var addressHistory = BrowserAddressHistory(file: root.appending(path: "AddressHistory.json"))
     private(set) lazy var choices = WebPageSiteChoices(file: root.appending(path: "SiteChoices.json"))
     private(set) weak var host: WebPageHost?
@@ -21,7 +21,7 @@ final class AppBrowser {
 
     var client: BrowserHostClient {
         if let started { return started }
-        removeLeftProfiles()
+        tidy(atStart: true)
         let client = BrowserHostClient { [unowned self] in
             let host = try WebPageHost(folder: self.root, choices: self.choices, downloads: QABrowserCheck.folder)
             self.host = host
@@ -31,6 +31,7 @@ final class AppBrowser {
         client.openingProfileForSession = { [unowned self] in self.profiles.opening(for: $0) }
         client.profileSummary = { [unowned self] in self.profiles.summary(for: $0) }
         client.onSessionClosed = { [unowned self] in self.profiles.forgetChoice(of: $0) }
+        client.onHostEnded = { [unowned self] in self.tidy(atStart: false) }
         client.externalApps = WindowsExternalApps()
         client.addressHistory = addressHistory
         client.isMemoryCritical = { MacConditionReader.memoryPressure() == .critical }
@@ -62,14 +63,17 @@ final class AppBrowser {
         choices.forget(profile: name)
     }
 
-    private func removeLeftProfiles() {
+    private func tidy(atStart: Bool) {
         let kept = Set(profiles.namedProfiles.map { BrowserTaskProfiles.namedFolderPrefix + $0.id.uuidString })
-        let folder = root.appending(path: "EBWebView", directoryHint: .isDirectory)
+        let removes = atStart && !profiles.cannotReadList
+        let folder = WebPageRules.dataFolder(in: root)
         Task.detached(priority: .utility) {
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
-            for name in WebPageRules.leftProfileFolders(names, keeping: kept) {
-                try? FileManager.default.removeItem(at: folder.appending(path: name))
-            }
+            let names = BrowserTaskProfiles.contents(of: folder)
+            let left = Set(WebPageRules.leftProfileFolders(names, keeping: kept))
+            if removes { for name in left { try? FileManager.default.removeItem(at: folder.appending(path: name)) } }
+            let uses = BrowserTaskProfiles.cacheUse(in: folder, folders: WebPageRules.keptProfileFolders(names)
+                .filter { !left.contains($0) })
+            BrowserTaskProfiles.pruneCaches(of: BrowserTaskProfiles.cachesToPrune(uses, now: Date()), in: folder)
         }
     }
 
