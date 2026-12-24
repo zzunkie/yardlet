@@ -347,7 +347,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   run, its state and a menu with Run now, Pause or Resume, Edit… and Delete…. The chosen one's page has the same
   buttons, the notice of a schedule that turned itself off or came from another app, its details, instructions and
   runs by day, a run opening the task it started (`ScheduledTaskDetailProjection`, `ScheduledRunRow`, which the Mac's
-  page reads too). New scheduled task and Edit… open the Mac's editor as a dialog over `ScheduleDraft`
+  page reads too). A host's window has the same screen over the host's schedules (`WinUI/ScheduleSource.swift`), in the
+  host's time zone; Home's lines and the calendar's runs open it there too. New scheduled task and Edit… open the Mac's editor as a dialog over `ScheduleDraft`
   (`WinUI/ScheduleEditorDialog.swift`): name, instructions, daily, weekly, every few hours or once, with times picked
   from menus of hours and five-minute steps, and each run as a new task in a project or chat with its harness, or
   continuing a task. A new task's model and account in the editor are the Mac's alone so far.

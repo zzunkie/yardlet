@@ -478,6 +478,7 @@ final class TaskSidebar {
         var local = SidebarTaskBody.Drawing()
         var isRestoring = false
         var showsHome = true
+        var showsSchedules = true
         var showsMail = false
         var showsCalendar = false
         var hasUnseenMail = false
@@ -532,6 +533,7 @@ final class TaskSidebar {
             archivedParents: lists.archivedParents, state: state)
 
         var drawing = Drawing(layout: layout, isRestoring: lists.isRestoring, showsHome: source.startsTasks)
+        if case let .remote(host) = source { drawing.showsSchedules = host.offersSchedules }
         drawing.showsMail = source.mailbox.isEnabled
         drawing.showsCalendar = source.calendar.isEnabled
         drawing.hasUnseenMail = drawing.showsMail && source.mailbox.hasUnseenMail
@@ -721,6 +723,7 @@ final class TaskSidebar {
     private func showPlaces(_ drawing: Drawing) {
         let rows = placeRows.filter { row in
             switch row.place {
+            case .schedules: drawing.showsSchedules
             case .mail: drawing.showsMail
             case .calendar: drawing.showsCalendar
             default: drawing.showsHome

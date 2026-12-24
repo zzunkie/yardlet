@@ -1333,7 +1333,7 @@ final class MainWindow {
     }
 
     private func makeSchedules() -> SchedulesPane {
-        let pane = SchedulesPane(model: model, log: log)
+        let pane = SchedulesPane(source: .local(model, log: log), log: log)
         pane.onOpenTask = { [weak self] id in self?.show(.task(id)) }
         schedules = pane
         return pane

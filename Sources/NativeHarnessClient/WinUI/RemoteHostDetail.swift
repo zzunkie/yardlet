@@ -34,6 +34,7 @@ final class RemoteHostDetail {
     private var pendingProjectID: String?
     private var mail: MailPane?
     private var calendar: CalendarPane?
+    private var schedules: SchedulesPane?
     private var over: (place: Place, selection: RemoteHostModel.Selection)?
     private let refusal = Border()
     private let doors: Doors
@@ -47,8 +48,15 @@ final class RemoteHostDetail {
     enum Place: Equatable {
         case mail
         case calendar
+        case schedules
 
-        var title: String { L10n.string(self == .mail ? "Mail" : "Calendar") }
+        var title: String {
+            switch self {
+            case .mail: L10n.string("Mail")
+            case .calendar: L10n.string("Calendar")
+            case .schedules: L10n.string("Scheduled tasks")
+            }
+        }
     }
 
     struct Shown {
@@ -87,6 +95,8 @@ final class RemoteHostDetail {
         pane.windowHandle = windowHandle
         newTask.windowHandle = windowHandle
         newTask.onStarted = { [weak self] taskID in self?.choose(.task(taskID)) }
+        newTask.onOpenSchedule = { [weak self] in self?.showSchedule($0) }
+        newTask.onOpenEvent = { [weak self] in self?.showEvent($0) }
         newTask.onOpenTask = { [weak self] taskID in self?.choose(.task(taskID)) }
         pane.openTask = { [weak self] taskID in self?.choose(.task(taskID)) }
         pane.openDetail = { [weak self] in self?.panel.open($0) }
@@ -156,7 +166,20 @@ final class RemoteHostDetail {
         switch place {
         case .mail: model.mailbox.isEnabled
         case .calendar: model.calendar.isEnabled
+        case .schedules: model.offersSchedules
         }
+    }
+
+    private func showSchedule(_ id: UUID) {
+        guard offers(.schedules) else { return }
+        (schedules ?? makeSchedules()).select(id)
+        show(.schedules)
+    }
+
+    private func showEvent(_ event: CalendarEvent) {
+        guard offers(.calendar) else { return }
+        (calendar ?? makeCalendar()).window.reveal(event)
+        show(.calendar)
     }
 
     func show() {
@@ -266,7 +289,7 @@ final class RemoteHostDetail {
         if let place = shown.place {
             pane.show(nil)
             showPanels(of: nil)
-            show(place, allowed: isAllowed)
+            show(place, allowed: isAllowed || place == .schedules)
             return
         }
         over = nil
@@ -313,6 +336,8 @@ final class RemoteHostDetail {
             model.mailbox.setVisible(false, window: viewer)
         case .place(.calendar):
             calendar?.hide()
+        case .place(.schedules):
+            schedules?.hide()
         default:
             break
         }
@@ -340,16 +365,34 @@ final class RemoteHostDetail {
         case .calendar:
             if model.offersSchedules { model.schedules.load() }
             let pane = calendar ?? makeCalendar()
-            calendar = pane
+            body.child = pane.view
+            pane.show()
+        case .schedules:
+            model.schedules.load()
+            let pane = schedules ?? makeSchedules()
             body.child = pane.view
             pane.show()
         }
     }
 
+    private func makeSchedules() -> SchedulesPane {
+        let pane = SchedulesPane(source: .remote(model), log: log)
+        pane.onOpenTask = { [weak self] id in
+            guard let self else { return }
+            let taskID = self.model.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString
+            self.choose(.task(taskID))
+        }
+        schedules = pane
+        return pane
+    }
+
     private func makeCalendar() -> CalendarPane {
-        CalendarPane(center: model.calendar, doors: .init(
-            schedules: { [model] in model.schedules.definitions }, askAgent: { [weak self] in self?.ask($0) },
+        let pane = CalendarPane(center: model.calendar, doors: .init(
+            schedules: { [model] in model.schedules.definitions },
+            openSchedule: { [weak self] in self?.showSchedule($0) }, askAgent: { [weak self] in self?.ask($0) },
             openLink: { WindowsBrowser.openLink($0) }), log: log)
+        calendar = pane
+        return pane
     }
 
     func leaveMail() {

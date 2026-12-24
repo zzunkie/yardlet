@@ -8,7 +8,7 @@ import WinUI
 final class SchedulesPane {
     let view = Grid()
     var onOpenTask: (UUID) -> Void = { _ in }
-    private let model: AppModel
+    private let source: ScheduleSource
     private let log: QAEventLog
     private let list = StackPanel()
     private let page = StackPanel()
@@ -17,12 +17,14 @@ final class SchedulesPane {
     private var generation = 0
     private var shown: String?
     private var editor: ScheduleEditorDialog?
-    private lazy var importPane = ScheduleImportPane(model: model, log: log)
+    private var importPane: ScheduleImportPane?
+    private var create = Button()
+    private var clock: Task<Void, Never>?
 
     private static let rowHeight: Double = 44
 
-    init(model: AppModel, log: QAEventLog) {
-        self.model = model
+    init(source: ScheduleSource, log: QAEventLog) {
+        self.source = source
         self.log = log
         SidebarStyle.columns(view, [SidebarStyle.pixels(320), SidebarStyle.star])
         view.children.append(makeList())
@@ -41,6 +43,21 @@ final class SchedulesPane {
     func show() {
         shown = nil
         follow()
+        guard source.needsClock, clock == nil else { return }
+        clock = Task { [weak self] in
+            while !Task.isCancelled {
+                let left = 60 - Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 60)
+                try? await Task.sleep(for: .seconds(left + 0.05))
+                guard !Task.isCancelled, let self else { return }
+                self.follow()
+            }
+        }
+    }
+
+    func hide() {
+        generation += 1
+        clock?.cancel()
+        clock = nil
     }
 
     func select(_ id: UUID) {
@@ -66,16 +83,20 @@ final class SchedulesPane {
         title.foreground = WindowsTheme.text.brush
         title.margin = Thickness(left: 16, top: 20, right: 16, bottom: 10)
         column.children.append(title)
-        let create = Self.action("\u{E710}", L10n.string("New scheduled task")) { [weak self] in self?.openEditor(for: nil) }
+        create = Self.action("\u{E710}", L10n.string("New scheduled task")) { [weak self] in self?.openEditor(for: nil) }
         try? Grid.setRow(create, 1)
         column.children.append(create)
-        let bring = Self.action("\u{E8B6}", L10n.string("Import Schedules from Other Apps…")) { [weak self] in
-            guard let self else { return }
-            self.importPane.present(over: self.view)
+        if let makeImport = source.makeImport {
+            let bring = Self.action("\u{E8B6}", L10n.string("Import Schedules from Other Apps…")) { [weak self] in
+                guard let self else { return }
+                let pane = self.importPane ?? makeImport()
+                self.importPane = pane
+                pane.present(over: self.view)
+            }
+            bring.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 6)
+            try? Grid.setRow(bring, 2)
+            column.children.append(bring)
         }
-        bring.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 6)
-        try? Grid.setRow(bring, 2)
-        column.children.append(bring)
         let scroller = ScrollViewer()
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
@@ -115,34 +136,34 @@ final class SchedulesPane {
     private func follow() {
         generation += 1
         let current = generation
-        let center = model.scheduledTasks
-        let state = withObservationTracking {
-            (center.schedules, center.startingIDs, center.displayNow, model.scheduledSessionJobs,
-             model.store.sessions.map { "\($0.id)\($0.title)\($0.status)\($0.hasUnreadUpdate)" })
-        } onChange: { [weak self] in
+        let state = withObservationTracking { source.read() } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
             }
         }
-        let (schedules, starting, now, jobs, _) = state
-        if let selection, !schedules.contains(where: { $0.id == selection }) { self.selection = nil }
-        if selection == nil { selection = ScheduleListSections(schedules, nextRun: { center.nextRun(of: $0) }).all.first?.id }
-        let signature = "\(schedules)|\(starting)|\(now.timeIntervalSince1970)|\(jobs.map(\.id))|\(selection?.uuidString ?? "")"
-            + "|\(expanded.map { "\($0)" }.sorted())|\(state.4)"
+        let schedules = state.schedules, canEdit = state.canEdit && source.editor != nil
+        if state.note == nil, let selection, !schedules.contains(where: { $0.id == selection }) { self.selection = nil }
+        if selection == nil { selection = ScheduleListSections(schedules, nextRun: source.nextRun).all.first?.id }
+        let signature = "\(schedules)|\(state.starting)|\(state.now.timeIntervalSince1970)|\(state.jobs.map(\.id))"
+            + "|\(selection?.uuidString ?? "")|\(expanded.map { "\($0)" }.sorted())|\(state.marks)"
+            + "|\(state.note ?? "")|\(state.problem ?? "")|\(state.canEdit)"
         guard signature != shown else { return }
         shown = signature
-        drawList(schedules, starting: starting, now: now, jobs: jobs)
-        drawPage(schedules.first { $0.id == selection }, starting: starting, now: now)
+        create.visibility = canEdit ? .visible : .collapsed
+        drawList(state)
+        drawPage(schedules.first { $0.id == selection }, state)
     }
 
-    private func drawList(_ schedules: [ScheduledTask], starting: Set<UUID>, now: Date, jobs: [ScheduledSessionJob]) {
-        let center = model.scheduledTasks
-        let calendar = Calendar.autoupdatingCurrent
-        let sections = ScheduleListSections(schedules, nextRun: { center.nextRun(of: $0) })
-        let titles = model.continuedTaskTitles(schedules)
+    private func drawList(_ state: ScheduleSource.State) {
+        let schedules = state.schedules, starting = state.starting, now = state.now, jobs = state.jobs
+        let calendar = source.calendar()
+        let sections = ScheduleListSections(schedules, nextRun: source.nextRun)
+        let titles = source.titles(schedules)
         list.children.clear()
-        if schedules.isEmpty, jobs.isEmpty {
+        if let note = state.note {
+            list.children.append(Self.emptyLine(note))
+        } else if schedules.isEmpty, jobs.isEmpty {
             list.children.append(Self.emptyLine(L10n.string("No scheduled tasks.")))
         } else if sections.upcoming.isEmpty, jobs.isEmpty {
             list.children.append(Self.emptyLine(L10n.string("No scheduled task will run.")))
@@ -151,7 +172,7 @@ final class SchedulesPane {
         for (index, group) in days.enumerated() {
             list.children.append(Self.groupHeader(ScheduleText.title(of: group.day), isFirst: index == 0))
             for entry in group.entries {
-                list.children.append(row(entry, starting: starting, now: now, titles: titles))
+                list.children.append(row(entry, state, titles: titles))
             }
         }
         if !jobs.isEmpty {
@@ -162,10 +183,10 @@ final class SchedulesPane {
             for item in ordered { list.children.append(sessionJobRow(item, now: now)) }
         }
         for section in [ScheduleListSections.Section.off, .finished] where !sections[section].isEmpty {
-            list.children.append(foldHeader(section, count: sections[section].count))
+            list.children.append(foldHeader(section, count: sections[section].count, canEdit: state.canEdit))
             guard expanded.contains(section) else { continue }
             for entry in sections[section] {
-                list.children.append(row(entry, starting: starting, now: now, titles: titles))
+                list.children.append(row(entry, state, titles: titles))
             }
         }
         log.write("scheduled tasks: \(sections.upcoming.count) upcoming, \(sections.off.count) off, "
@@ -189,7 +210,7 @@ final class SchedulesPane {
         return header
     }
 
-    private func foldHeader(_ section: ScheduleListSections.Section, count: Int) -> FrameworkElement {
+    private func foldHeader(_ section: ScheduleListSections.Section, count: Int, canEdit: Bool) -> FrameworkElement {
         let isOpen = expanded.contains(section)
         let button = Button()
         SidebarStyle.stylePlain(button)
@@ -213,7 +234,7 @@ final class SchedulesPane {
             self.shown = nil
             self.follow()
         }
-        if section == .finished {
+        if section == .finished, canEdit {
             let menu = MenuFlyout()
             menu.items.append(TaskActions.item(L10n.string("Delete All…")) { [weak self] in self?.confirmDeleteCompleted() })
             button.contextFlyout = menu
@@ -221,11 +242,11 @@ final class SchedulesPane {
         return button
     }
 
-    private func row(_ entry: ScheduleListSections.Entry, starting: Set<UUID>, now: Date,
+    private func row(_ entry: ScheduleListSections.Entry, _ state: ScheduleSource.State,
                      titles: [UUID: String]) -> FrameworkElement {
-        let schedule = entry.schedule
-        let isStarting = starting.contains(schedule.id)
-        let calendar = Calendar.autoupdatingCurrent
+        let schedule = entry.schedule, now = state.now
+        let isStarting = state.starting.contains(schedule.id)
+        let calendar = source.calendar()
         let status = ScheduleText.row(schedule, nextRun: entry.nextRun, isStarting: isStarting, now: now, calendar: calendar)
         let shown = ScheduleText.listRow(schedule, nextRun: entry.nextRun, isStarting: isStarting, now: now,
                                          calendar: calendar)
@@ -292,10 +313,10 @@ final class SchedulesPane {
         let eachRun = ScheduledTaskDetailProjection.eachRun(schedule, continuedTask: continued)
         try? AutomationProperties.setName(button, schedule.name)
         try? AutomationProperties.setHelpText(button, "\(destination.harness.displayName), \(status), \(eachRun)")
-        try? ToolTipService.setToolTip(button, [schedule.name, ScheduleText.summary(schedule.trigger), status, eachRun]
+        try? ToolTipService.setToolTip(button, [schedule.name, ScheduleText.summary(schedule.trigger, calendar: calendar), status, eachRun]
             .joined(separator: "\n"))
         button.click.addHandler { [weak self] _, _ in self?.select(schedule.id) }
-        button.contextFlyout = menu(for: schedule, isStarting: isStarting)
+        button.contextFlyout = menu(for: schedule, isStarting: isStarting, canEdit: state.canEdit)
         return button
     }
 
@@ -336,7 +357,7 @@ final class SchedulesPane {
         return button
     }
 
-    private func menu(for schedule: ScheduledTask, isStarting: Bool) -> MenuFlyout {
+    private func menu(for schedule: ScheduledTask, isStarting: Bool, canEdit: Bool) -> MenuFlyout {
         let menu = MenuFlyout()
         let run = TaskActions.item(L10n.string("Run now")) { [weak self] in self?.runNow(schedule.id) }
         run.isEnabled = !isStarting
@@ -346,30 +367,30 @@ final class SchedulesPane {
         } else if schedule.canResume {
             menu.items.append(TaskActions.item(L10n.string("Resume")) { [weak self] in self?.setEnabled(schedule.id, true) })
         }
-        menu.items.append(TaskActions.item(L10n.string("Edit…")) { [weak self] in self?.openEditor(for: schedule.id) })
+        guard canEdit else { return menu }
+        if source.editor != nil {
+            menu.items.append(TaskActions.item(L10n.string("Edit…")) { [weak self] in self?.openEditor(for: schedule.id) })
+        }
         menu.items.append(MenuFlyoutSeparator())
         menu.items.append(TaskActions.item(L10n.string("Delete…")) { [weak self] in self?.confirmDelete(schedule) })
         return menu
     }
 
-    private func pageContext() -> ScheduledTaskContext {
-        var context = model.scheduledTaskContext()
-        context.browserProfileName = { schedule in
-            guard AppBrowser.isAvailable, let stored = schedule.destination.browserProfile else { return nil }
-            let named = AppBrowser.shared.profiles.namedProfiles.map { (id: $0.id, name: $0.name) }
-            return ScheduleRunChoices.shownProfile(stored, among: ScheduleRunChoices.profiles(named))?.title
-        }
-        return context
-    }
-
-    private func drawPage(_ schedule: ScheduledTask?, starting: Set<UUID>, now: Date) {
+    private func drawPage(_ schedule: ScheduledTask?, _ state: ScheduleSource.State) {
+        let now = state.now
         page.children.clear()
+        if let problem = state.problem {
+            let line = ConversationStyle.text(problem, size: 12, selectable: false)
+            line.foreground = SidebarStyle.orange.brush
+            page.children.append(line)
+        }
         guard let schedule else {
             let words = StackPanel()
             words.spacing = 8
             words.margin = Thickness(left: 0, top: 80, right: 0, bottom: 0)
             words.horizontalAlignment = .center
-            let title = ConversationStyle.text(L10n.string("Choose a scheduled task."), size: 15, tone: .secondary,
+            let title = ConversationStyle.text(
+                L10n.string(state.schedules.isEmpty ? "No scheduled tasks." : "Choose a scheduled task."), size: 15, tone: .secondary,
                                                selectable: false)
             title.horizontalAlignment = .center
             words.children.append(title)
@@ -383,20 +404,20 @@ final class SchedulesPane {
             page.children.append(words)
             return
         }
-        let center = model.scheduledTasks
-        let calendar = Calendar.autoupdatingCurrent
-        let nextRun = center.nextRun(of: schedule)
-        let isStarting = starting.contains(schedule.id)
-        page.children.append(header(schedule, nextRun: nextRun, isStarting: isStarting, now: now))
+        let calendar = source.calendar()
+        let nextRun = source.nextRun(schedule)
+        page.children.append(header(schedule, nextRun: nextRun, state, calendar: calendar))
         if let notice = ScheduledTaskDetailProjection.notice(for: schedule) { page.children.append(Self.noticeView(notice)) }
-        let rows = ScheduledTaskDetailProjection.rows(for: schedule, context: pageContext(), nextRun: nextRun,
+        let rows = ScheduledTaskDetailProjection.rows(for: schedule, context: source.context(), nextRun: nextRun,
                                                       now: now, calendar: calendar)
         page.children.append(Self.detailCard(rows))
         page.children.append(Self.promptCard(schedule.prompt))
-        page.children.append(history(schedule, now: now))
+        page.children.append(history(schedule, now: now, calendar: calendar))
     }
 
-    private func header(_ schedule: ScheduledTask, nextRun: Date?, isStarting: Bool, now: Date) -> FrameworkElement {
+    private func header(_ schedule: ScheduledTask, nextRun: Date?, _ state: ScheduleSource.State,
+                        calendar: Calendar) -> FrameworkElement {
+        let isStarting = state.starting.contains(schedule.id)
         let bar = StackPanel()
         bar.spacing = 12
         let words = StackPanel()
@@ -406,7 +427,8 @@ final class SchedulesPane {
         name.maxLines = 2
         words.children.append(name)
         words.children.append(ConversationStyle.text(
-            ScheduledTaskDetailProjection.subtitle(schedule, nextRun: nextRun, isStarting: isStarting, now: now),
+            ScheduledTaskDetailProjection.subtitle(schedule, nextRun: nextRun, isStarting: isStarting, now: state.now,
+                                                   calendar: calendar),
             size: 13, tone: .secondary))
         bar.children.append(words)
         let buttons = StackPanel()
@@ -428,7 +450,11 @@ final class SchedulesPane {
         } else if schedule.canResume {
             buttons.children.append(Self.button(L10n.string("Resume")) { [weak self] in self?.setEnabled(schedule.id, true) })
         }
-        buttons.children.append(Self.button(L10n.string("Edit…")) { [weak self] in self?.openEditor(for: schedule.id) })
+        bar.children.append(buttons)
+        guard state.canEdit else { return bar }
+        if source.editor != nil {
+            buttons.children.append(Self.button(L10n.string("Edit…")) { [weak self] in self?.openEditor(for: schedule.id) })
+        }
         let more = Button()
         more.content = SidebarStyle.glyph("\u{E712}", size: 12, color: WindowsTheme.text)
         try? AutomationProperties.setName(more, L10n.string("More"))
@@ -436,7 +462,6 @@ final class SchedulesPane {
         flyout.items.append(TaskActions.item(L10n.string("Delete…")) { [weak self] in self?.confirmDelete(schedule) })
         more.flyout = flyout
         buttons.children.append(more)
-        bar.children.append(buttons)
         return bar
     }
 
@@ -516,27 +541,26 @@ final class SchedulesPane {
         return stack
     }
 
-    private func history(_ schedule: ScheduledTask, now: Date) -> FrameworkElement {
+    private func history(_ schedule: ScheduledTask, now: Date, calendar: Calendar) -> FrameworkElement {
         let stack = StackPanel()
         stack.spacing = 8
         let title = ConversationStyle.text(L10n.string("Runs"), size: 12, tone: .secondary, selectable: false)
         title.fontWeight = UWP.FontWeight(weight: 600)
         stack.children.append(title)
-        let context = model.scheduledTaskContext()
-        let rows = ScheduledRunRow.rows(for: schedule, task: context.task)
+        let rows = ScheduledRunRow.rows(for: schedule, task: source.context().task)
         guard !rows.isEmpty else {
             stack.children.append(ConversationStyle.text(L10n.string("No runs yet."), size: 13, tone: .secondary,
                                                          selectable: false))
             return stack
         }
-        for group in ScheduledRunRow.groups(rows, now: now) {
+        for group in ScheduledRunRow.groups(rows, now: now, calendar: calendar) {
             let heading = ConversationStyle.text(group.title, size: 12, tone: .secondary, selectable: false)
             heading.margin = Thickness(left: 2, top: 6, right: 0, bottom: 0)
             stack.children.append(heading)
             let card = Self.card()
             let lines = StackPanel()
             for (index, row) in group.rows.enumerated() {
-                lines.children.append(runRow(row, now: now))
+                lines.children.append(runRow(row, now: now, calendar: calendar))
                 if index < group.rows.count - 1 {
                     let divider = Border()
                     divider.height = 1
@@ -551,7 +575,7 @@ final class SchedulesPane {
         return stack
     }
 
-    private func runRow(_ row: ScheduledRunRow, now: Date) -> FrameworkElement {
+    private func runRow(_ row: ScheduledRunRow, now: Date, calendar: Calendar) -> FrameworkElement {
         let line = Grid()
         line.columnSpacing = 10
         line.padding = Thickness(left: 14, top: 8, right: 14, bottom: 8)
@@ -564,8 +588,8 @@ final class SchedulesPane {
             dot.verticalAlignment = .center
             line.children.append(dot)
         }
-        let time = ConversationStyle.text(ScheduleText.moment(row.at, relativeTo: now), size: 13, tone: .secondary,
-                                          selectable: false)
+        let time = ConversationStyle.text(ScheduleText.moment(row.at, relativeTo: now, calendar: calendar), size: 13,
+                                          tone: .secondary, selectable: false)
         try? Grid.setColumn(time, 1)
         line.children.append(time)
         let words = StackPanel()
@@ -590,26 +614,17 @@ final class SchedulesPane {
 
     private func runNow(_ id: UUID) {
         log.write("scheduled task: run now")
-        Task { await model.scheduledTasks.runNow(id) }
+        source.runNow(id)
     }
 
     private func setEnabled(_ id: UUID, _ enabled: Bool) {
         log.write("scheduled task: \(enabled ? "resumed" : "paused")")
-        model.scheduledTasks.setEnabled(enabled, for: id)
+        source.setEnabled(id, enabled)
     }
 
     private func openEditor(for id: UUID?) {
-        let center = model.scheduledTasks
-        let existing = id.flatMap { center.schedule(id: $0) }
-        let draft = existing.map { ScheduleDraft(editing: $0, now: center.now()) } ?? model.newScheduleDraft()
-        let editor = ScheduleEditorDialog(model: model, draft: draft, existing: existing, log: log)
+        guard let editor = source.editor?(id, { [weak self] in self?.select($0) }) else { return }
         self.editor = editor
-        editor.onSave = { [weak self] schedule in
-            guard let self else { return }
-            if existing == nil { center.create(schedule) } else { center.update(schedule) }
-            self.log.write("scheduled task: \(existing == nil ? "created" : "saved") \(schedule.trigger)")
-            self.select(schedule.id)
-        }
         editor.onClose = { [weak self] in self?.editor = nil }
         editor.show(in: view.xamlRoot, theme: view.actualTheme)
     }
@@ -626,13 +641,13 @@ final class SchedulesPane {
         dialog.requestedTheme = view.actualTheme
         Task { [weak self] in
             guard let result = try? await dialog.showAsync()?.get(), result == .primary, let self else { return }
-            self.model.scheduledTasks.delete([schedule.id])
+            self.source.delete([schedule.id], false)
             self.log.write("scheduled task: deleted")
         }
     }
 
     private func confirmDeleteCompleted() {
-        let ids = Set(model.scheduledTasks.sections.finished.map(\.id))
+        let ids = completed
         guard !ids.isEmpty else { return }
         let dialog = ContentDialog()
         dialog.title = L10n.format("Delete %lld completed scheduled tasks?", Int64(ids.count))
@@ -644,7 +659,12 @@ final class SchedulesPane {
         dialog.requestedTheme = view.actualTheme
         Task { [weak self] in
             guard let result = try? await dialog.showAsync()?.get(), result == .primary, let self else { return }
-            self.model.scheduledTasks.delete(ids)
+            let left = ids.intersection(self.completed)
+            if !left.isEmpty { self.source.delete(left, true) }
         }
+    }
+
+    private var completed: Set<UUID> {
+        Set(source.read().schedules.filter { ScheduleListSections.section(of: $0) == .finished }.map(\.id))
     }
 }

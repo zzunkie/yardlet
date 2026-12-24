@@ -172,7 +172,9 @@ final class RemoteHostWindow {
             detail?.show(.mail)
         case .calendar:
             detail?.show(.calendar)
-        case .settings, .archived, .schedules, .split, .remoteTask, .personalAgent:
+        case .schedules:
+            detail?.show(.schedules)
+        case .settings, .archived, .split, .remoteTask, .personalAgent:
             break
         }
     }
@@ -185,6 +187,7 @@ final class RemoteHostWindow {
         let place: SidebarPlace? = switch (shown.place, shown.selection) {
         case (.mail?, _): .mail
         case (.calendar?, _): .calendar
+        case (.schedules?, _): .schedules
         case (nil, .newTask): .home
         case let (nil, .task(id)): .task(RemoteSidebarMirror.sessionID(for: id))
         default: nil

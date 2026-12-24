@@ -10,6 +10,8 @@ final class RemoteNewTaskPane {
     let view = Grid()
     var onStarted: ((String) -> Void)?
     var onOpenTask: ((String) -> Void)?
+    var onOpenSchedule: ((UUID) -> Void)?
+    var onOpenEvent: ((CalendarEvent) -> Void)?
     private let model: RemoteHostModel
     private let drafts: RemoteComposerDrafts
     private let log: QAEventLog
@@ -356,8 +358,10 @@ final class RemoteNewTaskPane {
         case .chooseChat:
             form.projectID = RemoteTaskProjection.chatsProjectID
             focus()
-        case .openSchedule, .openEvent:
-            break
+        case let .openSchedule(id):
+            onOpenSchedule?(id)
+        case let .openEvent(event):
+            onOpenEvent?(event)
         }
     }
 
