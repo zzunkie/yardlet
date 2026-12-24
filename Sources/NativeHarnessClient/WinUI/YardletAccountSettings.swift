@@ -59,6 +59,7 @@ final class YardletAccountSettings {
         var providersRead: Bool?
         var signingIn: Bool
         var error: String?
+        var errorCode: String?
         var browserURL: URL?
         var isEnabled: Bool
         var paired: [String]
@@ -70,7 +71,8 @@ final class YardletAccountSettings {
         let state = withObservationTracking {
             State(accountID: service.account?.id, accountName: service.account.map(Self.name(of:)),
                   providers: service.accountProviders, providersRead: service.accountProvidersRead,
-                  signingIn: service.isSigningIn, error: service.accountError, browserURL: service.browserSignInURL,
+                  signingIn: service.isSigningIn, error: service.accountError,
+                  errorCode: service.accountErrorCode, browserURL: service.browserSignInURL,
                   isEnabled: service.isEnabled, paired: directory.hosts.map(\.id))
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -128,6 +130,12 @@ final class YardletAccountSettings {
                 row.children.append(words)
             }
             notes.children.append(row)
+        }
+        if let error = state.error {
+            let failure = PrivateFeedbackContext.Failure(kind: "yardletSignIn", code: state.errorCode)
+            notes.children.append(FeedbackDialog.link {
+                FeedbackDialog.open(.problem(surface: .settings, harness: nil, failure: failure, message: error), from: $0)
+            })
         }
         if state.accountID != nil, state.isEnabled {
             notes.children.append(SettingsGroup.text(L10n.string("Computers signed in to this account can connect to this one.")))

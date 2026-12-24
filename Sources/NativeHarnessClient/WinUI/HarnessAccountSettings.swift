@@ -19,6 +19,10 @@ final class HarnessAccountSettings {
     private let filters = WrappingRow(spacing: 4)
     private let note = SettingsGroup.text("")
     private let problem = SettingsGroup.text("")
+    private lazy var report = FeedbackDialog.link { [weak self] link in
+        FeedbackDialog.open(.problem(surface: .settings, harness: nil, failure: .init(kind: "accountCheck"),
+                                     message: self?.problem.text), from: link)
+    }
     private let empty = SettingsGroup.text("")
     private lazy var list = AccountListRows(.settings, resetContext: computer?.model.usageResetContext,
                                             onClosed: { [weak self] in self?.follow() },
@@ -83,7 +87,7 @@ final class HarnessAccountSettings {
         view.children.append(makeHeader())
         view.children.append(filters.view)
         problem.foreground = ComposerParts.orange.brush
-        for element in [note, problem, empty, list.view, foundHolder] as [UIElement] {
+        for element in [note, problem, report, empty, list.view, foundHolder] as [UIElement] {
             element.visibility = .collapsed
             view.children.append(element)
         }
@@ -239,6 +243,7 @@ final class HarnessAccountSettings {
         add.isEnabled = canAdd
         Self.show(state.note, in: note)
         Self.show(state.problem, in: problem)
+        report.visibility = problem.visibility
         Self.show(state.empty, in: empty)
         list.show(state.sections)
         drawFound(state.found)

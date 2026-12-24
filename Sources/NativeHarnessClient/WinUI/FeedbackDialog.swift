@@ -30,6 +30,16 @@ final class FeedbackDialog {
         feedback.show(in: owner)
     }
 
+    static func link(_ open: @escaping @MainActor (HyperlinkButton) -> Void) -> HyperlinkButton {
+        let link = HyperlinkButton()
+        link.content = L10n.string("Send problem report")
+        link.fontSize = 12
+        link.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        link.click.addHandler { sender, _ in (sender as? HyperlinkButton).map(open) }
+        try? ToolTipService.setToolTip(link, L10n.string("Tell the Yardlet team privately what happened"))
+        return link
+    }
+
     private init(form: PrivateFeedbackForm) {
         self.form = form
         makeEditor()

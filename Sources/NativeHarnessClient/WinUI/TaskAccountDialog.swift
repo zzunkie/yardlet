@@ -18,6 +18,8 @@ final class TaskAccountDialog {
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
     private let problem = SettingsGroup.text("")
+    private lazy var report = FeedbackDialog.link { [weak self] _ in self?.reportProblem() }
+    private var feedback: PrivateFeedbackContext?
     private let empty = SettingsGroup.text("")
     private let loading = ConversationStyle.spinner(size: 20)
     private lazy var list = AccountListRows(.cards, resetContext: source.usageResetContext,
@@ -73,7 +75,7 @@ final class TaskAccountDialog {
         scroller.maxHeight = Self.maxListHeight
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
-        for element in [header, problem, empty, loading, scroller] as [UIElement] { content.children.append(element) }
+        for element in [header, problem, report, empty, loading, scroller] as [UIElement] { content.children.append(element) }
 
         _ = dialog.resources?.insert("ContentDialogMaxWidth", width + 48)
         dialog.title = L10n.string(continuing == nil ? "Choose account" : "Continue with another account")
@@ -88,8 +90,14 @@ final class TaskAccountDialog {
             let result = try? await dialog.showAsync()?.get()
             isOpen = false
             generation += 1
+            if let feedback { return FeedbackDialog.open(feedback, from: owner) }
             if result == .primary { manage?(task.harness) }
         }
+    }
+
+    private func reportProblem() {
+        feedback = .problem(surface: .localTask, harness: nil, failure: .init(kind: "accountCheck"), message: problem.text)
+        try? dialog.hide()
     }
 
     private func follow() {
@@ -105,6 +113,7 @@ final class TaskAccountDialog {
         refresh.isEnabled = !state.isChecking
         loading.visibility = state.isLoading ? .visible : .collapsed
         Self.show(state.problem, in: problem)
+        report.visibility = isLocal ? problem.visibility : .collapsed
         Self.show(state.empty, in: empty)
         list.show(state.sections)
         dialog.primaryButtonText = state.empty != nil && manage != nil ? L10n.string("Manage accounts") : ""
@@ -113,6 +122,10 @@ final class TaskAccountDialog {
     private static func show(_ words: String?, in block: TextBlock) {
         block.text = words ?? ""
         block.visibility = words == nil ? .collapsed : .visible
+    }
+
+    private var isLocal: Bool {
+        if case .local = source { true } else { false }
     }
 
     private var session: SessionRecord { source.session(task.id) ?? task }
