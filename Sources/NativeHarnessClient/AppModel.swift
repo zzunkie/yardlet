@@ -613,8 +613,7 @@ final class AppModel {
            !store.sessions.contains(where: { Project.isSamePath($0.workspaceURL, worktree.workspaceURL) }) {
             await worktrees.discard(worktree)
         } else if let created, worktree.largeFilesLeftAsPointers > 0 {
-            addWorktreeNotice(L10n.format("In the worktree of “%@”, %lld Git LFS files stay pointers: their content isn't on this Mac.",
-                                          created.title, worktree.largeFilesLeftAsPointers))
+            addWorktreeNotice(HostWords.largeFilesLeftAsPointers(worktree.largeFilesLeftAsPointers, in: created.title))
         }
         return created
     }

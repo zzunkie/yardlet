@@ -542,10 +542,10 @@ enum PersonalAgentFailure: Error, Equatable, Sendable {
         case .computerUnavailable: L10n.string("The computer this file is on is not available.")
         case .verificationUnsupported: L10n.string("ChatGPT asked to verify this app before reading the file, which Yardlet cannot do. Open the dot on the web to see it.")
         case .fileTooLarge: L10n.string("This file is too large to open here.")
-        case .remoteAddress: L10n.string("This address is on the dot's computer, so it cannot be opened on this Mac.")
+        case .remoteAddress: HostWords.personalAgentAddress
         case .tooLarge: L10n.string("This part of the task is too large to show here.")
         case .repliesNotAllowed: L10n.string("Replies cannot be sent in this conversation. Your draft is still here.")
-        case .gatewayUnavailable: L10n.string("Hermes is not running on this Mac. Try again to start it.")
+        case .gatewayUnavailable: HostWords.hermesNotRunning
         case .memoryChanged: L10n.string("The agent changed this file while you were editing. Revert to read the new version.")
         case .memoryRefused: L10n.string("This file is not a plain file in the agent's folder, so Yardlet does not open it.")
         case .memoryUnreadable: L10n.string("This file is not UTF-8 text, so Yardlet does not open it.")

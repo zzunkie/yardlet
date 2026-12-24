@@ -392,7 +392,7 @@ enum RemoteConversationProjection {
             if formAnswers.contains(RemoteProtocol.answerSecretOption) {
                 item.questionSteps = request.form?.questionSteps.map(questionStep)
                 item.moreOnMac = true
-                item.macNote = RemoteText.short(L10n.string("This question takes a secret answer. Answer it on the Mac."),
+                item.macNote = RemoteText.short(HostWords.secretAnswer,
                                                 RemoteText.requestDetailLimit)
             } else if !formAnswers.isEmpty {
                 if formAnswers.contains(RemoteProtocol.answerOption) {
@@ -632,16 +632,16 @@ enum RemoteApprovalPolicy {
         if let reason = request.unanswerableReason { return reason }
         switch request.form {
         case .mcpForm?:
-            return L10n.string("Fill in this form on the Mac.")
+            return HostWords.fillInForm
         case .choices?, .freeText?:
             guard request.form?.questionSteps.contains(where: \.isSecret) == true else { return nil }
-            return L10n.string("This question takes a secret answer. Answer it on the Mac.")
+            return HostWords.secretAnswer
         case .planReview?:
-            return L10n.string("Review this plan on the Mac.")
+            return HostWords.reviewPlan
         case nil:
             let phone = phoneAnswers.compactMap { route(for: $0, to: request) }
             let others = request.responses.filter { !phone.contains($0.route) }.map(\.title)
-            return others.isEmpty ? nil : L10n.format("Only on the Mac: %@", others.joined(separator: ", "))
+            return others.isEmpty ? nil : HostWords.onlyHere(others.joined(separator: ", "))
         }
     }
 

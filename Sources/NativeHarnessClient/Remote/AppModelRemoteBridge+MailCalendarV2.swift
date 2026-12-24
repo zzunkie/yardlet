@@ -462,7 +462,7 @@ extension AppModelRemoteBridge {
 
     private func calendarV2ListCalendars(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         guard let center = model?.calendar, center.isEnabled else {
-            return .failure(RemoteError(.unavailable, "The calendar is off on this Mac"))
+            return .failure(RemoteError(.unavailable, "The calendar is off on this \(HostWords.kind)"))
         }
         let targetAccounts: [(CalendarAccount, any CalendarAccountTransport)]
         if let accountIdString = request.accountId {
@@ -503,7 +503,7 @@ extension AppModelRemoteBridge {
 
     private func calendarV2ListEvents(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         guard let center = model?.calendar, center.isEnabled else {
-            return .failure(RemoteError(.unavailable, "The calendar is off on this Mac"))
+            return .failure(RemoteError(.unavailable, "The calendar is off on this \(HostWords.kind)"))
         }
         guard let startMs = request.startMs, let endMs = request.endMs, startMs < endMs else {
             return .failure(RemoteError(.badRequest, "listEvents requires startMs < endMs"))
@@ -623,7 +623,7 @@ extension AppModelRemoteBridge {
 
     private func calendarV2RespondEvent(_ request: RemoteMailCalendarV2Request) async -> Result<RemoteMailCalendarV2Response, RemoteError> {
         guard let center = model?.calendar, center.isEnabled else {
-            return .failure(RemoteError(.unavailable, "The calendar is off on this Mac"))
+            return .failure(RemoteError(.unavailable, "The calendar is off on this \(HostWords.kind)"))
         }
         guard let calendarID = Self.nonEmpty(request.calendarId),
               let eventID = Self.nonEmpty(request.eventId),

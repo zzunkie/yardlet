@@ -2065,6 +2065,15 @@
 "Move %@ to the Recycle Bin?" = "「%@」をごみ箱に入れますか？";
 "Yardlet couldn't move the file to the Recycle Bin: %@" = "Yardlet はファイルをごみ箱に入れられませんでした: %@";
 "App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account." = "App Credentials → Client ID と Client Secret を確認します。シークレットはあなたの Windows アカウント用に暗号化してこのコンピュータに保存されます。";
+"In the worktree of “%@”, %lld Git LFS files stay pointers: their content isn't on this PC." = "「%@」のワークツリーでは、%lld 個の Git LFS ファイルがポインタのままです。コンテンツはこの PC 上にありません。";
+"This address is on the dot's computer, so it cannot be opened on this PC." = "このアドレスは Dot のコンピュータ上にあるため、この PC では開けません。";
+"Hermes is not running on this PC. Try again to start it." = "この PC で Hermes が動いていません。もう一度試すと Hermes を起動します。";
+"On this PC · %@" = "この PC 上 · %@";
+"Fill in this form on the PC." = "このフォームは PC 上で入力してください。";
+"This question takes a secret answer. Answer it on the PC." = "この質問は機密情報の入力が必要です。PC 上で回答してください。";
+"Review this plan on the PC." = "このプランは PC 上で確認してください。";
+"Only on the PC: %@" = "PC のみ対応: %@";
+"Turn off “Hide keys and tokens” on the PC itself." = "その PC 本体で「キーとトークンを隠す」をオフにしてください。";
 "Link code" = "リンクコード";
 "Allow it if the phone shows the same number." = "スマートフォンに同じ番号が表示されている場合は許可してください。";
 "Sign in with %@" = "%@ でサインイン";

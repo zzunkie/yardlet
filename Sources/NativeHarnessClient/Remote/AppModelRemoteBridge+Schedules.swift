@@ -14,7 +14,8 @@ extension AppModelRemoteBridge {
             self.projectID = projectID
             self.root = root
             definition = AppModelRemoteBridge.scheduleDefinition(schedule, projectID: projectID, root: root)
-            name = AppModelRemoteBridge.scheduleText(RemoteText.capped(schedule.name, RemoteText.titleLimit).text, root: root)
+            name = AppModelRemoteBridge.scheduleText(RemoteText.capped(schedule.name, RemoteText.titleLimit).text, root: root,
+                                                     isEditable: true)
         }
 
         func masks(_ schedule: ScheduledTask, projectID: UUID?, root: URL?) -> Bool {
@@ -25,8 +26,8 @@ extension AppModelRemoteBridge {
     nonisolated static func scheduleDefinition(_ schedule: ScheduledTask, projectID: UUID?, root: URL?) -> Data? {
         var copy = schedule
         copy.origin = nil
-        copy.name = Self.scheduleText(copy.name, root: root)
-        copy.prompt = Self.scheduleText(copy.prompt, root: root)
+        copy.name = Self.scheduleText(copy.name, root: root, isEditable: true)
+        copy.prompt = Self.scheduleText(copy.prompt, root: root, isEditable: true)
         copy.destination.accountID = nil
         copy.destination.projectID = projectID
         copy.destination.workspacePath = schedule.destination.workspacePath == nil ? nil : hostFolder
@@ -71,9 +72,10 @@ extension AppModelRemoteBridge {
         sharedProjectID(destination, model: model).flatMap { model.projects.project(id: $0)?.primaryRoot }
     }
 
-    nonisolated static func scheduleText(_ text: String, root: URL?) -> String {
+    nonisolated static func scheduleText(_ text: String, root: URL?, isEditable: Bool = false) -> String {
         var result = RemoteSummary.masked(text)
-        for match in absolutePath.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
+        let hidden = isEditable ? absolutePath : absolutePathHere
+        for match in hidden.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
             guard let range = Range(match.range, in: result) else { continue }
             let path = String(result[range])
             if let root, PathRules.current.isInside(URL(filePath: path).standardizedFileURL, folder: root.standardizedFileURL) {
@@ -85,6 +87,16 @@ extension AppModelRemoteBridge {
     }
 
     nonisolated private static let absolutePath = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9:/])(?:/|~/)[^\s\"'<>]+"#)
+    nonisolated private static let absolutePathHere = paths(startingWith: #"(?<![A-Za-z0-9:/])(?:/|~/)"#, without: #"\s"'<>"#)
+
+    nonisolated static func paths(startingWith start: String, without end: String) -> NSRegularExpression {
+        let onAPC = #"|(?<![A-Za-z0-9])[A-Za-z]:[\\/]|(?<![A-Za-z0-9\\])\\\\"#
+        return try! NSRegularExpression(pattern: "(?:\(start)\(PathRules.current.isWindows ? onAPC : ""))[^\(end)]+")
+    }
+
+    nonisolated private static func kept(_ text: String, for supplied: String, root: URL?) -> String {
+        supplied == scheduleText(text, root: root, isEditable: true) ? text : supplied
+    }
 
     static func scheduleSettings(_ options: ComposerSessionOptions) -> [RemoteSetting] {
         var result = settings(options)
@@ -121,7 +133,7 @@ extension AppModelRemoteBridge {
                   let value = remaining.removeValue(forKey: setting.id), setting.choices.contains(where: { $0.value == value }),
                   let selected = NewTaskModelProjection.choosing(setting.id, value: value, harness: harness, choice: choice,
                       catalogs: model.modelCatalogs, connection: connection, workspaceURL: folder) else {
-                return .failure(RemoteError(.notAllowed, "The Mac does not offer that choice now"))
+                return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that choice now"))
             }
             choice = selected
         }
@@ -153,7 +165,7 @@ extension AppModelRemoteBridge {
             let sameHarness = existing?.destination.harness == harness
             let accounts = model.connections.choices(for: [harness]).filter(\.canSelect)
             if let requestedAccountID, !accounts.contains(where: { $0.id == requestedAccountID }) {
-                return .failure(RemoteError(.notAllowed, "The Mac does not offer that account now"))
+                return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that account now"))
             }
             let savedAccountID = sameHarness ? existing?.destination.accountID : nil
             let accountID = requestedAccountID ?? savedAccountID
@@ -232,7 +244,7 @@ extension AppModelRemoteBridge {
                 let defaultAccountID = model.connections.selection[harness] ?? AccountChoice.nativeID(for: harness)
                 let requestedAccountID = supplied.destination.accountID
                 if let requestedAccountID, !model.connections.choices(for: [harness]).contains(where: { $0.id == requestedAccountID && $0.canSelect }) {
-                    return .failure(RemoteError(.notAllowed, "The Mac does not offer that account now"))
+                    return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that account now"))
                 }
                 destination.accountID = requestedAccountID ?? savedAccountID ?? (existing?.destination.harness == harness ? nil : model.connections.selection[harness])
                 let changedAccount = requestedAccountID.map { $0 != (savedAccountID ?? defaultAccountID) } ?? false
@@ -257,8 +269,8 @@ extension AppModelRemoteBridge {
             var schedule = existing ?? ScheduledTask(name: supplied.name, prompt: supplied.prompt,
                 trigger: supplied.trigger, destination: destination, createdAt: center.now())
             let root = existing.flatMap { Self.sharedRoot($0.destination, model: model) }
-            schedule.name = existing.map { supplied.name == Self.scheduleText($0.name, root: root) ? $0.name : supplied.name } ?? supplied.name
-            let prompt = existing.map { supplied.prompt == Self.scheduleText($0.prompt, root: root) ? $0.prompt : supplied.prompt } ?? supplied.prompt
+            schedule.name = existing.map { Self.kept($0.name, for: supplied.name, root: root) } ?? supplied.name
+            let prompt = existing.map { Self.kept($0.prompt, for: supplied.prompt, root: root) } ?? supplied.prompt
             if schedule.prompt != prompt { schedule.agentTaskID = nil }
             schedule.prompt = prompt
             schedule.trigger = supplied.trigger

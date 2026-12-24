@@ -51,7 +51,7 @@ extension AppModelRemoteBridge {
 
     func calendar(action: String, data: Data?) async -> Result<Data, RemoteError> {
         guard let center = model?.calendar, center.isEnabled else {
-            return .failure(RemoteError(.unavailable, "The calendar is off on this Mac"))
+            return .failure(RemoteError(.unavailable, "The calendar is off on this \(HostWords.kind)"))
         }
         do {
             if action == "accounts" {

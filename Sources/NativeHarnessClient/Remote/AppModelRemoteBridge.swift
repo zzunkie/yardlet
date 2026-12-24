@@ -562,7 +562,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             guard let request = pendingRequest(requestID, in: session) else { return RemoteError(.requestNotFound) }
             guard let route = RemoteApprovalPolicy.route(for: answer, to: request) else {
-                return RemoteError(.notAllowed, "Answer this request on the Mac", reason: .hostOnly)
+                return RemoteError(.notAllowed, "Answer this request on the \(HostWords.kind)", reason: .hostOnly)
             }
             if let refusal = Self.answerRefusal(request, in: session, model: model) { return refusal }
             if let note, case .transcript = request.source, model.readsDenialNote(request.id, in: session) {
@@ -607,7 +607,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             guard let request = pendingRequest(requestID, in: session) else { return RemoteError(.requestNotFound) }
             guard !RemoteApprovalPolicy.formAnswers(for: request).isEmpty, case .planReview = request.form else {
-                return RemoteError(.notAllowed, "Review this plan on the Mac", reason: .hostOnly)
+                return RemoteError(.notAllowed, "Review this plan on the \(HostWords.kind)", reason: .hostOnly)
             }
             let route: ConversationRequestRoute?
             switch decision {
@@ -745,7 +745,7 @@ final class AppModelRemoteBridge: RemoteBridge {
                 return RemoteError(.notFound)
             }
             if enabled, !schedule.isEnabled, !schedule.canResume {
-                return RemoteError(.notAllowed, "A one-off that ran or whose time passed runs again once edited on the Mac",
+                return RemoteError(.notAllowed, "A one-off that ran or whose time passed runs again once edited on the \(HostWords.kind)",
                                    reason: .hostOnly)
             }
             if enabled, !schedule.isEnabled, !mayElevate, Self.startsElevated(schedule, in: model) { return Self.needsTerminal }
@@ -758,10 +758,10 @@ final class AppModelRemoteBridge: RemoteBridge {
 
     static func composerRefusal(of session: SessionRecord, in model: AppModel) -> RemoteError? {
         if model.composerDrafts.tasks.existingDraft(for: session.id)?.editState != nil {
-            return RemoteError(.busy, "A message is being edited on the Mac", reason: .editing)
+            return RemoteError(.busy, "A message is being edited on the \(HostWords.kind)", reason: .editing)
         }
         if model.isHeld(session, by: TaskBlocker.holdingOffActions) {
-            return RemoteError(.busy, "The task is changing on the Mac", reason: .changing)
+            return RemoteError(.busy, "The task is changing on the \(HostWords.kind)", reason: .changing)
         }
         switch model.sendRefusal(for: session) {
         case .heldElsewhere?: return RemoteError(.busy, "Another app holds this conversation", reason: .otherApp)
@@ -878,7 +878,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         let offered = model.runtimeSelections.newTaskDescriptors.map(\.id)
         if let named {
             guard let harness = offered.first(where: { $0.rawValue == named }) else {
-                return .failure(RemoteError(.notAllowed, "The Mac does not offer \(named)", reason: .harness))
+                return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer \(named)", reason: .harness))
             }
             return .success(harness)
         }

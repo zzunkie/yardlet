@@ -2065,6 +2065,15 @@
 "Move %@ to the Recycle Bin?" = "要将 %@ 移到回收站吗？";
 "Yardlet couldn't move the file to the Recycle Bin: %@" = "Yardlet 无法将文件移到回收站：%@";
 "App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account." = "App Credentials → Client ID 和 Client Secret。密钥为你的 Windows 账户加密后保留在这台电脑上。";
+"In the worktree of “%@”, %lld Git LFS files stay pointers: their content isn't on this PC." = "在“%@”的工作树中，有 %lld 个 Git LFS 文件仍为指针：其内容不在此电脑上。";
+"This address is on the dot's computer, so it cannot be opened on this PC." = "此地址位于 dot 的电脑上，因此无法在此电脑上打开。";
+"Hermes is not running on this PC. Try again to start it." = "Hermes 未在这台电脑上运行。再试一次即可启动它。";
+"On this PC · %@" = "在此电脑上 · %@";
+"Fill in this form on the PC." = "请在电脑上填写此表单。";
+"This question takes a secret answer. Answer it on the PC." = "此问题需要输入私密信息。请在电脑上回答。";
+"Review this plan on the PC." = "请在电脑上审查此计划。";
+"Only on the PC: %@" = "仅限在电脑上操作：%@";
+"Turn off “Hide keys and tokens” on the PC itself." = "请在该电脑本机上关闭“隐藏密钥和令牌”。";
 "Link code" = "连接码";
 "Allow it if the phone shows the same number." = "如果手机上显示相同的数字，请允许连接。";
 "Sign in with %@" = "使用 %@ 登录";

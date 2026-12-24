@@ -214,7 +214,7 @@ extension AppModelRemoteBridge {
             return .failure(RemoteError(.notAllowed, "/\(name) takes nothing after it"))
         }
         if model.isHeld(session, by: TaskBlocker.holdingOffActions) {
-            return .failure(RemoteError(.busy, "The task is changing on the Mac", reason: .changing))
+            return .failure(RemoteError(.busy, "The task is changing on the \(HostWords.kind)", reason: .changing))
         }
         switch model.sendRefusal(for: session) {
         case .heldElsewhere?: return .failure(RemoteError(.busy, "Another app holds this conversation", reason: .otherApp))
@@ -244,7 +244,7 @@ extension AppModelRemoteBridge {
                 return .success(started.id.uuidString)
             case .compact:
                 if model.composerDrafts.tasks.draft(for: session.id).editState != nil {
-                    return .failure(RemoteError(.busy, "A message is being edited on the Mac", reason: .editing))
+                    return .failure(RemoteError(.busy, "A message is being edited on the \(HostWords.kind)", reason: .editing))
                 }
                 if !model.followUps.queue(for: session.id).isEmpty {
                     return .failure(RemoteError(.busy, "Messages wait in the task's queue", reason: .queue))
@@ -315,10 +315,10 @@ extension AppModelRemoteBridge {
             return RemoteError(.notAllowed, "This message can no longer be edited")
         }
         if model.composerDrafts.tasks.existingDraft(for: session.id)?.editState != nil {
-            return RemoteError(.busy, "A message is being edited on the Mac", reason: .editing)
+            return RemoteError(.busy, "A message is being edited on the \(HostWords.kind)", reason: .editing)
         }
         if model.isHeld(session, by: TaskBlocker.holdingOffActions) {
-            return RemoteError(.busy, "The task is changing on the Mac", reason: .changing)
+            return RemoteError(.busy, "The task is changing on the \(HostWords.kind)", reason: .changing)
         }
         guard model.followUps.queue(for: session.id).isEmpty else {
             return RemoteError(.busy, "Messages wait in the task's queue", reason: .queue)

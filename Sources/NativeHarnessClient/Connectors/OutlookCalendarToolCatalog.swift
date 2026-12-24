@@ -22,7 +22,7 @@ enum OutlookCalendarToolCatalog {
 
     private static let calendarID = Schema.string("A calendar ID from list_calendars. Defaults to the account's own calendar.")
     private static let timeZone = Schema.string("IANA time zone (Asia/Seoul) for times without an offset, and for the "
-        + "answer. Defaults to the Mac's.")
+        + "answer. Defaults to the \(HostWords.kind)'s.")
 
     private static let eventFields: [String: ToolJSON] = [
         "summary": Schema.string("Title."),

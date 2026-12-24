@@ -571,15 +571,15 @@ final class BrowserAgentTools {
             let place = Self.over(windows.filter { $0.kind == kind })
             return switch kind {
             case .passkey:
-                "\(name) is open \(place): it waits for the person at this Mac (a passkey, a phone's QR code or a security "
+                "\(name) is open \(place): it waits for the person at this \(HostWords.kind) (a passkey, a phone's QR code or a security "
                     + "key, or a note that none is available), and the page's request waits until it closes."
             case .signIn:
-                "\(name) is open \(place): it asks the person at this Mac for a username and password, and the page waits "
+                "\(name) is open \(place): it asks the person at this \(HostWords.kind) for a username and password, and the page waits "
                     + "until it closes."
             case .print:
-                "\(name) is open \(place): it waits for the person at this Mac, and the page waits until it closes."
+                "\(name) is open \(place): it waits for the person at this \(HostWords.kind), and the page waits until it closes."
             case .other:
-                "\(name) is open \(place) and waits for the person at this Mac."
+                "\(name) is open \(place) and waits for the person at this \(HostWords.kind)."
             }
         }
         let tabs = windows.contains { $0.tab != nil }
@@ -599,7 +599,7 @@ final class BrowserAgentTools {
     static func describeUnknownTabDialog(_ windows: [BrowserChromiumWindow]) -> String {
         let names = kinds(of: windows).map { name(of: $0, in: windows) }.joined(separator: " and ")
         return names.prefix(1).uppercased() + names.dropFirst() + " is open in the browser, and which tab opened it is not known, "
-            + "so it may be another task's. It waits for the person at this Mac, who alone can close it."
+            + "so it may be another task's. It waits for the person at this \(HostWords.kind), who alone can close it."
     }
 
     static func describe(_ prompt: BrowserPermissionPrompt) -> String {
@@ -642,7 +642,7 @@ final class BrowserAgentTools {
         case .opened:
             return "The page opened \(request.url) in \(app), outside the browser."
         case .noApp:
-            return "The page tried to open \(request.url), which no app on this Mac opens; nothing happened."
+            return "The page tried to open \(request.url), which no app on this \(HostWords.kind) opens; nothing happened."
         case .ignored:
             return "The page asked again to open \(request.url) in another app; as in Chrome, the browser lets that through only "
                 + "after the next click or key press."
@@ -2035,7 +2035,7 @@ final class BrowserAgentTools {
         let (windows, unknownTab) = browserDialogs(sessionID)
         if page.dialog == nil, let sessionID, !windows.isEmpty {
             guard !accept else {
-                throw BrowserAgentToolError(Self.describeBrowserDialog(windows) + " Only the person at this Mac can complete it; "
+                throw BrowserAgentToolError(Self.describeBrowserDialog(windows) + " Only the person at this \(HostWords.kind) can complete it; "
                     + "browser_handle_dialog with accept false closes it.")
             }
             guard directory?.closeBrowserDialogs(for: sessionID) == true else {

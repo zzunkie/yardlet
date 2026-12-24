@@ -109,7 +109,7 @@ final class RemoteTabBridge {
 
     func tabs(taskID: String, opening: Bool = true) async -> Result<[RemoteBrowserTab], RemoteError> {
         guard let (session, client) = resolve(taskID) else {
-            return .failure(isAvailable ? RemoteError(.notFound) : RemoteError(.unavailable, "This Mac has no browser engine"))
+            return .failure(isAvailable ? RemoteError(.notFound) : RemoteError(.unavailable, "This \(HostWords.kind) has no browser engine"))
         }
         listTold.remove(session)
         let saved = client.tabs(forSession: session).isEmpty ? client.rememberedTabs(forSession: session) : nil
@@ -962,10 +962,10 @@ final class RemoteTabBridge {
 
     private func blocked(_ tab: BrowserTab) -> RemoteError? {
         if tab.isClosed { return RemoteError(.notFound, "The task has no such tab") }
-        if tab.javaScriptDialog != nil { return RemoteError(.notAllowed, "The page's dialog waits on the Mac") }
+        if tab.javaScriptDialog != nil { return RemoteError(.notAllowed, "The page's dialog waits on the \(HostWords.kind)") }
         let windows = environment.client()?.chromiumWindows ?? []
         if let window = windows.first(where: { $0.kind != .print && ($0.tab == tab.id || $0.tab == nil) }) {
-            return RemoteError(.notAllowed, "A \(window.kind.rawValue) window is open on the Mac")
+            return RemoteError(.notAllowed, "A \(window.kind.rawValue) window is open on the \(HostWords.kind)")
         }
         return nil
     }

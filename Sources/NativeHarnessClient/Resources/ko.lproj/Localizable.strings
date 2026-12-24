@@ -2065,6 +2065,15 @@
 "Move %@ to the Recycle Bin?" = "%@ 파일을 휴지통으로 옮길까요?";
 "Yardlet couldn't move the file to the Recycle Bin: %@" = "파일을 휴지통으로 옮기지 못했습니다: %@";
 "App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account." = "App Credentials → Client ID와 Client Secret. secret은 내 Windows 계정으로 암호화해 이 컴퓨터에 보관합니다.";
+"In the worktree of “%@”, %lld Git LFS files stay pointers: their content isn't on this PC." = "“%@”의 워크트리에서 Git LFS 파일 %lld개는 이 PC에 내용이 없어 포인터 파일로 남았습니다.";
+"This address is on the dot's computer, so it cannot be opened on this PC." = "이 주소는 Dot의 컴퓨터에 있어 이 PC에서 열 수 없습니다.";
+"Hermes is not running on this PC. Try again to start it." = "이 PC에서 Hermes가 실행 중이 아닙니다. 다시 시도하면 Hermes를 시작합니다.";
+"On this PC · %@" = "이 PC · %@";
+"Fill in this form on the PC." = "이 양식은 PC에서 채웁니다.";
+"This question takes a secret answer. Answer it on the PC." = "비밀 답을 받는 질문입니다. PC에서 답하세요.";
+"Review this plan on the PC." = "이 계획은 PC에서 검토합니다.";
+"Only on the PC: %@" = "PC에서만: %@";
+"Turn off “Hide keys and tokens” on the PC itself." = "“키와 토큰 가리기”는 그 PC에서 직접 꺼 주세요.";
 "Link code" = "확인 숫자";
 "Allow it if the phone shows the same number." = "휴대폰에 같은 숫자가 보이면 허용하세요.";
 "Sign in with %@" = "%@로 로그인";

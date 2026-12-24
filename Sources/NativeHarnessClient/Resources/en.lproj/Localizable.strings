@@ -4926,3 +4926,12 @@
 "Move %@ to the Recycle Bin?" = "Move %@ to the Recycle Bin?";
 "Yardlet couldn't move the file to the Recycle Bin: %@" = "Yardlet couldn't move the file to the Recycle Bin: %@";
 "App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account." = "App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account.";
+"In the worktree of “%@”, %lld Git LFS files stay pointers: their content isn't on this PC." = "In the worktree of “%@”, %lld Git LFS files stay pointers: their content isn't on this PC.";
+"This address is on the dot's computer, so it cannot be opened on this PC." = "This address is on the dot's computer, so it cannot be opened on this PC.";
+"Hermes is not running on this PC. Try again to start it." = "Hermes is not running on this PC. Try again to start it.";
+"On this PC · %@" = "On this PC · %@";
+"Fill in this form on the PC." = "Fill in this form on the PC.";
+"This question takes a secret answer. Answer it on the PC." = "This question takes a secret answer. Answer it on the PC.";
+"Review this plan on the PC." = "Review this plan on the PC.";
+"Only on the PC: %@" = "Only on the PC: %@";
+"Turn off “Hide keys and tokens” on the PC itself." = "Turn off “Hide keys and tokens” on the PC itself.";

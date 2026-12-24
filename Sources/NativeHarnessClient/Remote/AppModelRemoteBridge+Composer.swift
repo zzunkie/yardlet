@@ -58,7 +58,7 @@ extension AppModelRemoteBridge {
     func composerAction(taskID: String, action: String, itemID: String?, value: String?) async -> Result<RemoteComposerState, RemoteError> {
         guard let model, let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
         guard !model.isHeld(session, by: TaskBlocker.holdingOffActions) else {
-            return .failure(RemoteError(.busy, "The task is changing on the Mac", reason: .changing))
+            return .failure(RemoteError(.busy, "The task is changing on the \(HostWords.kind)", reason: .changing))
         }
         switch action {
         case "connector":
