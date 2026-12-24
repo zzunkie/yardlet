@@ -690,9 +690,9 @@ final class TaskActions {
         }
         add.click.addHandler { [weak self] _, _ in
             Task { @MainActor in
-                guard let self, let folder = WindowsFolderPicker.chooseFolder(
-                    window: self.windowHandle(), title: L10n.string("Add folder")) else { return }
-                _ = model.projects.addRoot(folder.standardizedFileURL, to: id)
+                guard let self, let chosen = WindowsFolderPicker.chooseItems(
+                    window: self.windowHandle(), title: L10n.string("Add folder"), folders: true) else { return }
+                for folder in chosen { _ = model.projects.addRoot(folder.standardizedFileURL, to: id) }
                 showFolders()
             }
         }

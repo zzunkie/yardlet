@@ -53,11 +53,12 @@ final class NewProjectDialog {
     }
 
     private func addFolder() {
-        guard let folder = WindowsFolderPicker.chooseFolder(window: windowHandle(), title: L10n.string("Add folder"))?
-            .standardizedFileURL else { return }
-        guard !Project.isSamePath(folder, request.primaryRoot),
-              !otherRoots.contains(where: { Project.isSamePath($0, folder) }) else { return }
-        otherRoots.append(folder)
+        guard let chosen = WindowsFolderPicker.chooseItems(window: windowHandle(), title: L10n.string("Add folder"), folders: true)
+        else { return }
+        for folder in chosen.map(\.standardizedFileURL)
+        where !Project.isSamePath(folder, request.primaryRoot) && !otherRoots.contains(where: { Project.isSamePath($0, folder) }) {
+            otherRoots.append(folder)
+        }
         draw()
     }
 
