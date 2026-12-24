@@ -8,6 +8,7 @@ final class TokenUsageSettings {
     let view = StackPanel()
     private static let shortList = 6
     private static let barWidth: Double = 96
+    private static let leastWidthWithBars: Double = 380
     private static let dayBarHeight: Double = 92
     private static let leastDayGap: Double = 2
     private let source: Source
@@ -18,7 +19,7 @@ final class TokenUsageSettings {
     private let counting: TextBlock
     private let tokens = StackPanel()
     private let ranges = Border()
-    private let stats = StackPanel()
+    private let stats = WrappingRow(spacing: 32)
     private let days = StackPanel()
     private let kinds = StackPanel()
     private let groupings = Border()
@@ -65,11 +66,10 @@ final class TokenUsageSettings {
         divider.background = WindowsTheme.separator.brush
         tokens.spacing = 20
         tokens.children.append(Self.heading(L10n.string("Token usage"), trailing: ranges))
-        stats.orientation = .horizontal
-        stats.spacing = 32
+        stats.view.spacing = 12
         for part in [kinds, breakdown] { part.spacing = 8 }
         days.spacing = 4
-        for part in [stats, days, kinds] { tokens.children.append(part) }
+        for part in [stats.view, days, kinds] { tokens.children.append(part) }
         let places = StackPanel()
         places.spacing = 8
         places.children.append(Self.heading(L10n.string("Where it went"), trailing: groupings, isCaption: true))
@@ -170,12 +170,11 @@ final class TokenUsageSettings {
     }
 
     private func drawStats(_ amount: TokenUsageAmount) {
-        stats.children.clear()
         var values = [(L10n.string("Tokens"), TokenUsageFormat.tokens(amount.total)),
                       (L10n.string("API equivalent"), TokenUsageFormat.cost(amount.cost)),
                       (L10n.string("Requests"), TokenUsageFormat.tokens(Int64(amount.requests)))]
         if let share = amount.cacheReadShare { values.append((L10n.string("Read from cache"), TokenUsageFormat.percent(share))) }
-        for (label, value) in values {
+        stats.fill(values.map { label, value in
             let stat = StackPanel()
             stat.spacing = 2
             stat.children.append(SettingsGroup.text(label))
@@ -185,8 +184,8 @@ final class TokenUsageSettings {
             number.foreground = WindowsTheme.text.brush
             stat.children.append(number)
             try? AutomationProperties.setName(stat, "\(label), \(value)")
-            stats.children.append(stat)
-        }
+            return stat
+        })
     }
 
     private func drawDays(_ list: [TokenUsageDay]) {
@@ -256,7 +255,8 @@ final class TokenUsageSettings {
         table.columnSpacing = 16
         table.rowSpacing = 4
         table.horizontalAlignment = .left
-        SidebarStyle.columns(table, Array(repeating: SidebarStyle.auto, count: amount.cost == nil ? 3 : 5))
+        SidebarStyle.columns(table, [SidebarStyle.star]
+            + Array(repeating: SidebarStyle.auto, count: amount.cost == nil ? 2 : 4))
         for (row, kind) in TokenUsageKind.allCases.enumerated() {
             let mark = Border()
             mark.width = 9
@@ -264,7 +264,8 @@ final class TokenUsageSettings {
             mark.cornerRadius = ConversationStyle.corners(2)
             mark.background = Self.colors[kind]?.brush
             mark.verticalAlignment = .center
-            Self.place(ConversationStyle.row([mark, Self.value(kind.title)], spacing: 8), row: row, column: 0, in: table)
+            Self.place(ConversationStyle.row([mark, Self.value(kind.title)], shortening: 1, spacing: 8),
+                       row: row, column: 0, in: table)
             let tokens = kind.tokens(in: amount)
             var values = [Self.value(TokenUsageFormat.tokens(tokens)),
                           SettingsGroup.text(TokenUsageFormat.percent(Double(tokens) / total))]
@@ -289,6 +290,11 @@ final class TokenUsageSettings {
         table.columnSpacing = 12
         table.rowSpacing = 8
         SidebarStyle.columns(table, [SidebarStyle.star, SidebarStyle.pixels(Self.barWidth), SidebarStyle.auto, SidebarStyle.auto])
+        table.sizeChanged.addHandler { sender, _ in
+            guard let table = sender as? Grid, let bars = table.columnDefinitions.getAt(1) else { return }
+            let width = table.actualWidth < Self.leastWidthWithBars ? 0 : Self.barWidth
+            if bars.width.value != width { bars.width = SidebarStyle.pixels(width) }
+        }
         for (index, row) in rows.prefix(showsAllRows ? rows.count : Self.shortList).enumerated() {
             Self.place(Self.name(row.title, detail: row.detail, harness: row.harness), row: index, column: 0, in: table)
             if let share = bars.share(row) {
@@ -321,30 +327,21 @@ final class TokenUsageSettings {
 
     private static func name(_ words: String, detail: String?, harness: HarnessKind?, logoSize: Double = 13,
                              weight: UInt16 = 400) -> Grid {
-        let line = Grid()
-        line.columnSpacing = 8
-        SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
-        if let logo = harness.flatMap({ HarnessIcon.element(for: $0, size: logoSize) }) {
-            logo.verticalAlignment = .center
-            line.children.append(logo)
-        }
+        let logo = harness.flatMap { HarnessIcon.element(for: $0, size: logoSize) }
+        logo?.verticalAlignment = .center
         let title = SettingsGroup.text(words, isTitle: true)
         title.fontWeight = UWP.FontWeight(weight: weight)
         title.textWrapping = .noWrap
         title.textTrimming = .characterEllipsis
         title.maxWidth = 280
         try? ToolTipService.setToolTip(title, words)
-        try? Grid.setColumn(title, 1)
-        line.children.append(title)
-        if let detail {
-            let more = SettingsGroup.text(detail)
-            more.textWrapping = .noWrap
-            more.textTrimming = .characterEllipsis
-            more.verticalAlignment = .center
-            try? Grid.setColumn(more, 2)
-            line.children.append(more)
-        }
-        return line
+        let more = detail.map { SettingsGroup.text($0) }
+        more?.textWrapping = .noWrap
+        more?.textTrimming = .characterEllipsis
+        more?.verticalAlignment = .center
+        more?.maxWidth = 160
+        let parts: [FrameworkElement?] = [logo, title, more]
+        return ConversationStyle.row(parts.compactMap { $0 }, shortening: logo == nil ? 0 : 1, spacing: 8)
     }
 
     private static func shareBar(_ shares: [Double]) -> Grid {
@@ -385,6 +382,7 @@ final class TokenUsageSettings {
         trailing.verticalAlignment = .center
         try? Grid.setColumn(trailing, 1)
         row.children.append(trailing)
+        SettingsGroup.wrapControl(of: row)
         return row
     }
 
