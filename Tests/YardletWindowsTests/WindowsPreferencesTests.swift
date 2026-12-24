@@ -72,15 +72,19 @@ final class WindowsPreferencesTests: XCTestCase {
 
     private func written(when isExpected: ([String: Any]) -> Bool) throws -> [String: Any] {
         let file = folder.appending(path: "\(WindowsPreferences.fileName).plist")
-        var found: [String: Any] = [:]
+        var found: [String: Any]?
         for _ in 0..<60 {
-            if let data = try? Data(contentsOf: file) {
-                found = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] ?? [:]
-                if isExpected(found) { break }
-            }
+            found = Self.values(in: file) ?? found
+            if let found, isExpected(found) { return found }
             Thread.sleep(forTimeInterval: 0.05)
         }
-        return found
+        return try XCTUnwrap(found, "The preferences file could not be read")
+    }
+
+    private static func values(in file: URL) -> [String: Any]? {
+        guard FileManager.default.fileExists(atPath: file.nativePath) else { return [:] }
+        guard let data = try? Data(contentsOf: file) else { return nil }
+        return (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
     }
 }
 
