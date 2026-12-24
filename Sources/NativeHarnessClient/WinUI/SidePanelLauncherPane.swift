@@ -130,7 +130,7 @@ final class SidePanelLauncherPane {
         let line = Grid()
         line.columnSpacing = 10
         SidebarStyle.columns(line, [SidebarStyle.pixels(18), SidebarStyle.star, SidebarStyle.auto])
-        let icon = SidePanelTabGlyphs.element(for: tab, size: 15)
+        let icon = SidePanelTabGlyphs.element(for: tab)
         icon.horizontalAlignment = .center
         icon.verticalAlignment = .center
         line.children.append(icon)

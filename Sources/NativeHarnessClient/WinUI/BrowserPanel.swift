@@ -101,7 +101,7 @@ final class BrowserPanel {
         self.workspace = workspace
         self.client = client
         self.log = log
-        strip = onClose.map { _ in SidePanelStrip(name: L10n.string("Browser"), addName: L10n.string("New Tab")) }
+        strip = onClose.map { _ in SidePanelStrip(.browserWindow) }
         if let onClose { strip?.closePanel = onClose }
         layOut()
         connect()
@@ -546,6 +546,7 @@ extension BrowserPanel {
         case let .page(action, key):
             guard BrowserTabCommands.perform(action, on: key, in: workspace) else { return refuseTab() }
             follow()
+        case .rename, .restart: break
         }
     }
 

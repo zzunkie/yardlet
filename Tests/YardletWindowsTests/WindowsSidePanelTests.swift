@@ -158,6 +158,20 @@ final class WindowsSidePanelTests: XCTestCase {
         XCTAssertEqual(names(false), ["files", "sideChat", "browser", "terminal"])
     }
 
+    @MainActor
+    func testClosingSeveralTabsLeavesTheNewTabPageAndAnOpenedAgent() {
+        func closes(_ id: String, isClosable: Bool = true) -> Bool {
+            var tab = WorkSurfaceTab(id: id, title: "Tab", systemName: "plus")
+            tab.isClosable = isClosable
+            return SidePanelStrip.Item(tab: tab).closesWithOthers
+        }
+        XCTAssertTrue(closes("files"))
+        XCTAssertTrue(closes(Tabs.browserTabID(UUID())))
+        XCTAssertFalse(closes("files", isClosable: false))
+        XCTAssertFalse(closes(Tabs.launcherID))
+        XCTAssertFalse(closes(TaskPanelDetail.surfaceID))
+    }
+
     func testTabsShareTheRoomAndTheShownOneKeepsMore() {
         XCTAssertEqual(PanelTabMetrics.widths(natural: [100, 260], shown: 0, room: 400), [100, 200])
         let tight = PanelTabMetrics.widths(natural: Array(repeating: 180, count: 6), shown: 2, room: 420)

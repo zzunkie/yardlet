@@ -83,17 +83,20 @@ final class TaskTerminalPanel {
     private let slider = DividerSlider(.vertical, name: L10n.string("Resize terminal"))
     private var isDividerFocused = false
     private let panel = Grid()
-    private let tabRow = StackPanel()
-    private let split = ComposerParts.iconButton("\u{E745}", name: L10n.string("Split Terminal"), size: 12,
-                                                 foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
-    private let hide = ComposerParts.iconButton("\u{E711}", name: L10n.string("Hide terminal"), size: 11,
-                                                foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
+    private let strip = SidePanelStrip(.terminal)
+    private let split = ComposerParts.iconButton("", name: L10n.string("Split Terminal"), foreground: WindowsTheme.secondaryText,
+                                                 fill: nil, radius: 7)
+    private let splitMark = TerminalSplitMark()
     private let notice = Grid()
-    private let noticeText = ComposerParts.label("", size: 12)
+    private let noticeText = ComposerParts.label("", size: 12, weight: 400)
     private let noticeButton = Button()
     private let screens = TerminalHalves()
     private let note = ComposerParts.label("", size: 11.5, color: WindowsTheme.secondaryText)
-    private let start = Button()
+    private lazy var start = ConversationStyle.grayButton(L10n.string("Start terminal")) { [weak self] in
+        self?.workspace?.terminalStartRequested = true
+        self?.read()
+        self?.focus()
+    }
     private var grids: [UUID: TerminalGridView] = [:]
     private var placed: [UUID] = []
     private var target: Target?
@@ -242,7 +245,7 @@ final class TaskTerminalPanel {
             sideView.child = nil
             view.children.append(panel)
         }
-        hide.visibility = inSidePanel ? .collapsed : .visible
+        strip.offersEnd = !inSidePanel
         handle.visibility = isShown && !inSidePanel ? .visible : .collapsed
     }
 
@@ -262,7 +265,8 @@ final class TaskTerminalPanel {
                 Drawing.Tab(id: session.id, title: titles[ObjectIdentifier(session)] ?? TerminalTabTitle.defaultTitle(of: session),
                             status: session.actionError ?? session.hostStatus
                                 ?? (session.isRunning || !session.hasShell ? nil : session.statusText),
-                            hasFailed: session.actionError != nil || session.exitCode.map { $0 != 0 } ?? false)
+                            hasFailed: session.actionError != nil || session.terminationSignal != nil
+                                || session.exitCode.map { $0 != 0 } ?? false)
             },
             shown: shown.id, split: workspace.splitTerminal?.id, hasStarted: shown.hasShell,
             outsideFolder: isOutside ? shown.workspaceURL : nil, height: height,
@@ -272,10 +276,11 @@ final class TaskTerminalPanel {
     private func apply(_ next: Drawing) {
         let before = drawing
         drawing = next
-        if next.tabs != before.tabs || next.shown != before.shown || next.split != before.split { drawTabs() }
+        if next.tabs != before.tabs || next.shown != before.shown { drawTabs() }
         screens.name(Dictionary(uniqueKeysWithValues: next.tabs.map { ($0.id, .init(title: $0.title, status: $0.status)) }))
         let isSplit = next.split != nil
-        split.isEnabled = next.hasStarted
+        split.visibility = next.hasStarted ? .visible : .collapsed
+        splitMark.show(isSplit ? .whole : isInSidePanel ? .stacked : .sideBySide)
         let title = L10n.string(isSplit ? "Unsplit Terminal" : "Split Terminal")
         try? AutomationProperties.setName(split, title)
         try? ToolTipService.setToolTip(split, title)
@@ -348,7 +353,8 @@ final class TaskTerminalPanel {
         placed = []
         keyboardWanted = nil
         drawing = Drawing()
-        tabRow.children.clear()
+        strip.show([])
+        strip.show(status: nil)
     }
 
     private func endFinished(_ workspace: TaskWorkspaceState) {
@@ -439,55 +445,31 @@ extension TaskTerminalPanel {
     }
 
     private func makePanel() {
-        for height in [SidebarStyle.pixels(34), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto] {
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto] {
             let row = RowDefinition()
             row.height = height
             panel.rowDefinitions.append(row)
         }
-        let header = Grid()
-        header.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
-        SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
-        tabRow.orientation = .horizontal
-        tabRow.spacing = 2
-        let scroller = ScrollViewer()
-        scroller.content = tabRow
-        scroller.horizontalScrollMode = .enabled
-        scroller.horizontalScrollBarVisibility = .hidden
-        scroller.verticalScrollMode = .disabled
-        scroller.verticalScrollBarVisibility = .disabled
-        try? AutomationProperties.setName(tabRow, L10n.string("Terminal"))
-        header.children.append(scroller)
-        let buttons = StackPanel()
-        buttons.orientation = .horizontal
-        buttons.spacing = 4
-        let add = ComposerParts.iconButton("\u{E710}", name: L10n.string("New terminal"), size: 11,
-                                           foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
-        add.click.addHandler { [weak self] _, _ in self?.addTab() }
+        strip.addTab = { [weak self] in self?.addTab() }
+        strip.closePanel = { [weak self] in self?.toggle() }
+        strip.perform = { [weak self] action, id in UUID(uuidString: id).map { self?.perform(action, on: $0) } }
+        split.content = splitMark.view
         split.click.addHandler { [weak self] _, _ in self?.toggleSplit() }
+        strip.show(actions: [split])
         WindowsShortcutPreferences.follow { [weak self] in
             guard let self else { return false }
-            try? ToolTipService.setToolTip(self.hide, WindowsShortcut.toggleTerminal.named(L10n.string("Hide terminal")))
+            self.strip.describeEnd(WindowsShortcut.toggleTerminal.named(L10n.string("Hide terminal")))
             return true
         }
-        hide.click.addHandler { [weak self] _, _ in self?.toggle() }
-        for button in [add, split, hide] { buttons.children.append(button) }
-        try? Grid.setColumn(buttons, 1)
-        header.children.append(buttons)
-        panel.children.append(header)
+        panel.children.append(strip.view)
 
         makeNotice()
         screens.onClose = { [weak self] id in self?.close([id]) }
         try? Grid.setRow(screens.view, 2)
         panel.children.append(screens.view)
-        start.content = L10n.string("Start terminal")
+        start.fontSize = 13
         start.horizontalAlignment = .center
         start.verticalAlignment = .center
-        start.click.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.workspace?.terminalStartRequested = true
-            self.read()
-            self.focus()
-        }
         try? Grid.setRow(start, 2)
         panel.children.append(start)
         note.margin = Thickness(left: 12, top: 5, right: 12, bottom: 6)
@@ -499,15 +481,21 @@ extension TaskTerminalPanel {
     }
 
     private func makeNotice() {
-        SidebarStyle.columns(notice, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        notice.padding = Thickness(left: 12, top: 4, right: 8, bottom: 4)
+        SidebarStyle.columns(notice, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        notice.columnSpacing = 8
+        notice.padding = Thickness(left: 12, top: 6, right: 8, bottom: 6)
         notice.background = WindowsTheme.subtleFill.brush
-        notice.children.append(noticeText)
+        noticeText.textWrapping = .wrap
+        noticeText.maxLines = 2
+        try? Grid.setColumn(noticeText, 1)
+        for part in [ComposerParts.glyph(ComposerParts.Glyph.folder, size: 13), noticeText] as [FrameworkElement] {
+            notice.children.append(part)
+        }
         ComposerParts.styleFlat(noticeButton)
         noticeButton.fontSize = 12
         noticeButton.padding = Thickness(left: 8, top: 3, right: 8, bottom: 3)
         noticeButton.click.addHandler { [weak self] _, _ in self?.restartInFolder() }
-        try? Grid.setColumn(noticeButton, 1)
+        try? Grid.setColumn(noticeButton, 2)
         notice.children.append(noticeButton)
         let dismiss = ComposerParts.iconButton("\u{E711}", name: L10n.string("Dismiss"), size: 10,
                                                foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
@@ -515,70 +503,32 @@ extension TaskTerminalPanel {
             guard let self, let target = self.target else { return }
             self.session(self.drawing.shown)?.dismissedFolderNotice = target.folder
         }
-        try? Grid.setColumn(dismiss, 2)
+        try? Grid.setColumn(dismiss, 3)
         notice.children.append(dismiss)
         try? Grid.setRow(notice, 1)
         panel.children.append(notice)
     }
 
     private func drawTabs() {
-        tabRow.children.clear()
-        for tab in drawing.tabs { tabRow.children.append(element(tab)) }
+        strip.show(drawing.tabs.map { tab in
+            .init(tab: WorkSurfaceTab(id: tab.id.uuidString, title: tab.title, systemName: "terminal", detail: tab.status),
+                  isShown: tab.id == drawing.shown)
+        })
+        let shown = drawing.tabs.first { $0.id == drawing.shown }
+        strip.show(status: shown?.status, isAlert: shown?.hasFailed == true)
     }
 
-    private func element(_ tab: Drawing.Tab) -> UIElement {
-        let row = StackPanel()
-        row.orientation = .horizontal
-        row.verticalAlignment = .center
-        row.cornerRadius = ComposerParts.corners(6)
-        let isShown = tab.id == drawing.shown || tab.id == drawing.split
-        row.background = isShown ? WindowsTheme.selectedFill.brush : SidebarStyle.clear
-        let words = StackPanel()
-        words.orientation = .horizontal
-        words.spacing = 6
-        words.children.append(ComposerParts.glyph(Self.glyph, size: 11))
-        let title = ComposerParts.label(tab.title, size: 12, color: isShown ? WindowsTheme.text : WindowsTheme.secondaryText)
-        title.maxWidth = 180
-        words.children.append(title)
-        if let status = tab.status {
-            let label = ComposerParts.label(status, size: 11.5, color: tab.hasFailed ? ComposerParts.red : WindowsTheme.tertiaryText)
-            label.maxWidth = 320
-            words.children.append(label)
+    private func perform(_ action: SidePanelStrip.Action, on id: UUID) {
+        let ids = drawing.tabs.map(\.id)
+        switch action {
+        case .show: choose(id)
+        case .close: close([id])
+        case .closeOthers: close(ids.filter { $0 != id })
+        case .closeToTheRight: close(ids.firstIndex(of: id).map { Array(ids[($0 + 1)...]) } ?? [])
+        case .rename: rename(id)
+        case .restart: restart(id)
+        case .page: break
         }
-        let button = Button()
-        ComposerParts.styleFlat(button)
-        button.height = 26
-        button.padding = Thickness(left: 8, top: 0, right: 4, bottom: 0)
-        button.content = words
-        try? AutomationProperties.setName(button, tab.title)
-        try? AutomationProperties.setItemStatus(button, tab.id == drawing.shown ? L10n.string("Selected") : "")
-        button.click.addHandler { [weak self] _, _ in self?.choose(tab.id) }
-        let close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close tab"), size: 9,
-                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        close.width = 22
-        close.height = 22
-        close.click.addHandler { [weak self] _, _ in self?.close([tab.id]) }
-        row.children.append(button)
-        row.children.append(close)
-        row.contextFlyout = menu(tab)
-        return row
-    }
-
-    private func menu(_ tab: Drawing.Tab) -> MenuFlyout {
-        let menu = MenuFlyout()
-        let ids = drawing.tabs.map(\.id), index = ids.firstIndex(of: tab.id) ?? 0
-        func add(_ title: String, enabled: Bool = true, _ action: @escaping @MainActor () -> Void) {
-            let entry = TaskActions.item(L10n.string(title), action: action)
-            entry.isEnabled = enabled
-            menu.items.append(entry)
-        }
-        add("Rename…") { [weak self] in self?.rename(tab.id) }
-        add("Restart") { [weak self] in self?.restart(tab.id) }
-        menu.items.append(MenuFlyoutSeparator())
-        add("Close tab") { [weak self] in self?.close([tab.id]) }
-        add("Close Other Tabs", enabled: ids.count > 1) { [weak self] in self?.close(ids.filter { $0 != tab.id }) }
-        add("Close Tabs to the Right", enabled: index + 1 < ids.count) { [weak self] in self?.close(Array(ids[(index + 1)...])) }
-        return menu
     }
 
     private func choose(_ id: UUID) {

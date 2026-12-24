@@ -102,7 +102,7 @@ final class TaskSidePanel {
     var codexChanges: @MainActor (UUID) -> (@MainActor () -> [CodexChangeHandoff])? = { _ in nil }
     private var remoteReviews: [String: DiffReviewPreferences] = [:]
     private let frame: SidePanelFrame
-    private let strip = SidePanelStrip(name: L10n.string("Tabs"), addName: L10n.string("Open panel"))
+    private let strip = SidePanelStrip(.panel)
     private let addMenu = MenuFlyout()
     private let body = Grid()
     private let backRow = SidePanelParts.backRow()
@@ -723,6 +723,7 @@ final class TaskSidePanel {
             guard let workspace = browserWorkspace else { return }
             guard BrowserTabCommands.perform(action, on: key, in: workspace) else { return refuseTab() }
             if action == .newToTheRight || action == .duplicate { showedPage() }
+        case .rename, .restart: break
         }
     }
 

@@ -17,13 +17,14 @@ final class SidePanelFrame {
     private let element: FrameworkElement
     private let grip: SidePanelGrip
     private let shade = Border()
-    private let shadow = CardShadow(cornerRadius: WindowsTheme.panelCornerRadius, fill: WindowsTheme.elevated)
+    private let shadow = CardShadow(cornerRadius: WindowsTheme.panelCornerRadius, fill: WindowsTheme.canvasShade, look: .floating)
     private let slot = Border()
     private let main = ColumnDefinition()
     private var beforeDrag: TaskWorkspacePreferences?
     private var placement: SidePanelPlacement?
     private var coveredWidth: Double = 0
     private var conversationWidth: Double?
+    private static let floatingLine = ThemeColor(light: .ink(0.095), dark: .paper(0.18))
     private static let shadeFill = ThemeColor(light: .ink(0.12), dark: .ink(0.32))
 
     var isShown: Bool { slot.visibility == .visible }
@@ -165,8 +166,8 @@ final class SidePanelFrame {
             part.margin = Thickness(left: 0, top: inset, right: inset, bottom: inset)
         }
         let line: Double = floats ? 1 : 0
-        slot.background = floats ? WindowsTheme.elevated.brush : nil
-        slot.borderBrush = WindowsTheme.separator.brush
+        slot.background = floats ? WindowsTheme.canvasShade.brush : nil
+        slot.borderBrush = Self.floatingLine.brush
         slot.borderThickness = Thickness(left: line, top: line, right: line, bottom: line)
         slot.cornerRadius = ConversationStyle.corners(floats ? WindowsTheme.panelCornerRadius : 0)
         if conversationHasKeyboard, hidesConversation { enter() }

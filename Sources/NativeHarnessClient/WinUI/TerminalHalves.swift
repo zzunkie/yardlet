@@ -94,3 +94,29 @@ final class TerminalHalves {
         half.words.inlines.append(rest)
     }
 }
+
+@MainActor
+final class TerminalSplitMark {
+    enum Shape {
+        case whole, sideBySide, stacked
+    }
+
+    let view = Border()
+    private let line = Border()
+
+    init() {
+        view.width = 15
+        view.height = 12
+        view.cornerRadius = ComposerParts.corners(2.5)
+        view.borderBrush = WindowsTheme.secondaryText.brush
+        view.borderThickness = Thickness(left: 1.2, top: 1.2, right: 1.2, bottom: 1.2)
+        line.background = WindowsTheme.secondaryText.brush
+        view.child = line
+    }
+
+    func show(_ shape: Shape) {
+        line.visibility = shape == .whole ? .collapsed : .visible
+        line.width = shape == .sideBySide ? 1.2 : .nan
+        line.height = shape == .stacked ? 1.2 : .nan
+    }
+}

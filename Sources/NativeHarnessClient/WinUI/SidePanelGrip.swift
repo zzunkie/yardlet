@@ -27,7 +27,7 @@ final class SidePanelGrip {
         view.width = Double(SidePanelWidth.divider)
         view.background = SidebarStyle.clear
         line.width = 1
-        line.horizontalAlignment = growsRight ? .right : .left
+        line.horizontalAlignment = growsRight ? .right : .center
         slider = growsRight ? nil : DividerSlider(.horizontal, name: name)
         let parts = Grid()
         parts.children.append(line)

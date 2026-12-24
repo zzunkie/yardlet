@@ -26,6 +26,7 @@ enum WindowsTheme {
     static let canvasShade = ThemeColor(light: .gray(0.976), dark: .gray(0.157))
     static let blockShade = ThemeColor(light: .gray(0.942), dark: .gray(0.186))
     static let elevated = ThemeColor(.elevated)
+    static let raisedTab = ThemeColor(light: .gray(1), dark: .gray(0.212))
     static let searchFill = ThemeColor(.elevated, alpha: 0.65)
     static let input = ThemeColor(.input)
     static let requestPanelFill = ThemeColor(.panel)
@@ -128,7 +129,12 @@ enum WindowsTheme {
         canvasShade.change(light: light.background.map { UWP.Color($0) }, dark: dark.background.map { UWP.Color($0) })
         blockShade.change(light: light.background.map { UWP.Color($0).under(.ink(0.035)) },
                           dark: dark.background.map { UWP.Color($0).under(.paper(0.035)) })
-        for (color, share) in [(text, 1), (secondaryText, 0.62), (tertiaryText, 0.31)] {
+        raisedTab.change(light: light.background.map { _ in UWP.Color(light[.elevated]) },
+                         dark: dark.background.map { _ in UWP.Color(dark[.elevated]) })
+        TerminalColors.background.change(light: light.background.map { UWP.Color($0) },
+                                         dark: dark.background.map { UWP.Color($0) })
+        for (color, share) in [(text, 1), (secondaryText, 0.62), (tertiaryText, 0.31), (TerminalColors.text, 1),
+                               (TerminalColors.dimText, TerminalColors.dimShare)] {
             color.change(light: light.text.map { UWP.Color($0.with(alpha: share)) },
                          dark: dark.text.map { UWP.Color($0.with(alpha: share)) })
         }

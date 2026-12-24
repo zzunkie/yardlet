@@ -17,7 +17,7 @@ final class TerminalGridView {
         var content = TerminalRowContent()
     }
 
-    private static let padding = Thickness(left: 12, top: 6, right: 12, bottom: 8)
+    private static let padding = Thickness(left: 10, top: 0, right: 10, bottom: 8)
     private static let frame: Duration = .milliseconds(16)
     private static let wheelLines = 3.0
     private static let edgePause: Duration = .milliseconds(50)
