@@ -51,11 +51,20 @@ enum WindowsFileExplorer {
     @discardableResult
     static func open(_ url: URL) -> Bool {
         guard !QABackground.holds("opening \(url.lastPathComponent)") else { return true }
-        let result = "open".withCString(encodedAs: UTF16.self) { verb in
-            url.nativePath.withCString(encodedAs: UTF16.self) { path in
-                ShellExecuteW(nil, verb, path, nil, nil, SW_SHOWNORMAL)
-            }
+        guard let item = item(at: url) else { return false }
+        defer { ILFree(item) }
+        return "open".withCString(encodedAs: UTF16.self) { verb in
+            var opening = SHELLEXECUTEINFOW()
+            opening.cbSize = DWORD(MemoryLayout<SHELLEXECUTEINFOW>.size)
+            opening.fMask = ULONG(SEE_MASK_IDLIST | SEE_MASK_FLAG_NO_UI)
+            opening.lpVerb = verb
+            opening.lpIDList = UnsafeMutableRawPointer(item)
+            opening.nShow = SW_SHOWNORMAL
+            return ShellExecuteExW(&opening)
         }
-        return Int(bitPattern: result) > 32
+    }
+
+    static func item(at url: URL) -> LPITEMIDLIST? {
+        url.nativePath.withCString(encodedAs: UTF16.self) { ILCreateFromPathW($0) }
     }
 }

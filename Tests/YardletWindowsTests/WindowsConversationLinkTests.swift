@@ -1,13 +1,15 @@
 import Foundation
 import XCTest
 @testable import NativeHarnessClient
+import WinSDK
 
 @MainActor
 final class WindowsConversationLinkTests: XCTestCase {
     private var workspace = URL(filePath: "/")
 
     override func setUp() async throws {
-        workspace = FileManager.default.temporaryDirectory.appending(path: "links-\(UUID())", directoryHint: .isDirectory)
+        workspace = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appending(path: "links-\(Foundation.UUID())", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: workspace.appending(path: "Sources"), withIntermediateDirectories: true)
         try Data("one\ntwo\nthree\n".utf8).write(to: workspace.appending(path: "Sources/a.swift"))
     }
@@ -114,6 +116,21 @@ final class WindowsConversationLinkTests: XCTestCase {
             XCTAssertFalse(WindowsFileExplorer.runs(workspace.appending(path: name)), name)
         }
         XCTAssertFalse(WindowsFileExplorer.runs(workspace), "A folder is shown, whatever its name")
+    }
+
+    func testOpeningANameNeverMeansTheProgramBesideIt() throws {
+        func opened(_ name: String) -> String? {
+            guard let item = WindowsFileExplorer.item(at: workspace.appending(path: name)) else { return nil }
+            defer { ILFree(item) }
+            var path = [WCHAR](repeating: 0, count: Int(MAX_PATH))
+            guard SHGetPathFromIDListW(item, &path) else { return nil }
+            return URL(filePath: String(decoding: path.prefix { $0 != 0 }, as: UTF16.self)).lastPathComponent
+        }
+        try FileManager.default.createDirectory(at: workspace.appending(path: "tool"), withIntermediateDirectories: true)
+        for name in ["tool.exe", "notes", "notes.cmd", "gone.exe"] { try Data().write(to: workspace.appending(path: name)) }
+        XCTAssertEqual(opened("tool"), "tool")
+        XCTAssertEqual(opened("notes"), "notes")
+        XCTAssertNil(opened("gone"))
     }
 
     func testAChangedFileOpensAtItsFirstChangedLine() throws {
