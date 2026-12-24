@@ -418,12 +418,14 @@ final class RemoteNewTaskPane {
             worktree.isEnabled = !controls.isStarting
             card.leading.children.append(worktree)
         }
-        card.leading.children.append(NewTaskParts.harnessControl(
+        let harness = NewTaskParts.harnessControl(
             controls.harness.map(HarnessKind.init(rawValue:)), name: controls.harnessName,
             choices: controls.harnesses.map { (kind: HarnessKind(rawValue: $0.harness), name: $0.harnessName) }) { [weak self] kind in
             self?.log.write("remote new task harness: \(kind.rawValue)")
             self?.form?.chooseHarness(kind.rawValue)
-        })
+        }
+        chips.hold(for: harness.flyout)
+        card.leading.children.append(harness)
         if !controls.accounts.isEmpty {
             let accounts = accountControl(controls)
             chips.hold(for: accounts.flyout)
@@ -433,7 +435,9 @@ final class RemoteNewTaskPane {
             for control in chips.leading(controls.options) { card.leading.children.append(control) }
         } else {
             for setting in controls.settings {
-                card.leading.children.append(settingControl(setting, value: controls.picks[setting.id] ?? setting.value))
+                let control = settingControl(setting, value: controls.picks[setting.id] ?? setting.value)
+                chips.hold(for: control.flyout)
+                card.leading.children.append(control)
             }
         }
         card.trailing.children.clear()

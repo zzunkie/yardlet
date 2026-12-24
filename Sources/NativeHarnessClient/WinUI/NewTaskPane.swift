@@ -647,9 +647,9 @@ final class NewTaskPane {
             card.leading.children.append(folder)
         }
         if let choice = controls.worktree {
-            card.leading.children.append(NewTaskParts.worktreeControl(startsInNew: choice) { [weak self] in
-                self?.startInNewWorktree($0)
-            })
+            let place = NewTaskParts.worktreeControl(startsInNew: choice) { [weak self] in self?.startInNewWorktree($0) }
+            chips.hold(for: place.flyout)
+            card.leading.children.append(place)
         }
         for control in [harnessControl(), harness.map(accountControl)].compactMap({ $0 }) {
             chips.hold(for: control.flyout)
