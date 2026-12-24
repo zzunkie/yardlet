@@ -587,9 +587,9 @@ extension TaskTerminalPanel {
     }
 
     private func restart(_ id: UUID) {
-        guard let session = session(id) else { return }
+        guard let workspace, let session = session(id) else { return }
         confirmRestart(of: session) { [weak self] in
-            self?.workspace?.terminalStartRequested = true
+            workspace.terminalStartRequested = true
             session.restart()
             self?.choose(id)
         }
