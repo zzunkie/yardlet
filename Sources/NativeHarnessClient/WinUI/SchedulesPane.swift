@@ -138,7 +138,8 @@ final class SchedulesPane {
             schedule: schedule, hasSchedules: !schedules.isEmpty, isLoading: state.note != nil, problem: state.problem,
             nextRun: schedule.flatMap { source.nextRun($0) }, isStarting: selection.map(state.starting.contains) ?? false,
             canEdit: canEdit, canDelete: state.canEdit, canImport: source.makeImport != nil, now: state.now,
-            calendar: source.calendar(), context: source.context()))
+            calendar: source.calendar(), context: source.context(),
+            older: schedule.flatMap { state.older[$0.id] }, elsewhere: state.elsewhere))
     }
 
     private func drawList(_ state: ScheduleSource.State) {

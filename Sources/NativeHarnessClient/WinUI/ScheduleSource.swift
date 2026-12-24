@@ -12,6 +12,8 @@ struct ScheduleSource {
         var note: String?
         var problem: String?
         var canEdit = true
+        var older: [UUID: RemoteSchedule] = [:]
+        var elsewhere: String?
     }
 
     var read: @MainActor () -> State
@@ -63,16 +65,20 @@ struct ScheduleSource {
         let host = model.schedules
         return ScheduleSource(
             read: {
-                let list = host.list, schedules = host.definitions
-                let marks = (list ?? []).map { "\($0.id)\($0.nextRunAt ?? 0)\($0.projectName ?? "")\($0.accountName ?? "")" }
-                    + model.sidebar.sessions.map { "\($0.id)\($0.title)\($0.status)\($0.hasUnreadUpdate)" }
-                let isOlder = !host.canEdit && schedules.isEmpty && list?.isEmpty == false
+                let list = host.list, isOlder = !host.canEdit
+                let schedules = isOlder ? (list ?? []).compactMap(\.standIn) : host.definitions
+                let older = isOlder ? (list ?? []).compactMap { item in UUID(uuidString: item.id).map { ($0, item) } } : []
+                let marks = (list ?? []).map { item in
+                    isOlder ? "\(item)" : "\(item.id)\(item.nextRunAt ?? 0)\(item.projectName ?? "")\(item.accountName ?? "")"
+                } + model.sidebar.sessions.map { "\($0.id)\($0.title)\($0.status)\($0.hasUnreadUpdate)" }
                 return State(schedules: schedules, starting: Set(host.starting.compactMap(UUID.init(uuidString:))),
                              now: Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 60).rounded(.down) * 60),
                              jobs: host.sessionJobs.map { $0.current(in: model.sidebar.sessions) }, marks: marks,
-                             note: list == nil ? L10n.string("Loading…")
-                                 : isOlder ? L10n.string("Update Yardlet on the host to use this panel.") : nil,
-                             problem: model.commandError, canEdit: host.canEdit)
+                             note: list == nil ? L10n.string("Loading…") : nil,
+                             problem: model.commandError, canEdit: host.canEdit,
+                             older: Dictionary(older, uniquingKeysWith: { first, _ in first }),
+                             elsewhere: isOlder ? L10n.format(
+                                 "See its instructions and runs, or edit or delete it, on %@.", model.name) : nil)
             },
             nextRun: { host.nextRun($0) },
             calendar: { host.calendar },

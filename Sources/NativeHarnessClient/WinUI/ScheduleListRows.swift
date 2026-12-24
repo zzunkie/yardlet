@@ -110,6 +110,12 @@ final class ScheduleListRows {
     private static func scheduleRow(_ entry: ScheduleListSections.Entry, _ state: ScheduleSource.State, calendar: Calendar,
                                     isSelected: Bool, continued: String?) -> ScheduleRow {
         let schedule = entry.schedule, isStarting = state.starting.contains(schedule.id)
+        if let older = state.older[schedule.id] {
+            let status = OlderHostSchedule.status(older, isStarting: isStarting)
+            return ScheduleRow(schedule: schedule, line: status, spoken: "\(older.harnessName), \(status)",
+                               help: OlderHostSchedule.help(older), isStarting: isStarting || older.running,
+                               isSelected: isSelected, canEdit: false)
+        }
         let status = ScheduleText.row(schedule, nextRun: entry.nextRun, isStarting: isStarting, now: state.now, calendar: calendar)
         let shown = ScheduleText.listRow(schedule, nextRun: entry.nextRun, isStarting: isStarting, now: state.now,
                                          calendar: calendar)

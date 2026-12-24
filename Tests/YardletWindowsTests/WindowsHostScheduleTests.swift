@@ -104,6 +104,63 @@ final class WindowsHostScheduleTests: XCTestCase {
         XCTAssertFalse(options.hasConsent)
     }
 
+    private func older(_ name: String, enabled: Bool, status: String? = nil, outcome: RemoteSchedule.Run.Outcome? = nil,
+                       task: String? = nil, canResume: Bool? = nil) -> RemoteSchedule {
+        RemoteSchedule(id: UUID().uuidString, name: name, when: "Every day at 9:00", enabled: enabled, status: status,
+                       projectName: "Website", harnessName: "Codex",
+                       lastRun: outcome.map { .init(at: 1_700_000_000_000, outcome: $0, taskId: task, line: "What the host says") },
+                       canResume: canResume)
+    }
+
+    func testAnOlderHostsSchedulesStandWhereItsOwnListHasThem() throws {
+        let next = older("Next", enabled: true), paused = older("Paused", enabled: false, canResume: true)
+        let stopped = older("Stopped", enabled: false, outcome: .failed, canResume: true)
+        let done = older("Done", enabled: false, outcome: .started, canResume: false)
+        let failed = older("Failed", enabled: false, outcome: .failed, canResume: false)
+        let all = [next, paused, stopped, done, failed]
+        for schedule in all {
+            let standIn = try XCTUnwrap(schedule.standIn)
+            XCTAssertEqual(standIn.id.uuidString, schedule.id)
+            XCTAssertEqual(ScheduleListSections.section(of: standIn), schedule.section, schedule.name)
+            XCTAssertEqual(standIn.canResume, schedule.canResume == true, schedule.name)
+            XCTAssertEqual(standIn.destination.harness, .codex)
+        }
+        XCTAssertEqual(all.compactMap(\.standIn).filter(\.hasStoppedItself).map(\.name), ["Stopped"])
+        var broken = next
+        broken.id = "not one of ours"
+        XCTAssertNil(broken.standIn)
+    }
+
+    func testAnOlderHostsScheduleIsShownInTheHostsWords() throws {
+        let session = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
+                                    runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"), title: "Weekly notes")
+        let schedule = older("Notes", enabled: false, status: "Off", outcome: .failed, task: session.id.uuidString, canResume: true)
+        let standIn = try XCTUnwrap(schedule.standIn)
+        let list = ScheduleSource.State(schedules: [standIn], canEdit: false, older: [standIn.id: schedule])
+        let source = ScheduleSource(read: { list }, nextRun: { _ in nil }, titles: { _ in [:] }, context: { .init() },
+                                    runNow: { _ in }, setEnabled: { _, _ in }, delete: { _, _ in })
+        let rows = ScheduleListRows.entries(list, sections: ScheduleListSections([standIn], nextRun: source.nextRun), source: source,
+                                            selection: nil, expanded: [.off])
+        guard case let .schedule(row) = rows.last?.row else { return XCTFail("The schedule is not listed") }
+        XCTAssertEqual(row.line, "Off")
+        XCTAssertFalse(row.canEdit)
+        func parts(_ task: @escaping (UUID) -> SessionRecord?) -> [KeyedRows<ScheduleDetailPage.Part>.Entry] {
+            ScheduleDetailPage.parts(standIn, .init(
+                schedule: standIn, hasSchedules: true, isLoading: false, problem: nil, nextRun: nil, isStarting: false,
+                canEdit: false, canDelete: false, canImport: false, now: .now, calendar: Calendar(identifier: .gregorian),
+                context: ScheduledTaskContext(task: task), older: schedule, elsewhere: "Elsewhere"))
+        }
+        let shown = parts { $0 == session.id ? session : nil }
+        XCTAssertEqual(shown.map(\.id), ["notice", "details", "runs", "elsewhere"])
+        XCTAssertEqual(shown.first?.row, .notice(.init(kind: .stopped, text: "What the host says")))
+        guard case let .runs(days) = shown[2].row, let run = days.first?.runs.first else { return XCTFail("The run is missing") }
+        XCTAssertEqual([run.title, run.detail], ["Weekly notes", "What the host says"])
+        XCTAssertEqual(run.taskID, session.id)
+        guard case let .runs(gone) = parts({ _ in nil })[2].row else { return XCTFail("The run is missing") }
+        XCTAssertEqual(gone.first?.runs.first?.title, "What the host says")
+        XCTAssertNil(gone.first?.runs.first?.taskID)
+    }
+
     func testARefusalIsSaidOnceAndALostConnectionAsksAgain() async {
         answer = { _ in RemoteResponse(re: "1", ok: false, error: RemoteError(.notAllowed, "no")) }
         let options = options(), target = RemoteScheduleOptions.Target(place: .chat, harness: .codex, accountID: nil)

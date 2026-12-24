@@ -2,6 +2,7 @@ import Foundation
 import UWP
 @preconcurrency import WindowsFoundation
 import WinUI
+import YardletRemote
 
 @MainActor
 final class ScheduleDetailPage {
@@ -28,6 +29,8 @@ final class ScheduleDetailPage {
         var now: Date
         var calendar: Calendar
         var context: ScheduledTaskContext
+        var older: RemoteSchedule?
+        var elsewhere: String?
     }
 
     struct Run: Equatable {
@@ -49,6 +52,7 @@ final class ScheduleDetailPage {
         case details([ScheduledTaskDetailProjection.Row])
         case prompt(String)
         case runs([RunDay])
+        case words(String)
     }
 
     struct RunDay: Equatable {
@@ -83,6 +87,7 @@ final class ScheduleDetailPage {
     }
 
     static func parts(_ schedule: ScheduledTask, _ state: State) -> [KeyedRows<Part>.Entry] {
+        if let older = state.older { return OlderHostSchedule.parts(older, state) }
         var entries: [KeyedRows<Part>.Entry] = []
         if let notice = ScheduledTaskDetailProjection.notice(for: schedule) {
             entries.append(.init(id: "notice", row: .notice(notice)))
@@ -125,6 +130,7 @@ final class ScheduleDetailPage {
         case let .details(rows): Self.card(of: rows)
         case let .prompt(words): Self.card(of: words)
         case let .runs(days): history(days)
+        case let .words(words): ConversationStyle.text(words, size: 12, tone: .secondary)
         }
     }
 
@@ -335,7 +341,7 @@ final class ScheduleDetailHeader {
     func show(_ schedule: ScheduledTask, _ state: ScheduleDetailPage.State) {
         shown = (schedule.id, schedule.isEnabled)
         set(name, schedule.name)
-        set(subtitle, ScheduledTaskDetailProjection.subtitle(
+        set(subtitle, state.older.map(OlderHostSchedule.subtitle) ?? ScheduledTaskDetailProjection.subtitle(
             schedule, nextRun: state.nextRun, isStarting: state.isStarting, now: state.now, calendar: state.calendar))
         run.isEnabled = !state.isStarting
         pause.content = L10n.string(schedule.isEnabled ? "Pause" : "Resume")
