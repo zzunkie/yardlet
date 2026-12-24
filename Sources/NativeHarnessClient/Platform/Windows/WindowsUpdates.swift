@@ -167,10 +167,10 @@ enum VelopackStart {
         library.setHookBeforeUninstall { _, _ in
             QAEventLog.append(WindowsNotificationRegistration.remove(appUserModelID: VelopackStart.appUserModelID,
                                                                      within: 45))
-            let folder = Bundle.main.executableURL?.deletingLastPathComponent()
+            let executable = Bundle.main.executableURL, folder = executable?.deletingLastPathComponent()
             QAEventLog.append(WindowsLinkProtocol.remove(executableFolder: folder))
             QAEventLog.append(WindowsBrowserRegistration.remove(executableFolder: folder))
-            QAEventLog.append("startup entry: \(WindowsStartupEntry(command: "").remove() ? "removed" : "not removed")")
+            QAEventLog.append(WindowsStartupEntry(command: "").uninstall(executable))
         }
         library.setAutoApplyOnStartup(appliesWaitingUpdate)
         library.appRun(nil)

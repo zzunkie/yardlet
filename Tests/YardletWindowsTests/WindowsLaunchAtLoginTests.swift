@@ -8,7 +8,7 @@ final class WindowsLaunchAtLoginTests: XCTestCase {
     private let key = "Software\\YardletTests-\(UUID().uuidString)"
 
     private var entry: WindowsStartupEntry {
-        WindowsStartupEntry(run: key + "\\Run", approved: key + "\\Approved", command: "\"C:\\Users\\정기 a\\YardletApp\\Yardlet.exe\"")
+        WindowsStartupEntry(run: key + "\\Run", approved: key + "\\Approved", command: "\"C:\\Users\\가게 a\\YardletApp\\Yardlet.exe\"")
     }
 
     override func tearDown() async throws {
@@ -45,6 +45,19 @@ final class WindowsLaunchAtLoginTests: XCTestCase {
         approve(2)
         launch.refresh()
         XCTAssertEqual(launch.isOn, true)
+    }
+
+    func testUninstallingLeavesTheEntryOfAnotherCopyThatIsStillThere() {
+        let other = URL(filePath: "D:\\Portable\\current\\NativeHarnessClient.exe")
+        XCTAssertTrue(entry.add())
+        XCTAssertEqual(entry.uninstall(other, exists: { _ in true }), "startup entry: left another copy's")
+        XCTAssertTrue(entry.isOn)
+        XCTAssertEqual(entry.uninstall(other, exists: { _ in false }), "startup entry: removed")
+        XCTAssertFalse(entry.isOn)
+        XCTAssertTrue(entry.add())
+        let own = URL(filePath: "C:\\Users\\가게 a\\YardletApp\\current\\NativeHarnessClient.exe")
+        XCTAssertEqual(entry.uninstall(own, exists: { _ in true }), "startup entry: removed")
+        XCTAssertFalse(entry.isOn)
     }
 
     func testOnlyAnInstalledCopyCanStartAtLogin() {

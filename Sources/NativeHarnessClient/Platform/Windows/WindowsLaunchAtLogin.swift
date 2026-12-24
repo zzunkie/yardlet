@@ -66,6 +66,16 @@ struct WindowsStartupEntry {
         delete(run) && delete(approved)
     }
 
+    func uninstall(_ executable: URL?,
+                   exists: (URL) -> Bool = { FileManager.default.fileExists(atPath: $0.nativePath) }) -> String {
+        let own = Self.command(for: executable, exists: { _ in true })
+        if let kept = WindowsRegistry.text(run, name: name), kept.lowercased() != own?.lowercased(),
+           let program = WindowsRegistry.program(of: kept), exists(URL(filePath: program)) {
+            return "startup entry: left another copy's"
+        }
+        return "startup entry: \(remove() ? "removed" : "not removed")"
+    }
+
     private func delete(_ key: String) -> Bool {
         let status = key.withCString(encodedAs: UTF16.self) { key in
             name.withCString(encodedAs: UTF16.self) { RegDeleteKeyValueW(HKEY_CURRENT_USER, key, $0) }
