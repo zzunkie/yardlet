@@ -51,7 +51,7 @@ final class ImageViewer {
     private var previousButton: Button?
     private var nextButton: Button?
     private var percentButton = Button()
-    private let percent = ConversationStyle.text("", size: 12, semibold: true, selectable: false, wraps: false)
+    private let percent = ConversationStyle.text("", size: 12, selectable: false, wraps: false)
     private let zoomBar = Border()
     private var data: Data?
     private var size: CGSize?
@@ -179,8 +179,8 @@ final class ImageViewer {
             guard let self, !self.isOnScrollBar(try? args?.getPosition(self.scroller)) else { return }
             try? self.dialog.hide()
         }
-        ring.width = 24
-        ring.height = 24
+        ring.width = 16
+        ring.height = 16
         note.foreground = Self.shade(0.7)
         note.horizontalAlignment = .center
         note.verticalAlignment = .center
@@ -230,6 +230,7 @@ final class ImageViewer {
         let out = Self.button("\u{E738}", outName, isFilled: false) { [weak self] in self?.step(.out) }
         let plus = Self.button("\u{E710}", plusName, isFilled: false) { [weak self] in self?.step(.in) }
         percent.foreground = Self.ink
+        percent.fontWeight = UWP.FontWeight(weight: 500)
         percent.minWidth = 48
         percent.textAlignment = .center
         percentButton = ConversationStyle.plainButton(percent, name: L10n.string("Actual Size")) { [weak self] in

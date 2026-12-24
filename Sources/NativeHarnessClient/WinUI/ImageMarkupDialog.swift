@@ -17,7 +17,6 @@ final class ImageMarkupDialog {
     private let log = QAEventLog.shared
     private let dialog = ContentDialog()
     private let content = StackPanel()
-    private let tools = StackPanel()
     private let colors = StackPanel()
     private let undo = ComposerParts.iconButton("\u{E7A7}", name: L10n.string("Undo"), foreground: WindowsTheme.text, fill: nil, radius: 6)
     private let board = Grid()
@@ -64,21 +63,18 @@ final class ImageMarkupDialog {
     }
 
     private func build() {
-        for row in [tools, colors] {
-            row.orientation = .horizontal
-            row.spacing = 2
-        }
+        colors.orientation = .horizontal
         undo.click.addHandler { [weak self] _, _ in self?.undoLast() }
         let bar = Grid()
-        bar.columnSpacing = 12
-        for (index, part) in [tools, colors, undo as FrameworkElement].enumerated() {
+        bar.columnSpacing = 10
+        for (index, part) in [tools(), colors, undo as FrameworkElement].enumerated() {
             let column = ColumnDefinition()
             column.width = GridLength(value: 1, gridUnitType: index == 2 ? .star : .auto)
             bar.columnDefinitions.append(column)
             try? Grid.setColumn(part, Int32(index))
             bar.children.append(part)
         }
-        undo.horizontalAlignment = .right
+        undo.horizontalAlignment = .left
         makeBoard()
         content.spacing = 12
         content.children.append(bar)
@@ -95,7 +91,7 @@ final class ImageMarkupDialog {
         dialog.defaultButton = .primary
         dialog.place(over: root)
         for name in ["ContentDialogMaxWidth", "ContentDialogMaxHeight"] { _ = dialog.resources?.insert(name, 100_000.0) }
-        drawTools()
+        drawColors()
         fit()
 #if DEBUG
         drawForCheck()
@@ -231,23 +227,29 @@ final class ImageMarkupDialog {
         return SolidColorBrush(UWP.Color(a: 255, r: part(red), g: part(green), b: part(blue)))
     }
 
-    private func drawTools(focus name: String? = nil) {
-        tools.children.clear()
-        for tool in ImageMarkupModel.Tool.allCases {
-            let button = SidePanelParts.segment(tool.name, isOn: tool == model.tool) { [weak self] in
-                self?.model.tool = tool
-                self?.drawTools(focus: tool.name)
-            }
-            try? AutomationProperties.setItemStatus(button, tool == model.tool ? L10n.string("Selected") : "")
-            tools.children.append(button)
+    private func tools() -> FrameworkElement {
+        ChoiceSegments.make(
+            named: L10n.string("Tool"), options: ImageMarkupModel.Tool.allCases.map { ($0.rawValue, $0.name) },
+            glyphs: ImageMarkupModel.Tool.allCases.map(Self.glyph), selected: model.tool.rawValue
+        ) { [weak self] value in
+            if let tool = ImageMarkupModel.Tool(rawValue: value) { self?.model.tool = tool }
         }
+    }
+
+    private static func glyph(_ tool: ImageMarkupModel.Tool) -> String {
+        switch tool {
+        case .arrow: "\u{F0AF}"
+        case .rectangle: "\u{E739}"
+        case .pen: "\u{EDC6}"
+        }
+    }
+
+    private func drawColors(focus name: String? = nil) {
         colors.children.clear()
-        for color in ImageMark.Color.allCases { colors.children.append(swatch(color)) }
-        guard let name else { return }
-        for row in [tools, colors] {
-            for case let button as Button in row.children where (try? AutomationProperties.getName(button)) == name {
-                _ = try? button.focus(.programmatic)
-            }
+        for color in ImageMark.Color.allCases {
+            let button = swatch(color)
+            colors.children.append(button)
+            if color.name == name { _ = try? button.focus(.programmatic) }
         }
     }
 
@@ -271,7 +273,7 @@ final class ImageMarkupDialog {
         try? ToolTipService.setToolTip(button, color.name)
         button.click.addHandler { [weak self] _, _ in
             self?.model.color = color
-            self?.drawTools(focus: color.name)
+            self?.drawColors(focus: color.name)
         }
         return button
     }

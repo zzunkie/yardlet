@@ -11,13 +11,14 @@ enum ChoiceSegments {
         init(_ value: String) { self.value = value }
     }
 
-    static func make(named name: String, options: [(value: String, title: String)], selected: String,
+    static func make(named name: String, options: [(value: String, title: String)], glyphs: [String] = [], selected: String,
                      pick: @escaping @MainActor (String) -> Void) -> FrameworkElement {
         let row = StackPanel(), chosen = Chosen(selected)
         row.orientation = .horizontal
         row.spacing = 2
         for (index, option) in options.enumerated() {
-            row.children.append(part(option.title, of: name) { sender in
+            let glyph = glyphs.indices.contains(index) ? glyphs[index] : nil
+            row.children.append(part(option.title, glyph: glyph, of: name) { sender in
                 guard chosen.value != option.value else { return }
                 chosen.value = option.value
                 if let row = (sender.parent as? Grid)?.parent as? StackPanel { show(index, in: row) }
@@ -33,7 +34,8 @@ enum ChoiceSegments {
         return track
     }
 
-    private static func part(_ title: String, of name: String, press: @escaping @MainActor (Button) -> Void) -> Grid {
+    private static func part(_ title: String, glyph: String?, of name: String,
+                             press: @escaping @MainActor (Button) -> Void) -> Grid {
         let raised = Border(), button = Button()
         raised.background = WindowsTheme.elevated.brush
         raised.borderBrush = WindowsTheme.separator.brush
@@ -43,7 +45,12 @@ enum ChoiceSegments {
         ComposerParts.styleFlat(button)
         button.height = 22
         button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
-        button.content = ComposerParts.label(title, size: 12, color: WindowsTheme.secondaryText)
+        if let glyph {
+            button.content = ConversationStyle.icon(glyph, size: 13)
+            try? ToolTipService.setToolTip(button, title)
+        } else {
+            button.content = ComposerParts.label(title, size: 12, color: WindowsTheme.secondaryText)
+        }
         try? AutomationProperties.setName(button, title)
         try? AutomationProperties.setHelpText(button, name)
         button.click.addHandler { sender, _ in
@@ -62,7 +69,9 @@ enum ChoiceSegments {
             else { continue }
             let isOn = index == chosen
             part.children.getAt(0)?.visibility = isOn ? .visible : .collapsed
-            (button.content as? TextBlock)?.foreground = (isOn ? WindowsTheme.text : WindowsTheme.secondaryText).brush
+            let color = (isOn ? WindowsTheme.text : WindowsTheme.secondaryText).brush
+            (button.content as? TextBlock)?.foreground = color
+            (button.content as? FontIcon)?.foreground = color
             try? AutomationProperties.setItemStatus(button, isOn ? L10n.string("Selected") : "")
         }
     }
