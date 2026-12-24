@@ -13,6 +13,7 @@ struct CommandPaletteCommands {
     var rail: RailFrame?
     var splits: SplitCommandItems?
     var newTask: (@MainActor () -> Void)?
+    var newWindow: (@MainActor () -> Void)?
     var showTask: @MainActor (UUID) -> Void
     var showArchived: (@MainActor () -> Void)?
     var showResourceUsage: (@MainActor () -> Void)?
@@ -27,6 +28,12 @@ struct CommandPaletteCommands {
             items.append(CommandPaletteItem(id: "new-task", title: L10n.string("New task"),
                                             subtitle: L10n.string("Choose a project and harness to start a task."),
                                             systemName: "square.and.pencil", keys: WindowsShortcut.newTask.keys, action: { newTask() }))
+        }
+        if let newWindow {
+            items.append(CommandPaletteItem(id: "new-window", title: L10n.string("New window"),
+                                            subtitle: L10n.string("Work on other tasks in a window of its own."),
+                                            systemName: "macwindow.badge.plus", keys: WindowsShortcut.newWindow.keys,
+                                            action: { newWindow() }))
         }
         items.append(CommandPaletteItem(id: "toggle-sidebar",
                                         title: L10n.string(splitter.isShown ? "Hide sidebar" : "Show sidebar"),

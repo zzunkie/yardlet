@@ -2311,6 +2311,8 @@
 "What should we work on in %@?" = "%@ で何に取り組みますか？";
 "Ask %@ to do anything" = "%@ に何でも依頼してください";
 "New Window" = "新規ウインドウ";
+"Work on other tasks in a window of its own." = "別のタスクの作業を専用のウインドウで行います。";
+"New window" = "新しいウィンドウ";
 "%@ is waiting on you" = "%@ があなたの応答を待っています";
 "asked a question" = "質問しました";
 "needs a permission" = "許可が必要です";

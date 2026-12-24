@@ -99,7 +99,7 @@ struct WindowsKeyChord: Hashable, Sendable {
 }
 
 enum WindowsShortcut: Hashable, Identifiable, Sendable {
-    case settings, palette, help, newTask, toggleSidebar, searchTasks, previousTask, nextTask, nextTaskNeedingAttention
+    case settings, palette, help, newTask, newWindow, toggleSidebar, searchTasks, previousTask, nextTask, nextTaskNeedingAttention
     case toggleActivityView, togglePinned, markUnread, rename, archive, toggleSessionRail, toggleSidePanel, toggleTerminal
     case openModelMenu, back, forward, newTab, closeTab, reopenClosedTab, nextTab, previousTab
     case splitRight, splitDown, closePane, maximizePane, focusLeft, focusRight, focusUp, focusDown
@@ -134,7 +134,7 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
     }
 
     static let all: [Self] = [
-        .settings, .palette, .help, .newTask, .toggleSidebar, .searchTasks, .previousTask, .nextTask,
+        .settings, .palette, .help, .newTask, .newWindow, .toggleSidebar, .searchTasks, .previousTask, .nextTask,
         .nextTaskNeedingAttention, .toggleActivityView, .togglePinned, .markUnread, .rename, .archive, .toggleSessionRail,
         .toggleSidePanel, .toggleTerminal, .openModelMenu, .back, .forward, .newTab, .closeTab, .reopenClosedTab, .nextTab,
         .previousTab, .splitRight, .splitDown, .closePane, .maximizePane, .focusLeft, .focusRight, .focusUp, .focusDown,
@@ -174,6 +174,7 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         case .palette: .init(.window, "Command palette", .letter("K"))
         case .help: .init(.window, "Yardlet Help", Chord(0x70))
         case .newTask: .init(.window, "New task", .letter("N"))
+        case .newWindow: .init(.window, "New window", .letter("N", shift: true))
         case .toggleSidebar: .init(.window, "Show sidebar", .letter("B"), Chord(0xDC, control: true))
         case .searchTasks: .init(.window, "Search tasks", .letter("F", shift: true))
         case .previousTask: .init(.window, "Previous task", Chord(0xDB, control: true, shift: true))

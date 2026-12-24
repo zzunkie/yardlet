@@ -108,6 +108,28 @@ final class WindowsMoreWindowsTests: XCTestCase {
         XCTAssertEqual(windows.open().tabs, [])
     }
 
+    func testEachWindowKeepsItsOwnPlace() throws {
+        let suite = "WindowsMoreWindowsTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertEqual(DesktopWindowPlacement.mainWindowKey(number: 1), DesktopWindowPlacement.mainWindowKey)
+        let key = DesktopWindowPlacement.mainWindowKey(number: 2)
+        XCTAssertNotEqual(key, DesktopWindowPlacement.mainWindowKey)
+        let first = DesktopWindowPlacement(frame: .init(x: 100, y: 80, width: 1200, height: 800), isMaximized: true)
+        first.beside(32).save(key, in: defaults)
+        XCTAssertEqual(DesktopWindowPlacement.saved(key, in: defaults),
+                       DesktopWindowPlacement(frame: .init(x: 132, y: 112, width: 1200, height: 800), isMaximized: false))
+        XCTAssertNil(DesktopWindowPlacement.saved(DesktopWindowPlacement.mainWindowKey, in: defaults))
+        DesktopWindowPlacement.forget(key, in: defaults)
+        XCTAssertNil(DesktopWindowPlacement.saved(key, in: defaults))
+    }
+
+    func testNewWindowHasItsOwnKey() {
+        XCTAssertTrue(WindowsShortcut.all.contains(.newWindow))
+        XCTAssertEqual(WindowsShortcutTable.standard.displayText(for: .newWindow), "Ctrl+Shift+N")
+        XCTAssertEqual(WindowsShortcutTable.standard.commands(for: .letter("N", shift: true), in: .window), [.newWindow])
+    }
+
     func testRemovedTasksLeaveEveryWindow() {
         let windows = ready(InMemorySplitRepository()), first = windows.front, a = UUID()
         first.activate(.session(a))

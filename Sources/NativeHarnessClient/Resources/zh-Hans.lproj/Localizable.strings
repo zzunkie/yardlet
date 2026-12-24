@@ -2311,6 +2311,8 @@
 "What should we work on in %@?" = "要在 %@ 中处理什么？";
 "Ask %@ to do anything" = "让 %@ 处理任何事";
 "New Window" = "新建窗口";
+"Work on other tasks in a window of its own." = "在单独的窗口中处理其他任务。";
+"New window" = "新建窗口";
 "%@ is waiting on you" = "%@ 正在等待你";
 "asked a question" = "提出了一个问题";
 "needs a permission" = "需要权限";

@@ -11,6 +11,7 @@ final class TaskKeys {
     var openModelMenu: (@MainActor () -> Void)?
     var openSettings: (@MainActor () -> Void)?
     var toggleRail: (@MainActor () -> Void)?
+    var newWindow: (@MainActor () -> Void)?
     var newTab: (@MainActor () -> Void)?
     var closeTab: (@MainActor () -> Void)?
     var reopenClosedTab: (@MainActor () -> Void)?
@@ -102,6 +103,7 @@ final class TaskKeys {
         case .palette: { [weak self] in self?.openPalette(focused) }
         case .help: { _ = WindowsBrowser.open(YardletProduct.helpURL) }
         case .newTask: { [weak self] in self?.newTask() }
+        case .newWindow: newWindow
         case .toggleSidebar: { [weak self] in self?.splitter.toggle() }
         case .searchTasks: { [weak self] in self?.searchTasks() }
         case .conversationFind: { [weak self] in

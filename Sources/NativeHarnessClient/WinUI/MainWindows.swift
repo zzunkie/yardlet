@@ -6,6 +6,11 @@ import YardletRemote
 
 @MainActor
 final class MainWindows {
+    private struct Held {
+        let name: String
+        weak var part: AnyObject?
+    }
+
     private static let closingTime: Duration = .milliseconds(300)
     let model: AppModel
     let directory: RemoteHostDirectory
@@ -46,6 +51,7 @@ final class MainWindows {
         externalAgentApprovals = WindowsAgentToolService.shared.externalAgents.map { bridge in
             ExternalAgentApprovals(bridge: bridge) { [weak self] in self?.front?.dialogOwner }
         }
+        model.splitWindows.openSaved()
         for splits in model.splitWindows.stores.reversed() { add(splits) }
         Task {
             let newestRuntimes = Task { await model.runtimeSelections.findNewest() }
@@ -105,15 +111,22 @@ final class MainWindows {
         if window.isEnded { return .close }
         if quit?.isLeaving == true { return quit?.mayClose() == true ? .close : .keep }
         if all.count > 1 {
-            if quit?.isAsking != true { Task { end(window) } }
+            Task { await leave(window, quit: quit) }
             return .keep
         }
         if tray?.isShown == true { return .hide }
         return quit?.mayClose() ?? true ? .close : .keep
     }
 
+    private func leave(_ window: MainWindow, quit: AppQuit?) async {
+        guard quit?.isAsking != true else { return }
+        if externalAgentApprovals?.isShown != true, await !window.closeDialogs() { return }
+        guard !window.isEnded, !hasSavedForQuit, quit?.isAsking != true else { return }
+        if all.count > 1 { end(window) } else { WindowsCloseToTray.askToClose(window.windowHandle) }
+    }
+
     private func end(_ window: MainWindow) {
-        guard all.count > 1, !window.isEnded else { return }
+        externalAgentApprovals?.moveOn()
         all.removeAll { $0 === window }
         active.remove(window.splits.id)
         window.end()
@@ -122,7 +135,6 @@ final class MainWindows {
         DesktopWindowPlacement.forget(DesktopWindowPlacement.mainWindowKey(number: all.count + 1))
         model.pullRequests.show(model.pullRequestTargets())
         tellActivity()
-        externalAgentApprovals?.moveOn()
         window.hide()
         onChange()
         front?.takePages()
@@ -136,9 +148,11 @@ final class MainWindows {
 
     private func watchRelease(of window: MainWindow) {
         guard QABackground.isOn else { return }
-        Task { [weak window, log] in
+        let parts = window.parts.map { Held(name: $0.key, part: $0.value) }
+        Task { [log] in
             try? await Task.sleep(for: .seconds(5))
-            log.write("closed main window: \(window == nil ? "released" : "still held")")
+            let held = parts.filter { $0.part != nil }.map(\.name).sorted()
+            log.write("closed main window: \(held.isEmpty ? "released" : "still held: \(held.joined(separator: ", "))")")
         }
     }
 

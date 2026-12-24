@@ -232,6 +232,7 @@ enum CommandPaletteGlyphs {
         "bubble.left": "\u{E8BD}", "text.bubble": "\u{E8BD}", "desktopcomputer": "\u{E7F4}", "calendar": "\u{E787}",
         "list.bullet.rectangle": "\u{E8FD}", "rectangle.righthalf.inset.filled": "\u{E90D}",
         "rectangle.bottomhalf.inset.filled": "\u{E90E}", "rectangle.badge.xmark": "\u{E711}",
+        "macwindow.badge.plus": "\u{E78B}",
         "arrow.down.right.and.arrow.up.left": "\u{E73F}", "arrow.up.left.and.arrow.down.right": "\u{E740}",
         "arrow.left": "\u{E72B}", "arrow.right": "\u{E72A}", "arrow.up": "\u{E74A}", "arrow.down": "\u{E74B}",
         "rectangle.split.2x1": "\u{E89F}", "pencil": "\u{E70F}", "questionmark.circle": "\u{E897}",

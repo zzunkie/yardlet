@@ -397,6 +397,15 @@ final class WindowsCloseToTray {
         let replacement: WNDPROC = mainWindowProcedure
         let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
         original = previous
+        noteSeen()
+    }
+
+    private func noteSeen() {
+        let seen = IsWindowVisible(window) && !IsIconic(window)
+        guard seen != isSeen else { return }
+        isSeen = seen
+        QAEventLog.shared.write("window: \(seen ? "seen" : "not seen")")
+        onSeen(seen)
     }
 
     fileprivate func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
@@ -407,11 +416,7 @@ final class WindowsCloseToTray {
         case UINT(WM_ENDSESSION):
             sessionEnding = wParam != 0
         case UINT(WM_WINDOWPOSCHANGED):
-            let seen = IsWindowVisible(window) && !IsIconic(window)
-            guard seen != isSeen else { break }
-            isSeen = seen
-            QAEventLog.shared.write("window: \(seen ? "seen" : "not seen")")
-            onSeen(seen)
+            noteSeen()
         case UINT(WM_NCDESTROY):
             _ = SetWindowLongPtrW(window, Self.windowProcedureIndex, original)
             Self.all.removeAll { $0 === self }
@@ -421,6 +426,10 @@ final class WindowsCloseToTray {
             break
         }
         return nil
+    }
+
+    static func askToClose(_ window: UInt64) {
+        _ = PostMessageW(HWND(bitPattern: UInt(window)), UINT(WM_CLOSE), 0, 0)
     }
 
     private func close() -> LRESULT? {

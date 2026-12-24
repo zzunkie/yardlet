@@ -89,7 +89,6 @@ final class MainWindow {
     private let activity = WindowActivity()
     private var isSeen = true
     private(set) var isEnded = false
-    private var signInQuestion: ContentDialog?
     private var isFront: Bool { splits === model.splits }
 
     init(_ splits: SplitStore, in windows: MainWindows) {
@@ -230,6 +229,7 @@ final class MainWindow {
             case .remoteTask: break
             }
         }
+        keys.newWindow = { [weak self] in self?.windows.openWindow() }
         keys.newTab = { [weak self] in self?.showHome() }
         keys.closeTab = { [weak self] in self?.closeTab() }
         keys.reopenClosedTab = { [weak self] in self?.reopenClosedTab() }
@@ -797,6 +797,7 @@ final class MainWindow {
                 }
             }
         }, checkUsage: { [model] in await model.checkUsageAccounts() },
+        newWindow: { [weak self] in self?.windows.openWindow() },
         sendFeedback: { [weak self] in
             guard let self else { return }
             let surface: PrivateFeedbackContext.Surface = switch self.shown {
@@ -854,6 +855,7 @@ final class MainWindow {
         commands.rail = shown == .task ? surface.rail : nil
         commands.splits = splitCommands()
         commands.newTask = { [weak self] in self?.showHome() }
+        commands.newWindow = { [weak self] in self?.windows.openWindow() }
         commands.showArchived = { [weak self] in self?.showArchived() }
         commands.showResourceUsage = { [weak self] in
             guard let self else { return }
@@ -1417,13 +1419,32 @@ final class MainWindow {
         Task { @MainActor in withExtendedLifetime(self) {} }
     }
 
+    private var openDialogs: [ContentDialog] {
+        guard let root = root.xamlRoot, let popups = try? VisualTreeHelper.getOpenPopupsForXamlRoot(root) else { return [] }
+        return popups.compactMap { $0?.child as? ContentDialog }
+    }
+
+    func closeDialogs() async -> Bool {
+        for dialog in openDialogs { try? dialog.hide() }
+        for _ in 0..<10 where !openDialogs.isEmpty { try? await Task.sleep(for: .milliseconds(50)) }
+        return openDialogs.isEmpty
+    }
+
+    var parts: [String: AnyObject] {
+        let parts: [String: AnyObject?] = [
+            "window": self, "sidebar": sidebar, "panes": panes, "task": surface, "new task": newTask, "header": header,
+            "keys": keys, "settings": settings, "chrome": chrome,
+        ]
+        return parts.compactMapValues(\.self)
+    }
+
     func end() {
         guard !isEnded else { return }
         isEnded = true
         tabsGeneration += 1
         model.setShowsTasks(false, inWindow: windowID)
         actions.hoverCard?.dismiss()
-        try? signInQuestion?.hide()
+        for dialog in openDialogs { try? dialog.hide() }
         stopPicker()
         sidebar?.end()
         panes.end()
@@ -1431,8 +1452,11 @@ final class MainWindow {
         homeWorkspace?.end()
         for detail in hostDetails.values { detail.forget() }
         if isShowingMail { mail?.hide() }
+        mail?.window.leave(model.mailbox)
         model.mailbox.setVisible(false, window: windowID)
         if isShowingCalendar { calendar?.hide() }
+        schedules?.hide()
+        header?.show(nil)
         agentScreen?.hide()
         agentsLoading?.cancel()
         if let agents { Task { await agents.center.disconnect() } }
@@ -1452,8 +1476,6 @@ final class MainWindow {
         dialog.xamlRoot = root.xamlRoot
         dialog.requestedTheme = root.actualTheme
         log.write("connector sign-in confirmation: \(confirmation.signInHost)")
-        signInQuestion = dialog
-        defer { signInQuestion = nil }
         guard let result = try? await dialog.showAsync()?.get() else { return false }
         return result == .primary
     }

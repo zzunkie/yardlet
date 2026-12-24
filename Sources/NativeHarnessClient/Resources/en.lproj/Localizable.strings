@@ -2388,6 +2388,8 @@
 "What should we work on in %@?" = "What should we work on in %@?";
 "Ask %@ to do anything" = "Ask %@ to do anything";
 "New Window" = "New Window";
+"Work on other tasks in a window of its own." = "Work on other tasks in a window of its own.";
+"New window" = "New Window";
 "%@ is waiting on you" = "%@ is waiting on you";
 "asked a question" = "asked a question";
 "needs a permission" = "needs a permission";

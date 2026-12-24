@@ -7,6 +7,7 @@ struct SidebarAccountSource {
     var identity = SidebarAccountIdentity(fullName: NSFullUserName(), userName: NSUserName())
     var menu: () -> SidebarAccountMenu
     var checkUsage: () async -> Void = {}
+    var newWindow: (() -> Void)?
     var sendFeedback: (() -> Void)?
     var update: () -> MenuBarMenu.UpdateLine? = { nil }
     var onSelect: (SidebarAccountMenu.Destination) -> Void
@@ -145,6 +146,10 @@ final class SidebarAccountFooter {
     private func fill(_ flyout: MenuFlyout, with content: SidebarAccountMenu) -> [MenuFlyoutItem] {
         flyout.items.clear()
         var items: [MenuFlyoutItem] = []
+        if let newWindow = source.newWindow {
+            flyout.items.append(ComposerParts.menuItem(L10n.string("New window"), glyph: "\u{E78B}",
+                                                       keys: WindowsShortcut.newWindow.keys) { newWindow() })
+        }
         for section in content.sections {
             if flyout.items.size > 0 { flyout.items.append(MenuFlyoutSeparator()) }
             if let title = section.title {

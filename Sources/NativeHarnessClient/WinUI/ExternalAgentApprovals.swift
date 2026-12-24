@@ -39,6 +39,8 @@ final class ExternalAgentApprovals {
         }
     }
 
+    var isShown: Bool { shown != nil }
+
     func moveOn() {
         guard let shown else { return }
         isMoving = true

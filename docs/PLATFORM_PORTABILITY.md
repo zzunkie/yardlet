@@ -490,6 +490,15 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   pulled down out of the row goes there too, and so does a pane by its header, which changes places with the pane it is
   dropped in the middle of. The side panel's tabs are dragged into another order the same way, and a task's
   tab can leave the panel for the tab row or a pane.
+- **More than one window.** New Window (Ctrl+Shift+N, the command palette, the account menu) opens another main window
+  over the same model (`WinUI/MainWindows.swift`). Unlike on the Mac, whose windows show the same tabs, each has a
+  `SplitStore` of its own, so two windows show different tasks. `SplitWindows` holds these stores and knows the front one,
+  the window used last, which `AppModel.splits` and `SessionStore.selectedSessionID` stand for. The first window's tabs are
+  kept in `splits.json`, the next ones' in `splits-2.json` and so on, each window's place beside them in the preferences,
+  and all windows open again at the next start. Closing one of several windows ends that window alone and forgets its
+  tabs; the last one hides to the notification area as before. A task open in two windows has one draft, one side panel
+  and one conversation in both. A browser tab's page stands in one window at a time, the front one; the other shows
+  Show Here in its place.
 - **Back and forward.** The buttons at the start of the title bar (`WinUI/HistoryButtons.swift`), Alt+Left and
   Alt+Right, and a mouse's back and forward buttons go through the tasks shown in the current tab, from
   `SplitStore`'s history. On a page such as Settings, back returns to the task.
@@ -607,11 +616,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   couldn't be saved or restored, with Retry, and what an archive or worktree change did. A
   copy of the app that a check runs in the background (`QABackground`) does not start updates by itself.
 - **Notifications.** The engine decides when to notify by the Mac's rules (`AppModel+SystemNotifications.swift`): a
-  task that waits for an approval, finished a turn the person asked for, or failed, while it is not the task the main
-  window shows. `Platform/Windows/WindowsNotifications.swift` posts them as the Windows App SDK's app notifications:
+  task that waits for an approval, finished a turn the person asked for, or failed, while no main window in use
+  shows it. `Platform/Windows/WindowsNotifications.swift` posts them as the Windows App SDK's app notifications:
   while a Yardlet window is in front only the ones that ask to (`SystemNotification.showsWhileActive`), such as an
   approval of a task no window draws; an approval's with "Allow once", withdrawn once its request is answered,
-  and a click brings the main window forward and shows its task
+  and a click brings forward the main window that shows its task, or else the one used last, which then shows it
   (`Platform/Windows/WindowsApplicationAttention.swift`). A paired computer's tasks notify, count and stand in the
   tray menu by the same rules (`AppModel+RemoteHostNotifications.swift`); their click opens that computer's window.
   While the person has a paired computer's task in the front window and used this PC in the last two minutes
@@ -622,7 +631,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   approvals, questions, and the sound. The sounds are Windows' own (`ms-winsoundevent:Notification.IM` and the like), so
   they follow the person's Windows sound scheme. A new approval while
   Yardlet is behind flashes the main window's taskbar button until it comes forward, as the Mac bounces its Dock icon.
-  The count of tasks that need the person, which the Mac's Dock badge shows, is an overlay icon on that button
+  The count of tasks that need the person, which the Mac's Dock badge shows, is an overlay icon on every main window's button
   (`ITaskbarList3::SetOverlayIcon`, `Platform/Windows/WindowsTaskbarBadge.swift`): the number in white on a red disc,
   with the count as its spoken description. Windows' Settings › Personalization › Taskbar decides whether it shows.
   An app without a package registers at launch (`AppNotificationManager.Register()`), which writes its entry under
@@ -664,8 +673,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   as the Mac's menu bar item (`AppModel.menuBarMenu()`, `WindowsTrayMenu`): running, unread, pinned and recent tasks,
   usage, New task, Open Yardlet and Quit Yardlet, and choosing a task opens it as a notification's click does. The
   icon is added again when Explorer restarts (`TaskbarCreated`) and removed when the app quits. While the icon is
-  shown, closing the main window hides it and the app keeps running, with its tasks, the remote and its schedules;
-  the window comes back from the icon, a notification's click, or New task. The main window's `WM_CLOSE` is caught by
+  shown, closing the last main window hides it and the app keeps running, with its tasks, the remote and its schedules;
+  the window comes back from the icon, a notification's click, or New task. Each main window's `WM_CLOSE` is caught by
   subclassing its window procedure, which is put back when the window is destroyed. Quit Yardlet, and a close while
   the icon is off or could not be added, quit through `WinUI/AppQuit.swift`: while local tasks work, a dialog in the
   main window names the ones that stop and the ones that continue when Yardlet opens again, in the Mac's words
