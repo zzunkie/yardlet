@@ -2418,7 +2418,7 @@
 "Waiting for required checks or reviews" = "必須チェックまたはレビューを待機中";
 "Behind the base branch" = "ベースブランチより遅れています";
 "Checks that aren't required failed" = "必須ではないチェックが失敗しました";
-"Draft" = "ドラフト";
+"Draft" = "下書き";
 "Sign in with gh to see checks and reviews." = "チェックとレビューを表示するには gh でサインインしてください。";
 "GitHub rate limit reached." = "GitHub のレート制限に達しました。";
 "GitHub didn't answer in time." = "GitHub からの応答がタイムアウトしました。";
