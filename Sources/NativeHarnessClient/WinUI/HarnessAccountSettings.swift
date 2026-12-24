@@ -499,6 +499,7 @@ enum AccountDialogs {
             dialog.primaryButtonText = L10n.string("Remove from List")
         }
         Task {
+            defer { dialog.content = nil }
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
             guard moves.isChecked == true else { return perform(nil) }
             let index = Int(picker.selectedIndex)
