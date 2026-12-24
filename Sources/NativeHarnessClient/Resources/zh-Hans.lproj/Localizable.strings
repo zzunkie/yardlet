@@ -2894,6 +2894,7 @@
 "This subagent's conversation was not kept." = "未保留此子代理的对话记录。";
 "Background terminal" = "后台终端";
 "Changes need a Git repository" = "查看更改需要 Git 仓库";
+"Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@" = "此文件夹属于其他用户，因此 Git 不会打开这个仓库。若要允许，请运行：\n%@";
 "None was found for this task, or its folder couldn’t be reached." = "未找到此任务的 Git 仓库，或无法访问其文件夹。";
 "All Tasks…" = "所有任务…";
 "No matching tasks" = "没有匹配的任务";

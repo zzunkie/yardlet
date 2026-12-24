@@ -71,6 +71,15 @@ final class WindowsRemoteFilesTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testAPairedDeviceIsToldThatARepositoryBelongsToAnotherUser() {
+        let refusal = GitDiffServiceError.anotherOwner(allowing: "git config --global --add safe.directory C:/work")
+        let told = RemoteReviewReader.failure(refusal)
+        XCTAssertEqual(RemoteHostModel.message(for: told, host: "PC"), refusal.localizedDescription)
+        XCTAssertEqual(RemoteReviewReader.failure(.notARepository), RemoteError(.notFound))
+        XCTAssertEqual(RemoteReviewReader.failure(.timedOut), RemoteError(.unavailable))
+    }
+
     func testRefusesPathsOutsideTheWorkspace() throws {
         let scope = RemoteFileScope(folder: workspace)
         let native = PathRules.windows.nativePath(of: workspace)

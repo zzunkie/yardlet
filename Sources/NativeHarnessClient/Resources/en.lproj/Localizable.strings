@@ -2991,6 +2991,7 @@
 "This subagent's conversation was not kept." = "This subagent's conversation was not kept.";
 "Background terminal" = "Background terminal";
 "Changes need a Git repository" = "Changes need a Git repository";
+"Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@" = "Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@";
 "None was found for this task, or its folder couldn’t be reached." = "None was found for this task, or its folder couldn’t be reached.";
 "All Tasks…" = "All Tasks…";
 "No matching tasks" = "No matching tasks";

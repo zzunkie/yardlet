@@ -669,8 +669,15 @@ final class TaskSidePanel {
     private func findRepository() {
         guard !isHome, case let .local(_, folder, roots) = target, let workspace = localWorkspace else { return }
         Task { [weak workspace] in
-            guard let found = try? await GitDiffService().repositories(containing: [folder] + roots) else { return }
-            workspace?.hasRepository = !found.isEmpty
+            let git = GitDiffService()
+            guard let found = try? await git.repositories(containing: [folder] + roots) else { return }
+            var offersReview = !found.isEmpty
+            if !offersReview {
+                do { _ = try await git.repositoryRoot(workspaceURL: folder) } catch GitDiffServiceError.anotherOwner {
+                    offersReview = true
+                } catch {}
+            }
+            workspace?.hasRepository = offersReview
         }
     }
 

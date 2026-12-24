@@ -248,6 +248,18 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(seen.snapshot.files.map(\.path), ["글 하나.txt"])
     }
 
+    func testARepositoryOfAnotherUserNamesTheWayIn() {
+        let words = """
+            fatal: detected dubious ownership in repository at 'C:/work'
+            To add an exception for this directory, call:
+
+            \tgit config --global --add safe.directory C:/work
+
+            """
+        XCTAssertEqual(GitDiffService.refusal(words), .anotherOwner(allowing: "git config --global --add safe.directory C:/work"))
+        XCTAssertEqual(GitDiffService.refusal("fatal: not a git repository"), .notARepository)
+    }
+
     func testManyLongPathsAreChangedInOneGo() async throws {
         let service = GitDiffService(argumentLimit: 60)
         try write("하나\n2\n셋\n", to: "글 하나.txt")

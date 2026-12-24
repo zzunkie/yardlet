@@ -410,9 +410,14 @@ actor GitDiffService {
 
     private func repositoryRoot(of workspaceURL: URL, deadline: ContinuousClock.Instant) async throws -> URL {
         let result = try await read(workspaceURL: workspaceURL, arguments: ["rev-parse", "--show-toplevel"], deadline: deadline)
-        if result.status == 128 { throw GitDiffServiceError.notARepository }
+        if result.status == 128 { throw Self.refusal(result.errorText) }
         try check(result, allowed: [0])
         return URL(filePath: result.text.hasSuffix("\n") ? String(result.text.dropLast()) : result.text)
+    }
+
+    static func refusal(_ words: String) -> GitDiffServiceError {
+        let allowing = words.split(whereSeparator: \.isNewline).first { $0.contains("--add safe.directory ") }
+        return allowing.map { .anotherOwner(allowing: $0.trimmingCharacters(in: .whitespaces)) } ?? .notARepository
     }
 
     private struct Output {
@@ -578,6 +583,7 @@ enum GitDiffServiceError: LocalizedError, Equatable, Sendable {
     case timedOut
     case changedSinceReview
     case notARepository
+    case anotherOwner(allowing: String)
     case commandFailed(code: Int32, message: String)
 
     var errorDescription: String? {
@@ -588,6 +594,9 @@ enum GitDiffServiceError: LocalizedError, Equatable, Sendable {
             return L10n.string("Changes have changed. Refresh and review them again.")
         case .notARepository:
             return L10n.string("Changes need a Git repository")
+        case let .anotherOwner(command):
+            return L10n.format("Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@",
+                               command)
         case let .commandFailed(code, message):
             return L10n.format("Git failed (%d): %@", code, message)
         }

@@ -2894,6 +2894,7 @@
 "This subagent's conversation was not kept." = "이 서브에이전트의 대화는 남아 있지 않습니다.";
 "Background terminal" = "백그라운드 터미널";
 "Changes need a Git repository" = "변경 사항을 보려면 Git 저장소가 필요합니다";
+"Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@" = "폴더의 소유자가 다른 사용자라서 Git이 이 저장소를 열지 않습니다. 허용하려면 다음을 실행하세요.\n%@";
 "None was found for this task, or its folder couldn’t be reached." = "이 작업의 폴더에서 저장소를 찾지 못했거나 폴더에 접근할 수 없습니다.";
 "All Tasks…" = "모든 작업…";
 "No matching tasks" = "일치하는 작업 없음";
