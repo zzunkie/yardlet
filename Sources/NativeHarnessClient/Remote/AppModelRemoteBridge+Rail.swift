@@ -39,7 +39,7 @@ extension AppModelRemoteBridge {
         if isWatched, let cached = railStates[id]?.cache, cached.key == stateKey {
             git = cached.git; sources = cached.sources
         } else {
-            sources = model.instructionSources(for: session)
+            sources = await model.readInstructionSources(for: session)
             git = await SessionRailGitInfo.read(folder: session.workspaceURL, knownBranch: session.branch)
             if watchedRails.contains(id), railStates[id]?.cacheGeneration == capturedGeneration {
                 railStates[id, default: RailState()].cache = (stateKey, git, sources)

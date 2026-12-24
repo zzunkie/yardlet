@@ -162,7 +162,7 @@ final class RailFeed: RailSource {
         gitKey = key
         gitRead?.cancel()
         gitRead = Task { [weak self] in
-            guard let sources = self?.model.instructionSources(for: session) else { return }
+            guard let sources = await self?.model.readInstructionSources(for: session) else { return }
             let git = await SessionRailGitInfo.read(folder: session.workspaceURL, knownBranch: session.branch)
             guard !Task.isCancelled, let self, git != self.git || sources != self.sources else { return }
             self.git = git

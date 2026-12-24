@@ -483,6 +483,14 @@ final class AppModel {
         )
     }
 
+    func readInstructionSources(for session: SessionRecord) async -> TaskInstructionSources {
+        let reported = instructionSourcesBySessionID[session.id]
+        let folder = session.workspaceURL, roots = session.additionalRootURLs
+        return await DiskLook.wait(at: folder) {
+            InstructionSourceProjection.sources(providerReported: reported, cwd: folder, additionalRoots: roots)
+        }
+    }
+
     private(set) var hasRestoredIndex = false
 
     func restoreIndex() async {
