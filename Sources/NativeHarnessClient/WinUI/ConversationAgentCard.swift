@@ -285,7 +285,8 @@ final class ConversationAgentCard {
                 case .queued:
                     controls.progress = L10n.string("Pending")
                 default:
-                    controls.progress = run.state.isFinished ? run.answerLine : run.progressLine
+                    controls.progress = (run.state.isFinished ? run.answerLine : run.progressLine)
+                        .map { TranscriptInlineContent(line: $0).plainText }
                 }
                 add(.openRun, "Open conversation", ConversationStyle.Glyph.message)
                 if !run.state.isFinished { add(.stopRun, "Stop task", ComposerParts.Glyph.stop) }
