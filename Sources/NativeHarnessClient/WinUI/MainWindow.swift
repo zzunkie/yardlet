@@ -1083,6 +1083,13 @@ final class MainWindow {
         return screen
     }
 
+    private func startSuggestedTask(_ prompt: String, from session: SessionRecord) {
+        model.composerDrafts.home.takeSuggestedPrompt(prompt, project: model.projects.project(for: session),
+                                                      harness: session.harness)
+        showHome()
+        newTask?.focus()
+    }
+
     private func startTask(about reference: String) {
         model.composerDrafts.home.takeReference(reference)
         showHome()
@@ -1325,7 +1332,8 @@ final class MainWindow {
             self?.showSettings()
             self?.settings?.revealConnectors(adding: adding)
         },
-        askForFolder: { [weak self] in self?.askForTaskFolder() })
+        askForFolder: { [weak self] in self?.askForTaskFolder() },
+        startSuggestedTask: { [weak self] in self?.startSuggestedTask($0, from: $1) })
 
     private func makeSurface() -> TaskSurfacePane {
         let surface = TaskSurfacePane(model: model, conversations: conversations, signIn: signIn, log: log, window: surfaceWindow)

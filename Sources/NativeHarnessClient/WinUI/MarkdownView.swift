@@ -31,17 +31,28 @@ final class GrowingMarkdown {
 }
 
 @MainActor
+private final class MarkdownFolds {
+    var isOpen: [[Int]: Bool] = [:]
+}
+
+@MainActor
 enum MarkdownView {
     fileprivate struct Place {
         var texts: FindableTexts?
         var path: [Int] = []
         var links = ConversationLinks()
+        var folds = MarkdownFolds()
+        var unfold: (@MainActor () -> Void)?
 
-        func inside(_ index: Int) -> Place { Place(texts: texts, path: path + [index], links: links) }
+        func inside(_ index: Int) -> Place {
+            var place = self
+            place.path.append(index)
+            return place
+        }
 
         @MainActor
         func mark(_ block: TextBlock, _ text: String, byLine: Bool = false, here: (@MainActor (Bool) -> Void)? = nil) {
-            texts?.add(block, at: .block(path), showing: text, byLine: byLine, here: here)
+            texts?.add(block, at: .block(path), showing: text, byLine: byLine, unfold: unfold, here: here)
         }
     }
 
@@ -122,21 +133,44 @@ enum MarkdownView {
             rule.height = 1
             rule.background = WindowsTheme.separator.brush
             return rule
-        case let .details(summary, _, blocks):
-            let panel = StackPanel()
-            panel.spacing = 6
-            let heading = ConversationStyle.text(summary, tone: tone, semibold: true)
-            place.mark(heading, summary)
-            panel.children.append(heading)
-            panel.children.append(stack(blocks, tone: tone, at: place))
-            return panel
+        case let .details(summary, isOpen, blocks):
+            return details(summary, isOpen: isOpen, blocks, tone: tone, at: place)
         case let .pictures(pictures):
             return AnswerPictures.view(pictures, links: place.links)
         case let .visualization(visualization):
             return EmbeddedPageBlock.visualization(visualization, links: place.links)
-        case .suggestedTask, .reviewComments:
-            return nil
+        case let .suggestedTask(task):
+            return CodexAnswerCards.suggestedTask(task, links: place.links)
+        case let .reviewComments(comments):
+            let folds = place.folds, path = place.path
+            return CodexAnswerCards.reviewComments(comments, links: place.links, isOpen: folds.isOpen[path] ?? false) {
+                folds.isOpen[path] = $0
+            }
         }
+    }
+
+    private static func details(_ summary: String, isOpen: Bool, _ blocks: [TranscriptMarkdownBlock],
+                                tone: ConversationStyle.Tone, at place: Place) -> UIElement {
+        let heading = ConversationStyle.text(summary, tone: tone, selectable: false)
+        heading.fontWeight = UWP.FontWeight(weight: 500)
+        place.mark(heading, summary)
+        let state = Unfolding()
+        var inner = place
+        let outer = place.unfold
+        inner.unfold = { [weak state] in
+            outer?()
+            state?.open()
+        }
+        let folds = place.folds, path = place.path
+        let made = CodexAnswerCards.details(heading, name: summary, isOpen: folds.isOpen[path] ?? isOpen,
+                                            body: stack(blocks, tone: tone, at: inner)) { folds.isOpen[path] = $0 }
+        state.open = made.open
+        made.card.tag = state
+        return made.card
+    }
+
+    private final class Unfolding {
+        var open: @MainActor () -> Void = {}
     }
 
     static func text(_ content: TranscriptInlineContent, size: Double = ConversationStyle.bodySize,
@@ -226,7 +260,7 @@ enum MarkdownView {
             for (column, cell) in cells.enumerated() {
                 let text = text(cell, size: ConversationStyle.calloutSize, tone: tone, links: place.links)
                 place.texts?.add(text, at: .cell(place.path, row: rowIndex == 0 ? nil : rowIndex - 1, column: column),
-                                 showing: cell.plainText)
+                                 showing: cell.plainText, unfold: place.unfold)
                 text.textAlignment = switch alignments.indices.contains(column) ? alignments[column] : .leading {
                 case .leading: .left
                 case .center: .center

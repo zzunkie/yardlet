@@ -11,6 +11,7 @@ struct ConversationLinks {
     var openInPanel: (@MainActor (URL) -> Void)?
     var openWeb: (@MainActor (URL) -> Void)?
     var openChanges: (@MainActor (String) -> Void)?
+    var startSuggestedTask: (@MainActor (String) -> Void)?
     var pages = EmbeddedPageActions()
     var webImages: TranscriptWebImages?
     var opensOnlyPages = false

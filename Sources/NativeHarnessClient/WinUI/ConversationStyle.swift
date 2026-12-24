@@ -263,6 +263,7 @@ enum ConversationStyle {
     enum Glyph {
         static let chevronRight = "\u{E76C}"
         static let chevronDown = "\u{E70D}"
+        static let chevronUp = "\u{E70E}"
         static let chevronLeft = "\u{E76B}"
         static let copy = "\u{E8C8}"
         static let terminal = "\u{E756}"

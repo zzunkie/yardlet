@@ -14,6 +14,7 @@ final class TaskSurfacePane {
         var openSchedule: @MainActor (UUID) -> Void
         var manageConnectors: @MainActor (_ adding: Bool) -> Void
         var askForFolder: @MainActor () -> URL?
+        var startSuggestedTask: @MainActor (_ prompt: String, _ from: SessionRecord) -> Void
     }
 
     private let conversation: TaskConversationPane
@@ -143,6 +144,9 @@ final class TaskSurfacePane {
                 if let task = beside?.session { self?.openFile(url, of: task) }
             },
             openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
+            startSuggestedTask: { [weak self, weak beside] prompt in
+                if let task = beside?.session { self?.window.startSuggestedTask(prompt, task) }
+            },
             pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
         besides.append(beside)
         return SidePanelTaskPane(model: model, conversation: beside, openTask: window.openTask)
@@ -195,6 +199,9 @@ final class TaskSurfacePane {
                                            openFile: { [weak self] in self?.sidePanel.openFile($0) },
                                            openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
                                            openChanges: { [weak self] _ in self?.openChanges() },
+                                           startSuggestedTask: { [weak self] prompt in
+                                               if let self, let task = self.session { self.window.startSuggestedTask(prompt, task) }
+                                           },
                                            pages: EmbeddedPageActions(draft: { [weak self] in self?.composer.add($0) }))
         terminal.attachSelection = { [weak self] selection, title in self?.composer.attach(selection, from: title) }
     }

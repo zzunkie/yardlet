@@ -38,7 +38,12 @@ final class HomeWorkspace {
                 if let self, let task = self.replyTask { self.openTask(link, in: place, from: task) }
             },
             openFile: { [weak self] url in self?.openReplyFile(url) },
-            openInPanel: { [weak self] in self?.sidePanel.openPage($0) })
+            openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
+            startSuggestedTask: { [weak self] prompt in
+                guard let self, let task = self.replyTask else { return }
+                self.home.reply?.onClose()
+                self.window.startSuggestedTask(prompt, task)
+            })
         terminal.attachSelection = { [weak self] selection, title in
             guard let self else { return }
             TerminalSelectionText.attach(selection, from: title, to: self.model.composerDrafts.home)
@@ -92,6 +97,9 @@ final class HomeWorkspace {
                 if let task = beside?.session { self?.openFile(url, of: task) }
             },
             openInPanel: { [weak self] in self?.sidePanel.openPage($0) },
+            startSuggestedTask: { [weak self, weak beside] prompt in
+                if let task = beside?.session { self?.window.startSuggestedTask(prompt, task) }
+            },
             pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
         beside.setPaused(isPaused)
         besides = beside

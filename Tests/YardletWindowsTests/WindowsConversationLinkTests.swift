@@ -126,6 +126,31 @@ final class WindowsConversationLinkTests: XCTestCase {
         XCTAssertNil(ConversationFileChangeProjection.row(for: diff, phase: .completed, workspaceURL: nil).location())
     }
 
+    @MainActor
+    func testACodexReviewCommentOpensItsFileAtTheLine() throws {
+        func comment(_ file: String, end: String) throws -> CodexReviewComment {
+            try XCTUnwrap(CodexReviewComment(attributes: ["title": "[P1] Check the end", "body": "It can be empty.",
+                                                          "file": file, "start": "12", "end": end]))
+        }
+        let local = ConversationLinks(workspace: workspace, openFile: { _ in })
+        let written = try comment("Sources/a.swift", end: "14")
+        XCTAssertEqual([written.priority, written.title], ["P1", "Check the end"])
+        let link = try XCTUnwrap(CodexAnswerCards.link(to: written, links: local).flatMap(local.target))
+        let place = try WorkspaceFileLocation.opening(link, in: workspace)
+        XCTAssertEqual([place.relativePath, place.line.map(String.init)], ["Sources/a.swift", "12"])
+        let whole = workspace.appending(path: "Sources/b c.swift").nativePath
+        let absolute = try XCTUnwrap(CodexAnswerCards.link(to: comment(whole, end: "12"), links: local).flatMap(local.target))
+        XCTAssertEqual(try WorkspaceFileLocation.opening(absolute, in: workspace).relativePath, "Sources/b c.swift")
+
+        let host = ConversationLinks(openFile: { _ in }, filesAreOnHost: true)
+        for file in ["Sources/b c.swift", "/Users/dana/work/b c.swift", "C:\\work\\b c.swift"] {
+            let link = try XCTUnwrap(CodexAnswerCards.link(to: comment(file, end: "12"), links: host), file)
+            let target = try XCTUnwrap(RemoteFileReference.location(link), file)
+            XCTAssertEqual([target.relativePath, target.line.map(String.init)],
+                           [file.replacingOccurrences(of: "\\", with: "/"), "12"])
+        }
+    }
+
     func testWhatALinksMenuOffers() {
         var links = ConversationLinks(workspace: workspace)
         let file = workspace.appending(path: "Sources/a.swift"), task = TaskLink.url(UUID())
