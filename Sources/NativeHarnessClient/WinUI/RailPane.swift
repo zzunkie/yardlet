@@ -43,7 +43,7 @@ final class RailPane {
         view.content = stack
         view.verticalScrollBarVisibility = .auto
         view.horizontalScrollBarVisibility = .disabled
-        view.unloaded.addHandler { [weak self] _, _ in self?.stopClock() }
+        view.onLeavingPage { [weak self] in self?.stopClock() }
         view.loaded.addHandler { [weak self] _, _ in self?.runClock() }
         try? AutomationProperties.setName(view, L10n.string("Session details"))
         inset()
