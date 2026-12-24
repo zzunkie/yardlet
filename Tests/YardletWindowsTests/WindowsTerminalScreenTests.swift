@@ -163,6 +163,28 @@ final class WindowsTerminalScreenTests: XCTestCase {
         XCTAssertNil(bytes(.init(key: 0xE5)))
     }
 
+    func testAKeyIsToldExactlyToAProgramThatAsks() {
+        func bytes(_ press: TerminalKeys.Press, _ requests: TerminalKeys.Requests) -> String? {
+            guard case let .send(bytes)? = TerminalKeys.action(for: press, hasSelection: false, applicationCursor: false,
+                                                               requests: requests) else { return nil }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        let newline = TerminalKeys.Press(key: 0x0D, shift: true)
+        let reports = TerminalKeys.Requests(keyReports: true, keyRecords: true), records = TerminalKeys.Requests(keyRecords: true)
+        XCTAssertEqual(bytes(newline, .init()), "\r")
+        XCTAssertEqual(bytes(newline, reports), "\u{1B}[13;2u")
+        XCTAssertEqual(bytes(newline, records), "\u{1B}[13;28;13;1;16;1_\u{1B}[13;28;13;0;16;1_")
+        XCTAssertEqual(bytes(.init(key: 0x0D), reports), "\r")
+        XCTAssertEqual(bytes(.init(key: 0x0D, control: true), records), "\n")
+        XCTAssertEqual(bytes(.init(key: 0x0D, control: true), reports), "\u{1B}[13;5u")
+        XCTAssertEqual(bytes(.init(key: 0x08, alt: true), reports), "\u{1B}[127;3u")
+        XCTAssertEqual(bytes(.init(key: 0x49, control: true), reports), "\u{1B}[105;5u")
+        XCTAssertNil(bytes(.init(key: 0x49, shift: true), reports))
+        XCTAssertEqual(bytes(.init(key: 0x43, control: true), reports), "\u{03}")
+        XCTAssertEqual(bytes(.init(key: 0x1B), reports), "\u{1B}")
+        XCTAssertEqual(bytes(.init(key: 0x26, shift: true), reports), "\u{1B}[1;2A")
+    }
+
     func testCopyPasteAndTheWindowsOwnKeys() {
         XCTAssertEqual(TerminalKeys.action(for: .init(key: 0x43, control: true), hasSelection: true, applicationCursor: false), .copy)
         XCTAssertEqual(TerminalKeys.action(for: .init(key: 0x4C, control: true, shift: true), hasSelection: true, applicationCursor: false), .attachSelection)

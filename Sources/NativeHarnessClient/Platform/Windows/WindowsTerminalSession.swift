@@ -32,6 +32,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
     @ObservationIgnored private var viewers = TerminalViewerSizes()
     @ObservationIgnored private var displays: [ObjectIdentifier: Display] = [:]
     @ObservationIgnored private var isRemoteOrigin = false
+    @ObservationIgnored private(set) var takesKeyRecords = false
     @ObservationIgnored private var hostSize: TerminalGrid?
     @ObservationIgnored private var isPointing = false
     @ObservationIgnored private var taskID: UUID?
@@ -41,6 +42,8 @@ final class NativeTerminalSession: NativeSurfaceResource {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var lastOutputAt: ContinuousClock.Instant?
     @ObservationIgnored private var registeredShell: Int32?
+
+    private static let keyRecordRequest = Array("\u{1B}[?9001h".utf8)
 
     struct Display {
         let changed: @MainActor () -> Void
@@ -155,6 +158,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
         terminationSignal = nil
         actionError = nil
         lastOutputAt = nil
+        takesKeyRecords = false
         hostSize = nil
         screen = WindowsTerminalScreen(size: size)
         screen.onAnswer = { [weak self] in self?.answer($0) }
@@ -336,6 +340,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
 
     private func feed(_ bytes: [UInt8]) {
         guard !bytes.isEmpty else { return }
+        if lastOutputAt == nil, hosting == nil { takesKeyRecords = bytes.firstRange(of: Self.keyRecordRequest) != nil }
         lastOutputAt = .now
         screen.terminal.feed(byteArray: bytes)
         onOutput?(bytes[...])

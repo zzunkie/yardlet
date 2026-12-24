@@ -249,9 +249,12 @@ final class TerminalGridView {
     }
 
     private func press(_ key: Int32) -> Bool {
+        let requests = TerminalKeys.Requests(
+            keyReports: !terminal.keyboardEnhancementFlags.isDisjoint(with: [.disambiguate, .reportAllKeys]),
+            keyRecords: session.takesKeyRecords)
         guard let press = TaskKeys.terminalPress(key),
               let action = TerminalKeys.action(for: press, hasSelection: selection?.isEmpty == false,
-                                               applicationCursor: terminal.applicationCursor,
+                                               applicationCursor: terminal.applicationCursor, requests: requests,
                                                table: WindowsShortcutPreferences.shared.table) else { return false }
         if case .send = action {
             typing.endComposition()

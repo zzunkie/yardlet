@@ -249,7 +249,8 @@ final class WindowsHostTerminalTests: XCTestCase {
         host.isAtPrompt = true
         XCTAssertTrue(session.isAtPrompt)
 
-        host.onOutput?(Array("한글 from the host\r\n$ ".utf8)[...])
+        host.onOutput?(Array("\u{1B}[?9001h한글 from the host\r\n$ ".utf8)[...])
+        XCTAssertFalse(session.takesKeyRecords, "The host's shell may be a Mac's")
         XCTAssertTrue(session.bufferText.contains("한글 from the host"))
         session.type(Array("ls\r".utf8))
         XCTAssertEqual(host.sent, "ls\r")
