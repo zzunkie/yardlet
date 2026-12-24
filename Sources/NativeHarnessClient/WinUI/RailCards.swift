@@ -349,10 +349,10 @@ struct RailCards {
         let list = limited(connectors.rows, to: 3) { connector($0) }
         for note in connectors.footnotes(switches: true) { list.children.append(ContextUsageDetails.note(note)) }
         if let manage = actions.manageConnectors {
-            let ends = Self.stack([Self.textButton(L10n.string("Add connectors")) { manage(true) },
-                                   Self.textButton(L10n.string("Manage connectors")) { manage(false) }], spacing: 16)
-            ends.orientation = .horizontal
-            list.children.append(ends)
+            let ends = WrappingRow(spacing: 16, [Self.textButton(L10n.string("Add connectors")) { manage(true) },
+                                                 Self.textButton(L10n.string("Manage connectors")) { manage(false) }])
+            ends.view.spacing = 4
+            list.children.append(ends.view)
         }
         return list
     }

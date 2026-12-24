@@ -117,12 +117,10 @@ enum ComposerFollowUps {
             column.width = width
             row.columnDefinitions.append(column)
         }
-        let words = StackPanel()
-        words.orientation = .horizontal
-        words.spacing = 6
-        words.children.append(ComposerParts.glyph(ComposerParts.Glyph.pause, size: 11))
-        words.children.append(ComposerParts.label(L10n.string("Queue paused because you interrupted"), size: 12,
-                                                  weight: 400))
+        let paused = L10n.string("Queue paused because you interrupted")
+        let words = ConversationStyle.row([ComposerParts.glyph(ComposerParts.Glyph.pause, size: 11),
+                                           ComposerParts.label(paused, size: 12, weight: 400)], shortening: 1)
+        try? ToolTipService.setToolTip(words, paused)
         row.children.append(words)
         let button = rowChip(L10n.string("Resume"), glyph: ComposerParts.Glyph.play, weight: 400)
         button.click.addHandler { _, _ in resume() }
