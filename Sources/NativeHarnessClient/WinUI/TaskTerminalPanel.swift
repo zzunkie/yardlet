@@ -56,7 +56,7 @@ final class TaskTerminalPanel {
     }
 
     private static let handleHeight: Double = 6
-    private static let glyph = "\u{E756}"
+    static let glyph = "\u{E756}"
 
     let view = Grid()
     var onState: @MainActor () -> Void = {}
@@ -89,9 +89,8 @@ final class TaskTerminalPanel {
     private let notice = Grid()
     private let noticeText = ComposerParts.label("", size: 12)
     private let noticeButton = Button()
-    private let screens = Grid()
+    private let screens = TerminalHalves()
     private let note = ComposerParts.label("", size: 11.5, color: WindowsTheme.secondaryText)
-    private let divider = Border()
     private let start = Button()
     private var grids: [UUID: TerminalGridView] = [:]
     private var placed: [UUID] = []
@@ -272,6 +271,7 @@ final class TaskTerminalPanel {
         let before = drawing
         drawing = next
         if next.tabs != before.tabs || next.shown != before.shown || next.split != before.split { drawTabs() }
+        screens.name(Dictionary(uniqueKeysWithValues: next.tabs.map { ($0.id, .init(title: $0.title, status: $0.status)) }))
         let isSplit = next.split != nil
         split.isEnabled = next.hasStarted
         let title = L10n.string(isSplit ? "Unsplit Terminal" : "Split Terminal")
@@ -307,16 +307,9 @@ final class TaskTerminalPanel {
         for id in grids.keys where !open.contains(id) { grids.removeValue(forKey: id)?.detach() }
         guard ids != placed else { return }
         for id in placed where !ids.contains(id) { grids[id]?.detach() }
-        screens.children.clear()
-        screens.columnDefinitions.clear()
-        SidebarStyle.columns(screens, ids.count > 1 ? [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.star] : [SidebarStyle.star])
-        for (index, id) in ids.enumerated() {
-            guard let grid = grid(id) else { continue }
-            try? Grid.setColumn(grid.view, Int32(index * 2))
-            screens.children.append(grid.view)
-            if !placed.contains(id) { grid.attach() }
-        }
-        if ids.count > 1 { screens.children.append(divider) }
+        let shown = ids.compactMap { id in grid(id).map { (id: id, grid: $0) } }
+        screens.show(shown.map { ($0.id, $0.grid.view) }, isStacked: isInSidePanel)
+        for (id, grid) in shown where !placed.contains(id) { grid.attach() }
         placed = ids
         log.write("terminal: \(ids.count) on screen")
         let wanted = keyboardWanted.map { .now < $0 } == true ? drawing.shown : nil
@@ -347,7 +340,7 @@ final class TaskTerminalPanel {
 
     private func leaveScreens() {
         for id in placed { grids[id]?.detach() }
-        screens.children.clear()
+        screens.show([], isStacked: isInSidePanel)
         grids = [:]
         placed = []
         keyboardWanted = nil
@@ -463,11 +456,9 @@ extension TaskTerminalPanel {
         panel.children.append(header)
 
         makeNotice()
-        try? Grid.setRow(screens, 2)
-        divider.width = 1
-        divider.background = WindowsTheme.separator.brush
-        try? Grid.setColumn(divider, 1)
-        panel.children.append(screens)
+        screens.onClose = { [weak self] id in self?.close([id]) }
+        try? Grid.setRow(screens.view, 2)
+        panel.children.append(screens.view)
         start.content = L10n.string("Start terminal")
         start.horizontalAlignment = .center
         start.verticalAlignment = .center
@@ -605,7 +596,9 @@ extension TaskTerminalPanel {
             let isLast = !workspace.closeTerminalTabs(sessions)
             guard let self else { return }
             self.log.write("terminal: closed \(sessions.count)")
-            if isLast { self.toggle() } else { self.focus() }
+            guard !isLast else { return self.toggle() }
+            self.read()
+            self.focus()
         }
         guard sessions.contains(where: \.isRunningProgram) else { return finish() }
         ask(TerminalCloseQuestion.title(closing: sessions.count),
@@ -633,8 +626,10 @@ extension TaskTerminalPanel {
 
     private func confirmRestart(of session: NativeTerminalSession, _ action: @escaping @MainActor () -> Void) {
         guard session.isRunningProgram else { return action() }
-        ask(L10n.string("Restart terminal?"), L10n.string("This stops the terminal's running processes and clears its output."),
-            confirm: L10n.string("Restart terminal"), action)
+        let words = session.foregroundIsUnknown
+            ? "Restarting clears the terminal's output and stops any commands that are running."
+            : "This stops the terminal's running processes and clears its output."
+        ask(L10n.string("Restart terminal?"), L10n.string(words), confirm: L10n.string("Restart terminal"), action)
     }
 
     private func rename(_ id: UUID) {
