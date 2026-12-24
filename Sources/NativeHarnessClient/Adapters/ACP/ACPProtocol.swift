@@ -410,7 +410,7 @@ struct ACPEventProjector: Sendable {
         let locations = update["locations"]?.arrayValue?.compactMap { location -> String? in
             guard let path = location["path"]?.stringValue else { return nil }
             guard let line = location["line"]?.doubleValue else { return path }
-            return "\(path):\(Int(line))"
+            return "\(path):\(Int(saturating: line))"
         } ?? []
         if !locations.isEmpty { sections.append(locations.joined(separator: "\n")) }
         return sections.isEmpty ? nil : sections.joined(separator: "\n\n")

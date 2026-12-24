@@ -59,6 +59,20 @@ final class WindowsWholeNumberTests: XCTestCase {
         XCTAssertEqual(RoutingTaskSummary.summaries(from: turns, titles: [:], excerpts: [:]).first?.outputTokens, (2 << 50) + 12)
     }
 
+    func testAnAgentsLineAndAnAccountsResetsMayBeAnyNumber() {
+        func input(line: Double) -> String? {
+            let place = JSONValue.object(["path": .string("a.swift"), "line": .number(line)])
+            return ACPEventProjector().activity(from: .object(["toolCallId": .string("1"), "kind": .string("read"),
+                                                               "status": .string("completed"), "locations": .array([place])]))?.input
+        }
+        XCTAssertEqual(input(line: 12), "a.swift:12")
+        XCTAssertEqual(input(line: 1e300), "a.swift:\(Int.max)")
+        for (count, expected) in [(3, 3), (1e300, Int.max), (-1e300, 0)] as [(Double, Int)] {
+            let limits = JSONValue.object(["rateLimitResetCredits": .object(["availableCount": .number(count)])])
+            XCTAssertEqual(HarnessAccountBroker.codexUsageResets(from: limits)?.availableCount, expected)
+        }
+    }
+
     func testAPatchMayStartAtAnyLine() {
         let start = "@@ -9223372036854775807 +9223372036854775807,2 @@"
         let lines = UnifiedDiffParser().parse(start + "\n a\n-b\n+c\n+d").lines

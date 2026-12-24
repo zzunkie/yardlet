@@ -1183,7 +1183,7 @@ actor HarnessAccountBroker {
                 title: title?.isEmpty == false ? title : nil,
                 expiresAt: credit["expiresAt"]?.doubleValue.map(Date.init(timeIntervalSince1970:)))
         }
-        return AccountUsageResets(availableCount: max(0, Int(count)),
+        return AccountUsageResets(availableCount: max(0, Int(saturating: count)),
             resets: resets.sorted { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) },
             purchaseURL: ["plus", "pro", "prolite", "promax"].contains(plan ?? "") ? codexResetPurchaseURL : nil)
     }
