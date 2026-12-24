@@ -110,8 +110,6 @@ final class TaskSidePanel {
     private let hostSizes = TaskWorkspaceSizeStore()
     private var hostLayouts: [String: TaskWorkspaceState] = [:]
     private var target: Target?
-    private var details: [String: TaskSideDetail] = [:]
-    private var behindDetail: [String: String] = [:]
     private var offeredByHost: [Mode] = []
     private var hostPages = HostPages()
     private var pageReads = 0
@@ -296,8 +294,8 @@ final class TaskSidePanel {
     }
 
     private func select(_ id: String) {
-        endDetail()
         panels = Navigation.showing(id, in: panels)
+        endDetail()
         apply()
         log.write("side panel: \(state.mode?.word ?? "closed")")
         switch content {
@@ -448,8 +446,8 @@ final class TaskSidePanel {
             if state.mode != .browser { host.commandError = refusal }
         }
         guard let watched = hostPages.watched, watched != before.watched, panels.trailingSurfaceID != watched else { return }
-        endDetail()
         panels = Navigation.showing(watched, in: panels)
+        endDetail()
         log.write("side panel: browser of \(host.name)")
     }
 
@@ -492,19 +490,15 @@ final class TaskSidePanel {
 
     func closeAll() {
         guard target != nil, state.mode != nil else { return }
-        endDetail()
         panels = Navigation.hidingTrailing(panels)
+        endDetail()
         log.write("side panel: closed")
         apply()
     }
 
     func open(_ detail: TaskSideDetail) {
-        guard let target, makeDetail != nil else { return }
-        var next = panels
-        if state.mode?.isDetail != true { behindDetail[target.key] = next.trailingSurfaceID }
-        details[target.key] = detail
-        next.trailingSurfaceID = TaskPanelDetail.surfaceID
-        panels = next
+        guard let layout, makeDetail != nil else { return }
+        layout.showSideDetail(detail)
         log.write("side panel: \(Mode.detail(detail).word)")
         apply()
     }
@@ -515,12 +509,11 @@ final class TaskSidePanel {
     }
 
     private func endDetail() {
-        guard let target, details.removeValue(forKey: target.key) != nil else { return }
-        behindDetail[target.key] = nil
+        if layout?.sideDetail != nil { layout?.closePanelDetail() }
     }
 
     private func closeTabs(_ ids: [String]) {
-        guard let target else { return }
+        guard target != nil else { return }
         let isHost = hostTaskID != nil
         if let taskID = hostTaskID { host?.browser.closeSurfaceTabs(ids, taskID: taskID) }
         let tabs = ids.filter { $0 != TaskPanelDetail.surfaceID && !(isHost && Navigation.browserKey(inTab: $0) != nil) }
@@ -533,22 +526,12 @@ final class TaskSidePanel {
                 panels = Navigation.closingTrailingTabs(tabs, in: panels)
             }
         }
-        if ids.contains(TaskPanelDetail.surfaceID) {
-            let behind = behindDetail[target.key]
-            endDetail()
-            var next = panels
-            next.trailingSurfaceID = behind.flatMap {
-                next.trailingTabs.contains($0) || $0 == Navigation.launcherID ? $0 : nil
-            }
-            panels = next
-        }
+        if ids.contains(TaskPanelDetail.surfaceID) { layout?.closePanelDetail() }
         apply()
     }
 
     func forgetAll() {
         hostLayouts = [:]
-        details = [:]
-        behindDetail = [:]
         show(nil)
     }
 
@@ -567,6 +550,7 @@ final class TaskSidePanel {
         guard let workspace = layout else { return }
         isBrowserElsewhere = withObservationTracking {
             _ = workspace.panels
+            _ = workspace.sideDetail
             _ = workspace.hasRepository
             return workspace.isBrowserPoppedOut
         } onChange: { [weak self] in
@@ -608,7 +592,7 @@ final class TaskSidePanel {
     }
 
     private func mode(of id: String?) -> Mode? {
-        if id == TaskPanelDetail.surfaceID { return target.flatMap { details[$0.key] }.map(Mode.detail) }
+        if id == TaskPanelDetail.surfaceID { return layout?.sideDetail.map(Mode.detail) }
         guard let mode = Mode(tab: id) else { return nil }
         return switch mode {
         case .detail: mode

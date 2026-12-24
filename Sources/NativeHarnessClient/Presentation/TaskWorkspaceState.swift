@@ -207,6 +207,7 @@ final class TaskWorkspaceState {
     var showsSessionRail: Bool? { didSet { if showsSessionRail != oldValue { onChange?() } } }
     var simulators: [UUID: SimulatorDeviceIdentity] { didSet { if simulators != oldValue { onChange?() } } }
     private(set) var panelDetail: TaskPanelDetail?
+    private(set) var panelSubtask: TaskPanelSubtask?
     var hasRepository: Bool?
     @ObservationIgnored private var panelDetailReturnID: String?
     let transcript = TranscriptReadingPosition()
@@ -503,9 +504,18 @@ final class TaskWorkspaceState {
     }
 
     func showPanelDetail(_ detail: TaskPanelDetail) {
+        coverPanel(with: detail, subtask: nil)
+    }
+
+    func showPanelSubtask(_ subtask: TaskPanelSubtask) {
+        coverPanel(with: nil, subtask: subtask)
+    }
+
+    private func coverPanel(with detail: TaskPanelDetail?, subtask: TaskPanelSubtask?) {
         let shown = panels.trailingSurfaceID
         if shown != TaskPanelDetail.surfaceID, shown != "subtask" { panelDetailReturnID = shown }
         panelDetail = detail
+        panelSubtask = subtask
         var next = panels
         next.trailingSurfaceID = TaskPanelDetail.surfaceID
         setPanels(next)
@@ -517,6 +527,7 @@ final class TaskWorkspaceState {
         }
         panelDetailReturnID = nil
         panelDetail = nil
+        panelSubtask = nil
         guard panels.trailingSurfaceID == TaskPanelDetail.surfaceID else { return }
         var next = panels
         next.trailingSurfaceID = returnID
@@ -732,6 +743,11 @@ final class TaskWorkspaceStore {
             self?.persistNow()
         }
     }
+}
+
+struct TaskPanelSubtask: Equatable, Sendable {
+    var activityID: String
+    var title: String
 }
 
 enum TaskPanelDetail: Equatable, Sendable {

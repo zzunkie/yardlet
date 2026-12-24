@@ -89,6 +89,39 @@ final class WindowsSidePanelTests: XCTestCase {
     }
 
     @MainActor
+    func testAnOpenedAgentStaysWithItsTaskAndGivesBackTheTabItCovered() {
+        let workspaces = TaskWorkspaceStore(), task = UUID()
+        let state = workspaces.state(for: task)
+        state.setPanels(Tabs.showing("files", in: state.panels))
+        state.showSideDetail(.subtask(activityID: "a", title: "explorer"))
+        XCTAssertEqual(workspaces.state(for: task).panels.trailingSurfaceID, TaskPanelDetail.surfaceID)
+        XCTAssertEqual(workspaces.state(for: task).sideDetail, .subtask(activityID: "a", title: "explorer"))
+        XCTAssertNil(workspaces.state(for: UUID()).sideDetail)
+
+        let output = TaskPanelDetail.claudeTaskOutput(activityID: "b", title: "swift test")
+        state.showSideDetail(.panel(output))
+        XCTAssertEqual(state.sideDetail, .panel(output))
+        state.showSideDetail(.subtask(activityID: "c", title: "reviewer"))
+        XCTAssertEqual(state.sideDetail, .subtask(activityID: "c", title: "reviewer"))
+
+        state.closePanelDetail()
+        XCTAssertNil(state.sideDetail)
+        XCTAssertEqual(state.panels.trailingSurfaceID, "files")
+        XCTAssertEqual(state.panels.trailingTabs, ["files"])
+    }
+
+    @MainActor
+    func testATabChosenOverAnOpenedAgentStaysWhenTheAgentIsForgotten() {
+        let state = TaskWorkspaceStore().state(for: UUID())
+        state.setPanels(Tabs.showing("files", in: state.panels))
+        state.showSideDetail(.subtask(activityID: "a", title: "explorer"))
+        state.setPanels(Tabs.showing("diff", in: state.panels))
+        state.closePanelDetail()
+        XCTAssertNil(state.sideDetail)
+        XCTAssertEqual(state.panels.trailingSurfaceID, "diff")
+    }
+
+    @MainActor
     func testOpenedFilesAreTabsWithTheirOwnPlace() throws {
         let folder = URL.temporaryDirectory.appending(path: "yardlet-panel-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }

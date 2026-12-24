@@ -23,6 +23,20 @@ enum TaskSideDetail: Equatable {
     }
 }
 
+extension TaskWorkspaceState {
+    var sideDetail: TaskSideDetail? {
+        if let panelSubtask { return .subtask(activityID: panelSubtask.activityID, title: panelSubtask.title) }
+        return panelDetail.map(TaskSideDetail.panel)
+    }
+
+    func showSideDetail(_ detail: TaskSideDetail) {
+        switch detail {
+        case let .subtask(activityID, title): showPanelSubtask(TaskPanelSubtask(activityID: activityID, title: title))
+        case let .panel(detail): showPanelDetail(detail)
+        }
+    }
+}
+
 @MainActor
 protocol TaskSideDetailPane: AnyObject {
     var view: Grid { get }
