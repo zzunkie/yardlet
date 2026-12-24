@@ -258,8 +258,7 @@ final class ConnectorSettings {
         let isWorking = row.state == .connecting || row.state == .waitingForBrowser
         let grid = Grid()
         grid.columnSpacing = 10
-        SidebarStyle.columns(grid, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto,
-                                    SidebarStyle.auto])
+        SidebarStyle.columns(grid, [SidebarStyle.star, SidebarStyle.auto])
         let words = StackPanel()
         words.spacing = 2
         words.verticalAlignment = .center
@@ -282,7 +281,7 @@ final class ConnectorSettings {
         grid.children.append(ConnectorIcon.leading(
             ConnectorIcon.element(row.name, presetID: row.presetID, sources: row.icons, size: 30), words, spacing: 12))
 
-        place(status(row.state), in: grid, column: 1)
+        var controls = [status(row.state)]
         if row.showsSwitch {
             let toggle = SettingsGroup.toggle(named: row.name)
             toggle.isOn = row.isOn
@@ -295,30 +294,28 @@ final class ConnectorSettings {
                     self.setOnHost(row.id.uuidString, to: toggle.isOn)
                 }
             }
-            place(toggle, in: grid, column: 2)
+            controls.append(toggle)
         }
         if host == nil, isWorking {
-            place(SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.center.cancelConnect(row.id) },
-                  in: grid, column: 3)
+            controls.append(SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.center.cancelConnect(row.id) })
         } else if let action = row.action, entry == nil {
             let button = SettingsGroup.button(action) { [weak self] in self?.signIn(row.id) }
             try? AutomationProperties.setName(button, "\(row.displayName), \(action)")
             button.isEnabled = isEditable && !isWorking
-            place(button, in: grid, column: 3)
+            controls.append(button)
         }
         if !row.menu.isEmpty {
             let more = more(row, canReconnect: !isWorking)
             ConnectorSetupParts.enable(more, isEditable)
-            place(more, in: grid, column: 4)
+            controls.append(more)
         }
+        let line = ConnectorSetupParts.line(spacing: 10, controls)
+        line.verticalAlignment = .center
+        try? Grid.setColumn(line, 1)
+        grid.children.append(line)
+        SettingsGroup.wrapControl(of: grid)
         try? AutomationProperties.setName(grid, row.displayName)
         return grid
-    }
-
-    private func place(_ element: FrameworkElement, in grid: Grid, column: Int32) {
-        element.verticalAlignment = .center
-        try? Grid.setColumn(element, column)
-        grid.children.append(element)
     }
 
     private func status(_ state: ConnectorSettingsState) -> FrameworkElement {
