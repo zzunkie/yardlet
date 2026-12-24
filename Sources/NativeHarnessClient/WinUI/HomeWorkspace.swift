@@ -30,6 +30,7 @@ final class HomeWorkspace {
         sidePanel.tasks = SidePanelTasks(model: model) { [weak self] in self?.panelTask }
         sidePanel.taskTitle = { _ in L10n.string("New task") }
         sidePanel.windowHandle = window.handle
+        sidePanel.onCover = { [slot] in slot.padding = Thickness(left: 0, top: 0, right: $0, bottom: 0) }
         terminal.windowHandle = window.handle
         sidePanel.onLeave = { [weak self] in self?.home.focus() }
         terminal.onLeave = { [weak self] in self?.home.focus() }

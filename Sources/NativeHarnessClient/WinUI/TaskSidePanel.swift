@@ -184,7 +184,7 @@ final class TaskSidePanel {
         }
     }
 
-    init(conversation: UIElement, host: RemoteHostModel? = nil, workspaces: TaskWorkspaceStore? = nil, log: QAEventLog) {
+    init(conversation: FrameworkElement, host: RemoteHostModel? = nil, workspaces: TaskWorkspaceStore? = nil, log: QAEventLog) {
         self.host = host
         self.workspaces = workspaces
         self.log = log
@@ -192,6 +192,7 @@ final class TaskSidePanel {
         frame.preferences = { [weak self] in self?.preferences ?? TaskWorkspacePreferences() }
         frame.keep = { [weak self] in self?.preferences = $0 }
         frame.onClose = { [weak self] in self?.closeAll() }
+        frame.onEnter = { [weak self] in self?.strip.focusShown() }
         for height in [SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
@@ -224,6 +225,11 @@ final class TaskSidePanel {
     var keepsRail: @MainActor () -> Bool {
         get { frame.keepsRail }
         set { frame.keepsRail = newValue }
+    }
+
+    var onCover: @MainActor (Double) -> Void {
+        get { frame.onCover }
+        set { frame.onCover = newValue }
     }
 
     func fit() {
@@ -889,23 +895,5 @@ final class TaskSidePanel {
     private var preferences: TaskWorkspacePreferences {
         get { layout?.layout ?? TaskWorkspacePreferences() }
         set { layout?.layout = newValue }
-    }
-}
-
-struct TaskSidePanelLayout: Equatable {
-    let panel: Double
-    let isResizable: Bool
-    let conversationShown: Bool
-
-    init(area: Double, height: Double, preferences: TaskWorkspacePreferences, keepsRail: Bool) {
-        isResizable = area >= SidePanelWidth.besideConversation && !preferences.isExpanded
-        conversationShown = area >= SidePanelWidth.conversationInView && !preferences.isExpanded
-        panel = if isResizable {
-            Double(SidePanelWidth.resolve(preferences, areaWidth: area, windowHeight: height, keepsRail: keepsRail))
-        } else if conversationShown {
-            Double(SidePanelWidth.minimum)
-        } else {
-            max(0, area)
-        }
     }
 }

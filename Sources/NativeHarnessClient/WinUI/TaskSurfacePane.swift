@@ -265,6 +265,7 @@ final class TaskSurfacePane {
         rail.isPanelOpen = { [weak self] in self?.sidePanel.state.mode != nil }
         rail.onToggle = { [weak self] in self?.sidePanel.fit() }
         sidePanel.keepsRail = { [weak self] in self?.rail.isWanted ?? false }
+        sidePanel.onCover = { [weak self] in self?.conversation.setCover($0) }
         let details = agents.details
         sidePanel.makeDetail = { detail, target in
             guard case let .local(id, _, _) = target else { return nil }

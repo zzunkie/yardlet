@@ -36,6 +36,7 @@ final class RemoteTaskPane {
     private var loggedAnswer: String?
     private var isPaused = false
     private var missedDrawing = false
+    private lazy var covered = CoveredColumn(in: view, under: [timeline.view])
 
     struct OpenLink {
         var task: @MainActor (TaskLink, TaskLinkPlace?) -> Void = { _, _ in }
@@ -88,6 +89,11 @@ final class RemoteTaskPane {
     var windowHandle: () -> UInt64 {
         get { composer.windowHandle }
         set { composer.windowHandle = newValue }
+    }
+
+    func setCover(_ width: Double) {
+        covered.width = width
+        timeline.cover = width
     }
 
     private func make() {

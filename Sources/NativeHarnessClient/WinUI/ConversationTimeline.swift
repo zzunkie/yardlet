@@ -75,6 +75,11 @@ final class ConversationTimeline {
     private let marks = ConversationTurnMarks()
     private let latest = ConversationLatestButton()
     private let planDock = ConversationPlanDock()
+    private lazy var covered = CoveredColumn(in: view, under: [history, marks.view, latest.view])
+    var cover: Double {
+        get { covered.width }
+        set { covered.width = newValue }
+    }
     private var chosenTurn: String?
     private var returnsTo: ConversationPlaces.Place?
     var historySelection: CodexHistorySearchSelection?

@@ -3,35 +3,48 @@ import XCTest
 @testable import NativeHarnessClient
 
 final class WindowsSidePanelTests: XCTestCase {
-    private func layout(_ area: Double, _ preferences: TaskWorkspacePreferences = .init(), keepsRail: Bool = false) -> TaskSidePanelLayout {
-        TaskSidePanelLayout(area: area, height: 945, preferences: preferences, keepsRail: keepsRail)
+    private func room(_ area: Double, _ preferences: TaskWorkspacePreferences = .init(), keepsRail: Bool = false) -> SidePanelRoom {
+        SidePanelRoom(areaWidth: area, windowHeight: 945, preferences: preferences, keepsRail: keepsRail)
     }
 
     func testAWideAreaHasTheMacsWidth() {
-        XCTAssertEqual(layout(1271).panel, 705)
-        XCTAssertEqual(layout(1271, keepsRail: true).panel, 425)
-        XCTAssertTrue(layout(1271).isResizable)
+        XCTAssertEqual(room(1271).panelWidth, 705)
+        XCTAssertEqual(room(1271, keepsRail: true).panelWidth, 425)
+        XCTAssertEqual(room(1271).placement, .beside)
+        XCTAssertEqual(room(1271).conversationWidth, 560)
         var dragged = TaskWorkspacePreferences()
         dragged.panelWidthRatio = 0.5
-        XCTAssertEqual(layout(1271, dragged).panel, 320 + 385 / 2)
+        XCTAssertEqual(room(1271, dragged).panelWidth, 320 + 385 / 2)
     }
 
-    func testANarrowAreaKeepsTheLeastPanelThenOnlyThePanel() {
+    func testANarrowAreaLaysThePanelOverTheConversation() {
         var dragged = TaskWorkspacePreferences()
         dragged.panelWidthRatio = 1
-        XCTAssertEqual(layout(800, dragged).panel, 320)
-        XCTAssertFalse(layout(800).isResizable)
-        XCTAssertTrue(layout(800).conversationShown)
-        XCTAssertEqual(layout(600).panel, 600)
-        XCTAssertFalse(layout(600).conversationShown)
+        let over = room(800, dragged)
+        XCTAssertEqual(over.placement, .over)
+        XCTAssertEqual(over.panelWidth, 320)
+        XCTAssertEqual(over.inset, 8)
+        XCTAssertEqual(over.conversationWidth, 560)
+        XCTAssertEqual(over.conversationCover, 88)
+        XCTAssertEqual(room(885).placement, .over)
+        XCTAssertEqual(room(886).placement, .beside)
+    }
+
+    func testAVeryNarrowAreaLeavesAnEdgeOfTheConversationToGoBackTo() {
+        let sheet = room(600)
+        XCTAssertEqual(sheet.placement, .sheet)
+        XCTAssertEqual(sheet.panelWidth, 544)
+        XCTAssertEqual(sheet.conversationWidth, 600)
+        XCTAssertEqual(sheet.conversationCover, 0)
     }
 
     func testAnExpandedPanelTakesTheConversationsRoom() {
         var expanded = TaskWorkspacePreferences()
         expanded.isExpanded = true
-        XCTAssertEqual(layout(1271, expanded).panel, 1271)
-        XCTAssertFalse(layout(1271, expanded).conversationShown)
-        XCTAssertFalse(layout(1271, expanded).isResizable)
+        XCTAssertEqual(room(1271, expanded).panelWidth, 1271)
+        XCTAssertEqual(room(1271, expanded).placement, .inPlace)
+        XCTAssertEqual(room(600, expanded).placement, .inPlace)
+        XCTAssertEqual([SidePanelPlacement.beside, .over, .sheet, .inPlace].map(\.hidesConversation), [false, false, true, true])
     }
 
     private typealias Tabs = TaskSurfaceNavigationProjection

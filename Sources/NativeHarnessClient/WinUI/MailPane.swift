@@ -56,6 +56,7 @@ final class MailPane {
         frame.preferences = { [weak self] in self?.browser?.workspace.layout ?? TaskWorkspacePreferences() }
         frame.keep = { [weak self] in self?.browser?.workspace.layout = $0 }
         frame.onClose = { [weak self] in self?.closeBrowser() }
+        frame.onEnter = { [weak self] in self?.browser?.panel.takeKeyboard() }
         layOut()
         followAccounts()
     }

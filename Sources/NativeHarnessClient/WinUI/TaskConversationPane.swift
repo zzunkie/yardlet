@@ -19,6 +19,7 @@ final class TaskConversationPane {
     private let signIn: HarnessSignIn
     private let place: TaskComposer.Place
     let backgroundTasks: BackgroundTasksTray
+    private lazy var covered = CoveredColumn(in: view, under: [timeline.view])
     private let providerLines = ProviderNoticeLines()
     private var reads = 0
     private let pace = RedrawPace()
@@ -56,6 +57,11 @@ final class TaskConversationPane {
         guard !paused else { return }
         if missedDrawing { read() }
         onResume()
+    }
+
+    func setCover(_ width: Double) {
+        covered.width = width
+        timeline.cover = width
     }
 
     var session: SessionRecord? {

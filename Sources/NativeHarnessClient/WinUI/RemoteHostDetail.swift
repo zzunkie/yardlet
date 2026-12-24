@@ -165,6 +165,7 @@ final class RemoteHostDetail {
         railFrame.isPanelOpen = { [weak self] in self?.panel.state.mode != nil }
         railFrame.onToggle = { [weak self] in self?.panel.fit() }
         panel.keepsRail = { [weak self] in self?.railFrame.isWanted ?? false }
+        panel.onCover = { [weak self] in self?.pane.setCover($0) }
         rail.doors = .init(
             openWeb: { [weak self] in self?.openWeb($0) },
             openChanges: { [weak self] in
