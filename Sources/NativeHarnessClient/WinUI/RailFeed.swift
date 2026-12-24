@@ -11,6 +11,7 @@ final class RailFeed: RailSource {
         let isAttached: Bool
         let suggestionProgress: [String: TaskSuggestionStore.Progress]
         let stopping: Set<String>
+        let modelNames: HarnessModelNames
     }
 
     var onRead: (Reading) -> Void = { _ in }
@@ -126,11 +127,16 @@ final class RailFeed: RailSource {
             preview: browserPreview(of: id, isRunning: isRunning)
                 ?? frame.map { SessionRailPreview(source: .computer($0), caption: L10n.string("Computer use")) },
             suggestionResolution: resolution.map { read in { id in MainActor.assumeIsolated { read(id) } } })
+        let names = HarnessModelNames(
+            harness: session.harness, claude: model.modelCatalogs.claudeModels(for: session.connection),
+            codex: model.modelCatalogs.codexModels(for: session.connection),
+            threadModel: model.modelCatalogs.codexThreads[session.id]?.model)
         var progress: [String: TaskSuggestionStore.Progress] = [:]
         for suggestion in content.suggestions { progress[suggestion.id] = suggestions?.progress(suggestion.id) }
         return Reading(session: session, options: options, content: content,
                        preferences: model.sessionRailPreferences.preferences, isAttached: model.isAttached(id),
-                       suggestionProgress: progress, stopping: controls.state(in: id.uuidString).stopping)
+                       suggestionProgress: progress, stopping: controls.state(in: id.uuidString).stopping,
+                       modelNames: names)
     }
 
     private func browserPreview(of id: SessionRecord.ID, isRunning: Bool) -> SessionRailPreview? {

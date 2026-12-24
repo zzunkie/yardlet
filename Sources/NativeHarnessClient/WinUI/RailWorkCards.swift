@@ -60,12 +60,8 @@ extension RailCards {
         if case let .childTask(id) = agent.kind { childID = id }
         let name = Self.words(agent.title, color: isUnderWay || agent.status == .idle ? WindowsTheme.text : WindowsTheme.secondaryText)
         let glyph = agent.depth > 0 ? "\u{E72A}" : childID == nil ? "\u{E77B}" : ConversationStyle.Glyph.message
-        let detail = (agent.harnessLabel ?? agent.model).map { words in
-            let label = Self.words(words, color: WindowsTheme.tertiaryText)
-            label.maxWidth = 72
-            return label
-        }
-        let title = Self.row(glyph, name, trailing: detail.map { [$0] } ?? [])
+        let model = Self.words(agent.harnessLabel ?? reading.modelNames.label(model: agent.model), color: WindowsTheme.tertiaryText)
+        let title = Self.named([Self.icon(glyph)], name, model: model)
         let line = Grid()
         line.minHeight = 24
         line.columnSpacing = 8
@@ -214,7 +210,11 @@ extension RailCards {
             button.isEnabled = !isStopping
             stopButton = button
         }
-        let line = Self.row("\u{E9F5}", row.title, trailing: [state])
+        let turn = row.depth > 0 ? ComposerParts.glyph("\u{E72A}", size: 9, color: WindowsTheme.tertiaryText) : nil
+        let icon = Self.icon(row.opensConversation ? "\u{E77B}" : "\u{E756}")
+        let model = row.showsHarnessModel ? Self.words(reading.modelNames.label(model: row.activity.subtask?.model),
+                                                       color: WindowsTheme.tertiaryText) : nil
+        let line = Self.named([turn, icon].compactMap { $0 }, Self.words(row.title), model: model, trailing: state)
         let id = row.activity.id, title = row.title
         let open = actions.opening(row.opensConversation ? .subtask(activityID: id, title: title)
             : .panel(.claudeTaskOutput(activityID: id, title: title)))
@@ -265,14 +265,20 @@ extension RailCards {
     func preview(_ preview: SessionRailPreview) -> UIElement? {
         guard case let .computer(frame) = preview.source else { return browserPreview(preview) }
         let picture = ConversationPicture(key: frame.id, name: preview.title, source: .data(frame.data))
-        let image = Border()
-        image.child = ConversationImages.tile(at: 0, of: [picture])
-        image.maxHeight = 156
+        let image = Image()
+        image.source = ConversationImages.bitmap(for: picture, decodeHeight: nil)
+        let tile = ConversationStyle.plainButton(RailBrowserPicture.frame(image), name: preview.title) {}
+        tile.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        tile.cornerRadius = ConversationStyle.corners(6)
+        tile.horizontalAlignment = .stretch
+        tile.horizontalContentAlignment = .stretch
+        try? ToolTipService.setToolTip(tile, L10n.string("View the image"))
+        ConversationImages.opensViewer(tile, [picture], at: 0)
         let caption = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.circleFill, size: 6,
                                                                     brush: SidebarStyle.green.brush),
                                              Self.words(preview.caption, color: WindowsTheme.secondaryText)],
                                             shortening: 1, spacing: 8)
-        let stack = Self.stack([image, caption], spacing: 8)
+        let stack = Self.stack([tile, caption], spacing: 8)
         try? AutomationProperties.setName(stack, L10n.format("%@ preview", preview.title))
         return stack
     }

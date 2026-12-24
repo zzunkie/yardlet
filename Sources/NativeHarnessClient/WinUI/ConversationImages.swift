@@ -138,7 +138,7 @@ enum ConversationImages {
         return chip
     }
 
-    private static func bitmap(for picture: ConversationPicture, decodeHeight: Int32?) -> BitmapImage? {
+    static func bitmap(for picture: ConversationPicture, decodeHeight: Int32?) -> BitmapImage? {
         if let file = picture.file {
             guard picture.canShow else { return nil }
             if let decodeHeight { return PackagedImage.thumbnail(of: file, height: decodeHeight) }

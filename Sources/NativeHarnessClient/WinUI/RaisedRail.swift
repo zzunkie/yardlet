@@ -9,6 +9,8 @@ final class RaisedRail {
     let view = Grid()
     var onDismiss: @MainActor () -> Void = {}
     private let slot = Border()
+    private let shadow = CardShadow(cornerRadius: WindowsTheme.panelCornerRadius, fill: WindowsTheme.elevated)
+    private static let outline = ThemeColor(light: .ink(0.095), dark: .paper(0.18))
 
     init() {
         let behind = Border()
@@ -22,9 +24,10 @@ final class RaisedRail {
         card.width = Double(SessionRailPlacement.width)
         card.horizontalAlignment = .right
         card.margin = Thickness(left: 0, top: Self.inset, right: Self.inset, bottom: Self.inset)
-        card.children.append(CardShadow(cornerRadius: WindowsTheme.panelCornerRadius, fill: WindowsTheme.elevated).view)
+        shadow.isRaised = true
+        card.children.append(shadow.view)
         slot.background = WindowsTheme.elevated.brush
-        slot.borderBrush = WindowsTheme.separator.brush
+        slot.borderBrush = Self.outline.brush
         slot.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         slot.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
         card.children.append(slot)

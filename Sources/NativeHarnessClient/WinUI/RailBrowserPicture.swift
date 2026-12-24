@@ -21,12 +21,7 @@ final class RailBrowserPicture {
     private var isTaking = false
 
     init() {
-        let frame = Border()
-        frame.height = Self.height
-        frame.cornerRadius = ConversationStyle.corners(6)
-        frame.background = WindowsTheme.subtleFill.brush
-        frame.child = image
-        image.stretch = .uniform
+        let frame = Self.frame(image)
         ComposerParts.styleFlat(button, radius: 6)
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.horizontalAlignment = .stretch
@@ -46,6 +41,18 @@ final class RailBrowserPicture {
         view.spacing = 8
         view.children.append(button)
         view.children.append(line)
+    }
+
+    static func frame(_ image: Image) -> Border {
+        let frame = Border()
+        frame.height = height
+        frame.cornerRadius = ConversationStyle.corners(6)
+        frame.background = WindowsTheme.subtleFill.brush
+        frame.borderBrush = WindowsTheme.separator.brush
+        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        frame.child = image
+        image.stretch = .uniform
+        return frame
     }
 
     func show(_ tab: BrowserTab, preview: SessionRailPreview, open: (@MainActor () -> Void)?) -> UIElement {

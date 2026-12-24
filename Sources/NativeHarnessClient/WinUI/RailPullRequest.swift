@@ -34,6 +34,7 @@ struct RailPullRequest {
     let showsPassing: Bool
     let showPassing: @MainActor (Bool) -> Void
 
+    private static let lineHeight: Double = 16
     private var state: PullRequestDetailCenter.TaskState? { changes.pullRequestState }
     private var isBusy: Bool { state?.runningAction != nil }
 
@@ -113,8 +114,10 @@ struct RailPullRequest {
         let request = actions.requestMerge
         let off = parts.keep(RailCards.textButton(L10n.string("Turn off")) { request(.disableAuto) }, at: .autoMerge)
         off.isEnabled = !isBusy
+        off.margin.top = 0
         return RailCards.row(Glyph.merge, RailCards.words(L10n.format("Auto-merge on · %@", method.title),
-                                                        color: WindowsTheme.secondaryText), trailing: [off])
+                                                        color: WindowsTheme.secondaryText), trailing: [off],
+                             minHeight: Self.lineHeight)
     }
 
     private func checks(_ detail: PullRequestDetail) -> UIElement {
@@ -167,8 +170,14 @@ struct RailPullRequest {
             more.flyout = RailCards.menu(entries)
             trailing.append(parts.keep(more, at: .check(check.id)))
         }
-        let line = RailCards.row(glyph, words, trailing: trailing)
-        if let icon = line.children.first as? FontIcon { icon.foreground = color.brush }
+        let line = RailCards.row(glyph, words, trailing: trailing, minHeight: Self.lineHeight)
+        if let icon = line.children.first as? FontIcon {
+            icon.foreground = color.brush
+            if !facts.isEmpty {
+                icon.verticalAlignment = .top
+                icon.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
+            }
+        }
         try? AutomationProperties.setName(line, "\(check.name), \(check.state)")
         if hasLog {
             line.background = SidebarStyle.clear
@@ -232,11 +241,13 @@ struct RailPullRequest {
             let fix = ConversationStyle.grayButton(L10n.string("Fix CI")) {
                 actions.draftFix(PullRequestAutoFixPolicy.draft(for: detail, logs: logs))
             }
+            RailCards.shrink(fix)
             try? ToolTipService.setToolTip(fix, L10n.string("Put a request to fix the failing checks in the composer"))
             buttons.append(parts.keep(fix, at: .fix))
         }
         if failed.contains(where: { $0.runID != nil }) {
             let rerun = ConversationStyle.grayButton(L10n.string("Re-run failed")) { actions.rerunFailed(failed) }
+            RailCards.shrink(rerun)
             rerun.isEnabled = !isBusy
             try? ToolTipService.setToolTip(rerun, L10n.string("Re-run failed checks"))
             buttons.append(parts.keep(rerun, at: .rerun))
@@ -248,7 +259,10 @@ struct RailPullRequest {
         let line = Grid()
         line.columnSpacing = 8
         SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
-        line.children.append(ConversationStyle.row(buttons, spacing: 8))
+        let row = WrappingRow(spacing: 8, buttons).view
+        row.verticalAlignment = .center
+        line.children.append(row)
+        merge.verticalAlignment = .top
         try? Grid.setColumn(merge, 1)
         line.children.append(merge)
         return line
@@ -280,11 +294,10 @@ struct RailPullRequest {
         if changes.asksAboutAutoFix {
             let question = wrapped(L10n.string("When this pull request's checks fail, send the task a message to fix them?"),
                                    color: WindowsTheme.text)
-            let buttons = ConversationStyle.row([
-                ConversationStyle.prominentButton(L10n.string("Turn on auto-fix")) { set(true) },
-                ConversationStyle.grayButton(L10n.string("Not now")) { set(false) }
-            ], spacing: 8)
-            let list = RailCards.stack([question, buttons], spacing: 8)
+            let buttons = [ConversationStyle.prominentButton(L10n.string("Turn on auto-fix")) { set(true) },
+                           ConversationStyle.grayButton(L10n.string("Not now")) { set(false) }]
+            for button in buttons { RailCards.shrink(button) }
+            let list = RailCards.stack([question, WrappingRow(spacing: 8, buttons).view], spacing: 8)
             list.margin = Thickness(left: 8, top: 8, right: 8, bottom: 8)
             return filled(list, radius: 8)
         }
@@ -296,7 +309,9 @@ struct RailPullRequest {
             guard let toggle = sender as? ToggleSwitch, toggle.isOn != isOn else { return }
             set(toggle.isOn)
         }
-        let line = RailCards.row(nil, RailCards.words(title), trailing: [parts.keep(toggle, at: .autoFix)])
+        toggle.verticalAlignment = .center
+        let line = ConversationStyle.row([RailCards.words(title), parts.keep(toggle, at: .autoFix)], spacing: 8)
+        line.background = SidebarStyle.clear
         try? ToolTipService.setToolTip(line, L10n.string(
             "Sends the task a message to fix the checks when they fail, once per failure, while Yardlet is open."))
         let list = RailCards.stack([line])
@@ -321,7 +336,7 @@ struct RailPullRequest {
     }
 
     private func line(_ glyph: String, _ color: ThemeColor, _ text: String) -> UIElement {
-        let line = RailCards.row(glyph, RailCards.words(text, color: WindowsTheme.secondaryText))
+        let line = RailCards.row(glyph, RailCards.words(text, color: WindowsTheme.secondaryText), minHeight: Self.lineHeight)
         if let icon = line.children.first as? FontIcon { icon.foreground = color.brush }
         return line
     }

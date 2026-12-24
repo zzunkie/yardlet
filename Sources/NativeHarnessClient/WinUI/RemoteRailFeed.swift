@@ -85,7 +85,8 @@ final class RemoteRailFeed: RailSource {
         for suggestion in content.suggestions { progress[suggestion.id] = offers?.progress(suggestion.id) }
         return RailFeed.Reading(session: session, options: options, content: content, preferences: preferences.preferences,
                                 isAttached: model.isConnected, suggestionProgress: progress,
-                                stopping: stopping(in: content, of: taskID))
+                                stopping: stopping(in: content, of: taskID),
+                                modelNames: HarnessModelNames(harness: session.harness))
     }
 
     private func stopping(in content: SessionRailContent, of taskID: String) -> Set<String> {

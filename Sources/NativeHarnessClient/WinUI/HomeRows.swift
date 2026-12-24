@@ -120,12 +120,13 @@ enum HomeRows {
         columns.getAt(UInt32(column + 1))?.width = SidebarStyle.star
     }
 
-    static func line(leading: [FrameworkElement], title: TextBlock, place: TextBlock?, trailing: FrameworkElement) -> Grid {
+    static func line(leading: [FrameworkElement], title: TextBlock, place: TextBlock?, trailing: FrameworkElement? = nil,
+                     spacing: Double = markSpacing) -> Grid {
         let line = Grid()
-        line.columnSpacing = markSpacing
+        line.columnSpacing = spacing
         let titleWidth = width(title) + 1
         let placeWidth = place.map(width) ?? 0
-        var others = width(trailing)
+        var others = trailing.map(width) ?? 0
         var columns = 0
         @discardableResult
         func add(_ element: FrameworkElement?, _ length: GridLength) -> ColumnDefinition {
@@ -146,9 +147,9 @@ enum HomeRows {
         add(title, GridLength(value: 1000, gridUnitType: .star)).maxWidth = titleWidth
         if let place { add(place, SidebarStyle.auto) }
         add(nil, SidebarStyle.star)
-        add(trailing, SidebarStyle.auto)
+        if let trailing { add(trailing, SidebarStyle.auto) }
         guard let place else { return line }
-        let needed = others + markSpacing * Double(columns - 1) + titleWidth + placeWidth
+        let needed = others + spacing * Double(columns - 1) + titleWidth + placeWidth
         line.sizeChanged.addHandler { _, change in
             guard let width = change.map({ Double($0.newSize.width) }), width > 0 else { return }
             place.visibility = needed <= width ? .visible : .collapsed

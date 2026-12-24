@@ -6,7 +6,11 @@ import WinUI
 final class RailPane {
     let view = ScrollViewer()
     var isRaised = false {
-        didSet { if isRaised != oldValue { inset() } }
+        didSet {
+            guard isRaised != oldValue else { return }
+            inset()
+            for card in cards.values { card.isRaised = isRaised }
+        }
     }
 
     static let drawnKinds: Set<SessionRailCardKind> = [
@@ -115,6 +119,7 @@ final class RailPane {
 
     private func make(_ kind: SessionRailCardKind) -> RailCard {
         let card = RailCard(kind)
+        card.isRaised = isRaised
         card.onToggle = { [weak self] all in self?.toggle(kind, all: all) }
         card.fillMenu = { [weak self] menu in self?.fill(menu, for: kind) }
         if let drag { card.offer(drag) { [weak self] in self?.dragStart(of: kind) } }

@@ -2,6 +2,22 @@ import Foundation
 import UWP
 import WinUI
 
+struct RailValueLimits: Equatable, Sendable {
+    private static let alone: Double = 138
+    private static let together: Double = 196
+    private static let leastDetail: Double = 40
+
+    let title: Double
+    let detail: Double?
+
+    init(title: Double, detail: Double?, in room: Double) {
+        let room = max(0, min(room, detail == nil ? Self.alone : Self.together))
+        self.title = min(title.rounded(.up), room)
+        let rest = room - self.title
+        self.detail = detail.flatMap { $0 <= rest || rest >= Self.leastDetail ? min($0.rounded(.up), rest) : nil }
+    }
+}
+
 @MainActor
 struct RailCards {
     struct MenuEntry {
@@ -16,8 +32,7 @@ struct RailCards {
 
     static let textSize: Double = 12
     static let iconWidth: Double = 16
-    private static let controlTitleWidth: Double = 104
-    private static let controlDetailWidth: Double = 48
+    static let narrowest: Double = 228
     private static let instructionSourceLimit = 6
 
     enum Glyph {
@@ -53,11 +68,13 @@ struct RailCards {
         case .outputs: left.outputs == right.outputs
         case .changes: RailPullRequestParts.drawn(left.changes) == RailPullRequestParts.drawn(right.changes)
         case .suggestions: left.suggestions == right.suggestions && a.suggestionProgress == b.suggestionProgress
-        case .agents: left.agents == right.agents && a.isAttached == b.isAttached && a.stopping == b.stopping
+        case .agents:
+            left.agents == right.agents && a.isAttached == b.isAttached && a.stopping == b.stopping
+                && a.modelNames == b.modelNames
         case .backgroundTasks:
             left.backgroundTasks == right.backgroundTasks && left.backgroundTerminals == right.backgroundTerminals
                 && left.sessionJobs == right.sessionJobs && left.schedules == right.schedules
-                && a.isAttached == b.isAttached && a.stopping == b.stopping
+                && a.isAttached == b.isAttached && a.stopping == b.stopping && a.modelNames == b.modelNames
         case .preview: left.preview == right.preview
         case .goal, .servers: true
         }
@@ -86,15 +103,14 @@ struct RailCards {
         ComposerParts.label(words, size: textSize, color: color, weight: weight)
     }
 
-    static func row(_ glyph: String?, _ title: FrameworkElement, trailing: [FrameworkElement] = []) -> Grid {
+    static func row(_ glyph: String?, _ title: FrameworkElement, trailing: [FrameworkElement] = [],
+                    minHeight: Double = 24) -> Grid {
         let line = Grid()
-        line.minHeight = 24
+        line.minHeight = minHeight
         line.columnSpacing = 8
         SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star] + trailing.map { _ in SidebarStyle.auto })
         if let glyph {
-            let icon = ComposerParts.glyph(glyph, size: 12)
-            icon.width = iconWidth
-            line.children.append(icon)
+            line.children.append(icon(glyph))
         }
         title.verticalAlignment = .center
         for (index, element) in ([title] + trailing).enumerated() {
@@ -102,6 +118,19 @@ struct RailCards {
             try? Grid.setColumn(element, Int32(index + 1))
             line.children.append(element)
         }
+        return line
+    }
+
+    static func icon(_ glyph: String) -> FontIcon {
+        let icon = ComposerParts.glyph(glyph, size: 12)
+        icon.width = iconWidth
+        return icon
+    }
+
+    static func named(_ marks: [FrameworkElement], _ name: TextBlock, model: TextBlock?,
+                      trailing: FrameworkElement? = nil) -> Grid {
+        let line = HomeRows.line(leading: marks, title: name, place: model, trailing: trailing, spacing: 8)
+        line.minHeight = 24
         return line
     }
 
@@ -232,12 +261,13 @@ struct RailCards {
         func add(_ title: String, _ control: FrameworkElement?) {
             guard let control else { return }
             control.horizontalAlignment = .right
-            Self.fit(control)
+            let name = Self.words(title, color: WindowsTheme.secondaryText)
+            Self.fit(control, in: Self.narrowest - HomeRows.width(name) - 8)
             let line = Grid()
             line.minHeight = 28
             line.columnSpacing = 8
             SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star])
-            line.children.append(Self.words(title, color: WindowsTheme.secondaryText))
+            line.children.append(name)
             control.verticalAlignment = .center
             try? Grid.setColumn(control, 1)
             line.children.append(control)
@@ -259,14 +289,24 @@ struct RailCards {
         return list
     }
 
-    private static func fit(_ control: FrameworkElement) {
-        guard let row = (control as? Button)?.content as? StackPanel else { return }
-        var limit = controlTitleWidth
+    private static func fit(_ control: FrameworkElement, in room: Double) {
+        guard let button = control as? Button, let row = button.content as? StackPanel else { return }
+        var labels: [TextBlock] = []
+        var others = button.padding.left + button.padding.right + row.spacing * Double(max(0, Int(row.children.size) - 1))
         for child in row.children {
-            guard let label = child as? TextBlock else { continue }
-            label.maxWidth = limit
-            limit = controlDetailWidth
+            if let label = child as? TextBlock {
+                label.maxWidth = .infinity
+                labels.append(label)
+            } else if let child {
+                others += HomeRows.width(child)
+            }
         }
+        guard let title = labels.first else { return }
+        let detail = labels.count > 1 ? labels[1] : nil
+        let limits = RailValueLimits(title: HomeRows.width(title), detail: detail.map(HomeRows.width), in: room - others)
+        title.maxWidth = limits.title
+        detail?.maxWidth = limits.detail ?? 0
+        detail?.visibility = limits.detail == nil ? .collapsed : .visible
     }
 
     private func context(_ summary: ComposerContextSummary) -> UIElement {
@@ -310,7 +350,7 @@ struct RailCards {
         for note in connectors.footnotes(switches: true) { list.children.append(ContextUsageDetails.note(note)) }
         if let manage = actions.manageConnectors {
             let ends = Self.stack([Self.textButton(L10n.string("Add connectors")) { manage(true) },
-                                   Self.textButton(L10n.string("Manage connectors")) { manage(false) }], spacing: 14)
+                                   Self.textButton(L10n.string("Manage connectors")) { manage(false) }], spacing: 16)
             ends.orientation = .horizontal
             list.children.append(ends)
         }
@@ -319,7 +359,8 @@ struct RailCards {
 
     private func connector(_ row: ComposerConnectorList.Row) -> UIElement {
         let words = Self.stack([Self.words(row.name), Self.words(
-            row.statusText, color: row.needsAttention ? ComposerParts.orange : WindowsTheme.secondaryText)], spacing: 0)
+            row.statusText, color: row.state == .failed ? SidebarStyle.red
+                : row.needsAttention ? ComposerParts.orange : WindowsTheme.secondaryText)], spacing: 1)
         let named = ConnectorIcon.leading(ConnectorIcon.element(row.name, presetID: row.presetID, sources: row.icons, size: 20),
                                           words, spacing: 8)
         var trailing: [FrameworkElement] = []
