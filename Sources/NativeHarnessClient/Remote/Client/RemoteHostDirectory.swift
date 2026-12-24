@@ -42,9 +42,9 @@ final class RemoteHostDirectory {
 
         var message: String {
             switch self {
-            case .notALink: L10n.string("This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other Mac.")
-            case .linkSpent: L10n.string("This link was already used or has expired. Make a new one in Settings › Remote on the other Mac.")
-            case .keyUnavailable: L10n.string("Couldn’t access the connection key. Unlock your keychain and try again.")
+            case .notALink: HostWords.notAPairingLink
+            case .linkSpent: HostWords.pairingLinkSpent
+            case .keyUnavailable: HostWords.pairingKeyUnavailable
             case let .unreachable(name): L10n.format("Can't reach %@. Check that it's awake and that remote connections are on.", name)
             case let .refused(name): L10n.format("%@ didn't accept the connection.", name)
             }

@@ -599,11 +599,11 @@ final class RemoteHostDetail {
         let warning = ConversationStyle.icon(ConversationStyle.Glyph.warning, size: 22, brush: WindowsTheme.tertiaryText.brush)
         warning.horizontalAlignment = .center
         unpaired.children.append(warning)
-        let title = ConversationStyle.text(L10n.string("This Mac is no longer paired."), size: ConversationStyle.calloutSize,
+        let title = ConversationStyle.text(L10n.string("This computer is no longer paired."), size: ConversationStyle.calloutSize,
                                            semibold: true)
         title.textAlignment = .center
         unpaired.children.append(title)
-        let hint = ConversationStyle.text(L10n.string("Pair it again from Settings › Connect to a Mac."),
+        let hint = ConversationStyle.text(L10n.string("Pair it again from Settings › Connect to another computer."),
                                           size: ConversationStyle.captionSize, tone: .secondary)
         hint.textAlignment = .center
         unpaired.children.append(hint)

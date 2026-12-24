@@ -884,8 +884,11 @@
 "OpenCode provider status could not be confirmed." = "OpenCode provider status could not be confirmed.";
 "OpenCode provider credentials and environment" = "OpenCode provider credentials and environment";
 "Antigravity CLI credentials are stored in macOS Keychain." = "Antigravity CLI credentials are stored in macOS Keychain.";
+"Antigravity CLI credentials are stored in Windows Credential Manager." = "Antigravity CLI credentials are stored in Windows Credential Manager.";
 "Antigravity CLI Keychain status could not be confirmed." = "Antigravity CLI Keychain status could not be confirmed.";
+"Antigravity CLI's sign-in in Windows Credential Manager could not be confirmed." = "Antigravity CLI's sign-in in Windows Credential Manager could not be confirmed.";
 "macOS Keychain (Antigravity CLI)" = "macOS Keychain (Antigravity CLI)";
+"Windows Credential Manager (Antigravity CLI)" = "Windows Credential Manager (Antigravity CLI)";
 "Opening Antigravity CLI sign-in…" = "Opening Antigravity CLI sign-in…";
 "Antigravity uses its own browser sign-in. Keep this window open until authentication finishes." = "Antigravity uses its own browser sign-in. Keep this window open until authentication finishes.";
 "Grok has a locally stored OAuth session or API key." = "Grok has a locally stored OAuth session or API key.";
@@ -2201,6 +2204,7 @@
 "Connect to Mac" = "Connect to Mac";
 "Connect to Mac…" = "Connect to Mac…";
 "Connect to a Mac" = "Connect to a Mac";
+"Connect to another computer" = "Connect to another computer";
 "Connected on the same network" = "Connected on the same network";
 "Connected over Tailscale" = "Connected over Tailscale";
 "Connected through the Yardlet server" = "Connected through the Yardlet server";
@@ -2209,6 +2213,7 @@
 "Describe the task" = "Describe the task";
 "Finished" = "Finished";
 "Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below.";
+"Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below.";
 "Its window closes and this Mac forgets it. When it can be reached now, it forgets this Mac too; otherwise remove this Mac in its Settings › Remote." = "Its window closes and this Mac forgets it. When it can be reached now, it forgets this Mac too; otherwise remove this Mac in its Settings › Remote.";
 "Its window closes and this computer forgets it. When it can be reached now, it forgets this computer too; otherwise remove this computer in its Settings › Remote." = "Its window closes and this computer forgets it. When it can be reached now, it forgets this computer too; otherwise remove this computer in its Settings › Remote.";
 "Loading…" = "Loading…";
@@ -2217,8 +2222,9 @@
 "Nothing is running." = "Nothing is running.";
 "On %@" = "On %@";
 "Pair it again from File › Connect to Mac…." = "Pair it again from File › Connect to Mac….";
-"Pair it again from Settings › Connect to a Mac." = "Pair it again from Settings › Connect to a Mac.";
+"Pair it again from Settings › Connect to another computer." = "Pair it again from Settings › Connect to another computer.";
 "Paired Macs" = "Paired Macs";
+"Paired computers" = "Paired computers";
 "Press %@ to start the task" = "Press %@ to start the task";
 "Reconnecting…" = "Reconnecting…";
 "Remote Mac" = "Remote Mac";
@@ -2243,7 +2249,9 @@
 "This answer stays in effect on %@ after this request." = "This answer stays in effect on %@ after this request.";
 "This changes files on %@." = "This changes files on %@.";
 "This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other Mac." = "This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other Mac.";
+"This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other computer." = "This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other computer.";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac.";
+"This link was already used or has expired. Make a new one in Settings › Remote on the other computer." = "This link was already used or has expired. Make a new one in Settings › Remote on the other computer.";
 "This request was already answered." = "This request was already answered.";
 "This task takes no files." = "This task takes no files.";
 "Too many requests. Try again in a moment." = "Too many requests. Try again in a moment.";
@@ -4578,6 +4586,7 @@
 "Find your Macs and connect from another device." = "Find your Macs and connect from another device.";
 "Check that both Macs are signed in to the same Yardlet account." = "Check that both Macs are signed in to the same Yardlet account.";
 "Couldn’t access the connection key. Unlock your keychain and try again." = "Couldn’t access the connection key. Unlock your keychain and try again.";
+"Couldn't read the connection key in Windows Credential Manager. Try again." = "Couldn't read the connection key in Windows Credential Manager. Try again.";
 "Mail and Calendar" = "Mail and Calendar";
 "Read and send mail, and read the calendar and answer invitations, with this Mac's accounts." = "Read and send mail, and read the calendar and answer invitations, with this Mac's accounts.";
 "Read and send mail, and read the calendar and answer invitations, with this computer's accounts." = "Read and send mail, and read the calendar and answer invitations, with this computer's accounts.";

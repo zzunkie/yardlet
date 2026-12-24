@@ -27,6 +27,28 @@ enum HostWords {
     static var keepsKeysHidden: String { L10n.string("Turn off “Hide keys and tokens” on the PC itself.") }
 
     static var remoteHost: String { L10n.string("Another computer") }
+
+    static var notAPairingLink: String {
+        L10n.string("This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other computer.")
+    }
+
+    static var pairingLinkSpent: String {
+        L10n.string("This link was already used or has expired. Make a new one in Settings › Remote on the other computer.")
+    }
+
+    static var pairingKeyUnavailable: String {
+        L10n.string("Couldn't read the connection key in Windows Credential Manager. Try again.")
+    }
+
+    static var antigravitySignInStored: String {
+        L10n.string("Antigravity CLI credentials are stored in Windows Credential Manager.")
+    }
+
+    static var antigravitySignInUnconfirmed: String {
+        L10n.string("Antigravity CLI's sign-in in Windows Credential Manager could not be confirmed.")
+    }
+
+    static var antigravitySignInOwner: String { L10n.string("Windows Credential Manager (Antigravity CLI)") }
 #else
     static let kind = "Mac"
 
@@ -53,5 +75,27 @@ enum HostWords {
     static var keepsKeysHidden: String { L10n.string("Turn off “Hide keys and tokens” on the Mac itself.") }
 
     static var remoteHost: String { L10n.string("Remote Mac") }
+
+    static var notAPairingLink: String {
+        L10n.string("This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other Mac.")
+    }
+
+    static var pairingLinkSpent: String {
+        L10n.string("This link was already used or has expired. Make a new one in Settings › Remote on the other Mac.")
+    }
+
+    static var pairingKeyUnavailable: String {
+        L10n.string("Couldn’t access the connection key. Unlock your keychain and try again.")
+    }
+
+    static var antigravitySignInStored: String {
+        L10n.string("Antigravity CLI credentials are stored in macOS Keychain.")
+    }
+
+    static var antigravitySignInUnconfirmed: String {
+        L10n.string("Antigravity CLI Keychain status could not be confirmed.")
+    }
+
+    static var antigravitySignInOwner: String { L10n.string("macOS Keychain (Antigravity CLI)") }
 #endif
 }

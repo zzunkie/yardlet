@@ -75,7 +75,7 @@ final class WindowsSettingsTests: XCTestCase {
             ("dark", "setting:theme"), ("다크 모드", "setting:theme"), ("언어", "setting:language"),
             ("tray", "setting:show_in_menu_bar"), ("알림 영역", "setting:show_in_menu_bar"),
             ("context limit", "setting:claude_code_context_limit"), ("lock screen", "setting:keep_screen_unlocked"),
-            ("new version", "item:app_version:Check for Updates"), ("연결 링크", "item:connect_to_mac:Connect to a Mac"),
+            ("new version", "item:app_version:Check for Updates"), ("연결 링크", "item:connect_to_mac:Connect to another computer"),
             ("원격", "section:remote")
         ] {
             XCTAssertEqual(first(query), expected, query)
@@ -114,6 +114,13 @@ final class WindowsSettingsTests: XCTestCase {
                 XCTAssertFalse(words.contains("Mac") || words.contains("menu bar"), words)
             }
         }
+    }
+
+    func testWordsOfAnotherComputerDoNotCallItAMac() {
+        let failures: [RemoteHostDirectory.PairingFailure] = [.notALink, .linkSpent, .keyUnavailable]
+        let words = failures.map(\.message) + WindowsSettingsSearch.pageItems.filter { $0.section == .remote }.map(\.title)
+            + [HostWords.antigravitySignInStored, HostWords.antigravitySignInUnconfirmed, HostWords.antigravitySignInOwner]
+        for word in words { XCTAssertFalse(word.contains("Mac") || word.lowercased().contains("keychain"), word) }
     }
 
     func testATaskSettingIsReadBackAsItWasSet() async throws {

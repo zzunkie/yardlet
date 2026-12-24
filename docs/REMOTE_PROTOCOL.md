@@ -3318,7 +3318,7 @@ connect on their own at launch and after sleep unless the person turns that off 
   connection. Meanwhile the Mac holds the phones' attention pushes (§16), as Claude Code's remote control does not push
   to a phone while the person watches the terminal. Not a command; a connection's presence ends with it.
 - **On Windows:** Yardlet on Windows follows a host the same way (docs/PLATFORM_PORTABILITY.md, "The Windows app"):
-  Connect to a Mac in its main window pairs with the same link, message 1 names the `platform` `windows`, and each
+  Connect to another computer in its settings pairs with the same link, message 1 names the `platform` `windows`, and each
   host opens in a window of its own with the host's tasks, a task's conversation and a composer. It has no Bonjour, so
   it tries the direct addresses and then the relay; keys stay in Credential Manager, and `hosts.json` and the cache
   under `%LOCALAPPDATA%\Yardlet`.

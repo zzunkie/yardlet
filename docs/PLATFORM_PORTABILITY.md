@@ -772,9 +772,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (seen on the CI runner). At launch the app makes a console with no window for those programs to share
   (`Platform/Windows/WindowsConsole.swift`, `AllocConsoleWithOptions` with `ALLOC_CONSOLE_MODE_NO_WINDOW`, Windows 11
   24H2 and later); a Windows without that call keeps the console windows.
-- **Another computer's Yardlet.** Connect to a Mac, a group of Settings › Remote, pairs with the link a host
+- **Another computer's Yardlet.** Connect to another computer, a group of Settings › Remote, pairs with the link a host
   copies in Settings › Remote, as File › Connect to Mac… does on the Mac (docs/REMOTE_PROTOCOL.md, "Yardlet as a
-  client"), and lists the paired Macs with Open and Remove…, which forgets the host and asks it to forget this
+  client"), and lists the paired computers with Open and Remove…, which forgets the host and asks it to forget this
   computer when it can be reached. `WinUI/RemoteHostWindow.swift` opens each paired host in a window of its own, as the
   Mac's host window: its title the host's name with how it is reached beside it (`RemoteConnectionText`); the main
   window's sidebar (`WinUI/TaskSidebar.swift`) reading the host's tasks instead of this computer's (`WinUI/TaskSource.swift`,
@@ -902,7 +902,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   `YardletLinkWindow`, titled with the data folder), hands it the link with `WM_COPYDATA`, lets it come forward and
   ends. The running app passes a
   sign-in's answer to `RemoteControlService.receiveSignInCallback(_:)` and shows Settings › Remote, and puts a pairing
-  link in Connect to a Mac's field without connecting, as the Mac does: the person chooses Connect, so a link a page
+  link in that group's field without connecting, as the Mac does: the person chooses Connect, so a link a page
   opens never pairs on its own. With no app running, the new process starts as usual and takes the link itself, and
   the task the app would otherwise restore does not replace Settings; a sign-in's answer then has no sign-in waiting
   for it and is ignored.
@@ -996,7 +996,7 @@ a click on the icon shows it again and the icon's Quit command ends the app with
 (`Windows/scripts/check-window.ps1`, with `Windows/scripts/tray.ps1`; the install check quits the same way, and accepts a quit on close only where the icon could not be added: a
 process the check starts at medium integrity cannot reach the runner's elevated Explorer). It then starts the relay (`relay/`) and the fixture host on it
 (`Windows/scripts/start-remote-host.ps1`) and, in the same step, since a Windows runner ends the programs a step
-started when the step ends, pairs the app with the host through Connect to a Mac, opens a task, sends a message and
+started when the step ends, pairs the app with the host through Connect to another computer, opens a task, sends a message and
 waits for the answer to stream in, captures the host's tasks that wait on an approval or a question, ended on an error
 or a plan limit, finished, or still run, answers the approval on the host from its card (the answer that saves a rule
 asked about first and cancelled, then Allow), after showing each project's tasks with Show more and opening the host's

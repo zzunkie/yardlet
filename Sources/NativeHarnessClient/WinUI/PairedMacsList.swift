@@ -21,7 +21,7 @@ final class PairedMacsList {
     func show(_ hosts: [RemoteSavedHost]) {
         view.children.clear()
         guard !hosts.isEmpty else { return }
-        view.children.append(SettingsGroup.groupTitle(L10n.string("Paired Macs")))
+        view.children.append(SettingsGroup.groupTitle(L10n.string("Paired computers")))
         let group = SettingsGroup()
         let now = Date()
         for host in hosts {

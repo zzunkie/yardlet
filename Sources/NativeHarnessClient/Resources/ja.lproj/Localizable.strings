@@ -884,8 +884,11 @@
 "OpenCode provider status could not be confirmed." = "OpenCode のプロバイダー状態を確認できませんでした。";
 "OpenCode provider credentials and environment" = "OpenCode プロバイダーの認証情報と環境";
 "Antigravity CLI credentials are stored in macOS Keychain." = "Antigravity CLI の認証情報は macOS Keychain に保存されています。";
+"Antigravity CLI credentials are stored in Windows Credential Manager." = "Antigravity CLI の認証情報は Windows 資格情報マネージャーに保存されています。";
 "Antigravity CLI Keychain status could not be confirmed." = "Antigravity CLI の Keychain 状態を確認できませんでした。";
+"Antigravity CLI's sign-in in Windows Credential Manager could not be confirmed." = "Windows 資格情報マネージャーで Antigravity CLI のサインイン状態を確認できませんでした。";
 "macOS Keychain (Antigravity CLI)" = "macOS Keychain (Antigravity CLI)";
+"Windows Credential Manager (Antigravity CLI)" = "Windows 資格情報マネージャー (Antigravity CLI)";
 "Opening Antigravity CLI sign-in…" = "Antigravity CLI のサインインを開いています…";
 "Antigravity uses its own browser sign-in. Keep this window open until authentication finishes." = "Antigravity は独自のブラウザサインインを使用します。認証が完了するまでこのウィンドウを開いたままにしてください。";
 "Grok has a locally stored OAuth session or API key." = "Grok にはローカルに保存された OAuth セッションまたは API キーがあります。";
@@ -2133,6 +2136,7 @@
 "Connect to Mac" = "Mac に接続";
 "Connect to Mac…" = "Mac に接続…";
 "Connect to a Mac" = "Mac に接続";
+"Connect to another computer" = "別のコンピュータに接続";
 "Connected on the same network" = "同一ネットワーク上で接続済み";
 "Connected over Tailscale" = "Tailscale 経由で接続済み";
 "Connected through the Yardlet server" = "Yardlet サーバー経由で接続済み";
@@ -2141,6 +2145,7 @@
 "Describe the task" = "タスクの内容を入力";
 "Finished" = "完了";
 "Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "別の Mac のタスクをここで確認・操作できます。接続先の Mac で「設定」›「リモート接続」を開き、「ペアリング…」から「リンクをコピー」を選んで、下の欄にペーストしてください。";
+"Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "別のコンピュータのタスクをここで確認・操作できます。接続先のコンピュータで「設定」›「リモート接続」を開き、「ペアリング…」から「リンクをコピー」を選んで、下の欄に貼り付けてください。";
 "Its window closes and this Mac forgets it. When it can be reached now, it forgets this Mac too; otherwise remove this Mac in its Settings › Remote." = "ウインドウが閉じ、この Mac からペアリング情報が削除されます。現在接続可能な場合は相手側からもこの Mac の情報が削除されます。接続できない場合は、相手側の「設定」›「リモート接続」からこの Mac を削除してください。";
 "Its window closes and this computer forgets it. When it can be reached now, it forgets this computer too; otherwise remove this computer in its Settings › Remote." = "ウインドウが閉じ、このコンピュータからペアリング情報が削除されます。現在接続可能な場合は相手側からもこのコンピュータの情報が削除されます。接続できない場合は、相手側の「設定」›「リモート接続」からこのコンピュータを削除してください。";
 "Loading…" = "読み込み中…";
@@ -2149,8 +2154,9 @@
 "Nothing is running." = "何も実行されていません。";
 "On %@" = "%@ 上";
 "Pair it again from File › Connect to Mac…." = "「ファイル」›「Mac に接続…」からもう一度ペアリングしてください。";
-"Pair it again from Settings › Connect to a Mac." = "「設定」›「Mac に接続」からもう一度ペアリングしてください。";
+"Pair it again from Settings › Connect to another computer." = "「設定」›「別のコンピュータに接続」からもう一度ペアリングしてください。";
 "Paired Macs" = "ペアリング済み Mac";
+"Paired computers" = "ペアリング済みのコンピュータ";
 "Press %@ to start the task" = "%@ を押してタスクを開始";
 "Reconnecting…" = "再接続中…";
 "Remote Mac" = "リモート Mac";
@@ -2175,7 +2181,9 @@
 "This answer stays in effect on %@ after this request." = "この回答は、このリクエストの後も %@ で有効になります。";
 "This changes files on %@." = "%@ のファイルが変更されます。";
 "This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other Mac." = "Yardlet の接続リンクではありません。接続先の Mac の「設定」›「リモート接続」からもう一度コピーしてください。";
+"This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other computer." = "Yardlet の接続リンクではありません。接続先のコンピュータの「設定」›「リモート接続」からもう一度コピーしてください。";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "このリンクはすでに使用されたか、有効期限が切れています。接続先の Mac の「設定」›「リモート接続」で新しいリンクを作成してください。";
+"This link was already used or has expired. Make a new one in Settings › Remote on the other computer." = "このリンクはすでに使用されたか、有効期限が切れています。接続先のコンピュータの「設定」›「リモート接続」で新しいリンクを作成してください。";
 "This request was already answered." = "このリクエストにはすでに回答済みです。";
 "This task takes no files." = "このタスクにはファイルを添付できません。";
 "Too many requests. Try again in a moment." = "リクエストが多すぎます。しばらくしてからもう一度お試しください。";
@@ -4394,6 +4402,7 @@
 "Find your Macs and connect from another device." = "自分の Mac を検索し、別のデバイスから接続します。";
 "Check that both Macs are signed in to the same Yardlet account." = "両方の Mac が同じ Yardlet アカウントにサインインしていることを確認してください。";
 "Couldn’t access the connection key. Unlock your keychain and try again." = "接続キーにアクセスできませんでした。Keychain のロックを解除してもう一度お試しください。";
+"Couldn't read the connection key in Windows Credential Manager. Try again." = "Windows 資格情報マネージャーの接続キーを読み取れませんでした。もう一度お試しください。";
 "Mail and Calendar" = "メールとカレンダー";
 "Read and send mail, and read the calendar and answer invitations, with this Mac's accounts." = "この Mac のアカウントを使って、メールの読み取りと送信、カレンダーの読み取りと招待への返信を行います。";
 "Read and send mail, and read the calendar and answer invitations, with this computer's accounts." = "このコンピュータのアカウントを使って、メールの読み取りと送信、カレンダーの読み取りと招待への返信を行います。";

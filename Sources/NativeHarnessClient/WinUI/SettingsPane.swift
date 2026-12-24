@@ -220,7 +220,7 @@ final class SettingsPane {
                 panel.children.append(SettingsGroup.groupTitle(L10n.string("Yardlet Account")))
                 panel.children.append(yardletAccount.view)
             }
-            panel.children.append(SettingsGroup.groupTitle(L10n.string("Connect to a Mac")))
+            panel.children.append(SettingsGroup.groupTitle(L10n.string("Connect to another computer")))
             panel.children.append(connect.view)
         default:
             panel.children.append(general.view)
@@ -680,7 +680,7 @@ final class ConnectToMacSection {
 
         let content = StackPanel()
         content.spacing = 12
-        content.children.append(SettingsGroup.text(L10n.string("Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below.")))
+        content.children.append(SettingsGroup.text(L10n.string("Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below.")))
         let entry = Grid()
         entry.columnSpacing = 8
         SidebarStyle.columns(entry, [SidebarStyle.star, SidebarStyle.auto])

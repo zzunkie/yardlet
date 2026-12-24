@@ -679,11 +679,11 @@ actor HarnessAccountBroker {
         let detail: String
         switch state {
         case .signedIn:
-            detail = L10n.string("Antigravity CLI credentials are stored in macOS Keychain.")
+            detail = HostWords.antigravitySignInStored
         case .signedOut:
             detail = ProviderSignIn.neededHere(.antigravityCLI)
         case .unknown, .actionRequired, .unavailable, .paymentRequired:
-            detail = L10n.string("Antigravity CLI Keychain status could not be confirmed.")
+            detail = HostWords.antigravitySignInUnconfirmed
         }
         return HarnessAccountSnapshot(
             id: descriptor.id.rawValue,
@@ -692,7 +692,7 @@ actor HarnessAccountBroker {
             state: state,
             accountLabel: accountLabel,
             detail: detail,
-            credentialOwner: L10n.string("macOS Keychain (Antigravity CLI)"),
+            credentialOwner: HostWords.antigravitySignInOwner,
             checkedAt: Date(),
             usage: [],
             canLogin: state != .signedIn,

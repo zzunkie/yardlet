@@ -884,8 +884,11 @@
 "OpenCode provider status could not be confirmed." = "无法确认 OpenCode 提供商状态。";
 "OpenCode provider credentials and environment" = "OpenCode 提供商凭据与环境";
 "Antigravity CLI credentials are stored in macOS Keychain." = "Antigravity CLI 凭据存储在 macOS Keychain 中。";
+"Antigravity CLI credentials are stored in Windows Credential Manager." = "Antigravity CLI 凭据存储在 Windows 凭据管理器中。";
 "Antigravity CLI Keychain status could not be confirmed." = "无法确认 Antigravity CLI 的 Keychain 状态。";
+"Antigravity CLI's sign-in in Windows Credential Manager could not be confirmed." = "无法在 Windows 凭据管理器中确认 Antigravity CLI 的登录状态。";
 "macOS Keychain (Antigravity CLI)" = "macOS Keychain (Antigravity CLI)";
+"Windows Credential Manager (Antigravity CLI)" = "Windows 凭据管理器 (Antigravity CLI)";
 "Opening Antigravity CLI sign-in…" = "正在打开 Antigravity CLI 登录…";
 "Antigravity uses its own browser sign-in. Keep this window open until authentication finishes." = "Antigravity 使用其自有浏览器登录。在认证完成前请保持此窗口打开。";
 "Grok has a locally stored OAuth session or API key." = "Grok 拥有本地存储的 OAuth 会话或 API 密钥。";
@@ -2133,6 +2136,7 @@
 "Connect to Mac" = "连接到 Mac";
 "Connect to Mac…" = "连接到 Mac…";
 "Connect to a Mac" = "连接到 Mac";
+"Connect to another computer" = "连接到另一台电脑";
 "Connected on the same network" = "已通过同一网络连接";
 "Connected over Tailscale" = "已通过 Tailscale 连接";
 "Connected through the Yardlet server" = "已通过 Yardlet 服务器连接";
@@ -2141,6 +2145,7 @@
 "Describe the task" = "描述任务";
 "Finished" = "已完成";
 "Follow and drive another Mac's tasks here. On that Mac, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "在此处跟踪并控制另一台 Mac 上的任务。在该 Mac 上打开“设置”›“远程连接”，选择“配对…”，然后选择“拷贝链接”，并将链接粘贴到下方。";
+"Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below." = "在此处跟踪并控制另一台电脑上的任务。在那台电脑上打开“设置”›“远程连接”，选择“配对…”，然后选择“复制链接”，并将链接粘贴到下方。";
 "Its window closes and this Mac forgets it. When it can be reached now, it forgets this Mac too; otherwise remove this Mac in its Settings › Remote." = "其窗口将关闭，且此 Mac 会忘记该设备。如果当前可以连接到它，它也会忘记此 Mac；否则请在其“设置”›“远程连接”中移除此 Mac。";
 "Its window closes and this computer forgets it. When it can be reached now, it forgets this computer too; otherwise remove this computer in its Settings › Remote." = "其窗口将关闭，且此电脑会忘记该设备。如果当前可以连接到它，它也会忘记此电脑；否则请在其“设置”›“远程连接”中移除此电脑。";
 "Loading…" = "正在加载…";
@@ -2149,8 +2154,9 @@
 "Nothing is running." = "没有正在运行的内容。";
 "On %@" = "在 %@ 上";
 "Pair it again from File › Connect to Mac…." = "请从“文件”›“连接到 Mac…”重新配对。";
-"Pair it again from Settings › Connect to a Mac." = "请从“设置”›“连接到 Mac”重新配对。";
+"Pair it again from Settings › Connect to another computer." = "请从“设置”›“连接到另一台电脑”重新配对。";
 "Paired Macs" = "已配对的 Mac";
+"Paired computers" = "已配对的电脑";
 "Press %@ to start the task" = "按 %@ 开始任务";
 "Reconnecting…" = "正在重新连接…";
 "Remote Mac" = "远程 Mac";
@@ -2175,7 +2181,9 @@
 "This answer stays in effect on %@ after this request." = "此请求之后，该回答在 %@ 上仍将保持有效。";
 "This changes files on %@." = "这会更改 %@ 上的文件。";
 "This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other Mac." = "这不是 Yardlet 连接链接。请从另一台 Mac 的“设置”›“远程连接”中重新拷贝。";
+"This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other computer." = "这不是 Yardlet 连接链接。请从另一台电脑的“设置”›“远程连接”中重新复制。";
 "This link was already used or has expired. Make a new one in Settings › Remote on the other Mac." = "此链接已被使用或已过期。请在另一台 Mac 的“设置”›“远程连接”中生成新链接。";
+"This link was already used or has expired. Make a new one in Settings › Remote on the other computer." = "此链接已被使用或已过期。请在另一台电脑的“设置”›“远程连接”中生成新链接。";
 "This request was already answered." = "此请求已有回答。";
 "This task takes no files." = "此任务不接收文件。";
 "Too many requests. Try again in a moment." = "请求过多。请稍后再试。";
@@ -4394,6 +4402,7 @@
 "Find your Macs and connect from another device." = "查找你的 Mac 并从其他设备连接。";
 "Check that both Macs are signed in to the same Yardlet account." = "请检查两台 Mac 是否登录了同一个 Yardlet 账号。";
 "Couldn’t access the connection key. Unlock your keychain and try again." = "无法访问连接密钥。请解锁 Keychain 后重试。";
+"Couldn't read the connection key in Windows Credential Manager. Try again." = "无法读取 Windows 凭据管理器中的连接密钥。请重试。";
 "Mail and Calendar" = "邮件与日历";
 "Read and send mail, and read the calendar and answer invitations, with this Mac's accounts." = "使用此 Mac 上的账号读写邮件、查看日历并回复邀请。";
 "Read and send mail, and read the calendar and answer invitations, with this computer's accounts." = "使用此电脑上的账号读写邮件、查看日历并回复邀请。";
