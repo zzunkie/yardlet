@@ -50,7 +50,7 @@ private final class AgentMemoryRow {
     }
 
     private let center: PersonalAgentCenter
-    private let chevron = ComposerParts.glyph(ConversationStyle.Glyph.chevronRight, size: 9)
+    private let chevron = ComposerParts.glyph(ConversationStyle.Glyph.chevronRight, size: 12)
     private let mark = ComposerParts.glyph(ConversationStyle.Glyph.warning, size: 11)
     private let note = RailCards.words("", color: WindowsTheme.tertiaryText)
     private let header: Button
@@ -80,8 +80,9 @@ private final class AgentMemoryRow {
             line.children.append(part)
         }
         header = RailCards.button(line, name: file.kind.rawValue, action: toggle)
+        header.cornerRadius = ConversationStyle.corners(8)
         revert = SidePanelParts.segment(L10n.string("Revert"), isOn: false) {}
-        save = SidePanelParts.segment(L10n.string("Save"), isOn: true) {}
+        save = ConversationStyle.primaryButton(L10n.string("Save")) {}
         view.children.append(header)
         layOutEditor()
         view.children.append(editor)
@@ -100,6 +101,8 @@ private final class AgentMemoryRow {
 
     private func layOutEditor() {
         editor.padding = Thickness(left: 0, top: 2, right: 0, bottom: 6)
+        MCPFormFields.dress(field, fill: WindowsTheme.elevated, line: WindowsTheme.separator, radius: 6,
+                            padding: Thickness(left: 4, top: 4, right: 4, bottom: 4))
         field.acceptsReturn = true
         field.textWrapping = .wrap
         field.minHeight = 120
@@ -140,6 +143,7 @@ private final class AgentMemoryRow {
         let isBroken = file.failure != nil, isEdited = isEdited
         let size = file.characterLimit.map { PersonalAgentMemoryLength(text, limit: $0) }
         chevron.glyph = isOpen ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
+        header.background = (isOpen ? WindowsTheme.selectedFill : ConversationStyle.clear).brush
         ConnectorSetupParts.show(mark, when: isBroken)
         let saved = file.characterLimit.map { PersonalAgentMemoryLength(file.text, limit: $0).short }
         note.text = isBroken ? "" : isEdited ? L10n.string("Edited") : saved ?? ""
@@ -160,7 +164,7 @@ private final class AgentMemoryRow {
         }
         ConnectorSetupParts.show(problem, when: !problem.text.isEmpty)
         ConnectorSetupParts.show(ring, when: isSaving)
-        revert.isEnabled = !isSaving
+        ConnectorSetupParts.enable(revert, !isSaving)
         let title = L10n.string(isBroken ? "Try again" : "Revert")
         (revert.content as? TextBlock)?.text = title
         try? AutomationProperties.setName(revert, title)

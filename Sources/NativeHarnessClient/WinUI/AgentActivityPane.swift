@@ -98,10 +98,11 @@ final class AgentActivityPane {
     private func draw(_ next: PersonalAgentActivityHistory) {
         guard next != shown else { return }
         shown = next
-        refresh.isEnabled = next.phase != .loading
+        ConnectorSetupParts.enable(refresh, next.phase != .loading)
         drawNotices(next)
         switch next.phase {
-        case .loading: slot.child = SidePanelParts.loading(L10n.string("Loading task…"))
+        case .loading:
+            slot.child = Self.page([ConversationStyle.spinner(size: 16), Self.words(L10n.string("Loading task…"))], spacing: 10)
         case .missing: say(L10n.string("This task is no longer available."), glyph: ConversationStyle.Glyph.question)
         case let .failed(failure): say(failure.message, glyph: ConversationStyle.Glyph.warning, canRetry: true)
         case .loaded where next.isEmpty: say(L10n.string("This task has no turns yet."), glyph: ConversationStyle.Glyph.message)
@@ -117,7 +118,7 @@ final class AgentActivityPane {
         notices.children.clear()
         func add(_ words: String, _ failure: PersonalAgentFailure?, retry: @escaping @MainActor () -> Void) {
             let notice = AgentParts.notice(words, buttons: [
-                SidePanelParts.segment(L10n.string("Try again"), isOn: false, action: retry)
+                ConversationStyle.grayButton(L10n.string("Try again"), action: retry)
             ])
             try? ToolTipService.setToolTip(notice, failure?.message)
             notices.children.append(notice)
@@ -134,17 +135,28 @@ final class AgentActivityPane {
     }
 
     private func say(_ words: String, glyph: String, canRetry: Bool = false) {
-        let stack = SidePanelParts.emptyState(title: words, detail: nil, glyph: glyph)
-        stack.spacing = 12
-        stack.maxWidth = 380
         var buttons: [FrameworkElement] = []
         if canRetry {
-            buttons.append(SidePanelParts.segment(L10n.string("Try again"), isOn: false) { [center] in center.reloadActivity() })
+            buttons.append(ConversationStyle.grayButton(L10n.string("Try again")) { [center] in center.reloadActivity() })
         }
-        buttons.append(SidePanelParts.segment(backTitle, isOn: false) { [weak self] in self?.doors.close() })
-        let line = ConnectorSetupParts.line(spacing: 8, buttons)
-        line.horizontalAlignment = .center
-        stack.children.append(line)
-        slot.child = stack
+        buttons.append(ConversationStyle.grayButton(backTitle) { [weak self] in self?.doors.close() })
+        slot.child = Self.page([ConversationStyle.icon(glyph, size: 22, brush: WindowsTheme.tertiaryText.brush), Self.words(words),
+                                ConnectorSetupParts.line(spacing: 12, buttons)], spacing: 12)
+    }
+
+    private static func words(_ words: String) -> TextBlock {
+        let block = ConversationStyle.text(words, size: ConversationStyle.calloutSize, tone: .secondary)
+        block.textAlignment = .center
+        block.maxWidth = 360
+        return block
+    }
+
+    private static func page(_ parts: [FrameworkElement], spacing: Double) -> StackPanel {
+        let page = ConnectorSetupParts.column(spacing: spacing, parts)
+        page.margin = Thickness(left: 32, top: 32, right: 32, bottom: 32)
+        page.horizontalAlignment = .center
+        page.verticalAlignment = .center
+        for part in parts { part.horizontalAlignment = .center }
+        return page
     }
 }
