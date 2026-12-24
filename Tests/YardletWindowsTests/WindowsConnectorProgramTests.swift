@@ -167,6 +167,25 @@ final class WindowsConnectorProgramTests: XCTestCase {
                        #"npx "C:\notes\of mine" "" •••"#)
     }
 
+    func testTheServersOfAFolderAreFoundHoweverClaudeCodeWroteThePath() throws {
+        let work = root.appending(path: "Work", directoryHint: .isDirectory)
+        let native = work.nativePath
+        for (index, path) in [native, native.replacingOccurrences(of: #"\"#, with: "/"), native.uppercased()].enumerated() {
+            let settings: [String: Any] = ["projects": [path: [
+                "mcpServers": ["Notes": ["command": "npx", "args": ["-y", "@example/notes-mcp"]], "Off": ["command": "off-mcp"]],
+                "disabledMcpServers": ["Off"]
+            ]]]
+            let file = try write(String(decoding: try JSONSerialization.data(withJSONObject: settings), as: UTF8.self),
+                                 "account \(index)/.claude.json")
+            func loaded(in folder: URL) -> [String] {
+                NativeMCPInventory.loadedServers(harness: .claudeCode, configFolder: file.deletingLastPathComponent(),
+                                                 workspaceURL: folder, homeURL: root).map(\.name)
+            }
+            XCTAssertEqual(loaded(in: work), ["Notes"], path)
+            XCTAssertEqual(loaded(in: root.appending(path: "Other", directoryHint: .isDirectory)), [], path)
+        }
+    }
+
     func testAProgramThatNeverAnswersIsGivenUpOrCancelled() async throws {
         let folders = root.appending(path: "programs", directoryHint: .isDirectory)
         for cancels in [false, true] {

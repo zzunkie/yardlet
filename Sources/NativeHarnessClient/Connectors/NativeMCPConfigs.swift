@@ -636,18 +636,12 @@ enum NativeMCPInventory {
         case .claudeCode:
             let file = NativeMCPHome.claudeConfigFile(configDirectory: configFolder, homeURL: homeURL)
             let config = NativeMCPConfigFiles.claude(file) ?? ClaudeNativeMCPConfig()
-            let folders = [workspaceURL, originWorkspaceURL].compactMap { $0 }
-                .map { $0.standardizedFileURL.path(percentEncoded: false) }
-                .map { $0.count > 1 && $0.hasSuffix("/") ? String($0.dropLast()) : $0 }
-            var servers = config.userServers
-            var disabled = Set<String>()
-            for folder in folders {
-                guard let project = config.projects[folder] else { continue }
-                servers += project.servers
-                disabled.formUnion(project.disabled)
-            }
-            servers += approvedProjectServers(folder: workspaceURL, config: config, folders: folders,
-                                              configFolder: configFolder)
+            let folders = Set([workspaceURL, originWorkspaceURL].compactMap { $0 }.map(ProjectSidebarPresentation.folderKey))
+            let projects = config.projects.sorted { $0.key < $1.key }
+                .filter { folders.contains(PathRules.current.key($0.key)) }.map(\.value)
+            let servers = config.userServers + projects.flatMap(\.servers)
+                + approvedProjectServers(folder: workspaceURL, projects: projects, configFolder: configFolder)
+            let disabled = Set(projects.flatMap(\.disabled))
             return servers.filter { $0.isEnabled && !disabled.contains($0.name) }
         case .codex:
             let config = NativeMCPConfigFiles.codex(home: configFolder) ?? CodexNativeMCPConfig()
@@ -657,7 +651,7 @@ enum NativeMCPInventory {
         }
     }
 
-    private static func approvedProjectServers(folder: URL, config: ClaudeNativeMCPConfig, folders: [String],
+    private static func approvedProjectServers(folder: URL, projects: [ClaudeNativeMCPConfig.Project],
                                                configFolder: URL) -> [NativeMCPServer] {
         guard let data = NativeMCPConfigFiles.data(folder.appending(path: ".mcp.json")) else { return [] }
         let servers = ClaudeNativeMCPConfig.projectServers(data, project: folder.path(percentEncoded: false))
@@ -665,8 +659,7 @@ enum NativeMCPInventory {
         var enabled = Set<String>()
         var disabled = Set<String>()
         var all = false
-        for path in folders {
-            guard let project = config.projects[path] else { continue }
+        for project in projects {
             enabled.formUnion(project.enabledProjectServers)
             disabled.formUnion(project.disabledProjectServers)
             all = all || project.enablesAllProjectServers
