@@ -215,6 +215,30 @@ final class WindowsConnectorProgramTests: XCTestCase {
         }
     }
 
+    func testAConnectedProgramWithoutAPackageIsNotOfferedAgain() throws {
+        func server(_ name: String, _ script: String) throws -> NativeMCPServer {
+            let entry = JSONValue.object(["command": .string(#"C:\Program Files\nodejs\node.exe"#),
+                                          "args": .array([.string(script)])])
+            return try XCTUnwrap(NativeMCPConfigFiles.server(named: name, entry: entry, scope: .claudeUser))
+        }
+        let home = NativeMCPHome(kind: .claude(file: root.appending(path: "one.json")), account: nil)
+        let inventory = [NativeMCPInventoryEntry(home: home, servers: [
+            try server("notes", "notes.mjs"), try server("files", "files.mjs")
+        ], accountConnectors: [])]
+        XCTAssertEqual(ConnectorImportSuggestion.suggestions(from: inventory, connected: []).map(\.name).sorted(),
+                       ["files", "notes"])
+
+        let launch = NativeMCPLaunch(command: #"C:\Program Files\nodejs\node.exe"#, arguments: ["notes.mjs"], environment: [:])
+        let draft = ConnectorProgramDraft.imported(name: "notes", place: "Claude Code", launch: launch)
+        let program = draft.plan(draft.initialValues).program
+        XCTAssertNil(program.key)
+        let id = UUID()
+        let record = ConnectorRecord(id: id, name: draft.name, slug: "notes",
+                                     serverURL: try XCTUnwrap(URL(string: "yardlet-program:\(id.uuidString)")),
+                                     authorization: .none, program: program)
+        XCTAssertEqual(ConnectorImportSuggestion.suggestions(from: inventory, connected: [record]).map(\.name), ["files"])
+    }
+
     func testAProgramConnectsAndItsToolsAreCalled() async throws {
         guard let node = ConnectorPrograms.locate("node", home: FileManager.default.homeDirectoryForCurrentUser),
               node.pathExtension.lowercased() == "exe" else { throw XCTSkip("Node.js isn't on this PC") }

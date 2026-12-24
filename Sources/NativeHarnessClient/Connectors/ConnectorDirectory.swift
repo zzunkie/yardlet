@@ -364,7 +364,7 @@ struct ConnectorImportSuggestion: Identifiable, Equatable, Sendable {
         switch target {
         case .preset(let preset): "preset|\(preset.id)"
         case .custom(_, let url): "custom|\(MCPServerAddress.canonical(url))"
-        case .program(let name, let server, _): "program|" + (server.programKey ?? "\(server.command ?? "")|\(name)")
+        case .program(let name, let server, _): Self.programID(server.programKey, command: server.command ?? "", name: name)
         }
     }
 
@@ -391,17 +391,24 @@ struct ConnectorImportSuggestion: Identifiable, Equatable, Sendable {
         case .program: false
         }
     }
+
+    private static func programID(_ key: String?, command: String, name: String) -> String {
+        "program|" + (key ?? "\(ExecutableLookup.current.programName(of: command))|\(name)")
+    }
+
     static func suggestions(from inventory: [NativeMCPInventoryEntry], connected: [ConnectorRecord]) -> [ConnectorImportSuggestion] {
         let added = Set(connected.map { MCPServerAddress.canonical($0.serverURL) })
         let addedServices = Set(connected.compactMap(\.localService))
-        let addedPrograms = Set(connected.compactMap { $0.program?.key })
+        let addedPrograms = Set(connected.compactMap { record in
+            record.program.map { programID($0.key, command: $0.program, name: record.name) }
+        })
         var order: [String] = []
         var byID: [String: ConnectorImportSuggestion] = [:]
         func found(_ target: Target, _ place: String) {
             let suggestion = ConnectorImportSuggestion(target: target, foundIn: [place])
             if case .preset(let preset) = target, let service = preset.localService, addedServices.contains(service) { return }
             if let url = suggestion.serverURL, added.contains(MCPServerAddress.canonical(url)) { return }
-            if case .program(_, let server, _) = target, let key = server.programKey, addedPrograms.contains(key) { return }
+            if addedPrograms.contains(suggestion.id) { return }
             if var existing = byID[suggestion.id] {
                 if !existing.foundIn.contains(place) { existing.foundIn.append(place) }
                 byID[suggestion.id] = existing
