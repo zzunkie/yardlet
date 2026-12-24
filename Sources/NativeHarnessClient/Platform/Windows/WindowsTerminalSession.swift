@@ -41,6 +41,8 @@ final class NativeTerminalSession: NativeSurfaceResource {
     @ObservationIgnored private var consumedOutput: TerminalOutputBuffer?
     @ObservationIgnored private var started = false
     @ObservationIgnored private var lastOutputAt: ContinuousClock.Instant?
+    @ObservationIgnored private var commandSentAt: ContinuousClock.Instant?
+    @ObservationIgnored private var typing: Task<Bool, Never>?
     @ObservationIgnored private var registeredShell: Int32?
 
     private static let keyRecordRequest = Array("\u{1B}[?9001h".utf8)
@@ -158,6 +160,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
         terminationSignal = nil
         actionError = nil
         lastOutputAt = nil
+        commandSentAt = nil
         takesKeyRecords = false
         hostSize = nil
         screen = WindowsTerminalScreen(size: size)
@@ -262,6 +265,16 @@ final class NativeTerminalSession: NativeSurfaceResource {
     }
 
     func runWhenReady(_ command: String) async -> Bool {
+        let before = typing
+        let next = Task {
+            _ = await before?.value
+            return await typeWhenReady(command)
+        }
+        typing = next
+        return await next.value
+    }
+
+    private func typeWhenReady(_ command: String) async -> Bool {
         guard await waitUntilReady() else {
             actionError = L10n.string("The command was not sent because the shell prompt could not be confirmed.")
             return false
@@ -273,6 +286,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
             return false
         }
         actionError = nil
+        commandSentAt = .now
         send(Self.pasted(text, bracketed: isBracketed) + "\r")
         return true
     }
@@ -377,7 +391,8 @@ final class NativeTerminalSession: NativeSurfaceResource {
         let deadline = ContinuousClock.now + limit
         while ContinuousClock.now < deadline, !Task.isCancelled {
             if let hosting, await hosting.refreshPromptState() == nil { return false }
-            if let lastOutputAt, ContinuousClock.now - lastOutputAt >= quietPeriod, isAtPrompt { return true }
+            if let lastOutputAt, commandSentAt.map({ $0 < lastOutputAt }) ?? true,
+               ContinuousClock.now - lastOutputAt >= quietPeriod, isAtPrompt { return true }
             try? await Task.sleep(for: .milliseconds(hosting == nil ? 50 : 250))
         }
         return false
