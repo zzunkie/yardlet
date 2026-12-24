@@ -34,6 +34,7 @@ final class WebPageHost: BrowserHostConnection {
     private var opening: [(page: WebPage, address: String)] = []
     private var pages: [BrowserTabID: WebPage] = [:]
     private var zooms: [String: Int] = [:]
+    private var watched: Set<BrowserTabID> = []
     private var lastID = 0
     private var lastPopup: BrowserTabID = 1 << 30
     private var isReadyTold = false
@@ -91,6 +92,11 @@ final class WebPageHost: BrowserHostConnection {
         }
     }
 
+    func watch(_ tab: BrowserTabID, isWatched: Bool) {
+        if isWatched { watched.insert(tab) } else { watched.remove(tab) }
+        pages[tab]?.isWatched = isWatched
+    }
+
     func terminate() { end("terminated") }
 
     func waitUntilExit(timeout: Duration) -> Bool { hasEnded }
@@ -143,6 +149,7 @@ final class WebPageHost: BrowserHostConnection {
     private func makePage(_ tab: BrowserTabID, _ viewport: BrowserViewport, _ profile: BrowserTabProfile?) -> WebPage {
         let page = WebPage(tab: tab, profile: profile, viewport: viewport, owner: self)
         pages[tab] = page
+        page.isWatched = watched.contains(tab)
         page.park(in: parking.opened())
         return page
     }

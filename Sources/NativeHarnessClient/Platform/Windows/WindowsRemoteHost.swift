@@ -103,7 +103,9 @@ extension RemoteControlService {
         }
         #endif
         return RemoteControlService(
-            bridge: AppModelRemoteBridge(model: model),
+            bridge: AppModelRemoteBridge(model: model, browser: RemoteTabBridge.Environment(
+                client: { AppBrowser.isAvailable ? AppBrowser.shared.client : nil }, usesMacEditingCommands: true,
+                commandClick: .control)),
             deviceStore: RemoteDeviceStore(fileURL: folder.appending(path: "devices.json")),
             audit: RemoteAuditLog(fileURL: folder.appending(path: "audit.log")),
             identityStore: identityStore,

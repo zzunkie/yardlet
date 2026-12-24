@@ -12,6 +12,7 @@ final class RemoteTabBridge {
     struct Environment {
         var client: @MainActor () -> BrowserHostClient?
         var usesMacEditingCommands = false
+        var commandClick = BrowserAgentKeyPress.Modifier.meta
         var marksTypedSecrets: @MainActor () -> Bool = { false }
         #if canImport(IOSurface) && canImport(CoreImage) && canImport(ImageIO)
         var latestSurface: @MainActor (BrowserTabID) -> (frame: BrowserFrame, surface: IOSurfaceRef)? = { _ in nil }
@@ -800,7 +801,7 @@ final class RemoteTabBridge {
         if let refusal = await scope.check(tab, bridge: self) { return refusal }
         if let refusal = heldFrom(tab, input) { return refusal }
         let point: [String: JSONValue] = [
-            "x": .number(input.x ?? 0), "y": .number(input.y ?? 0), "modifiers": .integer(Self.modifierBits(input.modifiers))
+            "x": .number(input.x ?? 0), "y": .number(input.y ?? 0), "modifiers": .integer(modifierBits(input.modifiers))
         ]
         let button = input.button ?? "left"
         let buttonMask: Int64 = button == "left" ? 1 : button == "right" ? 2 : 4
@@ -1012,12 +1013,12 @@ final class RemoteTabBridge {
         return !(key == "Delete" && modifiers.contains(.shift))
     }
 
-    private static func modifierBits(_ names: [String]?) -> Int64 {
+    private func modifierBits(_ names: [String]?) -> Int64 {
         Int64((names ?? []).reduce(0) { bits, name in
             switch name {
             case "alt": bits | BrowserAgentKeyPress.Modifier.alt.bit
             case "control": bits | BrowserAgentKeyPress.Modifier.control.bit
-            case "meta": bits | BrowserAgentKeyPress.Modifier.meta.bit
+            case "meta": bits | environment.commandClick.bit
             case "shift": bits | BrowserAgentKeyPress.Modifier.shift.bit
             default: bits
             }

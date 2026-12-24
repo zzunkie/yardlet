@@ -37,6 +37,10 @@ final class WebPage {
     private var parkedSize: (width: Double, height: Double)
     private var waiting: [BrowserHostCommand] = []
     private var receivers: [CoreWebView2DevToolsProtocolEventReceiver] = []
+    private var watch: WebPageWatch?
+    var isWatched = false {
+        didSet { followWatch() }
+    }
 
     private var navigation: UInt64 = 0
     private var navigationAddress = ""
@@ -154,6 +158,14 @@ final class WebPage {
         configure(core)
         follow(core)
         try followDevTools(core)
+        followWatch()
+    }
+
+    private func followWatch() {
+        guard let core, !isClosed, isWatched || watch != nil else { return }
+        let watch = watch ?? WebPageWatch(core: core, tab: tab) { [weak self] in self?.tell($0) }
+        self.watch = watch
+        watch.setWatched(isWatched)
     }
 
     func start() {
@@ -224,6 +236,7 @@ final class WebPage {
         forgetQuestions()
         waiting = []
         receivers = []
+        watch = nil
         frames.forget()
         finder = nil
         downloads = [:]
@@ -662,7 +675,7 @@ extension WebPage {
         "Network.requestWillBeSent", "Network.responseReceived", "Network.requestServedFromCache",
         "Network.loadingFinished", "Network.loadingFailed",
         "Target.attachedToTarget", "Target.detachedFromTarget",
-        "Overlay.inspectNodeRequested", "Overlay.inspectModeCanceled"
+        "Overlay.inspectNodeRequested", "Overlay.inspectModeCanceled", WebPageWatch.paintEvent
     ]
 
     private func followDevTools(_ core: CoreWebView2) throws {
@@ -670,6 +683,8 @@ extension WebPage {
             guard let receiver = try core.getDevToolsProtocolEventReceiver(name) else { continue }
             receiver.devToolsProtocolEventReceived.addHandler { [weak self] _, args in
                 guard let self, let args else { return }
+                if name == WebPageWatch.paintEvent { return self.watch?.painted(args.parameterObjectAsJson) ?? () }
+                if name == "Runtime.bindingCalled", self.watch?.takesField(args.parameterObjectAsJson) == true { return }
                 self.tell(.devTools(tab: self.tab, message: .text(WebPageRules.devToolsEvent(
                     name, params: args.parameterObjectAsJson, session: args.sessionId))))
                 if name == "Page.fileChooserOpened" {
@@ -683,6 +698,7 @@ extension WebPage {
     private func devTools(_ core: CoreWebView2, _ message: String) {
         guard let request = WebPageRules.devToolsRequest(message) else { return }
         noteEmulation(request.method, session: request.session)
+        if request.method == "Page.captureScreenshot" { watch?.willCapture() }
         do {
             let answer = if let session = request.session {
                 try core.callDevToolsProtocolMethodForSessionAsync(session, request.method, request.params)

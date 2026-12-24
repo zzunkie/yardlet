@@ -501,8 +501,10 @@ protocol BrowserHostConnection: AnyObject {
     func send(_ command: BrowserHostCommand)
     func terminate()
     func waitUntilExit(timeout: Duration) -> Bool
+    func watch(_ tab: BrowserTabID, isWatched: Bool)
 }
 
 extension BrowserHostConnection {
     func waitUntilExit(timeout: Duration) -> Bool { false }
+    func watch(_ tab: BrowserTabID, isWatched: Bool) {}
 }

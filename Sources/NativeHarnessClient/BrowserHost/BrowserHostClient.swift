@@ -502,6 +502,7 @@ final class BrowserHostClient {
     func setRemotelyWatched(_ watched: Bool, tab: BrowserTab) {
         guard tabs[tab.id] === tab, tab.isRemotelyWatched != watched else { return }
         tab.isRemotelyWatched = watched
+        connection?.watch(tab.id, isWatched: watched)
         if watched {
             tab.releaseAfterScheduledRun = false
             wake(tab)
