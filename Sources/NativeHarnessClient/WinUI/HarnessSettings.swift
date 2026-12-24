@@ -369,10 +369,18 @@ final class HarnessSettings {
         content.columnSpacing = 12
         content.margin = Thickness(left: Self.rowInset, top: 8, right: 0, bottom: 8)
         content.verticalAlignment = .center
-        SidebarStyle.columns(content, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(content, [SidebarStyle.auto, SidebarStyle.star])
         let name = SettingsGroup.text(harness.displayName, isTitle: true)
         try? AutomationProperties.setAccessibilityView(name, .raw)
-        let parts: [FrameworkElement] = [HarnessIcon.tile(for: harness, size: Self.rowLogoSize), name, Self.status(row)]
+        name.verticalAlignment = .center
+        let words = Grid(), status = Self.status(row)
+        words.columnSpacing = 12
+        SidebarStyle.columns(words, [SidebarStyle.star, SidebarStyle.auto])
+        try? Grid.setColumn(status, 1)
+        words.children.append(name)
+        words.children.append(status)
+        SettingsGroup.wrapControl(of: words)
+        let parts: [FrameworkElement] = [HarnessIcon.tile(for: harness, size: Self.rowLogoSize), words]
         for (column, part) in parts.enumerated() {
             part.verticalAlignment = .center
             try? Grid.setColumn(part, Int32(column))

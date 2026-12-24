@@ -80,7 +80,7 @@ final class ColorThemeEditor {
         places[interfaceFont.id] = group.append(SettingsGroup.row(title: interfaceFont.title, control: font).row)
         for field in ThemeField.allCases {
             let colors = pair { mode in swatch(field, mode) }
-            let row = SettingsGroup.row(title: field.title, control: colors).row
+            let row = SettingsGroup.row(title: field.title, control: colors, wraps: false).row
             let place = SettingsSearch.Anchor.themeColor(field.rawValue)
             guard field == ThemeField.allCases.first else {
                 places[place] = group.append(row)

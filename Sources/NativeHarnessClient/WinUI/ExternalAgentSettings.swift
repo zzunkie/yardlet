@@ -117,6 +117,7 @@ final class ExternalAgentSettings {
         buttons.verticalAlignment = .center
         try? Grid.setColumn(buttons, 1)
         row.children.append(buttons)
+        SettingsGroup.wrapControl(of: row)
         showsCommand = { [weak self] in
             guard let self else { return }
             let name = ExternalAgentToolCatalog.clientName(self.clientName)

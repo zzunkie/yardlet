@@ -166,7 +166,7 @@ final class CLIUpdateEntry {
         useButton = Self.button(L10n.string("Use This Version"), action: useNewest)
         checkButton = Self.button(L10n.string("Check for Updates"), action: check)
         view.columnSpacing = Self.spacing
-        SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.star])
         if let logo = HarnessIcon.element(for: harness, size: Self.logoSize) {
             logo.verticalAlignment = .top
             view.children.append(logo)
@@ -181,17 +181,22 @@ final class CLIUpdateEntry {
         newer.children.append(newerWords)
         try? Grid.setColumn(useButton, 1)
         newer.children.append(useButton)
+        SettingsGroup.wrapControl(of: newer)
         words.children.append(newer)
-        try? Grid.setColumn(words, 1)
-        view.children.append(words)
         progress.verticalAlignment = .top
         progress.margin = Thickness(left: 0, top: 5, right: 0, bottom: 0)
-        try? Grid.setColumn(progress, 2)
-        view.children.append(progress)
         checkButton.verticalAlignment = .top
         try? AutomationProperties.setName(checkButton, L10n.format("Check %@ for updates", harness.displayName))
-        try? Grid.setColumn(checkButton, 3)
-        view.children.append(checkButton)
+        let checking = ConversationStyle.row([progress, checkButton], spacing: Self.spacing)
+        try? Grid.setColumn(checking, 1)
+        let main = Grid()
+        main.columnSpacing = Self.spacing
+        SidebarStyle.columns(main, [SidebarStyle.star, SidebarStyle.auto])
+        main.children.append(words)
+        main.children.append(checking)
+        SettingsGroup.wrapControl(of: main)
+        try? Grid.setColumn(main, 1)
+        view.children.append(main)
     }
 
     func show(_ state: State, isEditable: Bool) {

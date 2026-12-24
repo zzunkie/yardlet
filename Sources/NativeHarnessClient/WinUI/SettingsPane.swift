@@ -572,8 +572,10 @@ final class SettingsGroup {
         return block
     }
 
-    static func row(title: String, description: String? = nil, control: FrameworkElement? = nil, titleWeight: UInt16 = 500)
-        -> (row: Grid, description: TextBlock) {
+    private static let leastWords = 120.0
+
+    static func row(title: String, description: String? = nil, control: FrameworkElement? = nil, titleWeight: UInt16 = 500,
+                    wraps: Bool = true) -> (row: Grid, description: TextBlock) {
         let row = Grid()
         row.columnSpacing = control == nil ? 0 : SettingsStyle.controlSpacing
         SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
@@ -591,8 +593,39 @@ final class SettingsGroup {
             control.verticalAlignment = .center
             try? Grid.setColumn(control, 1)
             row.children.append(control)
+            if wraps { wrapControl(of: row) }
         }
         return (row, detail)
+    }
+
+    static func wrapControl(of row: Grid) {
+        let spacing = row.columnSpacing
+        for _ in 0..<2 {
+            let line = RowDefinition()
+            line.height = SidebarStyle.auto
+            row.rowDefinitions.append(line)
+        }
+        row.sizeChanged.addHandler { sender, change in
+            guard let row = sender as? Grid, let change, change.newSize.width != change.previousSize.width else { return }
+            placeControl(of: row, spacing: spacing)
+        }
+        (row.children.getAt(1) as? FrameworkElement)?.sizeChanged.addHandler { sender, _ in
+            guard let row = (sender as? FrameworkElement)?.parent as? Grid else { return }
+            placeControl(of: row, spacing: spacing)
+        }
+    }
+
+    private static func placeControl(of row: Grid, spacing: Double) {
+        guard row.children.size > 1, let control = row.children.getAt(1) as? FrameworkElement, row.actualWidth > 0 else { return }
+        let isBelow = Double(control.desiredSize.width) + spacing + leastWords > row.actualWidth
+        ChoiceSegments.fit(control, in: row.actualWidth)
+        guard isBelow != ((try? Grid.getRow(control)) == 1) else { return }
+        row.columnSpacing = isBelow ? 0 : spacing
+        row.rowSpacing = isBelow ? 8 : 0
+        if isBelow { control.horizontalAlignment = .left }
+        try? Grid.setRow(control, isBelow ? 1 : 0)
+        try? Grid.setColumn(control, isBelow ? 0 : 1)
+        try? Grid.setColumnSpan(control, isBelow ? 2 : 1)
     }
 
     static func text(_ value: String, isTitle: Bool = false) -> TextBlock {

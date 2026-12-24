@@ -111,7 +111,7 @@ final class HarnessPage {
     private func draw(_ state: Heading, of harness: HarnessKind) {
         let grid = Grid()
         grid.columnSpacing = 12
-        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star])
         let logo = HarnessIcon.tile(for: harness, size: Self.logoSize)
         logo.verticalAlignment = .top
         grid.children.append(logo)
@@ -133,8 +133,10 @@ final class HarnessPage {
             words.children.append(ConversationStyle.row([line] + [action].compactMap { $0 }, shortening: 0, spacing: 8))
         }
         if let note = state.note { words.children.append(SettingsGroup.text(note)) }
-        try? Grid.setColumn(words, 1)
-        grid.children.append(words)
+        let main = Grid()
+        main.columnSpacing = 12
+        SidebarStyle.columns(main, [SidebarStyle.star, SidebarStyle.auto])
+        main.children.append(words)
 
         let end = StackPanel()
         end.spacing = 8
@@ -148,8 +150,11 @@ final class HarnessPage {
         let buttons = ConversationStyle.row((state.defaultLogin == nil ? [action].compactMap { $0 } : []) + [accounts], spacing: 8)
         buttons.horizontalAlignment = .right
         end.children.append(buttons)
-        try? Grid.setColumn(end, 2)
-        grid.children.append(end)
+        try? Grid.setColumn(end, 1)
+        main.children.append(end)
+        SettingsGroup.wrapControl(of: main)
+        try? Grid.setColumn(main, 1)
+        grid.children.append(main)
         heading.show([grid], controls: [action, accounts].compactMap { $0 })
     }
 

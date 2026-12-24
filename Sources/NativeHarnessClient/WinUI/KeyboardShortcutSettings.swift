@@ -287,10 +287,6 @@ final class ShortcutSettingRow {
     }
 
     static func buttons(_ choices: [(String, @MainActor () -> Void)]) -> StackPanel {
-        let row = StackPanel()
-        row.orientation = .horizontal
-        row.spacing = 8
-        for (title, action) in choices { row.children.append(SettingsGroup.button(title, action: action)) }
-        return row
+        WrappingRow(spacing: 8, choices.map { SettingsGroup.button($0.0, action: $0.1) }).view
     }
 }

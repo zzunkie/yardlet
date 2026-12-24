@@ -34,6 +34,15 @@ enum ChoiceSegments {
         return track
     }
 
+    static func fit(_ control: FrameworkElement, in width: Double) {
+        guard let track = ((control as? ContentControl)?.content ?? control) as? Border, let row = track.child as? StackPanel
+        else { return }
+        let parts = (0..<row.children.size).compactMap { row.children.getAt($0) as? Grid }
+        guard parts.count > 1, parts.count == Int(row.children.size) else { return }
+        let whole = parts.reduce(2 * Double(parts.count + 1)) { $0 + Double($1.desiredSize.width) }
+        row.orientation = whole > width ? .vertical : .horizontal
+    }
+
     private static func part(_ title: String, glyph: String?, of name: String,
                              press: @escaping @MainActor (Button) -> Void) -> Grid {
         let raised = Border(), button = Button()
@@ -45,6 +54,7 @@ enum ChoiceSegments {
         ComposerParts.styleFlat(button)
         button.height = 22
         button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
+        button.horizontalAlignment = .stretch
         if let glyph {
             button.content = ConversationStyle.icon(glyph, size: 13)
             try? ToolTipService.setToolTip(button, title)

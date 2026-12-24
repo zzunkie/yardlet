@@ -174,6 +174,7 @@ final class RemoteSettingsPane {
         })
         try? Grid.setColumn(buttons, 1)
         row.children.append(buttons)
+        SettingsGroup.wrapControl(of: row)
         linkPanel.children.append(RemoteDeviceMark.beside(row, RemoteDeviceMark.phone))
         linkCard.visibility = .visible
         log.write("remote host link request shown")
@@ -240,6 +241,21 @@ final class RemoteSettingsPane {
         words.children.append(buttons)
         try? Grid.setColumn(words, 1)
         row.children.append(words)
+        for _ in 0..<2 {
+            let line = RowDefinition()
+            line.height = SidebarStyle.auto
+            row.rowDefinitions.append(line)
+        }
+        row.sizeChanged.addHandler { sender, _ in
+            guard let row = sender as? Grid, let code = row.children.getAt(0) as? FrameworkElement,
+                  let words = row.children.getAt(1) as? FrameworkElement else { return }
+            let isBelow = code.actualWidth + 180 > row.actualWidth
+            guard isBelow != ((try? Grid.getRow(words)) == 1) else { return }
+            row.rowSpacing = isBelow ? 12 : 0
+            try? Grid.setRow(words, isBelow ? 1 : 0)
+            try? Grid.setColumn(words, isBelow ? 0 : 1)
+            try? Grid.setColumnSpan(words, isBelow ? 2 : 1)
+        }
         pairingPanel.children.append(row)
         log.write("remote host pairing shown")
         countdownTask = Task { [weak self] in
