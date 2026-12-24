@@ -299,7 +299,10 @@ enum ConversationLineWording {
         case .completed: return ConversationLineWords(verb: "", trailing: forms?.done ?? description)
         case .stopped: return ConversationLineWords(verb: "", trailing: description)
         case .failed:
-            if let forms { return ConversationLineWords.filling(localize("claude.failedTo"), [forms.infinitive]) }
+            if let forms {
+                let words = localize("claude.failedTo")
+                return ConversationLineWords.filling(words, [words.hasPrefix("%@") ? description : forms.infinitive])
+            }
             return ConversationLineWords(verb: localize(failedVerb), trailing: description)
         }
     }

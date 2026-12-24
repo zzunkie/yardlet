@@ -261,7 +261,7 @@ final class ToolRowWordingTests: XCTestCase {
         XCTAssertEqual(words(described, .stopped, en), "Run the tests Stopped")
         XCTAssertEqual(words(described, .stopped, ko), "Run the tests 중지됨")
         XCTAssertEqual(words(described, .failed, en), "Failed to run the tests")
-        XCTAssertEqual(words(described, .failed, ko), "run the tests 실패")
+        XCTAssertEqual(words(described, .failed, ko), "Run the tests 실패")
         let noun: [String: Any] = ["command": "git status", "description": "Git status check"]
         XCTAssertEqual(words(noun, .completed, en), "Git status check")
         XCTAssertEqual(words(noun, .failed, en), "Failed to run Git status check")

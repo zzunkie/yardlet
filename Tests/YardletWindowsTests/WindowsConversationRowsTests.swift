@@ -69,6 +69,18 @@ final class WindowsConversationRowsTests: XCTestCase {
         XCTAssertEqual(CodexCommandOutputWindow(String(repeating: "x", count: 1_000_000)).text.count, 2_400)
     }
 
+    func testAFailedStepKeepsItsCapitalWhereItsWordsComeFirst() {
+        let command = ConversationCommand(command: "cat log.txt", workingDirectory: nil, status: "failed", output: nil,
+                                          exitCode: 1, durationMilliseconds: nil, description: "Read the logs")
+        func words(_ language: String) -> String {
+            ConversationLineWording.command(command, phase: .failed, harness: .claudeCode) { key in
+                L10n.string(key, languageCode: language)
+            }.map(\.text).joined()
+        }
+        XCTAssertEqual(words("ko"), "Read the logs 실패")
+        XCTAssertEqual(words("en"), "Failed to read the logs")
+    }
+
     func testNewOutputOfARunningCommandLeavesItsLineInPlace() {
         func item(_ output: String?, status: String = "running", phase: ConversationItemPhase = .running) -> ConversationItem {
             var item = ConversationItem(
