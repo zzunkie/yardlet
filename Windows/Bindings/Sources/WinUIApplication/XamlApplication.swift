@@ -105,17 +105,23 @@ open class XamlApplication: Application, IXamlMetadataProvider {
         return keyDown(message)
     }
 
+    private static let longestMessageRun: ULONGLONG = 50
+
     @MainActor
     private static func runMessageLoop() -> Int32 {
         var mainQueue: HANDLE? = _dispatch_get_main_queue_handle_4CF()
         var message = MSG()
         while true {
+            var mainQueueRan = GetTickCount64()
             while PeekMessageW(&message, nil, 0, 0, UINT(PM_REMOVE)) {
                 if message.message == UINT(WM_QUIT) { return Int32(message.wParam) }
                 if !takesKey(message), !(preTranslate?(&message) ?? false) {
                     TranslateMessage(&message)
                     DispatchMessageW(&message)
                 }
+                guard let mainQueue, GetTickCount64() - mainQueueRan >= longestMessageRun else { continue }
+                if WaitForSingleObject(mainQueue, 0) == 0 { _dispatch_main_queue_callback_4CF(nil) }
+                mainQueueRan = GetTickCount64()
             }
             let next = RunLoop.main.limitDate(forMode: .default)
             let timeout = next.map { DWORD(max(0, min($0.timeIntervalSinceNow * 1000, 3_600_000))) } ?? DWORD(INFINITE)
