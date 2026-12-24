@@ -35,6 +35,10 @@ final class TaskComposer {
     private var textInDraft: String?
     private let typing = DraftTyping()
     private var generation = 0
+    private var missedChange = false
+    var isPaused = false {
+        didSet { if !isPaused, missedChange { follow() } }
+    }
     private var shown: Shown?
     private var shownDraftNotice: String?
 
@@ -252,6 +256,7 @@ final class TaskComposer {
 
     private func follow() {
         generation += 1
+        missedChange = false
         let current = generation
         guard let id = sessionID else {
             card.showLimit(nil)
@@ -272,7 +277,7 @@ final class TaskComposer {
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
-                self.follow()
+                if self.isPaused { self.missedChange = true } else { self.follow() }
             }
         }
         if text != textInDraft {
