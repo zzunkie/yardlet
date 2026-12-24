@@ -1,0 +1,385 @@
+import Foundation
+import Observation
+import UWP
+import WinSDK
+import WinUI
+import YardletRemote
+
+@MainActor
+final class RemoteBrowserPane {
+    private enum Cover: Equatable {
+        case none, loading, noTabs, outsideFile, elsewhere
+    }
+
+    private struct Shown: Equatable {
+        var host: String
+        var tab: RemoteBrowserTab?
+        var mode: RemoteTabViewportMode
+        var note: RemoteTabViewportNote?
+        var isHolding: Bool
+        var heldPresses: Int
+        var isConnected: Bool
+        var canControl: Bool
+        var isHere: Bool
+        var isEmpty: Bool
+        var bars: Bars
+    }
+
+    private struct Bars: Equatable {
+        var handoff: String?
+        var reason = ""
+        var permission: RemoteTabPermission?
+        var wait: String?
+        var refusal: String?
+    }
+
+    let view = Grid()
+    let headerActions: [FrameworkElement]
+    var performOnTabs: @MainActor (BrowserPanelCommand) -> Void = { _ in }
+    var onLeave: @MainActor () -> Void = {}
+    private(set) var hasKeyboard = false
+    private let model: RemoteHostModel
+    private let taskID: String
+    private let log: QAEventLog
+    private let page: RemoteBrowserPage
+    private let hold = BrowserAgentHold()
+    private let back = RemoteBrowserPane.button("\u{E72B}", "Back")
+    private let forward = RemoteBrowserPane.button("\u{E72A}", "Forward")
+    private let reload = RemoteBrowserPane.button("\u{E72C}", "Reload")
+    private let size = RemoteBrowserPane.button("\u{E9A6}", "Page Size")
+    private let address = TextBox()
+    private let bars = StackPanel()
+    private let cover = Border()
+    private let note = Border()
+    private let noteText = ConversationStyle.text("", size: ConversationStyle.calloutSize, semibold: true)
+    private let agent: StackPanel
+    private var surface: String?
+    private var shown: Shown?
+    private var drawnCover: Cover?
+    private var hasPicture = false
+    private var isAddressFocused = false
+    private var isAddressSent = false
+    private var reads = 0
+    private var isStopped = false
+
+    private var browser: RemoteBrowserModel { model.browser }
+
+    init(model: RemoteHostModel, taskID: String, log: QAEventLog) {
+        self.model = model
+        self.taskID = taskID
+        self.log = log
+        page = RemoteBrowserPage(browser: model.browser, log: log)
+        agent = ConversationStyle.row([
+            ComposerParts.glyph("\u{E945}", size: 11, color: WindowsTheme.accent),
+            ComposerParts.label(L10n.string("Agent"), size: 11.5, color: WindowsTheme.accentText, weight: 600)
+        ], spacing: 4)
+        agent.visibility = .collapsed
+        try? ToolTipService.setToolTip(agent, L10n.string("The agent is using this browser"))
+        headerActions = [agent]
+        layOut()
+        connect()
+    }
+
+    var windowHandle: @MainActor () -> UInt64 {
+        get { page.windowHandle }
+        set { page.windowHandle = newValue }
+    }
+
+    func start() {
+        page.start()
+        follow()
+    }
+
+    func stop() {
+        guard !isStopped else { return }
+        isStopped = true
+        reads += 1
+        page.stop()
+        if WebPageKeys.hostPane === self { WebPageKeys.hostPane = nil }
+        if browser.taskID == taskID { browser.hide() }
+    }
+
+    func show(_ surface: String) {
+        guard surface != self.surface else { return }
+        self.surface = surface
+        watch()
+    }
+
+    private func watch() {
+        guard let surface, browser.watchedSurface(in: taskID) != surface else { return }
+        browser.selectSurfaceTab(surface, taskID: taskID)
+    }
+
+    func takeKeyboard() {
+        if BrowserTabAddress.isBlank(browser.watchedTab?.url), browser.canControlTabs { focusAddress() } else { page.focus() }
+    }
+
+    func take(_ press: TerminalKeys.Press) -> Bool {
+        if let command = BrowserPanelCommand.of(press, inPage: page.hasKeyboard, table: WindowsShortcutPreferences.shared.table),
+           perform(command) { return true }
+        return page.take(press)
+    }
+
+    private func perform(_ command: BrowserPanelCommand) -> Bool {
+        switch command {
+        case .focusAddress: focusAddress()
+        case .reload, .reloadIgnoringCache: navigate("reload")
+        case .back: navigate("back")
+        case .forward: navigate("forward")
+        case .newTab, .closeTab, .nextTab, .previousTab, .selectTab: performOnTabs(command)
+        case .find, .findNext, .findPrevious, .print, .devTools, .reopenClosedTab, .zoom: return false
+        }
+        return true
+    }
+
+    private func navigate(_ action: String) {
+        browser.input(RemoteTabInput(kind: .navigate, action: action))
+    }
+
+    private func focusAddress() {
+        guard address.isEnabled else { return }
+        _ = try? address.focus(.programmatic)
+        try? address.selectAll()
+    }
+
+    private func follow() {
+        guard !isStopped else { return }
+        reads += 1
+        let read = reads
+        let next = withObservationTracking {
+            let isHere = browser.taskID == taskID, tab = isHere ? browser.watchedTab : nil
+            return Shown(host: model.name, tab: tab, mode: browser.viewportMode, note: browser.viewportNote,
+                         isHolding: isHere && browser.isAgentHolding, heldPresses: browser.heldPresses,
+                         isConnected: model.isConnected, canControl: browser.canControlTabs, isHere: isHere,
+                         isEmpty: isHere && browser.isListed && browser.tabs.isEmpty,
+                         bars: Bars(handoff: tab?.requestId, reason: tab?.reason ?? "",
+                                    permission: isHere ? browser.shownPermission : nil,
+                                    wait: isHere ? browser.waitNotice(host: model.name) : nil, refusal: browser.refusal))
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, read == self.reads else { return }
+                self.follow()
+            }
+        }
+        guard next != shown else { return }
+        let before = shown
+        shown = next
+        draw(next, before: before)
+    }
+
+    private func draw(_ next: Shown, before: Shown?) {
+        if before?.host != next.host { page.describe(L10n.format("Browser page on %@", next.host)) }
+        back.isEnabled = next.tab?.canGoBack == true
+        forward.isEnabled = next.tab?.canGoForward == true
+        reload.isEnabled = next.tab != nil
+        address.isEnabled = next.canControl
+        if before?.tab?.url != next.tab?.url, !isAddressFocused { showAddress() }
+        if before?.mode != next.mode { drawMode(next.mode) }
+        agent.visibility = next.tab?.agentDriving == true ? .visible : .collapsed
+        page.isSecret = next.tab?.passwordField == true
+        page.isHeld = next.isHolding
+        hold.show(next.isHolding)
+        if next.isHolding, let before, before.heldPresses != next.heldPresses { hold.answer() }
+        if let words = next.note?.words { noteText.text = words }
+        note.visibility = next.note == nil ? .collapsed : .visible
+        if before?.bars != next.bars || before?.host != next.host { drawBars(next.bars, host: next.host) }
+        drawCover(next)
+    }
+
+    private func showAddress() {
+        let url = shown?.tab?.url
+        address.text = BrowserTabAddress.isBlank(url) ? "" : url ?? ""
+    }
+
+    private func drawMode(_ mode: RemoteTabViewportMode) {
+        (size.content as? FontIcon)?.glyph = switch mode {
+        case .auto: "\u{E9A6}"
+        case .mobile: "\u{E8EA}"
+        case .desktop: "\u{E7F4}"
+        }
+        try? AutomationProperties.setItemStatus(size, mode.title)
+    }
+
+    private func drawCover(_ next: Shown) {
+        let wanted: Cover = if !next.isHere {
+            .elsewhere
+        } else if next.isEmpty {
+            .noTabs
+        } else if next.tab?.url == "file://" {
+            .outsideFile
+        } else {
+            hasPicture || !next.isConnected ? .none : .loading
+        }
+        guard wanted != drawnCover else { return }
+        drawnCover = wanted
+        cover.child = element(for: wanted, host: next.host)
+        cover.visibility = cover.child == nil ? .collapsed : .visible
+        cover.background = wanted == .loading ? nil : WindowsTheme.canvas.brush
+        log.write("host page cover: \(wanted)")
+    }
+
+    private func element(for cover: Cover, host: String) -> UIElement? {
+        switch cover {
+        case .none: return nil
+        case .loading:
+            let ring = ConversationStyle.spinner(size: 18)
+            ring.horizontalAlignment = .center
+            ring.verticalAlignment = .center
+            return ring
+        case .noTabs:
+            return MailParts.placeholder(glyph: "\u{E774}", title: L10n.string("No browser tabs"),
+                                         detail: L10n.format("This task's browser tabs on %@ show here.", host))
+        case .outsideFile:
+            return MailParts.placeholder(glyph: "\u{E8A5}", title: L10n.format("This page shows only on %@.", host),
+                                         detail: L10n.string("It is a file outside this task's folders."))
+        case .elsewhere:
+            return MailParts.placeholder(glyph: "\u{E8A7}", title: L10n.string("Browser"),
+                                         detail: L10n.string("This browser is open in a separate window."),
+                                         action: ConversationStyle.grayButton(L10n.string("Show")) { [weak self] in self?.watch() })
+        }
+    }
+
+    private func drawBars(_ next: Bars, host: String) {
+        bars.children.clear()
+        if let request = next.handoff {
+            let answer: @MainActor (RemoteHandoffAnswer) -> Void = { [weak self] answer in
+                guard let self else { return }
+                self.model.send(.answerHandoff(taskID: self.taskID, requestID: request, answer: answer))
+            }
+            bars.children.append(BrowserPanelParts.handoff(next.reason, decline: { answer(.decline) }, done: { answer(.done) }))
+        }
+        if let permission = next.permission {
+            let prompt = BrowserPermissionPrompt(id: permission.prompt, origin: permission.origin,
+                                                 permissions: permission.permissions)
+            bars.children.append(BrowserPanelParts.permission(BrowserPanelText.question(prompt, host: host)) { [weak self] in
+                self?.browser.answerPermission(RemoteTabPermissionAnswer($0))
+            })
+        }
+        if let wait = next.wait { bars.children.append(BrowserPanelParts.bar("\u{E7C9}", wait, actions: [])) }
+        if let refusal = next.refusal {
+            bars.children.append(BrowserPanelParts.bar(ConversationStyle.Glyph.warning, refusal, actions: [
+                BrowserPanelParts.closeButton { [weak self] in self?.browser.refusal = nil }
+            ]))
+        }
+        let words = [next.handoff.map { _ in "handoff" }, next.permission.map { _ in "permission" }, next.wait.map { _ in "wait" },
+                     next.refusal.map { _ in "refusal" }].compactMap { $0 }
+        log.write("host page bars: \(words)")
+    }
+}
+
+extension RemoteBrowserPane {
+    private static func button(_ glyph: String, _ name: String) -> Button {
+        ComposerParts.iconButton(glyph, name: L10n.string(name), size: 12, foreground: WindowsTheme.secondaryText, fill: nil,
+                                 radius: 7)
+    }
+
+    private func layOut() {
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
+            let row = RowDefinition()
+            row.height = height
+            view.rowDefinitions.append(row)
+        }
+        let toolbar = Grid()
+        toolbar.height = 40
+        toolbar.columnSpacing = 6
+        toolbar.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
+        toolbar.borderBrush = WindowsTheme.separator.brush
+        toolbar.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        SidebarStyle.columns(toolbar, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        let arrows = ConversationStyle.row([back, forward, reload], spacing: 2)
+        arrows.verticalAlignment = .center
+        SidebarStyle.styleSearch(address, cornerRadius: 7, fill: WindowsTheme.subtleFill)
+        address.placeholderText = L10n.string("Search or enter address")
+        address.fontSize = 12.5
+        address.minHeight = 0
+        address.height = 30
+        address.padding = Thickness(left: 10, top: 5, right: 10, bottom: 4)
+        address.verticalAlignment = .center
+        address.isSpellCheckEnabled = false
+        address.isTextPredictionEnabled = false
+        try? AutomationProperties.setName(address, L10n.string("Search or enter address"))
+        for (column, part) in ([arrows, address, size] as [FrameworkElement]).enumerated() {
+            try? Grid.setColumn(part, Int32(column))
+            toolbar.children.append(part)
+        }
+        noteText.verticalAlignment = .center
+        note.child = noteText
+        note.padding = Thickness(left: 12, top: 5, right: 12, bottom: 6)
+        note.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
+        note.cornerRadius = ComposerParts.corners(15)
+        note.background = WindowsTheme.elevated.brush
+        note.borderBrush = WindowsTheme.separator.brush
+        note.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        note.horizontalAlignment = .center
+        note.verticalAlignment = .top
+        note.isHitTestVisible = false
+        note.visibility = .collapsed
+        cover.visibility = .collapsed
+        let area = Grid()
+        for part in [page.view, cover, note, hold.view] as [UIElement] { area.children.append(part) }
+        for (row, part) in ([toolbar, bars, area] as [FrameworkElement]).enumerated() {
+            try? Grid.setRow(part, Int32(row))
+            view.children.append(part)
+        }
+        try? AutomationProperties.setName(view, L10n.string("Browser"))
+    }
+
+    private func connect() {
+        back.click.addHandler { [weak self] _, _ in self?.navigate("back") }
+        forward.click.addHandler { [weak self] _, _ in self?.navigate("forward") }
+        reload.click.addHandler { [weak self] _, _ in self?.navigate("reload") }
+        size.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            try? self.sizeMenu().showAt(self.size)
+        }
+        hold.takeControl = { [weak self] in
+            guard let self, self.model.isConnected else { return }
+            self.browser.takeControl()
+            self.page.focus()
+        }
+        page.onPicture = { [weak self] hasPicture in
+            guard let self, !self.isStopped else { return }
+            self.hasPicture = hasPicture
+            if let shown = self.shown { self.drawCover(shown) }
+        }
+        address.gotFocus.addHandler { [weak self] _, _ in
+            self?.isAddressFocused = true
+            Task { [weak self] in try? self?.address.selectAll() }
+        }
+        address.lostFocus.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.isAddressFocused = false
+            if !self.isAddressSent { self.showAddress() }
+            self.isAddressSent = false
+        }
+        address.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key.rawValue == VK_RETURN || args.key.rawValue == VK_ESCAPE else { return }
+            args.handled = true
+            let text = self.address.text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if args.key.rawValue == VK_RETURN, !text.isEmpty {
+                self.isAddressSent = true
+                self.browser.openAddress(text)
+            }
+            self.page.focus()
+        }
+        view.gotFocus.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.hasKeyboard = true
+            WebPageKeys.hostPane = self
+        }
+        view.lostFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = false }
+    }
+
+    private func sizeMenu() -> MenuFlyout {
+        let menu = MenuFlyout()
+        for mode in RemoteTabViewportMode.allCases {
+            let item = RadioMenuFlyoutItem()
+            item.text = mode.title
+            item.groupName = "host page size"
+            item.isChecked = mode == browser.viewportMode
+            item.click.addHandler { [weak self] _, _ in self?.browser.viewportMode = mode }
+            menu.items.append(item)
+        }
+        return menu
+    }
+}

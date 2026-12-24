@@ -458,6 +458,10 @@ final class RemoteHostModel: Identifiable {
         guard previous != taskID else { return }
         viewers[viewer] = taskID
         if let previous { stopWatchingRail(previous) }
+        if selection.taskID == nil, browser.followedTaskID == nil || browser.followedTaskID == previous {
+            browser.follow(taskID)
+        }
+        if let previous, browser.taskID == previous, !isShowingTask(previous) { browser.hide() }
         openConversation(taskID)
         Task { await readTaskRail(taskID) }
     }
@@ -465,6 +469,9 @@ final class RemoteHostModel: Identifiable {
     func hideTasks(in viewer: UUID) {
         guard let previous = viewers.removeValue(forKey: viewer) else { return }
         stopWatchingRail(previous)
+        guard !isShowingTask(previous) else { return }
+        if browser.followedTaskID == previous { browser.follow(selection.taskID ?? viewers.values.first) }
+        if browser.taskID == previous { browser.hide() }
     }
 
     private func stopWatchingRail(_ taskID: String) {

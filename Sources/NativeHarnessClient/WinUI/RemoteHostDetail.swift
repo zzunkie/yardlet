@@ -105,12 +105,17 @@ final class RemoteHostDetail {
         pane.openDetail = { [weak self] in self?.panel.open($0) }
         pane.openLink = .init(task: { [weak self] in self?.open($0) }, file: { [weak self] in self?.openFile($0) },
                               web: { [weak self] in self?.openWeb($0) },
-                              changes: { [weak self] in self?.panel.openHostChanges($0) })
+                              changes: { [weak self] in self?.panel.openHostChanges($0) },
+                              page: { [weak self] url in
+            guard let self, let taskID = self.selectedTaskID else { return }
+            self.model.openInHostBrowser(url, taskID: taskID)
+        })
         panel.onLeave = { [weak self] in self?.pane.focus() }
         connectRail()
         panel.terminal = terminal
         doors.openLink = { [weak self] url, _ in self?.openTerminalLink(url) }
         terminal.windowHandle = { windowHandle() }
+        panel.windowHandle = { windowHandle() }
         terminal.onLeave = { [weak self] in self?.pane.focus() }
         terminal.attachSelection = { [weak self] selection, title in
             guard let self, let taskID = self.selectedTaskID else { return }
@@ -262,11 +267,8 @@ final class RemoteHostDetail {
     }
 
     private func openWeb(_ url: URL) {
-        if url.host().map(BrowserURLPolicy.isLoopback) == true {
-            model.commandError = L10n.string("Open this address in the remote task's browser.")
-        } else {
-            WindowsBrowser.openLink(url)
-        }
+        if let taskID = selectedTaskID, model.openHostBrowserLink(url, taskID: taskID) { return }
+        WindowsBrowser.openLink(url)
     }
 
     private func watchOwnTask() {

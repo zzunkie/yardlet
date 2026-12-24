@@ -108,13 +108,8 @@ struct RemoteBrowserPanel: View {
                 browser.answerPermission(RemoteTabPermissionAnswer($0))
             }
         }
-        if let tab = browser.watchedTab, tab.requestId == nil,
-           let waiting = tab.waiting.flatMap(BrowserPersonWait.Kind.init(rawValue:)),
-           waiting != .permission || !browser.answersPermissions || tab.permission == nil {
-            noticeBar(L10n.format("%@. Answer it on %@.",
-                                  BrowserPersonWaitText.describe(BrowserPersonWait(kind: waiting, id: ""),
-                                                                 site: tab.url.flatMap { URL(string: $0)?.host() }),
-                                  model.name), systemImage: "hand.raised")
+        if let wait = browser.waitNotice(host: model.name) {
+            noticeBar(wait, systemImage: "hand.raised")
         }
         if let refusal = browser.refusal {
             noticeBar(refusal, systemImage: "exclamationmark.circle") { browser.refusal = nil }
@@ -176,14 +171,6 @@ struct RemoteBrowserPanel: View {
 }
 
 extension RemoteTabViewportMode {
-    var title: String {
-        switch self {
-        case .auto: L10n.string("Auto Fit")
-        case .mobile: L10n.string("Mobile")
-        case .desktop: L10n.string("Desktop")
-        }
-    }
-
     var systemImage: String {
         switch self {
         case .auto: "arrow.up.left.and.arrow.down.right"
@@ -201,8 +188,7 @@ private struct RemoteViewportHUD: View {
     var body: some View {
         VStack {
             if let shown {
-                Text(verbatim: "\(shown.width) × \(shown.height) · "
-                     + (shown.mobile ? L10n.string("Mobile") : L10n.string("Desktop")))
+                Text(verbatim: shown.words)
                     .font(.callout.weight(.medium).monospacedDigit())
                     .padding(.horizontal, 12)
                     .padding(.vertical, 6)
@@ -223,40 +209,6 @@ private struct RemoteViewportHUD: View {
 }
 
 extension RemoteBrowserModel {
-    func surfaceTabs(for taskID: String) -> [WorkSurfaceTab] {
-        tabs(for: taskID).map { tab in
-            WorkSurfaceTab(id: "browser:" + tab.tabId,
-                           title: BrowserTabTitle.make(pageTitle: tab.title ?? "", address: tab.url),
-                           systemName: "globe", isClosable: canControlTabs,
-                           isLoading: tab.loading == true,
-                           waitNote: tab.waiting.flatMap(BrowserPersonWait.Kind.init(rawValue:)).map {
-                               BrowserPersonWaitText.describe(BrowserPersonWait(kind: $0, id: ""),
-                                                              site: tab.url.flatMap { URL(string: $0)?.host() })
-                           })
-        }
-    }
-
-    func selectSurfaceTab(_ id: String, taskID: String) {
-        guard id.hasPrefix("browser:") else { return }
-        let tabID = String(id.dropFirst("browser:".count))
-        if self.taskID == taskID { select(tabID) }
-        else { show(taskID: taskID, tabID: tabID) }
-    }
-
-    func closeSurfaceTab(_ id: String, taskID: String) {
-        guard id.hasPrefix("browser:") else { return }
-        closeTabs([String(id.dropFirst("browser:".count))], in: taskID)
-    }
-
-    func closeSurfaceTabs(_ ids: [String], taskID: String) {
-        closeTabs(ids.filter { $0.hasPrefix("browser:") }.map { String($0.dropFirst("browser:".count)) }, in: taskID)
-    }
-
-    func newSurfaceTab(taskID: String) {
-        if self.taskID != taskID { show(taskID: taskID) }
-        openAddress("about:blank", inNewTab: true)
-    }
-
     var surfaceNavigation: WorkSurfaceNavigation {
         let task = taskID
         return WorkSurfaceNavigation(tabs: task.map { surfaceTabs(for: $0) } ?? [],

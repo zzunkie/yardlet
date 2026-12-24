@@ -59,7 +59,7 @@ struct ConversationLinks {
         switch ConversationLinkKind(url) {
         case let .task(link): openTask?(link, TaskKeys.isControlDown ? .newTab : nil)
         case .file: openFile?(url)
-        case .web: if let open = openInPanel ?? openWeb { open(url) } else { WindowsBrowser.openLink(url) }
+        case .web: if let open = openWeb ?? openInPanel { open(url) } else { WindowsBrowser.openLink(url) }
         case .place: break
         case .other: WindowsBrowser.openLink(url)
         }

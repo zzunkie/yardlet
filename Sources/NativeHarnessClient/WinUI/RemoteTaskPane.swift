@@ -39,11 +39,13 @@ final class RemoteTaskPane {
         var file: @MainActor (URL) -> Void = { _ in }
         var web: @MainActor (URL) -> Void = { _ in }
         var changes: @MainActor (String) -> Void = { _ in }
+        var page: @MainActor (URL) -> Void = { _ in }
     }
 
     private struct LinkPlace: Equatable {
         let files: Bool
         let changes: Bool
+        let pages: Bool
     }
 
     private struct SuggestionPlace: Equatable {
@@ -69,6 +71,7 @@ final class RemoteTaskPane {
         let subtasks: Bool
         let limit: TaskProviderNotices?
         let links: LinkPlace
+        let handedOver: String?
     }
 
     init(model: RemoteHostModel, drafts: RemoteComposerDrafts, log: QAEventLog) {
@@ -162,7 +165,8 @@ final class RemoteTaskPane {
                       edits: model.taskControls, restores: model.offersFileRewind,
                       answersWhileWorking: model.nextSteps && model.isConnected,
                       suggestionOptions: model.offersSuggestionOptions, subtasks: model.offersSubtasks,
-                      limit: model.limitNotices(for: conversation), links: linkPlace)
+                      limit: model.limitNotices(for: conversation), links: linkPlace,
+                      handedOver: model.browser.taskID == taskID ? model.browser.watchedTab?.requestId : nil)
             }
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -174,7 +178,8 @@ final class RemoteTaskPane {
             timeline.show(nil, conversationID: taskID)
             return
         }
-        let conversation = shown.conversation, presentation = shown.presentation, task = shown.task
+        let conversation = shown.conversation, task = shown.task
+        let presentation = shown.handedOver.map { shown.presentation.withoutRequest($0) } ?? shown.presentation
         let error = shown.error
         if shown.retries != offersRetry {
             offersRetry = shown.retries
@@ -245,7 +250,8 @@ final class RemoteTaskPane {
 
     private var linkPlace: LinkPlace {
         let host = DesktopHostCapabilities.remote(model)
-        return LinkPlace(files: model.offersTaskFiles && host.offersFilesPanel, changes: host.offersReviewPanel)
+        return LinkPlace(files: model.offersTaskFiles && host.offersFilesPanel, changes: host.offersReviewPanel,
+                         pages: model.offersBrowser && model.browser.canControlTabs)
     }
 
     private func links(_ place: LinkPlace) -> ConversationLinks {
@@ -254,6 +260,7 @@ final class RemoteTaskPane {
         links.openTask = { [weak self] link, _ in self?.openLink.task(link) }
         links.openWeb = { [weak self] in self?.openLink.web($0) }
         if place.files { links.openFile = { [weak self] in self?.openLink.file($0) } }
+        if place.pages { links.openInPanel = { [weak self] in self?.openLink.page($0) } }
         if place.changes { links.openChanges = { [weak self] in self?.openLink.changes($0) } }
         return links
     }

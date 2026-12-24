@@ -37,6 +37,22 @@ enum BrowserPanelParts {
         return bar
     }
 
+    static func handoff(_ reason: String, decline: @escaping @MainActor () -> Void,
+                        done: @escaping @MainActor () -> Void) -> Border {
+        bar("\u{E7C9}", title: L10n.string("The agent handed this tab to you"), reason, actions: [
+            ConversationStyle.grayButton(L10n.string("Decline"), action: decline),
+            ConversationStyle.prominentButton(L10n.string("I'm done"), action: done)
+        ])
+    }
+
+    static func permission(_ question: String, answer: @escaping @MainActor (BrowserPermissionResult) -> Void) -> Border {
+        bar("\u{E8D7}", question, actions: [
+            ConversationStyle.grayButton(L10n.string("Block")) { answer(.block) },
+            ConversationStyle.grayButton(L10n.string("Allow")) { answer(.allow) },
+            closeButton { answer(.dismiss) }
+        ])
+    }
+
     static func closeButton(_ action: @escaping @MainActor () -> Void) -> Button {
         let button = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close"), size: 10,
                                               foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)

@@ -69,7 +69,9 @@ extension RemoteHostDirectory {
         let hello = RemoteHandshakeHello(
             name: ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows", platform: "windows",
             appVersion: PrivateFeedbackContext.installedVersion ?? "dev")
-        return RemoteHostDirectory(store: .file(file), keys: WindowsRemoteClientKeys.live(), hello: hello,
-                                   cacheRoot: caches, discovery: .dnsService)
+        let directory = RemoteHostDirectory(store: .file(file), keys: WindowsRemoteClientKeys.live(), hello: hello,
+                                            cacheRoot: caches, discovery: .dnsService)
+        directory.copyText = { _ = ConversationStyle.copy($0) }
+        return directory
     }
 }

@@ -1314,7 +1314,7 @@ struct RemoteTaskView: View {
         .onChange(of: watchedSurfaceID, initial: true) { _, watched in
             if let watched, panels.trailingSurfaceID != watched { showSidePanelTab(watched) }
         }
-        .onChange(of: browserTabIDs, initial: true) { _, listed in followHostTabs(listed) }
+        .onChange(of: browserTabIDs, initial: true) { followHostTabs() }
         .onChange(of: panels.trailingSurfaceID) { old, new in
             if let old, Self.isBrowserTab(old), new.map(Self.isBrowserTab) != true, showsBrowser { model.browser.hide() }
         }
@@ -1415,7 +1415,7 @@ struct RemoteTaskView: View {
                 .id(conversation.taskID)
         case let id? where Self.isBrowserTab(id):
             RemoteBrowserPanel(model: model)
-                .task(id: id) { if model.browser.tabID.map({ "browser:" + $0 }) != id { selectBrowserTab(id) } }
+                .task(id: id) { if watchedSurfaceID != id { selectBrowserTab(id) } }
         case TaskSurfaceNavigationProjection.terminalID? where model.offersTerminals:
             terminal(inSidePanel: true)
         default:
@@ -1426,23 +1426,12 @@ struct RemoteTaskView: View {
     private var browserTabs: [WorkSurfaceTab] { model.browser.surfaceTabs(for: conversation.taskID) }
     private var browserTabIDs: [String] { browserTabs.map(\.id) }
 
-    private var watchedSurfaceID: String? {
-        guard showsBrowser, let tabID = model.browser.tabID else { return nil }
-        return "browser:" + tabID
-    }
+    private var watchedSurfaceID: String? { model.browser.watchedSurface(in: conversation.taskID) }
 
-    private static func isBrowserTab(_ id: String) -> Bool { id.hasPrefix("browser:") }
+    private static func isBrowserTab(_ id: String) -> Bool { RemoteBrowserModel.isSurface(id) }
 
-    private func followHostTabs(_ listed: [String]) {
-        typealias Navigation = TaskSurfaceNavigationProjection
-        var next = panels
-        let gone = next.trailingTabs.filter { Self.isBrowserTab($0) && !listed.contains($0) }
-        if !gone.isEmpty { next = Navigation.closingTrailingTabs(gone, in: next) }
-        let front = model.browser.tabs(for: conversation.taskID).first { $0.active == true }.map { "browser:" + $0.tabId }
-        for id in (front.map { [$0] } ?? []) + listed.filter({ $0 != front }) {
-            guard let key = Navigation.browserKey(inTab: id) else { continue }
-            next = Navigation.addingBrowserTab(key, after: nil, in: next)
-        }
+    private func followHostTabs() {
+        let next = model.browser.panels(panels, holdingTabsOf: conversation.taskID)
         if next != panels { panels = next }
     }
 

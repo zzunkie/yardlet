@@ -9,6 +9,7 @@ protocol PageInDialog: AnyObject {
 @MainActor
 enum WebPageKeys {
     static weak var panel: BrowserPanel?
+    static weak var hostPane: RemoteBrowserPane?
     static var window: (@MainActor (TerminalKeys.Press) -> Bool)?
     private static weak var view: AnyObject?
 
@@ -42,6 +43,7 @@ enum WebPageKeys {
     }
 
     static func takeInPanel(_ press: TerminalKeys.Press) -> Bool {
+        if let hostPane, hostPane.hasKeyboard { return hostPane.take(press) }
         guard let panel, panel.hasControlKeyboard else { return false }
         return panel.take(press, inPage: false)
     }

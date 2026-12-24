@@ -498,8 +498,17 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   shell taller than the panel shows the rows around its cursor. A task in a host's window has the same panel on the
   host's terminals when the host allows them: `NativeTerminalSession` then runs over `RemoteTerminalHosting`
   (`Platform/Terminal/`, shared with the Mac) instead of a console here, and closing the window leaves the host's shells
-  running. The host's own console answers what programs ask of the terminal, a web link opens in the default browser, and
-  a link to the host's localhost or to a file is refused, as the window has no browser or files of the host to show it in.
+  running. The host's own console answers what programs ask of the terminal, and its links open as those of the host's
+  conversation do.
+- **A paired computer's task.** Its window has the Mac's side panel (`WinUI/TaskSidePanel.swift`): Review, Files,
+  terminals and the host's browser tabs, and the session rail (`WinUI/RemoteHostRail.swift`) with the host's cards. A
+  file a conversation or a terminal names opens in Files, at its line, by the path the host wrote and never on this
+  computer. A page on the host's localhost opens in the browser tab, any other in the default browser. The browser
+  (`WinUI/RemoteBrowserPane.swift`, `WinUI/RemoteBrowserPage.swift`) draws the pictures the host sends and gives it clicks,
+  drags, the wheel and typing; a hidden text box takes the keys, so an input method composes here and the host gets the
+  finished text. Keys go under the names hosts take (`WinUI/RemotePageKeys.swift`), so Ctrl works as Command does on a Mac.
+  In the other direction `WinUI/WebPageWatch.swift` lets a device watch a tab of this PC: WebView2 doesn't tell when a
+  page paints, so a very small screencast runs while someone watches and says only that something changed.
 - **Command palette.** Ctrl+K opens the Mac's list of commands and tasks over the window
   (`WinUI/CommandPalettePane.swift`), in the main window and a host's. It searches as the Mac's does
   (`CommandPaletteSelection`): tasks first, a paired computer's included, then commands and, in the main window,

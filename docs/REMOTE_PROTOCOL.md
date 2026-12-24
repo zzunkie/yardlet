@@ -2052,7 +2052,9 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   UTF-8: a quarter of the largest frame and far past a key or a page of code; a longer copy is not sent rather than cut.
   Nothing comes from a password field or a field drawn as dots (Chromium does not copy those either), nor text carrying
   a value the password manager filled; a copy of nothing sends nothing, as a local copy then changes nothing. The client
-  puts `text` on its own clipboard, as a copy made there. A client that does not know it ignores it.
+  puts `text` on its own clipboard, as a copy made there. Yardlet on another computer does so only when such input of its
+  own went to that very tab at most 10 s before (the host's 5 and the way there and back), so a host cannot change the
+  clipboard unasked. A client that does not know the event ignores it.
 - `{"type": "unwatchTab", "taskId": "4C1F…"}`: stops the watch. Closing the connection, removing the device, the remote
   turning off and the tab closing stop it too, input under way included. Not a command.
 - **What the Mac does:** only the listed task's own tabs, as its side panel and the agent's browser tools see them;

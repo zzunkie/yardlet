@@ -731,6 +731,13 @@ final class RemoteHostModelTests: XCTestCase {
             _ = browser.taskID
         } onChange: { redrawn.record(.tasks) }
 
+        var unasked = RemoteEvent(.tabCopied)
+        unasked.taskId = ID.handoff
+        unasked.tabId = browser.tabID
+        unasked.text = "not asked for"
+        browser.receive(unasked)
+        XCTAssertTrue(clipboard.isEmpty, "a host's copy needs the person's input first")
+
         let field = try XCTUnwrap(browser.pagePoint(x: 100, y: 72.5, drawnWidth: 320))
         XCTAssertEqual(field.x, 200)
         browser.input(.click(x: field.x, y: field.y))
@@ -1319,6 +1326,44 @@ final class RemoteHostModelTests: XCTestCase {
 
     private static func taskID(_ number: Int) -> String {
         String(format: "0F1E%04X-0000-4000-8000-%012X", number, number)
+    }
+
+    func testTheFocusedPaneKeepsTheBrowserTabsWhileAnotherPaneComesAndGoes() {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let focused = UUID(), other = UUID()
+        let first = Self.taskID(1), second = Self.taskID(2), third = Self.taskID(3)
+        model.showTask(first, in: focused)
+        XCTAssertEqual(model.browser.followedTaskID, first, "the only task shown is followed")
+        model.showTask(second, in: other)
+        XCTAssertEqual(model.browser.followedTaskID, first, "a second pane leaves the followed task alone")
+        model.showTask(third, in: focused)
+        XCTAssertEqual(model.browser.followedTaskID, third, "the pane that was followed takes its next task along")
+        model.browser.follow(second)
+        model.hideTasks(in: other)
+        XCTAssertEqual(model.browser.followedTaskID, third, "a pane that is still open is followed again")
+        model.hideTasks(in: focused)
+        XCTAssertNil(model.browser.followedTaskID)
+    }
+
+    func testAPaneThatMovesOnLeavesAnotherWindowsBrowserWhereItIs() {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let pane = UUID()
+        let first = Self.taskID(1), second = Self.taskID(2), third = Self.taskID(3)
+        model.select(.task(first))
+        model.browser.show(taskID: first)
+        model.showTask(first, in: pane)
+        model.showTask(second, in: pane)
+        XCTAssertEqual(model.browser.followedTaskID, first)
+        XCTAssertEqual(model.browser.taskID, first, "the window of the computer still shows this task's browser")
+        model.browser.show(taskID: second)
+        model.showTask(third, in: pane)
+        XCTAssertNil(model.browser.taskID, "a browser nobody else shows ends, and the next task's panel stays as it was left")
+        model.browser.show(taskID: third)
+        model.hideTasks(in: pane)
+        XCTAssertNil(model.browser.taskID)
+        XCTAssertEqual(model.browser.followedTaskID, first)
     }
 
     func testBrowserSelectionSurvivesDelayedNavigationReplies() {

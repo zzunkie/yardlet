@@ -1012,15 +1012,10 @@ extension BrowserPanel {
             ]))
         }
         if let prompt = next.permission {
-            let answer: @MainActor (BrowserPermissionResult) -> Void = { [weak self] result in
+            barStack.children.append(BrowserPanelParts.permission(BrowserPanelText.question(prompt)) { [weak self] result in
                 self?.tab?.answerPermission(result)
                 self?.draw()
-            }
-            barStack.children.append(BrowserPanelParts.bar("\u{E8D7}", BrowserPanelText.question(prompt), actions: [
-                ConversationStyle.grayButton(L10n.string("Block")) { answer(.block) },
-                ConversationStyle.grayButton(L10n.string("Allow")) { answer(.allow) },
-                BrowserPanelParts.closeButton { answer(.dismiss) }
-            ]))
+            })
         }
         if let question = next.app { barStack.children.append(appBar(question)) }
         if next.chooser != nil {
@@ -1032,11 +1027,9 @@ extension BrowserPanel {
                 ]))
         }
         if let handoff = next.handoff {
-            barStack.children.append(BrowserPanelParts.bar(
-                "\u{E7C9}", title: L10n.string("The agent handed this tab to you"), handoff.reason, actions: [
-                    ConversationStyle.grayButton(L10n.string("Decline")) { [weak self] in self?.answerHandoff(.declined) },
-                    ConversationStyle.prominentButton(L10n.string("I'm done")) { [weak self] in self?.answerHandoff(.done) }
-                ]))
+            barStack.children.append(BrowserPanelParts.handoff(handoff.reason, decline: { [weak self] in
+                self?.answerHandoff(.declined)
+            }, done: { [weak self] in self?.answerHandoff(.done) }))
         }
         if let notice = next.notice {
             barStack.children.append(BrowserPanelParts.bar("\u{E946}", notice, actions: [
