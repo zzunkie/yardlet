@@ -14,7 +14,9 @@ final class SidebarSplitter {
     private var hasKeyboard = false
     private var isDragging = false
     private var width = DesktopSidebarWidth.saved()
+    private var sidebarHasKeyboard = false
     private(set) var isShown = true
+    var onLeave: @MainActor () -> Void = {}
     var isAvailable = true {
         didSet { apply() }
     }
@@ -26,6 +28,8 @@ final class SidebarSplitter {
         SidebarStyle.columns(root, [SidebarStyle.auto, SidebarStyle.star])
         sidebar.width = width
         root.children.append(sidebar)
+        sidebar.gotFocus.addHandler { [weak self] _, _ in self?.sidebarHasKeyboard = true }
+        sidebar.lostFocus.addHandler { [weak self] _, _ in self?.sidebarHasKeyboard = false }
         try? Grid.setColumn(content, 1)
         root.children.append(content)
 
@@ -63,10 +67,11 @@ final class SidebarSplitter {
     }
 
     private func apply() {
-        let visible = isAvailable && isShown
+        let visible = isAvailable && isShown, leaves = !visible && (sidebarHasKeyboard || hasKeyboard)
         sidebar.visibility = visible ? .visible : .collapsed
         grip.visibility = visible ? .visible : .collapsed
         chrome.follow(sidebarWidth: sidebar.width, isShown: visible, isOffered: isAvailable)
+        if leaves { onLeave() }
     }
 
     private func drawLine() {

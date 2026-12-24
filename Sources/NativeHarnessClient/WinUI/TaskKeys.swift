@@ -46,6 +46,7 @@ final class TaskKeys {
         self.sidebar = sidebar
         self.splitter = splitter
         self.actions = actions
+        splitter.onLeave = { [weak self] in self?.focusMessage?() }
     }
 
     static var recorder: (@MainActor (WindowsKeyChord) -> Void)?
