@@ -176,7 +176,12 @@ final class MainWindows {
 
     func receive(_ link: URL) {
         model.bringForwardFromMenuBar()
-        front?.receive(link)
+        guard WindowsOutsideLink.accepts(link) else {
+            front?.receive(link)
+            return
+        }
+        log.write("links: opening a page from another app")
+        model.openExternalLinks([link]) { WindowsBrowser.openElsewhere($0) }
     }
 
     func hideForQuit() {

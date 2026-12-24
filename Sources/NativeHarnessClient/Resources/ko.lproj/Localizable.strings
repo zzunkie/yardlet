@@ -3183,6 +3183,8 @@
 "Nothing was imported: access to %@'s keychain item was not allowed." = "%@ 키체인 항목에 접근하도록 허용하지 않아 가져오지 않았습니다.";
 "The browser's cookies could not be decrypted with its key." = "브라우저의 키로 쿠키를 풀지 못했습니다.";
 "Yardlet's browser did not take the sign-ins. Try again." = "Yardlet 브라우저가 로그인을 넣지 못했습니다. 다시 시도하세요.";
+"Opens web pages in Yardlet's browser." = "웹 페이지를 Yardlet 브라우저에서 엽니다.";
+"HTML document" = "HTML 문서";
 "The sites you choose open signed in, in new tasks. Their cookies already in Yardlet are replaced." = "고른 사이트는 새 작업에서 로그인된 채로 열립니다. Yardlet에 있던 그 사이트의 쿠키는 가져온 것으로 바뀝니다.";
 "Import visit history" = "방문 기록 가져오기";
 "The profile's whole history from the last %lld days, up to %lld pages, not only the sites above. The address field suggests pages from it." = "위에서 고른 사이트만이 아니라 이 프로필의 최근 %lld일 방문 기록 전체를 최대 %lld페이지까지 가져옵니다. 주소창이 이 기록에서 페이지를 추천합니다.";

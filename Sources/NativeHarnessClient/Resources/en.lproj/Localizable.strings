@@ -3298,6 +3298,8 @@
 "Nothing was imported: access to %@'s keychain item was not allowed." = "Nothing was imported: access to %@'s keychain item was not allowed.";
 "The browser's cookies could not be decrypted with its key." = "The browser's cookies could not be decrypted with its key.";
 "Yardlet's browser did not take the sign-ins. Try again." = "Yardlet's browser did not take the sign-ins. Try again.";
+"Opens web pages in Yardlet's browser." = "Opens web pages in Yardlet's browser.";
+"HTML document" = "HTML document";
 "The sites you choose open signed in, in new tasks. Their cookies already in Yardlet are replaced." = "The sites you choose open signed in, in new tasks. Their cookies already in Yardlet are replaced.";
 "Import visit history" = "Import visit history";
 "The profile's whole history from the last %lld days, up to %lld pages, not only the sites above. The address field suggests pages from it." = "The profile's whole history from the last %lld days, up to %lld pages, not only the sites above. The address field suggests pages from it.";

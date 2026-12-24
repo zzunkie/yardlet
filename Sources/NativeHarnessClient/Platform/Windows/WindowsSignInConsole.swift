@@ -72,13 +72,14 @@ enum WindowsBrowser {
         return shellOpen(url)
     }
 
+    @discardableResult
+    static func openElsewhere(_ url: URL) -> Bool {
+        guard WindowsOutsideLink.accepts(url) else { return false }
+        return shellOpen(url)
+    }
+
     private static func shellOpen(_ url: URL) -> Bool {
         guard !QABackground.holds("opening a page of \(url.host() ?? "?")") else { return true }
-        let result = url.absoluteString.withCString(encodedAs: UTF16.self) { address in
-            "open".withCString(encodedAs: UTF16.self) { verb in
-                ShellExecuteW(nil, verb, address, nil, nil, SW_SHOWNORMAL)
-            }
-        }
-        return Int(bitPattern: result) > 32
+        return WindowsOutsideBrowser.open(url)
     }
 }

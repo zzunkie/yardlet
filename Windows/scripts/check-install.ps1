@@ -317,6 +317,11 @@ if ($summary.updatedNotificationName -ne 'Yardlet') { Finish "registered: notifi
 $activator = (Get-ItemProperty $appUserModelIDKey -ErrorAction SilentlyContinue).CustomActivator
 $summary.activator = "$activator"
 if (-not $activator -or -not (Test-Path "HKCU:\Software\Classes\CLSID\$activator")) { Finish 'registered: no AppUserModelId or CLSID entry' }
+$browserKeys = 'Software\Clients\StartMenuInternet\Yardlet', 'Software\Classes\YardletHTML', 'Software\Classes\YardletURL'
+$summary.browser = (Get-ItemProperty 'HKCU:\Software\RegisteredApplications' -ErrorAction SilentlyContinue).Yardlet
+if ($summary.browser -ne "$($browserKeys[0])\Capabilities") { Finish "registered: not offered as a browser: $($summary.browser)" }
+$opens = "$((Get-ItemProperty "HKCU:\$($browserKeys[2])\shell\open\command" -ErrorAction SilentlyContinue).'(default)')"
+if ($opens -ne "`"$executable`" --outside-link `"%1`"") { Finish "registered: a link opens with $opens" }
 Close-Installed 'registered'
 function Notification-Count([switch] $Post) {
     $command = @"
@@ -358,6 +363,12 @@ if ($summary.uninstallNotifications -ne 'notifications: removed the notification
 $summary.uninstallLinks = (Get-Content $uninstallEvents -ErrorAction SilentlyContinue | Where-Object { $_ -like 'links: *' }) -join ' | '
 if ($summary.uninstallLinks -ne 'links: removed' -or (Test-Path 'HKCU:\Software\Classes\yardlet-remote')) {
     Finish "uninstall: $($summary.uninstallLinks)"
+}
+$summary.uninstallBrowser = (Get-Content $uninstallEvents -ErrorAction SilentlyContinue | Where-Object { $_ -like 'default browser: *' }) -join ' | '
+$browserLeft = @($browserKeys | Where-Object { Test-Path "HKCU:\$_" })
+if ((Get-ItemProperty 'HKCU:\Software\RegisteredApplications' -ErrorAction SilentlyContinue).Yardlet) { $browserLeft += 'RegisteredApplications' }
+if ($summary.uninstallBrowser -ne 'default browser: removed' -or $browserLeft) {
+    Finish "uninstall: $($summary.uninstallBrowser), left: $($browserLeft -join ', ')"
 }
 if (Test-Path $appUserModelIDKey) { Finish 'the notifications'' AppUserModelId entry is left' }
 if (Test-Path "HKCU:\Software\Classes\CLSID\$activator") { Finish 'the notifications'' CLSID entry is left' }

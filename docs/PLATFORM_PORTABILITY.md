@@ -914,6 +914,18 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   opens never pairs on its own. With no app running, the new process starts as usual and takes the link itself, and
   the task the app would otherwise restore does not replace Settings; a sign-in's answer then has no sign-in waiting
   for it and is ignored.
+- **The default browser.** Yardlet can be chosen under Settings › Apps › Default apps in Windows, as on the Mac
+  (docs/BROWSER_HOST.md, "Default browser"); it never asks to be. As it starts, an installed copy, not a portable
+  one, a build run from elsewhere or a check, registers itself for the current user
+  (`Platform/Windows/WindowsBrowserRegistration.swift`):
+  `HKCU\Software\Clients\StartMenuInternet\Yardlet` with its capabilities for http, https, .htm, .html, .xht and
+  .xhtml, the classes `YardletHTML` and `YardletURL`, and its line in `HKCU\Software\RegisteredApplications`.
+  Uninstalling removes them. Windows then starts `NativeHarnessClient.exe --outside-link "%1"`; with that argument first,
+  exactly one more is read, so an address cannot add arguments. The link or page goes to the running app as a pairing
+  link does, and `AppModel.openExternalLinks` opens it beside the task the front window shows, on the new-task screen,
+  or with no room in either in another browser. What Yardlet opens outside itself goes to the default browser
+  unless that is Yardlet, then to Edge, or without it to the first other browser registered
+  (`Platform/Windows/WindowsOutsideBrowser.swift`), so an address does not come back.
 - **Harness CLIs.** The engine finds a harness's runtime by Windows' rules (`Runtime/ExecutableLookup.swift`, "Paths
   and executable lookup" below), so Claude Code's `claude.exe` in `%USERPROFILE%\.local\bin` and npm's shims in
   `%APPDATA%\npm` are found as a person's own terminal would find them. Harnesses, their account commands and
@@ -1180,7 +1192,8 @@ Removing the app takes its notifications with it: before Velopack deletes the ap
 the app left in Windows' notification center and lets go of its notifications' registration, the
 `HKCU\Software\Classes\AppUserModelId\velopack.YardletApp` entry, the activator's `CLSID` and the notification
 platform's record of the app (`Platform/Windows/WindowsNotifications.swift`), and the `yardlet-remote` link
-registration when it names the app's folder (`Platform/Windows/WindowsLinks.swift`), since none of it means anything once the
+registration and the registration as a browser when they name the app's folder (`Platform/Windows/WindowsLinks.swift`,
+`Platform/Windows/WindowsBrowserRegistration.swift`), since none of it means anything once the
 app is gone. The Windows App SDK offers notifications only to a process that is not elevated, so an app only ever run
 elevated has none to take, and a removal run elevated leaves them. Removing the app leaves `%LOCALAPPDATA%\Yardlet`, its
 keys in Credential Manager and the firewall's permission, as moving the Mac app to the Trash leaves its data, and

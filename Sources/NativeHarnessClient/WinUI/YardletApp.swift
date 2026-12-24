@@ -95,6 +95,7 @@ final class YardletApp: XamlApplication {
             let executable = Bundle.main.executableURL
             QAEventLog.shared.write(WindowsLinkProtocol.register(
                 executable: executable, replacing: WindowsUpdater.feed(besides: executable) != nil))
+            QAEventLog.shared.write(WindowsBrowserRegistration.register(executable: executable))
             let links = WindowsLinkReceiver(open: { [weak model] in model?.bringForwardFromMenuBar() },
                                             receive: { [weak windows] link in windows?.receive(link) })
             if let link = WindowsLinkProtocol.link(in: CommandLine.arguments) { windows.receive(link) }

@@ -3183,6 +3183,8 @@
 "Nothing was imported: access to %@'s keychain item was not allowed." = "未导入任何内容：未获准访问 %@ 的 Keychain 项目。";
 "The browser's cookies could not be decrypted with its key." = "无法使用密钥解密该浏览器的 Cookie。";
 "Yardlet's browser did not take the sign-ins. Try again." = "Yardlet 浏览器未能导入这些登录信息。请重试。";
+"Opens web pages in Yardlet's browser." = "在 Yardlet 浏览器中打开网页。";
+"HTML document" = "HTML 文档";
 "The sites you choose open signed in, in new tasks. Their cookies already in Yardlet are replaced." = "你选择的网站将在新任务中以登录状态打开，并替换 Yardlet 中已有的对应 Cookie。";
 "Import visit history" = "导入访问历史记录";
 "The profile's whole history from the last %lld days, up to %lld pages, not only the sites above. The address field suggests pages from it." = "该个人资料最近 %lld 天的全部历史记录（最多 %lld 个页面），不仅限于上述网站。地址栏会根据这些记录提供页面建议。";

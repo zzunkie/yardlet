@@ -3183,6 +3183,8 @@
 "Nothing was imported: access to %@'s keychain item was not allowed." = "読み込まれませんでした。%@ の Keychain 項目へのアクセスが許可されませんでした。";
 "The browser's cookies could not be decrypted with its key." = "ブラウザの Cookie をキーで復号できませんでした。";
 "Yardlet's browser did not take the sign-ins. Try again." = "Yardlet のブラウザがサインイン情報を受け取れませんでした。もう一度お試しください。";
+"Opens web pages in Yardlet's browser." = "Web ページを Yardlet のブラウザで開きます。";
+"HTML document" = "HTML ドキュメント";
 "The sites you choose open signed in, in new tasks. Their cookies already in Yardlet are replaced." = "選択したサイトは、新しいタスクでサインイン済みの状態で開きます。すでに Yardlet にある該当サイトの Cookie は置き換えられます。";
 "Import visit history" = "閲覧履歴を読み込む";
 "The profile's whole history from the last %lld days, up to %lld pages, not only the sites above. The address field suggests pages from it." = "上記のサイトだけでなく、過去 %lld 日間（最大 %lld ページ）のプロファイル全体の履歴です。アドレス欄にこの履歴から候補が表示されます。";
