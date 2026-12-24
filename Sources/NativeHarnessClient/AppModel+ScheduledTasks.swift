@@ -51,6 +51,9 @@ extension AppModel {
             }
             result = .started(taskID: id, account: account)
         case .newTask:
+            if let path = schedule.destination.workspacePath {
+                await RememberedFolders.shared.refresh(URL(filePath: path, directoryHint: .isDirectory))
+            }
             var submission: NewTaskDraft.Submission
             switch scheduledSubmission(for: schedule, at: slot ?? scheduledTasks.now()) {
             case let .success(value): submission = value
@@ -128,11 +131,11 @@ extension AppModel {
         }
         var folder: URL?
         if let path = destination.workspacePath {
-            var isDirectory: ObjCBool = false
-            guard FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue else {
+            let place = URL(filePath: path, directoryHint: .isDirectory)
+            guard RememberedFolders.shared.isFolder(place) else {
                 return .failure(.init(message: L10n.format("The folder %@ is no longer there.", PathRules.current.nativePath(path))))
             }
-            folder = URL(filePath: path, directoryHint: .isDirectory)
+            folder = place
         }
         let projectID = folder == nil ? nil : projects.project(id: destination.projectID)?.id
         let parent = destination.parentTaskID.flatMap { id in store.sessions.contains { $0.id == id } ? id : nil }
