@@ -44,6 +44,26 @@ final class InterfaceScale {
         read()
     }
 
+    func fit(_ host: ContentControl) {
+        let width = host.actualWidth, height = host.actualHeight
+        let scale = ScaledLength.flyoutScale(value, width: width)
+        guard scale != 1 else {
+            guard host.renderTransform != nil else { return }
+            host.renderTransform = nil
+            host.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+            host.horizontalAlignment = .stretch
+            host.verticalAlignment = .stretch
+            return
+        }
+        let transform = ScaleTransform()
+        transform.scaleX = scale
+        transform.scaleY = scale
+        host.renderTransform = transform
+        host.horizontalAlignment = .left
+        host.verticalAlignment = .top
+        host.margin = Thickness(left: 0, top: 0, right: width * (scale - 1), bottom: height * (scale - 1))
+    }
+
     private func read() {
         let next = Self.stored()
         guard next != value else { return }
@@ -120,5 +140,12 @@ enum ScaledLength {
     static func margin(_ length: Double, at scale: Double) -> Double {
         guard length.isFinite, length > 0, scale.isFinite, scale > 0, scale != 1 else { return 0 }
         return length - (length / scale).rounded(.up)
+    }
+
+    static let widestFlyout: Double = 420
+
+    static func flyoutScale(_ scale: Double, width: Double) -> Double {
+        guard scale.isFinite, scale > 0, width.isFinite, width > 0 else { return 1 }
+        return scale < 1 ? scale : max(1, min(scale, widestFlyout / width))
     }
 }

@@ -50,6 +50,10 @@ final class InterfaceFonts {
         flyout.opening.addHandler { sender, _ in
             guard let host = (sender as? Flyout)?.content as? ContentControl else { return }
             InterfaceFonts.shared.give(to: host)
+            InterfaceScale.shared.fit(host)
+        }
+        (flyout.content as? ContentControl)?.sizeChanged.addHandler { sender, _ in
+            if let host = sender as? ContentControl { InterfaceScale.shared.fit(host) }
         }
     }
 }

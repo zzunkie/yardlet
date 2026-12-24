@@ -38,6 +38,18 @@ final class WindowsTitleBarLayoutTests: XCTestCase {
         XCTAssertEqual(ScaledLength.margin(.nan, at: 1.5), 0)
     }
 
+    func testAFlyoutIsZoomedOnlyAsFarAsItsWidestAllows() {
+        for width in [96.0, 240, 420, 900] { XCTAssertEqual(ScaledLength.flyoutScale(1, width: width), 1) }
+        XCTAssertEqual(ScaledLength.flyoutScale(1.5, width: 240), 1.5)
+        XCTAssertEqual(ScaledLength.flyoutScale(2, width: 240), 1.75, "as wide as the widest flyout")
+        XCTAssertEqual(ScaledLength.flyoutScale(1.5, width: 420), 1)
+        XCTAssertEqual(ScaledLength.flyoutScale(1.5, width: 900), 1, "never smaller because it can't grow")
+        XCTAssertEqual(ScaledLength.flyoutScale(0.8, width: 420), 0.8)
+        for (scale, width) in [(1.5, 0), (0.8, .nan), (0, 240), (.infinity, 240)] as [(Double, Double)] {
+            XCTAssertEqual(ScaledLength.flyoutScale(scale, width: width), 1)
+        }
+    }
+
     func testAnInvalidReadingKeepsTheLastValidLayout() {
         var layout = TitleBarLayout()
         XCTAssertTrue(layout.take(rightInset: 138, scale: 1.5))

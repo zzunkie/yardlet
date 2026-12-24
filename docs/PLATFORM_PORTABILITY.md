@@ -545,7 +545,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   column of numbers starts with the largest, as in Windows' Task Manager.
 - **Zoom and interface size.** Ctrl+plus, Ctrl+minus and Ctrl+0 zoom every window through the Mac's levels
   (`InterfaceZoom`), and Settings › Appearance has the Mac's interface size. Both scale the window's whole content
-  (`WinUI/InterfaceScale.swift`); menus, flyouts and dialogs keep their size.
+  (`WinUI/InterfaceScale.swift`). A flyout with content of its own, such as the composer's choices, grows and shrinks
+  with it as far as WinUI's widest flyout allows (`InterfaceFonts.fill`); menus, tooltips and dialogs keep their size.
 - **Terminal.** Ctrl+J, Ctrl+` or the title bar's button opens a task's terminal below its conversation and side panel
   (`WinUI/TaskTerminalPanel.swift`), with the Mac's tabs, split, saved tabs, notice about another folder and questions
   before a running program is closed (`TaskWorkspaceState`). The shell is PowerShell 7 when it is installed and Windows
