@@ -5,27 +5,72 @@ import WinUI
 @MainActor
 final class GrowingMarkdown {
     let view = StackPanel()
-    private let dialect: TranscriptMarkdownDialect
+    private let body = StackPanel()
     private let place: MarkdownView.Place
+    private var answer: LongAnswer
     private var shown: [(block: TranscriptMarkdownBlock, element: UIElement?)] = []
+    private var more: (button: HyperlinkButton, words: TextBlock)?
 
-    init(_ markdown: String, dialect: TranscriptMarkdownDialect, texts: FindableTexts, links: ConversationLinks) {
-        self.dialect = dialect
+    init(id: String, choices: ConversationDisclosureChoices, dialect: TranscriptMarkdownDialect, texts: FindableTexts,
+         links: ConversationLinks) {
+        answer = LongAnswer(id: id, choices: choices, dialect: dialect)
         place = MarkdownView.Place(texts: texts, links: links)
-        view.spacing = MarkdownView.blockSpacing
-        show(markdown)
+        body.spacing = MarkdownView.blockSpacing
+        view.spacing = 8
+        view.children.append(body)
+        texts.openRest = { [weak self] in
+            if self?.answer.isFolded == true { self?.toggle() }
+        }
     }
 
-    func show(_ markdown: String) {
-        let blocks = TranscriptMarkdownDocument(markdown, dialect: dialect, readings: .shared).blocks
+    func show(_ markdown: String, isStreaming: Bool) {
+        answer.read(markdown, isStreaming: isStreaming)
+        place.message.blocks = answer.whole
+        draw()
+    }
+
+    private func toggle() {
+        answer.fold(!answer.isFolded)
+        draw()
+        guard answer.isFolded else { return }
+        try? view.updateLayout()
+        try? more?.button.startBringIntoView()
+    }
+
+    private func draw() {
+        draw(answer.shown)
+        guard answer.canFold else {
+            more?.button.visibility = .collapsed
+            return
+        }
+        let more = more ?? makeMore()
+        self.more = more
+        let title = L10n.string(answer.isFolded ? "Show more" : "Show less")
+        more.button.visibility = .visible
+        guard more.words.text != title else { return }
+        more.words.text = title
+        try? AutomationProperties.setName(more.button, title)
+    }
+
+    private func makeMore() -> (button: HyperlinkButton, words: TextBlock) {
+        let words = ConversationStyle.text("", size: ConversationStyle.captionSize, selectable: false, wraps: false)
+        words.foreground = WindowsTheme.accentText.brush
+        let button = HyperlinkButton()
+        button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        button.content = words
+        button.click.addHandler { [weak self] _, _ in self?.toggle() }
+        view.children.append(button)
+        return (button, words)
+    }
+
+    private func draw(_ blocks: [TranscriptMarkdownBlock]) {
         let same = zip(blocks, shown).prefix { $0 == $1.block }.count
-        place.message.blocks = blocks
-        for old in shown[same...] where old.element != nil { view.children.removeAtEnd() }
+        for old in shown[same...] where old.element != nil { body.children.removeAtEnd() }
         shown.removeSubrange(same...)
         place.texts?.removeBlocks(from: same)
         for (index, block) in blocks.enumerated().dropFirst(same) {
             let element = MarkdownView.spaced(block, tone: .primary, at: place.inside(index))
-            if let element { view.children.append(element) }
+            if let element { body.children.append(element) }
             shown.append((block, element))
         }
     }

@@ -30,6 +30,7 @@ struct ConversationTurnContext {
     var loadMoreItems: (@MainActor (String) -> Void)? = nil
     var loadLineDetail: (@MainActor (String) -> Void)? = nil
     var links = ConversationLinks()
+    var answers = ConversationDisclosureChoices()
     var selection: ConversationTextSelection?
     var connectorViews: ConnectorViewHost?
     var surface = PrivateFeedbackContext.Surface.localTask
@@ -260,7 +261,7 @@ final class ConversationTurnElement {
 
     private func put(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool) {
         let message = pieces.message(item, text: text, isCommentary: isCommentary, isStreaming: isStreaming,
-                                     harness: context.harness, links: context.links)
+                                     harness: context.harness, links: context.links, answers: context.answers)
         message.details = item.copyDetails
         message.offer(isCommentary ? .init() : buttons(on: item), sentAt: item.recordedAt, make: views(of:))
         register(message.texts, of: item)
@@ -357,8 +358,9 @@ final class ConversationTurnElement {
             register(card.texts, of: item)
             put(card.view)
         } else {
-            let card = ProposedPlanCard(text, isWriting: isWriting, dialect: TranscriptMarkdownDialect(messagesOf: context.harness),
-                                        links: context.links)
+            let card = ProposedPlanCard(text, id: item.id, isWriting: isWriting,
+                                        dialect: TranscriptMarkdownDialect(messagesOf: context.harness), links: context.links,
+                                        answers: context.answers)
             planCards[item.id] = card
             register(card.texts, of: item)
             put(card.view)

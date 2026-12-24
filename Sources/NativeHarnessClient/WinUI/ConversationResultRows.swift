@@ -159,15 +159,17 @@ final class ProposedPlanCard {
     private let stack = StackPanel()
     private let markdown: GrowingMarkdown
     private let copied: Copied
+    private var isWriting: Bool?
     private var spinner: FrameworkElement?
     private var copy: Button?
 
-    init(_ text: String, isWriting: Bool, dialect: TranscriptMarkdownDialect, links: ConversationLinks) {
+    init(_ text: String, id: String, isWriting: Bool, dialect: TranscriptMarkdownDialect, links: ConversationLinks,
+         answers: ConversationDisclosureChoices) {
         let copied = Copied(text)
         self.copied = copied
         texts = FindableTexts()
         texts.menu = MessageTextMenu(details: nil) { copied.text }
-        markdown = GrowingMarkdown(text, dialect: dialect, texts: texts, links: links)
+        markdown = GrowingMarkdown(id: id, choices: answers, dialect: dialect, texts: texts, links: links)
         head.columnSpacing = 7
         SidebarStyle.columns(head, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
         title.verticalAlignment = .center
@@ -186,9 +188,10 @@ final class ProposedPlanCard {
     }
 
     func show(_ text: String, isWriting: Bool) {
-        if text != copied.text {
+        if text != copied.text || isWriting != self.isWriting {
             copied.text = text
-            markdown.show(text)
+            self.isWriting = isWriting
+            markdown.show(text, isStreaming: isWriting)
         }
         let words = L10n.string(isWriting ? "Writing plan" : "Plan")
         if title.text != words {

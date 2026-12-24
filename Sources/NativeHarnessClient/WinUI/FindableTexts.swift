@@ -29,6 +29,7 @@ final class FindableTexts {
     private var query: String?
     private var active: ConversationFindLocation?
     var menu: MessageTextMenu?
+    var openRest: (@MainActor () -> Void)?
 
     func add(_ block: TextBlock, at key: ConversationFindSegmentKey, showing shown: @autoclosure @escaping @MainActor () -> String,
              byLine: Bool = false, links: [ConversationLinks.Placed] = [], actions: [TextMenu.Action] = [],
@@ -88,7 +89,9 @@ final class FindableTexts {
     }
 
     func place(of location: ConversationFindLocation) -> (block: TextBlock, fraction: Double)? {
-        guard let query, let entry = entries[location.key] else { return nil }
+        guard let query else { return nil }
+        if !holds(location, of: query) { openRest?() }
+        guard let entry = entries[location.key] else { return nil }
         if let unfold = entry.unfold {
             unfold()
             draw(location.key)
@@ -98,6 +101,11 @@ final class FindableTexts {
         guard ranges.indices.contains(location.occurrence) else { return (entry.block, 0.5) }
         return (entry.block, ConversationFindEngine.position(of: ranges[location.occurrence], in: text as NSString,
                                                              byLine: entry.byLine))
+    }
+
+    private func holds(_ location: ConversationFindLocation, of query: String) -> Bool {
+        guard let entry = entries[location.key] else { return false }
+        return ConversationFindEngine.occurrences(of: query, in: entry.shown()).count > location.occurrence
     }
 
     private func draw(_ key: ConversationFindSegmentKey) {

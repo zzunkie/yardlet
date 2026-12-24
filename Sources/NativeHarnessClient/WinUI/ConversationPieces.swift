@@ -28,7 +28,8 @@ final class ConversationPieces {
     }
 
     func message(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool,
-                 harness: HarnessKind, links: ConversationLinks) -> ConversationAgentMessage {
+                 harness: HarnessKind, links: ConversationLinks,
+                 answers: ConversationDisclosureChoices) -> ConversationAgentMessage {
         let id = unused("message:" + item.id)
         let label = ConversationAgentMessage.label(item, isCommentary: isCommentary)
         let message: ConversationAgentMessage
@@ -36,8 +37,8 @@ final class ConversationPieces {
             message = kept
             message.show(text, isStreaming: isStreaming)
         } else {
-            message = ConversationAgentMessage(text, label: label, isSummary: item.isSummary, isStreaming: isStreaming,
-                                               harness: harness, links: links)
+            message = ConversationAgentMessage(text, id: item.id, label: label, isSummary: item.isSummary,
+                                               isStreaming: isStreaming, harness: harness, links: links, answers: answers)
         }
         used[id] = Piece(source: label, element: message.view, texts: message.texts, message: message)
         return message
@@ -78,6 +79,7 @@ final class ConversationAgentMessage {
     private var buttons = ConversationMessageButtons()
     private let markdown: GrowingMarkdown
     private let shown: Shown
+    private var isStreaming: Bool
 
     static func label(_ item: ConversationItem, isCommentary: Bool) -> String {
         var words: [String] = []
@@ -86,13 +88,16 @@ final class ConversationAgentMessage {
         return words.joined(separator: " · ")
     }
 
-    init(_ text: String, label: String, isSummary: Bool, isStreaming: Bool, harness: HarnessKind, links: ConversationLinks) {
+    init(_ text: String, id: String, label: String, isSummary: Bool, isStreaming: Bool, harness: HarnessKind,
+         links: ConversationLinks, answers: ConversationDisclosureChoices) {
         let dialect = TranscriptMarkdownDialect(messagesOf: harness)
         let shown = Shown(text)
         self.shown = shown
+        self.isStreaming = isStreaming
         texts = FindableTexts()
         texts.menu = MessageTextMenu(details: nil) { dialect.copyText(shown.text) }
-        markdown = GrowingMarkdown(text, dialect: dialect, texts: texts, links: links)
+        markdown = GrowingMarkdown(id: id, choices: answers, dialect: dialect, texts: texts, links: links)
+        markdown.show(text, isStreaming: isStreaming)
         actions = ConversationStyle.row([ConversationStyle.copyButton(L10n.string("Copy response")) {
             dialect.copyText(shown.text)
         }, time.view], spacing: 12)
@@ -120,9 +125,10 @@ final class ConversationAgentMessage {
 
     func show(_ text: String, isStreaming: Bool) {
         actions.visibility = isStreaming ? .collapsed : .visible
-        guard text != shown.text else { return }
+        guard text != shown.text || isStreaming != self.isStreaming else { return }
         shown.text = text
-        markdown.show(text)
+        self.isStreaming = isStreaming
+        markdown.show(text, isStreaming: isStreaming)
     }
 
     func offer(_ buttons: ConversationMessageButtons, sentAt: Date?, make: (ConversationMessageButtons) -> [UIElement]) {

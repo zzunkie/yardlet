@@ -45,8 +45,15 @@ final class ConversationPlaces {
 
     static let shared = ConversationPlaces()
     private var places: [String: Place] = [:]
+    private var answers: [String: ConversationDisclosureChoices] = [:]
 
     func place(of conversationID: String) -> Place? { places[conversationID] }
     func keep(_ place: Place, of conversationID: String) { places[conversationID] = place }
     func forget(_ conversationID: String) { places[conversationID] = nil }
+
+    func answers(of conversationID: String?) -> ConversationDisclosureChoices {
+        let choices = conversationID.flatMap { answers[$0] } ?? ConversationDisclosureChoices()
+        if let conversationID { answers[conversationID] = choices }
+        return choices
+    }
 }

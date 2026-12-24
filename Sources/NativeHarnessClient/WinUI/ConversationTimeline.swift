@@ -451,6 +451,7 @@ final class ConversationTimeline {
         context.loadMoreItems = loadMoreItems
         context.loadLineDetail = loadLineDetail
         context.links = placedLinks
+        context.answers = ConversationPlaces.shared.answers(of: conversationID)
         context.selection = selection
         context.connectorViews = connectorViews
         context.surface = surface
