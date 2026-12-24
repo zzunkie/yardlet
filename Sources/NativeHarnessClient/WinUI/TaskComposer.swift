@@ -285,6 +285,8 @@ final class TaskComposer {
         guard let state else { return }
         let previous = shown
         shown = state
+        if previous?.options.input.carriesImages != state.options.input.carriesImages,
+           let refusal = state.options.input.imageRefusal(for: draft.submission) { draft.notice = refusal }
         let queueChanged = previous?.queue != state.queue
         if queueChanged { followUpButton.show(count: personQueue.count) }
         if previous?.options != state.options || previous?.send != state.send || previous?.isRunning != state.isRunning

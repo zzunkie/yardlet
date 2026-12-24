@@ -24,7 +24,7 @@ final class ChildConversationPane {
     private let id: String
     private let source: Source
     private let slot = Border()
-    private let note = SidePanelParts.notice(L10n.string("Showing recent conversation"))
+    private let note = SidePanelParts.notice("")
     private let stopButton = SidePanelParts.headerButton(ComposerParts.Glyph.stop, "Stop agent")
     private let refreshButton = SidePanelParts.headerButton("\u{E72C}", "Refresh")
     private var generation = 0
@@ -43,6 +43,7 @@ final class ChildConversationPane {
             view.rowDefinitions.append(row)
         }
         note.visibility = .collapsed
+        try? AutomationProperties.setLiveSetting(note, .polite)
         view.children.append(note)
         try? Grid.setRow(slot, 1)
         view.children.append(slot)
@@ -95,8 +96,9 @@ final class ChildConversationPane {
             switch result {
             case let .success(reading): self.show(reading)
             case let .failure(error):
-                guard !self.hasShown else { return }
-                self.showEmpty(L10n.string("Child conversation unavailable"), error.localizedDescription)
+                let title = L10n.string("Child conversation unavailable")
+                guard self.hasShown else { return self.showEmpty(title, error.localizedDescription) }
+                self.showNote(title + "\n" + error.localizedDescription)
             }
         }
     }
@@ -104,7 +106,7 @@ final class ChildConversationPane {
     private func show(_ reading: Reading) {
         stop = reading.stop
         stopButton.visibility = reading.stop == nil ? .collapsed : .visible
-        note.visibility = reading.isTruncated ? .visible : .collapsed
+        showNote(reading.isTruncated ? L10n.string("Showing recent conversation") : nil)
         guard let presentation = reading.presentation, !presentation.turns.isEmpty else {
             hasShown = false
             if let missing = reading.missing {
@@ -117,6 +119,11 @@ final class ChildConversationPane {
         if !hasShown { slot.child = timeline.view }
         hasShown = true
         timeline.show(presentation, conversationID: id)
+    }
+
+    private func showNote(_ words: String?) {
+        if let words { note.text = words }
+        note.visibility = words == nil ? .collapsed : .visible
     }
 
     private func showEmpty(_ title: String, _ detail: String?) {

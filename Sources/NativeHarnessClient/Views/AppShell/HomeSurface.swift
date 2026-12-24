@@ -690,9 +690,7 @@ private struct NewTaskComposer: View {
     private var canCreate: Bool {
         guard draft.canCreate(runtimeURL: runtimeURL) else { return false }
         guard let harness = draft.harness, let connections else { return true }
-        if startsOnAutomaticAccount { return true }
-        guard let choice = connections.choices(for: [harness]).first(where: { $0.connection?.id == connections.selection[harness] }) else { return false }
-        return choice.canSelect
+        return connections.canStartNewTask(on: harness)
     }
 
     private var accountNeedingSignIn: AccountChoice? {

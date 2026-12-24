@@ -873,6 +873,11 @@ final class ProviderConnectionStore {
         offersAutomaticNewTaskAccount(for: harness) && !chosenNewTaskAccounts.contains(harness)
     }
 
+    func canStartNewTask(on harness: HarnessKind) -> Bool {
+        startsNewTasksAutomatically(for: harness)
+            || choices(for: [harness]).first { $0.connection?.id == selection[harness] }?.canSelect == true
+    }
+
     func chooseAutomaticNewTaskAccount(for harness: HarnessKind) {
         if let onRemoteChooseAutomatic {
             onRemoteChooseAutomatic(harness)

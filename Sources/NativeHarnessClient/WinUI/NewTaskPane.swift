@@ -68,6 +68,7 @@ final class NewTaskPane {
     private var answeredTaskID: SessionRecord.ID?
     private var shownTitle: [String]?
     private var shownControls: Controls?
+    private var usable = (canStart: true, needsSignIn: false)
 
     private struct CommandPlace: Equatable {
         var folder: URL
@@ -82,6 +83,7 @@ final class NewTaskPane {
         var accounts: [String]
         var account: String?
         var needsSignIn: Bool
+        var canStart: Bool
         var isCreating: Bool
         var failure: String?
         var notice: String?
@@ -338,9 +340,16 @@ final class NewTaskPane {
             shownTitle = heading
             showTitle()
         }
+        noteUsable(controls)
         if controls != shownControls { showControls() }
         attachments.redraw(carried)
         showSendable()
+    }
+
+    private func noteUsable(_ controls: Controls) {
+        let needed = usable.needsSignIn
+        usable = (controls.canStart, controls.needsSignIn)
+        if needed, !controls.needsSignIn { draft.clearFailure() }
     }
 
     private func recentShown() -> [String] {
@@ -394,7 +403,11 @@ final class NewTaskPane {
         return Controls(harnesses: harnesses, harness: harness, options: optionsNow(),
                         accounts: choices.map { "\($0.title) \($0.canSelect)" },
                         account: harness.flatMap { connections.selection[$0] },
-                        needsSignIn: harness.map { signIn.needsSignIn($0) } ?? false,
+                        needsSignIn: harness.map { harness in
+                            runtimeURL != nil && !connections.startsNewTasksAutomatically(for: harness)
+                                && signIn.needsSignIn(harness)
+                        } ?? false,
+                        canStart: harness.map { connections.canStartNewTask(on: $0) } ?? true,
                         isCreating: draft.isCreating, failure: draft.creationFailed ? draft.creationError ?? "" : nil,
                         notice: draft.notice, limit: draft.planLimit(in: connections), hasRuntime: runtimeURL != nil,
                         send: ComposerSendKeys.shared.choice, worktree: worktreeChoice, accountLine: automaticAccountLine)
@@ -749,7 +762,7 @@ final class NewTaskPane {
     }
 
     private func showSendable() {
-        ComposerParts.enableSend(sendButton, draft.canCreate(runtimeURL: runtimeURL))
+        ComposerParts.enableSend(sendButton, usable.canStart && draft.canCreate(runtimeURL: runtimeURL))
     }
 
     private func textChanged() {
@@ -851,6 +864,7 @@ final class NewTaskPane {
             card.showNotice(L10n.format("%@ is not available in Yardlet.", harness.displayName))
             return
         }
+        guard model.connections.canStartNewTask(on: harness) else { return log.write("new task: the account can't be used") }
         guard let begun = draft.beginSubmission(runtimeURL: runtime,
                                                 connection: model.connections.selected(for: harness),
                                                 startsInNewWorktree: worktreeChoice == true) else { return }

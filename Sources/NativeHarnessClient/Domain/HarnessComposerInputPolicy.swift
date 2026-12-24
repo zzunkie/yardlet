@@ -53,6 +53,11 @@ struct HarnessComposerInputPolicy: Equatable, Sendable {
         )
     }
 
+    func imageRefusal(for draft: CodexComposerDraft) -> String? {
+        guard !carriesImages, !HarnessUserInput.projecting(draft).input.images.isEmpty else { return nil }
+        return attachmentRefusalNotice
+    }
+
     func submission(for draft: CodexComposerDraft) -> HarnessComposerSubmission {
         let projection = HarnessUserInput.projecting(draft)
         let losesImages = !projection.input.images.isEmpty && !carriesImages
