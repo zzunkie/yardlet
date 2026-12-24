@@ -4,6 +4,18 @@ import XCTest
 @testable import YardletRemote
 
 final class WindowsRemotePairingTests: XCTestCase {
+    func testAPairedDeviceHasTheMarkOfItsKind() {
+        let marks = ["macos", "windows", "android", nil].map(RemoteSettingsPane.glyph(for:))
+        XCTAssertEqual(Set(marks).count, 3)
+        XCTAssertEqual(marks[2], marks[3])
+    }
+
+    @MainActor
+    func testConnectingFromOutsideIsFoundUnderRemoteConnections() {
+        XCTAssertEqual(YardletSetting.connectFromOutside.destination,
+                       SettingsDestination(.remote, anchor: YardletSetting.remoteConnections.id))
+    }
+
     func testQRModulesAreWholePixelsAndAtLeastFour() {
         for scale in [1.0, 1.25, 1.5, 1.75, 2.0, 2.5] {
             for modules in [21, 41, 69, 77, 101] {

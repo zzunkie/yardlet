@@ -880,7 +880,7 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   format. The small pictures a device sees in a conversation are made with Windows' own codecs
   (`Platform/Windows/WindowsImagePreviews.swift`), never from a file on another computer's share. Keep this computer awake on power, the Mac's switch, holds a power request for the system while the
   remote is on and the computer runs on mains power or has no battery (`Platform/Windows/WindowsPower.swift`,
-  `PowerCreateRequest`, shown in `powercfg /requests`); the display can still turn off. While the remote is off it opens nothing, and turning it off closes its listener, its connections and its
+  `PowerCreateRequest`, shown in `powercfg /requests`); the display can still turn off. Connect from outside, the Mac's switch too, closes only the room on the relay. While the remote is off it opens nothing, and turning it off closes its listener, its connections and its
   room on the relay. The first time the listener opens, Windows Defender Firewall asks whether Yardlet may take
   connections on private and on public networks; a phone on the same network reaches it only on a network whose
   profile was allowed. A build carries

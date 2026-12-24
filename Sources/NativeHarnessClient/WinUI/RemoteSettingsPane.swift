@@ -12,8 +12,10 @@ final class RemoteSettingsPane {
     private let service: RemoteControlService
     private let log = QAEventLog.shared
     private let enabledSwitch = SettingsGroup.toggle(named: L10n.string("Allow remote connections"))
+    private let outsideSwitch = SettingsGroup.toggle(named: YardletSetting.connectFromOutside.title)
     private let keepAwakeSwitch = SettingsGroup.toggle(named: L10n.string("Keep this computer awake on power"))
     private var enabledRow = Border()
+    private var outsideRow = Border()
     private var keepAwakeRow = Border()
     private var reachRow = Border()
     private var reachLine = TextBlock()
@@ -50,6 +52,16 @@ final class RemoteSettingsPane {
             control: enabledSwitch)
         let connections = SettingsGroup()
         enabledRow = connections.append(enabled)
+        outsideSwitch.isOn = service.isRelayEnabled
+        outsideSwitch.toggled.addHandler { [weak self] _, _ in
+            guard let self, self.outsideSwitch.isOn != self.service.isRelayEnabled else { return }
+            self.service.setRelayEnabled(self.outsideSwitch.isOn)
+            self.log.write("remote host from outside: \(self.outsideSwitch.isOn ? "on" : "off")")
+        }
+        let (outside, _) = SettingsGroup.row(
+            title: YardletSetting.connectFromOutside.title, description: YardletSetting.connectFromOutside.detail,
+            control: outsideSwitch)
+        outsideRow = connections.append(outside)
         keepAwakeSwitch.isOn = service.keepsAwakeOnPower
         keepAwakeSwitch.toggled.addHandler { [weak self] _, _ in
             guard let self, self.keepAwakeSwitch.isOn != self.service.keepsAwakeOnPower else { return }
@@ -72,21 +84,24 @@ final class RemoteSettingsPane {
         view.children.append(pairingCard)
         view.children.append(devicesPanel)
         follow()
-        followKeepAwake()
+        followSwitches()
     }
 
     var places: [String: FrameworkElement] {
-        [YardletSetting.remoteConnections.id: enabledRow, YardletSetting.keepAwakeOnPower.id: keepAwakeRow,
+        [YardletSetting.remoteConnections.id: enabledRow, YardletSetting.connectFromOutside.id: outsideRow,
+         YardletSetting.keepAwakeOnPower.id: keepAwakeRow,
          SettingsSearch.Anchor.pairDevice: pairingCard.visibility == .visible ? pairingCard : enabledRow,
          SettingsSearch.Anchor.pairedDevices: devicesPanel]
     }
 
-    private func followKeepAwake() {
-        let (isEnabled, keepsAwake) = withObservationTracking {
-            (service.isEnabled, service.keepsAwakeOnPower)
+    private func followSwitches() {
+        let (isEnabled, fromOutside, keepsAwake) = withObservationTracking {
+            (service.isEnabled, service.isRelayEnabled, service.keepsAwakeOnPower)
         } onChange: { [weak self] in
-            Task { @MainActor in self?.followKeepAwake() }
+            Task { @MainActor in self?.followSwitches() }
         }
+        outsideRow.visibility = isEnabled && service.relayURL != nil ? .visible : .collapsed
+        if outsideSwitch.isOn != fromOutside { outsideSwitch.isOn = fromOutside }
         keepAwakeRow.visibility = isEnabled ? .visible : .collapsed
         if keepAwakeSwitch.isOn != keepsAwake { keepAwakeSwitch.isOn = keepsAwake }
     }
@@ -109,12 +124,14 @@ final class RemoteSettingsPane {
         reachLine.text = reachText
         reachLine.visibility = .visible
         reachRow.visibility = isEnabled ? .visible : .collapsed
+        let canPair = reach.direct || reach.relay == .connected
+        reachLine.foreground = (canPair ? WindowsTheme.secondaryText : SidebarStyle.orange).brush
         if isEnabled, reachText != loggedReach {
             loggedReach = reachText
             log.write("remote host reach: \(reachText)")
         }
-        showPairing(isEnabled ? pairing : nil, visible: isEnabled, canPair: reach.direct || reach.relay == .connected,
-                    pairedName: pairedName, confirming: confirming)
+        showPairing(isEnabled ? pairing : nil, visible: isEnabled, canPair: canPair, pairedName: pairedName,
+                    confirming: confirming)
         showDevices(devices)
     }
 
@@ -518,9 +535,31 @@ final class RemoteSettingsPane {
             }
             content.children.append(restrict)
             content.children.append(features)
-            group.append(content)
+            group.append(Self.marked(content, for: device))
         }
         log.write("remote host devices: \(devices.map(\.name).joined(separator: ", "))")
+    }
+
+    private static func marked(_ content: FrameworkElement, for device: RemoteDevice) -> Grid {
+        let row = Grid()
+        row.columnSpacing = 12
+        SidebarStyle.columns(row, [SidebarStyle.pixels(20), SidebarStyle.star])
+        let mark = SidebarStyle.glyph(glyph(for: device.platform), size: 15, color: WindowsTheme.secondaryText)
+        mark.horizontalAlignment = .center
+        mark.verticalAlignment = .top
+        mark.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
+        row.children.append(mark)
+        try? Grid.setColumn(content, 1)
+        row.children.append(content)
+        return row
+    }
+
+    nonisolated static func glyph(for platform: String?) -> String {
+        switch platform {
+        case "macos": "\u{E7F8}"
+        case "windows": "\u{E977}"
+        default: "\u{E8EA}"
+        }
     }
 
     private func permissionRow(_ permission: RemoteDevicePermission, isOn: Bool, device: RemoteDevice,
