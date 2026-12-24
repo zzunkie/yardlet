@@ -17,6 +17,7 @@ final class OtherAppImportPane {
     private let errors = StackPanel()
     private let bar = Border()
     private let status = ImportListParts.detail("")
+    private let arrival: ListArrival
     private var dialog: ContentDialog?
     private var listing = OtherAppConversations()
     private var rows: [Row] = []
@@ -41,6 +42,7 @@ final class OtherAppImportPane {
     init(model: AppModel, log: QAEventLog) {
         self.model = model
         self.log = log
+        arrival = ListArrival(of: list, in: stack)
         make()
     }
 
@@ -100,6 +102,7 @@ final class OtherAppImportPane {
             self.log.write("app import closed")
         }
         self.dialog = dialog
+        arrival.start(in: dialog)
         for harness in Self.withAccounts {
             accounts[harness] = model.connections.defaultImportChoice(for: harness)?.id
         }
@@ -148,6 +151,7 @@ final class OtherAppImportPane {
             self.log.write("app import: \(found.claude.count) Claude, \(found.codex.count) Codex, "
                 + "\(found.antigravity.count) Antigravity")
             self.showList()
+            self.arrival.finish()
         }
     }
 

@@ -22,6 +22,9 @@ final class ImportConversationPane {
     private let status = ImportListParts.warning("")
     private let openNote = ImportListParts.detail(L10n.string(
         "A conversation still open in another app can be read here, and continues here once you close it there."))
+    private let arrival: ListArrival
+    private var pickerButtons: [String: (button: Button, shown: Int)] = [:]
+    private var pickersShown = 0
     private var dialog: ContentDialog?
 
     private var harnesses: [HarnessKind] = []
@@ -49,6 +52,7 @@ final class ImportConversationPane {
         self.model = model
         self.log = log
         self.windowHandle = windowHandle
+        arrival = ListArrival(of: list, in: stack)
         make()
     }
 
@@ -147,6 +151,7 @@ final class ImportConversationPane {
             self.log.write("import closed")
         }
         self.dialog = dialog
+        arrival.start(in: dialog)
         show()
         Task {
             _ = try? await dialog.showAsync()?.get()
@@ -244,8 +249,9 @@ final class ImportConversationPane {
     }
 
     private func showPickers() {
-        accounts = model.connections.importChoices(for: harness)
+        let held = pickerButtons.first { $0.value.button.focusState != .unfocused }?.key
         pickers.children.clear()
+        pickerButtons = [:]
         let projectMenu = MenuFlyout()
         for (index, folder) in folders.enumerated() {
             let item = RadioMenuFlyoutItem()
@@ -267,6 +273,14 @@ final class ImportConversationPane {
         })
         pickers.children.append(picker(L10n.string("Project"), value: folder?.name ?? L10n.string("Choose project"),
                                        menu: projectMenu, id: "ImportProject"))
+        showAccounts(model.connections.importChoices(for: harness))
+        if let held { _ = try? pickerButtons[held]?.button.focus(.programmatic) }
+    }
+
+    private func showAccounts(_ choices: [AccountChoice]) {
+        accounts = choices
+        if pickers.children.size > 1 { pickers.children.removeAt(1) }
+        pickerButtons["ImportAccount"] = nil
         if accounts.count > 1 {
             let accountMenu = MenuFlyout()
             for choice in accounts {
@@ -296,6 +310,13 @@ final class ImportConversationPane {
         control.background = WindowsTheme.subtleFill.brush
         _ = control.resources?.insert("ButtonBackground", WindowsTheme.subtleFill.brush)
         control.flyout = menu
+        pickersShown += 1
+        let shown = pickersShown
+        menu.closed.addHandler { [weak self] _, _ in
+            guard let self, let current = self.pickerButtons[id], current.shown != shown else { return }
+            _ = try? current.button.focus(.programmatic)
+        }
+        pickerButtons[id] = (control, shown)
         try? AutomationProperties.setAutomationId(control, id)
         row.children.append(control)
         return row
@@ -307,12 +328,17 @@ final class ImportConversationPane {
             await model.connections.findUnsavedAccountHomes()
             await model.connections.check(defaultsOf: [harness], savedOf: [harness], runtimeSelections: model.runtimeSelections)
             guard harness == self.harness else { return }
-            let before = accountID
+            let before = accountID, shown = accounts
             let choices = model.connections.importChoices(for: harness)
             if !choices.contains(where: { $0.id == accountID }) || accountID == AccountChoice.nativeID(for: harness) {
                 selectAccount()
             }
-            showPickers()
+            let isShown = choices.map(\.id) == shown.map(\.id) && choices.map(\.title) == shown.map(\.title)
+            if !isShown || accountID != before {
+                let holdsKeyboard = pickerButtons["ImportAccount"].map { $0.button.focusState != .unfocused } == true
+                showAccounts(choices)
+                if holdsKeyboard { _ = try? pickerButtons["ImportAccount"]?.button.focus(.programmatic) }
+            }
             if accountID != before { load() }
         }
     }
@@ -320,6 +346,7 @@ final class ImportConversationPane {
     private func load() {
         listGeneration += 1
         let generation = listGeneration
+        arrival.startAgain()
         page = ImportableConversationPage(conversations: [])
         showProblem(nil)
         guard let folder else {
@@ -345,6 +372,7 @@ final class ImportConversationPane {
             }
             isLoading = false
             showRows()
+            arrival.finish()
         }
     }
 
@@ -352,6 +380,7 @@ final class ImportConversationPane {
         guard let cursor = page.nextCursor, let folder, !isLoadingMore else { return }
         let generation = listGeneration
         isLoadingMore = true
+        arrival.startInPlace()
         loadMoreButton.isEnabled = false
         let harness = self.harness
         let connection = account?.connection
@@ -359,6 +388,7 @@ final class ImportConversationPane {
             defer {
                 isLoadingMore = false
                 loadMoreButton.isEnabled = true
+                if generation == listGeneration { arrival.finish() }
             }
             do {
                 let next = try await model.importableConversations(harness: harness, workspaceURL: folder.url,
@@ -448,6 +478,7 @@ final class ImportConversationPane {
     private func importConversation(_ conversation: ImportableConversation) {
         guard importingID == nil else { return }
         importingID = conversation.id
+        arrival.startInPlace()
         showProblem(nil)
         showRows()
         let connection = account?.connection
@@ -467,6 +498,7 @@ final class ImportConversationPane {
                 log.write("import failed: \(QAEventLog.masked(failure))")
             }
             showRows()
+            arrival.finish()
         }
     }
 }

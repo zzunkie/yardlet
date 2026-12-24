@@ -12,6 +12,7 @@ final class ScheduleImportPane {
     private let scroller = ScrollViewer()
     private let done = Border()
     private let status = ImportListParts.detail("")
+    private let arrival: ListArrival
     private var dialog: ContentDialog?
     private var listing: ScheduleImportListing?
     private var selection: Set<String> = []
@@ -20,6 +21,7 @@ final class ScheduleImportPane {
     init(model: AppModel, log: QAEventLog) {
         self.model = model
         self.log = log
+        arrival = ListArrival(of: list, in: stack)
         stack.spacing = 12
         stack.width = 660
         stack.children.append(ImportListParts.introduction(L10n.string(
@@ -57,6 +59,7 @@ final class ScheduleImportPane {
             self.log.write("schedule import closed")
         }
         self.dialog = dialog
+        arrival.start(in: dialog)
         listing = nil
         selection = []
         done.visibility = .collapsed
@@ -76,6 +79,7 @@ final class ScheduleImportPane {
             self.log.write("schedule import: \(found.claude.count) Claude, \(found.codex.count) Codex, "
                 + "\(self.selection.count) chosen")
             self.showList()
+            self.arrival.finish()
         }
     }
 
