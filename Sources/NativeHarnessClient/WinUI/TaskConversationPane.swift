@@ -176,6 +176,7 @@ final class TaskConversationPane {
         providerLines.show(notices)
         timeline.startsTurns = startsTurns
         timeline.offersRetry = retries
+        timeline.threadID = session?.providerSessionID
         timeline.historySelection = session.flatMap { model.codexHistorySelectionBySessionID[$0.id] }
         timeline.show(presentation, conversationID: session?.id.uuidString, placeholder: placeholder)
         if let wanted, let session {

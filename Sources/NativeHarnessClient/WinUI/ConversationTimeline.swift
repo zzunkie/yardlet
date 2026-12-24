@@ -78,6 +78,8 @@ final class ConversationTimeline {
     private var chosenTurn: String?
     private var returnsTo: ConversationPlaces.Place?
     var historySelection: CodexHistorySearchSelection?
+    var threadID: String?
+    private var news = ConversationNews()
     private var shownHistory: [String: CodexHistorySearchSelection] = [:]
     private var dockedPlanTurnID: String?
     var docksPlan = false
@@ -208,6 +210,7 @@ final class ConversationTimeline {
             rememberPlace()
             self.conversationID = conversationID
             opensAtEnd = true
+            news = ConversationNews()
             chosenTurn = nil
             returnsTo = conversationID.flatMap(ConversationPlaces.shared.place)
             planDock.show(nil, of: nil)
@@ -256,6 +259,11 @@ final class ConversationTimeline {
         loadMore.visibility = loadsMore ? .visible : .collapsed
         earlierKey = loadsMore ? "\(windowed.earlier)|\(windowed.turns.first?.id ?? "")" : nil
         marks.show(windowed.turns.map(ConversationTurnMarks.Mark.init), hasMore: loadsMore)
+        if news.arrived(in: presentation, threadID: threadID) {
+            opensAtEnd = true
+            chosenTurn = nil
+            returnsTo = nil
+        }
         draw(windowed, requestNote: requestNote)
         if find.isPresented { find.updateSource(.conversation(presentation)) }
         let keepsPlace = returnsTo != nil

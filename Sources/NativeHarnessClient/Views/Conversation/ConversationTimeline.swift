@@ -454,23 +454,3 @@ private struct OfferedSizeLayout: Layout {
 private extension View {
     func takesOfferedSize() -> some View { OfferedSizeLayout { self } }
 }
-
-final class ConversationLatestRequest {
-    private var turnID: String?
-    private var firstTurnID: String?
-    private var key: String?
-
-    func id(firstTurnID: String?, latestTurnID: String?, holds: (String) -> Bool,
-            isRenamed: (String, String) -> Bool) -> String? {
-        let previousFirst = self.firstTurnID
-        self.firstTurnID = firstTurnID
-        guard latestTurnID != turnID else { return key }
-        defer { turnID = latestTurnID }
-        if let previous = turnID, let latestTurnID, key != nil,
-           isRenamed(previous, latestTurnID) || !(holds(previous) || previousFirst.map(holds) == true) {
-            return key
-        }
-        key = latestTurnID
-        return key
-    }
-}
