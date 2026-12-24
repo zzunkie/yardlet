@@ -82,18 +82,13 @@ final class RequestCard {
         view.isHitTestVisible = true
         content.opacity = 1
         let pending = request.state == .pending
-        content.spacing = pending ? 0 : 8
-        view.background = pending ? WindowsTheme.requestPanelFill.brush : nil
-        view.borderBrush = pending ? WindowsTheme.strongSeparator.brush : nil
-        view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
-        let line: Double = pending ? 1 : 0
-        view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        view.borderThickness = Thickness(left: line, top: line, right: line, bottom: line)
         guard pending else {
             drawAnswered()
             return
         }
 
+        content.spacing = 0
+        RequestParts.dress(view, as: .waiting)
         content.children.append(headerBand())
         let body = StackPanel()
         body.spacing = 12
@@ -110,7 +105,7 @@ final class RequestCard {
         if let preview = request.preview {
             body.children.append(previewView(preview))
         } else if let command = request.command {
-            body.children.append(Self.code(command))
+            body.children.append(RequestParts.code(command))
         }
         if !isFreeText, let context = request.codexContext { providerContext(context, in: body) }
 
@@ -188,25 +183,14 @@ final class RequestCard {
     private func drawAnswered() {
         let outcome = StackPanel()
         outcome.spacing = 4
-        let line = Grid()
-        line.columnSpacing = 6
-        for width in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 1, gridUnitType: .star)] {
-            let column = ColumnDefinition()
-            column.width = width
-            line.columnDefinitions.append(column)
-        }
         let symbol: String = switch request.state {
         case .allowed, .answered: ConversationStyle.Glyph.check
         case .denied, .rejected: ConversationStyle.Glyph.cancel
         case .pending, .expired: ConversationStyle.Glyph.clock
         }
-        line.children.append(ConversationStyle.icon(symbol, size: 13))
         let detail = request.outcomeDetail ?? ""
         let subject = [request.title, detail].filter { !$0.isEmpty }.joined(separator: " ")
-        let words = ConversationStyle.text("\(request.stateTitle) · \(subject)", size: ConversationStyle.calloutSize,
-                                           tone: .secondary, wraps: false)
-        try? Grid.setColumn(words, 1)
-        line.children.append(words)
+        let line = RequestParts.outcomeLine(symbol, "\(request.stateTitle) · \(subject)")
         if let method = request.method, !method.isEmpty { try? ToolTipService.setToolTip(line, method) }
         outcome.children.append(line)
         switch request.state {
@@ -216,30 +200,22 @@ final class RequestCard {
             break
         }
         content.children.append(outcome)
+        content.spacing = 12
+        RequestParts.dress(view, as: .answered)
         switch request.form {
         case .choices, .freeText:
             let steps = request.form?.questionSteps ?? []
             let answers = request.recordedAnswers ?? sent.map { $0.answers(for: steps) }
-            content.children.append(Self.answerDetail(Self.questionSummary(steps, answers: answers, links: links)))
+            content.children.append(RequestParts.questionSummary(steps, answers: answers, links: links))
         case let .mcpForm(form):
-            let fields = StackPanel()
-            fields.spacing = 12
-            mcpForm(form, in: fields)
-            content.children.append(Self.answerDetail(fields))
+            mcpForm(form, in: content)
         case let .planReview(plan):
+            content.spacing = 8
+            RequestParts.dress(view, as: .plain)
             planReview(plan, in: content)
         case nil:
-            break
+            RequestParts.dress(view, as: .plain)
         }
-    }
-
-    static func answerDetail(_ detail: UIElement) -> Border {
-        let bar = Border()
-        bar.borderBrush = WindowsTheme.strongSeparator.brush
-        bar.borderThickness = Thickness(left: 2, top: 0, right: 0, bottom: 0)
-        bar.padding = Thickness(left: 10, top: 0, right: 0, bottom: 0)
-        bar.child = detail
-        return bar
     }
 
     private func previewView(_ preview: PermissionRequestPreview) -> UIElement {
@@ -261,7 +237,7 @@ final class RequestCard {
             if request.descriptionHeadline == nil, let description {
                 stack.children.append(Self.text(description, size: ConversationStyle.calloutSize, muted: true))
             }
-            stack.children.append(Self.code(command.text))
+            stack.children.append(RequestParts.code(command.text))
             if command.omittedLineCount > 0 {
                 stack.children.append(Self.text(L10n.format("%lld more lines", Int64(command.omittedLineCount)),
                                                 size: ConversationStyle.captionSize, muted: true))
@@ -280,8 +256,10 @@ final class RequestCard {
         if diff.omittedEditCount > 0 {
             content += [Self.rule(), Self.notice(L10n.format("%lld more edits", Int64(diff.omittedEditCount)))]
         }
-        return FileChangeView.box(title: CodexFileChangeDiff.displayPath(path, workspaceURL: workspaceURL),
-                                  summary: [summary], content: content)
+        let box = FileChangeView.box(title: CodexFileChangeDiff.displayPath(path, workspaceURL: workspaceURL),
+                                     summary: [summary], content: content)
+        (box as? Border)?.background = WindowsTheme.elevated.brush
+        return box
     }
 
     private func providerContext(_ context: CodexRequestContextProjection, in panel: StackPanel) {
@@ -292,10 +270,9 @@ final class RequestCard {
             let stack = StackPanel()
             stack.spacing = 4
             if let title = field.titleKey {
-                stack.children.append(ConversationStyle.text(L10n.string(title), size: ConversationStyle.captionSize,
-                                                             tone: .tertiary, semibold: true))
+                stack.children.append(Self.text(L10n.string(title), size: ConversationStyle.captionSize, muted: true))
             }
-            stack.children.append(Self.code(field.text))
+            stack.children.append(RequestParts.code(field.text))
             panel.children.append(stack)
         }
         if context.isEmpty, request.command == nil, let method = request.method {
@@ -325,6 +302,7 @@ final class RequestCard {
         }
         if step.isFreeTextOnly {
             let field = answerField(step, placeholder: L10n.string("Answer"), steps: steps, isAnswerable: isAnswerable)
+            RequestParts.styleField(field)
             try? AutomationProperties.setName(field, step.text ?? L10n.string("Answer"))
             form.children.append(field)
         } else {
@@ -469,14 +447,7 @@ final class RequestCard {
 
     private func optionControl(_ step: ConversationQuestionStep, _ option: PermissionQuestionOption,
                                isAnswerable: Bool) -> UIElement {
-        let label = StackPanel()
-        label.spacing = 2
-        let title = ConversationStyle.text(option.label, size: ConversationStyle.calloutSize, selectable: false)
-        label.children.append(title)
-        if let description = option.description, !description.isEmpty {
-            label.children.append(ConversationStyle.text(description, size: ConversationStyle.captionSize, tone: .secondary,
-                                                         selectable: false))
-        }
+        let label = RequestParts.optionLabel(option)
         let isPicked = { [unowned self] in self.input.answer(for: step)?.options.contains(option.label) == true }
         let pick: @MainActor () -> Void = { [weak self] in
             guard let self else { return }
@@ -485,11 +456,11 @@ final class RequestCard {
             self.refresh()
         }
         let row = optionRow(isAnswerable: isAnswerable, isPicked: isPicked)
-        refreshers.append { title.fontWeight = UWP.FontWeight(weight: isPicked() ? 600 : 400) }
+        refreshers.append { label.title.fontWeight = UWP.FontWeight(weight: isPicked() ? 500 : 400) }
         if step.allowsMultipleSelections {
             let box = CheckBox()
             Self.suppressFocusVisual(box)
-            box.content = label
+            box.content = label.view
             box.isEnabled = isAnswerable
             box.minWidth = 0
             box.horizontalAlignment = .stretch
@@ -501,7 +472,7 @@ final class RequestCard {
         }
         let radio = RadioButton()
         Self.suppressFocusVisual(radio)
-        radio.content = label
+        radio.content = label.view
         radio.groupName = groupName(step.id)
         radio.isEnabled = isAnswerable
         radio.minWidth = 0
@@ -547,16 +518,7 @@ final class RequestCard {
         try? AutomationProperties.setName(mark, L10n.string("Other"))
         mark.minWidth = 0
         Self.suppressFocusVisual(mark)
-        let grid = Grid()
-        let markColumn = ColumnDefinition()
-        markColumn.width = GridLength(value: 0, gridUnitType: .auto)
-        let fieldColumn = ColumnDefinition()
-        fieldColumn.width = GridLength(value: 1, gridUnitType: .star)
-        grid.columnDefinitions.append(markColumn)
-        grid.columnDefinitions.append(fieldColumn)
-        grid.children.append(mark)
-        try? Grid.setColumn(field, 1)
-        grid.children.append(field)
+        let grid = RequestParts.fieldRow(mark, field)
         if isAnswerable { keys.place(mark, in: grid, pick: choose) }
         let row = optionRow(isAnswerable: isAnswerable, isPicked: isChosen)
         row.child = grid
@@ -603,7 +565,7 @@ final class RequestCard {
                              steps: [ConversationQuestionStep]) -> UIElement {
         var buttons: [FrameworkElement] = []
         if step.canSkip {
-            let skip = ConversationStyle.grayButton(L10n.string("Skip")) { [weak self] in
+            let skip = RequestParts.button(L10n.string("Skip"), isPrimary: false) { [weak self] in
                 guard let self else { return }
                 self.typing.take()
                 self.input.skip(step)
@@ -615,7 +577,7 @@ final class RequestCard {
         if stepper.isLast {
             buttons += responses.map { answerButton($0) }
         } else {
-            let next = ConversationStyle.prominentButton(L10n.string("Next")) { [weak self] in
+            let next = RequestParts.button(L10n.string("Next"), isPrimary: true) { [weak self] in
                 self?.goOnByKeys(from: step, steps: steps)
             }
             Self.suppressFocusVisual(next)
@@ -671,50 +633,14 @@ final class RequestCard {
         keys.focusFirst(or: fields.first)
     }
 
-    static func questionSummary(_ steps: [ConversationQuestionStep], answers: [String: ConversationQuestionAnswer]?,
-                                links: ConversationLinks = ConversationLinks()) -> StackPanel {
-        let list = StackPanel()
-        list.spacing = 10
-        for step in steps {
-            let block = StackPanel()
-            block.spacing = 3
-            block.children.append(Self.text(step.text ?? step.header ?? L10n.string("Question"),
-                                            size: ConversationStyle.calloutSize, muted: true))
-            if let answers {
-                if let answer = answers[step.id], !answer.values.isEmpty {
-                    block.children.append(Self.text(answer.text(isSecret: step.isSecret), size: ConversationStyle.calloutSize,
-                                                    semibold: true))
-                } else {
-                    block.children.append(ConversationStyle.text(L10n.string("Not answered"),
-                                                                 size: ConversationStyle.calloutSize, tone: .tertiary))
-                }
-            }
-            if let preview = step.preview(for: answers?[step.id]) {
-                let box = Border()
-                box.background = WindowsTheme.elevated.brush
-                box.borderBrush = WindowsTheme.separator.brush
-                box.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-                box.cornerRadius = ConversationStyle.corners(8)
-                box.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
-                box.child = MarkdownView.element(preview, links: links)
-                block.children.append(box)
-            }
-            list.children.append(block)
-        }
-        return list
-    }
-
     private func planReview(_ plan: String, in panel: StackPanel) {
-        let box = Border()
-        box.background = WindowsTheme.subtleFill.brush
-        box.cornerRadius = ConversationStyle.corners(8)
-        box.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
-        box.child = MarkdownView.element(plan, links: links)
+        let box = RequestParts.box(MarkdownView.element(plan, links: links), isOnPanel: request.state == .pending, side: 16)
         try? AutomationProperties.setName(box, L10n.string("Proposed plan"))
         panel.children.append(box)
         guard answersForm else { return }
         let reason = TextBox()
         Self.suppressFocusVisual(reason)
+        RequestParts.styleField(reason)
         reason.placeholderText = L10n.string("Tell Claude what to change")
         reason.text = input.reason
         reason.textWrapping = .wrap
@@ -754,7 +680,8 @@ final class RequestCard {
         Self.suppressFocusVisual(button)
         let title = ConversationAllowScope(first)?.name ?? first.title
         button.content = title
-        button.cornerRadius = ConversationStyle.corners(6)
+        ConversationStyle.paintGray(button, prefix: "SplitButton")
+        RequestParts.size(button)
         button.click.addHandler { [weak self] _, _ in self?.send(first) }
         try? AutomationProperties.setName(button, title)
         try? AutomationProperties.setHelpText(button, L10n.string("More allow options"))
@@ -779,30 +706,9 @@ final class RequestCard {
 
     private func answerButton(_ response: ConversationRequestResponse) -> Button {
         let send: @MainActor () -> Void = { [weak self] in self?.send(response) }
-        let button = response.role == .primary
-            ? ConversationStyle.prominentButton(response.title, action: send)
-            : ConversationStyle.grayButton(response.title, action: send)
+        let button = RequestParts.button(response.title, key: composerKey(for: response), isPrimary: response.role == .primary,
+                                         action: send)
         Self.suppressFocusVisual(button)
-        if let key = composerKey(for: response) {
-            let words = TextBlock()
-            words.text = response.title
-            words.verticalAlignment = .center
-            let cap = Border()
-            cap.cornerRadius = ConversationStyle.corners(4)
-            cap.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-            let keyColor = response.role == .primary ? ConversationStyle.prominentForeground : WindowsTheme.secondaryText
-            cap.borderBrush = keyColor.brush
-            cap.padding = Thickness(left: 4, top: 0, right: 4, bottom: 0)
-            cap.verticalAlignment = .center
-            cap.opacity = 0.85
-            let keyText = TextBlock()
-            keyText.text = key
-            keyText.fontSize = ConversationStyle.captionSize
-            keyText.foreground = keyColor.brush
-            cap.child = keyText
-            button.content = ConversationStyle.row([words, cap])
-            try? ToolTipService.setToolTip(button, "\(response.title) (\(key))")
-        }
         refreshers.append { [unowned self] in button.isEnabled = self.request.route(for: response, input: self.input) != nil }
         return button
     }
@@ -856,12 +762,6 @@ final class RequestCard {
         try? AutomationProperties.setName(control, title)
     }
 
-    private static func code(_ string: String) -> TextBlock {
-        let block = ConversationStyle.text(string, size: ConversationStyle.codeSize)
-        block.fontFamily = ConversationStyle.codeFont()
-        return block
-    }
-
     private func optionRow(isAnswerable: Bool, isPicked: @escaping () -> Bool) -> Border {
         Self.makeOptionRow(isAnswerable: isAnswerable, isPicked: isPicked, refreshers: &refreshers)
     }
@@ -870,7 +770,7 @@ final class RequestCard {
                               refreshers: inout [() -> Void]) -> Border {
         let row = Border()
         row.cornerRadius = ConversationStyle.corners(8)
-        row.padding = Thickness(left: 12, top: 6, right: 12, bottom: 6)
+        row.padding = Thickness(left: 12, top: 0, right: 12, bottom: 0)
         var hovered = false
         var picked = false
         func paint(_ target: Border) {
@@ -925,7 +825,6 @@ final class RequestCard {
             guard (needed > width) != stacked.value else { return }
             stacked.value = needed > width
             row.orientation = stacked.value ? .vertical : .horizontal
-            row.spacing = stacked.value ? 6 : 8
         }
         return holder
     }
@@ -1028,25 +927,21 @@ final class CodexQuestionCard {
         view.visibility = isSkipped ? .collapsed : .visible
         if isSkipped { return }
         if let answered = answers ?? sent.map({ $0.answers(for: steps) }) {
-            content.spacing = 0
-            view.background = nil
-            view.borderBrush = nil
-            view.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-            view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-            content.children.append(RequestCard.answerDetail(RequestCard.questionSummary(steps, answers: answered)))
+            content.spacing = 12
+            RequestParts.dress(view, as: .answered)
+            content.children.append(RequestParts.outcomeLine(ConversationStyle.Glyph.check,
+                                                             "\(L10n.string("Answered")) · \(L10n.string("Questions"))"))
+            content.children.append(RequestParts.questionSummary(steps, answers: answered))
             return
         }
 
         let stepper = ConversationQuestionStepper(steps: steps, index: questionIndex)
         guard let step = stepper.current else { return }
         content.spacing = 0
-        view.background = WindowsTheme.requestPanelFill.brush
-        view.borderBrush = WindowsTheme.strongSeparator.brush
-        view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
-        view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        RequestParts.dress(view, as: .waiting)
 
-        let band = RequestCard.questionBand(title: L10n.string("Questions"), steps: steps, index: questionIndex) { [weak self] next in
+        let band = RequestCard.questionBand(title: L10n.string("Questions"), steps: steps,
+                                            index: questionIndex) { [weak self] next in
             self?.move(to: next)
         }
         content.children.append(RequestCard.panelHeaderBand(band))
@@ -1065,6 +960,7 @@ final class CodexQuestionCard {
         }
         if step.isFreeTextOnly {
             let field = answerField(step, placeholder: L10n.string("Answer"), steps: steps, isAnswerable: isAnswerable)
+            RequestParts.styleField(field)
             try? AutomationProperties.setName(field, step.text ?? L10n.string("Answer"))
             form.children.append(field)
         } else {
@@ -1086,13 +982,13 @@ final class CodexQuestionCard {
 
     private func optionControl(_ step: ConversationQuestionStep, _ option: PermissionQuestionOption,
                                isAnswerable: Bool) -> UIElement {
-        let title = ConversationStyle.text(option.label, size: ConversationStyle.calloutSize, selectable: false)
+        let label = RequestParts.optionLabel(option)
         let isPicked = { [unowned self] in self.input.answer(for: step)?.options.contains(option.label) == true }
         let row = RequestCard.makeOptionRow(isAnswerable: isAnswerable, isPicked: isPicked, refreshers: &refreshers)
-        refreshers.append { title.fontWeight = UWP.FontWeight(weight: isPicked() ? 600 : 400) }
+        refreshers.append { label.title.fontWeight = UWP.FontWeight(weight: isPicked() ? 500 : 400) }
         let radio = RadioButton()
         RequestCard.suppressFocusVisual(radio)
-        radio.content = title
+        radio.content = label.view
         radio.groupName = "\(cardID)\n\(step.id)"
         radio.isEnabled = isAnswerable
         radio.minWidth = 0
@@ -1134,16 +1030,7 @@ final class CodexQuestionCard {
         }
         radio.click.addHandler { _, _ in choose() }
         refreshers.append { radio.isChecked = isChosen() }
-        let grid = Grid()
-        let markColumn = ColumnDefinition()
-        markColumn.width = GridLength(value: 0, gridUnitType: .auto)
-        let fieldColumn = ColumnDefinition()
-        fieldColumn.width = GridLength(value: 1, gridUnitType: .star)
-        grid.columnDefinitions.append(markColumn)
-        grid.columnDefinitions.append(fieldColumn)
-        grid.children.append(radio)
-        try? Grid.setColumn(field, 1)
-        grid.children.append(field)
+        let grid = RequestParts.fieldRow(radio, field)
         if isAnswerable { keys.place(radio, in: grid, pick: choose) }
         let row = RequestCard.makeOptionRow(isAnswerable: isAnswerable, isPicked: isChosen, refreshers: &refreshers)
         row.child = grid
@@ -1173,7 +1060,7 @@ final class CodexQuestionCard {
                              steps: [ConversationQuestionStep]) -> UIElement {
         var buttons: [FrameworkElement] = []
         if step.canSkip {
-            let skip = ConversationStyle.grayButton(L10n.string("Skip")) { [weak self] in
+            let skip = RequestParts.button(L10n.string("Skip"), isPrimary: false) { [weak self] in
                 guard let self else { return }
                 self.typing.take()
                 self.input.skip(step)
@@ -1183,7 +1070,7 @@ final class CodexQuestionCard {
             buttons.append(skip)
         }
         if stepper.isLast {
-            let send = ConversationStyle.prominentButton(L10n.string("Send")) { [weak self] in self?.submit() }
+            let send = RequestParts.button(L10n.string("Send"), isPrimary: true) { [weak self] in self?.submit() }
             RequestCard.suppressFocusVisual(send)
             let waiting = WaitingButton(send)
             refreshers.append { [unowned self] in
@@ -1192,7 +1079,7 @@ final class CodexQuestionCard {
             }
             buttons.append(waiting.view)
         } else {
-            let next = ConversationStyle.prominentButton(L10n.string("Next")) { [weak self] in
+            let next = RequestParts.button(L10n.string("Next"), isPrimary: true) { [weak self] in
                 self?.goOnByKeys(from: step, steps: steps)
             }
             RequestCard.suppressFocusVisual(next)

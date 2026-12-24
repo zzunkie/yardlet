@@ -10,7 +10,7 @@ final class QuestionPreview {
     let view = Grid()
     private let options: StackPanel
     private let links: ConversationLinks
-    private let frame = Border()
+    private let frame = RequestParts.box()
     private let first = ColumnDefinition()
     private let second = ColumnDefinition()
     private var isNarrow = false
@@ -23,11 +23,6 @@ final class QuestionPreview {
     init(options: StackPanel, links: ConversationLinks) {
         self.options = options
         self.links = links
-        frame.background = WindowsTheme.elevated.brush
-        frame.borderBrush = WindowsTheme.separator.brush
-        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        frame.cornerRadius = ConversationStyle.corners(8)
-        frame.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
         frame.verticalAlignment = .top
         try? AutomationProperties.setName(frame, L10n.string("Preview"))
         view.columnDefinitions.append(first)

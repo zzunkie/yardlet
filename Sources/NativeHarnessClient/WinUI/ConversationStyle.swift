@@ -72,6 +72,8 @@ enum ConversationStyle {
     static let buttonFill = ThemeColor(light: .ink(0.07), dark: .paper(0.12))
     static let buttonFillOver = ThemeColor(light: .ink(0.10), dark: .paper(0.16))
     static let buttonFillPressed = ThemeColor(light: .ink(0.14), dark: .paper(0.20))
+    private static let primaryFillOver = ThemeColor(light: .rgba(0.20, 0.20, 0.20, 0.88), dark: .rgba(0.88, 0.88, 0.88, 0.88))
+    private static let primaryFillPressed = ThemeColor(light: .rgba(0.20, 0.20, 0.20, 0.8), dark: .rgba(0.88, 0.88, 0.88, 0.8))
     static var prominentForeground: ThemeColor { WindowsTheme.onAccent }
     static let clear = ThemeColor(light: .ink(0), dark: .paper(0))
 
@@ -195,11 +197,15 @@ enum ConversationStyle {
 
     static func grayButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
         let button = compactButton(title)
-        paint(button, prefix: "Button", fill: buttonFill, over: buttonFillOver, pressed: buttonFillPressed,
-              border: WindowsTheme.separator)
+        paintGray(button, prefix: "Button")
         try? AutomationProperties.setName(button, title)
         button.click.addHandler { _, _ in action() }
         return button
+    }
+
+    static func paintGray(_ button: ContentControl, prefix: String) {
+        paint(button, prefix: prefix, fill: buttonFill, over: buttonFillOver, pressed: buttonFillPressed,
+              border: WindowsTheme.separator)
     }
 
     static func prominentButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
@@ -211,17 +217,31 @@ enum ConversationStyle {
         return button
     }
 
+    static func primaryButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
+        let button = compactButton(title)
+        button.fontSize = calloutSize
+        button.fontWeight = UWP.FontWeight(weight: 500)
+        button.padding = Thickness(left: 8, top: 2, right: 8, bottom: 3)
+        paint(button, prefix: "Button", fill: WindowsTheme.primaryActionFill, over: primaryFillOver, pressed: primaryFillPressed,
+              foreground: WindowsTheme.primaryActionForeground, disabled: (WindowsTheme.subtleFill, WindowsTheme.tertiaryText))
+        try? AutomationProperties.setName(button, title)
+        button.click.addHandler { _, _ in action() }
+        return button
+    }
+
     private static func paint(_ button: ContentControl, prefix: String, state: String = "", fill: ThemeColor,
                               over: ThemeColor, pressed: ThemeColor, foreground: ThemeColor? = nil,
-                              border: ThemeColor? = nil) {
+                              border: ThemeColor? = nil, disabled: (fill: ThemeColor, foreground: ThemeColor)? = nil) {
         let resources = button.resources!
         let stroke = border ?? clear
-        let states: [(String, ThemeColor)] = [("", fill), ("PointerOver", over), ("Pressed", pressed), ("Disabled", fill)]
+        let states: [(String, ThemeColor)] = [("", fill), ("PointerOver", over), ("Pressed", pressed),
+                                             ("Disabled", disabled?.fill ?? fill)]
         for (suffix, color) in states {
             _ = resources.insert(prefix + "Background" + state + suffix, color.brush)
             _ = resources.insert(prefix + "BorderBrush" + state + suffix, stroke.brush)
             if let foreground {
-                _ = resources.insert(prefix + "Foreground" + state + suffix, foreground.brush)
+                let words = suffix == "Disabled" ? disabled?.foreground ?? foreground : foreground
+                _ = resources.insert(prefix + "Foreground" + state + suffix, words.brush)
             }
         }
         button.background = fill.brush

@@ -1,0 +1,161 @@
+import UWP
+import WinUI
+
+@MainActor
+enum RequestParts {
+    enum Look { case waiting, answered, plain }
+
+    static func dress(_ view: Border, as look: Look) {
+        let isWaiting = look == .waiting, isAnswered = look == .answered
+        let line: Double = isWaiting ? 1 : 0, side: Double = isAnswered ? 16 : 0, end: Double = isAnswered ? 12 : 0
+        view.background = isWaiting ? WindowsTheme.requestPanelFill.brush : isAnswered ? WindowsTheme.subtleFill.brush : nil
+        view.borderBrush = isWaiting ? WindowsTheme.strongSeparator.brush : nil
+        view.borderThickness = Thickness(left: line, top: line, right: line, bottom: line)
+        view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        view.padding = Thickness(left: side, top: end, right: side, bottom: end)
+    }
+
+    static func outcomeLine(_ glyph: String, _ words: String) -> Grid {
+        let label = ConversationStyle.text(words, size: ConversationStyle.calloutSize, tone: .secondary, wraps: false)
+        let mark = ConversationStyle.icon(glyph, size: 13)
+        let line = ConversationStyle.marked(mark, label, spacing: 6)
+        mark.verticalAlignment = .center
+        return line
+    }
+
+    static func box(_ content: UIElement? = nil, isOnPanel: Bool = true, side: Double = 12) -> Border {
+        let box = Border()
+        box.background = (isOnPanel ? WindowsTheme.elevated : WindowsTheme.subtleFill).brush
+        box.cornerRadius = ConversationStyle.corners(8)
+        if isOnPanel {
+            box.borderBrush = WindowsTheme.separator.brush
+            box.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        }
+        box.padding = Thickness(left: side, top: 12, right: side, bottom: 12)
+        box.child = content
+        return box
+    }
+
+    static func code(_ words: String) -> Border {
+        let block = ConversationStyle.text(words, size: ConversationStyle.smallCodeSize)
+        block.fontFamily = ConversationStyle.codeFont()
+        return box(block)
+    }
+
+    static func button(_ title: String, key: String? = nil, isPrimary: Bool, action: @escaping @MainActor () -> Void) -> Button {
+        let button = isPrimary ? ConversationStyle.primaryButton(title, action: action)
+            : ConversationStyle.grayButton(title, action: action)
+        if !isPrimary { size(button) }
+        button.content = label(title, key: key, isPrimary: isPrimary)
+        try? ToolTipService.setToolTip(button, key.map { "\(title) (\($0))" } ?? title)
+        return button
+    }
+
+    static func size(_ button: ContentControl) {
+        button.fontSize = ConversationStyle.calloutSize
+        button.minHeight = 24
+        button.padding = Thickness(left: 8, top: 2, right: 8, bottom: 3)
+        button.cornerRadius = ConversationStyle.corners(6)
+    }
+
+    private static let keyLineOnPrimary = ThemeColor(light: .paper(0.3), dark: .rgba(0.12, 0.12, 0.12, 0.3))
+
+    private static func label(_ title: String, key: String?, isPrimary: Bool) -> FrameworkElement {
+        let words = TextBlock()
+        words.text = title
+        words.textTrimming = .characterEllipsis
+        words.verticalAlignment = .center
+        guard let key else { return words }
+        let keyWords = TextBlock()
+        keyWords.text = key
+        keyWords.fontSize = ConversationStyle.captionSize
+        keyWords.fontWeight = UWP.FontWeight(weight: 500)
+        let cap = Border()
+        cap.child = keyWords
+        cap.cornerRadius = ConversationStyle.corners(4)
+        cap.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        cap.borderBrush = (isPrimary ? keyLineOnPrimary : WindowsTheme.tertiaryText).brush
+        cap.padding = Thickness(left: 4, top: 0, right: 4, bottom: 0)
+        cap.verticalAlignment = .center
+        cap.opacity = 0.85
+        let row = Grid()
+        row.columnSpacing = 8
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
+        try? Grid.setColumn(cap, 1)
+        row.children.append(words)
+        row.children.append(cap)
+        return row
+    }
+
+    static func styleField(_ field: WinUI.Control) {
+        let resources = field.resources
+        for state in ["", "PointerOver", "Focused", "Disabled"] {
+            let line = state == "Focused" ? WindowsTheme.composerFocusBorder : WindowsTheme.strongSeparator
+            _ = resources?.insert("TextControlBackground" + state, WindowsTheme.input.brush)
+            _ = resources?.insert("TextControlBorderBrush" + state, line.brush)
+            _ = resources?.insert("TextControlPlaceholderForeground" + state, WindowsTheme.tertiaryText.brush)
+        }
+        field.background = WindowsTheme.input.brush
+        field.borderBrush = WindowsTheme.strongSeparator.brush
+        field.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        field.cornerRadius = ConversationStyle.corners(8)
+        field.padding = Thickness(left: 11, top: 7, right: 11, bottom: 7)
+        field.fontSize = ConversationStyle.calloutSize
+        field.minHeight = 0
+    }
+
+    static func fieldRow(_ mark: WinUI.Control, _ field: WinUI.Control) -> Grid {
+        ComposerParts.styleBare(field)
+        field.fontSize = ConversationStyle.calloutSize
+        field.minHeight = 0
+        field.margin = Thickness(left: -8, top: 7, right: 0, bottom: 7)
+        let row = ConversationStyle.marked(mark, field, spacing: 8)
+        field.verticalAlignment = .top
+        return row
+    }
+
+    static func optionLabel(_ option: PermissionQuestionOption) -> (view: StackPanel, title: TextBlock) {
+        let title = ConversationStyle.text(option.label, size: ConversationStyle.calloutSize, selectable: false)
+        let label = StackPanel()
+        label.spacing = 3
+        label.margin = Thickness(left: 0, top: 0, right: 0, bottom: 7)
+        label.children.append(title)
+        if let description = option.description, !description.isEmpty {
+            label.children.append(ConversationStyle.text(description, size: ConversationStyle.captionSize, tone: .secondary,
+                                                         selectable: false))
+        }
+        return (label, title)
+    }
+
+    static func questionSummary(_ steps: [ConversationQuestionStep], answers: [String: ConversationQuestionAnswer]?,
+                                links: ConversationLinks = ConversationLinks()) -> StackPanel {
+        let list = StackPanel()
+        list.spacing = 12
+        for step in steps {
+            let block = StackPanel()
+            block.spacing = 4
+            block.children.append(ConversationStyle.text(step.text ?? step.header ?? L10n.string("Question"),
+                                                         size: ConversationStyle.captionSize, tone: .secondary))
+            if let answers { block.children.append(answerLine(answers[step.id], isSecret: step.isSecret)) }
+            if let preview = step.preview(for: answers?[step.id]) {
+                let preview = box(MarkdownView.element(preview, links: links))
+                preview.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
+                block.children.append(preview)
+            }
+            list.children.append(block)
+        }
+        return list
+    }
+
+    private static func answerLine(_ answer: ConversationQuestionAnswer?, isSecret: Bool) -> Grid {
+        let given = answer.flatMap { $0.values.isEmpty ? nil : $0.text(isSecret: isSecret) }
+        let words = ConversationStyle.text(given ?? L10n.string("Not answered"), size: ConversationStyle.calloutSize,
+                                           tone: given == nil ? .secondary : .primary)
+        if given != nil { words.fontWeight = UWP.FontWeight(weight: 500) }
+        let mark = ConversationStyle.icon(given == nil ? "\u{E738}" : ConversationStyle.Glyph.check, size: 12,
+                                          brush: (given == nil ? WindowsTheme.secondaryText : WindowsTheme.accent).brush)
+        let line = ConversationStyle.marked(mark, words, spacing: 6)
+        mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
+        return line
+    }
+}
