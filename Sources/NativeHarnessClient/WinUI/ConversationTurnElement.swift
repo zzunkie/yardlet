@@ -498,6 +498,7 @@ final class ConversationTurnElement {
             let hasFailure = ConversationWorkDisclosure.groupHasFailure(live.items)
             if liveActivity != live.activity || !fold.shows(live.items, opensItself: hasFailure) {
                 let startsOpen = ConversationWorkDisclosure.liveLineStartsOpen(live.items, choice: choices.choice(key))
+                fold.surround(with: live)
                 fold.show(live.items, context: context, source: ConversationWorkLines.LiveFace(live, context: context),
                           opensItself: hasFailure, startsOpen: startsOpen, head: head)
             }

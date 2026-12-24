@@ -13,6 +13,7 @@ struct ConversationLineContext {
     var loadDetail: (@MainActor (String) -> Void)?
     var output: CommandOutputBox?
     var made: ConversationWorkFold.MadeToggle?
+    var isLiveThought = false
 }
 
 @MainActor
@@ -216,7 +217,8 @@ enum ConversationWorkLines {
     }
 
     static func line(for item: ConversationItem, context: ConversationLineContext) -> UIElement? {
-        let startsOpen = ConversationWorkDisclosure.lineStartsOpen(item, choice: context.choices.choice(item.id))
+        let startsOpen = ConversationWorkDisclosure.lineStartsOpen(item, choice: context.choices.choice(item.id),
+                                                                   isLiveThought: context.isLiveThought)
         let choices = context.choices
         let record: @MainActor (Bool) -> Void = { open in choices.record(item.id, isOpen: open) }
         let output = context.output ?? CommandOutputBox(item)

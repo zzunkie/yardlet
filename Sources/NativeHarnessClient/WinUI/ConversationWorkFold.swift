@@ -32,6 +32,8 @@ final class ConversationWorkFold {
     private var items: [ConversationItem] = []
     private var context: ConversationLineContext
     private var cells: [Cell] = []
+    private var notes: ConversationLiveNotes?
+    private var liveThought: String?
 
     init(context: ConversationLineContext, spacing: Double, inset: Double) {
         self.context = context
@@ -81,6 +83,23 @@ final class ConversationWorkFold {
         apply()
     }
 
+    func surround(with live: ConversationLiveWork) {
+        liveThought = live.thoughtID
+        let notes = notes ?? makeNotes()
+        self.notes = notes
+        notes.show(live)
+    }
+
+    private func makeNotes() -> ConversationLiveNotes {
+        let notes = ConversationLiveNotes { [weak self] in
+            self?.toggle.isChecked = true
+            _ = try? self?.toggle.focus(.programmatic)
+        }
+        view.children.insertAt(0, notes.summary)
+        view.children.insertAt(2, notes.thought)
+        return notes
+    }
+
     private func toggled(_ open: Bool) {
         guard open != isOpen else { return }
         isOpen = open
@@ -90,6 +109,7 @@ final class ConversationWorkFold {
 
     private func apply() {
         paint(isOpen)
+        notes?.paint(isOpen: isOpen)
         if isOpen { draw() }
         frame.visibility = isOpen ? .visible : .collapsed
     }
@@ -153,6 +173,7 @@ final class ConversationWorkFold {
         var context = context
         context.output = output
         context.made = made
+        context.isLiveThought = item.id == liveThought
         let line = ConversationWorkLines.line(for: item, context: context)
         let toggle = made.toggle
         made.toggle = nil
