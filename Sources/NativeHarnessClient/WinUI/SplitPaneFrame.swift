@@ -15,7 +15,7 @@ final class SplitPaneFrame {
     let id: UUID
     let view = Grid()
     let header: TaskHeader
-    var onFocus: @MainActor () -> Void = {}
+    var onFocus: @MainActor (_ givesKeyboard: Bool) -> Void = { _ in }
     var onClose: @MainActor () -> Void = {}
     var onToggleMaximized: @MainActor () -> Void = {}
     weak var surface: TaskSurfacePane?
@@ -68,10 +68,10 @@ final class SplitPaneFrame {
         try? Grid.setRowSpan(wash, 2)
         view.children.append(wash)
         try? AutomationProperties.setName(view, L10n.string("Pane"))
-        view.pointerPressed.addHandler { [weak self] _, _ in self?.focusIfNeeded() }
+        view.pointerPressed.addHandler { [weak self] _, _ in self?.focusIfNeeded(givesKeyboard: true) }
         view.gettingFocus.addHandler { [weak self] _, args in
             guard let args, args.focusState == .pointer || (args.focusState == .keyboard && args.direction != .none) else { return }
-            self?.focusIfNeeded()
+            self?.focusIfNeeded(givesKeyboard: false)
         }
     }
 
@@ -134,9 +134,9 @@ final class SplitPaneFrame {
         header.show(nil)
     }
 
-    private func focusIfNeeded() {
+    private func focusIfNeeded(givesKeyboard: Bool) {
         guard drawing?.isFocused == false else { return }
-        onFocus()
+        onFocus(givesKeyboard)
     }
 
     private func makeBar() {

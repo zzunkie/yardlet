@@ -102,7 +102,7 @@ final class TaskComposer {
         let field = card.field
         field.loaded.addHandler { [weak self] _, _ in
             guard let self, self.place == .task else { return }
-            if !SidebarRowSteps.holdsKeyboard { _ = try? field.focus(.programmatic) }
+            if self.emphasis != .unfocused, !SidebarRowSteps.holdsKeyboard { self.focus() }
             self.log.write("ready")
         }
         field.textCompositionStarted.addHandler { [weak self] _, _ in self?.log.write("composition started") }

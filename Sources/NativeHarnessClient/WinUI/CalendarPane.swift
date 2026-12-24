@@ -103,6 +103,8 @@ final class CalendarPane {
         log.write("showing calendar")
     }
 
+    func focus() { _ = try? previous.focus(.programmatic) }
+
     func hide() {
         guard isShown else { return }
         isShown = false

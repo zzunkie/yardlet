@@ -77,6 +77,7 @@ final class MainWindow {
         }
     }
     private var isSplitShown = false
+    private var shownBody: UIElement?
     private var showsTasks: Bool { shown == .task || (isSplitShown && shown != .other) }
     private var showsHomeWorkspace: Bool { shown == .newTask && !isSplitShown }
     private var shownDetail: RemoteHostDetail? {
@@ -217,7 +218,7 @@ final class MainWindow {
         connectTabs()
         connectPanes()
         connectHistory()
-        chrome.body.child = surface.view
+        setBody(surface.view)
         chrome.footer.child = notices.view
         WindowChrome.styleContent(content)
         content.child = chrome.surface
@@ -347,6 +348,7 @@ final class MainWindow {
             leaveRemote()
             stopPicker()
             choose(id)
+            giveKeyboard()
             if reads { Task { await model.store.markRead(id: id) } }
         case let .split(id):
             leaveRemote()
@@ -355,6 +357,7 @@ final class MainWindow {
             showItem(splits.selection)
         case let .remoteTask(hostID, id):
             showRemoteTask(hostID, id: id)
+            giveKeyboard()
         case .settings:
             closeArchived()
             leaveRemote()
@@ -389,6 +392,7 @@ final class MainWindow {
             showOther((calendar ?? makeCalendar()).view)
         case let .personalAgent(identity):
             showAgent(identity)
+            giveKeyboard()
         }
     }
 
@@ -403,9 +407,11 @@ final class MainWindow {
         guard !isEnded, item != shownItem else { return }
         switch item {
         case let .session(id): show(.task(id))
-        case let .remoteTask(ref) where hostDetail(ref.hostID) != nil: showRemoteTask(ref.hostID, id: ref.taskID)
-        case .split: showSplit()
-        case let .personalAgent(identity) where agents != nil: showAgent(identity)
+        case let .remoteTask(ref) where hostDetail(ref.hostID) != nil: show(.remoteTask(ref.hostID, ref.taskID))
+        case .split:
+            showSplit()
+            giveKeyboard()
+        case let .personalAgent(identity) where agents != nil: show(.personalAgent(identity))
         case .home, .personalAgent, .remoteTask: showHome()
         }
     }
@@ -520,9 +526,11 @@ final class MainWindow {
 
     private func connectPanes() {
         panes.area.onResize = { [weak self] path, fractions in self?.splits.resize(at: path, fractions: fractions) }
-        panes.onFocus = { [weak self] id in
-            self?.splits.focusPane(id)
-            self?.followPanes()
+        panes.onFocus = { [weak self] id, givesKeyboard in
+            guard let self, self.splits.activeSplit != nil else { return }
+            self.splits.focusPane(id)
+            self.showSplit()
+            if givesKeyboard { self.giveKeyboard() }
         }
         panes.makeGuest = { [weak self] in self?.makeGuest($0) }
         panes.onClose = { [weak self] in self?.closePane($0) }
@@ -588,7 +596,20 @@ final class MainWindow {
         case .newTask: newTask?.focus()
         case .agent: agentScreen?.focus()
         case .remote: shownDetail?.focus()
-        case .other: break
+        case .other: focusPage()
+        }
+    }
+
+    private func focusPage() {
+        if let settings, settings.view.isLoaded { return settings.focusSearch() }
+        if isShowingMail { mail?.focusSearch() } else if isShowingCalendar { calendar?.focus() } else { column?.page?.focus() }
+    }
+
+    private func giveKeyboard() {
+        Task { @MainActor [weak self] in
+            guard let self, !self.isEnded, self.isSplitShown || self.shown == .task || self.shown == .remote,
+                  !SidebarRowSteps.holdsKeyboard else { return }
+            self.focusShownPane()
         }
     }
 
@@ -937,7 +958,10 @@ final class MainWindow {
     private func setBody(_ element: UIElement) {
         isSplitShown = element === panes.area.view
         if !isSplitShown { panes.leaveGuests() }
-        chrome?.body.child = element
+        if element !== shownBody {
+            shownBody = element
+            chrome?.body.child = element
+        }
         placePaneHeaders()
         showMail(element === mail?.view)
         showCalendar(element === calendar?.view)

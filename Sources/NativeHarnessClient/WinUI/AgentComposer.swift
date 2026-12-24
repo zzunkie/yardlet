@@ -73,6 +73,9 @@ final class AgentComposer {
         for control in [stop, ring, sendButton] as [FrameworkElement] { card.trailing.children.append(control) }
 
         ComposerKeys.prepare(card.field, send: { [weak self] in self?.send() })
+        card.field.loaded.addHandler { [weak self] _, _ in
+            if let self, self.card.emphasis == .focused, !SidebarRowSteps.holdsKeyboard { self.focus() }
+        }
         card.field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         typing.keep = { [weak self] in self?.typed() }
         card.field.paste.addHandler { [weak self] _, args in self?.paste(args) }

@@ -10,7 +10,7 @@ final class SplitTaskPanes {
     }
 
     let area = SplitAreaView()
-    var onFocus: @MainActor (UUID) -> Void = { _ in }
+    var onFocus: @MainActor (UUID, _ givesKeyboard: Bool) -> Void = { _, _ in }
     var onClose: @MainActor (UUID) -> Void = { _ in }
     var onToggleMaximized: @MainActor (UUID) -> Void = { _ in }
     var drag: TaskDrag?
@@ -108,6 +108,7 @@ final class SplitTaskPanes {
         drawing = next
         let taken = assign(panes)
         invite(panes, of: split)
+        for (id, surface) in taken { surface.emphasis = emphasis(of: id) }
         let wanted: [UUID: UIElement] = Dictionary(uniqueKeysWithValues: panes.compactMap { pane in
             if let surface = taken[pane.id] { return (pane.id, surface.view) }
             if let guest = placed[pane.id] { return (pane.id, guest.view) }
@@ -130,7 +131,6 @@ final class SplitTaskPanes {
         if let focused = taken[split.focusedPaneID] { current = focused }
         enterGuests()
         for pane in panes {
-            taken[pane.id]?.emphasis = emphasis(of: pane.id)
             guard let id = pane.sessionID, let surface = taken[pane.id] else { continue }
             if moved.contains(pane.id) || surface.sessionID != id || surface.isResting || before == nil { surface.show(id) }
         }
@@ -151,8 +151,8 @@ final class SplitTaskPanes {
     private func enterGuests() {
         for (id, guest) in placed {
             guard let frame = frames[id] else { continue }
-            guest.enter(frame)
             guest.emphasize(emphasis(of: id))
+            guest.enter(frame)
         }
         focusedGuest?.chosen()
     }
@@ -199,7 +199,7 @@ final class SplitTaskPanes {
 
     private func makeFrame(_ id: UUID) -> SplitPaneFrame {
         let frame = SplitPaneFrame(id: id, header: makeHeader())
-        frame.onFocus = { [weak self] in self?.onFocus(id) }
+        frame.onFocus = { [weak self] in self?.onFocus(id, $0) }
         frame.onClose = { [weak self] in self?.onClose(id) }
         frame.onToggleMaximized = { [weak self] in self?.onToggleMaximized(id) }
         if let drag { frame.offer(drag) { [weak self] in self?.dragStart(of: id) } }
