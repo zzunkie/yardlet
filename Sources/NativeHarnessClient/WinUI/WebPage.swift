@@ -339,6 +339,7 @@ final class WebPage {
 extension WebPage {
     private func navigate(_ core: CoreWebView2, to address: String) {
         guard BrowserURLPolicy.isAllowed(address) else { return tell(.navigationBlocked(tab: tab, url: address)) }
+        dismissDialog()
         do {
             try core.navigate(address)
         } catch {
@@ -347,6 +348,7 @@ extension WebPage {
     }
 
     private func navigate(_ core: CoreWebView2, _ action: BrowserNavigationAction) {
+        dismissDialog()
         switch action {
         case .back: try? core.goBack()
         case .forward: try? core.goForward()
@@ -502,12 +504,15 @@ extension WebPage {
 }
 
 extension WebPage {
+    private func dismissDialog() {
+        guard let dialog else { return }
+        self.dialog = nil
+        try? dialog.deferral?.complete()
+        tell(.javaScriptDialogReset(tab: tab))
+    }
+
     private func forgetQuestions() {
-        if let dialog {
-            self.dialog = nil
-            try? dialog.deferral?.complete()
-            tell(.javaScriptDialogReset(tab: tab))
-        }
+        dismissDialog()
         let asked = permissions
         permissions = []
         for (index, permission) in asked.enumerated() {
