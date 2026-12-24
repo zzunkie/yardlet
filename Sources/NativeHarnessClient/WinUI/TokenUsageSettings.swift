@@ -262,7 +262,7 @@ final class TokenUsageSettings {
             mark.width = 9
             mark.height = 9
             mark.cornerRadius = ConversationStyle.corners(2)
-            mark.background = Self.color(kind).brush
+            mark.background = Self.colors[kind]?.brush
             mark.verticalAlignment = .center
             Self.place(ConversationStyle.row([mark, Self.value(kind.title)], spacing: 8), row: row, column: 0, in: table)
             let tokens = kind.tokens(in: amount)
@@ -358,12 +358,14 @@ final class TokenUsageSettings {
         for (index, part) in parts.enumerated() {
             let fill = Border()
             fill.minWidth = 2
-            fill.background = color(part.0).brush
+            fill.background = colors[part.0]?.brush
             try? Grid.setColumn(fill, Int32(index))
             bar.children.append(fill)
         }
         return bar
     }
+
+    private static let colors = Dictionary(uniqueKeysWithValues: TokenUsageKind.allCases.map { ($0, color($0)) })
 
     private static func color(_ kind: TokenUsageKind) -> ThemeColor {
         func made(_ hex: Int) -> UWP.Color {
