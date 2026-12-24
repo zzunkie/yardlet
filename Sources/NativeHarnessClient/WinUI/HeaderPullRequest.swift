@@ -40,20 +40,16 @@ private extension UWP.Color {
 }
 
 @MainActor
-final class HeaderPullRequest {
+final class PullRequestPill {
     let view = Button()
     private let pill = Border()
     private let mark = ComposerParts.glyph("", size: 11)
     private let number = ComposerParts.label("", size: 12)
     private let checks = Ellipse()
-    private let read: @MainActor (UUID) -> TaskPullRequest?
-    private var task: UUID?
-    private var reads = 0
     private var badge: TaskPullRequestBadge?
     private static let height: Double = 20
 
-    init(read: @escaping @MainActor (UUID) -> TaskPullRequest?) {
-        self.read = read
+    init(open: @escaping @MainActor (URL) -> Void) {
         let words = StackPanel()
         words.orientation = .horizontal
         words.spacing = 4
@@ -72,11 +68,39 @@ final class HeaderPullRequest {
         view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         ComposerParts.styleFlat(view, radius: Self.height / 2)
         view.verticalAlignment = .center
-        view.visibility = .collapsed
         view.click.addHandler { [weak self] _, _ in
-            guard let url = self?.badge?.url else { return }
-            _ = WindowsBrowser.openLink(url)
+            if let url = self?.badge?.url { open(url) }
         }
+    }
+
+    func show(_ next: TaskPullRequestBadge) {
+        guard next != badge else { return }
+        badge = next
+        let colors = PullRequestTones.colors(next.tone)
+        pill.background = colors.fill.brush
+        mark.glyph = PullRequestTones.glyph(next.glyph)
+        mark.foreground = colors.text.brush
+        number.text = next.title
+        number.foreground = colors.text.brush
+        checks.visibility = next.checksTone == nil ? .collapsed : .visible
+        if let tone = next.checksTone { checks.fill = PullRequestTones.colors(tone).text.brush }
+        try? AutomationProperties.setName(view, next.accessibilityLabel)
+        try? AutomationProperties.setItemStatus(view, next.accessibilityValue)
+        try? ToolTipService.setToolTip(view, next.help)
+    }
+}
+
+@MainActor
+final class HeaderPullRequest {
+    var view: Button { pill.view }
+    private let pill = PullRequestPill { _ = WindowsBrowser.openLink($0) }
+    private let read: @MainActor (UUID) -> TaskPullRequest?
+    private var task: UUID?
+    private var reads = 0
+
+    init(read: @escaping @MainActor (UUID) -> TaskPullRequest?) {
+        self.read = read
+        view.visibility = .collapsed
     }
 
     var interactive: [FrameworkElement] { view.visibility == .visible ? [view] : [] }
@@ -106,20 +130,8 @@ final class HeaderPullRequest {
     }
 
     private func draw(_ next: TaskPullRequestBadge?) {
-        guard next != badge else { return }
-        badge = next
-        view.visibility = next == nil ? .collapsed : .visible
-        guard let next else { return }
-        let colors = PullRequestTones.colors(next.tone)
-        pill.background = colors.fill.brush
-        mark.glyph = PullRequestTones.glyph(next.glyph)
-        mark.foreground = colors.text.brush
-        number.text = next.title
-        number.foreground = colors.text.brush
-        checks.visibility = next.checksTone == nil ? .collapsed : .visible
-        if let tone = next.checksTone { checks.fill = PullRequestTones.colors(tone).text.brush }
-        try? AutomationProperties.setName(view, next.accessibilityLabel)
-        try? AutomationProperties.setItemStatus(view, next.accessibilityValue)
-        try? ToolTipService.setToolTip(view, next.help)
+        if let next { pill.show(next) }
+        let shown: Visibility = next == nil ? .collapsed : .visible
+        if view.visibility != shown { view.visibility = shown }
     }
 }

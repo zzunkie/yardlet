@@ -36,6 +36,7 @@ struct RailCards {
     var showAll: @MainActor (Bool) -> Void = { _ in }
     var requestCards: RailRequestCards?
     var browserPicture: RailBrowserPicture?
+    var pullRequestParts: RailPullRequestParts?
 
     static func isSame(_ kind: SessionRailCardKind, _ a: RailFeed.Reading, _ b: RailFeed.Reading) -> Bool {
         let (left, right) = (a.content, b.content)
@@ -50,7 +51,7 @@ struct RailCards {
         case .connectors: left.connectors == right.connectors
         case .progress: left.progress == right.progress
         case .outputs: left.outputs == right.outputs
-        case .changes: left.changes == right.changes
+        case .changes: RailPullRequestParts.drawn(left.changes) == RailPullRequestParts.drawn(right.changes)
         case .suggestions: left.suggestions == right.suggestions && a.suggestionProgress == b.suggestionProgress
         case .agents: left.agents == right.agents && a.isAttached == b.isAttached && a.stopping == b.stopping
         case .backgroundTasks:
@@ -434,10 +435,10 @@ struct RailCards {
                 list.children.append(line)
             }
         }
-        if let pullRequest = changes.pullRequest, let pullRequestActions = actions.pullRequest {
+        if let pullRequest = changes.pullRequest, let pullRequestActions = actions.pullRequest, let pullRequestParts {
             list.children.append(RailPullRequest(changes: changes, pullRequest: pullRequest, actions: pullRequestActions,
-                                                 openURL: actions.openURL, showsPassing: showsAll,
-                                                 showPassing: showAll).element())
+                                                 openURL: actions.openURL, parts: pullRequestParts, ticks: ticks,
+                                                 showsPassing: showsAll, showPassing: showAll).element())
         }
         return list
     }

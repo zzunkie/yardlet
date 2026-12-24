@@ -89,6 +89,8 @@ final class RailCard {
         drawn = reading
         if element == nil { ticks.clear() }
     }
+
+    func forget() { drawn = nil }
 }
 
 @MainActor

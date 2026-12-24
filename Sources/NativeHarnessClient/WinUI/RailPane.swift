@@ -26,6 +26,7 @@ final class RailPane {
     private var showsAll: Set<SessionRailCardKind> = []
     private let requestCards = RailRequestCards()
     private let browserPicture = RailBrowserPicture()
+    private let pullRequestParts = RailPullRequestParts()
     private var clock: (eachSecond: Bool, task: Task<Void, Never>)?
 
     init(preferences: SessionRailPreferenceStore, workspaces: TaskWorkspaceStore, log: QAEventLog,
@@ -76,6 +77,7 @@ final class RailPane {
             let card = cards[kind] ?? make(kind)
             let isFolded = folds.isFolded(kind)
             card.show(.init(rollup: content.rollup(kind), meter: content.meter(kind), isFolded: isFolded))
+            defer { if kind == .changes { pullRequestParts.showLoading(content.changes, glyph: RailPullRequest.Glyph.refresh) } }
             guard !isFolded, card.drawn.map({ !RailCards.isSame(kind, $0, reading) }) ?? true else { continue }
             if kind == .settings, actions.chips.holdsForMenu(), card.drawn != nil { continue }
             if kind == .preview { card.put(nil, drawing: nil) }
@@ -84,9 +86,12 @@ final class RailPane {
             body.showAll = { [weak self] in self?.showAll(kind, $0) }
             body.requestCards = requestCards
             body.browserPicture = browserPicture
+            body.pullRequestParts = pullRequestParts
             let held = kind == .agents ? requestCards.heldFocus : []
+            let place = kind == .changes ? pullRequestParts.leave() : nil
             card.put(body.element(kind), drawing: reading)
             for focus in held { focus.restore() }
+            if kind == .changes { pullRequestParts.restore(place) }
         }
         if !kinds.contains(.preview) || folds.isFolded(.preview) { browserPicture.hide() }
         if kinds != order {
@@ -104,7 +109,8 @@ final class RailPane {
 
     private func showAll(_ kind: SessionRailCardKind, _ all: Bool) {
         if all { showsAll.insert(kind) } else { showsAll.remove(kind) }
-        redraw(kind)
+        cards[kind]?.forget()
+        draw()
     }
 
     private func make(_ kind: SessionRailCardKind) -> RailCard {

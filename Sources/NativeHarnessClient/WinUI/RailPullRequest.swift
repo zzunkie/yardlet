@@ -14,7 +14,7 @@ struct RailPullRequestActions {
 
 @MainActor
 struct RailPullRequest {
-    private enum Glyph {
+    enum Glyph {
         static let passed = "\u{E73E}"
         static let failed = "\u{E711}"
         static let warning = "\u{E7BA}"
@@ -29,6 +29,8 @@ struct RailPullRequest {
     let pullRequest: TaskPullRequest
     let actions: RailPullRequestActions
     let openURL: @MainActor (URL) -> Void
+    let parts: RailPullRequestParts
+    let ticks: RailTicks
     let showsPassing: Bool
     let showPassing: @MainActor (Bool) -> Void
 
@@ -49,7 +51,7 @@ struct RailPullRequest {
         } else if let problem = state?.problem {
             list.children.append(wrapped(problem.message))
         } else if state?.isLoading == true {
-            list.children.append(ring())
+            list.children.append(RailPullRequestParts.ring())
         }
         if let error = state?.actionError {
             let label = wrapped(error, color: SidebarStyle.red)
@@ -61,21 +63,14 @@ struct RailPullRequest {
 
     private func header() -> UIElement {
         let detail = state?.detail
-        let badge = TaskPullRequestBadge(detail?.summary ?? pullRequest)
-        let url = badge.url, openURL = openURL
-        let facts = RailCards.words(badge.facts.joined(separator: " · "), color: WindowsTheme.secondaryText)
-        facts.maxWidth = 120
-        let link = RailCards.button(RailCards.row(RailCards.Glyph.pullRequest, badge.title, trailing: [facts]),
-                                    name: badge.accessibilityLabel, help: badge.help) { openURL(url) }
-        try? AutomationProperties.setItemStatus(link, badge.accessibilityValue)
+        let badge = TaskPullRequestBadge(detail?.summary ?? pullRequest), url = badge.url
+        let link = parts.link(badge, open: openURL)
+        link.horizontalAlignment = .left
         var copies = [RailCards.MenuEntry(L10n.string("Copy link")) { ConversationStyle.copy(url.absoluteString) }]
         if let head = detail?.headBranch {
             copies.append(RailCards.MenuEntry(L10n.string("Copy branch name")) { ConversationStyle.copy(head) })
         }
-        link.contextFlyout = RailCards.menu(copies)
-        let isLoading = state?.isLoading == true && detail != nil
-        let trailing: FrameworkElement = isLoading ? ring()
-            : RailCards.iconButton(Glyph.refresh, name: L10n.string("Refresh"), action: actions.refresh)
+        let trailing = parts.refresh(Glyph.refresh, action: actions.refresh)
         let line = Grid()
         line.columnSpacing = 8
         SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
@@ -83,7 +78,9 @@ struct RailPullRequest {
         trailing.verticalAlignment = .center
         try? Grid.setColumn(trailing, 1)
         line.children.append(trailing)
-        let list = RailCards.stack([line])
+        let list = RailCards.stack([line], spacing: 4)
+        list.background = SidebarStyle.clear
+        list.contextFlyout = RailCards.menu(copies)
         if let detail, !detail.title.isEmpty {
             let title = wrapped(detail.title, color: WindowsTheme.text)
             title.maxLines = 2
@@ -114,7 +111,7 @@ struct RailPullRequest {
 
     private func autoMerge(_ method: PullRequestDetail.MergeMethod) -> UIElement {
         let request = actions.requestMerge
-        let off = RailCards.textButton(L10n.string("Turn off")) { request(.disableAuto) }
+        let off = parts.keep(RailCards.textButton(L10n.string("Turn off")) { request(.disableAuto) }, at: .autoMerge)
         off.isEnabled = !isBusy
         return RailCards.row(Glyph.merge, RailCards.words(L10n.format("Auto-merge on · %@", method.title),
                                                         color: WindowsTheme.secondaryText), trailing: [off])
@@ -127,9 +124,11 @@ struct RailPullRequest {
         for check in shown { list.children.append(row(check)) }
         let hidden = detail.checks.count - shown.count, showPassing = showPassing
         if hidden > 0 {
-            list.children.append(RailCards.textButton(L10n.format("Show %lld passing checks", Int64(hidden))) { showPassing(true) })
+            let show = RailCards.textButton(L10n.format("Show %lld passing checks", Int64(hidden))) { showPassing(true) }
+            list.children.append(parts.keep(show, at: .passing))
         } else if showsPassing {
-            list.children.append(RailCards.textButton(L10n.string("Hide passing checks")) { showPassing(false) })
+            let hide = RailCards.textButton(L10n.string("Hide passing checks")) { showPassing(false) }
+            list.children.append(parts.keep(hide, at: .passing))
         }
         return list
     }
@@ -166,7 +165,7 @@ struct RailPullRequest {
         if !entries.isEmpty {
             let more = RailCards.iconButton(Glyph.more, name: L10n.format("%@ actions", check.name), action: {})
             more.flyout = RailCards.menu(entries)
-            trailing.append(more)
+            trailing.append(parts.keep(more, at: .check(check.id)))
         }
         let line = RailCards.row(glyph, words, trailing: trailing)
         if let icon = line.children.first as? FontIcon { icon.foreground = color.brush }
@@ -179,30 +178,34 @@ struct RailPullRequest {
             }
         }
         guard let log else { return line }
-        return RailCards.stack([line, logView(log)], spacing: 4)
+        let list = RailCards.stack([line], spacing: 4)
+        placeLog(log, of: check, in: list)
+        return list
     }
 
-    private func logView(_ log: PullRequestDetailCenter.TaskState.Log) -> UIElement {
+    private func placeLog(_ log: PullRequestDetailCenter.TaskState.Log, of check: PullRequestDetail.Check, in list: StackPanel) {
         switch log {
         case .loading:
-            let ring = ring()
+            let ring = RailPullRequestParts.ring()
             ring.margin = Thickness(left: 24, top: 0, right: 0, bottom: 0)
-            return ring
+            list.children.append(ring)
         case let .failed(message):
             let label = wrapped(message)
             label.margin = Thickness(left: 24, top: 0, right: 0, bottom: 0)
-            return label
+            list.children.append(label)
         case let .loaded(text):
-            let words = wrapped(text.isEmpty ? L10n.string("No failed steps were logged.") : text, color: WindowsTheme.text)
-            words.fontFamily = ConversationStyle.codeFont()
-            words.fontSize = CodeFont.shared.size(11)
-            words.isTextSelectionEnabled = true
-            words.margin = Thickness(left: 8, top: 8, right: 8, bottom: 8)
-            let scroller = ScrollViewer()
-            scroller.maxHeight = 160
-            scroller.verticalScrollBarVisibility = .auto
-            scroller.content = words
-            return filled(scroller, radius: 6)
+            parts.placeLog(text, of: check.id, in: list) {
+                let words = wrapped(text.isEmpty ? L10n.string("No failed steps were logged.") : text, color: WindowsTheme.text)
+                words.fontFamily = ConversationStyle.codeFont()
+                words.fontSize = CodeFont.shared.size(11)
+                words.isTextSelectionEnabled = true
+                words.margin = Thickness(left: 8, top: 8, right: 8, bottom: 8)
+                let scroller = ScrollViewer()
+                scroller.maxHeight = 160
+                scroller.verticalScrollBarVisibility = .auto
+                scroller.content = words
+                return (filled(scroller, radius: 6), scroller)
+            }
         }
     }
 
@@ -230,19 +233,25 @@ struct RailPullRequest {
                 actions.draftFix(PullRequestAutoFixPolicy.draft(for: detail, logs: logs))
             }
             try? ToolTipService.setToolTip(fix, L10n.string("Put a request to fix the failing checks in the composer"))
-            buttons.append(fix)
+            buttons.append(parts.keep(fix, at: .fix))
         }
         if failed.contains(where: { $0.runID != nil }) {
             let rerun = ConversationStyle.grayButton(L10n.string("Re-run failed")) { actions.rerunFailed(failed) }
             rerun.isEnabled = !isBusy
             try? ToolTipService.setToolTip(rerun, L10n.string("Re-run failed checks"))
-            buttons.append(rerun)
+            buttons.append(parts.keep(rerun, at: .rerun))
         }
-        let merge = ConversationStyle.grayButton(L10n.string("Merge"), action: {})
+        let merge = parts.keep(ComposerParts.control(title: L10n.string("Merge"), chevron: true), at: .merge)
         merge.flyout = mergeMenu(detail)
         merge.isEnabled = !isBusy
-        buttons.append(merge)
-        return ConversationStyle.row(buttons, spacing: 8)
+        merge.opacity = isBusy ? 0.5 : 1
+        let line = Grid()
+        line.columnSpacing = 8
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
+        line.children.append(ConversationStyle.row(buttons, spacing: 8))
+        try? Grid.setColumn(merge, 1)
+        line.children.append(merge)
+        return line
     }
 
     private func mergeMenu(_ detail: PullRequestDetail) -> MenuFlyout {
@@ -287,13 +296,16 @@ struct RailPullRequest {
             guard let toggle = sender as? ToggleSwitch, toggle.isOn != isOn else { return }
             set(toggle.isOn)
         }
-        let line = RailCards.row(nil, RailCards.words(title), trailing: [toggle])
+        let line = RailCards.row(nil, RailCards.words(title), trailing: [parts.keep(toggle, at: .autoFix)])
         try? ToolTipService.setToolTip(line, L10n.string(
             "Sends the task a message to fix the checks when they fail, once per failure, while Yardlet is open."))
         let list = RailCards.stack([line])
         if isOn, let sent = changes.autoFix?.lastSentAt {
-            let words = L10n.format("Last sent %@", RelativeTime.ago(sent, relativeTo: Date(), named: true))
-            list.children.append(RailCards.words(words, color: WindowsTheme.tertiaryText))
+            let label = RailCards.words("", color: WindowsTheme.tertiaryText)
+            let update = { label.text = L10n.format("Last sent %@", RelativeTime.ago(sent, relativeTo: Date(), named: true)) }
+            update()
+            ticks.add(eachSecond: false, update)
+            list.children.append(label)
         }
         return list
     }
@@ -326,13 +338,5 @@ struct RailPullRequest {
         box.cornerRadius = ConversationStyle.corners(radius)
         box.child = child
         return box
-    }
-
-    private func ring() -> ProgressRing {
-        let ring = ProgressRing()
-        ring.width = 14
-        ring.height = 14
-        ring.horizontalAlignment = .left
-        return ring
     }
 }
