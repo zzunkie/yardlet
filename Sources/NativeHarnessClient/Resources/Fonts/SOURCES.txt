@@ -1,0 +1,3 @@
+CascadiaMono.ttf is Cascadia Mono 2407.24, unchanged, from https://github.com/microsoft/terminal/tree/main/res/fonts
+(git blob f6f62d49c328ee43696eafb11b25c41deedac35e). It is licensed under the SIL Open Font License 1.1, see
+CascadiaMono-LICENSE.txt. Only the Windows app contains it.

@@ -44,7 +44,7 @@ let simulatorHost = true
 let simulatorHost = false
 #endif
 let macOSLayers = ["Views", "Browser", "Development", "Platform/macOS", "NativeHarnessClientApp.swift", "Resources/Mermaid"]
-let windowsLayers = ["WinUI", "Platform/Windows"]
+let windowsLayers = ["WinUI", "Platform/Windows", "Resources/Fonts"]
 let linuxLayers = ["Platform/Linux"]
 let terminalLayers = ["Platform/Terminal"]
 let posixLayers = ["Platform/POSIX"]

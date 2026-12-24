@@ -27,7 +27,7 @@ enum ConversationStyle {
     static func lineHeight(_ size: Double) -> Double { (size * 4 / 3).rounded() }
     static func proseLineHeight(_ size: Double) -> Double { lineHeight(size) + proseLineSpacing }
 
-    static func codeFont() -> FontFamily { FontFamily("Cascadia Mono, Consolas") }
+    static func codeFont() -> FontFamily { FontFamily(WindowsCodeFont.standardFamilies) }
 
     static let orange = Tint(light: .rgb(1, 0.584, 0), dark: .rgb(1, 0.624, 0.039))
     static let red = Tint(light: .rgb(1, 0.231, 0.188), dark: .rgb(1, 0.271, 0.227))

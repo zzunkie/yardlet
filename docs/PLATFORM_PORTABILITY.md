@@ -375,7 +375,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   task, a mail link the mail app, and any other address, such as a script, stays plain words,
   `ConversationLinkPolicy`), lists, quotes, code blocks with their language, Copy and the Mac's colors
   (`TranscriptCodeSyntax`), tables as cards, whose columns share the conversation's width as the Mac's do
-  (`TranscriptTableWidths`) and scroll sideways when there are too many, and rules; code is in Cascadia Mono, or Consolas where it is missing. A message's
+  (`TranscriptTableWidths`) and scroll sideways when there are too many, and rules; code is in Cascadia Mono, or Consolas where it is missing.
+  The app brings the font's file (`Resources/Fonts`), because the installed one comes with Windows Terminal: an update of
+  Terminal moves it away, and XAML ends the app when a font it draws with is gone. A message's
   copy shows while the pointer is over it or the keyboard's focus is in it. A file's change opens to the Mac's diff box
   (`WinUI/FileChangeView.swift`). Pictures are drawn as the Mac draws them (`WinUI/ConversationImages.swift`): a sent
   message's images as squares above its bubble, and a call's pictures (`ConversationTool.pictures`: its own, then its
