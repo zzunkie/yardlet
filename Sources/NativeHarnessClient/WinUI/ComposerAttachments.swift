@@ -169,17 +169,28 @@ final class ComposerAttachments {
     }
 
     func paste(_ args: TextControlPasteEventArgs?) {
-        guard let target = target(), target.policy.showsMentionControl,
+        guard let attach = receiver("pasted"),
               let clipboard = WindowsClipboard.attachment(window: windowHandle()) else { return }
         args?.handled = true
-        if case let .files(urls) = clipboard {
-            target.draft.attachFiles(urls, policy: target.policy)
-            log.write("pasted files: \(urls.map(\.lastPathComponent).joined(separator: ", "))")
-        } else if let png = clipboard.png {
-            let attaching = target.draft.attachPastedImage(policy: target.policy, png: png)
-            Task { [log] in
-                await attaching?.value
-                log.write("pasted image: \(target.draft.attachments.count) attached")
+        attach(clipboard)
+    }
+
+    func takeDrops(on card: ComposerCard) {
+        card.drop.receiver = { [weak self] in self?.receiver("dropped") }
+    }
+
+    private func receiver(_ how: String) -> ComposerDrop.Receiver? {
+        guard let (draft, policy) = target(), policy.showsMentionControl else { return nil }
+        return { [log] input in
+            if case let .files(urls) = input {
+                draft.attachFiles(urls, policy: policy)
+                log.write("\(how) files: \(urls.map(\.lastPathComponent).joined(separator: ", "))")
+            } else if let png = input.png {
+                let attaching = draft.attachPastedImage(policy: policy, png: png)
+                Task {
+                    await attaching?.value
+                    log.write("\(how) image: \(draft.attachments.count) attached")
+                }
             }
         }
     }

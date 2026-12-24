@@ -8,7 +8,12 @@ struct WindowsPixels: Sendable {
     let height: Int
 
     nonisolated(nonsending) static func upright(_ picture: Data) async throws -> WindowsPixels? {
-        guard !picture.isEmpty, let decoder = try await BitmapDecoder.createAsync(WindowsStreams.stream(picture))?.get(),
+        guard !picture.isEmpty else { return nil }
+        return try await upright(in: WindowsStreams.stream(picture))
+    }
+
+    nonisolated(nonsending) static func upright(in stream: any IRandomAccessStream) async throws -> WindowsPixels? {
+        guard let decoder = try await BitmapDecoder.createAsync(stream)?.get(),
               let bytes = try await decoder.getPixelDataAsync(
                 .bgra8, .premultiplied, BitmapTransform(), .respectExifOrientation, .colorManageToSRgb)?.get()?
                 .detachPixelData() else { return nil }

@@ -168,6 +168,7 @@ final class RemoteNewTaskPane {
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
+        attachments.takeDrops(on: card)
         card.attachments.child = attachments.chipRow
         attachments.offersFolders = false
         attachments.target = { [weak self] in

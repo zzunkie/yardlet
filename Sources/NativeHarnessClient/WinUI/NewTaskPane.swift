@@ -166,6 +166,7 @@ final class NewTaskPane {
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
+        attachments.takeDrops(on: card)
         card.attachments.child = attachments.chipRow
         attachments.windowHandle = windowHandle
         attachments.target = { [weak self] in

@@ -134,6 +134,14 @@ final class WindowsPersonalAgentTests: XCTestCase {
         XCTAssertFalse(ahead.shouldRead(thread))
     }
 
+    func testAFileCarriesItsTypeFromItsName() {
+        let urls = ["plan.bmp", "sales.csv"].map { URL(fileURLWithPath: "C:/files/" + $0) }
+        let sources = AgentComposer.sources(urls)
+        XCTAssertEqual(sources.map(\.url), urls)
+        XCTAssertEqual(sources.map(\.declaredType), [FileTypes.mimeType(forExtension: "bmp"), "text/csv"])
+        XCTAssertEqual(sources.first?.declaredType?.hasPrefix("image/"), true)
+    }
+
     func testPicturesStandApartFromFiles() {
         let picture = PersonalAgentAttachment(fileID: "1", name: "desk.png", type: "file", mimeType: "image/png")
         let sheet = PersonalAgentAttachment(fileID: "2", name: "sales.csv", type: "file", mimeType: "text/csv")

@@ -237,6 +237,7 @@ final class ComposerCard {
     let leading = StackPanel()
     let trailing = StackPanel()
     let extras = StackPanel()
+    let drop: ComposerDrop
     private let notice = TextBlock()
     private let noticePanel = StackPanel()
     private let reportButton = HyperlinkButton()
@@ -272,6 +273,7 @@ final class ComposerCard {
 
     init(metrics: Metrics) {
         self.metrics = metrics
+        drop = ComposerDrop(on: view)
         view.children.append(shadow.view)
         halo.isHitTestVisible = false
         halo.margin = Thickness(left: -Self.haloWidth, top: -Self.haloWidth, right: -Self.haloWidth, bottom: -Self.haloWidth)
@@ -285,6 +287,7 @@ final class ComposerCard {
         frame.background = WindowsTheme.input.brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         view.children.append(frame)
+        drop.place(in: view)
         showFocus(false)
 
         for _ in 0..<7 {

@@ -74,6 +74,7 @@ final class AgentComposer {
         ComposerKeys.prepare(card.field, send: { [weak self] in self?.send() })
         card.field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         card.field.paste.addHandler { [weak self] _, args in self?.paste(args) }
+        card.drop.receiver = { [weak self] in self?.receiver() }
     }
 
     func show(_ agent: PersonalAgent?, _ conversation: PersonalAgentConversation?) {
@@ -250,13 +251,19 @@ final class AgentComposer {
     }
 
     private func paste(_ args: TextControlPasteEventArgs?) {
-        guard shown?.isLocked == false, shown?.allowsFiles == true, let target = center.fileTarget(),
-              let clipboard = WindowsClipboard.attachment(window: windowHandle()) else { return }
+        guard let attach = receiver(), let clipboard = WindowsClipboard.attachment(window: windowHandle()) else { return }
         args?.handled = true
-        if case let .files(urls) = clipboard {
-            attach(urls, to: target)
-        } else if let png = clipboard.png {
-            Task { await center.attachImage(to: target, encode: png) }
+        attach(clipboard)
+    }
+
+    private func receiver() -> ComposerDrop.Receiver? {
+        guard shown?.isLocked == false, shown?.allowsFiles == true, let target = center.fileTarget() else { return nil }
+        return { [weak self, center] input in
+            if case let .files(urls) = input {
+                self?.attach(urls, to: target)
+            } else if let png = input.png {
+                Task { await center.attachImage(to: target, encode: png) }
+            }
         }
     }
 
@@ -268,10 +275,12 @@ final class AgentComposer {
     }
 
     private func attach(_ urls: [URL], to target: PersonalAgentFileTarget) {
-        let sources = urls.map {
-            PersonalAgentFileSource(url: $0, declaredType: FileTypes.mimeType(forExtension: $0.pathExtension))
-        }
+        let sources = Self.sources(urls)
         Task { await center.attach(sources, to: target) }
+    }
+
+    nonisolated static func sources(_ urls: [URL]) -> [PersonalAgentFileSource] {
+        urls.map { PersonalAgentFileSource(url: $0, declaredType: FileTypes.mimeType(forExtension: $0.pathExtension)) }
     }
 
     private func editMessage() {

@@ -126,6 +126,7 @@ final class RemoteComposer {
             self?.act("connector", itemID: id.uuidString, value: on ? "on" : "off")
         }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
+        attachments.takeDrops(on: card)
         card.attachments.child = attachments.chipRow
         attachments.offersFolders = false
         attachments.target = { [weak self] in

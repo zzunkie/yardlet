@@ -140,6 +140,7 @@ final class TaskComposer {
         }
         attachments.onStartCommand = { [weak self] in self?.startCommand() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
+        attachments.takeDrops(on: card)
         field.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .back, self.card.field.text.isEmpty, self.leaveShellMode() else { return }
             args.handled = true
