@@ -23,6 +23,8 @@ struct ConversationTurnContext {
     var dockedPlanTurnID: String? = nil
     var suggestions: TaskSuggestionActions? = nil
     var agents: ConversationAgentActions? = nil
+    var shellRun: (@MainActor (UUID) -> ClaudeShellCommandRun?)? = nil
+    var keepEnd: @MainActor (() -> Void) -> Void = { $0() }
     var loadMoreItems: (@MainActor (String) -> Void)? = nil
     var links = ConversationLinks()
     var connectorViews: ConnectorViewHost?
@@ -65,6 +67,8 @@ final class ConversationTurnElement {
     private var drawnSuggestions: Set<String> = []
     private var agentCards: [String: ConversationAgentCard] = [:]
     private var drawnAgents: Set<String> = []
+    private var shellRows: [String: ShellCommandRow] = [:]
+    private var drawnShellRows: Set<String> = []
     private var findable: [String: FindableTexts] = [:]
     private var found: (query: String?, active: ConversationFindMatch?) = (nil, nil)
 
@@ -80,6 +84,7 @@ final class ConversationTurnElement {
             pieces.forget()
             liveShown = nil
             agentCards = [:]
+            shellRows = [:]
         }
         self.turn = turn
         self.context = context
@@ -96,6 +101,7 @@ final class ConversationTurnElement {
         heldFocus = []
         drawnSuggestions = []
         drawnAgents = []
+        drawnShellRows = []
         findable = [:]
         liveDetail = nil
         limitReset?.cancel()
@@ -151,6 +157,7 @@ final class ConversationTurnElement {
         heldFocus = []
         suggestionCards = suggestionCards.filter { drawnSuggestions.contains($0.key) }
         agentCards = agentCards.filter { drawnAgents.contains($0.key) }
+        shellRows = shellRows.filter { drawnShellRows.contains($0.key) }
         markFound()
         followTime()
     }
@@ -243,6 +250,8 @@ final class ConversationTurnElement {
             offer(.suggestions([item]))
         case let .subagent(subagent):
             show(subagent, of: item)
+        case let .shellCommand(message, entryID):
+            show(message, entryID: entryID, of: item)
         case let .proposedPlan(text, _):
             put("item:" + item.id, from: item) {
                 MarkdownView.element(text, dialect: TranscriptMarkdownDialect(messagesOf: context.harness),
@@ -263,6 +272,15 @@ final class ConversationTurnElement {
             agentCards[item.id] = card
             put(card.view)
         }
+    }
+
+    private func show(_ message: ClaudeBashMessage, entryID: UUID, of item: ConversationItem) {
+        drawnShellRows.insert(item.id)
+        let row = shellRows[item.id] ?? ShellCommandRow(message, entryID: entryID, run: context.shellRun, links: context.links,
+                                                        keepEnd: context.keepEnd)
+        row.update(message)
+        shellRows[item.id] = row
+        put(row.view)
     }
 
     private func offer(_ run: ConversationWorkGrouping.Run) {

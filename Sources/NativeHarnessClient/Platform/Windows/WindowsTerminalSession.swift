@@ -121,15 +121,27 @@ final class NativeTerminalSession: NativeSurfaceResource {
             actionError = L10n.string("The command was not sent because the shell prompt could not be confirmed.")
             return false
         }
+        let isBracketed = screen.terminal.bracketedPasteMode
+        guard let text = isBracketed ? command : Self.typed(command, in: launch.executable) else {
+            actionError = L10n.string(
+                "The command was not sent because it has characters this shell would take for keys, such as tabs.")
+            return false
+        }
         actionError = nil
-        send(Self.pasted(command, bracketed: screen.terminal.bracketedPasteMode) + "\r")
+        send(Self.pasted(text, bracketed: isBracketed) + "\r")
         return true
+    }
+
+    static func typed(_ command: String, in shell: String?) -> String? {
+        guard command.unicodeScalars.contains(where: PowerShellText.isKey) else { return command }
+        let name = shell.map { ExecutableLookup.current.programName(of: $0).lowercased() }
+        return name == "pwsh" || name == "powershell" ? "Invoke-Expression " + PowerShellText.typed(command) : nil
     }
 
     static func pasted(_ text: String, bracketed: Bool) -> String {
         let lines = text.trimmingCharacters(in: .newlines).replacingOccurrences(of: "\r\n", with: "\r")
             .replacingOccurrences(of: "\n", with: "\r")
-        guard bracketed, lines.contains("\r") else { return lines }
+        guard bracketed, lines.unicodeScalars.contains(where: { $0 == "\r" || PowerShellText.isKey($0) }) else { return lines }
         return "\u{1B}[200~" + lines + "\u{1B}[201~"
     }
 

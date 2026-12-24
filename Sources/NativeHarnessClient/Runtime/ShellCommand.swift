@@ -105,8 +105,6 @@ final class TaskShells {
     }
 
     private static func path(_ url: URL) -> String {
-        var path = url.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return path
+        ExecutableLookup.current.nativePath(url)
     }
 }

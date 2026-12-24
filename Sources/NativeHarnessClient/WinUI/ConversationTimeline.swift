@@ -53,6 +53,7 @@ final class ConversationTimeline {
     }
     var suggestions: TaskSuggestionActions? { didSet { actionsChanged = true } }
     var agents: ConversationAgentActions? { didSet { actionsChanged = true } }
+    var shellRun: (@MainActor (UUID) -> ClaudeShellCommandRun?)?
     var connectorViews: ConnectorViewHost?
     private var webImages = TranscriptWebImages()
     private var actionsChanged = false
@@ -368,6 +369,12 @@ final class ConversationTimeline {
         context.limitCardEntryID = presentation.limitCardEntryID
         context.suggestions = suggestions
         context.agents = agents
+        context.shellRun = shellRun
+        context.keepEnd = { [weak self] change in
+            let followsEnd = self?.isAtEnd == true
+            change()
+            if followsEnd { self?.scrollToEnd() }
+        }
         context.loadMoreItems = loadMoreItems
         context.links = placedLinks
         context.connectorViews = connectorViews

@@ -1690,6 +1690,7 @@
 "Enter a shell command" = "シェルコマンドを入力";
 "Run as a shell command" = "シェルコマンドとして実行";
 "Bash mode. Press Escape to return to chat." = "Bash モードです。Escape キーでチャットに戻ります。";
+"Shell mode. Press Escape to return to chat." = "シェルモードです。Esc キーでチャットに戻ります。";
 "Stop shell command" = "シェルコマンドを停止";
 "A shell command takes plain text only, so nothing was run. Remove the attachments." = "シェルコマンドはプレーンテキストのみを受け付けるため、何も実行されませんでした。添付ファイルを削除してください。";
 "Shell command: %@" = "シェルコマンド: %@";
@@ -3954,6 +3955,7 @@
 "Allow Terminal for this device in the host's Remote Connections settings." = "ホストのリモート接続設定で、このデバイスにターミナルを許可してください。";
 "The host's remote terminal limit has been reached. Close an unused terminal." = "ホストのリモートターミナルの上限に達しました。使っていないターミナルを閉じてください。";
 "The command was not sent because the shell prompt could not be confirmed." = "シェルプロンプトを確認できなかったため、コマンドを送信しませんでした。";
+"The command was not sent because it has characters this shell would take for keys, such as tabs." = "タブなど、このシェルがキー入力として扱う文字が含まれているため、コマンドを送信しませんでした。";
 "Restarting clears the terminal's output and stops any commands that are running." = "再起動するとターミナルの出力が消去され、実行中のコマンドは停止します。";
 "Closing this terminal stops any commands that are running." = "このターミナルを閉じると、実行中のコマンドは停止します。";
 "Closing these terminals stops any commands that are running." = "これらのターミナルを閉じると、実行中のコマンドは停止します。";

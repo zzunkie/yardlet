@@ -249,6 +249,11 @@ final class ComposerCard {
     private let grid = Grid()
     private let bottom = Grid()
     private var modelLabel: ComposerParts.ControlLabel?
+    private let metrics: Metrics
+    private let shellBadge = Border()
+    private var chatFont: FontFamily?
+    private(set) var isShellMode = false
+    private static let shellFontSize: Double = 13
 
     @MainActor struct Metrics {
         var text: Thickness
@@ -266,6 +271,7 @@ final class ComposerCard {
     }
 
     init(metrics: Metrics) {
+        self.metrics = metrics
         view.children.append(shadow.view)
         halo.isHitTestVisible = false
         halo.margin = Thickness(left: -Self.haloWidth, top: -Self.haloWidth, right: -Self.haloWidth, bottom: -Self.haloWidth)
@@ -301,6 +307,7 @@ final class ComposerCard {
         styleField(metrics)
         try? Grid.setRow(field, 3)
         grid.children.append(field)
+        makeShellBadge()
 
         notice.textWrapping = .wrap
         notice.isTextSelectionEnabled = true
@@ -364,8 +371,43 @@ final class ComposerCard {
         field.lostFocus.addHandler { [weak self] _, _ in self?.showFocus(false) }
     }
 
+    private func makeShellBadge() {
+        let words = ComposerParts.label("PowerShell", size: 12)
+        words.foreground = WindowsTheme.accentText.brush
+        shellBadge.child = words
+        shellBadge.background = WindowsTheme.subtleFill.brush
+        shellBadge.cornerRadius = ComposerParts.corners(9)
+        shellBadge.padding = Thickness(left: 7, top: 1, right: 7, bottom: 2)
+        shellBadge.margin = metrics.text
+        shellBadge.horizontalAlignment = .left
+        shellBadge.verticalAlignment = .top
+        shellBadge.visibility = .collapsed
+        try? ToolTipService.setToolTip(shellBadge, L10n.string("Run as a shell command"))
+        try? Grid.setRow(shellBadge, 3)
+        grid.children.append(shellBadge)
+    }
+
+    func show(isShellMode: Bool) {
+        guard isShellMode != self.isShellMode else { return }
+        self.isShellMode = isShellMode
+        shellBadge.visibility = isShellMode ? .visible : .collapsed
+        var margin = metrics.text
+        if isShellMode {
+            chatFont = field.fontFamily
+            field.fontFamily = ConversationStyle.codeFont()
+            try? shellBadge.measure(.init(width: .infinity, height: .infinity))
+            margin.left = Double(shellBadge.desiredSize.width).rounded(.up) - metrics.text.right + 7
+        } else if let chatFont {
+            field.fontFamily = chatFont
+        }
+        field.margin = margin
+        field.fontSize = isShellMode ? Self.shellFontSize : metrics.fontSize
+        showFocus(field.focusState != .unfocused)
+    }
+
     private func showFocus(_ isFocused: Bool) {
-        frame.borderBrush = (isFocused ? WindowsTheme.composerFocusBorder : WindowsTheme.separator).brush
+        frame.borderBrush = (isShellMode ? WindowsTheme.accent
+                             : isFocused ? WindowsTheme.composerFocusBorder : WindowsTheme.separator).brush
         shadow.isRaised = isFocused
         halo.visibility = isFocused ? .visible : .collapsed
     }

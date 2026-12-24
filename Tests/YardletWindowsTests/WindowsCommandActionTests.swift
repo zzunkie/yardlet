@@ -35,6 +35,11 @@ final class WindowsCommandActionTests: XCTestCase {
                        #"& 'bash.exe' -c 'echo \"a b\"'"#)
     }
 
+    func testATabInAScriptForGitBashIsNotTyped() {
+        XCTAssertEqual(command("cat <<'E'\n\tx\nE")?.text(bash: "bash.exe", terminal: "pwsh.exe"),
+                       "& 'bash.exe' -c ('cat <<''E''\n'+[char]9+'x\nE')")
+    }
+
     func testAPowerShellCommandRunsAsItIs() {
         XCTAssertEqual(command("ls | select -First 1", .powerShell)?.text(bash: nil, terminal: "pwsh.exe"),
                        "ls | select -First 1")
@@ -47,8 +52,8 @@ final class WindowsCommandActionTests: XCTestCase {
 
     func testGitBashGetsTheScriptWithItsQuotes() throws {
         guard let bash = WindowsGitBash.program() else { throw XCTSkip("Git Bash is not installed") }
-        let script = #"printf '%s|' "a \"b\" c" 'd''e' "\\x\\" "$((1 + 2))" it’s"#
-        let expected = #"a "b" c|de|\x\|3|it’s|"#
+        let script = #"printf '%s|' "a \"b\" c" 'd''e' "\\x\\" "$((1 + 2))" it’s"# + " 'x\ty'"
+        let expected = #"a "b" c|de|\x\|3|it’s|"# + "x\ty|"
         let lookup = ExecutableLookup.current
         for name in ["pwsh", "powershell"] {
             guard let shell = CLIInstallCatalog.windowsTool(

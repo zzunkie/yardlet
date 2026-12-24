@@ -1690,6 +1690,7 @@
 "Enter a shell command" = "输入 Shell 命令";
 "Run as a shell command" = "作为 Shell 命令运行";
 "Bash mode. Press Escape to return to chat." = "Bash 模式。按 Escape 键返回对话。";
+"Shell mode. Press Escape to return to chat." = "Shell 模式。按 Esc 键返回对话。";
 "Stop shell command" = "停止 Shell 命令";
 "A shell command takes plain text only, so nothing was run. Remove the attachments." = "Shell 命令仅支持纯文本，因此未执行任何操作。请移除附件。";
 "Shell command: %@" = "Shell 命令：%@";
@@ -3954,6 +3955,7 @@
 "Allow Terminal for this device in the host's Remote Connections settings." = "请在主机的“远程连接”设置中为此设备允许“终端”。";
 "The host's remote terminal limit has been reached. Close an unused terminal." = "已达到主机的远程终端数量上限。请关闭一个未使用的终端。";
 "The command was not sent because the shell prompt could not be confirmed." = "未能确认 Shell 提示符，因此未发送该命令。";
+"The command was not sent because it has characters this shell would take for keys, such as tabs." = "该命令包含会被此 Shell 当作按键的字符（例如制表符），因此未发送。";
 "Restarting clears the terminal's output and stops any commands that are running." = "重新启动会清除终端输出，并停止所有正在运行的命令。";
 "Closing this terminal stops any commands that are running." = "关闭此终端将停止所有正在运行的命令。";
 "Closing these terminals stops any commands that are running." = "关闭这些终端将停止所有正在运行的命令。";

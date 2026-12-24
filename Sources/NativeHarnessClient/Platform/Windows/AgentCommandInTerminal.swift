@@ -23,7 +23,7 @@ struct AgentCommandInTerminal: Equatable {
         guard needsBash else { return script }
         guard let bash else { return nil }
         let losesQuotes = ExecutableLookup.current.programName(of: terminal).lowercased() == "powershell"
-        return "& \(Self.literal(bash)) -c \(Self.literal(losesQuotes ? Self.keepingQuotes(script) : script))"
+        return "& \(PowerShellText.literal(bash)) -c \(PowerShellText.typed(losesQuotes ? Self.keepingQuotes(script) : script))"
     }
 
     private static func readsTheSameInPowerShell(_ script: String) -> Bool {
@@ -32,10 +32,6 @@ struct AgentCommandInTerminal: Equatable {
             guard let tool = call.split(separator: " ").first else { return true }
             return sharedTools.contains(String(tool)) && hasOnlyPlainWords(call)
         }
-    }
-
-    private static func literal(_ text: String) -> String {
-        "'" + text.map { "'\u{2018}\u{2019}\u{201A}\u{201B}".contains($0) ? "\($0)\($0)" : String($0) }.joined() + "'"
     }
 
     private static func keepingQuotes(_ text: String) -> String {

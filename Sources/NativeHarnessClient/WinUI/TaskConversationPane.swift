@@ -78,6 +78,7 @@ final class TaskConversationPane {
 
     private func connectTimeline(_ signIn: HarnessSignIn) {
         timeline.docksPlan = true
+        timeline.shellRun = { [model] in model.shellCommandRun(entryID: $0) }
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
         timeline.retry = { [weak self] turnID in self?.retry(turnID) }
         timeline.restoreRequest = { [weak self] draft in self?.restoreRequest(draft) }

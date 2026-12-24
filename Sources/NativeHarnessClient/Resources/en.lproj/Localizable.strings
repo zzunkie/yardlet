@@ -1755,6 +1755,7 @@
 "Enter a shell command" = "Enter a shell command";
 "Run as a shell command" = "Run as a shell command";
 "Bash mode. Press Escape to return to chat." = "Bash mode. Press Escape to return to chat.";
+"Shell mode. Press Escape to return to chat." = "Shell mode. Press Escape to return to chat.";
 "Stop shell command" = "Stop shell command";
 "A shell command takes plain text only, so nothing was run. Remove the attachments." = "A shell command takes plain text only, so nothing was run. Remove the attachments.";
 "Shell command: %@" = "Shell command: %@";
@@ -4129,6 +4130,7 @@
 "The host's remote terminal limit has been reached. Close an unused terminal." = "The host's remote terminal limit has been reached. Close an unused terminal.";
 
 "The command was not sent because the shell prompt could not be confirmed." = "The command was not sent because the shell prompt could not be confirmed.";
+"The command was not sent because it has characters this shell would take for keys, such as tabs." = "The command was not sent because it has characters this shell would take for keys, such as tabs.";
 
 "Restarting clears the terminal's output and stops any commands that are running." = "Restarting clears the terminal's output and stops any commands that are running.";
 

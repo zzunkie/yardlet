@@ -1690,6 +1690,7 @@
 "Enter a shell command" = "셸 명령 입력";
 "Run as a shell command" = "셸 명령으로 실행";
 "Bash mode. Press Escape to return to chat." = "Bash 모드입니다. Escape 키로 채팅으로 돌아갑니다.";
+"Shell mode. Press Escape to return to chat." = "셸 모드입니다. Esc 키를 누르면 채팅으로 돌아갑니다.";
 "Stop shell command" = "셸 명령 중지";
 "A shell command takes plain text only, so nothing was run. Remove the attachments." = "셸 명령은 일반 텍스트만 받으므로 실행하지 않았습니다. 첨부를 제거하세요.";
 "Shell command: %@" = "셸 명령: %@";
@@ -3954,6 +3955,7 @@
 "Allow Terminal for this device in the host's Remote Connections settings." = "호스트의 원격 연결 설정에서 이 기기의 터미널 권한을 켜 주세요.";
 "The host's remote terminal limit has been reached. Close an unused terminal." = "호스트에서 원격 터미널을 더 열 수 없습니다. 사용하지 않는 터미널을 닫아 주세요.";
 "The command was not sent because the shell prompt could not be confirmed." = "셸이 입력을 받을 수 있는지 확인하지 못해 명령을 보내지 않았습니다.";
+"The command was not sent because it has characters this shell would take for keys, such as tabs." = "명령에 탭처럼 이 셸이 키 입력으로 받아들이는 문자가 있어 보내지 않았습니다.";
 "Restarting clears the terminal's output and stops any commands that are running." = "터미널을 다시 시작하고 출력을 지웁니다. 실행 중인 명령이 있다면 종료됩니다.";
 "Closing this terminal stops any commands that are running." = "이 터미널에서 실행 중인 명령이 있다면 종료됩니다.";
 "Closing these terminals stops any commands that are running." = "이 터미널들에서 실행 중인 명령이 있다면 모두 종료됩니다.";

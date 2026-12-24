@@ -10,11 +10,13 @@ final class WindowsTerminalScreen: @MainActor TerminalDelegate {
     var onAnswer: ((ArraySlice<UInt8>) -> Void)?
     var onCopy: ((String) -> Void)?
     private(set) lazy var terminal = Terminal(
-        delegate: self, options: TerminalOptions(cols: columns, rows: rows, cursorStyle: .steadyBlock, scrollback: Self.scrollback))
+        delegate: self, options: TerminalOptions(cols: columns, rows: rows, cursorStyle: .steadyBlock, scrollback: scrollback))
+    private let scrollback: Int
     private let columns: Int
     private let rows: Int
 
-    init(size: WindowsPseudoConsole.Size) {
+    init(size: WindowsPseudoConsole.Size, scrollback: Int = WindowsTerminalScreen.scrollback) {
+        self.scrollback = scrollback
         columns = size.columns
         rows = size.rows
     }

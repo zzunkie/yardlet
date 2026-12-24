@@ -100,6 +100,19 @@ final class WindowsTerminalSessionTests: XCTestCase {
         XCTAssertEqual(NativeTerminalSession.pasted("dir\n", bracketed: true), "dir")
         XCTAssertEqual(NativeTerminalSession.pasted("a\r\nb\nc\n", bracketed: false), "a\rb\rc")
         XCTAssertEqual(NativeTerminalSession.pasted("a\nb", bracketed: true), "\u{1B}[200~a\rb\u{1B}[201~")
+        XCTAssertEqual(NativeTerminalSession.pasted("a\tb", bracketed: true), "\u{1B}[200~a\tb\u{1B}[201~")
+    }
+
+    @MainActor
+    func testATabIsNeverTypedAsAKey() {
+        XCTAssertEqual(NativeTerminalSession.typed("one\ntwo", in: nil), "one\ntwo")
+        for shell in [#"C:\Program Files\PowerShell\7\pwsh.exe"#, "powershell.exe"] {
+            XCTAssertEqual(NativeTerminalSession.typed("if (1) {\n\t'a'\n}", in: shell),
+                           "Invoke-Expression ('if (1) {\n'+[char]9+'''a''\n}')")
+        }
+        XCTAssertNil(NativeTerminalSession.typed("a\tb", in: Self.commandPrompt))
+        XCTAssertNil(NativeTerminalSession.typed("a\tb", in: nil))
+        XCTAssertEqual(Array(PowerShellText.literal("a'\u{301}b").unicodeScalars), Array("'a''\u{301}b'".unicodeScalars))
     }
 
     func testThePagerIsLeftToPowerShell() {

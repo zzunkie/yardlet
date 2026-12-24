@@ -143,6 +143,7 @@ final class WindowsPseudoConsole: @unchecked Sendable {
         var line = Array(WindowsCommandLine.joined([program] + arguments).utf16) + [0]
         var block = WindowsEnvironmentBlock.words(environment)
         var information = PROCESS_INFORMATION()
+        _ = SetConsoleCtrlHandler(nil, false)
         let started = program.withCString(encodedAs: UTF16.self) { application in
             folder.withCString(encodedAs: UTF16.self) { folder in
                 block.withUnsafeMutableBufferPointer { values in
