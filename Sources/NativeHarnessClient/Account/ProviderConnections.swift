@@ -72,7 +72,8 @@ struct ProviderConnection: Identifiable, Codable, Hashable, Sendable {
     }
 
     var environment: [String: String] {
-        guard let homePath else { return [:] }
+        let rules = PathRules.current
+        guard let homePath = homePath.map({ rules.isWindows ? rules.nativePath($0) : $0 }) else { return [:] }
         var values: [String: String]
         switch harness {
         case .codex: values = ["CODEX_HOME": homePath, "YARDLET_NATIVE_CODEX_HOME": homePath]
