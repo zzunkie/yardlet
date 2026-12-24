@@ -18,7 +18,9 @@ final class SplitTaskPanes {
     var makeGuest: @MainActor (PaneGuestID) -> PaneGuest? = { _ in nil }
     private(set) var drawing: Drawing?
     private(set) lazy var current = addSurface()
+    private static let keptTasks = 4
     private var surfaces: [TaskSurfacePane] = []
+    private var isPaused = false
     private var frames: [UUID: SplitPaneFrame] = [:]
     private var guests: [PaneGuestID: PaneGuest] = [:]
     private var placed: [UUID: PaneGuest] = [:]
@@ -62,11 +64,12 @@ final class SplitTaskPanes {
     }
 
     func setPaused(_ paused: Bool) {
+        isPaused = paused
         for surface in surfaces { surface.setPaused(paused) }
     }
 
     func windowChanged(isActive: Bool) {
-        for surface in surfaces { surface.windowChanged(isActive: isActive) }
+        for surface in surfaces where !surface.isResting { surface.windowChanged(isActive: isActive) }
     }
 
     func takePages() {
@@ -83,13 +86,28 @@ final class SplitTaskPanes {
 
     func showTask(_ id: SessionRecord.ID) -> TaskSurfacePane {
         release()
-        current = surfaces.first { $0.sessionID == id } ?? current
+        _ = current
+        let place = Self.place(of: id, among: surfaces.map(\.sessionID), limit: Self.keptTasks)
+        let next = place.map { surfaces[$0] } ?? addSurface()
+        surfaces.removeAll { $0 === next }
+        surfaces.append(next)
+        if next !== current { next.rail.takeSwitch(of: current.rail) }
+        current = next
         restOthers()
         return current
     }
 
+    static func place(of id: SessionRecord.ID, among tasks: [SessionRecord.ID?], limit: Int) -> Int? {
+        tasks.firstIndex(of: id) ?? tasks.firstIndex(of: nil) ?? (tasks.count < limit ? nil : 0)
+    }
+
+    func keepPlaces() {
+        for surface in surfaces where !surface.isResting { surface.timeline.rememberPlace() }
+    }
+
     func release() {
         guard drawing != nil else { return }
+        keepPlaces()
         leaveGuests()
         placed = [:]
         drawing = nil
@@ -175,6 +193,7 @@ final class SplitTaskPanes {
 
     private func addSurface() -> TaskSurfacePane {
         let surface = makeSurface()
+        if isPaused { surface.setPaused(true) }
         surfaces.append(surface)
         return surface
     }
@@ -194,6 +213,7 @@ final class SplitTaskPanes {
             taken[pane.id] = free.isEmpty ? addSurface() : free.removeFirst()
         }
         for surface in free { surface.rest() }
+        for surface in taken.values where surface.isResting { surface.rail.takeSwitch(of: current.rail) }
         return taken
     }
 

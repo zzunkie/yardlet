@@ -83,6 +83,10 @@ final class TaskSurfacePane {
     var view: Grid { terminal.view }
 
     func show(_ id: SessionRecord.ID) {
+        if isResting, id == sessionID {
+            log.write("showing a kept task")
+            composer.refreshFolder()
+        }
         isResting = false
         conversation.show(id)
         pauseConversations()
@@ -92,9 +96,15 @@ final class TaskSurfacePane {
     func rest() {
         guard !isResting else { return }
         isResting = true
+        for conversation in [conversation] + besides.map(\.conversation) {
+            conversation.timeline.rememberPlace()
+            conversation.composer.leaveTask()
+        }
+        railChips.leaveTask()
         pauseConversations()
+        sidePanel.show(nil)
         terminal.show(nil)
-        rail.setPaused(true)
+        rail.leaveTask()
     }
 
     func end() {

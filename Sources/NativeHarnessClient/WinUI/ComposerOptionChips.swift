@@ -36,7 +36,9 @@ final class ComposerOptionChips {
 
     private(set) var modelLabel: ComposerParts.ControlLabel?
 
-    func leaveTask() {
+    @discardableResult
+    func leaveTask() -> Bool {
+        let wasPreparing = isPreparing
         visit += 1
         isPreparing = false
         waitingKey = nil
@@ -44,6 +46,7 @@ final class ComposerOptionChips {
         startsAtEffort = false
         closeMenus()
         try? question?.hide()
+        return wasPreparing
     }
 
     func holdsForMenu() -> Bool {

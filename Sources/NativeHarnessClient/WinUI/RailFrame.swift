@@ -73,11 +73,20 @@ final class RailFrame {
         fit()
     }
 
+    func takeSwitch(of other: RailFrame) {
+        window.visibility.defaultShown = other.window.visibility.defaultShown
+    }
+
     func setPaused(_ paused: Bool) {
         guard paused != isPaused else { return }
         isPaused = paused
         pane.isPaused = paused
-        followTask()
+        if paused { followTask() } else { fit() }
+    }
+
+    func leaveTask() {
+        if let taskID { window.forget(taskID) }
+        setPaused(true)
     }
 
     func toggle() {

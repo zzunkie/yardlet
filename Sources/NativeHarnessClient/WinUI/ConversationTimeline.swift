@@ -100,7 +100,6 @@ final class ConversationTimeline {
     var historySelection: CodexHistorySearchSelection?
     var threadID: String?
     private var news = ConversationNews()
-    private var shownHistory: [String: CodexHistorySearchSelection] = [:]
     private var dockedPlanTurnID: String?
     var docksPlan = false
 
@@ -329,9 +328,9 @@ final class ConversationTimeline {
     private func showHistoryMatch(in presentation: ConversationPresentation, keepsPlace: Bool) -> Bool {
         guard let historySelection, let conversationID else { return false }
         let isSought = ConversationPlaces.shared.takesSoughtMatch(of: conversationID)
-        guard isSought || shownHistory[conversationID] != historySelection else { return false }
+        let isNew = ConversationPlaces.shared.takesNewMatch(historySelection, of: conversationID)
+        guard isSought || isNew else { return false }
         let keepsPlace = keepsPlace && !isSought
-        shownHistory[conversationID] = historySelection
         guard !keepsPlace, let rowID = presentation.firstHistoryMatch else { return false }
         show(turn: rowID, animated: false)
         try? view.updateLayout()
@@ -452,12 +451,10 @@ final class ConversationTimeline {
         marks.focus(on: row.flatMap { rows?.turnID(of: $0) })
     }
 
-    private func rememberPlace() {
+    func rememberPlace() {
         guard let conversationID, shown != nil, !order.isEmpty, returnsTo == nil else { return }
-        guard !rest.isResting, let turn = turnInView, let top = top(of: turn) else {
-            ConversationPlaces.shared.forget(conversationID)
-            return
-        }
+        guard !rest.isResting else { return ConversationPlaces.shared.forget(conversationID) }
+        guard let turn = turnInView, let top = top(of: turn) else { return }
         ConversationPlaces.shared.keep(.init(turnID: turn, offset: history.verticalOffset - top), of: conversationID)
     }
 

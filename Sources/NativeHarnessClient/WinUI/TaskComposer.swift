@@ -236,6 +236,10 @@ final class TaskComposer {
         refreshFolder()
     }
 
+    func leaveTask() {
+        if chips.leaveTask() { redrawControls() }
+    }
+
     func openModelMenu() {
         chips.openModelMenu()
     }

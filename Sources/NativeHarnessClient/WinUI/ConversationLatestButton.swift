@@ -54,6 +54,7 @@ final class ConversationPlaces {
     private var places: [String: Place] = [:]
     private var answers: [String: ConversationDisclosureChoices] = [:]
     private var soughtMatches: Set<String> = []
+    private var shownMatches: [String: CodexHistorySearchSelection] = [:]
 
     func place(of conversationID: String) -> Place? { places[conversationID] }
     func keep(_ place: Place, of conversationID: String) { places[conversationID] = place }
@@ -65,6 +66,10 @@ final class ConversationPlaces {
     }
 
     func takesSoughtMatch(of conversationID: String) -> Bool { soughtMatches.remove(conversationID) != nil }
+
+    func takesNewMatch(_ match: CodexHistorySearchSelection, of conversationID: String) -> Bool {
+        shownMatches.updateValue(match, forKey: conversationID) != match
+    }
 
     func answers(of conversationID: String?) -> ConversationDisclosureChoices {
         let choices = conversationID.flatMap { answers[$0] } ?? ConversationDisclosureChoices()

@@ -136,4 +136,14 @@ final class WindowsLongAnswerTests: XCTestCase {
         XCTAssertTrue(places.takesSoughtMatch(of: "one"))
         XCTAssertFalse(places.takesSoughtMatch(of: "one"))
     }
+
+    func testAMatchIsNewOnceInItsConversation() {
+        let places = ConversationPlaces()
+        let match = CodexHistorySearchSelection(query: "rail", snippet: nil, turnID: "turn")
+        XCTAssertTrue(places.takesNewMatch(match, of: "one"))
+        places.forget("one")
+        XCTAssertFalse(places.takesNewMatch(match, of: "one"))
+        XCTAssertTrue(places.takesNewMatch(match, of: "two"))
+        XCTAssertTrue(places.takesNewMatch(.init(query: "rail", snippet: nil, turnID: "other"), of: "one"))
+    }
 }

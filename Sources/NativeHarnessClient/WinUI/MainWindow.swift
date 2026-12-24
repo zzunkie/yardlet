@@ -963,6 +963,7 @@ final class MainWindow {
         isSplitShown = element === panes.area.view
         if !isSplitShown { panes.leaveGuests() }
         if element !== shownBody {
+            panes.keepPlaces()
             shownBody = element
             chrome?.body.child = element
         }
