@@ -285,7 +285,7 @@ final class RemoteNewTaskPane {
             showControls()
         }
         attachments.redraw(reading.carried, mentions: reading.mentions)
-        ComposerParts.enableSend(sendButton, reading.canStart)
+        ComposerParts.enableSend(sendButton, reading.canStart, beside: card.field)
         if reading.refusal != shownRefusal {
             shownRefusal = reading.refusal
             refusal.text = reading.refusal ?? ""
@@ -405,6 +405,7 @@ final class RemoteNewTaskPane {
     private func showControls() {
         guard let controls = shownControls, !chips.holdsForMenu() else { return }
         let keepsFocus = accountPicker?.keepsFocus == true
+        let held = card.heldControl
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: controls.harnessName)
         ComposerKeys.tell(card.field, sending: "Press %@ to start the task", with: controls.send.keys)
         card.leading.children.clear()
@@ -442,6 +443,7 @@ final class RemoteNewTaskPane {
         card.trailing.children.append(starting)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: controls.extended ? chips.modelLabel : nil)
+        card.giveKeyboard(to: held)
         if keepsFocus, card.field.focusState == .unfocused { accountPicker?.takeFocus() }
         accountLine.text = controls.accountLine ?? ""
         accountLine.visibility = (controls.accountLine ?? "").isEmpty ? .collapsed : .visible

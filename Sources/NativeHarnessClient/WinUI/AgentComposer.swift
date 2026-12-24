@@ -135,6 +135,7 @@ final class AgentComposer {
         card.field.isReadOnly = next.isLocked
         ConnectorSetupParts.enable(plus, !next.isLocked && next.allowsFiles
             && next.files.count < PersonalAgentFileRules.maximumCount)
+        if !next.isWorking, stop.focusState != .unfocused { focus() }
         ConnectorSetupParts.show(stop, when: next.isWorking)
         ConnectorSetupParts.show(ring, when: next.isSending)
         sendButton.opacity = next.isPending ? 0 : 1
@@ -231,7 +232,8 @@ final class AgentComposer {
 
     private func showSendable() {
         guard let shown else { return }
-        ComposerParts.enableSend(sendButton, !shown.isLocked && !shown.isAddingFiles && !shown.storageFailed && hasMessage)
+        ComposerParts.enableSend(sendButton, !shown.isLocked && !shown.isAddingFiles && !shown.storageFailed && hasMessage,
+                                 beside: card.field)
     }
 
     private func typed() {

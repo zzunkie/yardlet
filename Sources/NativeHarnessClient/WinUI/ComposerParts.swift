@@ -165,8 +165,9 @@ enum ComposerParts {
         iconButton(Glyph.stop, name: name, size: 11, foreground: white, fill: red, radius: buttonSize / 2)
     }
 
-    static func enableSend(_ button: Button, _ enabled: Bool) {
+    static func enableSend(_ button: Button, _ enabled: Bool, beside field: TextBox? = nil) {
         guard button.isEnabled != enabled else { return }
+        if !enabled, button.focusState != .unfocused { _ = try? field?.focus(.programmatic) }
         button.isEnabled = enabled
         (button.content as? FontIcon)?.foreground
             = (enabled ? WindowsTheme.primaryActionForeground : WindowsTheme.tertiaryText).brush
@@ -262,6 +263,7 @@ final class ComposerCard {
     private let metrics: Metrics
     private let shellBadge = Border()
     private(set) var isShellMode = false
+    private var topHasKeyboard = false
     private static let shellFontSize: Double = 13
     var emphasis = Emphasis.alone {
         didSet { if emphasis != oldValue { showFocus(field.focusState != .unfocused) } }
@@ -289,6 +291,8 @@ final class ComposerCard {
     init(metrics: Metrics) {
         self.metrics = metrics
         drop = ComposerDrop(on: view)
+        top.gotFocus.addHandler { [weak self] _, _ in self?.topHasKeyboard = true }
+        top.lostFocus.addHandler { [weak self] _, _ in self?.topHasKeyboard = false }
         view.children.append(shadow.view)
         halo.isHitTestVisible = false
         halo.margin = Thickness(left: -Self.haloWidth, top: -Self.haloWidth, right: -Self.haloWidth, bottom: -Self.haloWidth)
@@ -415,6 +419,30 @@ final class ComposerCard {
         shadow.isRaised = isFocused || isInUse
         shadow.view.opacity = isFlat ? 0 : 1
         halo.visibility = isFocused && !isShellMode ? .visible : .collapsed
+    }
+
+    private var controls: [Control] {
+        [leading, trailing].flatMap { $0.children.compactMap { $0 as? Control } }
+    }
+
+    private static func key(_ control: Control) -> String {
+        String(((try? AutomationProperties.getName(control)) ?? "").prefix { $0 != "," })
+    }
+
+    func clearTop() {
+        if topHasKeyboard { _ = try? field.focus(.programmatic) }
+        top.children.clear()
+    }
+
+    var heldControl: String? { controls.first { $0.focusState != .unfocused }.map(Self.key) }
+
+    func giveKeyboard(to held: String?) {
+        guard let held else { return }
+        let same = controls.first { Self.key($0) == held && $0.visibility == .visible && $0.isEnabled }
+        for control in [same, field].compactMap({ $0 }) {
+            try? control.updateLayout()
+            if (try? control.focus(.programmatic)) == true { return }
+        }
     }
 
     func fitTaskControls(modelLabel: ComposerParts.ControlLabel?) {

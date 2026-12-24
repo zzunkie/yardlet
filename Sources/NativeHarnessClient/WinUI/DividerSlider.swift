@@ -40,6 +40,8 @@ final class DividerSlider {
         view.lostFocus.addHandler { [weak self] _, _ in self?.onFocus(false) }
     }
 
+    static func isDivider(_ slider: Slider) -> Bool { slider.opacity == 0 }
+
     func follow(_ value: Double, in range: ClosedRange<Double>) {
         guard shown?.value != value || shown?.range != range else { return }
         shown = (value, range)

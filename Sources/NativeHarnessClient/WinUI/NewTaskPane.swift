@@ -632,6 +632,7 @@ final class NewTaskPane {
         let controls = controlsShown()
         shownControls = controls
         let keepsFocus = accountPicker?.keepsFocus == true
+        let held = card.heldControl
         let harness = chosenHarness
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: harness?.displayName)
         ComposerKeys.tell(card.field, sending: "Press %@ to start the task", with: ComposerSendKeys.shared.choice.keys)
@@ -660,6 +661,7 @@ final class NewTaskPane {
         card.trailing.children.append(starting)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: chips.modelLabel)
+        card.giveKeyboard(to: held)
         if keepsFocus, card.field.focusState == .unfocused { accountPicker?.takeFocus() }
 
         if let harness, let limit = draft.planLimit(in: model.connections) {
@@ -735,7 +737,7 @@ final class NewTaskPane {
     }
 
     private func showSendable() {
-        ComposerParts.enableSend(sendButton, usable.canStart && draft.canCreate(runtimeURL: runtimeURL))
+        ComposerParts.enableSend(sendButton, usable.canStart && draft.canCreate(runtimeURL: runtimeURL), beside: card.field)
     }
 
     private func keepTyped() {

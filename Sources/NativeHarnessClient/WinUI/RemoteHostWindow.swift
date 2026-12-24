@@ -216,6 +216,7 @@ final class RemoteHostWindow {
         keys.openSettings = { [weak self] in self?.showSettings() }
         keys.openPalette = { [weak self] focused in self?.showPalette(actions: actions, splitter: splitter, from: focused) }
         keys.panel = { [weak self] in self?.detail?.panel }
+        keys.focusMessage = { [weak self] in self?.detail?.focus() }
         keys.toggleRail = { [weak self] in
             if self?.detail?.shownSession != nil { self?.detail?.railFrame.toggle() }
         }

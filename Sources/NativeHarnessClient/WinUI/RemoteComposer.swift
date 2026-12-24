@@ -279,6 +279,7 @@ final class RemoteComposer {
 
     private func redrawControls() {
         guard !chips.holdsForMenu() else { return }
+        let held = card.heldControl
         card.field.placeholderText = placeholder
         card.leading.children.clear()
         card.trailing.children.clear()
@@ -345,6 +346,7 @@ final class RemoteComposer {
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: options?.model == nil ? nil : chips.modelLabel)
         showSendable()
+        card.giveKeyboard(to: held)
     }
 
     private func compact(_ shown: Shown, taskID: String) -> ContextUsageDetails.Compact? {
@@ -364,11 +366,11 @@ final class RemoteComposer {
     private var canSend: Bool { shown?.isConnected == true && !isSending && hasMessage }
 
     private func showSendable() {
-        ComposerParts.enableSend(sendButton, canSend)
+        ComposerParts.enableSend(sendButton, canSend, beside: card.field)
     }
 
     private func redrawQueue() {
-        card.top.children.clear()
+        card.clearTop()
         guard let shown else {
             card.top.visibility = .collapsed
             return

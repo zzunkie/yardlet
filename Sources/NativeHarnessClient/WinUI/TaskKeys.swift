@@ -26,6 +26,7 @@ final class TaskKeys {
     var panes: Panes?
     var panel: @MainActor () -> TaskSidePanel? = { nil }
     var focusMessage: (@MainActor () -> Void)?
+    var titleButtons: [FrameworkElement] = []
     var goBack: (@MainActor () -> Void)?
     var goForward: (@MainActor () -> Void)?
     var openPalette: (_ focused: Control?) -> Void = { _ in }
@@ -73,6 +74,7 @@ final class TaskKeys {
             args.handled = true
             action()
         }
+        followStrayKeyboard(in: element)
     }
 
     static func isRecorded(_ press: TerminalKeys.Press) -> Bool {
@@ -195,6 +197,35 @@ final class TaskKeys {
         case .focusDown: { panes.moveFocus(.down) }
         default: nil
         }
+    }
+
+    private func followStrayKeyboard(in root: UIElement) {
+        root.gettingFocus.addHandler { [weak self] sender, args in
+            guard let self, let args, let root = sender as? UIElement, args.direction == .none,
+                  let next = args.newFocusedElement as? Control,
+                  self.getsStrays(next, isPointer: args.focusState == .pointer) else { return }
+            let before = args.oldFocusedElement
+            Task { @MainActor in
+                guard next.focusState != .unfocused, !Self.isShown(before, in: root) else { return }
+                self.focusMessage?()
+            }
+        }
+    }
+
+    private func getsStrays(_ control: Control, isPointer: Bool) -> Bool {
+        if let slider = control as? Slider { return DividerSlider.isDivider(slider) }
+        return !isPointer && titleButtons.contains { $0 == control }
+    }
+
+    private static func isShown(_ element: DependencyObject?, in root: UIElement) -> Bool {
+        guard (element as? Control)?.isEnabled != false else { return false }
+        var above = element
+        while let part = above {
+            if (part as? UIElement)?.visibility == .collapsed { return false }
+            if part == root { return true }
+            above = try? VisualTreeHelper.getParent(part)
+        }
+        return false
     }
 
     private func panelAction(_ change: @escaping @MainActor (TaskSidePanel) -> Void) -> (@MainActor () -> Void)? {

@@ -134,6 +134,7 @@ final class WindowChrome {
         sidebar.margin = Thickness(left: 0, top: Self.titleBarHeight, right: 0, bottom: 0)
         let root = Grid()
         self.root = root
+        keys?.titleButtons = buttons.interactive
         keys?.install(on: root)
         root.children.append(content)
         let (bar, brand) = Self.titleBar(title, subtitle: subtitle)

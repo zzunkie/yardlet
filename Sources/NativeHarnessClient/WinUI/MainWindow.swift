@@ -253,12 +253,7 @@ final class MainWindow {
             guard let self else { return nil }
             return self.shown == .remote ? self.shownDetail?.panel : self.shownPanel
         }
-        keys.focusMessage = { [weak self] in
-            if self?.shown == .task { self?.surface.composer.focus() }
-            if self?.showsHomeWorkspace == true { self?.newTask?.focus() }
-            if self?.shown == .agent { self?.agentScreen?.focus() }
-            self?.shownDetail?.focus()
-        }
+        keys.focusMessage = { [weak self] in self?.focusShownPane() }
         keys.goBack = { [weak self] in self?.goBack() }
         keys.goForward = { [weak self] in self?.goForward() }
         keys.newTask = { [weak self] in self?.showHome() }

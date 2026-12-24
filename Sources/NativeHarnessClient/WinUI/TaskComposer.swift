@@ -402,6 +402,7 @@ final class TaskComposer {
 
     private func redrawControls() {
         guard !chips.holdsForMenu() else { return }
+        let held = card.heldControl
         guard let shown, let session else {
             card.leading.children.clear()
             card.trailing.children.clear()
@@ -457,6 +458,7 @@ final class TaskComposer {
         card.trailing.children.append(stopButton)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: chips.modelLabel)
+        card.giveKeyboard(to: held)
     }
 
     func chooseContextLimit(_ value: String, _ options: ComposerSessionOptions) {
@@ -485,7 +487,7 @@ final class TaskComposer {
         let draft = sessionID.map { model.composerDrafts.tasks.draft(for: $0) }
         let carries = draft.map { !$0.attachments.isEmpty || $0.sendsComments } ?? false
         ComposerParts.enableSend(sendButton, sessionID != nil && !held
-            && (ComposerKeys.canSend(card.field.text) || carries))
+            && (ComposerKeys.canSend(card.field.text) || carries), beside: card.field)
     }
 
     private var personQueue: [QueuedFollowUp] {
@@ -493,7 +495,7 @@ final class TaskComposer {
     }
 
     private func redrawQueue() {
-        card.top.children.clear()
+        card.clearTop()
         guard let shown, let followUp = shown.options.followUp else {
             card.top.visibility = .collapsed
             return
