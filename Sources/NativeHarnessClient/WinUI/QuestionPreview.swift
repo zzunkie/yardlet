@@ -83,6 +83,35 @@ final class QuestionPreview {
         self.rowUnder = nil
     }
 
+    static func answered(_ words: StackPanel, preview: Border) -> Grid {
+        let view = Grid(), first = ColumnDefinition(), second = ColumnDefinition()
+        view.columnDefinitions.append(first)
+        view.columnDefinitions.append(second)
+        for _ in 0..<2 {
+            let row = RowDefinition()
+            row.height = SidebarStyle.auto
+            view.rowDefinitions.append(row)
+        }
+        preview.verticalAlignment = .top
+        try? AutomationProperties.setName(preview, L10n.string("Preview"))
+        view.children.append(words)
+        view.children.append(preview)
+        let place: @MainActor (Bool) -> Void = { isBeside in
+            first.width = isBeside ? GridLength(value: optionsWidth, gridUnitType: .pixel) : SidebarStyle.star
+            second.width = isBeside ? SidebarStyle.star : GridLength(value: 0, gridUnitType: .pixel)
+            try? Grid.setColumn(preview, isBeside ? 1 : 0)
+            try? Grid.setRow(preview, isBeside ? 0 : 1)
+            preview.margin = Thickness(left: isBeside ? spacing : 0, top: isBeside ? 0 : 8, right: 0, bottom: 0)
+        }
+        place(true)
+        view.sizeChanged.addHandler { _, change in
+            guard let change, change.newSize.width > 0, change.newSize.width != change.previousSize.width else { return }
+            let isBeside = !isNarrow(Double(change.newSize.width))
+            if isBeside != ((try? Grid.getColumn(preview)) == 1) { place(isBeside) }
+        }
+        return view
+    }
+
     private static func none() -> TextBlock {
         let none = ConversationStyle.text(L10n.string("No preview"), size: ConversationStyle.captionSize, tone: .tertiary)
         none.minHeight = 48

@@ -148,11 +148,10 @@ enum RequestParts {
                                                          size: ConversationStyle.captionSize, tone: .secondary))
             if let answers { block.children.append(answerLine(answers[step.id], isSecret: step.isSecret)) }
             if let preview = step.preview(for: answers?[step.id]) {
-                let preview = box(MarkdownView.element(preview, links: links))
-                preview.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
-                block.children.append(preview)
+                list.children.append(QuestionPreview.answered(block, preview: box(MarkdownView.element(preview, links: links))))
+            } else {
+                list.children.append(block)
             }
-            list.children.append(block)
         }
         return list
     }
