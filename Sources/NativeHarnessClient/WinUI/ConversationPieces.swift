@@ -69,6 +69,10 @@ struct ConversationMessageButtons: Equatable {
 final class ConversationAgentMessage {
     let view = Grid()
     let texts: FindableTexts
+    var details: String? {
+        get { texts.menu?.details }
+        set { texts.menu?.details = newValue }
+    }
     private let actions: StackPanel
     private let time = MessageTimeLabel()
     private var buttons = ConversationMessageButtons()
@@ -87,6 +91,7 @@ final class ConversationAgentMessage {
         let shown = Shown(text)
         self.shown = shown
         texts = FindableTexts()
+        texts.menu = MessageTextMenu(details: nil) { dialect.copyText(shown.text) }
         markdown = GrowingMarkdown(text, dialect: dialect, texts: texts, links: links)
         actions = ConversationStyle.row([ConversationStyle.copyButton(L10n.string("Copy response")) {
             dialect.copyText(shown.text)

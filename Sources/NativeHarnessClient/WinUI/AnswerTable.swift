@@ -53,6 +53,11 @@ struct AnswerTable {
         return area
     }
 
+    func menuActions(links: ConversationLinks) -> [TextMenu.Action] {
+        [.init(title: L10n.string("Copy table")) { _ in self.copy() },
+         .init(title: L10n.string("Expand table")) { self.expand(over: $0, links: links) }]
+    }
+
     private static func button(_ mark: FontIcon, _ name: String) -> Button {
         mark.horizontalAlignment = .center
         let slot = Border()

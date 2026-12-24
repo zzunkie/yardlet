@@ -240,8 +240,13 @@ final class ConversationTurnElement {
         if let piece = pieces.element(id, from: source, make: { _ in make() }) { put(piece.element) }
     }
 
-    private func put<Source: Equatable>(_ item: ConversationItem, from source: Source, make: (FindableTexts) -> UIElement?) {
-        guard let piece = pieces.element("item:" + item.id, from: source, make: make) else { return }
+    private func put<Source: Equatable>(_ item: ConversationItem, message: String, from source: Source,
+                                        make: (FindableTexts) -> UIElement?) {
+        let piece = pieces.element("item:" + item.id, from: source) { texts in
+            texts.menu = MessageTextMenu(details: item.copyDetails) { message }
+            return make(texts)
+        }
+        guard let piece else { return }
         findable[item.id] = piece.texts
         put(piece.element)
     }
@@ -249,6 +254,7 @@ final class ConversationTurnElement {
     private func put(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool) {
         let message = pieces.message(item, text: text, isCommentary: isCommentary, isStreaming: isStreaming,
                                      harness: context.harness, links: context.links)
+        message.details = item.copyDetails
         message.offer(isCommentary ? .init() : buttons(on: item), sentAt: item.recordedAt, make: views(of:))
         findable[item.id] = message.texts
         put(message.view)
@@ -282,14 +288,14 @@ final class ConversationTurnElement {
         case let .userMessage(text, images):
             let edit = offersEdit ? editMessage : nil, buttons = self.buttons(on: item), sender = sender(of: item)
             let source = SentSource(item: item, offersEdit: edit != nil, buttons: buttons, opensSender: sender != nil)
-            put(item, from: source) { texts in
+            put(item, message: text, from: source) { texts in
                 ConversationMessages.sent(item, text: text, images: images, edit: edit, more: views(of: buttons), texts: texts,
                                           sender: sender)
             }
         case let .compaction(compaction):
             put("item:" + item.id, from: item) { ConversationNotices.compaction(compaction) }
         case let .scheduledTaskMessage(message):
-            put(item, from: item) { texts in
+            put(item, message: message.instructions, from: item) { texts in
                 ConversationMessages.scheduled(message, sentAt: item.recordedAt, texts: texts)
             }
         case let .answer(text, isStreaming):

@@ -113,13 +113,20 @@ struct ConversationLinks {
         link.inlines.append(run)
         link.click.addHandler { _, _ in open(url) }
         block.inlines.append(link)
-        offerMenu(on: block, for: [(link, url, words)])
+        TextMenu.offer(on: block, links: [Placed(place: link, url: url, text: words, links: self)])
         return block
     }
 
     @MainActor
     func menu(for url: URL, text: String) -> MenuFlyout {
         let menu = MenuFlyout()
+        for item in menuItems(for: url, text: text) { menu.items.append(item) }
+        return menu
+    }
+
+    @MainActor
+    func menuItems(for url: URL, text: String) -> [MenuFlyoutItemBase] {
+        var items: [MenuFlyoutItemBase] = []
         var places = ConversationLinkPlaces(taskPlaces: filesAreOnHost ? [.newTab] : [.newTab, .splitView, .sidePanel],
                                             browserPanel: openInPanel)
         if filesAreOnHost { places.fileElsewhere = openFile }
@@ -129,14 +136,14 @@ struct ConversationLinks {
         let groups = ConversationLinkMenu.items(for: url, opensLocalFiles: !filesAreOnHost, places: places, workspace: workspace,
                                                 runs: WindowsFileExplorer.runs)
         for (index, group) in groups.enumerated() {
-            if index > 0 { menu.items.append(MenuFlyoutSeparator()) }
+            if index > 0 { items.append(MenuFlyoutSeparator()) }
             for item in group {
-                menu.items.append(TaskActions.item(ConversationLinkMenu.title(item, for: url)) {
+                items.append(TaskActions.item(ConversationLinkMenu.title(item, for: url)) {
                     perform(item, url: url, text: text, places: places)
                 })
             }
         }
-        return menu
+        return items
     }
 
     @MainActor
@@ -161,32 +168,24 @@ struct ConversationLinks {
         if let link = TaskLink(url) { openTask?(link, place) }
     }
 
-    @MainActor
-    func offerMenu(on block: TextBlock, for links: [(place: Hyperlink, url: URL, text: String)]) {
-        guard !links.isEmpty else { return }
-        block.contextRequested.addHandler { sender, args in
-            guard let block = sender as? TextBlock, let args else { return }
-            var point = WindowsFoundation.Point(x: 0, y: 0)
-            guard (try? args.tryGetPosition(block, &point)) == true,
-                  let link = links.first(where: { Self.covers($0.place, point) }) else { return }
-            args.handled = true
-            let options = FlyoutShowOptions()
-            options.position = point
-            try? menu(for: link.url, text: link.text).showAt(block, options)
-        }
-    }
+    struct Placed {
+        let place: Hyperlink
+        let url: URL
+        let text: String
+        let links: ConversationLinks
 
-    @MainActor
-    private static func covers(_ link: Hyperlink, _ point: WindowsFoundation.Point) -> Bool {
-        guard let start = link.contentStart, let end = link.contentEnd else { return false }
-        var last: WindowsFoundation.Rect?
-        for offset in 0...max(0, end.offset - start.offset) {
-            guard let place = try? start.getPositionAtOffset(offset, .forward),
-                  let next = try? place.getCharacterRect(.forward) else { continue }
-            if let last, abs(last.y - next.y) < 1, point.y >= last.y, point.y <= last.y + last.height,
-               point.x >= min(last.x, next.x), point.x <= max(last.x, next.x) { return true }
-            last = next
+        @MainActor
+        func covers(_ point: WindowsFoundation.Point) -> Bool {
+            guard let start = place.contentStart, let end = place.contentEnd else { return false }
+            var last: WindowsFoundation.Rect?
+            for offset in 0...max(0, end.offset - start.offset) {
+                guard let place = try? start.getPositionAtOffset(offset, .forward),
+                      let next = try? place.getCharacterRect(.forward) else { continue }
+                if let last, abs(last.y - next.y) < 1, point.y >= last.y, point.y <= last.y + last.height,
+                   point.x >= min(last.x, next.x), point.x <= max(last.x, next.x) { return true }
+                last = next
+            }
+            return false
         }
-        return false
     }
 }

@@ -19,9 +19,13 @@ final class FindableTexts {
     private var marked: Set<ConversationFindSegmentKey> = []
     private var query: String?
     private var active: ConversationFindLocation?
+    var menu: MessageTextMenu?
 
     func add(_ block: TextBlock, at key: ConversationFindSegmentKey, showing shown: @autoclosure @escaping @MainActor () -> String,
-             byLine: Bool = false, unfold: (@MainActor () -> Void)? = nil, here: (@MainActor (Bool) -> Void)? = nil) {
+             byLine: Bool = false, links: [ConversationLinks.Placed] = [], actions: [TextMenu.Action] = [],
+             unfold: (@MainActor () -> Void)? = nil, here: (@MainActor (Bool) -> Void)? = nil) {
+        block.tag = ShownText(key, links: links, actions: actions)
+        if let menu { block.contextFlyout = menu.flyout }
         entries[key] = Entry(block: block, shown: shown, unfold: unfold, byLine: byLine, here: here)
         here?(Self.isHere(key, query: query, active: active))
         marked.remove(key)

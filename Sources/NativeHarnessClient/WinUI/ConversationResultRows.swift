@@ -152,7 +152,7 @@ final class ScheduleCreatedRow {
 @MainActor
 final class ProposedPlanCard {
     let view = Border()
-    let texts = FindableTexts()
+    let texts: FindableTexts
     private let title = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary, semibold: true,
                                                selectable: false, wraps: false)
     private let head = Grid()
@@ -165,6 +165,8 @@ final class ProposedPlanCard {
     init(_ text: String, isWriting: Bool, dialect: TranscriptMarkdownDialect, links: ConversationLinks) {
         let copied = Copied(text)
         self.copied = copied
+        texts = FindableTexts()
+        texts.menu = MessageTextMenu(details: nil) { copied.text }
         markdown = GrowingMarkdown(text, dialect: dialect, texts: texts, links: links)
         head.columnSpacing = 7
         SidebarStyle.columns(head, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])

@@ -51,8 +51,14 @@ enum MarkdownView {
         }
 
         @MainActor
-        func mark(_ block: TextBlock, _ text: String, byLine: Bool = false, here: (@MainActor (Bool) -> Void)? = nil) {
-            texts?.add(block, at: .block(path), showing: text, byLine: byLine, unfold: unfold, here: here)
+        func mark(_ block: TextBlock, _ text: String, byLine: Bool = false, links placed: [ConversationLinks.Placed] = [],
+                  actions: [TextMenu.Action] = [], here: (@MainActor (Bool) -> Void)? = nil) {
+            if let texts {
+                texts.add(block, at: .block(path), showing: text, byLine: byLine, links: placed, actions: actions,
+                          unfold: unfold, here: here)
+            } else if !placed.isEmpty {
+                TextMenu.offer(on: block, links: placed)
+            }
         }
     }
 
@@ -93,8 +99,8 @@ enum MarkdownView {
     fileprivate static func element(_ block: TranscriptMarkdownBlock, tone: ConversationStyle.Tone, at place: Place) -> UIElement? {
         switch block {
         case let .paragraph(content):
-            let words = text(content, tone: tone, links: place.links)
-            place.mark(words, content.plainText)
+            let (words, placed) = words(content, tone: tone, links: place.links)
+            place.mark(words, content.plainText, links: placed)
             return words
         case let .heading(level, content):
             let (size, weight): (Double, UInt16) = switch level {
@@ -103,9 +109,9 @@ enum MarkdownView {
             case 3: (13, 700)
             default: (13, 600)
             }
-            let heading = text(content, size: size, tone: tone, links: place.links)
+            let (heading, placed) = words(content, size: size, tone: tone, links: place.links)
             heading.fontWeight = UWP.FontWeight(weight: weight)
-            place.mark(heading, content.plainText)
+            place.mark(heading, content.plainText, links: placed)
             if level <= 2 { heading.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0) }
             return heading
         case let .unorderedList(items, isLoose):
@@ -173,12 +179,19 @@ enum MarkdownView {
         var open: @MainActor () -> Void = {}
     }
 
-    static func text(_ content: TranscriptInlineContent, size: Double = ConversationStyle.bodySize,
-                     tone: ConversationStyle.Tone = .primary, links: ConversationLinks = ConversationLinks()) -> TextBlock {
+    private static func text(_ content: TranscriptInlineContent, size: Double, links: ConversationLinks) -> TextBlock {
+        let (block, placed) = words(content, size: size, tone: .primary, links: links)
+        if !placed.isEmpty { TextMenu.offer(on: block, links: placed) }
+        return block
+    }
+
+    private static func words(_ content: TranscriptInlineContent, size: Double = ConversationStyle.bodySize,
+                              tone: ConversationStyle.Tone,
+                              links: ConversationLinks) -> (block: TextBlock, links: [ConversationLinks.Placed]) {
         let block = ConversationStyle.text("", size: size, tone: tone)
         block.lineHeight = ConversationStyle.proseLineHeight(size)
         let attributed = links.words(content)
-        var placed: [(place: Hyperlink, url: URL, text: String)] = []
+        var placed: [ConversationLinks.Placed] = []
         for run in attributed.runs {
             let words = Run()
             words.text = String(attributed[run.range].characters)
@@ -191,13 +204,12 @@ enum MarkdownView {
             if let link = run.link.flatMap(links.target) {
                 let place = Self.link(words, to: link, links: links)
                 block.inlines.append(place)
-                placed.append((place, link, words.text))
+                placed.append(.init(place: place, url: link, text: words.text, links: links))
             } else {
                 block.inlines.append(words)
             }
         }
-        links.offerMenu(on: block, for: placed)
-        return block
+        return (block, placed)
     }
 
     private static func link(_ words: Run, to url: URL, links: ConversationLinks) -> Hyperlink {
@@ -287,14 +299,19 @@ enum MarkdownView {
             grid.columnDefinitions.append(column)
         }
         let sizes = TableSizes(columns: columns)
+        let actions = place.texts == nil ? [] : table.menuActions(links: place.links)
         for (rowIndex, cells) in ([headers] + rows).enumerated() {
             let row = RowDefinition()
             row.height = GridLength(value: 0, gridUnitType: .auto)
             grid.rowDefinitions.append(row)
             for (column, cell) in cells.enumerated() {
-                let text = text(cell, size: ConversationStyle.calloutSize, tone: tone, links: place.links)
-                place.texts?.add(text, at: .cell(place.path, row: rowIndex == 0 ? nil : rowIndex - 1, column: column),
-                                 showing: cell.plainText, unfold: place.unfold)
+                let (text, placed) = words(cell, size: ConversationStyle.calloutSize, tone: tone, links: place.links)
+                if let texts = place.texts {
+                    texts.add(text, at: .cell(place.path, row: rowIndex == 0 ? nil : rowIndex - 1, column: column),
+                              showing: cell.plainText, links: placed, actions: actions, unfold: place.unfold)
+                } else if !placed.isEmpty {
+                    TextMenu.offer(on: text, links: placed)
+                }
                 text.textAlignment = switch alignments.indices.contains(column) ? alignments[column] : .leading {
                 case .leading: .left
                 case .center: .center
@@ -394,7 +411,8 @@ enum MarkdownView {
 
         let window = TranscriptCodeWindow(code)
         let body = highlighted(window.text, language: language)
-        place.mark(body, window.text, byLine: true, here: findIsHere)
+        let menu = [TextMenu.Action(title: L10n.string("Copy code")) { _ in ConversationStyle.copy(code) }]
+        place.mark(body, window.text, byLine: true, actions: menu, here: findIsHere)
         let scroller = ScrollViewer()
         scroller.horizontalScrollBarVisibility = .auto
         scroller.horizontalScrollMode = .enabled
@@ -414,7 +432,7 @@ enum MarkdownView {
             more.margin = Thickness(left: 6, top: 2, right: 6, bottom: 6)
             more.click.addHandler { sender, _ in
                 let whole = highlighted(code, language: language)
-                place.mark(whole, window.text, byLine: true, here: findIsHere)
+                place.mark(whole, window.text, byLine: true, actions: menu, here: findIsHere)
                 scroller.content = whole
                 (sender as? HyperlinkButton)?.visibility = .collapsed
             }
