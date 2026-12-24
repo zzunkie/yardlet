@@ -135,4 +135,17 @@ final class WindowsAccountHomeTests: XCTestCase {
         XCTAssertEqual(found.first?.keepsOwnHistory, false)
         XCTAssertEqual(found.last?.source, .homeFolder)
     }
+
+    func testABackgroundCheckLooksBesideItsOwnFoldersInsteadOfTheHomeFolder() {
+        let home = URL(filePath: #"C:\Users\dana"#, directoryHint: .isDirectory)
+        let claude = #"C:\checks\run\claude"#, codex = #"C:\checks\other\codex"#
+        let check = ["YARDLET_QA_BACKGROUND": "1"]
+        func searched(_ environment: [String: String]) -> String {
+            AccountHomeDiscovery.searchedHome(home, environment: environment).nativePath
+        }
+        XCTAssertEqual(searched(["CLAUDE_CONFIG_DIR": claude, "CODEX_HOME": codex]), #"C:\Users\dana"#)
+        XCTAssertEqual(searched(check), #"C:\Users\dana"#)
+        XCTAssertEqual(searched(check.merging(["CLAUDE_CONFIG_DIR": claude, "CODEX_HOME": codex]) { $1 }), #"C:\checks\run"#)
+        XCTAssertEqual(searched(check.merging(["CLAUDE_CONFIG_DIR": "", "CODEX_HOME": codex]) { $1 }), #"C:\checks\other"#)
+    }
 }

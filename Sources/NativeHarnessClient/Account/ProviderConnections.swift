@@ -541,7 +541,7 @@ final class ProviderConnectionStore {
         let saved = connections
         let defaults: [HarnessKind: URL] = [.claudeCode: claudeDefaultHome, .codex: codexDefaultHome]
         let environment = defaultLoginEnvironment
-        let home = homeURL
+        let home = AccountHomeDiscovery.searchedHome(homeURL, environment: environment)
         let found = await Task.detached(priority: .utility) {
             AccountHomeDiscovery.find(saved: saved, defaults: defaults, environment: environment, homeURL: home)
         }.value
