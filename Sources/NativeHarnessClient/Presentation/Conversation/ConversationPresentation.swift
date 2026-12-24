@@ -22,48 +22,195 @@ enum ConversationEarlierTurns: Equatable, Sendable {
     case local(hiddenCount: Int)
 }
 
-struct ConversationTurn: Identifiable, Equatable, Sendable {
-    let id: String
-    var status: ConversationTurnStatus
-    var timing: ConversationTurnTiming
-    var prompt: [ConversationItem] = []
-    var notices: [ConversationItem] = []
-    var plan: ConversationPlan? = nil
-    var work: [ConversationItem] = []
-    var answers: [ConversationItem] = []
-    var requests: [ConversationRequest] = []
-    var outcome: ConversationTurnOutcome? = nil
-    var progress: ConversationTurnProgress = .none
-    var hasWorkDetails: Bool = false
-    var hasMoreItems: Bool = false
-    var showsHeader: Bool = false
-    var actions: ConversationTurnActions = ConversationTurnActions()
-    var recordOrder: [String] = []
+struct ConversationTurn: Identifiable, Equatable, Sendable, CustomReflectable {
+    private final class Storage: @unchecked Sendable {
+        let id: String
+        var status: ConversationTurnStatus
+        var timing: ConversationTurnTiming
+        var prompt: [ConversationItem]
+        var notices: [ConversationItem]
+        var plan: ConversationPlan?
+        var work: [ConversationItem]
+        var answers: [ConversationItem]
+        var requests: [ConversationRequest]
+        var outcome: ConversationTurnOutcome?
+        var progress: ConversationTurnProgress
+        var hasWorkDetails: Bool
+        var hasMoreItems: Bool
+        var showsHeader: Bool
+        var actions: ConversationTurnActions
+        var recordOrder: [String]
+
+        init(
+            id: String,
+            status: ConversationTurnStatus,
+            timing: ConversationTurnTiming,
+            prompt: [ConversationItem],
+            notices: [ConversationItem],
+            plan: ConversationPlan?,
+            work: [ConversationItem],
+            answers: [ConversationItem],
+            requests: [ConversationRequest],
+            outcome: ConversationTurnOutcome?,
+            progress: ConversationTurnProgress,
+            hasWorkDetails: Bool,
+            hasMoreItems: Bool,
+            showsHeader: Bool,
+            actions: ConversationTurnActions,
+            recordOrder: [String]
+        ) {
+            self.id = id
+            self.status = status
+            self.timing = timing
+            self.prompt = prompt
+            self.notices = notices
+            self.plan = plan
+            self.work = work
+            self.answers = answers
+            self.requests = requests
+            self.outcome = outcome
+            self.progress = progress
+            self.hasWorkDetails = hasWorkDetails
+            self.hasMoreItems = hasMoreItems
+            self.showsHeader = showsHeader
+            self.actions = actions
+            self.recordOrder = recordOrder
+        }
+
+        func copy() -> Storage {
+            Storage(
+                id: id, status: status, timing: timing, prompt: prompt, notices: notices, plan: plan, work: work,
+                answers: answers, requests: requests, outcome: outcome, progress: progress,
+                hasWorkDetails: hasWorkDetails, hasMoreItems: hasMoreItems, showsHeader: showsHeader, actions: actions,
+                recordOrder: recordOrder
+            )
+        }
+    }
+
+    private var storage: Storage
+
+    init(
+        id: String,
+        status: ConversationTurnStatus,
+        timing: ConversationTurnTiming,
+        prompt: [ConversationItem] = [],
+        notices: [ConversationItem] = [],
+        plan: ConversationPlan? = nil,
+        work: [ConversationItem] = [],
+        answers: [ConversationItem] = [],
+        requests: [ConversationRequest] = [],
+        outcome: ConversationTurnOutcome? = nil,
+        progress: ConversationTurnProgress = .none,
+        hasWorkDetails: Bool = false,
+        hasMoreItems: Bool = false,
+        showsHeader: Bool = false,
+        actions: ConversationTurnActions = ConversationTurnActions(),
+        recordOrder: [String] = []
+    ) {
+        storage = Storage(
+            id: id, status: status, timing: timing, prompt: prompt, notices: notices, plan: plan, work: work,
+            answers: answers, requests: requests, outcome: outcome, progress: progress, hasWorkDetails: hasWorkDetails,
+            hasMoreItems: hasMoreItems, showsHeader: showsHeader, actions: actions, recordOrder: recordOrder
+        )
+    }
+
+    private mutating func ensureUnique() {
+        if !isKnownUniquelyReferenced(&storage) { storage = storage.copy() }
+    }
+
+    var customMirror: Mirror { Mirror(reflecting: storage) }
+
+    var id: String { storage.id }
+    var status: ConversationTurnStatus {
+        get { storage.status }
+        set { ensureUnique(); storage.status = newValue }
+    }
+    var timing: ConversationTurnTiming {
+        get { storage.timing }
+        set { ensureUnique(); storage.timing = newValue }
+    }
+    var prompt: [ConversationItem] {
+        get { storage.prompt }
+        set { ensureUnique(); storage.prompt = newValue }
+    }
+    var notices: [ConversationItem] {
+        get { storage.notices }
+        set { ensureUnique(); storage.notices = newValue }
+    }
+    var plan: ConversationPlan? {
+        get { storage.plan }
+        set { ensureUnique(); storage.plan = newValue }
+    }
+    var work: [ConversationItem] {
+        get { storage.work }
+        set { ensureUnique(); storage.work = newValue }
+    }
+    var answers: [ConversationItem] {
+        get { storage.answers }
+        set { ensureUnique(); storage.answers = newValue }
+    }
+    var requests: [ConversationRequest] {
+        get { storage.requests }
+        set { ensureUnique(); storage.requests = newValue }
+    }
+    var outcome: ConversationTurnOutcome? {
+        get { storage.outcome }
+        set { ensureUnique(); storage.outcome = newValue }
+    }
+    var progress: ConversationTurnProgress {
+        get { storage.progress }
+        set { ensureUnique(); storage.progress = newValue }
+    }
+    var hasWorkDetails: Bool {
+        get { storage.hasWorkDetails }
+        set { ensureUnique(); storage.hasWorkDetails = newValue }
+    }
+    var hasMoreItems: Bool {
+        get { storage.hasMoreItems }
+        set { ensureUnique(); storage.hasMoreItems = newValue }
+    }
+    var showsHeader: Bool {
+        get { storage.showsHeader }
+        set { ensureUnique(); storage.showsHeader = newValue }
+    }
+    var actions: ConversationTurnActions {
+        get { storage.actions }
+        set { ensureUnique(); storage.actions = newValue }
+    }
+    var recordOrder: [String] {
+        get { storage.recordOrder }
+        set { ensureUnique(); storage.recordOrder = newValue }
+    }
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.id == rhs.id && lhs.status == rhs.status && lhs.progress == rhs.progress
-            && lhs.outcome == rhs.outcome
-            && lhs.hasWorkDetails == rhs.hasWorkDetails && lhs.hasMoreItems == rhs.hasMoreItems
-            && lhs.showsHeader == rhs.showsHeader
-            && lhs.work.count == rhs.work.count && lhs.answers.count == rhs.answers.count
-            && lhs.prompt.count == rhs.prompt.count && lhs.notices.count == rhs.notices.count
-            && lhs.requests.count == rhs.requests.count && lhs.recordOrder.count == rhs.recordOrder.count
-            && lhs.answers == rhs.answers && lhs.requests == rhs.requests && lhs.timing == rhs.timing
-            && lhs.work.last == rhs.work.last && lhs.prompt == rhs.prompt && lhs.notices == rhs.notices
-            && lhs.plan == rhs.plan && lhs.actions == rhs.actions
-            && lhs.work == rhs.work && lhs.recordOrder == rhs.recordOrder
+        let left = lhs.storage, right = rhs.storage
+        if left === right { return true }
+        return left.id == right.id && left.status == right.status && left.progress == right.progress
+            && left.outcome == right.outcome
+            && left.hasWorkDetails == right.hasWorkDetails && left.hasMoreItems == right.hasMoreItems
+            && left.showsHeader == right.showsHeader
+            && left.work.count == right.work.count && left.answers.count == right.answers.count
+            && left.prompt.count == right.prompt.count && left.notices.count == right.notices.count
+            && left.requests.count == right.requests.count && left.recordOrder.count == right.recordOrder.count
+            && left.answers == right.answers && left.requests == right.requests && left.timing == right.timing
+            && left.work.last == right.work.last && left.prompt == right.prompt && left.notices == right.notices
+            && left.plan == right.plan && left.actions == right.actions
+            && left.work == right.work && left.recordOrder == right.recordOrder
     }
 
     static let comparedPropertyCount = 16
 
     func isUnchanged(from earlier: ConversationTurn) -> Bool {
-        id == earlier.id && status == earlier.status && progress == earlier.progress && outcome == earlier.outcome
-            && hasWorkDetails == earlier.hasWorkDetails && hasMoreItems == earlier.hasMoreItems
-            && showsHeader == earlier.showsHeader && timing == earlier.timing && plan == earlier.plan
-            && actions == earlier.actions
-            && prompt.sharesStorage(with: earlier.prompt) && notices.sharesStorage(with: earlier.notices)
-            && work.sharesStorage(with: earlier.work) && answers.sharesStorage(with: earlier.answers)
-            && requests.sharesStorage(with: earlier.requests) && recordOrder.sharesStorage(with: earlier.recordOrder)
+        let left = storage, right = earlier.storage
+        if left === right { return true }
+        return left.id == right.id && left.status == right.status && left.progress == right.progress
+            && left.outcome == right.outcome
+            && left.hasWorkDetails == right.hasWorkDetails && left.hasMoreItems == right.hasMoreItems
+            && left.showsHeader == right.showsHeader && left.timing == right.timing && left.plan == right.plan
+            && left.actions == right.actions
+            && left.prompt.sharesStorage(with: right.prompt) && left.notices.sharesStorage(with: right.notices)
+            && left.work.sharesStorage(with: right.work) && left.answers.sharesStorage(with: right.answers)
+            && left.requests.sharesStorage(with: right.requests) && left.recordOrder.sharesStorage(with: right.recordOrder)
     }
 }
 
@@ -172,22 +319,179 @@ struct ConversationPlan: Equatable, Sendable {
 }
 
 struct ConversationItem: Identifiable, Equatable, Sendable {
-    let id: String
-    var kind: ConversationItemKind
-    var phase: ConversationItemPhase
-    var isHistoryMatch: Bool = false
-    var source: ConversationItemSource
-    var copyDetails: String? = nil
-    var promptAttachments: CodexPromptAttachments? = nil
-    var taskMessage: TaskMessage? = nil
-    var backgroundTaskNotice: ClaudeTaskNotification? = nil
-    var isSystemNotice: Bool = false
-    var isSentWhileWorking: Bool = false
-    var isUnmarkedAnswer: Bool = false
-    var wasRefusedForApproval: Bool = false
-    var isSummary: Bool = false
-    var recordedAt: Date? = nil
-    var isReadByQuestionCard: Bool = false
+    private final class Storage: @unchecked Sendable {
+        let id: String
+        var kind: ConversationItemKind
+        var phase: ConversationItemPhase
+        var isHistoryMatch: Bool
+        var source: ConversationItemSource
+        var copyDetails: String?
+        var promptAttachments: CodexPromptAttachments?
+        var taskMessage: TaskMessage?
+        var backgroundTaskNotice: ClaudeTaskNotification?
+        var isSystemNotice: Bool
+        var isSentWhileWorking: Bool
+        var isUnmarkedAnswer: Bool
+        var wasRefusedForApproval: Bool
+        var isSummary: Bool
+        var recordedAt: Date?
+        var isReadByQuestionCard: Bool
+
+        init(
+            id: String,
+            kind: ConversationItemKind,
+            phase: ConversationItemPhase,
+            isHistoryMatch: Bool,
+            source: ConversationItemSource,
+            copyDetails: String?,
+            promptAttachments: CodexPromptAttachments?,
+            taskMessage: TaskMessage?,
+            backgroundTaskNotice: ClaudeTaskNotification?,
+            isSystemNotice: Bool,
+            isSentWhileWorking: Bool,
+            isUnmarkedAnswer: Bool,
+            wasRefusedForApproval: Bool,
+            isSummary: Bool,
+            recordedAt: Date?,
+            isReadByQuestionCard: Bool
+        ) {
+            self.id = id
+            self.kind = kind
+            self.phase = phase
+            self.isHistoryMatch = isHistoryMatch
+            self.source = source
+            self.copyDetails = copyDetails
+            self.promptAttachments = promptAttachments
+            self.taskMessage = taskMessage
+            self.backgroundTaskNotice = backgroundTaskNotice
+            self.isSystemNotice = isSystemNotice
+            self.isSentWhileWorking = isSentWhileWorking
+            self.isUnmarkedAnswer = isUnmarkedAnswer
+            self.wasRefusedForApproval = wasRefusedForApproval
+            self.isSummary = isSummary
+            self.recordedAt = recordedAt
+            self.isReadByQuestionCard = isReadByQuestionCard
+        }
+
+        func copy() -> Storage {
+            Storage(
+                id: id, kind: kind, phase: phase, isHistoryMatch: isHistoryMatch, source: source,
+                copyDetails: copyDetails, promptAttachments: promptAttachments, taskMessage: taskMessage,
+                backgroundTaskNotice: backgroundTaskNotice, isSystemNotice: isSystemNotice,
+                isSentWhileWorking: isSentWhileWorking, isUnmarkedAnswer: isUnmarkedAnswer,
+                wasRefusedForApproval: wasRefusedForApproval, isSummary: isSummary, recordedAt: recordedAt,
+                isReadByQuestionCard: isReadByQuestionCard
+            )
+        }
+    }
+
+    private var storage: Storage
+
+    init(
+        id: String,
+        kind: ConversationItemKind,
+        phase: ConversationItemPhase,
+        isHistoryMatch: Bool = false,
+        source: ConversationItemSource,
+        copyDetails: String? = nil,
+        promptAttachments: CodexPromptAttachments? = nil,
+        taskMessage: TaskMessage? = nil,
+        backgroundTaskNotice: ClaudeTaskNotification? = nil,
+        isSystemNotice: Bool = false,
+        isSentWhileWorking: Bool = false,
+        isUnmarkedAnswer: Bool = false,
+        wasRefusedForApproval: Bool = false,
+        isSummary: Bool = false,
+        recordedAt: Date? = nil,
+        isReadByQuestionCard: Bool = false
+    ) {
+        storage = Storage(
+            id: id, kind: kind, phase: phase, isHistoryMatch: isHistoryMatch, source: source, copyDetails: copyDetails,
+            promptAttachments: promptAttachments, taskMessage: taskMessage, backgroundTaskNotice: backgroundTaskNotice,
+            isSystemNotice: isSystemNotice, isSentWhileWorking: isSentWhileWorking, isUnmarkedAnswer: isUnmarkedAnswer,
+            wasRefusedForApproval: wasRefusedForApproval, isSummary: isSummary, recordedAt: recordedAt,
+            isReadByQuestionCard: isReadByQuestionCard
+        )
+    }
+
+    private mutating func ensureUnique() {
+        if !isKnownUniquelyReferenced(&storage) { storage = storage.copy() }
+    }
+
+    var id: String { storage.id }
+    var kind: ConversationItemKind {
+        get { storage.kind }
+        set { ensureUnique(); storage.kind = newValue }
+    }
+    var phase: ConversationItemPhase {
+        get { storage.phase }
+        set { ensureUnique(); storage.phase = newValue }
+    }
+    var isHistoryMatch: Bool {
+        get { storage.isHistoryMatch }
+        set { ensureUnique(); storage.isHistoryMatch = newValue }
+    }
+    var source: ConversationItemSource {
+        get { storage.source }
+        set { ensureUnique(); storage.source = newValue }
+    }
+    var copyDetails: String? {
+        get { storage.copyDetails }
+        set { ensureUnique(); storage.copyDetails = newValue }
+    }
+    var promptAttachments: CodexPromptAttachments? {
+        get { storage.promptAttachments }
+        set { ensureUnique(); storage.promptAttachments = newValue }
+    }
+    var taskMessage: TaskMessage? {
+        get { storage.taskMessage }
+        set { ensureUnique(); storage.taskMessage = newValue }
+    }
+    var backgroundTaskNotice: ClaudeTaskNotification? {
+        get { storage.backgroundTaskNotice }
+        set { ensureUnique(); storage.backgroundTaskNotice = newValue }
+    }
+    var isSystemNotice: Bool {
+        get { storage.isSystemNotice }
+        set { ensureUnique(); storage.isSystemNotice = newValue }
+    }
+    var isSentWhileWorking: Bool {
+        get { storage.isSentWhileWorking }
+        set { ensureUnique(); storage.isSentWhileWorking = newValue }
+    }
+    var isUnmarkedAnswer: Bool {
+        get { storage.isUnmarkedAnswer }
+        set { ensureUnique(); storage.isUnmarkedAnswer = newValue }
+    }
+    var wasRefusedForApproval: Bool {
+        get { storage.wasRefusedForApproval }
+        set { ensureUnique(); storage.wasRefusedForApproval = newValue }
+    }
+    var isSummary: Bool {
+        get { storage.isSummary }
+        set { ensureUnique(); storage.isSummary = newValue }
+    }
+    var recordedAt: Date? {
+        get { storage.recordedAt }
+        set { ensureUnique(); storage.recordedAt = newValue }
+    }
+    var isReadByQuestionCard: Bool {
+        get { storage.isReadByQuestionCard }
+        set { ensureUnique(); storage.isReadByQuestionCard = newValue }
+    }
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        let left = lhs.storage, right = rhs.storage
+        if left === right { return true }
+        return left.id == right.id && left.phase == right.phase && left.isHistoryMatch == right.isHistoryMatch
+            && left.isSystemNotice == right.isSystemNotice && left.isSentWhileWorking == right.isSentWhileWorking
+            && left.isUnmarkedAnswer == right.isUnmarkedAnswer
+            && left.wasRefusedForApproval == right.wasRefusedForApproval && left.isSummary == right.isSummary
+            && left.isReadByQuestionCard == right.isReadByQuestionCard && left.recordedAt == right.recordedAt
+            && left.copyDetails == right.copyDetails && left.kind == right.kind && left.source == right.source
+            && left.promptAttachments == right.promptAttachments && left.taskMessage == right.taskMessage
+            && left.backgroundTaskNotice == right.backgroundTaskNotice
+    }
 
     var isPersonMessage: Bool {
         guard case .userMessage = kind else { return false }

@@ -130,21 +130,36 @@ struct ConversationTurnRows {
 @MainActor
 final class ConversationTurnRowCache {
     private var splits: [String: (turn: ConversationTurn, split: ConversationTurnRows.Split?)] = [:]
+    private var last: (presentation: ConversationPresentation, rows: ConversationTurnRows)?
 
     func rows(of presentation: ConversationPresentation) -> ConversationTurnRows {
-        var kept: [String: (turn: ConversationTurn, split: ConversationTurnRows.Split?)] = [:]
+        if let last, last.presentation.turns.sharesStorage(with: presentation.turns),
+           last.presentation.harness == presentation.harness,
+           last.presentation.earlier == presentation.earlier,
+           last.presentation.pendingRequestIDs == presentation.pendingRequestIDs,
+           last.presentation.tokenUsage == presentation.tokenUsage,
+           last.presentation.limitCardEntryID == presentation.limitCardEntryID {
+            return last.rows
+        }
+        var visited = 0
         let rows = ConversationTurnRows(turns: presentation) { turn in
             guard turn.work.count > ConversationTurnRows.partsAbove else { return nil }
-            let cached = splits[turn.id]
-            var split = cached?.split
-            if cached.map({ turn.isUnchanged(from: $0.turn) }) != true {
-                split = ConversationTurnRows.split(turn)
-                if let previous = cached?.split { split?.keepUnchangedParts(from: previous) }
+            visited += 1
+            if let cached = splits[turn.id], turn.isUnchanged(from: cached.turn) {
+                return cached.split
             }
-            kept[turn.id] = (turn, split)
+            var split = ConversationTurnRows.split(turn)
+            if let previous = splits[turn.id]?.split { split?.keepUnchangedParts(from: previous) }
+            splits[turn.id] = (turn, split)
             return split
         }
-        splits = kept
+        if splits.count > visited {
+            let activeIDs = Set(presentation.turns.compactMap {
+                $0.work.count > ConversationTurnRows.partsAbove ? $0.id : nil
+            })
+            for id in splits.keys where !activeIDs.contains(id) { splits[id] = nil }
+        }
+        last = (presentation, rows)
         return rows
     }
 }

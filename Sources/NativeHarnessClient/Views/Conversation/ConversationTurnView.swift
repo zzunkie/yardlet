@@ -58,9 +58,10 @@ struct ConversationTurnOffers: Equatable, Sendable {
 extension ConversationTurn {
     var drawsLimitCard: Bool {
         if case .usageLimit = outcome { return true }
-        return [prompt, notices, work, answers].contains { items in
+        func holdsLimit(_ items: [ConversationItem]) -> Bool {
             items.contains { if case .outcome(.usageLimit) = $0.kind { true } else { false } }
         }
+        return holdsLimit(prompt) || holdsLimit(notices) || holdsLimit(work) || holdsLimit(answers)
     }
 }
 

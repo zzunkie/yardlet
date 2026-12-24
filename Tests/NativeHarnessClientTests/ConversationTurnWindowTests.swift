@@ -79,6 +79,9 @@ final class ConversationTurnWindowTests: XCTestCase {
         let turn = try XCTUnwrap(whole.turns.first)
         XCTAssertFalse(turn.foldsWork)
         let split = rows(whole)
+        let repeated = rows(whole)
+        XCTAssertTrue(repeated.presentation.turns.sharesStorage(with: split.presentation.turns),
+                      "unchanged presentation reuses cached row list")
         let drawn = split.presentation.turns
         XCTAssertGreaterThan(drawn.count, 3)
         XCTAssertEqual(drawn.first?.id, turn.id)

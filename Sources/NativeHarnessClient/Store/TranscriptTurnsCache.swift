@@ -2,7 +2,7 @@ import Foundation
 
 @MainActor
 final class TranscriptTurnsCache {
-    static let limit = 8
+    static let limit = 32
 
     private var kept: [UUID: (turns: TranscriptTurns, change: TranscriptChange)] = [:]
     private var order: [UUID] = []

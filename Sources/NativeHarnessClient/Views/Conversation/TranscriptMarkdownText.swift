@@ -351,6 +351,34 @@ private struct TranscriptMarkdownTable: View {
     @State private var isHovering = false
     @State private var showsExpanded = false
     @State private var focusBookmark: WindowFocusBookmark?
+    @State private var measuredWords = MeasuredWords()
+
+    private final class MeasuredWords {
+        private var headers: [TranscriptInlineContent] = []
+        private var rows: [[TranscriptInlineContent]] = []
+        private var scale: CGFloat = 0
+        private var values: [[CGFloat]] = []
+
+        func words(headers: [TranscriptInlineContent], rows: [[TranscriptInlineContent]],
+                   scale: CGFloat) -> [[CGFloat]] {
+            if self.scale == scale, self.headers == headers, self.rows == rows, !values.isEmpty {
+                return values
+            }
+            let columnCount = headers.count
+            let computed = ([headers] + rows).enumerated().map { row, cells in
+                (0..<columnCount).map { column in
+                    let cell: TranscriptInlineContent = cells.indices.contains(column) ? cells[column] : ""
+                    return TranscriptTableLayout.longestWord(in: cell.attributed, size: 13 * scale,
+                                                             weight: row == 0 ? .semibold : .regular)
+                }
+            }
+            self.headers = headers
+            self.rows = rows
+            self.scale = scale
+            values = computed
+            return computed
+        }
+    }
 
     var body: some View {
         if isExpanded {
@@ -461,12 +489,7 @@ private struct TranscriptMarkdownTable: View {
     }
 
     private var longestWords: [[CGFloat]] {
-        ([headers] + rows).enumerated().map { row, cells in
-            (0..<columnCount).map { column in
-                TranscriptTableLayout.longestWord(in: value(in: cells, at: column).attributed, size: 13 * interfaceScale,
-                                                  weight: row == 0 ? .semibold : .regular)
-            }
-        }
+        measuredWords.words(headers: headers, rows: rows, scale: interfaceScale)
     }
 
     private var columnCount: Int {
