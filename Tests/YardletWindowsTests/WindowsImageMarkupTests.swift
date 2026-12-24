@@ -73,4 +73,21 @@ final class WindowsImageMarkupTests: XCTestCase {
         model.undo()
         XCTAssertTrue(model.marks.isEmpty)
     }
+
+    @MainActor
+    func testAMarkedCopyTakesThePlaceOfAPickedElementsPicture() {
+        let folder = FileManager.default.temporaryDirectory
+        let picture = folder.appending(path: "element.png"), copy = folder.appending(path: "element marked.png")
+        let picked = [picture, folder.appending(path: "other.png")].map {
+            BrowserComment(pageURL: "https://example.com", target: "button", selector: "#buy", html: "<b>",
+                           x: 1, y: 2, viewportWidth: 3, viewportHeight: 4, image: $0)
+        }
+        let draft = TaskComposerDraft()
+        draft.browserComments = picked
+        draft.replaceCapture(of: UUID(), with: copy)
+        XCTAssertEqual(draft.browserComments, picked, "an element taken out meanwhile")
+        draft.replaceCapture(of: picked[0].id, with: copy)
+        XCTAssertEqual(draft.browserComments.map(\.image), [copy, picked[1].image])
+        XCTAssertEqual(draft.submission.imageURLs.map(\.lastPathComponent), ["element marked.png", "other.png"])
+    }
 }
