@@ -20,26 +20,35 @@ final class CatalogSettingRows {
     private let source: SettingRowSource
     private let log: QAEventLog
     private var toggles: [String: ToggleSwitch] = [:]
-    private var choices: [String: (holder: Border, shown: String)] = [:]
+    private var choices: [String: (holder: ContentControl, shown: String)] = [:]
     private var details: [String: TextBlock] = [:]
+    private var hints: [String: String] = [:]
     private var notes: [String: String] = [:]
     private var refusals: [String: String] = [:]
     private(set) var places: [String: FrameworkElement] = [:]
     var onSet: @MainActor (YardletSetting, String) -> Void = { _, _ in }
 
-    convenience init(_ settings: [YardletSetting], log: QAEventLog,
+    convenience init(_ settings: [YardletSetting], log: QAEventLog, group: SettingsGroup = SettingsGroup(),
                      context: @escaping @MainActor () -> YardletSettingsContext) {
-        self.init(settings, log: log, source: .app(context))
+        self.init(settings, log: log, group: group, source: .app(context))
     }
 
-    init(_ settings: [YardletSetting], log: QAEventLog, source: SettingRowSource) {
+    init(_ settings: [YardletSetting], log: QAEventLog, group: SettingsGroup = SettingsGroup(), source: SettingRowSource) {
         self.settings = settings
         self.source = source
         self.log = log
-        let group = SettingsGroup()
         view = group.view
-        for setting in settings { places[setting.id] = group.append(row(for: setting)) }
+        let explained = settings.filter { Self.isExplained($0, in: settings) }
+        for setting in settings where !explained.contains(where: { $0.id == setting.id }) {
+            let below = explained.filter { $0.shownWhileOn == setting.id }
+            places[setting.id] = group.append(row(for: setting, below: below))
+        }
         refresh()
+    }
+
+    private static func isExplained(_ setting: YardletSetting, in settings: [YardletSetting]) -> Bool {
+        guard !setting.isSwitch, let parent = setting.shownWhileOn, settings.contains(where: { $0.id == parent }) else { return false }
+        return setting.choices.allSatisfy { $0.detail != nil }
     }
 
     func refresh() {
@@ -52,11 +61,11 @@ final class CatalogSettingRows {
                 if toggle.isOn != isOn { toggle.isOn = isOn }
             } else if let choice = choices[setting.id], choice.shown != value {
                 choices[setting.id]?.shown = value
-                choice.holder.child = control(for: setting, selected: value)
-                describe(setting)
+                choice.holder.content = control(for: setting, selected: value)
             }
+            showHint(of: setting)
             let isEditable = source.isEditable(setting)
-            for case let control? in [toggles[setting.id], choices[setting.id]?.holder.child as? Control] {
+            for case let control? in [toggles[setting.id], choices[setting.id]?.holder] as [Control?] {
                 if control.isEnabled != isEditable { control.isEnabled = isEditable }
             }
         }
@@ -68,14 +77,25 @@ final class CatalogSettingRows {
         describe(setting)
     }
 
+    private func showHint(of setting: YardletSetting) {
+        let hint = setting.hint(keys: .current()) ?? ""
+        guard hint != hints[setting.id] ?? "" else { return }
+        hints[setting.id] = hint
+        for case let control? in [toggles[setting.id], choices[setting.id]?.holder] as [Control?] {
+            try? ToolTipService.setToolTip(control, hint.isEmpty ? nil : hint)
+        }
+        for case let element? in [toggles[setting.id], details[setting.id]] as [FrameworkElement?] {
+            try? AutomationProperties.setHelpText(element, hint)
+        }
+    }
+
     private func describe(_ setting: YardletSetting) {
-        let chosen = choices[setting.id].flatMap { choice in setting.choices.first { $0.value == choice.shown }?.detail }
-        let lines = [setting.help, chosen ?? "", notes[setting.id] ?? "", refusals[setting.id] ?? ""].filter { !$0.isEmpty }
+        let lines = [setting.detail, setting.note, notes[setting.id], refusals[setting.id]].compactMap(\.self).filter { !$0.isEmpty }
         details[setting.id]?.text = lines.joined(separator: "\n")
         details[setting.id]?.visibility = lines.isEmpty ? .collapsed : .visible
     }
 
-    private func row(for setting: YardletSetting) -> UIElement {
+    private func row(for setting: YardletSetting, below: [YardletSetting]) -> UIElement {
         let control: FrameworkElement
         if setting.isSwitch {
             let toggle = SettingsGroup.toggle(named: setting.controlLabel ?? setting.title)
@@ -87,21 +107,41 @@ final class CatalogSettingRows {
             }
             control = toggle
         } else {
-            let holder = Border()
-            choices[setting.id] = (holder, "")
-            control = holder
+            control = holder(for: setting)
         }
-        let (row, detail) = SettingsGroup.row(title: setting.title, description: setting.help, control: control)
+        let (row, detail) = SettingsGroup.row(title: setting.title, control: control)
         details[setting.id] = detail
-        return row
+        describe(setting)
+        guard !below.isEmpty else { return row }
+        let content = StackPanel()
+        content.spacing = 6
+        content.children.append(row)
+        for setting in below {
+            let list = holder(for: setting)
+            list.horizontalContentAlignment = .stretch
+            places[setting.id] = list
+            content.children.append(list)
+        }
+        return content
+    }
+
+    private func holder(for setting: YardletSetting) -> ContentControl {
+        let holder = ContentControl()
+        holder.isTabStop = false
+        choices[setting.id] = (holder, "")
+        return holder
     }
 
     private func control(for setting: YardletSetting, selected: String) -> FrameworkElement {
-        SettingsGroup.choice(named: setting.title, options: setting.choices.map { ($0.value, $0.title) },
-                             selected: selected) { [weak self] value in
+        let pick: @MainActor (String) -> Void = { [weak self] value in
             self?.choices[setting.id]?.shown = value
             self?.set(setting, to: value)
         }
+        guard !Self.isExplained(setting, in: settings) else {
+            return ChoiceRadios.make(named: setting.title, options: setting.choices, selected: selected, pick: pick)
+        }
+        return SettingsGroup.choice(named: setting.title, options: setting.choices.map { ($0.value, $0.title) },
+                                    selected: selected, pick: pick)
     }
 
     private func set(_ setting: YardletSetting, to value: String) {

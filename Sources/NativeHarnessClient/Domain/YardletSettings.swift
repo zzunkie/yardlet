@@ -792,8 +792,8 @@ enum YardletSettingCatalog {
         .keepScreenUnlocked, .keepWorkingWithLidClosed,
         .shareTerminal, .terminalLocation,
     ] + PlatformAppearanceSettings.all + [
-        .personalAgentMessages, .newMail,
         .turnCompletionNotifications, .approvalNotifications, .questionNotifications, .notificationSound,
+        .personalAgentMessages, .newMail,
         .yardletInstructions, .dailyEvaluation,
         .claudeAIConnectors,
         .agentBrowserTools, .searchSuggestions, .pageSuggestions, .muteAgentTabs, .memorySaver, .memorySaverLevel,

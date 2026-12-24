@@ -248,12 +248,12 @@ final class GeneralSettings {
     private let launch: LaunchAtLogin?
     private let updater: WindowsUpdater?
     private let log: QAEventLog
-    private let beside: CatalogSettingRows
+    private var beside: CatalogSettingRows?
     private let tasks: CatalogSettingRows
     private let terminal: CatalogSettingRows
     private var appPlaces: [String: FrameworkElement] = [:]
-    private let checkButton = Button()
-    private let restartButton = Button()
+    private let checkButton = ConversationStyle.compactButton()
+    private let restartButton = ConversationStyle.compactButton()
     private var updateLine = TextBlock()
     private var isChecking = false
 
@@ -261,7 +261,6 @@ final class GeneralSettings {
         self.updater = updater
         self.log = log
         launch = context().launchAtLogin
-        beside = CatalogSettingRows([.mailbox, .calendar], log: log, context: context)
         tasks = CatalogSettingRows(Self.taskSettings(in: context()), log: log, context: context)
         terminal = CatalogSettingRows(Self.terminalSettings(in: context()), log: log, context: context)
         trayToggle.isOn = MenuBarPreference.isShown()
@@ -290,7 +289,9 @@ final class GeneralSettings {
                                            control: updater == nil ? nil : checkButton)
         updateLine = line
         let app = SettingsGroup()
-        var contents = [(YardletSetting.showInMenuBar.id, tray)]
+        func add(_ id: String, _ content: UIElement) { appPlaces[id] = app.append(content) }
+        add(YardletSetting.language.id, language)
+        add(YardletSetting.showInMenuBar.id, tray)
         if let launch {
             let (content, refusal) = SettingsGroup.row(title: YardletSetting.launchAtLogin.title, control: launchToggle)
             launchToggle.isOn = launch.isOn == true
@@ -300,9 +301,10 @@ final class GeneralSettings {
                 refusal.visibility = refusal.text.isEmpty ? .collapsed : .visible
                 self.launchToggle.isOn = launch.isOn == true
             }
-            contents.append((YardletSetting.launchAtLogin.id, content))
+            add(YardletSetting.launchAtLogin.id, content)
         }
-        contents += [(YardletSetting.language.id, language), (WindowsSettingsSearch.appVersion, row)]
+        beside = CatalogSettingRows([.mailbox, .calendar], log: log, group: app, context: context)
+        add(WindowsSettingsSearch.appVersion, row)
         if let updater {
             updateToggle.isOn = updater.checksAutomatically
             updateToggle.toggled.addHandler { [weak self] _, _ in
@@ -310,14 +312,12 @@ final class GeneralSettings {
                 self.updater?.checksAutomatically = self.updateToggle.isOn
                 self.describeUpdates()
             }
-            contents.append((YardletSetting.checkForUpdates.id,
-                             SettingsGroup.row(title: YardletSetting.checkForUpdates.title, control: updateToggle).row))
+            add(YardletSetting.checkForUpdates.id,
+                SettingsGroup.row(title: YardletSetting.checkForUpdates.title, control: updateToggle).row)
         }
-        contents.append((YardletSetting.anonymousActiveCounts.id, activeCounts))
-        for (id, content) in contents { appPlaces[id] = app.append(content) }
+        add(YardletSetting.anonymousActiveCounts.id, activeCounts)
+        view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.app.title, isFirst: true))
         view.children.append(app.view)
-        beside.view.margin = Thickness(left: 0, top: SettingsStyle.groupSpacing, right: 0, bottom: 0)
-        view.children.append(beside.view)
         view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.tasks.title))
         view.children.append(tasks.view)
         view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.terminal.title))
@@ -326,7 +326,7 @@ final class GeneralSettings {
     }
 
     var places: [String: FrameworkElement] {
-        [beside.places, tasks.places, terminal.places].reduce(appPlaces) { $0.merging($1) { first, _ in first } }
+        [beside?.places ?? [:], tasks.places, terminal.places].reduce(appPlaces) { $0.merging($1) { first, _ in first } }
     }
 
     static func terminalSettings(in context: YardletSettingsContext) -> [YardletSetting] {
@@ -347,7 +347,7 @@ final class GeneralSettings {
         }
         let countsActive = ActiveCountPreference.isOn()
         if activeCountToggle.isOn != countsActive { activeCountToggle.isOn = countsActive }
-        for rows in [beside, tasks, terminal] { rows.refresh() }
+        for rows in [beside, tasks, terminal] { rows?.refresh() }
         if let updater, updateToggle.isOn != updater.checksAutomatically {
             updateToggle.isOn = updater.checksAutomatically
         }
@@ -463,12 +463,8 @@ final class AppearanceSettings {
         self.colors = colors
         var places: [String: FrameworkElement] = [
             YardletSetting.theme.id: group.append(SettingsGroup.row(title: L10n.string("Theme"), control: theme.view).row),
-            YardletSetting.accent.id: group.append(SettingsGroup.row(title: YardletSetting.accent.title, control: colors.preset).row),
             setting.id: group.append(SettingsGroup.row(title: setting.title, control: size.view).row)
         ]
-        let font = PlatformAppearanceSettings.font
-        places[font.id] = group.append(SettingsGroup.row(title: font.title, control: colors.font).row)
-        group.append(colors.view)
         places.merge(colors.places) { first, _ in first }
         let code = CodeFontSettings()
         self.code = code
@@ -476,8 +472,7 @@ final class AppearanceSettings {
         self.places = places
         let page = StackPanel()
         page.spacing = SettingsStyle.groupSpacing
-        page.children.append(group.view)
-        page.children.append(code.view)
+        for card in [group.view, colors.view, code.view] as [UIElement] { page.children.append(card) }
         view = page
         changes = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: UserDefaults.yardlet, queue: nil

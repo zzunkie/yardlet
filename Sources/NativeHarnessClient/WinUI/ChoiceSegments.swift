@@ -67,3 +67,36 @@ enum ChoiceSegments {
         }
     }
 }
+
+@MainActor
+enum ChoiceRadios {
+    static func make(named name: String, options: [YardletSetting.Choice], selected: String,
+                     pick: @escaping @MainActor (String) -> Void) -> StackPanel {
+        let list = StackPanel()
+        list.spacing = 2
+        for option in options {
+            let button = button(option.title, detail: option.detail ?? "")
+            button.isChecked = option.value == selected
+            button.checked.addHandler { _, _ in pick(option.value) }
+            list.children.append(button)
+        }
+        try? AutomationProperties.setName(list, name)
+        return list
+    }
+
+    static func button(_ title: String, detail: String) -> RadioButton {
+        let words = StackPanel()
+        words.spacing = 2
+        words.children.append(SettingsGroup.text(title, isTitle: true))
+        if !detail.isEmpty { words.children.append(SettingsGroup.text(detail)) }
+        let button = RadioButton()
+        button.content = words
+        button.minWidth = 0
+        button.horizontalAlignment = .stretch
+        button.horizontalContentAlignment = .stretch
+        button.verticalContentAlignment = .top
+        try? AutomationProperties.setName(button, title)
+        try? AutomationProperties.setHelpText(button, detail)
+        return button
+    }
+}

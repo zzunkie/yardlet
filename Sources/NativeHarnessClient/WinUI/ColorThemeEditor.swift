@@ -6,13 +6,13 @@ import WinUI
 
 @MainActor
 final class ColorThemeEditor {
-    let preset: FrameworkElement
-    let font = Border()
-    let view: StackPanel
+    var view: Border { group.view }
     private(set) var places: [String: FrameworkElement] = [:]
 
     private let model = AppearanceThemeDraft()
     private let log = QAEventLog.shared
+    private let group = SettingsGroup()
+    private let font = Border()
     private let choice: Button
     private let choiceTitle: TextBlock
     private let dot = Ellipse()
@@ -23,8 +23,8 @@ final class ColorThemeEditor {
     private let failures = StackPanel()
     private let save: Button
     private let reset: Button
-    private var changes: (any NSObjectProtocol)?
-    private static let columnWidth: Double = 64
+    nonisolated(unsafe) private var changes: (any NSObjectProtocol)?
+    private static let columnWidth: Double = 54
 
     private struct Swatch {
         let field: ThemeField
@@ -45,12 +45,9 @@ final class ColorThemeEditor {
         dot.stroke = WindowsTheme.strongSeparator.brush
         dot.strokeThickness = 1
         dot.verticalAlignment = .center
-        preset = ConversationStyle.row([dot, choice], spacing: 8)
         save = SettingsGroup.button(L10n.string("Save")) {}
         reset = SettingsGroup.button(L10n.string("Reset to defaults")) {}
-        let rows = StackPanel()
-        view = rows
-        build(rows)
+        build(ConversationStyle.row([dot, choice], spacing: 8))
         save.click.addHandler { [weak self] _, _ in self?.saved() }
         reset.click.addHandler { [weak self] _, _ in
             self?.model.reset()
@@ -67,50 +64,64 @@ final class ColorThemeEditor {
         follow()
     }
 
+    deinit {
+        if let changes { NotificationCenter.default.removeObserver(changes) }
+    }
+
     private func saved() {
         model.save()
         log.write(model.failures.isEmpty ? "colors: saved" : "colors: \(model.failures.count) pairs are too close")
     }
 
-    private func build(_ rows: StackPanel) {
-        let heads = columns("", isHeading: true) { mode in
-            let words = SettingsGroup.text(mode.title)
-            words.horizontalAlignment = .center
-            return words
-        }
-        rows.children.append(heads)
+    private func build(_ preset: FrameworkElement) {
+        places[YardletSetting.accent.id] = group.append(
+            SettingsGroup.row(title: YardletSetting.accent.title, control: preset).row)
+        let interfaceFont = PlatformAppearanceSettings.font
+        places[interfaceFont.id] = group.append(SettingsGroup.row(title: interfaceFont.title, control: font).row)
         for field in ThemeField.allCases {
-            let row = columns(field.title) { [self] mode in swatch(field, mode) }
-            places[SettingsSearch.Anchor.themeColor(field.rawValue)] = row
-            rows.children.append(row)
+            let colors = pair { mode in swatch(field, mode) }
+            let row = SettingsGroup.row(title: field.title, control: colors).row
+            let place = SettingsSearch.Anchor.themeColor(field.rawValue)
+            guard field == ThemeField.allCases.first else {
+                places[place] = group.append(row)
+                continue
+            }
+            let first = StackPanel()
+            first.spacing = 12
+            first.children.append(heads())
+            first.children.append(row)
+            group.append(first)
+            places[place] = row
         }
         failures.spacing = 4
-        failures.margin = Thickness(left: 0, top: 6, right: 0, bottom: 0)
-        rows.children.append(failures)
         let ends = Grid()
-        ends.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
         SidebarStyle.columns(ends, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         ends.children.append(reset)
         try? Grid.setColumn(save, 2)
         ends.children.append(save)
-        rows.children.append(ends)
+        let foot = StackPanel()
+        foot.spacing = 8
+        foot.children.append(failures)
+        foot.children.append(ends)
+        group.append(foot)
     }
 
-    private func columns(_ title: String, isHeading: Bool = false, _ make: (ThemeMode) -> FrameworkElement) -> Grid {
-        let row = Grid()
-        row.minHeight = isHeading ? 0 : 40
-        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.pixels(Self.columnWidth), SidebarStyle.pixels(Self.columnWidth)])
-        let words = SettingsGroup.text(title, isTitle: true)
-        words.verticalAlignment = .center
-        row.children.append(words)
-        for (index, mode) in ThemeMode.allCases.enumerated() {
+    private func pair(_ make: (ThemeMode) -> FrameworkElement) -> StackPanel {
+        ConversationStyle.row(ThemeMode.allCases.map { mode in
             let element = make(mode)
-            element.horizontalAlignment = .center
-            element.verticalAlignment = .center
-            try? Grid.setColumn(element, Int32(index + 1))
-            row.children.append(element)
+            element.width = Self.columnWidth
+            return element
+        }, spacing: 8)
+    }
+
+    private func heads() -> StackPanel {
+        let heads = pair { mode in
+            let words = SettingsGroup.text(mode.title)
+            words.textAlignment = .center
+            return words
         }
-        return row
+        heads.horizontalAlignment = .right
+        return heads
     }
 
     private func swatch(_ field: ThemeField, _ mode: ThemeMode) -> FrameworkElement {
@@ -125,7 +136,8 @@ final class ColorThemeEditor {
         well.cornerRadius = ConversationStyle.corners(5)
         let name = L10n.format("%@ · %@", mode.title, field.title)
         let button = ConversationStyle.plainButton(well, name: name) {}
-        button.padding = Thickness(left: 4, top: 4, right: 4, bottom: 4)
+        button.padding = Thickness(left: 0, top: 2, right: 0, bottom: 2)
+        button.horizontalContentAlignment = .center
         try? ToolTipService.setToolTip(button, name)
         let flyout = Flyout()
         flyout.opening.addHandler { [weak self] sender, _ in

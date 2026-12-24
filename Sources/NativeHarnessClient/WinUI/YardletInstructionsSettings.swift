@@ -9,6 +9,7 @@ final class YardletInstructionsSettings {
     private let source: Source
     private let toggle: ToggleSwitch
     private let editor = TextBox()
+    private let editorCard = Border()
     private let evaluationToggle: ToggleSwitch
     private let last = StackPanel()
     private(set) var places: [String: FrameworkElement] = [:]
@@ -62,7 +63,7 @@ final class YardletInstructionsSettings {
 
     init(_ source: Source) {
         self.source = source
-        view.spacing = 12
+        view.spacing = SettingsStyle.groupSpacing
 
         let setting = YardletSetting.yardletInstructions
         toggle = SettingsGroup.toggle(named: setting.title)
@@ -79,8 +80,9 @@ final class YardletInstructionsSettings {
 
         editor.acceptsReturn = true
         editor.textWrapping = .wrap
-        editor.minHeight = 240
+        editor.minHeight = 220
         editor.fontSize = 13
+        ComposerParts.styleBare(editor)
         try? AutomationProperties.setName(editor, L10n.string("Yardlet Instructions"))
         editor.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -89,7 +91,19 @@ final class YardletInstructionsSettings {
             self.heard = text
             self.source.setText(text)
         }
-        view.children.append(editor)
+        editor.gotFocus.addHandler { [weak self] _, _ in
+            self?.editorCard.borderBrush = WindowsTheme.strongSeparator.brush
+        }
+        editor.lostFocus.addHandler { [weak self] _, _ in
+            self?.editorCard.borderBrush = WindowsTheme.separator.brush
+        }
+        editorCard.background = WindowsTheme.elevated.brush
+        editorCard.borderBrush = WindowsTheme.separator.brush
+        editorCard.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        editorCard.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        editorCard.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
+        editorCard.child = editor
+        view.children.append(editorCard)
 
         if source.setEvaluates != nil { view.children.append(evaluationGroup()) }
 
@@ -113,7 +127,7 @@ final class YardletInstructionsSettings {
 
     private func draw(_ shown: Shown) {
         if toggle.isOn != shown.isEnabled { toggle.isOn = shown.isEnabled }
-        editor.opacity = shown.isEnabled ? 1 : 0.6
+        editorCard.opacity = shown.isEnabled ? 1 : 0.6
         if toggle.isEnabled != shown.isEditable { toggle.isEnabled = shown.isEditable }
         if editor.isReadOnly == shown.isEditable { editor.isReadOnly = !shown.isEditable }
         if evaluationToggle.isEnabled != shown.isEditable { evaluationToggle.isEnabled = shown.isEditable }
@@ -132,11 +146,12 @@ final class YardletInstructionsSettings {
         let setting = YardletSetting.dailyEvaluation
         let words = [setting.detail, setting.note].compactMap { $0 }.joined(separator: "\n")
         let row = SettingsGroup.row(title: setting.title, description: words, control: evaluationToggle).row
+        evaluationToggle.verticalAlignment = .top
         let content = StackPanel()
-        content.spacing = 6
+        content.spacing = 4
         content.children.append(row)
         last.orientation = .horizontal
-        last.spacing = 8
+        last.spacing = 6
         content.children.append(last)
         evaluationToggle.toggled.addHandler { [weak self] _, _ in
             guard let self, self.source.state().evaluates != self.evaluationToggle.isOn else { return }
@@ -158,12 +173,9 @@ final class YardletInstructionsSettings {
         last.children.append(SettingsGroup.text(L10n.format("Last evaluation %@",
                                                             date.formatted(date: .abbreviated, time: .shortened))))
         guard shown.report != nil else { return }
-        let open = HyperlinkButton()
-        open.content = L10n.string("Open Report")
-        open.click.addHandler { [weak self] _, _ in
+        last.children.append(SettingsGroup.link(L10n.string("Open Report")) { [weak self] in
             guard let report = self?.shownReport else { return }
             if !WindowsFileExplorer.open(report) { WindowsFileExplorer.reveal(report) }
-        }
-        last.children.append(open)
+        })
     }
 }
