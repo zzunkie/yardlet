@@ -91,6 +91,7 @@ final class WindowTabRow {
         try? Grid.setColumn(add, 2)
         view.children.append(add)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
+        scroller.sizeChanged.addHandler { [weak self] _, _ in self?.bringShownIntoView() }
         try? AutomationProperties.setName(row, L10n.string("Tabs"))
     }
 
@@ -123,8 +124,13 @@ final class WindowTabRow {
         for tab in next.tabs where elements[tab.id] == nil { elements[tab.id] = make(tab.id) }
         place(next.tabs.map(\.id))
         fit()
-        guard drag == nil, next.selection != before, let shown = next.selection.flatMap({ elements[$0] }) else { return }
+        guard drag == nil, next.selection != before else { return }
         try? view.updateLayout()
+        bringShownIntoView()
+    }
+
+    private func bringShownIntoView() {
+        guard drag == nil, let shown = drawing.selection.flatMap({ elements[$0] }) else { return }
         try? shown.view.startBringIntoView()
     }
 
