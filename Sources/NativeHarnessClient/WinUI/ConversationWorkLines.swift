@@ -278,6 +278,7 @@ enum ConversationWorkLines {
         var trailing: [UIElement] = []
         if item.phase == .running { trailing.append(ConversationStyle.spinner()) }
         if command.isApproved { trailing.append(allowedMark()) }
+        let outputBox = commandOutput.isEmpty ? nil : CommandOutputBox(item)
         var detail: (@MainActor () -> UIElement)?
         if !commandOutput.isEmpty || showsCommand || failedExit {
             detail = {
@@ -288,7 +289,7 @@ enum ConversationWorkLines {
                     text.fontFamily = ConversationStyle.codeFont()
                     stack.children.append(text)
                 }
-                if !commandOutput.isEmpty { stack.children.append(outputBox(commandOutput)) }
+                if let outputBox { stack.children.append(outputBox.makeView()) }
                 if let exitCode = command.exitCode, exitCode != 0 {
                     let exit = ConversationStyle.text(L10n.format("Exit code %lld", exitCode),
                                                       size: ConversationStyle.captionSize)
@@ -422,17 +423,27 @@ enum ConversationWorkLines {
         return { EmbeddedPageBlock.connector(view, host: host, links: links) { detail?() ?? StackPanel() } }
     }
 
+    static let outputHeight: Double = 280
+
     static func outputBox(_ text: String) -> UIElement {
+        let scroller = ScrollViewer()
+        scroller.maxHeight = outputHeight
+        scroller.content = outputWords(text)
+        return outputFrame(scroller)
+    }
+
+    static func outputWords(_ text: String) -> TextBlock {
         let block = ConversationStyle.text(text, size: ConversationStyle.smallCodeSize, tone: .secondary)
         block.fontFamily = ConversationStyle.codeFont()
-        let scroller = ScrollViewer()
-        scroller.maxHeight = 280
-        scroller.content = block
+        return block
+    }
+
+    static func outputFrame(_ content: UIElement) -> UIElement {
         let frame = Border()
         frame.background = WindowsTheme.subtleFill.brush
         frame.cornerRadius = ConversationStyle.corners(6)
         frame.padding = Thickness(left: 8, top: 8, right: 8, bottom: 8)
-        frame.child = scroller
+        frame.child = content
         return frame
     }
 

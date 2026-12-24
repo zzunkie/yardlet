@@ -396,7 +396,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   what the provider does now, its steps and time; the answers; and how the turn ended, with Retry and sign-in where the
   Mac's error card offers them. The grouping, the summaries, the live line, the fold and where each line starts are the
   engine's (`ConversationWorkGrouping`, `ConversationWorkSummary`, `ConversationLiveWork`, `ConversationWorkDisclosure`,
-  `ConversationTurn.drawsHeader`), and what the person opened stays open as a turn redraws. A line that opens is a
+  `ConversationTurn.drawsHeader`), and what the person opened stays open as a turn redraws. A command shows the last 12
+  lines of its output, with the rest behind Show more once it ended (`WinUI/CommandOutputBox.swift`). A line that opens is a
   toggle, which tells assistive apps whether it is open. A conversation opens at its latest turn and follows its end
   while the view is there. A turn that did not change keeps what it drew, and one that redraws leaves its question and
   request cards where they are, so an answer being typed keeps the keyboard's focus while the turn streams. As on the Mac,

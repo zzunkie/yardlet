@@ -59,4 +59,13 @@ final class WindowsConversationRowsTests: XCTestCase {
         XCTAssertEqual(notices.limitWarning?.usedFraction, 0.8)
         XCTAssertEqual(notices.limitWarning?.resetsAt, Date(timeIntervalSince1970: 2_000))
     }
+
+    func testALongCommandOutputShowsItsLastLinesFirst() {
+        let output = (1...20).map { "line \($0)" }.joined(separator: "\r\n") + "\r\n"
+        let window = CodexCommandOutputWindow(output)
+        XCTAssertEqual(window.text, (9...20).map { "line \($0)" }.joined(separator: "\r\n"))
+        XCTAssertTrue(window.isTruncated)
+        XCTAssertFalse(CodexCommandOutputWindow("Build complete\n").isTruncated)
+        XCTAssertEqual(CodexCommandOutputWindow(String(repeating: "x", count: 1_000_000)).text.count, 2_400)
+    }
 }
