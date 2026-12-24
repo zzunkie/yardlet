@@ -83,6 +83,21 @@ final class WindowsSettingsTests: XCTestCase {
         for query in ["notification sound", "code mode", "menu bar icon size"] { XCTAssertNil(first(query), query) }
     }
 
+    func testSettingsSearchListsSettingsFirstAndAFewCommandsAfterThem() {
+        let commands = (1...9).map { index in
+            SettingsSearchItem(id: "command:\(index)", kind: .command,
+                               destination: SettingsDestination(.keyboardShortcuts, shortcutQuery: "\(index)"),
+                               title: "Theme \(index)")
+        }
+        let items = SettingsSearch.items(sections: [.appearance, .keyboardShortcuts],
+                                         settings: [(YardletSetting.theme, YardletSetting.theme)], commands: commands)
+        let listed = SettingsSearch.listed(YardletSetting.theme.title, in: items)
+        XCTAssertEqual(listed.first?.id, "setting:theme")
+        XCTAssertEqual(SettingsSearch.listed("theme", in: items).filter { $0.kind == .command }.map(\.id),
+                       (1...6).map { "command:\($0)" })
+        XCTAssertTrue(SettingsSearch.listed("  ", in: items).isEmpty)
+    }
+
     func testUpdatesAreCheckedUntilThePersonSaysNo() throws {
         XCTAssertTrue(UpdateCheckPreference.isOn(in: defaults))
         UpdateCheckPreference.setOn(false, in: defaults)

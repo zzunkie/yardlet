@@ -173,6 +173,7 @@ final class SettingsPane {
     func show() {
         show(section, force: true)
         general.show()
+        appearance.refresh()
         notifications.refresh()
         browser?.refresh()
         remote?.show()
@@ -432,28 +433,33 @@ final class GeneralSettings {
 final class AppearanceSettings {
     private let colors: ColorThemeEditor
     private let code: CodeFontSettings
+    private let theme: StoredChoice
+    private let size: StoredChoice
+    nonisolated(unsafe) private var changes: (any NSObjectProtocol)?
     let view: UIElement
     let places: [String: FrameworkElement]
 
     init() {
-        let theme = SettingsGroup.choice(named: L10n.string("Theme"),
-                                         options: YardletAppearancePreference.allCases.map { ($0.rawValue, $0.title) },
-                                         selected: WindowsTheme.preference.rawValue) { value in
+        let theme = StoredChoice(named: L10n.string("Theme"),
+                                 options: YardletAppearancePreference.allCases.map { ($0.rawValue, $0.title) },
+                                 stored: { WindowsTheme.preference.rawValue }) { value in
             if let preference = YardletAppearancePreference(rawValue: value) { WindowsTheme.choose(preference) }
         }
         let setting = YardletSetting.interfaceSize
-        let size = SettingsGroup.choice(named: setting.title,
-                                        options: YardletInterfaceSizePreference.allCases.map { ($0.rawValue, $0.title) },
-                                        selected: InterfaceScale.size.rawValue) { value in
+        let size = StoredChoice(named: setting.title,
+                                options: YardletInterfaceSizePreference.allCases.map { ($0.rawValue, $0.title) },
+                                stored: { InterfaceScale.size.rawValue }) { value in
             if let size = YardletInterfaceSizePreference(rawValue: value) { InterfaceScale.shared.choose(size) }
         }
+        self.theme = theme
+        self.size = size
         let group = SettingsGroup()
         let colors = ColorThemeEditor()
         self.colors = colors
         var places: [String: FrameworkElement] = [
-            YardletSetting.theme.id: group.append(SettingsGroup.row(title: L10n.string("Theme"), control: theme).row),
+            YardletSetting.theme.id: group.append(SettingsGroup.row(title: L10n.string("Theme"), control: theme.view).row),
             YardletSetting.accent.id: group.append(SettingsGroup.row(title: YardletSetting.accent.title, control: colors.preset).row),
-            setting.id: group.append(SettingsGroup.row(title: setting.title, control: size).row)
+            setting.id: group.append(SettingsGroup.row(title: setting.title, control: size.view).row)
         ]
         let font = PlatformAppearanceSettings.font
         places[font.id] = group.append(SettingsGroup.row(title: font.title, control: colors.font).row)
@@ -468,6 +474,49 @@ final class AppearanceSettings {
         page.children.append(group.view)
         page.children.append(code.view)
         view = page
+        changes = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: UserDefaults.yardlet, queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor in self?.refresh() }
+        }
+    }
+
+    deinit {
+        if let changes { NotificationCenter.default.removeObserver(changes) }
+    }
+
+    func refresh() {
+        theme.refresh()
+        size.refresh()
+    }
+}
+
+@MainActor
+private final class StoredChoice {
+    let view = Border()
+    private let name: String
+    private let options: [(value: String, title: String)]
+    private let stored: @MainActor () -> String
+    private let pick: @MainActor (String) -> Void
+    private var shown: String?
+
+    init(named name: String, options: [(value: String, title: String)], stored: @escaping @MainActor () -> String,
+         pick: @escaping @MainActor (String) -> Void) {
+        self.name = name
+        self.options = options
+        self.stored = stored
+        self.pick = pick
+        refresh()
+    }
+
+    func refresh() {
+        let value = stored()
+        guard value != shown else { return }
+        shown = value
+        view.child = SettingsGroup.choice(named: name, options: options, selected: value) { [weak self] value in
+            self?.shown = value
+            self?.pick(value)
+        }
     }
 }
 

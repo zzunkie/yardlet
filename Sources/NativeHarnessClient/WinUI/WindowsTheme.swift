@@ -90,7 +90,10 @@ enum WindowsTheme {
         colorChanges = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: UserDefaults.yardlet, queue: nil
         ) { _ in
-            Task { @MainActor in WindowsTheme.applyColors() }
+            Task { @MainActor in
+                WindowsTheme.requestPreference()
+                WindowsTheme.applyColors()
+            }
         }
         WindowsControlColors.install()
         applyColors()
@@ -171,6 +174,10 @@ enum WindowsTheme {
             UserDefaults.yardlet.set(preference.rawValue, forKey: YardletPreferenceKeys.appearance)
         }
         QAEventLog.shared.write("theme preference: \(preference.rawValue)")
+        requestPreference()
+    }
+
+    private static func requestPreference() {
         for requested in requestedRoots { requested.root.map(request) }
     }
 

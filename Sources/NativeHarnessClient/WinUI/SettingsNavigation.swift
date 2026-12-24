@@ -203,7 +203,7 @@ final class SettingsNavigation {
         if query.isEmpty { searched = items() }
         query = words
         opened = nil
-        found = SettingsSearch.results(words, in: searched)
+        found = SettingsSearch.listed(words, in: searched)
         results.empty()
         let shown = found.map { (key: $0.id, item: Self.resultRow($0)) }
         resultRows = Dictionary(shown.map { ($0.key, $0.item.view) }, uniquingKeysWith: { first, _ in first })
