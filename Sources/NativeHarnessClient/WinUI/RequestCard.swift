@@ -594,7 +594,7 @@ final class RequestCard {
 
     private func answerField(_ step: ConversationQuestionStep, placeholder: String, steps: [ConversationQuestionStep],
                              isAnswerable: Bool) -> Control {
-        let goOn = { [weak self] in self?.goOn(from: step, steps: steps) }
+        let goOn = { [weak self] in self?.goOnByKeys(from: step, steps: steps) }
         if step.isSecret {
             let field = PasswordBox()
             Self.suppressFocusVisual(field)
@@ -636,7 +636,7 @@ final class RequestCard {
                 guard let self else { return }
                 self.typing.take()
                 self.input.skip(step)
-                self.goOn(from: step, steps: steps)
+                self.goOnByKeys(from: step, steps: steps)
             }
             Self.suppressFocusVisual(skip)
             buttons.append(skip)
@@ -645,7 +645,7 @@ final class RequestCard {
             buttons += responses.map { answerButton($0) }
         } else {
             let next = ConversationStyle.prominentButton(L10n.string("Next")) { [weak self] in
-                self?.goOn(from: step, steps: steps)
+                self?.goOnByKeys(from: step, steps: steps)
             }
             Self.suppressFocusVisual(next)
             refreshers.append { [unowned self] in next.isEnabled = self.input.isSettled(step) }
@@ -855,7 +855,7 @@ final class RequestCard {
     }
 
     static func suppressFocusVisual(_ control: Control) {
-        control.useSystemFocusVisuals = false
+        control.useSystemFocusVisuals = !(control is TextBox || control is PasswordBox)
     }
 
     private func groupName(_ id: String) -> String { "\(request.id)\n\(id)" }
@@ -1178,7 +1178,7 @@ final class CodexQuestionCard {
         field.keyDown.addHandler { [weak self] _, args in
             guard let args, args.key == .enter else { return }
             args.handled = true
-            self?.goOn(from: step, steps: steps)
+            self?.goOnByKeys(from: step, steps: steps)
         }
         fields.append(field)
         return field
@@ -1192,7 +1192,7 @@ final class CodexQuestionCard {
                 guard let self else { return }
                 self.typing.take()
                 self.input.skip(step)
-                self.goOn(from: step, steps: steps)
+                self.goOnByKeys(from: step, steps: steps)
             }
             RequestCard.suppressFocusVisual(skip)
             buttons.append(skip)
@@ -1206,7 +1206,7 @@ final class CodexQuestionCard {
             buttons.append(send)
         } else {
             let next = ConversationStyle.prominentButton(L10n.string("Next")) { [weak self] in
-                self?.goOn(from: step, steps: steps)
+                self?.goOnByKeys(from: step, steps: steps)
             }
             RequestCard.suppressFocusVisual(next)
             refreshers.append { [unowned self] in next.isEnabled = self.input.isSettled(step) }
