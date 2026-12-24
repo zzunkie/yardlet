@@ -13,7 +13,7 @@ final class DiffLinesHead {
         for (index, name) in ["Old", "New", "Changes"].enumerated() {
             let word = ComposerParts.label(L10n.string(name), size: ConversationStyle.captionSize, weight: 400)
             word.horizontalAlignment = index == 2 ? .left : .center
-            if index == 2 { word.margin = Thickness(left: 8, top: 0, right: 8, bottom: 0) }
+            if index == 2 { word.margin = Thickness(left: 10, top: 0, right: 8, bottom: 0) }
             try? Grid.setColumn(word, Int32(index))
             columns.children.append(word)
         }

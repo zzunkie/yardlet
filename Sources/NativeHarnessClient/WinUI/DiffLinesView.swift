@@ -80,6 +80,7 @@ final class DiffLinesView {
         let block: Int?
     }
 
+    static let lineTint = 0.075
     private static let clear = ConversationStyle.clear.brush
 
     let view = ScrollViewer()
@@ -399,6 +400,7 @@ final class DiffLinesView {
             run.text = stretch.lines.map { DiffLineRows.shown(lines[$0].text) }.joined(separator: "\n")
                 + (stretch.lines.upperBound < block.lines.upperBound ? "\n" : "")
             if let color = Self.color(of: stretch.kind) { run.foreground = color }
+            if stretch.kind == .hunkHeader || stretch.kind == .fileHeader { run.fontWeight = UWP.FontWeight(weight: 600) }
             text.inlines.append(run)
         }
         block.chosen.background = WindowsTheme.composerFocusBorder.brush
@@ -409,16 +411,17 @@ final class DiffLinesView {
         block.view.children.append(block.chosen)
         for (column, number) in [\DiffLine.oldLine, \DiffLine.newLine].enumerated() {
             let words = Self.words(block.lines.map { lines[$0][keyPath: number].map(String.init) ?? "" }.joined(separator: "\n"),
-                                   tone: .tertiary)
+                                   tone: .secondary)
             words.textAlignment = .right
-            words.margin = Thickness(left: 0, top: 0, right: 6, bottom: 0)
+            words.fontSize = CodeFont.shared.size(11)
+            words.margin = Thickness(left: 0, top: Self.textTop, right: 6, bottom: 0)
             words.isHitTestVisible = false
             try? Grid.setColumn(words, Int32(column))
             block.view.children.append(words)
         }
         text.isTextSelectionEnabled = true
         text.contextFlyout = menu
-        text.margin = Thickness(left: 8, top: 0, right: 12, bottom: 0)
+        text.margin = Thickness(left: 10, top: Self.textTop, right: 12, bottom: 0)
         text.horizontalAlignment = .left
         try? Grid.setColumn(text, 2)
         block.view.children.append(text)
@@ -427,6 +430,7 @@ final class DiffLinesView {
     }
 
     private static var lineHeight: Double { CodeFont.shared.size(20).rounded() }
+    private static var textTop: Double { -lineHeight / 10 }
 
     private static func words(_ string: String, tone: ConversationStyle.Tone) -> TextBlock {
         let block = SidePanelParts.code(string, tone: tone)
@@ -439,10 +443,11 @@ final class DiffLinesView {
     private static func tint(of kind: DiffLineKind) -> Border? {
         let brush: SolidColorBrush
         switch kind {
-        case .addition: brush = ConversationStyle.green.opacity(0.12).brush
-        case .deletion: brush = ConversationStyle.red.opacity(0.12).brush
-        case .hunkHeader: brush = WindowsTheme.subtleFill.brush
-        case .context, .metadata, .fileHeader: return nil
+        case .addition: brush = ConversationStyle.green.opacity(lineTint).brush
+        case .deletion: brush = ConversationStyle.red.opacity(lineTint).brush
+        case .hunkHeader: brush = ConversationStyle.blue.opacity(0.055).brush
+        case .fileHeader: brush = WindowsTheme.subtleFill.brush
+        case .context, .metadata: return nil
         }
         let tint = Border()
         tint.background = brush
@@ -453,8 +458,9 @@ final class DiffLinesView {
         switch kind {
         case .addition: ConversationStyle.green.solid.brush
         case .deletion: ConversationStyle.red.solid.brush
-        case .hunkHeader, .metadata: WindowsTheme.secondaryText.brush
-        case .context, .fileHeader: nil
+        case .hunkHeader: ConversationStyle.blue.solid.brush
+        case .context, .metadata: WindowsTheme.secondaryText.brush
+        case .fileHeader: nil
         }
     }
 

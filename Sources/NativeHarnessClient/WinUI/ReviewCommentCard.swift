@@ -4,6 +4,8 @@ import WinUI
 
 @MainActor
 final class ReviewCommentCard {
+    private static let typingBorder = ThemeColor(light: .ink(0.3), dark: .paper(0.33))
+
     let view = Border()
     private let title: String
     private let isNew: Bool
@@ -52,7 +54,7 @@ final class ReviewCommentCard {
         let who = ConversationStyle.text(L10n.string("You"), size: ConversationStyle.captionSize, semibold: true,
                                          selectable: false, wraps: false)
         let place = ConversationStyle.text(title, size: 11, tone: .secondary, selectable: false, wraps: false)
-        let head = ConversationStyle.row([ConversationStyle.icon("\u{E77B}", size: 13), who, place], shortening: 2)
+        let head = ConversationStyle.row([ConversationStyle.icon("\u{EA8C}", size: 17), who, place], shortening: 2, spacing: 6)
         for block in [who, place] { block.verticalAlignment = .center }
         stack.children.append(head)
 
@@ -60,6 +62,8 @@ final class ReviewCommentCard {
         editor.textWrapping = .wrap
         editor.maxHeight = 220
         editor.fontSize = ConversationStyle.calloutSize
+        ComposerParts.styleBare(editor)
+        editor.minHeight = 20
         editor.placeholderText = L10n.string("Add a comment…")
         try? AutomationProperties.setName(editor, title)
         editor.textChanged.addHandler { [weak self] _, _ in self?.drawAccept() }
@@ -67,6 +71,8 @@ final class ReviewCommentCard {
             guard let self, self.takesKeyboard else { return }
             self.focus()
         }
+        editor.gotFocus.addHandler { [weak self] _, _ in self?.view.borderBrush = Self.typingBorder.brush }
+        editor.lostFocus.addHandler { [weak self] _, _ in self?.view.borderBrush = WindowsTheme.separator.brush }
         editor.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
             switch args.key {
@@ -85,7 +91,7 @@ final class ReviewCommentCard {
         edit.horizontalAlignment = .stretch
         reading.spacing = 6
         reading.children.append(edit)
-        if let remove = deleteButton() {
+        if let remove = deleteButton(color: WindowsTheme.secondaryText) {
             remove.horizontalAlignment = .right
             reading.children.append(remove)
         }
@@ -94,7 +100,7 @@ final class ReviewCommentCard {
         view.child = stack
         view.padding = Thickness(left: 10, top: 10, right: 10, bottom: 10)
         view.cornerRadius = ConversationStyle.corners(8)
-        view.background = WindowsTheme.input.brush
+        view.background = WindowsTheme.subtleFill.brush
         view.borderBrush = WindowsTheme.separator.brush
         view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         view.horizontalAlignment = .left
@@ -104,23 +110,23 @@ final class ReviewCommentCard {
     private func editorButtons() -> Grid {
         let bar = Grid()
         SidebarStyle.columns(bar, [SidebarStyle.star, SidebarStyle.auto])
-        if !isNew, let remove = deleteButton() {
+        if !isNew, let remove = deleteButton(color: ComposerParts.red) {
             remove.horizontalAlignment = .left
             bar.children.append(remove)
         }
         let cancel = ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.cancel() }
         accept.click.addHandler { [weak self] _, _ in self?.save() }
-        for button in [cancel, accept] { button.fontSize = ConversationStyle.captionSize }
         let actions = ConversationStyle.row([cancel, accept], spacing: 8)
         try? Grid.setColumn(actions, 1)
         bar.children.append(actions)
         return bar
     }
 
-    private func deleteButton() -> Button? {
+    private func deleteButton(color: ThemeColor) -> Button? {
         guard let onDelete else { return nil }
-        let label = ConversationStyle.text(L10n.string("Delete"), size: ConversationStyle.captionSize, tone: .secondary,
+        let label = ConversationStyle.text(L10n.string("Delete"), size: ConversationStyle.captionSize,
                                            selectable: false, wraps: false)
+        label.foreground = color.brush
         return ConversationStyle.plainButton(label, name: L10n.string("Delete"), action: onDelete)
     }
 

@@ -13,7 +13,10 @@ enum MarkdownReviewPage {
         page.padding = Thickness(left: 0, top: 8, right: 0, bottom: 24)
         let isUnchanged = !rows.contains { if case .block = $0 { true } else { false } }
         if isUnchanged {
-            page.children.append(SidePanelParts.notice(L10n.string("The rendered document has no changed blocks.")))
+            let words = ConversationStyle.text(L10n.string("The rendered document has no changed blocks."),
+                                               size: ConversationStyle.calloutSize, tone: .secondary)
+            words.margin = Thickness(left: 14, top: 10, right: 14, bottom: 10)
+            page.children.append(words)
         }
         let shown = StackPanel()
         page.children.append(shown)
@@ -33,7 +36,7 @@ enum MarkdownReviewPage {
         place.children.append(words)
         guard let tint = tint(of: block.change) else { return place }
         if block.change == .removed { words.opacity = 0.6 }
-        place.background = tint.opacity(0.12).brush
+        place.background = tint.opacity(DiffLinesView.lineTint).brush
         let bar = Border()
         bar.width = 3
         bar.horizontalAlignment = .left
