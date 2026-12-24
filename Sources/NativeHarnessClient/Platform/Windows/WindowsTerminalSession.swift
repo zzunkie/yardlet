@@ -301,7 +301,8 @@ final class NativeTerminalSession: NativeSurfaceResource {
         let lines = text.trimmingCharacters(in: .newlines).replacingOccurrences(of: "\r\n", with: "\r")
             .replacingOccurrences(of: "\n", with: "\r")
         guard bracketed, lines.unicodeScalars.contains(where: { $0 == "\r" || PowerShellText.isKey($0) }) else { return lines }
-        return "\u{1B}[200~" + lines + "\u{1B}[201~"
+        let kept = String(lines.unicodeScalars.filter { $0 != "\u{1B}" && $0 != "\u{9B}" })
+        return "\u{1B}[200~" + kept + "\u{1B}[201~"
     }
 
     func restart() {
