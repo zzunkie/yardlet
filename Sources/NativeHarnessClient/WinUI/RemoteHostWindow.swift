@@ -60,7 +60,8 @@ final class RemoteHostWindow {
             onClose?()
             Task { @MainActor in withExtendedLifetime(self) {} }
         }
-        let windowHandle: () -> UInt64 = { [weak self] in self?.window.appWindow.id.value ?? 0 }
+        let handle = window.appWindow.id.value
+        let windowHandle: () -> UInt64 = { handle }
 
         let actions = TaskActions(source: .remote(model), log: log, host: { [weak self] in self?.root },
                                   windowHandle: windowHandle)

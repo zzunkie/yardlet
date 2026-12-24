@@ -1418,9 +1418,7 @@ final class MainWindow {
         }
     }
 
-    var windowHandle: UInt64 {
-        window.appWindow.id.value
-    }
+    private(set) lazy var windowHandle: UInt64 = window.appWindow.id.value
 
     func showSelectedTask() {
         guard let id = splits.focusedSessionID else { return showHome() }

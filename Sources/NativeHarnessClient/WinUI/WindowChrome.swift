@@ -162,6 +162,7 @@ final class WindowChrome {
 
     private func follow(zoom: Double) {
         self.zoom = zoom
+        guard !isClosed else { return }
         window?.appWindow.titleBar.preferredHeightOption = zoom < 0.92 ? .standard : .tall
         placeRegions()
     }

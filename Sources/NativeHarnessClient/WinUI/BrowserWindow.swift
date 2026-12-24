@@ -62,7 +62,8 @@ final class BrowserWindow {
                                  log: request.log, place: .window, attach: request.attach) { [weak self] in self?.dock() }
         self.panel = panel
         panel.moveOut = { [weak self] in self?.dock() }
-        panel.windowHandle = { [weak self] in self?.window.appWindow.id.value ?? 0 }
+        let handle = window.appWindow.id.value
+        panel.windowHandle = { handle }
         root.children.append(panel.view)
         root.previewKeyDown.addHandler { _, args in
             guard let args, let press = TaskKeys.terminalPress(args.key.rawValue),
