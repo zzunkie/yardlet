@@ -12,6 +12,7 @@ final class ExternalAgentSettings {
     private let log = QAEventLog.shared
     private var clientName = "Claude Desktop"
     private var nameField: TextBox?
+    private var toggle: ToggleSwitch?
     private var generation = 0
     private var showsCommand: @MainActor () -> Void = {}
 
@@ -42,6 +43,7 @@ final class ExternalAgentSettings {
     }
 
     private func draw(isOn: Bool, problem: String?) {
+        let hadKeyboard = toggle.map { $0.focusState != .unfocused } ?? false
         view.children.clear()
         let title = SettingsGroup.groupTitle(L10n.string("External agents"))
         title.margin = Thickness(left: 0, top: 16, right: 0, bottom: SettingsStyle.groupTitleSpacing)
@@ -59,6 +61,10 @@ final class ExternalAgentSettings {
             group.append(line)
         }
         view.children.append(group.view)
+        if hadKeyboard {
+            try? view.updateLayout()
+            _ = try? toggle?.focus(.programmatic)
+        }
         log.write("settings external agents: \(isOn ? "on" : "off")\(problem == nil ? "" : ", with a problem")")
     }
 
@@ -66,6 +72,7 @@ final class ExternalAgentSettings {
         let title = L10n.string("Let agents on this PC use Yardlet")
         let toggle = SettingsGroup.toggle(named: title)
         toggle.isOn = isOn
+        self.toggle = toggle
         toggle.toggled.addHandler { [weak self] sender, _ in
             guard let self, let toggle = sender as? ToggleSwitch else { return }
             self.bridge.setOn(toggle.isOn)
