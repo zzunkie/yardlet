@@ -398,11 +398,11 @@ final class RemoteHostDetail {
     private func follow() {
         generation += 1
         let current = generation
-        let (taskID, isNewTask, isPaired, hasSnapshot, startsTasks, problem, shown, isAllowed, terminals) = withObservationTracking {
+        let (taskID, isNewTask, isPaired, waiting, startsTasks, problem, shown, isAllowed, terminals) = withObservationTracking {
             let place = over.flatMap { $0.selection == selection && offers($0.place) ? $0.place : nil }
             let taskID = selectedTaskID.flatMap { model.conversations[$0] == nil ? nil : $0 }
-            return (taskID, selection == .newTask, directory.host(model.id) != nil, model.hasSnapshot,
-                    model.newTask != nil, model.commandError,
+            return (taskID, selection == .newTask, directory.host(model.id) != nil, taskID == nil ? waitingLine : "",
+                    model.hasSnapshot && model.newTask != nil, model.commandError,
                     Shown(selection: selection, session: place == nil ? shownSession : nil,
                           connection: DesktopHostConnectionState(model.connection), place: place),
                     !model.needsMailCalendarPermission, model.offersTerminals)
@@ -460,12 +460,18 @@ final class RemoteHostDetail {
                 showing = .placeholder
                 body.child = placeholder
             }
-            placeholderText.text = hasSnapshot ? L10n.format("Choose a task on %@, or start a new one.", model.name)
-                : L10n.format("Connecting to %@…", model.name)
-            placeholderNewTask.visibility = hasSnapshot && startsTasks ? .visible : .collapsed
+            placeholderText.text = waiting
+            placeholderNewTask.visibility = startsTasks ? .visible : .collapsed
             placeholderRefusal.text = problem ?? ""
             placeholderRefusal.visibility = (problem ?? "").isEmpty ? .collapsed : .visible
         }
+    }
+
+    private var waitingLine: String {
+        guard model.hasSnapshot else { return L10n.format("Connecting to %@…", model.name) }
+        guard let selectedTaskID else { return L10n.format("Choose a task on %@, or start a new one.", model.name) }
+        return model.isConnected && model.task(selectedTaskID) == nil
+            ? L10n.format("This task is no longer on %@.", model.name) : L10n.format("Connecting to %@…", model.name)
     }
 
     private func leave() {
