@@ -255,7 +255,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private func wait(_ connection: Connection, for events: Int16, until deadline: Date) throws -> Bool {
         var descriptors = [pollfd(fd: connection.socket, events: events, revents: 0),
                            pollfd(fd: wake.read, events: Int16(POLLIN), revents: 0)]
-        let milliseconds = max(0, Int32(min(deadline.timeIntervalSinceNow, 60) * 1000))
+        let milliseconds = Int32(max(0, min(deadline.timeIntervalSinceNow, 60)) * 1000)
         let ready = poll(&descriptors, nfds_t(descriptors.count), milliseconds)
         if ready < 0 {
             guard errno == EINTR else { throw Ending(description: "poll failed: \(String(cString: strerror(errno)))") }
