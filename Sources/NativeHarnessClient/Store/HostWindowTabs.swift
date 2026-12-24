@@ -132,6 +132,13 @@ final class HostWindowTabs {
         for item in closing { histories[item] = nil }
     }
 
+    func removeGone(shown: WindowItem, isThere: (WindowItem) -> Bool) {
+        let gone = items.filter { $0 != shown && $0 != .home && !isThere($0) }
+        guard !gone.isEmpty else { return }
+        remove(gone)
+        endStripOfOne()
+    }
+
     private func endStripOfOne() {
         if items.count == 1 { items = [] }
     }

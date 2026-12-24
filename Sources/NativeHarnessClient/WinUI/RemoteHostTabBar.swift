@@ -103,6 +103,7 @@ final class RemoteHostTabBar {
 
     private func follow() {
         generation += 1
+        tabs.removeGone(shown: current, isThere: isVisitable)
         let reading = generation
         let (drawing, visits) = withObservationTracking { read() } onChange: { [weak self] in
             Task { @MainActor in

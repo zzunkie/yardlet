@@ -291,6 +291,7 @@ struct RemoteHostView: View {
         })
         .onChange(of: windowSelection) { old, new in
             shell.tabs.noteShown(new, from: old)
+            shell.tabs.removeGone(shown: new, isThere: isVisitable)
             holdSidebarOrder()
         }
         .background(MouseNavigationMonitor(goBack: hasPresentedSheet ? nil : goBack,
@@ -642,6 +643,7 @@ struct RemoteHostView: View {
     }
 
     private func selectTab(by offset: Int) {
+        shell.tabs.removeGone(shown: windowSelection, isThere: isVisitable)
         if let item = shell.tabs.tab(by: offset, from: windowSelection) { selectTab(item) }
     }
 

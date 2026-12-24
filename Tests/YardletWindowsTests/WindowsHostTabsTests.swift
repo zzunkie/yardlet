@@ -60,6 +60,23 @@ final class WindowsHostTabsTests: XCTestCase {
         XCTAssertFalse(tabs.canReopenClosed(from: b) { _ in false }, "an archived task isn't offered")
     }
 
+    func testATabWhoseTaskIsGoneLeavesTheRow() {
+        let tabs = HostWindowTabs()
+        tabs.items = [a, .home, b, c]
+        tabs.removeGone(shown: a) { $0 != self.b }
+        XCTAssertEqual(tabs.items, [a, .home, c])
+        XCTAssertEqual(tabs.tab(by: 1, from: .home), c)
+        tabs.removeGone(shown: a) { _ in false }
+        XCTAssertEqual(tabs.items, [a, .home], "the shown task and a new task stay")
+
+        tabs.items = [a, b]
+        tabs.removeGone(shown: a) { $0 == self.a }
+        XCTAssertEqual(tabs.items, [], "one tab stays without a strip")
+        XCTAssertNil(tabs.tab(by: 1, from: a))
+        XCTAssertFalse(tabs.canReopenClosed(from: a) { $0 == self.a })
+        XCTAssertEqual(tabs.reopenClosed(shown: a) { _ in true }, b, "a task that is back can be opened again")
+    }
+
     func testTheKeysGoAroundTheTabs() {
         let tabs = HostWindowTabs()
         XCTAssertNil(tabs.tab(by: 1, from: a))

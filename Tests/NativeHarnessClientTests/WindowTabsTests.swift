@@ -406,6 +406,19 @@ final class WindowTabsTests: XCTestCase {
         XCTAssertEqual(single.items, [], "one tab stays without a strip")
     }
 
+    func testTheRemoteWindowDropsATabWhoseTaskIsGone() {
+        let tabs = HostWindowTabs()
+        let a = WindowItem.session(UUID()), b = WindowItem.session(UUID()), gone = WindowItem.session(UUID())
+        tabs.items = [a, gone, b]
+        tabs.removeGone(shown: a) { $0 != gone }
+        XCTAssertEqual(tabs.items, [a, b])
+        XCTAssertEqual(tabs.tab(by: 1, from: a), b)
+        tabs.items = [a, gone]
+        tabs.removeGone(shown: a) { $0 != gone }
+        XCTAssertFalse(tabs.showsStrip)
+        XCTAssertEqual(tabs.items, [], "one tab stays without a strip")
+    }
+
     func testAMiddleClickClosesTheTabUnderThePointer() {
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 100), styleMask: .borderless,
                               backing: .buffered, defer: false)
