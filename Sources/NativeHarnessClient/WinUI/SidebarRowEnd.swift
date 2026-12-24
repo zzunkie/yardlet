@@ -27,6 +27,12 @@ struct SidebarRowFacts: Equatable {
 
 @MainActor
 final class SidebarRowEnd {
+    struct SplitButtons {
+        let isPinned: @MainActor () -> Bool
+        let togglePin: @MainActor () -> Void
+        let archive: @MainActor () -> Void
+    }
+
     let view = Grid()
     private(set) var facts = SidebarRowFacts()
     var onFacts: @MainActor () -> Void = {}
@@ -41,6 +47,8 @@ final class SidebarRowEnd {
     private var buttons: StackPanel?
     private var menu: FlyoutBase?
     private var startNested: (@MainActor () -> Void)?
+    private var split: SplitButtons?
+    private var pin: (button: Button, isPinned: Bool)?
     private var isHovering = false
     private var isMenuOpen = false
     private static let cell: Double = 14
@@ -78,9 +86,10 @@ final class SidebarRowEnd {
         draw()
     }
 
-    func offer(menu: FlyoutBase, startNested: (@MainActor () -> Void)?) {
+    func offer(menu: FlyoutBase, startNested: (@MainActor () -> Void)?, split: SplitButtons? = nil) {
         self.menu = menu
         self.startNested = startNested
+        self.split = split
         menu.closed.addHandler { [weak self] _, _ in
             guard let self, self.isMenuOpen else { return }
             self.isMenuOpen = false
@@ -97,6 +106,7 @@ final class SidebarRowEnd {
     private func showButtons() {
         let isShown = menu != nil && (isHovering || isMenuOpen) && !facts.isRenaming
         if isShown, buttons == nil { makeButtons() }
+        if isShown { showPin() }
         buttons?.visibility = isShown ? .visible : .collapsed
         marks.visibility = isShown ? .collapsed : .visible
     }
@@ -107,6 +117,39 @@ final class SidebarRowEnd {
         row.spacing = 1
         row.verticalAlignment = .center
         row.margin = Thickness(left: 3, top: 0, right: 4 - SidebarStyle.rowTrailingPadding, bottom: 0)
+        if let split { fill(row, with: split) } else { fill(row) }
+        buttons = row
+        view.children.append(row)
+    }
+
+    private func fill(_ row: StackPanel, with split: SplitButtons) {
+        let isPinned = split.isPinned()
+        let toggle = Self.button(Self.pinGlyph(isPinned), name: Self.pinTitle(isPinned))
+        toggle.click.addHandler { [weak self] _, _ in
+            split.togglePin()
+            self?.showPin()
+        }
+        pin = (toggle, isPinned)
+        row.children.append(toggle)
+        let archive = Self.button("\u{E7B8}", name: L10n.string("Archive"))
+        archive.click.addHandler { _, _ in split.archive() }
+        row.children.append(archive)
+    }
+
+    private func showPin() {
+        guard let split, let pin, split.isPinned() != pin.isPinned else { return }
+        let isPinned = !pin.isPinned, title = Self.pinTitle(isPinned)
+        self.pin = (pin.button, isPinned)
+        (pin.button.content as? FontIcon)?.glyph = Self.pinGlyph(isPinned)
+        try? AutomationProperties.setName(pin.button, title)
+        try? ToolTipService.setToolTip(pin.button, title)
+    }
+
+    static func pinTitle(_ isPinned: Bool) -> String { L10n.string(isPinned ? "Unpin" : "Pin") }
+
+    private static func pinGlyph(_ isPinned: Bool) -> String { isPinned ? "\u{E77A}" : "\u{E718}" }
+
+    private func fill(_ row: StackPanel) {
         let options = Self.button("\u{E712}", name: L10n.string("Task options"))
         options.click.addHandler { [weak self] sender, _ in
             guard let self, let menu = self.menu, let button = sender as? FrameworkElement else { return }
@@ -123,8 +166,6 @@ final class SidebarRowEnd {
             }
             row.children.append(nested)
         }
-        buttons = row
-        view.children.append(row)
     }
 
     private static func button(_ glyph: String, name: String) -> Button {

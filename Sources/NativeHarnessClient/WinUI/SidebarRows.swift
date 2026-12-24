@@ -197,7 +197,7 @@ final class SidebarList {
 
     static func actionRow(glyph: String, title: String, height: Double = SidebarStyle.rowHeight,
                           weight: UInt16 = 400, glyphSize: Double = 14,
-                          glyphColor: ThemeColor = WindowsTheme.text) -> SidebarItem {
+                          glyphColor: ThemeColor = WindowsTheme.text, chosenGlyph: String? = nil) -> SidebarItem {
         let grid = Grid()
         grid.height = height
         SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star])
@@ -211,6 +211,11 @@ final class SidebarList {
         words.fontWeight = UWP.FontWeight(weight: weight)
         try? Grid.setColumn(words, 1)
         grid.children.append(words)
+        plate.onChosen = { isChosen in
+            mark.glyph = isChosen ? chosenGlyph ?? glyph : glyph
+            mark.foreground = (isChosen ? WindowsTheme.accentText : glyphColor).brush
+            words.fontWeight = UWP.FontWeight(weight: isChosen ? 600 : weight)
+        }
         item.content = grid
         try? AutomationProperties.setName(item, title)
         return SidebarItem(view: item, plate: plate)
@@ -290,6 +295,7 @@ final class SidebarTaskRow {
         var isUnread: Bool
         var status: SidebarTaskStatus?
         var place: SidebarFamilyPlace?
+        var isFamilyFolded: Bool?
         var hostBadge: String?
         var isOffline = false
         var worktree: String?
@@ -319,7 +325,12 @@ final class SidebarTaskRow {
     private let grid = Grid()
     private let guides = Grid()
     private let mark = Border()
+    private let words = StackPanel()
     private let title = TextBlock()
+    private var caret: SidebarFamilyCaret?
+    private var isHovering = false
+    private var hasKeyboard = false
+    private let family: @MainActor () -> TaskActions.Family?
     private let subtitle = SidebarStyle.label("", size: 11)
     private let badge = TextBlock()
     private lazy var end = SidebarRowEnd { [weak self] in
@@ -335,6 +346,7 @@ final class SidebarTaskRow {
     init(id: UUID, isSplit: Bool = false, actions: TaskActions?, family: @escaping @MainActor () -> TaskActions.Family?) {
         self.id = id
         self.isSplit = isSplit
+        self.family = family
         grid.height = SidebarStyle.rowHeight
         SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         let item = ListViewItem()
@@ -349,7 +361,6 @@ final class SidebarTaskRow {
         title.textWrapping = .noWrap
         title.textTrimming = .characterEllipsis
         title.maxLines = 1
-        let words = StackPanel()
         words.verticalAlignment = .center
         words.children.append(title)
         subtitle.visibility = .collapsed
@@ -411,7 +422,7 @@ final class SidebarTaskRow {
         entry.view.contextFlyout = menu
         var startNested: (@MainActor () -> Void)?
         if !isSplit, actions.startsNestedTasks { startNested = { [weak actions] in actions?.startNested(under: id) } }
-        end.offer(menu: menu, startNested: startNested)
+        end.offer(menu: menu, startNested: startNested, split: isSplit ? actions.splitRowButtons(for: id) : nil)
         end.onButton = { [weak actions] in actions?.hoverCard?.dismiss() }
     }
 
@@ -431,7 +442,41 @@ final class SidebarTaskRow {
         actions?.hoverCard?.left(id)
     }
 
+    private func showFamily(_ isFolded: Bool?) {
+        if isFolded != nil, caret == nil { addCaret() }
+        caret?.show(isFolded: isFolded)
+    }
+
+    private func addCaret() {
+        let made = SidebarFamilyCaret { [weak self] in
+            self?.actions?.hoverCard?.dismiss()
+            self?.family()?.toggle()
+        }
+        let line = Grid()
+        line.horizontalAlignment = .left
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
+        words.children.removeAt(0)
+        line.children.append(title)
+        try? Grid.setColumn(made.view, 1)
+        line.children.append(made.view)
+        words.children.insertAt(0, line)
+        entry.view.gotFocus.addHandler { [weak self] _, _ in
+            self?.hasKeyboard = self?.entry.view.focusState == .keyboard
+            self?.placeCaret()
+        }
+        entry.view.lostFocus.addHandler { [weak self] _, _ in
+            self?.hasKeyboard = false
+            self?.placeCaret()
+        }
+        caret = made
+        placeCaret()
+    }
+
+    private func placeCaret() { caret?.show(isNear: isHovering || hasKeyboard) }
+
     func hover(_ isOver: Bool) {
+        isHovering = isOver
+        placeCaret()
         end.hover(isOver)
         readingAhead?.cancel()
         readingAhead = nil
@@ -459,6 +504,7 @@ final class SidebarTaskRow {
             mark.margin = Thickness(left: depth * SidebarStyle.familyIndent, top: 0, right: 0, bottom: 0)
             SidebarFamilyGuide.draw(state.place, in: guides, height: height)
         }
+        if before?.isFamilyFolded != state.isFamilyFolded { showFamily(state.isFamilyFolded) }
         if before?.title != state.title || before?.members != state.members || before?.mark != state.mark {
             title.text = state.title
             try? AutomationProperties.setName(entry.view, state.spokenName)
@@ -497,7 +543,7 @@ final class SidebarTaskRow {
         switch mark {
         case let .harness(harness): return HarnessIcon.element(for: harness)
         case let .split(isVertical):
-            let icon = SidebarStyle.glyph(SidebarStyle.splitGlyph(isVertical: isVertical), size: 13,
+            let icon = SidebarStyle.glyph(SidebarStyle.splitGlyph(isVertical: isVertical), size: 11,
                                           color: WindowsTheme.secondaryText)
             icon.horizontalAlignment = .center
             icon.verticalAlignment = .center

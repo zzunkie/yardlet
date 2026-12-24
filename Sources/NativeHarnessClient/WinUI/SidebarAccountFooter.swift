@@ -37,13 +37,13 @@ final class SidebarAccountFooter {
         row.columnSpacing = 2
         SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         makeAccount()
-        make(feedback, glyph: ConversationStyle.Glyph.message, name: L10n.string("Send Feedback"), column: 1) { [weak self] in
+        make(settings, glyph: SettingsStyle.glyph(.general), name: L10n.string("Settings"), column: 1) { [weak self] in
+            self?.source.onSelect(.settings)
+        }
+        make(feedback, glyph: ConversationStyle.Glyph.message, name: L10n.string("Send Feedback"), column: 2) { [weak self] in
             self?.source.sendFeedback?()
         }
         feedback.visibility = source.sendFeedback == nil ? .collapsed : .visible
-        make(settings, glyph: SettingsStyle.glyph(.general), name: L10n.string("Settings"), column: 2) { [weak self] in
-            self?.source.onSelect(.settings)
-        }
     }
 
     func choose(_ place: SidebarPlace?) {

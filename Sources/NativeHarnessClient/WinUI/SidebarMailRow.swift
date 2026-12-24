@@ -16,7 +16,6 @@ final class SidebarMailRow {
         mark.fill = WindowsTheme.accent.brush
         mark.horizontalAlignment = .right
         mark.verticalAlignment = .center
-        mark.margin = Thickness(left: 0, top: 0, right: 6, bottom: 0)
         mark.isHitTestVisible = false
         mark.visibility = .collapsed
         guard let row = entry.view.content as? Grid else { return }

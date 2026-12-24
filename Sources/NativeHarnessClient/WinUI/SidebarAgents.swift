@@ -77,6 +77,7 @@ final class SidebarAgents {
         header.columnSpacing = 2
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         SidebarStyle.stylePlain(heading)
+        _ = heading.resources?.insert("ButtonBackgroundPointerOver", SidebarStyle.clear)
         heading.height = SidebarStyle.headerHeight
         heading.padding = Thickness(left: SidebarStyle.labelLeading - SidebarStyle.rowInset, top: 0, right: 4, bottom: 0)
         caret.verticalAlignment = .center

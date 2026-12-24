@@ -507,6 +507,15 @@ final class TaskActions {
         splits?.togglePinned(id)
     }
 
+    func splitRowButtons(for id: UUID) -> SidebarRowEnd.SplitButtons {
+        let split: @MainActor () -> SplitGroup? = { [weak self] in self?.splits?.splits.first { $0.id == id } }
+        return .init(isPinned: { split()?.isPinned ?? false },
+                     togglePin: { [weak self] in self?.togglePinnedSplit(id) },
+                     archive: { [weak self] in
+                         if let split = split() { self?.archive(split) }
+                     })
+    }
+
     func members(of split: SplitGroup) -> [SessionRecord] {
         split.sessionIDs.compactMap(session)
     }

@@ -33,6 +33,7 @@ final class SidebarActivityList {
     let list = SidebarList()
     var onMarkAllRead: () -> Void = {}
     private let header = Grid()
+    private let empty = SidebarStyle.label("")
     private(set) var rows: [UUID: SidebarTaskRow] = [:]
     private var drawn: [Row] = []
 
@@ -40,7 +41,7 @@ final class SidebarActivityList {
 
     init() {
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
-        header.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap - 4, right: 8, bottom: 2)
+        header.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: 8, bottom: 2)
         header.children.append(SidebarStyle.label(L10n.string("Priority"), size: SidebarStyle.sectionFontSize, semibold: true))
         let title = L10n.string("Activity view options")
         let options = ComposerParts.iconButton("\u{E712}", name: title, size: 11, foreground: WindowsTheme.secondaryText,
@@ -57,6 +58,8 @@ final class SidebarActivityList {
         header.children.append(options)
         view.children.append(header)
         view.children.append(list.view)
+        empty.margin = Thickness(left: SidebarStyle.labelLeading, top: 6, right: SidebarStyle.labelLeading, bottom: 6)
+        view.children.append(empty)
         view.visibility = .collapsed
     }
 
@@ -67,9 +70,12 @@ final class SidebarActivityList {
         menu.items.append(item)
     }
 
-    func show(_ drawing: Drawing?, actions: TaskActions) {
+    func show(_ drawing: Drawing?, isSearching: Bool, actions: TaskActions) {
         view.visibility = drawing == nil ? .collapsed : .visible
         drawn = drawing?.rows ?? []
+        empty.text = L10n.string(isSearching ? "No matching tasks." : "Nothing needs attention")
+        empty.opacity = isSearching ? 1 : 0.7
+        empty.visibility = drawn.isEmpty ? .visible : .collapsed
         let items = drawn.map { shown -> (key: String, item: SidebarItem) in
             let row = rows[shown.id] ?? SidebarTaskRow(id: shown.id, actions: actions) { nil }
             rows[shown.id] = row

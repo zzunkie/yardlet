@@ -110,7 +110,6 @@ final class SidebarStateGroup {
         more.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
         more.click.addHandler { [weak self] _, _ in self?.onShowMore() }
         view.children.append(more)
-        view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 8)
     }
 
     func show(title: String, isCollapsed: Bool, hiddenRowCount: Int) {
@@ -118,6 +117,7 @@ final class SidebarStateGroup {
         self.isCollapsed = isCollapsed
         SidebarStyle.showCaret(caret, isCollapsed: isCollapsed, isHovering: isHovering)
         list.view.visibility = isCollapsed ? .collapsed : .visible
+        view.padding = Thickness(left: 0, top: 0, right: 0, bottom: isCollapsed ? 0 : 8)
         more.visibility = hiddenRowCount > 0 ? .visible : .collapsed
         let state = L10n.string(isCollapsed ? "Collapsed" : "Expanded")
         try? AutomationProperties.setName(header, title)

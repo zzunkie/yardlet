@@ -49,6 +49,26 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertNil(state.subtitle)
     }
 
+    func testATaskWithNestedOnesSaysWhetherTheyAreFolded() {
+        let top = session("Top", minutesAgo: 5), nested = session("Nested", minutesAgo: 6, parent: top.id)
+        let groups = [WorkspaceGroup(workspaceURL: folder, sessions: [top, nested, session("Alone", minutesAgo: 7)])]
+        let folds = SidebarDisclosureStore(defaults: nil)
+        func folded() -> [String: Bool?] {
+            let layout = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, chats: [], splits: [],
+                                                  isFiltering: false, disclosure: folds.disclosure)
+            let rows = SidebarTaskBody.drawing(layout, details: [:], shellBusy: [], folds: folds, groups: groups)
+                .projects.flatMap(\.rows)
+            return rows.reduce(into: [:]) { found, row in
+                if case let .task(_, state) = row { found[state.title] = .some(state.isFamilyFolded) }
+            }
+        }
+        XCTAssertEqual(folded(), ["Top": false, "Nested": nil, "Alone": nil])
+        folds.toggle(SidebarProjection.familyKey(for: top.id))
+        XCTAssertEqual(folded(), ["Top": true, "Alone": nil])
+        XCTAssertEqual(SidebarFamilyCaret.title(isFolded: true), L10n.string("Show nested sessions"))
+        XCTAssertEqual(SidebarFamilyCaret.title(isFolded: false), L10n.string("Hide nested sessions"))
+    }
+
     func testAHostSaysUnderItsNameWhyItIsNotConnected() {
         func note(_ connection: DesktopHostConnectionState, autoConnect: Bool = true) -> String? {
             MultiHostSidebarProjection.Section(

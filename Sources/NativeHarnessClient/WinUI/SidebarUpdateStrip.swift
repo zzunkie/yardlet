@@ -14,7 +14,7 @@ final class SidebarUpdateStrip {
     init(read: @escaping () -> MenuBarMenu.UpdateLine?, onRestart: @escaping () -> Void) {
         self.read = read
         self.onRestart = onRestart
-        view.margin = Thickness(left: SidebarStyle.rowInset, top: 2, right: SidebarStyle.rowInset, bottom: 0)
+        view.margin = Thickness(left: SidebarStyle.rowInset, top: 2, right: SidebarStyle.rowInset, bottom: 4)
         view.height = Self.height
         view.cornerRadius = ConversationStyle.corners(SidebarStyle.rowCornerRadius)
         view.background = WindowsTheme.hoverFill.brush
@@ -52,7 +52,8 @@ final class SidebarUpdateStrip {
         button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
         let row = Grid()
         SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
-        let title = SidebarStyle.label(line.title, size: SidebarStyle.titleFontSize, color: WindowsTheme.text, semibold: true)
+        let title = SidebarStyle.label(line.title, size: SidebarStyle.titleFontSize, color: WindowsTheme.text)
+        title.fontWeight = UWP.FontWeight(weight: 500)
         title.textTrimming = .characterEllipsis
         title.verticalAlignment = .center
         row.children.append(title)

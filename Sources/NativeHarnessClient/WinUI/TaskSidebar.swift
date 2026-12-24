@@ -252,7 +252,7 @@ final class TaskSidebar {
 
         let home = SidebarList.actionRow(glyph: "\u{E80F}", title: L10n.string("Home"),
                                          height: SidebarStyle.homeRowHeight, weight: 500, glyphSize: 12,
-                                         glyphColor: WindowsTheme.secondaryText)
+                                         glyphColor: WindowsTheme.secondaryText, chosenGlyph: "\u{EA8A}")
         let schedules = SidebarList.actionRow(glyph: "\u{E823}", title: L10n.string("Scheduled tasks"),
                                               height: SidebarStyle.homeRowHeight, glyphSize: 12,
                                               glyphColor: WindowsTheme.secondaryText)
@@ -292,7 +292,6 @@ final class TaskSidebar {
         statusLine.visibility = .collapsed
         statusLine.children.append(restoring)
         statusLine.children.append(status)
-        lists.children.append(statusLine)
         pinnedTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: 8, bottom: 2)
         lists.children.append(activityList.view)
         lists.children.append(pinnedTitle)
@@ -302,6 +301,7 @@ final class TaskSidebar {
         localHeader.view.visibility = .collapsed
         lists.children.append(localHeader.view)
         lists.children.append(local.view)
+        lists.children.append(statusLine)
         hostsPanel.visibility = .collapsed
         lists.children.append(hostsPanel)
         makeConnectAnother()
@@ -585,8 +585,10 @@ final class TaskSidebar {
             drawing.activity = SidebarActivityList.Drawing(shown, in: groups, places: source.placeNames(),
                                                            details: details, shellBusy: shellBusy)
         }
-        drawing.pinned = SidebarTaskBody.entries(layout.pinned, details: details, shellBusy: shellBusy, title: \.title)
-        drawing.local = SidebarTaskBody.drawing(layout, details: details, shellBusy: shellBusy, groups: groups)
+        drawing.pinned = SidebarTaskBody.entries(layout.pinned, details: details, shellBusy: shellBusy,
+                                                 folds: disclosure, title: \.title)
+        drawing.local = SidebarTaskBody.drawing(layout, details: details, shellBusy: shellBusy, folds: disclosure,
+                                                groups: groups)
         if let hosts {
             let remotes = hosts.directory.sidebarHosts
             if !remotes.isEmpty {
@@ -625,7 +627,8 @@ final class TaskSidebar {
                     autoConnect: section.autoConnect)
                 drawing.remoteHosts.append(RemoteHostDrawing(
                     id: id, header: header,
-                    body: SidebarTaskBody.drawing(section.layout, details: details[id] ?? [:], shellBusy: [])))
+                    body: SidebarTaskBody.drawing(section.layout, details: details[id] ?? [:], shellBusy: [],
+                                                  folds: hostDisclosure(id))))
             }
         }
         func state(_ row: MultiHostSidebarProjection.TaskRow, hostID: String?) -> SidebarTaskRow.State {
@@ -659,7 +662,7 @@ final class TaskSidebar {
         layout = drawing.activity?.layout ?? drawing.layout
         showPlaces(drawing)
         let searching = drawing.search != nil
-        activityList.show(drawing.activity, actions: actions)
+        activityList.show(drawing.activity, isSearching: query != nil, actions: actions)
         groupingButton.isAvailable = !showsActivity
 
         var listedPinned = Set<String>()
@@ -719,6 +722,7 @@ final class TaskSidebar {
 
         localHeader.isFirst = pinnedItems.isEmpty
         local.followsHeader = drawing.showsHosts
+        local.followsPinned = !pinnedItems.isEmpty
         local.draw(drawing.local, filtering: query != nil)
         drawHosts(drawing)
 
@@ -732,11 +736,10 @@ final class TaskSidebar {
         set(searchList.view, shown: searching)
         set(pinnedTitle, shown: !pinnedItems.isEmpty)
         set(pinned.view, shown: !pinnedItems.isEmpty)
-        let isEmpty = drawing.activity.map(\.rows.isEmpty)
-            ?? (searching ? searchItems.isEmpty : pinnedItems.isEmpty && drawing.local.isEmpty)
+        let isEmpty = !showsActivity
+            && (searching ? searchItems.isEmpty : pinnedItems.isEmpty && drawing.local.isEmpty)
         let note = drawing.isRestoring && isEmpty && !searching ? L10n.string("Restoring tasks…")
-            : query != nil && isEmpty ? L10n.string("No matching tasks.")
-            : showsActivity && isEmpty ? L10n.string("Nothing needs attention") : ""
+            : query != nil && isEmpty ? L10n.string("No matching tasks.") : ""
         showStatus(note, isRestoring: drawing.isRestoring && !searching)
         markChosen()
         reveal.rowsChanged()
@@ -804,10 +807,9 @@ final class TaskSidebar {
 
     private func showStatus(_ note: String, isRestoring: Bool) {
         status.text = note
-        status.fontSize = isRestoring ? SidebarStyle.sectionFontSize : SidebarStyle.titleFontSize
-        statusLine.margin = Thickness(
-            left: isRestoring ? SidebarStyle.labelLeading : SidebarStyle.rowInset + SidebarStyle.gutterWidth,
-            top: isRestoring ? SidebarStyle.sectionGap : 8, right: 8, bottom: 8)
+        status.fontSize = isRestoring ? SidebarStyle.sectionFontSize : SidebarStyle.labelFontSize
+        statusLine.margin = Thickness(left: SidebarStyle.labelLeading, top: isRestoring ? 2 : SidebarStyle.sectionGap, right: 8,
+                                      bottom: 8)
         statusLine.visibility = note.isEmpty ? .collapsed : .visible
         restoring.isActive = isRestoring && !note.isEmpty
         restoring.visibility = restoring.isActive ? .visible : .collapsed
@@ -965,6 +967,7 @@ final class SidebarTaskBody {
     private var chosen: WindowItem?
     private let isUnderHost: Bool
     var followsHeader = false
+    var followsPinned = false
     private let chatsTitle: TextBlock
     private let chats = SidebarList()
     private let chatsMore = Button()
@@ -1085,7 +1088,8 @@ final class SidebarTaskBody {
     }
 
     private static func entry(_ row: SidebarRow, title: String, subtitle: String? = nil,
-                              details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>) -> Entry {
+                              details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>,
+                              folds: SidebarDisclosureStore?) -> Entry {
         func status(_ session: SessionRecord) -> SidebarTaskStatus? {
             SidebarTaskIndicatorProjection.status(of: session, detail: details[session.id],
                                                   isShellBusy: shellBusy.contains(session.id))
@@ -1095,6 +1099,7 @@ final class SidebarTaskBody {
             return .task(session.id, SidebarTaskRow.State(
                 title: title, subtitle: subtitle, mark: .harness(session.harness), isUnread: session.hasUnreadUpdate,
                 status: status(session), place: row.familyPlace,
+                isFamilyFolded: row.hasFamily ? folds?.isCollapsed(SidebarProjection.familyKey(for: session.id)) : nil,
                 worktree: SidebarWorktreeProjection.detail(for: session)))
         case let .split(split, members):
             return .split(split.id, SidebarTaskRow.State(
@@ -1108,11 +1113,12 @@ final class SidebarTaskBody {
     }
 
     static func entries(_ rows: [SidebarRow], details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>,
+                        folds: SidebarDisclosureStore? = nil,
                         subtitle: (SidebarRow) -> String? = { _ in nil }, title: (SidebarRow) -> String) -> [Entry] {
         rows.flatMap { family -> [Entry] in
             var entries = family.rowsWithChildren.map { row in
                 entry(row, title: title(row), subtitle: row.isNestedChild ? nil : subtitle(row), details: details,
-                      shellBusy: shellBusy)
+                      shellBusy: shellBusy, folds: folds)
             }
             if !family.hiddenChildren.isEmpty, case let .session(top) = family.content {
                 entries.append(.familySummary(top.id, SidebarFamilySummaryRow.State(
@@ -1125,7 +1131,8 @@ final class SidebarTaskBody {
     }
 
     static func drawing(_ layout: SidebarProjection.Layout, details: [UUID: TaskAttentionDetail],
-                        shellBusy: Set<UUID>, groups: [WorkspaceGroup] = []) -> Drawing {
+                        shellBusy: Set<UUID>, folds: SidebarDisclosureStore? = nil,
+                        groups: [WorkspaceGroup] = []) -> Drawing {
         var drawing = Drawing(layout: layout)
         if !layout.states.isEmpty {
             drawing.groups = layout.states.map { section in
@@ -1134,14 +1141,14 @@ final class SidebarTaskBody {
                 })
                 return Group(
                     key: section.disclosureKey, title: section.title, isCollapsed: section.isCollapsed,
-                    rows: entries(section.rows, details: details, shellBusy: shellBusy,
+                    rows: entries(section.rows, details: details, shellBusy: shellBusy, folds: folds,
                                   subtitle: { places[$0.id]?.subtitle }) { places[$0.id]?.title ?? $0.title },
                     hiddenRowCount: section.hiddenRowCount)
             }
             return drawing
         }
         if let chats = layout.chats {
-            drawing.chats = entries(chats.rows, details: details, shellBusy: shellBusy,
+            drawing.chats = entries(chats.rows, details: details, shellBusy: shellBusy, folds: folds,
                                     title: SidebarProjection.chatRowTitle)
             drawing.chatsHidden = chats.hiddenRowCount
         }
@@ -1150,7 +1157,7 @@ final class SidebarTaskBody {
             let complete = complete[section.group.workspaceURL]
             return Project(
                 key: section.disclosureKey, group: section.group, isCollapsed: section.isCollapsed,
-                rows: entries(section.rows, details: details, shellBusy: shellBusy) { row in
+                rows: entries(section.rows, details: details, shellBusy: shellBusy, folds: folds) { row in
                     SidebarProjection.rowTitle(for: row, under: section.group)
                 },
                 hiddenRowCount: section.hiddenRowCount, showsEmptyState: section.showsEmptyState,
@@ -1234,7 +1241,8 @@ final class SidebarTaskBody {
             groupsPanel.children.clear()
             for group in shownGroups { groupsPanel.children.append(group.view) }
         }
-        groupsPanel.margin = Thickness(left: 0, top: followsHeader ? 0 : SidebarStyle.sectionGap - 4, right: 0, bottom: 0)
+        let gap = followsHeader || followsPinned ? 0 : SidebarStyle.sectionGap - 4
+        groupsPanel.margin = Thickness(left: 0, top: gap, right: 0, bottom: 0)
         groupsPanel.visibility = shownGroups.isEmpty ? .collapsed : .visible
 
         chatsTitle.visibility = drawing.chats.isEmpty ? .collapsed : .visible
@@ -1386,7 +1394,6 @@ final class SidebarProjectSection {
         view.children.append(more)
         empty.margin = Thickness(left: SidebarStyle.rowInset + SidebarStyle.gutterWidth, top: 6, right: 8, bottom: 6)
         view.children.append(empty)
-        view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 8)
     }
 
     private func showHoverButtons(_ shown: Bool) {
@@ -1407,6 +1414,7 @@ final class SidebarProjectSection {
         name.text = state.name
         SidebarStyle.showCaret(caret, isCollapsed: state.isCollapsed, isHovering: isHovering)
         list.view.visibility = state.isCollapsed ? .collapsed : .visible
+        view.padding = Thickness(left: 0, top: 0, right: 0, bottom: state.isCollapsed ? 0 : 8)
         more.visibility = state.showsMore ? .visible : .collapsed
         empty.visibility = state.showsEmptyState ? .visible : .collapsed
         end.show(status: state.status)
