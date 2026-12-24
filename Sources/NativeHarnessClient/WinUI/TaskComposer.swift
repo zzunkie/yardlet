@@ -326,7 +326,7 @@ final class TaskComposer {
         guard let session = model.store.sessions.first(where: { $0.id == id }) else { return nil }
         let isRunning = session.status == .running || session.status == .waitingForApproval
         let isAttached = model.isAttached(id)
-        let codexState = session.harness == .codex ? model.codexPresentationBySessionID[id] : nil
+        let codexState = session.harness == .codex ? model.codexRailStateBySessionID[id] : nil
         let codexCapabilities = model.composerCodexCapabilities(for: session)
         let codexUsage = codexState?.thread?.turns.last(where: { $0.tokenUsage != nil })?.tokenUsage
             ?? model.restoredCodexTokenUsageBySessionID[id]
