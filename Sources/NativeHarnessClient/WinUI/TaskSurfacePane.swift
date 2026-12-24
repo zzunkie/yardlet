@@ -165,6 +165,15 @@ final class TaskSurfacePane {
         sidePanel.lastTurn = { [model] id in
             model.store.sessions.first { $0.id == id }.map { AppModelRemoteBridge.lastTurn(of: $0, in: model) } ?? .notOffered
         }
+        sidePanel.codexChanges = { [model] id in
+            guard let session = model.store.sessions.first(where: { $0.id == id }),
+                  HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline else { return nil }
+            return {
+                AppModelRemoteBridge.codexState(of: session, in: model).map {
+                    CodexWorkSurfaceProjection.changes(from: $0, workspaceURL: session.workspaceURL)
+                } ?? []
+            }
+        }
         sidePanel.fileTasks = { [weak self, model] id in
             FileTaskServices(currentTaskID: id, lookup: { await model.tasks(touching: $0) },
                              open: { [weak self] in self?.openFileTask($0) })

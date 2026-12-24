@@ -98,6 +98,7 @@ final class TaskSidePanel {
     var lastTurn: @MainActor (UUID) -> ReviewLastTurn = { _ in .notOffered }
     var reviewNotes: @MainActor (UUID) -> DiffLinesView.Notes? = { _ in nil }
     var fileTasks: @MainActor (UUID) -> FileTaskServices? = { _ in nil }
+    var codexChanges: @MainActor (UUID) -> (@MainActor () -> [CodexChangeHandoff])? = { _ in nil }
     private var remoteReviews: [String: DiffReviewPreferences] = [:]
     private let frame: SidePanelFrame
     private let strip = SidePanelStrip(name: L10n.string("Tabs"), addName: L10n.string("Open panel"))
@@ -845,7 +846,7 @@ final class TaskSidePanel {
                                       keep: { workspace?.review = $0 },
                                       lastTurn: { [lastTurn] in lastTurn(id) },
                                       openFile: { [weak self] in self?.openFile($0) }, notes: reviewNotes(id),
-                                      openPage: openPage, fileTasks: fileTasks(id))
+                                      openPage: openPage, fileTasks: fileTasks(id), codexChanges: codexChanges(id))
     }
 
     private func attachment(to id: UUID) -> (@MainActor (BrowserComment) -> Void)? {

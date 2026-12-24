@@ -19,6 +19,7 @@ final class DiffReviewPane {
         var notes: DiffLinesView.Notes?
         var openPage: (@MainActor (URL) -> Void)?
         var fileTasks: FileTaskServices?
+        var codexChanges: (@MainActor () -> [CodexChangeHandoff])?
     }
 
     private struct Shown {
@@ -51,6 +52,7 @@ final class DiffReviewPane {
     private let discard = ConversationStyle.grayButton(L10n.string("Discard changes")) {}
     private let unstage = ConversationStyle.grayButton(L10n.string("Unstage all")) {}
     private let problem = Border()
+    private let codexChanges: CodexChangesRow
     private let fileList = StackPanel()
     private let fileScroller = ScrollViewer()
     private let rule = SidePanelParts.rule()
@@ -91,6 +93,7 @@ final class DiffReviewPane {
         self.log = log
         review = context.review
         fileTasks = FileTasksRow(context.fileTasks, log: log)
+        codexChanges = CodexChangesRow(context.openFile == nil ? nil : context.codexChanges, log: log) { context.openFile?($0) }
         switch source {
         case let .local(workspace, _):
             reading = GitDiffService()
@@ -112,6 +115,7 @@ final class DiffReviewPane {
         loadTask?.cancel()
         loadTask = nil
         fileTasks.show(nil)
+        codexChanges.stop()
         forgetLines()
     }
 
@@ -126,7 +130,7 @@ final class DiffReviewPane {
     var headerActions: [FrameworkElement] { [status, refresh] }
 
     private func make() {
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
             view.rowDefinitions.append(row)
@@ -137,8 +141,10 @@ final class DiffReviewPane {
         problem.visibility = .collapsed
         try? Grid.setRow(problem, 2)
         view.children.append(problem)
+        try? Grid.setRow(codexChanges.view, 3)
+        view.children.append(codexChanges.view)
         makeBody()
-        try? Grid.setRow(message, 3)
+        try? Grid.setRow(message, 4)
         view.children.append(message)
         try? AutomationProperties.setName(view, L10n.string("Review"))
         drawBar()
@@ -212,7 +218,7 @@ final class DiffReviewPane {
             guard let self else { return }
             self.arrange(beside: self.body.actualWidth >= Self.besideWidth)
         }
-        try? Grid.setRow(body, 3)
+        try? Grid.setRow(body, 4)
         view.children.append(body)
     }
 
