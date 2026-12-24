@@ -69,7 +69,7 @@ struct ScheduleSource {
                 let isOlder = !host.canEdit && schedules.isEmpty && list?.isEmpty == false
                 return State(schedules: schedules, starting: Set(host.starting.compactMap(UUID.init(uuidString:))),
                              now: Date(timeIntervalSince1970: (Date().timeIntervalSince1970 / 60).rounded(.down) * 60),
-                             jobs: host.sessionJobs, marks: marks,
+                             jobs: host.sessionJobs.map { $0.current(in: model.sidebar.sessions) }, marks: marks,
                              note: list == nil ? L10n.string("Loading…")
                                  : isOlder ? L10n.string("Update Yardlet on the host to use this panel.") : nil,
                              problem: model.commandError, canEdit: host.canEdit)
@@ -96,5 +96,11 @@ struct ScheduleSource {
                 return editor
             },
             needsClock: true)
+    }
+}
+
+extension ScheduledSessionJob {
+    func current(in sessions: [SessionRecord]) -> ScheduledSessionJob {
+        ScheduledSessionJob(session: sessions.first { $0.id == session.id } ?? session, job: job)
     }
 }

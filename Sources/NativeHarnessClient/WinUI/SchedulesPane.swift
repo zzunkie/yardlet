@@ -6,12 +6,12 @@ import WinUI
 
 @MainActor
 final class SchedulesPane {
-    let view = ScrollViewer()
+    var view: ScrollViewer { page.view }
     let list: SidebarPage
     var onOpenTask: (UUID) -> Void = { _ in }
     private let source: ScheduleSource
     private let log: QAEventLog
-    private let page = StackPanel()
+    private let page: ScheduleDetailPage
     private var selection: UUID?
     private var unfolded: UUID?
     private var saved: UUID?
@@ -32,6 +32,11 @@ final class SchedulesPane {
             select: { doors.pane?.select($0) }, openTask: { doors.pane?.onOpenTask($0) },
             toggle: { doors.pane?.toggle($0) }, deleteCompleted: { doors.pane?.confirmDeleteCompleted() },
             menu: { doors.pane?.menu(for: $0, isStarting: $1, canEdit: $2) ?? MenuFlyout() }))
+        page = ScheduleDetailPage(doors: .init(
+            run: { doors.pane?.runNow($0) }, setEnabled: { doors.pane?.setEnabled($0, $1) },
+            edit: { doors.pane?.openEditor(for: $0) }, delete: { doors.pane?.confirmDelete($0) },
+            openTask: { doors.pane?.onOpenTask($0) }, create: { doors.pane?.openEditor(for: nil) },
+            bring: { doors.pane?.openImport() }))
         list = SidebarPage(.schedules, title: L10n.string("Scheduled tasks"), list: rows.view)
         doors.pane = self
         list.chosenRow = { [weak self] in
@@ -40,13 +45,6 @@ final class SchedulesPane {
         }
         rows.onLostRow = { [weak self] in self?.list.focus() }
         makeActions()
-        view.verticalScrollBarVisibility = .auto
-        view.horizontalScrollBarVisibility = .disabled
-        page.spacing = 18
-        page.maxWidth = 760
-        page.padding = Thickness(left: 32, top: 26, right: 32, bottom: 26)
-        page.horizontalAlignment = .stretch
-        view.content = page
     }
 
     private final class Doors {
@@ -135,7 +133,12 @@ final class SchedulesPane {
         shown = signature
         create.visibility = canEdit ? .visible : .collapsed
         drawList(state)
-        drawPage(schedules.first { $0.id == selection }, state)
+        let schedule = schedules.first { $0.id == selection }
+        page.show(.init(
+            schedule: schedule, hasSchedules: !schedules.isEmpty, isLoading: state.note != nil, problem: state.problem,
+            nextRun: schedule.flatMap { source.nextRun($0) }, isStarting: selection.map(state.starting.contains) ?? false,
+            canEdit: canEdit, canDelete: state.canEdit, canImport: source.makeImport != nil, now: state.now,
+            calendar: source.calendar(), context: source.context()))
     }
 
     private func drawList(_ state: ScheduleSource.State) {
@@ -166,254 +169,8 @@ final class SchedulesPane {
             menu.items.append(TaskActions.item(L10n.string("Edit…")) { [weak self] in self?.openEditor(for: schedule.id) })
         }
         menu.items.append(MenuFlyoutSeparator())
-        menu.items.append(TaskActions.item(L10n.string("Delete…")) { [weak self] in self?.confirmDelete(schedule) })
+        menu.items.append(TaskActions.item(L10n.string("Delete…")) { [weak self] in self?.confirmDelete(schedule.id) })
         return menu
-    }
-
-    private func drawPage(_ schedule: ScheduledTask?, _ state: ScheduleSource.State) {
-        let now = state.now
-        page.children.clear()
-        if let problem = state.problem {
-            let line = ConversationStyle.text(problem, size: 12, selectable: false)
-            line.foreground = SidebarStyle.orange.brush
-            page.children.append(line)
-        }
-        guard let schedule else {
-            let words = StackPanel()
-            words.spacing = 8
-            words.margin = Thickness(left: 0, top: 80, right: 0, bottom: 0)
-            words.horizontalAlignment = .center
-            let title = ConversationStyle.text(
-                L10n.string(state.schedules.isEmpty ? "No scheduled tasks." : "Choose a scheduled task."), size: 15, tone: .secondary,
-                                               selectable: false)
-            title.horizontalAlignment = .center
-            words.children.append(title)
-            let note = ConversationStyle.text(L10n.string(
-                "Yardlet starts a scheduled task while it is open. A run missed while it was closed runs once when it opens again."),
-                size: 12, tone: .secondary, selectable: false)
-            note.horizontalAlignment = .center
-            note.textAlignment = .center
-            note.maxWidth = 420
-            words.children.append(note)
-            page.children.append(words)
-            return
-        }
-        let calendar = source.calendar()
-        let nextRun = source.nextRun(schedule)
-        page.children.append(header(schedule, nextRun: nextRun, state, calendar: calendar))
-        if let notice = ScheduledTaskDetailProjection.notice(for: schedule) { page.children.append(Self.noticeView(notice)) }
-        let rows = ScheduledTaskDetailProjection.rows(for: schedule, context: source.context(), nextRun: nextRun,
-                                                      now: now, calendar: calendar)
-        page.children.append(Self.detailCard(rows))
-        page.children.append(Self.promptCard(schedule.prompt))
-        page.children.append(history(schedule, now: now, calendar: calendar))
-    }
-
-    private func header(_ schedule: ScheduledTask, nextRun: Date?, _ state: ScheduleSource.State,
-                        calendar: Calendar) -> FrameworkElement {
-        let isStarting = state.starting.contains(schedule.id)
-        let bar = StackPanel()
-        bar.spacing = 12
-        let words = StackPanel()
-        words.spacing = 5
-        let name = ConversationStyle.text(schedule.name, size: 20)
-        name.fontWeight = UWP.FontWeight(weight: 600)
-        name.maxLines = 2
-        words.children.append(name)
-        words.children.append(ConversationStyle.text(
-            ScheduledTaskDetailProjection.subtitle(schedule, nextRun: nextRun, isStarting: isStarting, now: state.now,
-                                                   calendar: calendar),
-            size: 13, tone: .secondary))
-        bar.children.append(words)
-        let buttons = StackPanel()
-        buttons.orientation = .horizontal
-        buttons.spacing = 8
-        let run = Button()
-        let runLine = StackPanel()
-        runLine.orientation = .horizontal
-        runLine.spacing = 6
-        runLine.children.append(SidebarStyle.glyph("\u{E768}", size: 11, color: WindowsTheme.text))
-        runLine.children.append(SidebarStyle.label(L10n.string("Run now"), size: 13, color: WindowsTheme.text))
-        run.content = runLine
-        try? AutomationProperties.setName(run, L10n.string("Run now"))
-        run.isEnabled = !isStarting
-        run.click.addHandler { [weak self] _, _ in self?.runNow(schedule.id) }
-        buttons.children.append(run)
-        if schedule.isEnabled {
-            buttons.children.append(Self.button(L10n.string("Pause")) { [weak self] in self?.setEnabled(schedule.id, false) })
-        } else if schedule.canResume {
-            buttons.children.append(Self.button(L10n.string("Resume")) { [weak self] in self?.setEnabled(schedule.id, true) })
-        }
-        bar.children.append(buttons)
-        guard state.canEdit else { return bar }
-        if source.editor != nil {
-            buttons.children.append(Self.button(L10n.string("Edit…")) { [weak self] in self?.openEditor(for: schedule.id) })
-        }
-        let more = Button()
-        more.content = SidebarStyle.glyph("\u{E712}", size: 12, color: WindowsTheme.text)
-        try? AutomationProperties.setName(more, L10n.string("More"))
-        let flyout = MenuFlyout()
-        flyout.items.append(TaskActions.item(L10n.string("Delete…")) { [weak self] in self?.confirmDelete(schedule) })
-        more.flyout = flyout
-        buttons.children.append(more)
-        return bar
-    }
-
-    private static func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
-        let button = Button()
-        button.content = title
-        button.click.addHandler { _, _ in action() }
-        return button
-    }
-
-    private static func noticeView(_ notice: ScheduledTaskDetailProjection.Notice) -> FrameworkElement {
-        let box = Border()
-        box.background = WindowsTheme.subtleFill.brush
-        box.cornerRadius = CornerRadius(topLeft: 10, topRight: 10, bottomRight: 10, bottomLeft: 10)
-        box.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
-        let line = Grid()
-        line.columnSpacing = 8
-        SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star])
-        let mark = notice.kind == .stopped
-            ? SidebarStyle.glyph("\u{E7BA}", size: 13, color: SidebarStyle.orange)
-            : SidebarStyle.glyph("\u{E896}", size: 13, color: WindowsTheme.secondaryText)
-        mark.verticalAlignment = .top
-        line.children.append(mark)
-        let words = ConversationStyle.text(notice.text, size: 13, tone: .secondary)
-        try? Grid.setColumn(words, 1)
-        line.children.append(words)
-        box.child = line
-        return box
-    }
-
-    private static func card() -> Border {
-        let card = Border()
-        card.background = WindowsTheme.elevated.brush
-        card.borderBrush = WindowsTheme.separator.brush
-        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        card.cornerRadius = CornerRadius(topLeft: 10, topRight: 10, bottomRight: 10, bottomLeft: 10)
-        return card
-    }
-
-    private static func detailCard(_ rows: [ScheduledTaskDetailProjection.Row]) -> FrameworkElement {
-        let card = Self.card()
-        let stack = StackPanel()
-        for (index, row) in rows.enumerated() {
-            let line = Grid()
-            line.columnSpacing = 12
-            line.padding = Thickness(left: 14, top: 8, right: 14, bottom: 8)
-            SidebarStyle.columns(line, [SidebarStyle.pixels(120), SidebarStyle.star])
-            line.children.append(ConversationStyle.text(row.title, size: 13, tone: .secondary, selectable: false))
-            let value = ConversationStyle.text(row.value, size: 13)
-            try? Grid.setColumn(value, 1)
-            line.children.append(value)
-            stack.children.append(line)
-            if index < rows.count - 1 {
-                let divider = Border()
-                divider.height = 1
-                divider.background = WindowsTheme.separator.brush
-                divider.margin = Thickness(left: 14, top: 0, right: 0, bottom: 0)
-                stack.children.append(divider)
-            }
-        }
-        card.child = stack
-        return card
-    }
-
-    private static func promptCard(_ prompt: String) -> FrameworkElement {
-        let stack = StackPanel()
-        stack.spacing = 8
-        let title = ConversationStyle.text(L10n.string("Instructions"), size: 12, tone: .secondary, selectable: false)
-        title.fontWeight = UWP.FontWeight(weight: 600)
-        stack.children.append(title)
-        let card = Self.card()
-        card.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
-        let words = ConversationStyle.text(prompt, size: 13)
-        words.maxLines = 12
-        card.child = words
-        stack.children.append(card)
-        return stack
-    }
-
-    private func history(_ schedule: ScheduledTask, now: Date, calendar: Calendar) -> FrameworkElement {
-        let stack = StackPanel()
-        stack.spacing = 8
-        let title = ConversationStyle.text(L10n.string("Runs"), size: 12, tone: .secondary, selectable: false)
-        title.fontWeight = UWP.FontWeight(weight: 600)
-        stack.children.append(title)
-        let rows = ScheduledRunRow.rows(for: schedule, task: source.context().task)
-        guard !rows.isEmpty else {
-            stack.children.append(ConversationStyle.text(L10n.string("No runs yet."), size: 13, tone: .secondary,
-                                                         selectable: false))
-            return stack
-        }
-        for group in ScheduledRunRow.groups(rows, now: now, calendar: calendar) {
-            let heading = ConversationStyle.text(group.title, size: 12, tone: .secondary, selectable: false)
-            heading.margin = Thickness(left: 2, top: 6, right: 0, bottom: 0)
-            stack.children.append(heading)
-            let card = Self.card()
-            let lines = StackPanel()
-            for (index, row) in group.rows.enumerated() {
-                lines.children.append(runRow(row, now: now, calendar: calendar))
-                if index < group.rows.count - 1 {
-                    let divider = Border()
-                    divider.height = 1
-                    divider.background = WindowsTheme.separator.brush
-                    divider.margin = Thickness(left: 14, top: 0, right: 0, bottom: 0)
-                    lines.children.append(divider)
-                }
-            }
-            card.child = lines
-            stack.children.append(card)
-        }
-        return stack
-    }
-
-    private func runRow(_ row: ScheduledRunRow, now: Date, calendar: Calendar) -> FrameworkElement {
-        let line = Grid()
-        line.columnSpacing = 10
-        line.padding = Thickness(left: 14, top: 8, right: 14, bottom: 8)
-        SidebarStyle.columns(line, [SidebarStyle.pixels(8), SidebarStyle.auto, SidebarStyle.star])
-        if row.isUnread {
-            let dot = Ellipse()
-            dot.width = 6
-            dot.height = 6
-            dot.fill = WindowsTheme.accent.brush
-            dot.verticalAlignment = .center
-            line.children.append(dot)
-        }
-        let time = ConversationStyle.text(ScheduleText.moment(row.at, relativeTo: now, calendar: calendar), size: 13,
-                                          tone: .secondary, selectable: false)
-        try? Grid.setColumn(time, 1)
-        line.children.append(time)
-        let words = StackPanel()
-        words.spacing = 2
-        words.children.append(ConversationStyle.text(row.title ?? row.stateText, size: 13, selectable: false))
-        if !row.detailText.isEmpty {
-            let detail = ConversationStyle.text(row.detailText, size: 12, tone: .secondary, selectable: false)
-            detail.foreground = Self.tint(row.state).brush
-            words.children.append(detail)
-        }
-        try? Grid.setColumn(words, 2)
-        line.children.append(words)
-        guard let taskID = row.taskID else { return line }
-        let button = Button()
-        SidebarStyle.stylePlain(button)
-        button.cornerRadius = CornerRadius(topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0)
-        button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        button.horizontalContentAlignment = .stretch
-        button.content = line
-        try? AutomationProperties.setName(button, L10n.string("Open task") + ", " + (row.title ?? row.stateText))
-        button.click.addHandler { [weak self] _, _ in self?.onOpenTask(taskID) }
-        return button
-    }
-
-    private static func tint(_ state: ScheduledRunRow.State) -> ThemeColor {
-        switch state {
-        case .failed, .notStarted: SidebarStyle.red
-        case .waiting: SidebarStyle.orange
-        default: WindowsTheme.secondaryText
-        }
     }
 
     private func runNow(_ id: UUID) {
@@ -433,7 +190,8 @@ final class SchedulesPane {
         editor.show(in: view.xamlRoot)
     }
 
-    private func confirmDelete(_ schedule: ScheduledTask) {
+    private func confirmDelete(_ id: UUID) {
+        guard let schedule = source.read().schedules.first(where: { $0.id == id }) else { return }
         let dialog = ContentDialog()
         dialog.title = L10n.string("Delete scheduled task?")
         dialog.content = L10n.format(

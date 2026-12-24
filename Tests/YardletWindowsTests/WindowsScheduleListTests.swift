@@ -49,4 +49,49 @@ final class WindowsScheduleListTests: XCTestCase {
                                                selection: nil, expanded: [])
         XCTAssertEqual(nothing.map(\.row), [.words(L10n.string("No scheduled tasks."))])
     }
+
+    func testASessionScheduleNamesItsTaskAsItIsCalledNow() {
+        var task = SessionRecord(harness: .claudeCode, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
+                                 runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"), title: "Untitled")
+        let job = ClaudeSessionJob(id: "a", kind: .recurring, cron: "0 9 * * *", schedule: nil, prompt: "Look at the build",
+                                   createdAt: nil, reportedRun: nil)
+        let item = ScheduledSessionJob(session: task, job: job)
+        XCTAssertEqual(item.current(in: []), item)
+        task.title = "Morning check"
+        let current = item.current(in: [task])
+        XCTAssertEqual(current.session.title, "Morning check")
+        XCTAssertEqual(current.id, item.id)
+    }
+
+    func testAChangedRunLeavesTheOtherPartsOfThePage() {
+        let task = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "C:/work", directoryHint: .isDirectory),
+                                 runtimeExecutableURL: URL(filePath: "C:/bin/agent.exe"), title: "Weekly notes")
+        let now = Date.now
+        var schedule = ScheduledTask(name: "Notes", prompt: "Write the notes", trigger: .once(now),
+                                     destination: .init(harness: .codex), isEnabled: true)
+        schedule.state.runs = [ScheduledTaskRun(at: now, trigger: .manual, outcome: .started, taskID: task.id)]
+        func parts(_ status: SessionStatus) -> [KeyedRows<ScheduleDetailPage.Part>.Entry] {
+            var session = task
+            session.status = status
+            let state = ScheduleDetailPage.State(
+                schedule: schedule, hasSchedules: true, isLoading: false, problem: nil, nextRun: nil, isStarting: false,
+                canEdit: true, canDelete: true, canImport: true, now: now, calendar: Calendar(identifier: .gregorian),
+                context: ScheduledTaskContext(task: { [session] _ in session }))
+            return ScheduleDetailPage.parts(schedule, state)
+        }
+        let running = parts(.running), failed = parts(.failed)
+        XCTAssertEqual(running.map(\.id), ["details", "prompt", "runs"])
+        XCTAssertEqual(running.dropLast(), failed.dropLast())
+        XCTAssertNotEqual(running.last, failed.last)
+        guard case let .runs(days) = failed.last?.row else { return XCTFail("The runs are missing") }
+        XCTAssertEqual(days.flatMap(\.runs).map(\.title), ["Weekly notes"])
+    }
+
+    func testARunIsReadOutWithItsTimeAndItsState() {
+        var run = ScheduleDetailPage.Run(id: UUID(), time: "Today, 9:00", title: "Weekly notes", detail: "The run failed",
+                                         state: .failed, taskID: UUID(), isUnread: false)
+        XCTAssertEqual(run.spokenName, L10n.string("Open task") + ", Weekly notes, Today, 9:00, The run failed")
+        run.detail = ""
+        XCTAssertEqual(run.spokenName, L10n.string("Open task") + ", Weekly notes, Today, 9:00")
+    }
 }
