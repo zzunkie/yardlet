@@ -39,8 +39,8 @@ final class YardletAccountSettings {
         let content = StackPanel()
         content.spacing = 8
         content.children.append(row)
-        notes.spacing = 6
-        content.children.append(notes)
+        notes.spacing = 2
+        (row.children.getAt(0) as? StackPanel)?.children.append(notes)
         macsPanel.spacing = 8
         content.children.append(macsPanel)
         view.children.append(SettingsGroup([content]).view)
@@ -130,6 +130,7 @@ final class YardletAccountSettings {
             let row = StackPanel()
             row.orientation = .horizontal
             row.spacing = 8
+            row.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
             row.children.append(SettingsGroup.button(L10n.string("Copy link")) { [weak self] in self?.copy(url) })
             if copied == url {
                 let words = SettingsGroup.text(L10n.string("Copied"))
@@ -231,7 +232,9 @@ final class YardletAccountSettings {
         let title = SettingsGroup.text(L10n.string("Computers on your account"), isTitle: true)
         title.verticalAlignment = .center
         header.children.append(title)
-        let refresh = SettingsGroup.button(L10n.string("Refresh")) { [weak self] in Task { await self?.loadMacs() } }
+        let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh"), size: 13,
+                                               foreground: WindowsTheme.text, fill: nil, radius: 6)
+        refresh.click.addHandler { [weak self] _, _ in Task { await self?.loadMacs() } }
         refresh.isEnabled = !loadingMacs && connectingRoom == nil
         try? Grid.setColumn(refresh, 1)
         header.children.append(refresh)
@@ -239,7 +242,10 @@ final class YardletAccountSettings {
         let paired = Set(directory.hosts.map(\.hostKey))
         let available = macs.filter { !paired.contains($0.macKey) }
         if loadingMacs {
-            macsPanel.children.append(SettingsGroup.text(L10n.string("Loading…")))
+            let spinner = ConversationStyle.spinner(size: 16)
+            spinner.horizontalAlignment = .left
+            try? AutomationProperties.setName(spinner, L10n.string("Loading…"))
+            macsPanel.children.append(spinner)
         } else if available.isEmpty, macError == nil {
             macsPanel.children.append(SettingsGroup.text(L10n.string("No more computers to connect on this account.")))
         }
@@ -252,8 +258,11 @@ final class YardletAccountSettings {
                 control.isEnabled = connectingRoom == nil
                 try? AutomationProperties.setName(control, L10n.format("Connect to %@", mac.name))
             }
-            let detail = connectingRoom == mac.room ? L10n.string("Connecting…") : nil
-            macsPanel.children.append(SettingsGroup.row(title: mac.name, description: detail, control: control).row)
+            let isConnecting = connectingRoom == mac.room
+            let parts: [UIElement] = isConnecting ? [ConversationStyle.spinner(size: 16), control] : [control]
+            let row = SettingsGroup.row(title: mac.name, description: isConnecting ? L10n.string("Connecting…") : nil,
+                                        control: ConversationStyle.row(parts, spacing: 8)).row
+            macsPanel.children.append(RemoteDeviceMark.beside(row, RemoteDeviceMark.computer))
         }
         if let number {
             macsPanel.children.append(SettingsGroup.text(

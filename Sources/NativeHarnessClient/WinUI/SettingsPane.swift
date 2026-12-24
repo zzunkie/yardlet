@@ -571,7 +571,7 @@ final class SettingsGroup {
         return block
     }
 
-    static func row(title: String, description: String? = nil, control: FrameworkElement? = nil)
+    static func row(title: String, description: String? = nil, control: FrameworkElement? = nil, titleWeight: UInt16 = 500)
         -> (row: Grid, description: TextBlock) {
         let row = Grid()
         row.columnSpacing = control == nil ? 0 : SettingsStyle.controlSpacing
@@ -579,7 +579,9 @@ final class SettingsGroup {
         let words = StackPanel()
         words.verticalAlignment = .center
         words.spacing = 2
-        words.children.append(text(title, isTitle: true))
+        let heading = text(title, isTitle: true)
+        heading.fontWeight = UWP.FontWeight(weight: titleWeight)
+        words.children.append(heading)
         let detail = text(description ?? "")
         detail.visibility = (description ?? "").isEmpty ? .collapsed : .visible
         words.children.append(detail)
@@ -673,98 +675,5 @@ final class SettingsGroup {
         try? AutomationProperties.setName(button, name)
         try? ToolTipService.setToolTip(button, name)
         return button
-    }
-}
-
-@MainActor
-final class ConnectToMacSection {
-    let view = StackPanel()
-    var onOpen: (String) -> Void = { _ in }
-    var onRemove: (String) -> Void = { _ in }
-
-    private let directory: RemoteHostDirectory
-    private let log: QAEventLog
-    private let linkField = TextBox()
-    private let connectButton = Button()
-    private let connectStatus = SettingsGroup.text("")
-    private let pairedMacs: PairedMacsList
-
-    init(directory: RemoteHostDirectory, log: QAEventLog) {
-        self.directory = directory
-        self.log = log
-        pairedMacs = PairedMacsList(directory: directory, log: log)
-
-        let content = StackPanel()
-        content.spacing = 12
-        content.children.append(SettingsGroup.text(L10n.string("Follow and drive another computer's tasks here. On that computer, open Settings › Remote, choose Pair…, then Copy link, and paste the link below.")))
-        let entry = Grid()
-        entry.columnSpacing = 8
-        SidebarStyle.columns(entry, [SidebarStyle.star, SidebarStyle.auto])
-        linkField.placeholderText = "yardlet-remote://pair?…"
-        try? AutomationProperties.setName(linkField, L10n.string("Connection link"))
-        entry.children.append(linkField)
-        connectButton.content = L10n.string("Connect")
-        try? AutomationProperties.setName(connectButton, L10n.string("Connect"))
-        connectButton.click.addHandler { [weak self] _, _ in self?.connect() }
-        try? Grid.setColumn(connectButton, 1)
-        entry.children.append(connectButton)
-        content.children.append(entry)
-        connectStatus.visibility = .collapsed
-        content.children.append(connectStatus)
-        content.children.append(SettingsGroup.text(L10n.string("The link works once, for 5 minutes. Pair once while both computers are together; from then on this computer connects on the same network, over Tailscale or through the Yardlet server.")))
-        view.children.append(SettingsGroup([content]).view)
-
-        pairedMacs.onOpen = { [weak self] hostID in self?.onOpen(hostID) }
-        pairedMacs.onRemove = { [weak self] hostID in self?.onRemove(hostID) }
-        view.children.append(pairedMacs.view)
-        followHosts()
-    }
-
-    func focusLink() {
-        _ = try? linkField.focus(.programmatic)
-    }
-
-    func connect(link: URL) {
-        linkField.text = link.absoluteString
-        showStatus("")
-        focusLink()
-    }
-
-    private func followHosts() {
-        let hosts = withObservationTracking {
-            directory.hosts
-        } onChange: { [weak self] in
-            Task { @MainActor in self?.followHosts() }
-        }
-        pairedMacs.show(hosts)
-    }
-
-    private func showStatus(_ words: String) {
-        connectStatus.text = words
-        connectStatus.visibility = words.isEmpty ? .collapsed : .visible
-    }
-
-    private func connect() {
-        guard connectButton.isEnabled else { return }
-        let link = linkField.text
-        guard !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        connectButton.isEnabled = false
-        showStatus(L10n.string("Connecting…"))
-        log.write("remote pairing")
-        Task {
-            defer { connectButton.isEnabled = true }
-            do {
-                let host = try await directory.pair(link: link)
-                log.write("remote paired: \(host.name)")
-                linkField.text = ""
-                showStatus("")
-                onOpen(host.id)
-            } catch let failure as RemoteHostDirectory.PairingFailure {
-                log.write("remote pairing failed: \(failure.message)")
-                showStatus(failure.message)
-            } catch {
-                showStatus(error.localizedDescription)
-            }
-        }
     }
 }

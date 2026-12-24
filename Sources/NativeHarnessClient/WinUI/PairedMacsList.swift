@@ -10,6 +10,7 @@ final class PairedMacsList {
     var onOpen: ((String) -> Void)?
     var onRemove: ((String) -> Void)?
 
+    private static let symbolWidth: Double = 28
     private let directory: RemoteHostDirectory
     private let log: QAEventLog
 
@@ -37,7 +38,8 @@ final class PairedMacsList {
             try? AutomationProperties.setName(open, L10n.format("Open %@", host.name))
             buttons.children.append(open)
             let (row, _) = SettingsGroup.row(title: host.name, description: seen, control: buttons)
-            group.append(row)
+            let marked = RemoteDeviceMark.beside(row, RemoteDeviceMark.computer, size: 14, width: Self.symbolWidth)
+            group.append(marked, padding: 8, separatorInset: Self.symbolWidth + RemoteDeviceMark.spacing)
         }
         view.children.append(group.view)
     }

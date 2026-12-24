@@ -5,7 +5,7 @@ import XCTest
 
 final class WindowsRemotePairingTests: XCTestCase {
     func testAPairedDeviceHasTheMarkOfItsKind() {
-        let marks = ["macos", "windows", "android", nil].map(RemoteSettingsPane.glyph(for:))
+        let marks = ["macos", "windows", "android", nil].map(RemoteDeviceMark.glyph(for:))
         XCTAssertEqual(Set(marks).count, 3)
         XCTAssertEqual(marks[2], marks[3])
     }
