@@ -57,6 +57,28 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertTrue(rest.snapshot.isEmpty)
     }
 
+    func testAPersonsGitSettingsDoNotChangeWhichFilesAreMeant() async throws {
+        try write("/new.txt\n", to: ".gitignore")
+        try write("first\n\nlast\n", to: "a/one.txt")
+        try git("add", "--all")
+        try git("commit", "-q", "-m", "둘째 커밋")
+        try write("mine\n", to: "new.txt")
+        for setting in ["diff.noprefix", "diff.mnemonicPrefix", "diff.suppressBlankEmpty"] {
+            try git("config", setting, "true")
+            try write("changed\n\nlast\n", to: "a/one.txt")
+            try write("new\n", to: "a/new.txt")
+            let seen = try await read(.unstaged)
+            XCTAssertEqual(seen.snapshot.files.map(\.path), ["a/one.txt", "a/new.txt"], setting)
+            XCTAssertEqual(seen.snapshot.files.map(\.status), [L10n.string("Modified"), L10n.string("Added")], setting)
+            XCTAssertEqual(seen.snapshot.files.first?.lines.last?.newLine, 3, setting)
+            try await service.mutate(.discard, workspaceURL: root, expected: seen.snapshot)
+            XCTAssertEqual(try text(of: "a/one.txt"), "first\n\nlast\n", setting)
+            XCTAssertFalse(FileManager.default.fileExists(atPath: root.appending(path: "a/new.txt").nativePath), setting)
+            XCTAssertEqual(try text(of: "new.txt"), "mine\n", setting)
+            try git("config", "--unset", setting)
+        }
+    }
+
     func testManyLongPathsAreChangedInOneGo() async throws {
         let service = GitDiffService(argumentLimit: 60)
         try write("하나\n2\n셋\n", to: "글 하나.txt")

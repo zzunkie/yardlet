@@ -7,6 +7,9 @@ actor GitDiffService {
     private let arguments: [String]?
     private let argumentLimit: Int
     private let parser = UnifiedDiffParser()
+    private static let plainDiff = ["-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-ext-diff",
+                                    "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short",
+                                    "--unified=3"]
 
     init(
         processTimeout: Duration = .seconds(10),
@@ -59,8 +62,7 @@ actor GitDiffService {
         }
         let diff = try await read(
             workspaceURL: root,
-            arguments: ["-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3"]
-                + comparison,
+            arguments: Self.plainDiff + comparison,
             deadline: deadline
         )
         try check(diff, allowed: [0])
@@ -84,7 +86,7 @@ actor GitDiffService {
                 try Task.checkCancellation()
                 let added = try await read(
                     workspaceURL: root,
-                    arguments: ["-c", "core.quotePath=false", "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", "--", "/dev/null", path],
+                    arguments: Self.plainDiff + ["--no-index", "--", "/dev/null", path],
                     deadline: deadline
                 )
                 try check(added, allowed: [0, 1])
