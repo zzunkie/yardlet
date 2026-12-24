@@ -135,6 +135,57 @@ final class ClaudeAdapterTests: XCTestCase {
         XCTAssertEqual(sent.last?["response"]?["response"]?["behavior"]?.stringValue, "deny")
     }
 
+    func testInTheBypassAFailedSafetyCheckIsRefusedWithoutAskingThePerson() async throws {
+        func behavior(_ mode: String, _ reason: [String: JSONValue], switchedTo later: String? = nil) async throws -> String? {
+            let transport = FakeClaudeTransport(initializeResponse: .object(["current_permission_mode": .string(mode)]))
+            let adapter = ClaudeAdapter(executableURL: URL(filePath: "/tmp/claude"), transportFactory: { _ in transport })
+            let id = UUID()
+            await adapter.setLaunchOptions([ClaudeLaunchOption.permissionMode: mode], for: id)
+            let handle = try await adapter.createSession(CreateHarnessSessionRequest(
+                localSessionID: id, workspaceURL: URL(filePath: "/tmp/project"), initialPrompt: nil))
+            if let later {
+                _ = try await adapter.setProviderOption(id: ClaudeLaunchOption.permissionMode, value: later, in: handle)
+            }
+            let recorder = ClaudePayloadRecorder()
+            let stream = await adapter.events(for: handle)
+            let collector = Task { for await event in stream { _ = await recorder.append(event.payload) } }
+            defer { collector.cancel() }
+            let request = reason.merging(["subtype": .string("can_use_tool"), "tool_name": .string("Bash"),
+                                          "input": .object(["command": .string("echo ${(f)A}")])]) { first, _ in first }
+            await transport.emit(.object(["type": .string("control_request"), "request_id": .string("ask-1"),
+                                          "request": .object(request)]))
+            var refusal: JSONValue?
+            try await waitUntil {
+                refusal = await transport.sentValues.last { $0["type"]?.stringValue == "control_response" }
+                let asked = await recorder.payloads.contains(.sessionStatusChanged(.waitingForApproval))
+                return refusal != nil || asked
+            }
+            let answer = refusal?["response"]?["response"]
+            if let flagged = reason["decision_reason"]?.stringValue, let message = answer?["message"]?.stringValue {
+                XCTAssertTrue(message.contains(flagged), "Claude is told what was flagged")
+            }
+            return answer?["behavior"]?.stringValue
+        }
+        let unread: [String: JSONValue] = ["decision_reason_type": .string("safetyCheck"),
+                                           "decision_reason": .string("Can't rule out a removal."),
+                                           "classifier_approvable": .bool(false)]
+        let bypass = ClaudePermissionMode.bypassPermissions
+        let refused = try await behavior(bypass, unread)
+        XCTAssertEqual(refused, "deny")
+        let nested = try await behavior(bypass, unread.merging(["decision_reason_type": .string("subcommandResults")]) { $1 })
+        XCTAssertEqual(nested, "deny")
+        let ruled = try await behavior(bypass, unread.merging(["matched_ask_rule": .object(["tool_name": .string("Bash")])]) { $1 })
+        XCTAssertNil(ruled, "A command one of the person's own ask rules names is asked about")
+        let rule = try await behavior(bypass, ["decision_reason_type": .string("rule")])
+        XCTAssertNil(rule)
+        let compound = try await behavior(bypass, ["decision_reason_type": .string("subcommandResults")])
+        XCTAssertNil(compound)
+        let manual = try await behavior(ClaudePermissionMode.manual, unread)
+        XCTAssertNil(manual, "Outside the bypass the person decides")
+        let left = try await behavior(bypass, unread, switchedTo: "plan")
+        XCTAssertNil(left)
+    }
+
     func testErrorResultLeavesSessionFailedInsteadOfReady() async throws {
         let transport = FakeClaudeTransport()
         let adapter = ClaudeAdapter(

@@ -1026,6 +1026,12 @@ actor ClaudeAdapter:
            let requestID = value["request_id"]?.stringValue {
             let request = value["request"] ?? .object([:])
             let input = request["input"] ?? .object([:])
+            if ClaudePermissionMode.isElevated(currentPermissionMode(for: localSessionID)),
+               let refusal = ClaudeProtocol.bypassRefusal(of: request), let transport = transports[localSessionID],
+               (try? await transport.send(ClaudeProtocol.permissionResponse(
+                   requestID: requestID, decision: .deny, originalInput: input, denialMessage: refusal))) != nil {
+                return
+            }
             let structured = ClaudeProtocol.structure(
                 toolName: request["tool_name"]?.stringValue,
                 input: input
@@ -1313,6 +1319,11 @@ actor ClaudeAdapter:
         guard changed else { return }
         providerStateByLocalSessionID[localSessionID] = state
         emit(.providerCapabilitiesChanged, for: localSessionID)
+    }
+
+    private func currentPermissionMode(for localSessionID: UUID) -> String? {
+        providerStateByLocalSessionID[localSessionID]?.selectors.first { $0.id == "permissionMode" }?.currentValue
+            ?? earlyPermissionModeByLocalSessionID[localSessionID]
     }
 
     private func acceptAnnouncedPermissionMode(
