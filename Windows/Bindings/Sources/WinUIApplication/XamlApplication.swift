@@ -16,6 +16,7 @@ open class XamlApplication: Application, IXamlMetadataProvider {
     }
 
     @MainActor public static var keyDown: (@MainActor (MSG) -> Bool)?
+    @MainActor public static var turned: (@MainActor (_ busy: Bool) -> Void)?
 
     @MainActor
     public static func runMainQueue() {
@@ -118,8 +119,10 @@ open class XamlApplication: Application, IXamlMetadataProvider {
             }
             let next = RunLoop.main.limitDate(forMode: .default)
             let timeout = next.map { DWORD(max(0, min($0.timeIntervalSinceNow * 1000, 3_600_000))) } ?? DWORD(INFINITE)
+            turned?(false)
             let woken = MsgWaitForMultipleObjectsEx(mainQueue == nil ? 0 : 1, &mainQueue, timeout, DWORD(QS_ALLINPUT),
                                                     DWORD(MWMO_INPUTAVAILABLE))
+            turned?(true)
             if mainQueue != nil, woken == 0 {
                 _dispatch_main_queue_callback_4CF(nil)
             }

@@ -47,7 +47,7 @@ final class TaskCoordinationLog: @unchecked Sendable {
         queue.sync {}
     }
 
-    private static func append(_ data: Data, to file: URL) {
+    static func append(_ data: Data, to file: URL) {
         let manager = FileManager.default
         let path = file.path(percentEncoded: false)
         try? manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,

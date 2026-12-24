@@ -934,6 +934,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   runs its own loop. XAML lets go of the application only as the process ends and XAML's DLL is unloaded, after the
   windowing layer's, and the window the application still held then ended the process in an abort each time the
   window was closed; the install check fails when the app quits with any exit code but 0.
+- **A window that stands still.** `Platform/Windows/WindowsHangWatch.swift` writes a line to `hangs.log` in the folder
+  Show Diagnostic Logs opens when the window's thread answered nothing for 2 seconds: the time, the length and
+  Yardlet's version, no stack yet. A standstill of 10 seconds is written while it still lasts, since it may end with
+  the process. The loop only notes when it starts and stops working. A second thread looks at a turn that lasts longer
+  than a second and asks the thread with a window message, which an open menu, a file dialog or a dragged window still
+  answers; it sleeps while the window is idle.
 - **The WinUI bindings.** [swift-winrt](https://github.com/thebrowsercompany/swift-winrt) generates them from the
   metadata (.winmd) in Microsoft's NuGet packages (the Windows App SDK 2.7.0's Foundation, InteractiveExperiences and
   WinUI, the Windows SDK contracts and WebView2), whose versions and SHA-512 hashes `Windows/Bindings/projections.json`

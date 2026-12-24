@@ -12,6 +12,7 @@ final class YardletApp: XamlApplication {
     private var activeCounter: ActiveCounter?
     private var workActivity: WindowsWorkActivity?
     private var quit: AppQuit?
+    private var hangWatch: WindowsHangWatch?
 
     required init() {
         super.init()
@@ -39,6 +40,7 @@ final class YardletApp: XamlApplication {
     }
 
     override func shutDown(exitCode: Int32) {
+        hangWatch?.stop()
         let (updater, tray, links) = (updater, tray, links)
         MainActor.assumeIsolated {
             links?.remove()
@@ -159,5 +161,15 @@ final class YardletApp: XamlApplication {
         self.activeCounter = activeCounter
         self.workActivity = workActivity
         self.quit = quit
+        hangWatch = MainActor.assumeIsolated { Self.watchForHangs() }
+    }
+
+    @MainActor
+    private static func watchForHangs() -> WindowsHangWatch? {
+        guard let folder = WindowsProblemReport.logFolder else { return nil }
+        let watch = WindowsHangWatch.logging(to: folder.appending(path: "hangs.log"), app: PrivateFeedbackContext.currentApp)
+        guard watch.start() else { return nil }
+        XamlApplication.turned = { watch.turned(busy: $0) }
+        return watch
     }
 }
