@@ -26,6 +26,10 @@ final class GoogleClientEntry {
         secret.text = ""
     }
 
+    func confirm(with button: Button, _ action: @escaping @MainActor () -> Void) {
+        ConnectorSetupParts.confirm([id, secret], with: button, action)
+    }
+
     static func personalMode() -> StackPanel {
         ConnectorSetupParts.column(spacing: 3, [
             ConnectorSetupParts.link(L10n.string("Create a Personal Mode client"), url: GoogleOAuth.personalModeURL),
@@ -252,7 +256,7 @@ final class ConnectorAccountList {
             self.work = work
             let password = ConnectorField(L10n.string("App password"), isSecret: true)
             appPassword = password
-            let connect = ConversationStyle.prominentButton(L10n.string("Connect")) { [weak self, weak work, center] in
+            let send: @MainActor () -> Void = { [weak self, weak work, center] in
                 let entered = gmail.normalizedPassword(self?.appPassword?.text ?? "")
                 guard !entered.isEmpty else { return }
                 work?.run { [weak self, weak work] in
@@ -267,6 +271,8 @@ final class ConnectorAccountList {
                     self.close()
                 }
             }
+            let connect = ConversationStyle.prominentButton(L10n.string("Connect"), action: send)
+            ConnectorSetupParts.confirm([password], with: connect, send)
             let update: @MainActor () -> Void = { [weak self] in
                 let entered = gmail.normalizedPassword(self?.appPassword?.text ?? "")
                 ConnectorSetupParts.enable(connect, !entered.isEmpty && self?.work?.isBusy == false)
@@ -313,9 +319,7 @@ final class ConnectorAccountList {
             self.entry = entry
             let work = ConnectorWork()
             self.work = work
-            let save = ConversationStyle.prominentButton(
-                row.enabled.isEmpty ? L10n.string("Save") : L10n.string("Reconnect")
-            ) { [weak self, weak work] in
+            let send: @MainActor () -> Void = { [weak self, weak work] in
                 guard let draft = self?.entry?.draft, draft.valid else { return }
                 work?.run { [weak self, weak work] in
                     guard let self else { return }
@@ -324,6 +328,9 @@ final class ConnectorAccountList {
                     if self.isShowing(work) { self.close() }
                 }
             }
+            let save = ConversationStyle.prominentButton(row.enabled.isEmpty ? L10n.string("Save") : L10n.string("Reconnect"),
+                                                         action: send)
+            entry.confirm(with: save, send)
             let update: @MainActor () -> Void = { [weak entry, weak work] in
                 ConnectorSetupParts.enable(save, entry?.draft.valid == true && work?.isBusy == false)
             }

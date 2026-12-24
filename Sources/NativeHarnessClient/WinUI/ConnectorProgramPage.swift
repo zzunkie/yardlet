@@ -45,6 +45,7 @@ final class ConnectorProgramPage: ConnectorServicePage {
 
         let run = SettingsGroup.button(ConnectorProgramWords.run) { [weak self] in self?.run() }
         runs = run
+        ConnectorSetupParts.confirm(fields, with: run) { [weak self] in self?.run() }
         work.onChange = { [weak self] in self?.update() }
         view.children.append(ConnectorSetupParts.ending(work.problem, [
             work.ring, SettingsGroup.button(L10n.string("Cancel"), action: onCancel), run

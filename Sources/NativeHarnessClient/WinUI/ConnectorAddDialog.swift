@@ -28,6 +28,8 @@ final class ConnectorAddDialog {
     private var page: (any ConnectorServicePage)?
     private var generation = 0
     private var showsOwnApps = false
+    private var entryField: WinUI.Control?
+    private var pressedRow: String?
     private let bridges: [(bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft)]
     private var registry: ConnectorRegistryList?
 
@@ -61,6 +63,7 @@ final class ConnectorAddDialog {
             self?.registry?.showMore()
         }
         search.textChanged.addHandler { [weak self] _, _ in self?.draw() }
+        ListKeys.move(in: list, from: search)
         directory.children.append(SearchRow.style(search, words: L10n.string("Search services")))
         directory.children.append(scroller)
         list.spacing = 4
@@ -224,6 +227,7 @@ final class ConnectorAddDialog {
     private var query: String { search.text.trimmingCharacters(in: .whitespaces) }
 
     private func draw() {
+        entryField = nil
         list.children.clear()
         let gitHubSignIn = center.canSignInToGitHub
         let oneClick = ConnectorSetupGuide.Kind.oneClick.presets(gitHubSignIn: gitHubSignIn)
@@ -392,40 +396,54 @@ final class ConnectorAddDialog {
             }
         }
         try? AutomationProperties.setName(control, "\(preset.name)")
+        if !isOpen, pressedRow == preset.id { entryField = control as? WinUI.Control }
         panel.children.append(ConnectorIcon.leading(
             ConnectorIcon.element(preset.name, presetID: preset.id),
             SettingsGroup.row(title: preset.name, description: ConnectorSettingsProjection.addSummary(preset, in: center),
                               control: control).row))
         if isOpen, kind == .key, !isAdded {
-            let key = "\(preset.id).token"
-            let entry = StackPanel()
-            entry.orientation = .horizontal
-            entry.spacing = 6
-            let field = PasswordBox()
-            field.placeholderText = preset.tokenQueryParameter == nil ? L10n.string("Access token") : L10n.string("API key")
-            try? AutomationProperties.setName(field, field.placeholderText)
-            field.width = 280
-            field.passwordChanged.addHandler { [weak self] sender, _ in
-                guard let field = sender as? PasswordBox else { return }
-                self?.typed[key] = field.password
-            }
-            entry.children.append(field)
-            entry.children.append(SettingsGroup.button(L10n.string("Add and connect")) { [weak self] in
-                guard let self, let token = ConnectorSettings.trimmed(field.password) else { return }
-                self.add(row: preset.id, name: preset.name, serverURL: preset.serverURL, token: token, preset: preset)
-            })
-            panel.children.append(entry)
-            if let guide = ConnectorSetupGuide.guide(for: preset) {
-                for link in guide.links {
-                    let button = HyperlinkButton()
-                    button.content = link.title
-                    button.click.addHandler { _, _ in WindowsBrowser.openLink(link.url) }
-                    panel.children.append(button)
-                }
+            panel.children.append(keyEntry(preset))
+            if let links = ConnectorSetupParts.links(of: preset) { panel.children.append(links) }
+            if preset.acceptsRegisteredClient {
+                panel.children.append(SettingsGroup.text(
+                    L10n.string("You can also use an OAuth app of your own from the connector's menu after adding it.")))
             }
         }
         if let failure, failure.row == preset.id { panel.children.append(error(failure.message)) }
         return panel
+    }
+
+    private func keyEntry(_ preset: ConnectorPreset) -> UIElement {
+        let key = Self.tokenKey(preset)
+        let field = PasswordBox()
+        field.placeholderText = preset.tokenQueryParameter == nil ? L10n.string("Paste a personal access token")
+            : L10n.string("Paste your API key")
+        try? AutomationProperties.setName(field, field.placeholderText)
+        field.width = 280
+        field.password = typed[key] ?? ""
+        let connect = SettingsGroup.button(L10n.string("Connect")) { [weak self] in self?.addWithKey(preset) }
+        let isBusy = busy == preset.id
+        ConnectorSetupParts.enable(connect, !isBusy && ConnectorSettings.trimmed(typed[key]) != nil)
+        field.passwordChanged.addHandler { [weak self] sender, _ in
+            guard let field = sender as? PasswordBox else { return }
+            self?.typed[key] = field.password
+            ConnectorSetupParts.enable(connect, !isBusy && ConnectorSettings.trimmed(field.password) != nil)
+        }
+        field.keyDown.addHandler { [weak self] sender, args in
+            guard let self, let args, args.key == .enter, let field = sender as? PasswordBox else { return }
+            args.handled = true
+            self.typed[key] = field.password
+            self.addWithKey(preset)
+        }
+        entryField = field
+        return ConnectorSetupParts.line(spacing: 6, [field, connect])
+    }
+
+    private static func tokenKey(_ preset: ConnectorPreset) -> String { "\(preset.id).token" }
+
+    private func addWithKey(_ preset: ConnectorPreset) {
+        guard let token = ConnectorSettings.trimmed(typed[Self.tokenKey(preset)]) else { return }
+        add(row: preset.id, name: preset.name, serverURL: preset.serverURL, token: token, preset: preset)
     }
 
     private func customRow() -> UIElement {
@@ -439,9 +457,13 @@ final class ConnectorAddDialog {
         panel.children.append(SettingsGroup.row(title: L10n.string("Add by URL"),
                                                 description: L10n.string("A remote MCP server (Streamable HTTP)"),
                                                 control: toggle).row)
-        guard isOpen else { return panel }
+        guard isOpen else {
+            if pressedRow == Self.customID { entryField = toggle }
+            return panel
+        }
         let name = field(L10n.string("Name"), key: "name")
         let url = field(L10n.string("MCP server URL"), key: "url", placeholder: "https://")
+        entryField = failure?.row == Self.customID ? url : name
         let token = secret(L10n.string("Access token"), key: "token")
         let client = field(L10n.string("OAuth client ID"), key: "client")
         let clientSecret = secret(L10n.string("Client secret (optional)"), key: "secret")
@@ -482,6 +504,12 @@ final class ConnectorAddDialog {
             guard let field = sender as? TextBox else { return }
             self?.typed[key] = field.text
         }
+        field.keyDown.addHandler { [weak self] sender, args in
+            guard let self, let args, args.key == .enter, let field = sender as? TextBox else { return }
+            args.handled = true
+            self.typed[key] = field.text
+            self.addCustom()
+        }
         return field
     }
 
@@ -493,6 +521,12 @@ final class ConnectorAddDialog {
         field.passwordChanged.addHandler { [weak self] sender, _ in
             guard let field = sender as? PasswordBox else { return }
             self?.typed[key] = field.password
+        }
+        field.keyDown.addHandler { [weak self] sender, args in
+            guard let self, let args, args.key == .enter, let field = sender as? PasswordBox else { return }
+            args.handled = true
+            self.typed[key] = field.password
+            self.addCustom()
         }
         return field
     }
@@ -508,13 +542,21 @@ final class ConnectorAddDialog {
         expanded = expanded == row ? nil : row
         typed = [:]
         if failure?.row != row { failure = nil }
+        redraw(row)
+    }
+
+    private func redraw(_ row: String) {
+        pressedRow = row
         draw()
+        guard let entryField, search.focusState == .unfocused else { return }
+        try? list.updateLayout()
+        _ = try? entryField.focus(.programmatic)
     }
 
     private func addCustom() {
         guard let url = ConnectorSettingsProjection.serverURL(from: typed["url"] ?? "") else {
             failure = (Self.customID, L10n.string("Enter a full URL, such as https://example.com"))
-            draw()
+            redraw(Self.customID)
             return
         }
         let client = ConnectorSettings.trimmed(typed["client"]).map { (id: $0, secret: Optional(typed["secret"] ?? "")) }
@@ -524,9 +566,10 @@ final class ConnectorAddDialog {
 
     private func add(row: String, name: String, serverURL: URL, token: String? = nil,
                      client: (id: String, secret: String?)? = nil, preset: ConnectorPreset?) {
+        guard busy == nil else { return }
         busy = row
         failure = nil
-        draw()
+        redraw(row)
         log.write("connector add: \(preset?.id ?? "custom")")
         Task {
             do {
@@ -538,7 +581,7 @@ final class ConnectorAddDialog {
             } catch {
                 busy = nil
                 failure = (row, error.localizedDescription)
-                draw()
+                redraw(row)
             }
         }
     }

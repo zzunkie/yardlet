@@ -50,6 +50,7 @@ enum ImportListParts {
         list.margin = Thickness(left: 4, top: 4, right: 14, bottom: 4)
         scroller.height = 360
         scroller.content = list
+        ListKeys.move(in: list)
         scroller.background = WindowsTheme.subtleFill.brush
         scroller.cornerRadius = ConversationStyle.corners(8)
         try? AutomationProperties.setName(scroller, name)

@@ -70,6 +70,8 @@ final class MailConnectorPage: ConnectorServicePage {
         service.selectionChanged.addHandler { [weak self] _, _ in self?.chooseService() }
         create.click.addHandler { [weak self] _, _ in self?.createPassword() }
         connect.click.addHandler { [weak self] _, _ in self?.addAccount() }
+        ConnectorSetupParts.confirm([address, password, user], with: connect) { [weak self] in self?.addAccount() }
+        for server in [imap, smtp] { server.onSubmit = { [weak self] in self?.addAccount() } }
     }
 
     func refresh() {
@@ -152,6 +154,7 @@ final class MailConnectorPage: ConnectorServicePage {
 private final class MailServerEntry {
     let view = Grid()
     var onChange: @MainActor () -> Void = {}
+    var onSubmit: @MainActor () -> Void = {}
     private let hostField = TextBox()
     private let portField = TextBox()
     private let securityField = ComboBox()
@@ -178,6 +181,12 @@ private final class MailServerEntry {
         hostField.textChanged.addHandler { [weak self] _, _ in self?.onChange() }
         portField.textChanged.addHandler { [weak self] _, _ in self?.onChange() }
         securityField.selectionChanged.addHandler { [weak self] _, _ in self?.onChange() }
+        for field in [hostField, portField] {
+            ConnectorSetupParts.onEnter(field) { [weak self] in
+                self?.onSubmit()
+                return true
+            }
+        }
     }
 
     func show(host: String, port: Int, security: MailSocketSecurity) {

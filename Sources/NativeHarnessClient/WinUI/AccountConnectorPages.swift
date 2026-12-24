@@ -86,6 +86,7 @@ final class GoogleConnectorPage: ConnectorServicePage {
         }
         personal.id.focusWhenShown()
         signIn.click.addHandler { [weak self] _, _ in self?.addAccount() }
+        personal.confirm(with: signIn) { [weak self] in self?.addAccount() }
         save.click.addHandler { [weak self] _, _ in self?.saveShared() }
         remove.click.addHandler { [weak self] _, _ in
             self?.work.run { [weak self] in try await self?.center.removeGoogleApp() }
@@ -217,11 +218,8 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
             self?.refresh()
         }
         cancel.click.addHandler { [weak self] _, _ in self?.finishEditing(keepsSteps: true) }
-        save.click.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.center.saveMicrosoftApp(clientID: self.clientID.text, tenant: self.tenant.text)
-            self.finishEditing(keepsSteps: false)
-        }
+        save.click.addHandler { [weak self] _, _ in self?.saveApp() }
+        ConnectorSetupParts.confirm([clientID, tenant], with: save) { [weak self] in self?.saveApp() }
         signIn.click.addHandler { [weak self] _, _ in
             guard let self else { return }
             _ = self.center.addAccount(services: self.services)
@@ -275,6 +273,11 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
         ConnectorSetupParts.enable(signIn, canSignIn && !services.isEmpty)
         ConnectorSetupParts.show(needsApp, when: !canSignIn)
         ConnectorSetupParts.show(ownApp, when: builtIn)
+    }
+
+    private func saveApp() {
+        center.saveMicrosoftApp(clientID: clientID.text, tenant: tenant.text)
+        finishEditing(keepsSteps: false)
     }
 
     private func edit(fresh: Bool) {

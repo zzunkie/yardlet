@@ -74,6 +74,24 @@ enum ConnectorSetupParts {
         return button
     }
 
+    static func links(of preset: ConnectorPreset) -> StackPanel? {
+        guard let links = ConnectorSetupGuide.guide(for: preset)?.links, !links.isEmpty else { return nil }
+        return line(spacing: 14, links.map { link($0.title, url: $0.url) })
+    }
+
+    static func onEnter(_ field: WinUI.Control, _ perform: @escaping @MainActor () -> Bool) {
+        field.keyDown.addHandler { _, args in
+            guard let args, args.key == .enter, perform() else { return }
+            args.handled = true
+        }
+    }
+
+    static func confirm(_ fields: [ConnectorField], with button: Button, _ action: @escaping @MainActor () -> Void) {
+        for field in fields {
+            field.onSubmit = { if button.isEnabled { action() } }
+        }
+    }
+
     static func info(_ words: String) -> Grid {
         let row = Grid()
         row.columnSpacing = 8
@@ -246,6 +264,7 @@ final class ConnectorStateLine {
 final class ConnectorField {
     let view = StackPanel()
     var onChange: @MainActor () -> Void = {}
+    var onSubmit: (@MainActor () -> Void)?
     private let open: TextBox?
     private let secret: PasswordBox?
     private let problem = ConnectorSetupParts.problem()
@@ -274,6 +293,9 @@ final class ConnectorField {
         view.children.append(problem)
         open?.textChanged.addHandler { [weak self] _, _ in self?.changed() }
         secret?.passwordChanged.addHandler { [weak self] _, _ in self?.changed() }
+        for field in [open, secret] as [WinUI.Control?] {
+            if let field { ConnectorSetupParts.onEnter(field) { [weak self] in self?.submit() == true } }
+        }
     }
 
     var text: String {
@@ -303,6 +325,13 @@ final class ConnectorField {
     private func changed() {
         ConnectorSetupParts.show(validation.message, in: problem)
         onChange()
+    }
+
+    private func submit() -> Bool {
+        guard let onSubmit else { return false }
+        changed()
+        onSubmit()
+        return true
     }
 }
 

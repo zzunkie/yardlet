@@ -76,6 +76,7 @@ final class ImportConversationPane {
         makeSearch()
 
         list.spacing = 2
+        ListKeys.move(in: list, from: searchField)
         let scroll = ScrollViewer()
         scroll.height = 300
         scroll.content = list

@@ -416,18 +416,38 @@ final class ConnectorSettings {
         let secret = secretField(L10n.string("Client secret (optional)"), key: secretKey)
         secret.width = 200
         fields.children.append(secret)
+        let connect: @MainActor () -> Void = { [weak self] in
+            guard let self, let clientID = Self.trimmed(self.typed[idKey]) else { return }
+            let secret = self.typed[secretKey] ?? ""
+            self.finishEntry(row.id)
+            Task { try? await self.center.useRegisteredClient(id: clientID, secret: secret, for: row.id) }
+        }
+        let signIn = SettingsGroup.button(L10n.string("Sign in"), action: connect)
+        ConnectorSetupParts.enable(signIn, Self.trimmed(typed[idKey]) != nil)
+        id.textChanged.addHandler { sender, _ in
+            ConnectorSetupParts.enable(signIn, Self.trimmed((sender as? TextBox)?.text) != nil)
+        }
+        id.keyDown.addHandler { [weak self] sender, args in
+            guard let args, args.key == .enter, let field = sender as? TextBox else { return }
+            args.handled = true
+            self?.typed[idKey] = field.text
+            connect()
+        }
+        secret.keyDown.addHandler { [weak self] sender, args in
+            guard let args, args.key == .enter, let field = sender as? PasswordBox else { return }
+            args.handled = true
+            self?.typed[secretKey] = field.password
+            connect()
+        }
         panel.children.append(fields)
         panel.children.append(Self.redirectLine())
+        let preset = row.presetID.flatMap { ConnectorPreset.preset(id: $0) }
+        if let links = preset.flatMap({ ConnectorSetupParts.links(of: $0) }) { panel.children.append(links) }
         let buttons = StackPanel()
         buttons.orientation = .horizontal
         buttons.spacing = 6
         buttons.children.append(SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.finishEntry(row.id) })
-        buttons.children.append(SettingsGroup.button(L10n.string("Sign in")) { [weak self] in
-            guard let self, let clientID = Self.trimmed(id.text) else { return }
-            let secret = secret.password
-            self.finishEntry(row.id)
-            Task { try? await self.center.useRegisteredClient(id: clientID, secret: secret, for: row.id) }
-        })
+        buttons.children.append(signIn)
         panel.children.append(buttons)
         return panel
     }
