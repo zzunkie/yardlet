@@ -213,6 +213,7 @@ final class ShortcutSettingRow {
     private let keys = ConversationStyle.compactButton()
     private let editing = StackPanel()
     private var shown: Shown?
+    private var editingHasKeyboard = false
 
     init(_ command: WindowsShortcut, editor: WindowsShortcutEditor) {
         self.command = command
@@ -233,6 +234,8 @@ final class ShortcutSettingRow {
         view.children.append(row)
         editing.spacing = 8
         editing.visibility = .collapsed
+        editing.gotFocus.addHandler { [weak self] _, _ in self?.editingHasKeyboard = true }
+        editing.lostFocus.addHandler { [weak self] _, _ in self?.editingHasKeyboard = false }
         view.children.append(editing)
     }
 
@@ -243,6 +246,7 @@ final class ShortcutSettingRow {
         let words = text ?? L10n.string("Unassigned")
         keys.content = words
         try? AutomationProperties.setName(keys, L10n.format("Change shortcut for %@", command.title) + ", " + words)
+        if editingHasKeyboard { _ = try? keys.focus(.programmatic) }
         editing.children.clear()
         editing.visibility = edit == nil ? .collapsed : .visible
         if let edit { draw(edit, next) }
