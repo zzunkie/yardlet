@@ -16,10 +16,10 @@ final class BackgroundTasksTray {
         let isStopping: Bool
         let error: String?
 
-        init(_ row: BackgroundTasksProjection.Row, controls: HarnessActivityControlState, stops: Bool) {
+        init(_ row: BackgroundTasksProjection.Row, names: HarnessModelNames?, controls: HarnessActivityControlState, stops: Bool) {
             id = row.id
             title = row.title
-            model = row.showsHarnessModel ? row.activity.subtask?.model : nil
+            model = row.showsHarnessModel ? names?.label(model: row.activity.subtask?.model) : nil
             depth = row.depth
             startedAt = row.startedAt
             opensConversation = row.opensConversation
@@ -47,7 +47,9 @@ final class BackgroundTasksTray {
                                             weight: 400)
     private let chevron = ConversationStyle.icon("\u{E70D}", size: 9)
     private let toggle = Button()
-    private lazy var stopEverything = RailCards.textButton(L10n.string("Stop all")) { [weak self] in self?.askToStopAll() }
+    private lazy var stopEverything = ComposerTray.button(L10n.string("Stop all"), color: WindowsTheme.secondaryText) {
+        [weak self] in self?.askToStopAll()
+    }
     private var sessionID: SessionRecord.ID?
     private var expanded: Set<SessionRecord.ID> = []
     private var projection = BackgroundTasksProjection(entries: [])
@@ -121,8 +123,6 @@ final class BackgroundTasksTray {
         toggle.horizontalContentAlignment = .left
         toggle.click.addHandler { [weak self] _, _ in self?.turn() }
         head.children.append(toggle)
-        stopEverything.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        stopEverything.verticalAlignment = .center
         try? Grid.setColumn(stopEverything, 1)
         head.children.append(stopEverything)
         let fold = Button()
@@ -143,14 +143,11 @@ final class BackgroundTasksTray {
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         try? AutomationProperties.setName(scroller, L10n.string("Background tasks"))
-        view.child = RailCards.stack([head, scroller], spacing: 0)
-        view.padding = Thickness(left: 6, top: 0, right: 4, bottom: 0)
-        view.background = WindowsTheme.subtleFill.brush
-        view.borderBrush = WindowsTheme.separator.brush
-        view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        let content = RailCards.stack([head, scroller], spacing: 0)
+        content.margin = Thickness(left: 6, top: 0, right: 4, bottom: 0)
+        view.child = content
+        ComposerTray.style(view)
         view.visibility = .collapsed
-        WindowsTheme.conversationColumn(view, inset: 12, top: 6)
         view.loaded.addHandler { [weak self] _, _ in self?.runClock() }
         view.unloaded.addHandler { [weak self] _, _ in self?.runClock() }
     }
@@ -173,7 +170,8 @@ final class BackgroundTasksTray {
 
     private func draw(_ next: BackgroundTasksProjection, _ controls: HarnessActivityControlState, stops: Bool) {
         projection = next
-        let nextLines = next.rows.map { Line($0, controls: controls, stops: stops) }
+        let names = next.rows.contains(where: \.showsHarnessModel) ? modelNames : nil
+        let nextLines = next.rows.map { Line($0, names: names, controls: controls, stops: stops) }
         guard nextLines != lines else { return }
         if nextLines.count != lines.count { log.write("background tasks: \(nextLines.count)") }
         lines = nextLines
@@ -187,14 +185,22 @@ final class BackgroundTasksTray {
         fold()
     }
 
+    private var modelNames: HarnessModelNames? {
+        model.store.sessions.first { $0.id == sessionID }.map { session in
+            HarnessModelNames(harness: session.harness, claude: model.modelCatalogs.claudeModels(for: session.connection),
+                              codex: model.modelCatalogs.codexModels(for: session.connection),
+                              threadModel: model.modelCatalogs.codexThreads[session.id]?.model)
+        }
+    }
+
     private func row(_ line: Line) -> UIElement {
         let state = RailCards.words(line.isStopping ? L10n.string("Stopping…") : "", color: WindowsTheme.secondaryText)
         if !line.isStopping {
             state.text = BackgroundTasksProjection.elapsedText(since: line.startedAt, now: Date())
             clocks.append((state, line.startedAt))
         }
-        let trailing = (line.model.map { [RailCards.words($0, color: WindowsTheme.tertiaryText)] } ?? []) + [state]
-        let title = RailCards.row(line.opensConversation ? "\u{E77B}" : "\u{E9F5}", line.title, trailing: trailing)
+        let glyph = line.opensConversation ? "\u{E77B}" : ConversationStyle.Glyph.terminal
+        let title = Self.nested(RailCards.row(glyph, Self.title(line), trailing: [state]), at: line.depth)
         let placed = Grid()
         placed.columnSpacing = 8
         SidebarStyle.columns(placed, [SidebarStyle.star, SidebarStyle.auto])
@@ -223,6 +229,28 @@ final class BackgroundTasksTray {
         words.foreground = SidebarStyle.red.brush
         words.maxLines = 2
         return RailCards.stack([placed, words])
+    }
+
+    private static func nested(_ row: Grid, at depth: Int) -> Grid {
+        guard depth > 0 else { return row }
+        let mark = ComposerParts.label("↳", size: 11, color: WindowsTheme.tertiaryText, weight: 400)
+        try? AutomationProperties.setAccessibilityView(mark, .raw)
+        let line = ConversationStyle.marked(mark, row, spacing: 6)
+        mark.verticalAlignment = .center
+        return line
+    }
+
+    private static func title(_ line: Line) -> TextBlock {
+        let words = RailCards.words("")
+        for (text, size, color) in [(line.title, RailCards.textSize, WindowsTheme.text),
+                                    (line.model.map { "  " + $0 } ?? "", 11.0, WindowsTheme.tertiaryText)] where !text.isEmpty {
+            let run = Run()
+            run.text = text
+            run.fontSize = size
+            run.foreground = color.brush
+            words.inlines.append(run)
+        }
+        return words
     }
 
     private func stopTask(_ id: String) {

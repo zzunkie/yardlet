@@ -12,6 +12,11 @@ final class CodexStatusTray {
     private let model: AppModel
     private let log: QAEventLog
     private let table = Grid()
+    private var limits: [(bar: Grid, words: TextBlock)] = []
+    private var labelWidth: Double = 0
+    private static let barWidth: Double = 72
+    private static let columnSpacing: Double = 16
+    private static let widthWithBars: Double = 400
     private var sessionID: SessionRecord.ID?
     private var shown: CodexStatusProjection?
     private var expandedRows: Set<Int> = []
@@ -20,33 +25,30 @@ final class CodexStatusTray {
     init(model: AppModel, log: QAEventLog) {
         self.model = model
         self.log = log
-        let title = SettingsGroup.text(L10n.string("Status panel"))
-        title.fontSize = 13
-        title.verticalAlignment = .center
+        let title = ComposerParts.label(L10n.string("Status panel"), weight: 400)
         try? AutomationProperties.setHeadingLevel(title, .level3)
-        let close = ConversationStyle.plainButton(SettingsGroup.text(L10n.string("Close")), name: L10n.string("Close")) {
-            [weak self] in self?.close()
-        }
+        let close = ComposerTray.button(L10n.string("Close"), color: WindowsTheme.text) { [weak self] in self?.close() }
         let header = Grid()
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
         header.children.append(title)
         try? Grid.setColumn(close, 1)
         header.children.append(close)
-        table.columnSpacing = 10
+        header.minHeight = 30
+        header.margin = Thickness(left: 10, top: 0, right: 4, bottom: 0)
+        table.columnSpacing = Self.columnSpacing
         table.rowSpacing = 4
-        SidebarStyle.columns(table, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        table.margin = Thickness(left: 10, top: 4, right: 10, bottom: 8)
+        SidebarStyle.columns(table, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        table.sizeChanged.addHandler { [weak self] _, args in
+            guard let args, args.newSize.width != args.previousSize.width else { return }
+            self?.fitLimits(in: Double(args.newSize.width))
+        }
         let content = StackPanel()
-        content.spacing = 6
         content.children.append(header)
         content.children.append(table)
         view.child = content
-        view.padding = Thickness(left: 12, top: 6, right: 8, bottom: 10)
-        view.background = WindowsTheme.subtleFill.brush
-        view.borderBrush = WindowsTheme.separator.brush
-        view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        ComposerTray.style(view)
         view.visibility = .collapsed
-        WindowsTheme.conversationColumn(view, inset: 12, top: 6)
         try? AutomationProperties.setName(view, L10n.string("Status panel"))
     }
 
@@ -97,6 +99,8 @@ final class CodexStatusTray {
     private func draw() {
         table.children.clear()
         table.rowDefinitions.clear()
+        limits = []
+        labelWidth = 0
         view.visibility = shown == nil ? .collapsed : .visible
         for (index, row) in (shown?.rows ?? []).enumerated() {
             let height = RowDefinition()
@@ -104,29 +108,51 @@ final class CodexStatusTray {
             table.rowDefinitions.append(height)
             switch row {
             case let .identifiers(label, ids):
-                place(Self.words(label, isLabel: true), row: index)
-                place(identifiers(ids, row: index), row: index, column: 1, span: 3)
+                place(label: label, row: index)
+                place(identifiers(ids, row: index), row: index, column: 1, span: 2)
             case let .value(label, text, metadata):
-                place(Self.words(label, isLabel: true), row: index)
-                let line = [Self.words(text)] + (metadata.map { [Self.words($0, isLabel: true)] } ?? [])
-                place(ConversationStyle.row(line, spacing: 6), row: index, column: 1, span: 3)
+                place(label: label, row: index)
+                place(Self.words(text, metadata: metadata), row: index, column: 1, span: 2)
             case let .rateLimit(label, remaining, text, metadata):
-                place(Self.words(label, isLabel: true), row: index)
+                place(label: label, row: index)
                 let level = LimitBar.make(remaining / 100, tint: WindowsTheme.text)
-                level.minWidth = 56
-                level.verticalAlignment = .center
+                level.verticalAlignment = .top
                 place(level, row: index, column: 1)
-                place(Self.words(text), row: index, column: 2)
-                place(Self.words(metadata, isLabel: true), row: index, column: 3)
+                let words = Self.words(text, metadata: metadata)
+                words.textWrapping = .wrap
+                words.horizontalAlignment = .left
+                place(words, row: index, column: 2)
+                limits.append((level, words))
             case let .section(title):
                 let words = Self.words(title)
                 words.fontWeight = UWP.FontWeight(weight: 500)
-                place(words, row: index, span: 4)
+                place(words, row: index, span: 3)
             case .spacer:
                 let space = Border()
-                space.height = 6
-                place(space, row: index, span: 4)
+                space.height = 12
+                place(space, row: index, span: 3)
             }
+        }
+        fitLimits(in: table.actualWidth)
+    }
+
+    private func place(label: String, row: Int) {
+        let words = Self.words(label, isLabel: true)
+        words.verticalAlignment = .top
+        place(words, row: row)
+        try? words.measure(.init(width: .infinity, height: .infinity))
+        labelWidth = max(labelWidth, Double(words.desiredSize.width))
+    }
+
+    private func fitLimits(in width: Double) {
+        guard width > 0 else { return }
+        let showsBars = width >= Self.widthWithBars
+        let room = width - labelWidth - Self.columnSpacing - (showsBars ? Self.barWidth + Self.columnSpacing : 0)
+        for (bar, words) in limits {
+            bar.visibility = showsBars ? .visible : .collapsed
+            try? Grid.setColumn(words, showsBars ? 2 : 1)
+            try? Grid.setColumnSpan(words, showsBars ? 1 : 2)
+            words.maxWidth = max(0, room)
         }
     }
 
@@ -137,7 +163,6 @@ final class CodexStatusTray {
         for id in isExpanded ? ids : Array(ids.prefix(Self.visibleIdentifiers)) {
             let words = Self.words(id)
             words.isTextSelectionEnabled = true
-            words.textTrimming = .characterEllipsis
             list.children.append(words)
         }
         let hidden = ids.count - Self.visibleIdentifiers
@@ -161,13 +186,21 @@ final class CodexStatusTray {
         table.children.append(element)
     }
 
-    private static func words(_ value: String, isLabel: Bool = false) -> TextBlock {
-        let block = SettingsGroup.text(value)
+    private static func words(_ value: String, metadata: String? = nil, isLabel: Bool = false) -> TextBlock {
+        let block = SettingsGroup.text(metadata == nil ? value : "")
         block.fontSize = fontSize
         block.fontFamily = ConversationStyle.codeFont()
         block.foreground = isLabel ? WindowsTheme.secondaryText.brush : WindowsTheme.text.brush
         block.textWrapping = .noWrap
+        block.textTrimming = .characterEllipsis
         block.verticalAlignment = .center
+        guard let metadata else { return block }
+        for (words, color) in [(value, WindowsTheme.text), (" " + metadata, WindowsTheme.secondaryText)] {
+            let run = Run()
+            run.text = words
+            run.foreground = color.brush
+            block.inlines.append(run)
+        }
         return block
     }
 }
