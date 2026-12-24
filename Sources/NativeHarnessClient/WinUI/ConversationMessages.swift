@@ -138,7 +138,7 @@ enum ConversationMessages {
         box.cornerRadius = ConversationStyle.corners(ConversationStyle.sentBubbleCornerRadius)
         box.padding = ConversationStyle.sentBubblePadding
         box.child = clipped(text, clip: clip, texts: texts)
-        return box
+        return HoverCopy.over(box, [HoverCopy(title: L10n.string("Copy message")) { text }])
     }
 
     private static func quoted(_ quote: TaskMessage.Quote) -> UIElement {

@@ -19,12 +19,11 @@ struct AnswerTable {
         let area = Grid()
         area.background = ConversationStyle.clear.brush
         area.children.append(card)
-        let copy = Self.button(ConversationStyle.Glyph.copy, L10n.string("Copy table"))
-        let copied = CopiedMark()
-        copy.click.addHandler { sender, _ in
-            if self.copy() { copied.show(on: sender as? Button) }
-        }
-        let expand = Self.button("\u{E740}", L10n.string("Expand table"))
+        let copyMark = ConversationStyle.icon(ConversationStyle.Glyph.copy, size: 11)
+        let copy = Self.button(copyMark, L10n.string("Copy table"))
+        let copied = CopyFeedback(L10n.string("Copy table"), mark: copyMark)
+        copy.click.addHandler { sender, _ in copied.show(self.copy(), on: sender as? Button) }
+        let expand = Self.button(ConversationStyle.icon("\u{E740}", size: 11), L10n.string("Expand table"))
         expand.click.addHandler { sender, _ in
             if let button = sender as? FrameworkElement { self.expand(over: button, links: links) }
         }
@@ -54,8 +53,7 @@ struct AnswerTable {
         return area
     }
 
-    private static func button(_ glyph: String, _ name: String) -> Button {
-        let mark = ConversationStyle.icon(glyph, size: 11)
+    private static func button(_ mark: FontIcon, _ name: String) -> Button {
         mark.horizontalAlignment = .center
         let slot = Border()
         slot.width = 22
@@ -90,22 +88,6 @@ struct AnswerTable {
             self.copy()
         }
         Task { _ = try? await dialog.showAsync()?.get() }
-    }
-
-    @MainActor
-    private final class CopiedMark {
-        private var shown = 0
-
-        func show(on button: Button?) {
-            guard let mark = (button?.content as? Border)?.child as? FontIcon else { return }
-            mark.glyph = ConversationStyle.Glyph.check
-            shown += 1
-            let current = shown
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(2))
-                if current == shown { mark.glyph = ConversationStyle.Glyph.copy }
-            }
-        }
     }
 }
 

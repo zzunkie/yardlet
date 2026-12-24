@@ -28,7 +28,7 @@ final class CommandOutputBox {
         draw()
     }
 
-    func makeView() -> UIElement {
+    func makeView(copying command: String?) -> UIElement {
         let words = ConversationWorkLines.outputWords("")
         let scroller = ScrollViewer()
         scroller.content = words
@@ -47,7 +47,11 @@ final class CommandOutputBox {
         stack.children.append(more)
         parts = Parts(words: words, scroller: scroller, more: more, title: title)
         draw()
-        return ConversationWorkLines.outputFrame(stack)
+        var copies = [HoverCopy(title: L10n.string("Copy output")) { [weak self] in self?.output }]
+        if let command {
+            copies.insert(HoverCopy(title: L10n.string("Copy command"), glyph: ConversationStyle.Glyph.terminal) { command }, at: 0)
+        }
+        return HoverCopy.over(ConversationWorkLines.outputFrame(stack), copies)
     }
 
     private func draw() {

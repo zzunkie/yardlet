@@ -275,9 +275,10 @@ enum ConversationWorkLines {
                 if showsCommand {
                     let text = ConversationStyle.text(command.command, size: ConversationStyle.smallCodeSize)
                     text.fontFamily = ConversationStyle.codeFont()
-                    stack.children.append(text)
+                    text.margin = Thickness(left: 0, top: 0, right: 28, bottom: 0)
+                    stack.children.append(HoverCopy.over(text, [HoverCopy(title: L10n.string("Copy command")) { command.command }]))
                 }
-                if !commandOutput.isEmpty { stack.children.append(output.makeView()) }
+                if !commandOutput.isEmpty { stack.children.append(output.makeView(copying: showsCommand ? nil : command.command)) }
                 if let exitCode = command.exitCode, exitCode != 0 {
                     let exit = ConversationStyle.text(L10n.format("Exit code %lld", exitCode),
                                                       size: ConversationStyle.captionSize)
@@ -426,7 +427,7 @@ enum ConversationWorkLines {
         return block
     }
 
-    static func outputFrame(_ content: UIElement) -> UIElement {
+    static func outputFrame(_ content: UIElement) -> Border {
         let frame = Border()
         frame.background = WindowsTheme.subtleFill.brush
         frame.cornerRadius = ConversationStyle.corners(6)
@@ -479,10 +480,16 @@ enum ConversationWorkLines {
     }
 
     private static func copyDetails(_ details: @escaping @MainActor () -> String?) -> [UIElement] {
-        let mark = mark(ConversationStyle.Glyph.copy)
-        return [markButton(mark, title: L10n.string("Copy item details")) {
-            if let details = details(), ConversationStyle.copy(details) { mark.glyph = ConversationStyle.Glyph.check }
-        }]
+        [copyButton(mark(ConversationStyle.Glyph.copy), title: L10n.string("Copy item details"), payload: details)]
+    }
+
+    static func copyButton(_ mark: FontIcon, title: String, payload: @escaping @MainActor () -> String?) -> Button {
+        let feedback = CopyFeedback(title, mark: mark)
+        let button = markButton(mark, title: title) {}
+        button.click.addHandler { sender, _ in
+            if let text = payload() { feedback.show(ConversationStyle.copy(text), on: sender as? Button) }
+        }
+        return button
     }
 
     static func mark(_ glyph: String) -> FontIcon {

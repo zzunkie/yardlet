@@ -242,19 +242,10 @@ enum ConversationStyle {
     static func copyButton(_ title: String, payload: @escaping @MainActor () -> String?) -> Button {
         let mark = icon(Glyph.copy, size: 12)
         let words = text(title, size: captionSize, tone: .secondary, selectable: false, wraps: false)
-        let feedback = CopyFeedback()
-        let button = plainButton(row([mark, words], spacing: 5), name: title) {
-            guard let payload = payload(), copy(payload) else { return }
-            mark.glyph = Glyph.check
-            words.text = L10n.string("Copied")
-            feedback.shown += 1
-            let shown = feedback.shown
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(2))
-                guard shown == feedback.shown else { return }
-                mark.glyph = Glyph.copy
-                words.text = title
-            }
+        let feedback = CopyFeedback(title, mark: mark, words: words)
+        let button = plainButton(row([mark, words], spacing: 5), name: title) {}
+        button.click.addHandler { sender, _ in
+            if let payload = payload() { feedback.show(copy(payload), on: sender as? Button) }
         }
         button.padding = Thickness(left: 2, top: 1, right: 4, bottom: 1)
         return button
@@ -270,10 +261,6 @@ enum ConversationStyle {
                                      spacing: 5), name: title, action: action)
         button.padding = Thickness(left: 2, top: 1, right: 4, bottom: 1)
         return button
-    }
-
-    private final class CopyFeedback {
-        var shown = 0
     }
 
     static func fitLabels(of row: StackPanel, in area: FrameworkElement, beside space: Double = 0) {

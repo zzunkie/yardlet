@@ -81,17 +81,14 @@ final class DiagramBlock {
     }
 
     private func actions() -> Border {
+        let mark = ConversationStyle.icon(ConversationStyle.Glyph.copy, size: 13)
+        let feedback = CopyFeedback(L10n.string("Copy code"), mark: mark)
         let row = ConversationStyle.row([
-            Self.iconButton("\u{E8C8}", L10n.string("Copy code")) { [source] button in
-                guard ConversationStyle.copy(source) else { return }
-                (button.content as? FontIcon)?.glyph = ConversationStyle.Glyph.check
-                Task {
-                    try? await Task.sleep(for: .seconds(2))
-                    (button.content as? FontIcon)?.glyph = ConversationStyle.Glyph.copy
-                }
+            Self.iconButton(mark, L10n.string("Copy code")) { [source] button in
+                feedback.show(ConversationStyle.copy(source), on: button)
             },
-            Self.iconButton("\u{E943}", L10n.string("Show source")) { [weak self] _ in self?.showSource() },
-            Self.iconButton("\u{E740}", L10n.string("Expand diagram")) { [weak self] _ in self?.expand() }
+            Self.iconButton(ConversationStyle.icon("\u{E943}", size: 13), L10n.string("Show source")) { [weak self] _ in self?.showSource() },
+            Self.iconButton(ConversationStyle.icon("\u{E740}", size: 13), L10n.string("Expand diagram")) { [weak self] _ in self?.expand() }
         ], spacing: 2)
         let card = Border()
         card.padding = Thickness(left: 4, top: 4, right: 4, bottom: 4)
@@ -106,8 +103,8 @@ final class DiagramBlock {
         return card
     }
 
-    private static func iconButton(_ glyph: String, _ title: String, action: @escaping @MainActor (Button) -> Void) -> Button {
-        let button = ConversationStyle.plainButton(ConversationStyle.icon(glyph, size: 13), name: title) {}
+    private static func iconButton(_ mark: FontIcon, _ title: String, action: @escaping @MainActor (Button) -> Void) -> Button {
+        let button = ConversationStyle.plainButton(mark, name: title) {}
         button.padding = Thickness(left: 5, top: 4, right: 5, bottom: 4)
         button.click.addHandler { sender, _ in
             if let button = sender as? Button { action(button) }
