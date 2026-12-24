@@ -47,7 +47,7 @@ enum ConversationMessages {
             return stack
         }
         return bubble(text, images: images, attachments: item.promptAttachments, clip: .sentMessage, label: nil,
-                      accessibleName: L10n.string("You"), edit: edit, more: more, texts: texts)
+                      accessibleName: L10n.string("You"), sentAt: item.recordedAt, edit: edit, more: more, texts: texts)
     }
 
     private static func senderButton(_ label: UIElement, of message: TaskMessage, to sender: Sender) -> Button {
@@ -60,7 +60,8 @@ enum ConversationMessages {
         return button
     }
 
-    static func scheduled(_ message: ConversationScheduledTaskMessage, texts: FindableTexts? = nil) -> UIElement {
+    static func scheduled(_ message: ConversationScheduledTaskMessage, sentAt: Date? = nil,
+                          texts: FindableTexts? = nil) -> UIElement {
         if let kind = message.claudeSchedule {
             let stack = StackPanel()
             stack.spacing = 4
@@ -73,12 +74,12 @@ enum ConversationMessages {
         }
         return bubble(message.instructions, images: [], clip: .scheduledTaskMessage,
                       label: scheduleLabel(L10n.string("Sent by scheduled task")),
-                      accessibleName: L10n.string("Scheduled task"), texts: texts)
+                      accessibleName: L10n.string("Scheduled task"), sentAt: sentAt, texts: texts)
     }
 
     private static func bubble(_ text: String, images: [TranscriptImageAttachment],
                                attachments: CodexPromptAttachments? = nil, clip: ConversationMessageClip,
-                               label: UIElement?, accessibleName: String,
+                               label: UIElement?, accessibleName: String, sentAt: Date?,
                                edit: (@MainActor () -> Void)? = nil, more: [UIElement] = [],
                                texts: FindableTexts? = nil) -> UIElement {
         let column = StackPanel()
@@ -110,7 +111,8 @@ enum ConversationMessages {
         let area = Grid()
         area.background = ConversationStyle.clear.brush
         area.children.append(column)
-        var actions: [UIElement] = []
+        let time = sentAt.map { MessageTimeLabel($0) }
+        var actions: [UIElement] = time.map { [$0.view] } ?? []
         if !text.isEmpty { actions.append(ConversationStyle.copyButton(L10n.string("Copy message")) { text }) }
         if let edit {
             actions.append(ConversationStyle.actionButton(L10n.string("Edit message"), glyph: ConversationStyle.Glyph.edit,
@@ -122,7 +124,7 @@ enum ConversationMessages {
             row.horizontalAlignment = .right
             column.children.append(row)
             ConversationStyle.fitLabels(of: row, in: area, beside: ConversationStyle.sentMessageLeadingSpace)
-            ConversationStyle.revealOnHover(row, in: area)
+            ConversationStyle.revealOnHover(row, in: area, time: time)
         }
         try? AutomationProperties.setName(area, accessibleName)
         return area

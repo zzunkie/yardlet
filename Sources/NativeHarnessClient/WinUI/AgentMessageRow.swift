@@ -213,11 +213,7 @@ struct AgentMessageRow {
             })
         }
         if let date = message.createdAt {
-            let time = ConversationStyle.text(MessageTimeText.time(date), size: ConversationStyle.captionSize, tone: .tertiary,
-                                              selectable: false, wraps: false)
-            time.verticalAlignment = .center
-            try? ToolTipService.setToolTip(time, date.formatted(date: .complete, time: .shortened))
-            parts.insert(time, at: isPerson ? 0 : parts.count)
+            parts.insert(MessageTimeLabel(date).view, at: isPerson ? 0 : parts.count)
         }
         guard !parts.isEmpty else { return nil }
         return ConversationStyle.row(parts, spacing: 12)

@@ -70,6 +70,7 @@ final class ConversationAgentMessage {
     let view = Grid()
     let texts: FindableTexts
     private let actions: StackPanel
+    private let time = MessageTimeLabel()
     private var buttons = ConversationMessageButtons()
     private let markdown: GrowingMarkdown
     private let shown: Shown
@@ -89,7 +90,7 @@ final class ConversationAgentMessage {
         markdown = GrowingMarkdown(text, dialect: dialect, texts: texts, links: links)
         actions = ConversationStyle.row([ConversationStyle.copyButton(L10n.string("Copy response")) {
             dialect.copyText(shown.text)
-        }], spacing: 12)
+        }, time.view], spacing: 12)
         actions.visibility = isStreaming ? .collapsed : .visible
         let body = StackPanel()
         body.spacing = 4
@@ -108,7 +109,7 @@ final class ConversationAgentMessage {
         stack.children.append(actions)
         view.background = ConversationStyle.clear.brush
         view.children.append(stack)
-        ConversationStyle.revealOnHover(actions, in: view)
+        ConversationStyle.revealOnHover(actions, in: view, time: time)
         try? AutomationProperties.setName(view, harness.displayName)
     }
 
@@ -119,11 +120,12 @@ final class ConversationAgentMessage {
         markdown.show(text)
     }
 
-    func offer(_ buttons: ConversationMessageButtons, make: (ConversationMessageButtons) -> [UIElement]) {
+    func offer(_ buttons: ConversationMessageButtons, sentAt: Date?, make: (ConversationMessageButtons) -> [UIElement]) {
+        time.show(sentAt)
         guard buttons != self.buttons else { return }
         self.buttons = buttons
-        while actions.children.size > 1 { actions.children.removeAtEnd() }
-        for button in make(buttons) { actions.children.append(button) }
+        while actions.children.size > 2 { actions.children.removeAt(1) }
+        for button in make(buttons) { actions.children.insertAt(actions.children.size - 1, button) }
     }
 
     private final class Shown {

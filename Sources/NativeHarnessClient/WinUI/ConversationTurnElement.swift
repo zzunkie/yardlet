@@ -249,7 +249,7 @@ final class ConversationTurnElement {
     private func put(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool) {
         let message = pieces.message(item, text: text, isCommentary: isCommentary, isStreaming: isStreaming,
                                      harness: context.harness, links: context.links)
-        if !isCommentary { message.offer(buttons(on: item), make: views(of:)) }
+        message.offer(isCommentary ? .init() : buttons(on: item), sentAt: item.recordedAt, make: views(of:))
         findable[item.id] = message.texts
         put(message.view)
     }
@@ -289,7 +289,9 @@ final class ConversationTurnElement {
         case let .compaction(compaction):
             put("item:" + item.id, from: item) { ConversationNotices.compaction(compaction) }
         case let .scheduledTaskMessage(message):
-            put(item, from: item) { texts in ConversationMessages.scheduled(message, texts: texts) }
+            put(item, from: item) { texts in
+                ConversationMessages.scheduled(message, sentAt: item.recordedAt, texts: texts)
+            }
         case let .answer(text, isStreaming):
             put(item, text: text, isCommentary: false, isStreaming: isStreaming)
         case let .commentary(text, isStreaming):
