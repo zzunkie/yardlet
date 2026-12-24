@@ -195,7 +195,7 @@ final class WindowTabRow {
             return false
         }
         if taskDrag.isDragging {
-            taskDrag.move(start.subject, preview: start.preview, to: point)
+            taskDrag.move(start, to: point)
         } else {
             taskDrag.begin(start, at: point) { [weak self] in self?.drag = nil }
         }
@@ -203,7 +203,7 @@ final class WindowTabRow {
     }
 
     private func drop(_ item: WindowItem) {
-        if let taskDrag, taskDrag.isDragging { taskDrag.end(.windowTab(item)) } else { actions.select(item) }
+        if let taskDrag, taskDrag.isDragging, let start = lift(of: item) { taskDrag.end(start) } else { actions.select(item) }
     }
 
     private func close(_ item: WindowItem) {

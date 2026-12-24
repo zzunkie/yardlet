@@ -18,6 +18,12 @@ final class RemoteHostDetail {
     private let banner: RemoteConnectionBanner
     private let pane: RemoteTaskPane
     let panel: TaskSidePanel
+    var drag: TaskDrag? {
+        didSet {
+            rail.drag = drag
+            if let drag { panel.offerDrags(drag) }
+        }
+    }
     private let rail: RemoteHostRail
     var railFrame: RailFrame { rail.frame }
     private let terminal: TaskTerminalPanel

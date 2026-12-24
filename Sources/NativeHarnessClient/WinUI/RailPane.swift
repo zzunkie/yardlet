@@ -14,6 +14,7 @@ final class RailPane {
         .backgroundTasks, .preview
     ]
 
+    var drag: TaskDrag?
     private let preferences: SessionRailPreferenceStore
     private let workspaces: TaskWorkspaceStore
     private let log: QAEventLog
@@ -106,8 +107,27 @@ final class RailPane {
         let card = RailCard(kind)
         card.onToggle = { [weak self] all in self?.toggle(kind, all: all) }
         card.fillMenu = { [weak self] menu in self?.fill(menu, for: kind) }
+        if let drag { card.offer(drag) { [weak self] in self?.dragStart(of: kind) } }
         cards[kind] = card
         return card
+    }
+
+    private func dragStart(of kind: SessionRailCardKind) -> TaskDrag.Start? {
+        guard order.count > 1 else { return nil }
+        let inside = TaskDrag.Inside(spot: { [weak self] in self?.spot(of: kind, at: $0, in: $1) }, drop: { [weak self] in
+            guard let self, case let .railCard(target) = $0 else { return }
+            self.change { $0.move(kind, before: target) }
+        })
+        return .init(subject: nil, preview: .init(title: kind.title), inside: inside)
+    }
+
+    private func spot(of kind: SessionRailCardKind, at point: CGPoint, in root: UIElement) -> TaskDrag.Spot? {
+        guard TaskDrag.frame(of: view, in: root)?.contains(point) == true else { return nil }
+        for other in order where other != kind {
+            guard let card = cards[other]?.view, let frame = TaskDrag.frame(of: card, in: root), frame.contains(point) else { continue }
+            return .init(place: .railCard(other), frame: frame, shape: .area(radius: 8))
+        }
+        return nil
     }
 
     private func toggle(_ kind: SessionRailCardKind, all: Bool) {

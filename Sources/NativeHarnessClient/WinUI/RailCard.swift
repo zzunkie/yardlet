@@ -66,6 +66,10 @@ final class RailCard {
         stack.children.append(body)
     }
 
+    func offer(_ drag: TaskDrag, start: @escaping @MainActor () -> TaskDrag.Start?) {
+        drag.offer(on: view, handle: .init(button: header) { [weak self] in self?.view }, start: start)
+    }
+
     func show(_ heading: Heading) {
         guard heading != shown else { return }
         shown = heading

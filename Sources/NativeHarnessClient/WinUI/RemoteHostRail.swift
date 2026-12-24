@@ -25,6 +25,9 @@ final class RemoteHostRail {
     private let workspaces = TaskWorkspaceStore()
     private let chips = ComposerOptionChips()
     private lazy var feed = RemoteRailFeed(model: model, preferences: preferences)
+    var drag: TaskDrag? {
+        didSet { pane.drag = drag }
+    }
     private lazy var pane = RailPane(preferences: preferences, workspaces: workspaces, log: log) { [weak self, chips] reading in
         self?.actions(reading) ?? RailActions(chips: chips)
     }

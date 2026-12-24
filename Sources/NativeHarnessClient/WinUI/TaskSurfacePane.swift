@@ -36,6 +36,12 @@ final class TaskSurfacePane {
     private let railChips = ComposerOptionChips()
     private let agentControls = TaskAgentControls()
     private lazy var railFeed = RailFeed(model: model, controls: agentControls)
+    var drag: TaskDrag? {
+        didSet {
+            railPane.drag = drag
+            if let drag { sidePanel.offerDrags(drag) }
+        }
+    }
     private lazy var railPane = RailPane(
         preferences: model.sessionRailPreferences, workspaces: model.taskWorkspaces, log: log
     ) { [weak self, railChips] reading in self?.railActions(reading) ?? RailActions(chips: railChips) }

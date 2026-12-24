@@ -86,7 +86,7 @@ final class RemoteHostWindow {
 
         let detail = RemoteHostDetail(model: model, directory: directory, drafts: drafts, log: log, followsModel: true,
                                       windowHandle: windowHandle)
-        detail.panel.offerDrags(drag)
+        detail.drag = drag
         detail.onUnpaired = { [weak self] in self?.splitter?.isAvailable = false }
         detail.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
         detail.onUpdate = { [weak self] shown in
@@ -129,7 +129,7 @@ final class RemoteHostWindow {
                 self.tabs.open(.session(task), before: geometry.windowTabs?.id(before: index) as? WindowItem)
             case let .nest(parent, _, _): actions?.nest(task, under: parent)
             case let .project(project): actions?.move(task, to: project)
-            case .window, .split, .newProject: return
+            case .window, .split, .newProject, .railCard: return
             }
         }
     }

@@ -647,7 +647,7 @@ final class MainWindow {
         case let .window(.pane(pane, direction)):
             model.splits.place(task, beside: pane, direction: direction, pinned: selectedSession?.isPinned ?? false)
         case let .window(.swapPane(pane)): model.splits.swap(task, withPane: pane)
-        case .window(.panelTabs): return
+        case .window(.panelTabs), .railCard: return
         case let .split(id): model.splits.add(task, to: id)
         case let .nest(parent, _, _): return actions.nest(task, under: parent)
         case let .project(project): return actions.move(task, to: project)
@@ -1115,7 +1115,7 @@ final class MainWindow {
         guard let hostModel = directory.model(for: hostID) else { return nil }
         let detail = RemoteHostDetail(model: hostModel, directory: directory, drafts: drafts(for: hostModel), log: log,
                                       followsModel: false, windowHandle: { [weak self] in self?.windowHandle ?? 0 })
-        detail.panel.offerDrags(drag)
+        detail.drag = drag
         detail.onUnpaired = { [weak self] in
             Task { @MainActor in self?.forgetHost(hostID) }
         }
@@ -1235,7 +1235,7 @@ final class MainWindow {
             guard let self, let surface else { return }
             self.surfaceShowed(session, on: surface)
         }
-        surface.sidePanel.offerDrags(drag)
+        surface.drag = drag
         return surface
     }
 

@@ -11,6 +11,7 @@ final class TaskDrag {
         case project(Project)
         case newProject
         case split(UUID)
+        case railCard(SessionRailCardKind)
     }
 
     struct Spot: Equatable {
@@ -26,8 +27,14 @@ final class TaskDrag {
     }
 
     struct Start {
-        let subject: WindowDragSubject
+        let subject: WindowDragSubject?
         let preview: WindowDragPreview
+        var inside: Inside?
+    }
+
+    struct Inside {
+        let spot: @MainActor (CGPoint, UIElement) -> Spot?
+        let drop: @MainActor (Place) -> Void
     }
 
     struct Handle {
@@ -136,23 +143,25 @@ final class TaskDrag {
         onStopped = stopped
         log.write("task drag: \(start.preview.title)")
         onStart()
-        move(start.subject, preview: start.preview, to: point)
+        move(start, to: point)
     }
 
-    func move(_ subject: WindowDragSubject, preview: WindowDragPreview, to point: CGPoint) {
+    func move(_ start: Start, to point: CGPoint) {
         guard isDragging else { return }
-        let next = spot(for: subject, at: point, in: geometry)
+        let next = start.inside.map { $0.spot(point, root) } ?? start.subject.flatMap { spot(for: $0, at: point, in: geometry) }
         if next?.place != spot?.place { log.write("task drag over: \(Self.words(next?.place))") }
         spot = next
-        layer.show(preview, at: point, over: next)
+        layer.show(start.preview, at: point, over: next)
     }
 
-    func end(_ subject: WindowDragSubject) {
+    func end(_ start: Start) {
         guard isDragging else { return }
         let place = spot?.place
         cancel()
         guard let place else { return log.write("task drag: dropped nowhere") }
         log.write("task drag: dropped on \(Self.words(place))")
+        if let inside = start.inside { return inside.drop(place) }
+        guard let subject = start.subject else { return }
         let geometry = geometry
         if case let .panelTab(owner, tab) = subject {
             if case let .window(.panelTabs(_, index)) = place {
@@ -209,7 +218,7 @@ final class TaskDrag {
             }
             begin(press.start, at: place)
         } else {
-            move(press.start.subject, preview: press.start.preview, to: place)
+            move(press.start, to: place)
         }
         args.handled = true
     }
@@ -248,10 +257,10 @@ final class TaskDrag {
             return
         }
         if let args, let point = try? args.getCurrentPoint(root) {
-            move(press.start.subject, preview: press.start.preview, to: Self.place(point.position))
+            move(press.start, to: Self.place(point.position))
         }
         args?.handled = true
-        end(press.start.subject)
+        end(press.start)
     }
 
     private func spot(for subject: WindowDragSubject, at point: CGPoint, in geometry: WindowDropGeometry) -> Spot? {
@@ -302,6 +311,7 @@ final class TaskDrag {
         case let .project(project): "project \(project.name)"
         case .newProject: "a new project"
         case .split: "a split view's row"
+        case let .railCard(kind): "the card \(kind.rawValue)"
         case nil: "nothing"
         }
     }
@@ -336,15 +346,14 @@ extension TaskDrag {
         begin(start, at: from)
         for step in 1...6 {
             let part = Double(step) / 6
-            move(start.subject, preview: start.preview,
-                 to: CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
+            move(start, to: CGPoint(x: from.x + (to.x - from.x) * part, y: from.y + (to.y - from.y) * part))
             try? await Task.sleep(for: .milliseconds(60))
         }
         guard end != "hold" else {
             try? await Task.sleep(for: .seconds(4))
             return cancel()
         }
-        end == "drop" ? self.end(start.subject) : cancel()
+        end == "drop" ? self.end(start) : cancel()
     }
 }
 #endif
