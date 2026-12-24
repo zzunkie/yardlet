@@ -5,8 +5,9 @@ import UWP
 import WinUI
 
 @MainActor
-final class ScheduleRunChoices {
+final class ScheduleRunChoices: ScheduleRunRows {
     struct Picks: Equatable {
+        var place: ScheduleDraft.Place
         var harness: HarnessKind?
         var accountID: String?
         var modelChoice: NewTaskModelChoice?
@@ -14,6 +15,7 @@ final class ScheduleRunChoices {
         var folder: URL?
 
         init(_ draft: ScheduleDraft, projects: [Project]) {
+            place = draft.place
             harness = draft.harness
             accountID = draft.accountID
             modelChoice = draft.modelChoice
@@ -160,7 +162,7 @@ final class ScheduleRunChoices {
         rows[1].visibility = controls.isEmpty ? .collapsed : .visible
         settings.fill(controls.compactMap { $0 as? FrameworkElement })
         question.visibility = next.question == nil ? .collapsed : .visible
-        question.child = next.question.map(ask)
+        question.child = next.question.map { Self.question($0) { [weak self] in self?.answer($0) } }
         rows[3].visibility = next.profiles.isEmpty ? .collapsed : .visible
         let chosen = Self.shownProfile(next.picks.browserProfile, among: next.profiles)?.value ?? ""
         offer(Choices(options: next.profiles, selected: chosen), in: profile,
@@ -181,7 +183,8 @@ final class ScheduleRunChoices {
         }
     }
 
-    private func ask(_ confirmation: ComposerPermissionSlot.Confirmation) -> UIElement {
+    static func question(_ confirmation: ComposerPermissionSlot.Confirmation,
+                         answer: @escaping @MainActor (Bool) -> Void) -> UIElement {
         let box = Border()
         box.background = WindowsTheme.subtleFill.brush
         box.cornerRadius = CornerRadius(topLeft: 8, topRight: 8, bottomRight: 8, bottomLeft: 8)
@@ -191,8 +194,8 @@ final class ScheduleRunChoices {
         stack.children.append(SettingsGroup.text(confirmation.title, isTitle: true))
         stack.children.append(SettingsGroup.text(confirmation.message))
         stack.children.append(ConversationStyle.row([
-            SettingsGroup.button(confirmation.confirm) { [weak self] in self?.answer(true) },
-            SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.answer(false) },
+            SettingsGroup.button(confirmation.confirm) { answer(true) },
+            SettingsGroup.button(L10n.string("Cancel")) { answer(false) },
         ], spacing: 8))
         box.child = stack
         return box

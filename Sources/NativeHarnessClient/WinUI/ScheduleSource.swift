@@ -51,18 +51,15 @@ struct ScheduleSource {
             editor: { id, saved in
                 let existing = id.flatMap { center.schedule(id: $0) }
                 let draft = existing.map { ScheduleDraft(editing: $0, now: center.now()) } ?? model.newScheduleDraft()
-                let editor = ScheduleEditorDialog(model: model, draft: draft, existing: existing, log: log)
-                editor.onSave = { schedule in
-                    if existing == nil { center.create(schedule) } else { center.update(schedule) }
-                    log.write("scheduled task: \(existing == nil ? "created" : "saved") \(schedule.trigger)")
-                    saved(schedule.id)
-                }
+                let desk = LocalScheduleDesk(model: model, draft: draft, isNew: existing == nil, log: log)
+                let editor = ScheduleEditorDialog(desk: desk, draft: draft, existing: existing, log: log)
+                editor.onSaved = saved
                 return editor
             },
             makeImport: { ScheduleImportPane(model: model, log: log) })
     }
 
-    static func remote(_ model: RemoteHostModel) -> ScheduleSource {
+    static func remote(_ model: RemoteHostModel, log: QAEventLog) -> ScheduleSource {
         let host = model.schedules
         return ScheduleSource(
             read: {
@@ -89,6 +86,15 @@ struct ScheduleSource {
             runNow: { host.runNow($0.uuidString) },
             setEnabled: { host.setEnabled($0.uuidString, $1) },
             delete: { host.delete($0, completedOnly: $1) },
+            editor: { id, saved in
+                let existing = id.flatMap { host.schedule($0.uuidString)?.localDefinition }
+                let draft = existing.map { ScheduleDraft(editing: $0, now: Date(), calendar: host.calendar) }
+                    ?? ScheduleDraft(now: Date(), calendar: host.calendar)
+                let desk = RemoteScheduleDesk(model: model, draft: draft, existing: existing, log: log)
+                let editor = ScheduleEditorDialog(desk: desk, draft: draft, existing: existing, log: log)
+                editor.onSaved = saved
+                return editor
+            },
             needsClock: true)
     }
 }

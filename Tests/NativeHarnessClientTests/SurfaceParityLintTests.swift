@@ -41,6 +41,7 @@ final class SurfaceParityLintTests: XCTestCase {
         "WinUI/RemoteConnectionBanner.swift",
         "WinUI/RemoteHostDetail.swift",
         "WinUI/RemoteHostFooter.swift",
+        "WinUI/RemoteScheduleDesk.swift",
         "WinUI/RemoteSettingsPane.swift"
     ]
 
@@ -54,6 +55,7 @@ final class SurfaceParityLintTests: XCTestCase {
         "NotificationApprovalProjection",
         "PermissionRequestPreviewProjection",
         "RemoteTaskProjection",
+        "RemoteTaskSettingsProjection",
         "RemoteTurnProjection",
         "ScheduledTaskDetailProjection",
         "SessionTitleProjection",
@@ -70,8 +72,7 @@ final class SurfaceParityLintTests: XCTestCase {
     private static let windowsPendingProjections: Set<String> = [
         "NewTaskModelProjection",
         "RemoteHostSettingsProjection",
-        "RemoteRailProjection",
-        "RemoteTaskSettingsProjection"
+        "RemoteRailProjection"
     ]
 
     func testNoNewParallelRemoteScreens() throws {

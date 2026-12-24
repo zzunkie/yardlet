@@ -5,9 +5,9 @@ import WinUI
 
 @MainActor
 final class ScheduleEditorDialog {
-    var onSave: (ScheduledTask) -> Void = { _ in }
+    var onSaved: (UUID) -> Void = { _ in }
     var onClose: () -> Void = {}
-    private let model: AppModel
+    private let desk: any ScheduleEditorDesk
     private let existing: ScheduledTask?
     private let log: QAEventLog
     private var draft: ScheduleDraft
@@ -18,11 +18,22 @@ final class ScheduleEditorDialog {
     private let nextRun = TextBlock()
     private let eachPanel = StackPanel()
     private let problem = TextBlock()
-    private let calendar = Calendar.autoupdatingCurrent
-    private var choices: ScheduleRunChoices?
+    private let question = Border()
+    private var isSaving = false
+    private var failure: String?
+    private var offered: Offered?
 
-    init(model: AppModel, draft: ScheduleDraft, existing: ScheduledTask?, log: QAEventLog) {
-        self.model = model
+    private struct Offered: Equatable {
+        var harnesses: [ScheduleRunChoices.Option]
+        var worktree: Bool
+        var harness: HarnessKind?
+        var startsInNewWorktree: Bool
+    }
+
+    private var calendar: Calendar { desk.calendar }
+
+    init(desk: any ScheduleEditorDesk, draft: ScheduleDraft, existing: ScheduledTask?, log: QAEventLog) {
+        self.desk = desk
         self.draft = draft
         self.existing = existing
         self.log = log
@@ -31,6 +42,24 @@ final class ScheduleEditorDialog {
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary
         dialog.content = makeContent()
+        dialog.primaryButtonClick.addHandler { [weak self] _, args in
+            args?.cancel = true
+            self?.save(confirmed: false)
+        }
+        desk.rows.onPick = { [weak self] picks in
+            guard let self else { return }
+            self.draft.accountID = picks.accountID
+            self.draft.modelChoice = picks.modelChoice
+            self.draft.browserProfile = picks.browserProfile
+            self.changed()
+        }
+        desk.onChange = { [weak self] in self?.check() }
+        desk.onFound = { [weak self] found in
+            guard let self else { return }
+            if let harness = found.harness { self.draft.harness = harness }
+            if let starts = found.startsInNewWorktree { self.draft.startsInNewWorktree = starts }
+            if self.offered != self.offeredNow { self.redrawEach() } else { self.check() }
+        }
         redrawWhen()
         redrawEach()
         check()
@@ -42,20 +71,45 @@ final class ScheduleEditorDialog {
         log.write("schedule editor: shown")
         Task { [weak self] in
             guard let self else { return }
-            let result = try? await self.dialog.showAsync()?.get()
-            defer {
-                self.choices?.close()
-                self.onClose()
-            }
-            guard result == .primary, self.problemText() == nil else {
-                self.log.write("schedule editor: closed")
-                return
-            }
-            let center = self.model.scheduledTasks
-            self.onSave(self.draft.schedule(
-                projects: self.model.projects.projects, existing: self.existing, now: center.now(), calendar: self.calendar,
-                targetHarness: self.draft.mode == .continueTask ? self.targetTask?.harness : nil))
+            _ = try? await self.dialog.showAsync()?.get()
+            self.desk.rows.close()
+            self.onClose()
+            self.log.write("schedule editor: closed")
         }
+    }
+
+    private func save(confirmed: Bool) {
+        guard !isSaving, problemText() == nil, desk.isReady(picks, mode: draft.mode) else { return }
+        isSaving = true
+        changed()
+        let schedule = draft.schedule(
+            projects: desk.projects, existing: existing, now: desk.now(), calendar: calendar,
+            targetHarness: draft.mode == .continueTask ? targetTask?.harness : nil)
+        Task { [weak self] in
+            guard let self else { return }
+            let outcome = await self.desk.save(schedule, confirmed: confirmed)
+            self.isSaving = false
+            switch outcome {
+            case let .saved(id):
+                self.log.write("scheduled task: \(self.existing == nil ? "created" : "saved") \(schedule.trigger)")
+                try? self.dialog.hide()
+                self.onSaved(id)
+            case let .asks(confirmation):
+                self.question.child = ScheduleRunChoices.question(confirmation) { [weak self] accepts in
+                    self?.question.child = nil
+                    if accepts { self?.save(confirmed: true) }
+                }
+            case let .failed(reason):
+                self.failure = reason
+            }
+            self.check()
+        }
+    }
+
+    private func changed() {
+        failure = nil
+        question.child = nil
+        check()
     }
 
     private func makeContent() -> UIElement {
@@ -87,7 +141,7 @@ final class ScheduleEditorDialog {
         prompt.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
             self.draft.prompt = self.prompt.text
-            self.check()
+            self.changed()
         }
         stack.children.append(prompt)
 
@@ -138,6 +192,7 @@ final class ScheduleEditorDialog {
         problem.fontSize = 12
         problem.textWrapping = .wrap
         problem.foreground = SidebarStyle.orange.brush
+        stack.children.append(question)
         stack.children.append(problem)
         scroller.content = stack
         return scroller
@@ -263,7 +318,7 @@ final class ScheduleEditorDialog {
         let line = StackPanel()
         line.orientation = .horizontal
         line.spacing = 8
-        let today = calendar.startOfDay(for: model.scheduledTasks.now())
+        let today = calendar.startOfDay(for: desk.now())
         var days = (0..<60).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
         let chosenDay = calendar.startOfDay(for: draft.onceAt)
         if !days.contains(chosenDay) { days.append(chosenDay); days.sort() }
@@ -289,14 +344,20 @@ final class ScheduleEditorDialog {
         return line
     }
 
+    private var offeredNow: Offered {
+        Offered(harnesses: desk.harnesses, worktree: desk.offersWorktree(draft.place), harness: draft.harness,
+                startsInNewWorktree: draft.startsInNewWorktree)
+    }
+
     private func redrawEach() {
+        offered = offeredNow
         eachPanel.children.clear()
         switch draft.mode {
         case .continueTask:
-            let sessions = model.sidebarSessions.sorted { $0.updatedAt > $1.updatedAt }.prefix(60)
+            let sessions = desk.tasks.sorted { $0.updatedAt > $1.updatedAt }.prefix(60)
             var options = sessions.map { (value: $0.id.uuidString, title: taskTitle($0)) }
             if let target = draft.targetTaskID, !options.contains(where: { $0.value == target.uuidString }),
-               let session = model.store.sessions.first(where: { $0.id == target }) {
+               let session = desk.task(target) {
                 options.insert((value: target.uuidString, title: taskTitle(session)), at: 0)
             }
             if draft.targetTaskID == nil { options.insert((value: "", title: L10n.string("Choose a task")), at: 0) }
@@ -311,12 +372,11 @@ final class ScheduleEditorDialog {
             eachPanel.children.append(Self.row(L10n.string("Task"), task))
             eachPanel.children.append(note)
         case .newTask:
-            var places: [(value: String, title: String)] = model.projects.projects.filter { !$0.isHidden }.map {
+            var places: [(value: String, title: String)] = desk.projects.filter { !$0.isHidden }.map {
                 (value: "project:" + $0.id.uuidString, title: $0.name)
             }
             if case let .folder(path) = draft.place {
-                places.append((value: "folder:" + path,
-                               title: ProjectSidebarPresentation.abbreviatedPath(for: URL(filePath: path))))
+                places.append((value: "folder:" + path, title: desk.folderTitle(path)))
             }
             places.append((value: "chat", title: L10n.string("Chat (no project)")))
             eachPanel.children.append(Self.row(L10n.string("Project"), SettingsGroup.choice(
@@ -325,17 +385,18 @@ final class ScheduleEditorDialog {
                 self.draft.place = Self.place(from: value)
                 self.redrawEach()
             }))
-            if draft.place != .chat {
+            if desk.offersWorktree(draft.place) {
                 let options = [(value: "local", title: L10n.string("Local")),
                                (value: "worktree", title: L10n.string("New worktree"))]
                 eachPanel.children.append(Self.row(L10n.string("Runs in"), SettingsGroup.choice(
                     named: L10n.string("Runs in"), options: options,
                     selected: draft.startsInNewWorktree ? "worktree" : "local") { [weak self] value in
                     self?.draft.startsInNewWorktree = value == "worktree"
+                    self?.offered?.startsInNewWorktree = value == "worktree"
                 }))
             }
             let current = draft.harness?.rawValue ?? ""
-            var harnesses = model.runtimeSelections.newTaskDescriptors.map { (value: $0.id.rawValue, title: $0.displayName) }
+            var harnesses = desk.harnesses.map { (value: $0.value, title: $0.title) }
             if let chosen = draft.harness, !harnesses.map(\.value).contains(current) {
                 harnesses.append((value: current, title: chosen.displayName))
             }
@@ -346,47 +407,32 @@ final class ScheduleEditorDialog {
                 let previous = self.draft.harness?.rawValue ?? ""
                 guard value != previous else { return }
                 self.draft.harness = value.isEmpty ? nil : HarnessKind(rawValue: value)
-                self.draft.accountID = self.draft.harness.flatMap { self.model.connections.selection[$0] }
+                self.draft.accountID = self.draft.harness.flatMap { self.desk.firstAccount(for: $0) }
                 self.draft.modelChoice = nil
-                self.choices?.show(self.picks)
-                self.check()
+                self.offered?.harness = self.draft.harness
+                self.desk.rows.show(self.picks)
+                self.changed()
             }))
-            eachPanel.children.append(runChoices().view)
+            desk.rows.show(picks)
+            eachPanel.children.append(desk.rows.view)
         }
         check()
     }
 
-    private var picks: ScheduleRunChoices.Picks { .init(draft, projects: model.projects.projects) }
+    private var picks: ScheduleRunChoices.Picks { .init(draft, projects: desk.projects) }
 
     private var targetTask: SessionRecord? {
-        draft.targetTaskID.flatMap { id in model.store.sessions.first { $0.id == id } }
+        draft.targetTaskID.flatMap { desk.task($0) }
     }
 
     private func taskTitle(_ session: SessionRecord) -> String {
-        "\(session.title) — \(model.projects.displayName(for: session))"
+        "\(session.title) — \(desk.projectName(session))"
     }
 
     private func continueNote() -> String {
         targetTask.map {
             L10n.format("Each run is sent to “%@” as its next message, with its own harness, account and model.", $0.title)
         } ?? L10n.string("Each run is sent to the task as its next message.")
-    }
-
-    private func runChoices() -> ScheduleRunChoices {
-        if let choices {
-            choices.show(picks)
-            return choices
-        }
-        let choices = ScheduleRunChoices(model: model, picks: picks, log: log)
-        choices.onPick = { [weak self] picks in
-            guard let self else { return }
-            self.draft.accountID = picks.accountID
-            self.draft.modelChoice = picks.modelChoice
-            self.draft.browserProfile = picks.browserProfile
-            self.check()
-        }
-        self.choices = choices
-        return choices
     }
 
     private static func placeKey(_ place: ScheduleDraft.Place) -> String {
@@ -404,17 +450,17 @@ final class ScheduleEditorDialog {
     }
 
     private func problemText() -> String? {
-        draft.problem(now: model.scheduledTasks.now(), calendar: calendar)
+        draft.problem(now: desk.now(), calendar: calendar)
     }
 
     private func check() {
-        let now = model.scheduledTasks.now()
-        let issue = problemText()
+        let now = desk.now()
+        let issue = problemText() ?? failure
         let words = SessionTitleProjection.provisionalTitle(from: draft.prompt)
         name.placeholderText = words.isEmpty ? L10n.string("Named after the instructions") : words
         problem.text = issue ?? ""
         problem.visibility = issue == nil ? .collapsed : .visible
-        dialog.isPrimaryButtonEnabled = issue == nil
+        dialog.isPrimaryButtonEnabled = problemText() == nil && !isSaving && desk.isReady(picks, mode: draft.mode)
         if let next = draft.nextRun(now: now, calendar: calendar) {
             nextRun.text = L10n.format("Next run %@", ScheduleText.moment(next, relativeTo: now, calendar: calendar))
             nextRun.visibility = .visible

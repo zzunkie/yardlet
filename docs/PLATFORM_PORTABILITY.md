@@ -351,7 +351,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   host's time zone; Home's lines and the calendar's runs open it there too. New scheduled task and Edit… open the Mac's editor as a dialog over `ScheduleDraft`
   (`WinUI/ScheduleEditorDialog.swift`): name, instructions, daily, weekly, every few hours or once, with times picked
   from menus of hours and five-minute steps, and each run as a new task in a project or chat with its harness, or
-  continuing a task. A new task's model and account in the editor are the Mac's alone so far.
+  continuing a task. A new task has its account, model, permissions and browser profile there too
+  (`WinUI/ScheduleRunChoices.swift`). Over a host's schedules the same editor asks the host what it offers each time a
+  choice changes (`RemoteScheduleOptions`, `WinUI/RemoteScheduleDesk.swift`), saves there, and stays open with the
+  reason when the host refuses.
 - **Import conversation.** Import conversation…, New task's link as on the Mac's home, opens a dialog over the window
   with the Mac's sheet's look (`WinUI/ImportConversationPane.swift`) and continues a conversation a harness's own CLI
   or app started, as the Mac's File › Import conversation… does (docs/NATIVE_SESSION_STORAGE.md, "Importing

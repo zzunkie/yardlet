@@ -376,7 +376,7 @@ final class RemoteHostDetail {
     }
 
     private func makeSchedules() -> SchedulesPane {
-        let pane = SchedulesPane(source: .remote(model), log: log)
+        let pane = SchedulesPane(source: .remote(model, log: log), log: log)
         pane.onOpenTask = { [weak self] id in
             guard let self else { return }
             let taskID = self.model.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString
