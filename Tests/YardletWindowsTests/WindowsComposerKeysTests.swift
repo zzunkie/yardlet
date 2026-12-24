@@ -21,6 +21,18 @@ final class WindowsComposerKeysTests: XCTestCase {
         XCTAssertEqual(key(.commandReturn, control: true, shift: true), .alternate)
     }
 
+    @MainActor
+    func testTypedDraftsAreKeptWhileTheirComposerLives() {
+        var kept: [String] = []
+        let living = DraftTyping()
+        living.keep = { kept.append("living") }
+        var gone: DraftTyping? = DraftTyping()
+        gone?.keep = { kept.append("gone") }
+        gone = nil
+        withExtendedLifetime(living) { DraftTyping.keepAll() }
+        XCTAssertEqual(kept, ["living"])
+    }
+
     func testShiftEnterAlwaysStartsALineAndAltEnterIsNotTaken() {
         for keys in SendShortcut.allCases {
             XCTAssertEqual(key(keys, shift: true), .newline)

@@ -41,6 +41,7 @@ final class AgentComposer {
     private var agent: PersonalAgent?
     private var shown: Reading?
     private var textInDraft = ""
+    private let typing = DraftTyping()
     private var follows = 0
 
     private var draft: PersonalAgentDraft? { conversation?.draft }
@@ -73,6 +74,7 @@ final class AgentComposer {
 
         ComposerKeys.prepare(card.field, send: { [weak self] in self?.send() })
         card.field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
+        typing.keep = { [weak self] in self?.typed() }
         card.field.paste.addHandler { [weak self] _, args in self?.paste(args) }
         card.drop.receiver = { [weak self] in self?.receiver() }
     }

@@ -140,6 +140,7 @@ final class MainWindows {
         externalAgentApprovals?.moveOn()
         all.removeAll { $0 === window }
         active.remove(window.splits.id)
+        DraftTyping.keepAll()
         window.end()
         model.splitWindows.close(window.splits)
         for other in all { other.savePlacement(as: placementKey(of: other.splits)) }
@@ -194,6 +195,7 @@ final class MainWindows {
     func saveBeforeQuit() {
         guard !hasSavedForQuit else { return }
         hasSavedForQuit = true
+        DraftTyping.keepAll()
         model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
         model.mailbox.putWritingAside()
         directory.persistNow()
@@ -202,6 +204,7 @@ final class MainWindows {
     }
 
     func saveWindowState() {
+        DraftTyping.keepAll()
         for window in all { window.savePlacement() }
         for drafts in hostDrafts.values { drafts.save() }
         model.persistBeforeQuit()

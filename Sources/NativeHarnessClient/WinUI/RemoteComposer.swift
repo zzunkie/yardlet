@@ -23,6 +23,7 @@ final class RemoteComposer {
     private var taskID: String?
     private var shown: Shown?
     private var textInDraft: String?
+    private let typing = DraftTyping()
     private var shownDraftNotice: String?
     private var hostNotice: String?
     private var generation = 0
@@ -92,6 +93,7 @@ final class RemoteComposer {
         let field = card.field
         field.loaded.addHandler { [weak self] _, _ in self?.focus() }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
+        typing.keep = { [weak self] in self?.keepTyped() }
         field.gotFocus.addHandler { [weak self] _, _ in self?.showCommands() }
         field.lostFocus.addHandler { [weak self] _, _ in self?.showCommands() }
         card.suggestions.children.append(commandList.view)
@@ -160,6 +162,7 @@ final class RemoteComposer {
 
     func show(_ taskID: String?) {
         guard taskID != self.taskID else { return }
+        keepTyped()
         if queuedEdit != nil { cancelQueueEdit() }
         if taskID == nil {
             autosave?.cancel()
@@ -450,11 +453,17 @@ final class RemoteComposer {
         redrawQueue()
     }
 
-    private func textChanged() {
+    @discardableResult
+    private func keepTyped() -> Bool {
         let text = card.field.text
-        if let taskID, text != textInDraft {
-            textInDraft = text
-            drafts.draft(for: taskID).text = text
+        guard let taskID, textInDraft != nil, text != textInDraft else { return false }
+        textInDraft = text
+        drafts.draft(for: taskID).text = text
+        return true
+    }
+
+    private func textChanged() {
+        if keepTyped() {
             autosave?.cancel()
             autosave = Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(1))

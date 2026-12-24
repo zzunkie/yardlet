@@ -29,6 +29,7 @@ final class TaskComposer {
     private var sessionID: SessionRecord.ID?
     private let place: Place
     private var textInDraft: String?
+    private let typing = DraftTyping()
     private var generation = 0
     private var shown: Shown?
     private var shownDraftNotice: String?
@@ -109,6 +110,7 @@ final class TaskComposer {
             self.log.write("composition ended: \(field.text)")
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
+        typing.keep = { [weak self] in self?.keepTyped() }
         field.gotFocus.addHandler { [weak self] _, _ in self?.showCommands() }
         field.lostFocus.addHandler { [weak self] _, _ in self?.showCommands() }
         card.suggestions.children.append(commandList.view)
@@ -206,6 +208,7 @@ final class TaskComposer {
 
     func show(_ id: SessionRecord.ID?) {
         guard id != sessionID else { return }
+        keepTyped()
         sessionID = id
         shown = nil
         shownDraftNotice = nil
@@ -532,16 +535,22 @@ final class TaskComposer {
         model.moveQueued(id, in: session, to: index)
     }
 
-    private func textChanged() {
+    @discardableResult
+    func keepTyped() -> TaskComposerDraft? {
         let text = card.field.text
-        if let sessionID, text != textInDraft {
-            let draft = model.composerDrafts.tasks.draft(for: sessionID), previous = textInDraft ?? ""
-            textInDraft = text
-            draft.text = text
-            if shown?.id == sessionID, shown?.options.bashMode == true, draft.enterBashModeIfTyped(after: previous) {
-                log.write("shell mode: on")
-                return write(draft.text)
-            }
+        guard let sessionID, textInDraft != nil, text != textInDraft else { return nil }
+        let draft = model.composerDrafts.tasks.draft(for: sessionID)
+        textInDraft = text
+        draft.text = text
+        return draft
+    }
+
+    private func textChanged() {
+        let previous = textInDraft ?? ""
+        if let draft = keepTyped(), shown?.id == sessionID, shown?.options.bashMode == true,
+           draft.enterBashModeIfTyped(after: previous) {
+            log.write("shell mode: on")
+            return write(draft.text)
         }
         showCommands()
         mentionList.update()

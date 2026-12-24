@@ -48,6 +48,7 @@ final class NewTaskPane {
     private var harnesses: [HarnessKind] = []
     private var lookedForRuntimes = false
     private var textInDraft: String?
+    private let typing = DraftTyping()
     private var settingsGeneration = 0
     private var followGeneration = 0
     private var repository: (folder: URL?, contains: Bool) = (nil, false)
@@ -175,6 +176,7 @@ final class NewTaskPane {
             return ComposerMentionList.Source(draft: self.draft, roots: self.mentionRoots)
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
+        typing.keep = { [weak self] in self?.keepTyped() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         attachments.takeDrops(on: card)
         card.attachments.child = attachments.chipRow
@@ -219,6 +221,7 @@ final class NewTaskPane {
     }
 
     func show() {
+        keepTyped()
         let descriptors = model.runtimeSelections.newTaskDescriptors
         harnesses = descriptors.map(\.id)
         let projects = visibleProjects
@@ -250,6 +253,7 @@ final class NewTaskPane {
     }
 
     func hide() {
+        keepTyped()
         followGeneration += 1
         ticking?.cancel()
         ticking = nil
@@ -723,12 +727,15 @@ final class NewTaskPane {
         ComposerParts.enableSend(sendButton, usable.canStart && draft.canCreate(runtimeURL: runtimeURL))
     }
 
-    private func textChanged() {
+    private func keepTyped() {
         let text = card.field.text
-        if text != textInDraft {
-            textInDraft = text
-            draft.text = text
-        }
+        guard textInDraft != nil, text != textInDraft else { return }
+        textInDraft = text
+        draft.text = text
+    }
+
+    private func textChanged() {
+        keepTyped()
         showCommands()
         mentionList.update()
         showSendable()
@@ -816,6 +823,7 @@ final class NewTaskPane {
     }
 
     private func startTask(allowing approval: PlanLimit? = nil) {
+        textInDraft = card.field.text
         draft.text = card.field.text
         guard let harness = chosenHarness, !draft.refusesAttachments(options: optionsNow()) else { return }
         guard let runtime = runtimeURL else {

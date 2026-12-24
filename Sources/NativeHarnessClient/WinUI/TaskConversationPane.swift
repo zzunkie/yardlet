@@ -65,7 +65,10 @@ final class TaskConversationPane {
         guard paused != isPaused else { return }
         isPaused = paused
         backgroundTasks.show(paused ? nil : sessionID)
-        guard !paused else { return follow(nil) }
+        guard !paused else {
+            composer.keepTyped()
+            return follow(nil)
+        }
         if missedDrawing { read() } else { follow(session) }
         onResume()
     }

@@ -39,6 +39,7 @@ final class RemoteNewTaskPane {
     private var shownRecent: [String]?
     private var shownRefusal: String?
     private var textInDraft: String?
+    private let typing = DraftTyping()
     private var readKey: RemoteNewTaskForm.OptionsKey?
     private var asking: String?
     private var loggedReady = false
@@ -169,6 +170,7 @@ final class RemoteNewTaskPane {
             self?.drafts.newTask.hostMentions.removeAll { $0.id == match.id }
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
+        typing.keep = { [weak self] in self?.keepTyped() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         attachments.takeDrops(on: card)
         card.attachments.child = attachments.chipRow
@@ -235,6 +237,7 @@ final class RemoteNewTaskPane {
     }
 
     func hide() {
+        keepTyped()
         generation += 1
         ticking?.cancel()
         ticking = nil
@@ -522,15 +525,21 @@ final class RemoteNewTaskPane {
         }
     }
 
+    @discardableResult
+    private func keepTyped() -> Bool {
+        let text = card.field.text
+        guard textInDraft != nil, text != textInDraft else { return false }
+        textInDraft = text
+        drafts.newTask.text = text
+        return true
+    }
+
     private func textChanged() {
         defer {
             showCommands()
             mentionList.update()
         }
-        let text = card.field.text
-        guard text != textInDraft else { return }
-        textInDraft = text
-        drafts.newTask.text = text
+        guard keepTyped() else { return }
         autosave?.cancel()
         autosave = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1))

@@ -82,6 +82,7 @@ final class MailComposePane {
     private var saving: Task<Void, Never>?
     private var generation = 0
     private var isStopped = false
+    private let typing = DraftTyping()
 
     init(center: MailboxCenter, window: MailWindowState, windowHandle: @escaping @MainActor () -> UInt64) {
         self.center = center
@@ -97,10 +98,12 @@ final class MailComposePane {
         layOut()
         listen()
         follow()
+        typing.keep = { [weak self] in self?.takeTyped() }
     }
 
     func stop() {
         isStopped = true
+        typing.keep = {}
         generation += 1
         saving?.cancel()
     }
