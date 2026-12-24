@@ -108,7 +108,7 @@ final class TaskConversationPane {
         aboveComposer.children.append(errorCard.view)
         aboveComposer.children.append(composer.editBanner)
         aboveComposer.children.append(composer.noticeView)
-        WindowsTheme.conversationColumn(providerLines.view, inset: 15, top: 8)
+        WindowsTheme.conversationColumn(providerLines.view, top: 8)
         aboveComposer.children.append(providerLines.view)
         aboveComposer.children.append(composer.accountMoveView)
         aboveComposer.children.append(composer.statusView)

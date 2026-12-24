@@ -97,6 +97,8 @@ final class AgentComposer {
 
     func focus() { _ = try? card.field.focus(.programmatic) }
 
+    func emphasize(_ emphasis: ComposerCard.Emphasis) { card.emphasis = emphasis }
+
     private func follow() {
         follows += 1
         let current = follows

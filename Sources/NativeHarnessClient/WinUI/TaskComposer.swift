@@ -14,6 +14,10 @@ final class TaskComposer {
     var editBanner: Grid { edit.view }
     private lazy var edit = ComposerEditBanner { [weak self] in self?.cancelEdit() }
     let view: FrameworkElement
+    var emphasis: ComposerCard.Emphasis {
+        get { card.emphasis }
+        set { card.emphasis = newValue }
+    }
 
     private let model: AppModel
     private let log: QAEventLog
@@ -92,7 +96,7 @@ final class TaskComposer {
 
     private func make() {
         WindowsTheme.conversationColumn(noticeView, top: 8)
-        WindowsTheme.conversationColumn(accountMove.view, inset: 15, top: 8)
+        WindowsTheme.conversationColumn(accountMove.view, top: 8)
 
         let field = card.field
         field.loaded.addHandler { [weak self] _, _ in

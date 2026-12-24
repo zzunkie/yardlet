@@ -17,6 +17,7 @@ protocol PaneGuest: AnyObject {
     func enter(_ frame: SplitPaneFrame)
     func leave()
     func chosen()
+    func emphasize(_ emphasis: ComposerCard.Emphasis)
     func focus()
     func end()
 }
@@ -48,10 +49,13 @@ final class AgentPaneGuest: PaneGuest {
         frame.guest = nil
         frame.showHeading(nil)
         screen.takeHeadingBack()
+        screen.emphasize(.alone)
         screen.hide()
     }
 
     func chosen() {}
+
+    func emphasize(_ emphasis: ComposerCard.Emphasis) { screen.emphasize(emphasis) }
 
     func focus() { screen.focus() }
 
@@ -95,6 +99,8 @@ final class RemotePaneGuest: PaneGuest {
 
     func chosen() { detail.followsBrowser() }
 
+    func emphasize(_ emphasis: ComposerCard.Emphasis) { detail.emphasize(emphasis) }
+
     func focus() { detail.focus() }
 
     func end() {
@@ -128,6 +134,7 @@ final class MissingPaneGuest: PaneGuest {
     func enter(_ frame: SplitPaneFrame) {}
     func leave() {}
     func chosen() {}
+    func emphasize(_ emphasis: ComposerCard.Emphasis) {}
     func focus() {}
     func end() {}
 }

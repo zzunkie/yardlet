@@ -103,6 +103,15 @@ final class ComposerOptionChips {
                                                   glyph: ComposerParts.Glyph.plan)
             try? ToolTipService.setToolTip(indicator, L10n.string("Turn plan mode off"))
             indicator.click.addHandler { _, _ in turnOffPlanMode() }
+            if let mark = (indicator.content as? StackPanel)?.children.getAt(0) as? FontIcon {
+                indicator.pointerEntered.addHandler { _, _ in mark.glyph = ComposerParts.Glyph.remove }
+                indicator.pointerExited.addHandler { _, _ in mark.glyph = ComposerParts.Glyph.plan }
+                indicator.gotFocus.addHandler { sender, _ in
+                    guard (sender as? Button)?.focusState == .keyboard else { return }
+                    mark.glyph = ComposerParts.Glyph.remove
+                }
+                indicator.lostFocus.addHandler { _, _ in mark.glyph = ComposerParts.Glyph.plan }
+            }
             return indicator
         case let .selector(selector, canChoose, apply)?:
             let title = ProviderCapabilityAccessibility.selectedChoiceName(for: selector)
@@ -190,6 +199,8 @@ final class ComposerOptionChips {
         }
         guard let made = menu() else { return }
         made.placement = .top
+        made.opened.addHandler { [weak self] _, _ in self?.drawn[key]?.background = WindowsTheme.selectedFill.brush }
+        made.closed.addHandler { [weak self] _, _ in self?.drawn[key]?.background = ComposerParts.clear }
         if key == "model" {
             made.opening.addHandler { [weak self] _, _ in
                 Task { await self?.readModelChoices(hasChoices: true) }

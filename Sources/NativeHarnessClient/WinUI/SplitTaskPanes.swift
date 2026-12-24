@@ -85,6 +85,7 @@ final class SplitTaskPanes {
         area.clear()
         for frame in frames.values { frame.release() }
         frames = [:]
+        for surface in surfaces { surface.emphasis = .alone }
         restOthers()
     }
 
@@ -118,6 +119,7 @@ final class SplitTaskPanes {
         if let focused = taken[split.focusedPaneID] { current = focused }
         enterGuests()
         for pane in panes {
+            taken[pane.id]?.emphasis = emphasis(of: pane.id)
             guard let id = pane.sessionID, let surface = taken[pane.id] else { continue }
             if moved.contains(pane.id) || surface.sessionID != id || surface.isResting || before == nil { surface.show(id) }
         }
@@ -139,8 +141,13 @@ final class SplitTaskPanes {
         for (id, guest) in placed {
             guard let frame = frames[id] else { continue }
             guest.enter(frame)
+            guest.emphasize(emphasis(of: id))
         }
         focusedGuest?.chosen()
+    }
+
+    private func emphasis(of pane: UUID) -> ComposerCard.Emphasis {
+        drawing?.split.focusedPaneID == pane ? .focused : .unfocused
     }
 
     func leaveGuests() {

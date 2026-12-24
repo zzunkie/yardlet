@@ -160,6 +160,8 @@ final class AgentPane {
 
     func focus() { composer.focus() }
 
+    func emphasize(_ emphasis: ComposerCard.Emphasis) { composer.emphasize(emphasis) }
+
     func lendToolbar() -> FrameworkElement {
         if toolbar.parent != nil { view.children.removeAt(0) }
         toolbar.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)

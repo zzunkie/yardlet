@@ -156,6 +156,8 @@ final class RemoteTaskPane {
 
     func focus() { composer.focus() }
 
+    func emphasize(_ emphasis: ComposerCard.Emphasis) { composer.emphasize(emphasis) }
+
     var suggestions: TaskSuggestionActions? { timeline.suggestions }
     var taskLinks: ConversationLinks { timeline.links }
 
@@ -351,16 +353,12 @@ final class RemoteTaskPane {
         }
         let lines = ProviderNoticeLines()
         lines.show(shown?.providerNotices)
-        if lines.view.visibility == .visible {
-            lines.view.margin = Thickness(left: 15, top: 0, right: 15, bottom: 0)
-            notices.children.append(lines.view)
-        }
+        if lines.view.visibility == .visible { notices.children.append(lines.view) }
         providerLines = lines
         if let taskID, let move = shown?.accountMoveNotice(cancel: { [model] in
             model.send(.cancelAccountMove(taskID: taskID))
         }) {
             let line = AccountMoveLine(move)
-            line.view.margin = Thickness(left: 15, top: 0, right: 15, bottom: 0)
             accountMove = line
             notices.children.append(line.view)
         }

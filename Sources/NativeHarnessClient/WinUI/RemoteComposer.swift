@@ -181,6 +181,8 @@ final class RemoteComposer {
         follow()
     }
 
+    func emphasize(_ emphasis: ComposerCard.Emphasis) { card.emphasis = emphasis }
+
     func focus() {
         _ = try? card.field.focus(.programmatic)
     }

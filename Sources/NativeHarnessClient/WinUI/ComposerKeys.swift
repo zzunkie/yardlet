@@ -138,16 +138,6 @@ enum ComposerKeys {
         field.selectionLength = 0
     }
 
-    static func sendButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
-        let button = Button()
-        button.content = title
-        button.verticalAlignment = .bottom
-        button.isEnabled = false
-        try? AutomationProperties.setName(button, title)
-        button.click.addHandler { _, _ in action() }
-        return button
-    }
-
     nonisolated static func answersRequest(text: String, draft: CodexComposerDraft) -> Bool {
         text.isEmpty && draft.isEmpty
     }

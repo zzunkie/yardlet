@@ -38,7 +38,6 @@ final class FolderMissingLine {
         detail.text = notice.detail
         buttons.fill(notice.actions.map { action in
             let button = SettingsGroup.button(action.title, action: action.run)
-            button.fontSize = 12
             button.isEnabled = !notice.isRecreating
             return button
         })

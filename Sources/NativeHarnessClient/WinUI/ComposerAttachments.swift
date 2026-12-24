@@ -31,6 +31,7 @@ final class ComposerAttachments {
     private var listedConnectors: ComposerConnectorList?
 
     private static let thumbnailSide: Double = 48
+    private static let removeFill = ThemeColor(light: .ink(0.6), dark: .ink(0.6))
 
     init(log: QAEventLog) {
         self.log = log
@@ -334,21 +335,20 @@ final class ComposerAttachments {
         tile.width = side
         tile.height = side
         tile.children.append(picture)
-        let button = removeButton(size: 18, action: remove)
+        let button = removeButton(size: 16, color: ComposerParts.white, fill: removeFill, action: remove)
         button.horizontalAlignment = .right
         button.verticalAlignment = .top
-        button.margin = Thickness(left: 0, top: 2, right: 2, bottom: 0)
-        button.background = WindowsTheme.input.brush
-        _ = button.resources?.insert("ButtonBackground", WindowsTheme.input.brush)
+        button.margin = Thickness(left: 0, top: 3, right: 3, bottom: 0)
         tile.children.append(button)
         try? AutomationProperties.setName(tile, "\(L10n.string("Attached input")): \(name)")
         return tile
     }
 
     private static func removeButton(size: Double, name: String = L10n.string("Remove attachment"),
+                                     color: ThemeColor = WindowsTheme.secondaryText, fill: ThemeColor? = nil,
                                      action: @escaping @MainActor () -> Void) -> Button {
         let button = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: name,
-                                              size: 8, foreground: WindowsTheme.secondaryText, fill: nil,
+                                              size: 8, foreground: color, fill: fill,
                                               radius: size / 2)
         button.width = size
         button.height = size

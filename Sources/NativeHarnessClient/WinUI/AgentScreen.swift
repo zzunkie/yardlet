@@ -104,6 +104,8 @@ final class AgentScreen {
 
     func focus() { if let activity { activity.focus() } else { pane.focus() } }
 
+    func emphasize(_ emphasis: ComposerCard.Emphasis) { pane.emphasize(emphasis) }
+
     private func follow() {
         reads += 1
         let current = reads

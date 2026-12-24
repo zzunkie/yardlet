@@ -226,6 +226,8 @@ final class RemoteHostDetail {
         if let taskID = selectedTaskID, model.selection.taskID == nil { model.browser.follow(taskID) }
     }
 
+    func emphasize(_ emphasis: ComposerCard.Emphasis) { pane.emphasize(emphasis) }
+
     func focus() {
         if showing == .task { pane.focus() }
     }

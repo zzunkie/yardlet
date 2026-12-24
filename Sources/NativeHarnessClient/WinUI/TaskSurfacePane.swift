@@ -60,6 +60,9 @@ final class TaskSurfacePane {
     ) { [weak self, railChips] reading in self?.railActions(reading) ?? RailActions(chips: railChips) }
     private var isPaused = false
     private(set) var isResting = false
+    var emphasis = ComposerCard.Emphasis.alone {
+        didSet { for conversation in [conversation] + besides.map(\.conversation) { conversation.composer.emphasis = emphasis } }
+    }
 
     init(model: AppModel, conversations: TaskConversations, signIn: HarnessSignIn, log: QAEventLog, window: Window) {
         self.model = model
@@ -174,6 +177,7 @@ final class TaskSurfacePane {
     private func beside(_ conversation: TaskConversationPane) -> FrameworkElement {
         let beside = BesideConversation(conversation: conversation, agents: agents, log: log)
         besides.append(beside)
+        conversation.composer.emphasis = emphasis
         return beside.view
     }
 

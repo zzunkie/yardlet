@@ -236,8 +236,8 @@ final class ComposerCard {
     let top = StackPanel()
     let attachments = Border()
     let suggestions = StackPanel()
-    let leading = StackPanel()
-    let trailing = StackPanel()
+    var leading: StackPanel { footer.leading }
+    var trailing: StackPanel { footer.trailing }
     let extras = StackPanel()
     let drop: ComposerDrop
     private let notice = TextBlock()
@@ -247,31 +247,43 @@ final class ComposerCard {
     private var report: PrivateFeedbackContext?
     private var reportPublicly: (@MainActor () -> Void)?
     private let limitPanel = StackPanel()
+    private let limitWords = ConversationStyle.text("", size: ConversationStyle.captionSize)
+    private let limitButtons = WrappingRow(spacing: 14)
+    private var limitLine: LimitLine?
+    private var limitEnd: Task<Void, Never>?
+    private var limitActions: (switchAccount: (@MainActor () -> Void)?, send: (@MainActor () -> Void)?) = (nil, nil)
     private static let haloWidth: Double = 2.5
     private let shadow = CardShadow(cornerRadius: WindowsTheme.composerCornerRadius, fill: WindowsTheme.input)
     private let halo = Border()
     private let frame = Border()
     private let grid = Grid()
-    private let bottom = Grid()
+    private let footer = ComposerFooter()
     private var modelLabel: ComposerParts.ControlLabel?
     private let metrics: Metrics
     private let shellBadge = Border()
     private(set) var isShellMode = false
     private static let shellFontSize: Double = 13
+    var emphasis = Emphasis.alone {
+        didSet { if emphasis != oldValue { showFocus(field.focusState != .unfocused) } }
+    }
+
+    enum Emphasis { case alone, focused, unfocused }
+
+    private struct LimitLine: Equatable {
+        let words: String
+        let offersAccount: Bool
+    }
 
     @MainActor struct Metrics {
         var text: Thickness
         var minTextHeight: Double
         var lineLimit: Int
         var fontSize: Double
-        var wrapsControls = false
 
         static let task = Metrics(text: Thickness(left: 15, top: 12, right: 15, bottom: 6), minTextHeight: 40,
-                                  lineLimit: 8, fontSize: WindowsTheme.bodyFontSize,
-                                  wrapsControls: true)
-        static let newTask = Metrics(text: Thickness(left: 16, top: 16, right: 16, bottom: 12), minTextHeight: 44,
-                                     lineLimit: 10, fontSize: WindowsTheme.bodyFontSize,
-                                     wrapsControls: true)
+                                  lineLimit: 8, fontSize: WindowsTheme.bodyFontSize)
+        static let newTask = Metrics(text: Thickness(left: 16, top: 16, right: 16, bottom: 12), minTextHeight: 40,
+                                     lineLimit: 10, fontSize: WindowsTheme.bodyFontSize)
     }
 
     init(metrics: Metrics) {
@@ -287,31 +299,39 @@ final class ComposerCard {
         halo.visibility = .collapsed
         view.children.append(halo)
         frame.cornerRadius = ComposerParts.corners(WindowsTheme.composerCornerRadius)
-        frame.background = WindowsTheme.input.brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         view.children.append(frame)
         drop.place(in: view)
         showFocus(false)
 
-        for _ in 0..<7 {
+        for _ in 0..<8 {
             let row = RowDefinition()
             row.height = GridLength(value: 0, gridUnitType: .auto)
             grid.rowDefinitions.append(row)
         }
+        limitPanel.spacing = 6
+        limitPanel.margin = Thickness(left: 16, top: 12, right: 16, bottom: 0)
+        limitPanel.visibility = .collapsed
+        limitButtons.view.spacing = 6
+        limitPanel.children.append(limitWords)
+        limitPanel.children.append(limitButtons.view)
+        grid.children.append(limitPanel)
+
         top.spacing = 4
         top.margin = Thickness(left: 10, top: 8, right: 10, bottom: 0)
         top.visibility = .collapsed
+        try? Grid.setRow(top, 1)
         grid.children.append(top)
 
         attachments.margin = Thickness(left: 14, top: 10, right: 14, bottom: 0)
-        try? Grid.setRow(attachments, 1)
+        try? Grid.setRow(attachments, 2)
         grid.children.append(attachments)
 
-        try? Grid.setRow(suggestions, 2)
+        try? Grid.setRow(suggestions, 3)
         grid.children.append(suggestions)
 
         styleField(metrics)
-        try? Grid.setRow(field, 3)
+        try? Grid.setRow(field, 4)
         grid.children.append(field)
         makeShellBadge()
 
@@ -334,46 +354,19 @@ final class ComposerCard {
         }
         publicReportButton.click.addHandler { [weak self] _, _ in self?.reportPublicly?() }
         noticePanel.children.append(ConversationStyle.row([reportButton, publicReportButton], spacing: 14))
-        try? Grid.setRow(noticePanel, 4)
+        try? Grid.setRow(noticePanel, 5)
         grid.children.append(noticePanel)
 
         extras.margin = Thickness(left: metrics.text.left, top: 0, right: metrics.text.right, bottom: 0)
-        limitPanel.spacing = 6
-        limitPanel.visibility = .collapsed
-        extras.children.append(limitPanel)
-        try? Grid.setRow(extras, 5)
+        try? Grid.setRow(extras, 6)
         grid.children.append(extras)
 
-        bottom.margin = Thickness(left: 10, top: 0, right: 9, bottom: 9)
-        bottom.columnSpacing = 7
-        for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
-            let column = ColumnDefinition()
-            column.width = width
-            bottom.columnDefinitions.append(column)
+        try? Grid.setRow(footer.view, 7)
+        grid.children.append(footer.view)
+        view.sizeChanged.addHandler { [weak self] _, change in
+            guard let change, change.newSize.width != change.previousSize.width else { return }
+            self?.fitFooter()
         }
-        if metrics.wrapsControls {
-            for _ in 0..<2 {
-                let row = RowDefinition()
-                row.height = GridLength(value: 0, gridUnitType: .auto)
-                bottom.rowDefinitions.append(row)
-            }
-            trailing.horizontalAlignment = .right
-            view.sizeChanged.addHandler { [weak self] _, change in
-                guard let change, change.newSize.width != change.previousSize.width else { return }
-                self?.fitFooter()
-            }
-        }
-        leading.orientation = .horizontal
-        leading.spacing = 4
-        leading.verticalAlignment = .center
-        bottom.children.append(leading)
-        trailing.orientation = .horizontal
-        trailing.spacing = 7
-        trailing.verticalAlignment = .center
-        try? Grid.setColumn(trailing, 1)
-        bottom.children.append(trailing)
-        try? Grid.setRow(bottom, 6)
-        grid.children.append(bottom)
         frame.child = grid
 
         field.gotFocus.addHandler { [weak self] _, _ in self?.showFocus(true) }
@@ -381,10 +374,10 @@ final class ComposerCard {
     }
 
     private func makeShellBadge() {
-        let words = ComposerParts.label("PowerShell", size: 12)
+        let words = ComposerParts.label("PowerShell", size: 11, weight: 600)
         words.foreground = WindowsTheme.accentText.brush
         shellBadge.child = words
-        shellBadge.background = WindowsTheme.subtleFill.brush
+        shellBadge.background = WindowsTheme.dropFill.brush
         shellBadge.cornerRadius = ComposerParts.corners(9)
         shellBadge.padding = Thickness(left: 7, top: 1, right: 7, bottom: 2)
         shellBadge.margin = metrics.text
@@ -392,7 +385,7 @@ final class ComposerCard {
         shellBadge.verticalAlignment = .top
         shellBadge.visibility = .collapsed
         try? ToolTipService.setToolTip(shellBadge, L10n.string("Run as a shell command"))
-        try? Grid.setRow(shellBadge, 3)
+        try? Grid.setRow(shellBadge, 4)
         grid.children.append(shellBadge)
     }
 
@@ -414,10 +407,14 @@ final class ComposerCard {
     }
 
     private func showFocus(_ isFocused: Bool) {
+        let isFlat = emphasis == .unfocused, isInUse = emphasis == .focused
+        frame.background = (isFlat ? WindowsTheme.blockShade : WindowsTheme.input).brush
         frame.borderBrush = (isShellMode ? WindowsTheme.accent
-                             : isFocused ? WindowsTheme.composerFocusBorder : WindowsTheme.separator).brush
-        shadow.isRaised = isFocused
-        halo.visibility = isFocused ? .visible : .collapsed
+                             : isFocused ? WindowsTheme.composerFocusBorder
+                             : isInUse ? WindowsTheme.strongSeparator : WindowsTheme.separator).brush
+        shadow.isRaised = isFocused || isInUse
+        shadow.view.opacity = isFlat ? 0 : 1
+        halo.visibility = isFocused && !isShellMode ? .visible : .collapsed
     }
 
     func fitTaskControls(modelLabel: ComposerParts.ControlLabel?) {
@@ -426,30 +423,8 @@ final class ComposerCard {
     }
 
     private func fitFooter() {
-        let width = view.actualWidth - frame.borderThickness.left - frame.borderThickness.right
-            - bottom.margin.left - bottom.margin.right
-        guard width > 0 else { return }
-
-        func idealWidth(_ element: UIElement) -> Double {
-            try? element.measure(.init(width: .infinity, height: .infinity))
-            return Double(element.desiredSize.width)
-        }
-        if let modelLabel {
-            modelLabel.title.maxWidth = modelLabel.titleLimit
-            modelLabel.detail?.visibility = .visible
-        }
-        let fullTrailing = idealWidth(trailing)
-        let wraps = idealWidth(leading) + bottom.columnSpacing + fullTrailing > width
-        try? Grid.setColumnSpan(leading, wraps ? 2 : 1)
-        try? Grid.setRow(trailing, wraps ? 1 : 0)
-        try? Grid.setColumn(trailing, wraps ? 0 : 1)
-        try? Grid.setColumnSpan(trailing, wraps ? 2 : 1)
-        trailing.margin = Thickness(left: 0, top: wraps ? 6 : 0, right: 0, bottom: 0)
-
-        guard fullTrailing > width, let modelLabel else { return }
-        modelLabel.detail?.visibility = .collapsed
-        let overflow = max(0, idealWidth(trailing) - width)
-        modelLabel.title.maxWidth = max(0, idealWidth(modelLabel.title) - overflow)
+        footer.fit(width: view.actualWidth - frame.borderThickness.left - frame.borderThickness.right
+            - footer.view.margin.left - footer.view.margin.right, model: modelLabel)
     }
 
     private func styleField(_ metrics: Metrics) {
@@ -464,21 +439,31 @@ final class ComposerCard {
 
     func showLimit(_ limit: PlanLimit?, switchAccount: (@MainActor () -> Void)? = nil,
                    send: (@MainActor () -> Void)? = nil) {
-        limitPanel.children.clear()
-        limitPanel.visibility = limit == nil ? .collapsed : .visible
-        guard let limit, let send else { return }
-        let line = TextBlock()
-        line.text = limit.message + " " + limit.warning
-        line.textWrapping = .wrap
-        line.fontSize = 12
-        limitPanel.children.append(line)
-        func action(_ title: String, _ perform: @escaping @MainActor () -> Void) {
-            let button = ComposerKeys.sendButton(title, action: perform)
-            button.isEnabled = true
-            limitPanel.children.append(button)
+        limitActions = (switchAccount, send)
+        let next = send == nil ? nil : limit.map {
+            LimitLine(words: $0.message + " " + $0.warning, offersAccount: switchAccount != nil)
         }
-        if let switchAccount { action(L10n.string("Switch account"), switchAccount) }
-        action(L10n.string("Send anyway"), send)
+        guard next != limitLine else { return }
+        limitLine = next
+        limitPanel.visibility = next == nil ? .collapsed : .visible
+        limitEnd?.cancel()
+        limitEnd = nil
+        guard let next else { return }
+        limitEnd = limit?.resetsAt.map(hideLimit)
+        limitWords.text = next.words
+        let sendAnyway = ConversationStyle.grayButton(L10n.string("Send anyway")) { [weak self] in self?.limitActions.send?() }
+        guard next.offersAccount else { return limitButtons.fill([sendAnyway]) }
+        limitButtons.fill([ConversationStyle.grayButton(L10n.string("Switch account")) { [weak self] in
+            self?.limitActions.switchAccount?()
+        }, sendAnyway])
+    }
+
+    private func hideLimit(at end: Date) -> Task<Void, Never> {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(max(0, end.timeIntervalSinceNow)))
+            guard !Task.isCancelled else { return }
+            self?.showLimit(nil)
+        }
     }
 
     func showNotice(_ text: String?, report: PrivateFeedbackContext? = nil, reportPublicly: (@MainActor () -> Void)? = nil) {

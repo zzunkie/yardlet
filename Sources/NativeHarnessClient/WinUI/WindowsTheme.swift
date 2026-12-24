@@ -113,6 +113,8 @@ enum WindowsTheme {
                                      (historyMatchFill, light.accent.with(alpha: 0.055), dark.accent.with(alpha: 0.055)),
                                      (composerFocusBorder, light.accent.with(alpha: 0.32), dark.accent.with(alpha: 0.38)),
                                      (composerFocusHalo, light.accent.with(alpha: 0.07), dark.accent.with(alpha: 0.11)),
+                                     (dropFill, light.accent.with(alpha: 0.12), dark.accent.with(alpha: 0.12)),
+                                     (dropBorder, light.accent.with(alpha: 0.6), dark.accent.with(alpha: 0.6)),
                                      (elevated, light[.elevated], dark[.elevated]), (input, light[.input], dark[.input]),
                                      (searchFill, light[.elevated].with(alpha: 0.65), dark[.elevated].with(alpha: 0.65)),
                                      (requestPanelFill, light[.panel], dark[.panel]),
