@@ -165,8 +165,8 @@ actor TaskWorktreeService {
             if let kept = await Self.undeletable(in: worktreeURL) {
                 return .failed(L10n.format("“%@” can't be deleted. A program may still be using it.", kept))
             }
-            let removed = try await run(["-c", "core.longpaths=true", "worktree", "remove", path],
-                                        in: commonDirectory, timeout: checkoutTimeout)
+            let removed = try await run(["--git-dir=" + Self.argument(commonDirectory), "-c", "core.longpaths=true",
+                                         "worktree", "remove", path], in: commonDirectory, timeout: checkoutTimeout)
             guard removed.status == 0 || Self.isEmptyFolder(path) else { return .failed(message(of: removed)) }
             if removed.status != 0 { try? FileManager.default.removeItem(at: worktreeURL) }
             removeEmptyRepositoryFolder(of: worktreeURL)
