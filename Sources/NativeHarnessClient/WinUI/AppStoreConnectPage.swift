@@ -18,7 +18,7 @@ final class AppStoreConnectPage: ConnectorServicePage {
     private let connect = ConversationStyle.prominentButton(L10n.string("Connect")) {}
     private var isTeam = true
     private var keyFile: URL?
-    private var lines: [(id: UUID, state: ConnectorStateLine)] = []
+    private var lines: [ConnectorManageRow] = []
     private var steps: ConnectorSetupSteps?
 
     init(center: ConnectorCenter, windowHandle: @escaping @MainActor () -> UInt64) {
@@ -79,15 +79,10 @@ final class AppStoreConnectPage: ConnectorServicePage {
         let records = center.appStoreConnectKeys
         if records.map(\.id) != lines.map(\.id) {
             keys.children.clear()
-            lines = records.map { ($0.id, ConnectorStateLine(name: L10n.format("Key %@", $0.account ?? ""))) }
-            let rows = lines.map { line in
-                ConnectorSetupParts.ending(line.state.view, [
-                    SettingsGroup.button(L10n.string("Remove")) { [weak self] in self?.center.remove(line.id) }
-                ])
-            }
-            if !rows.isEmpty { keys.children.append(ConnectorSetupParts.card(rows)) }
+            lines = records.map { ConnectorManageRow($0, name: L10n.format("Key %@", $0.account ?? ""), center: center) }
+            if !lines.isEmpty { keys.children.append(ConnectorSetupParts.card(lines.map(\.view))) }
         }
-        for (record, line) in zip(records, lines) { line.state.show(ConnectorSettingsState.make(record, in: center)) }
+        for (record, line) in zip(records, lines) { line.show(record) }
     }
 
     private func setTeam(_ isTeam: Bool) {

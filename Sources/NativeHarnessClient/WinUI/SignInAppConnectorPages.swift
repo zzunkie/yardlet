@@ -19,7 +19,8 @@ final class SlackConnectorPage: ConnectorServicePage {
     private let savedID = ConnectorSetupParts.code("")
     private let saved: Grid
     private let entry: StackPanel
-    private let state = ConnectorStateLine()
+    private let added = StackPanel()
+    private var row: ConnectorManageRow?
     private let work = ConnectorWork()
     private let button: Button
     private var isChanging = false
@@ -38,7 +39,7 @@ final class SlackConnectorPage: ConnectorServicePage {
         entry = ConnectorSetupParts.column([clientID.view, details])
         button = ConversationStyle.prominentButton(L10n.string("Sign in to Slack")) {}
         let signIn = ConnectorSetupParts.column(spacing: 6, [
-            ConnectorSetupParts.ending(state.view, [work.ring, button]), work.problem
+            added, ConnectorSetupParts.ending(work.problem, [work.ring, button])
         ])
         let steps = ConnectorSetupSteps(
             title: L10n.string("Set up Slack"),
@@ -68,10 +69,13 @@ final class SlackConnectorPage: ConnectorServicePage {
         savedID.text = slack?.oauthClientID ?? ""
         ConnectorSetupParts.show(saved, when: usesSaved)
         ConnectorSetupParts.show(entry, when: !usesSaved)
-        ConnectorSetupParts.show(state.view, when: slack != nil)
+        if slack?.id != row?.id {
+            added.children.clear()
+            row = slack.map { ConnectorManageRow($0, center: center) { [weak self] in self?.work.show(nil) } }
+            if let row { added.children.append(row.view) }
+        }
         if let slack {
-            state.show(ConnectorSettingsState.make(slack, in: center), note: ConnectorSettingsState.note(slack, in: center),
-                       countsTools: true)
+            row?.show(slack, note: ConnectorSettingsState.note(slack, in: center), countsTools: true, isBusy: work.isBusy)
         }
         ConnectorSetupParts.show(button, when: !work.isBusy && (slack?.status != .connected || !usesSaved))
         ConnectorSetupParts.enable(button, usesSaved
@@ -108,8 +112,7 @@ final class ZoomConnectorPage: ConnectorServicePage {
     private let states = ConnectorSetupParts.column(spacing: 4)
     private let work = ConnectorWork()
     private let button: Button
-    private var lines: [UUID: ConnectorStateLine] = [:]
-    private var listed: [UUID] = []
+    private var rows: [ConnectorManageRow] = []
     private var products: Set<String>
     private var steps: ConnectorSetupSteps?
 
@@ -161,16 +164,14 @@ final class ZoomConnectorPage: ConnectorServicePage {
     func refresh() {
         steps?.refresh()
         let added = center.zoomConnectors
-        if added.map(\.id) != listed {
-            listed = added.map(\.id)
+        if added.map(\.id) != rows.map(\.id) {
             states.children.clear()
-            for record in added {
-                let line = ConnectorStateLine(name: record.name)
-                lines[record.id] = line
-                states.children.append(line.view)
+            rows = added.map { record in
+                ConnectorManageRow(record, name: record.name, center: center) { [weak self] in self?.work.show(nil) }
             }
+            for row in rows { states.children.append(row.view) }
         }
-        for record in added { lines[record.id]?.show(ConnectorSettingsState.make(record, in: center)) }
+        for (record, row) in zip(added, rows) { row.show(record, isBusy: work.isBusy) }
         ConnectorSetupParts.show(button, when: !work.isBusy)
         ConnectorSetupParts.enable(button, clientID.isValid && secret.isValid && !picked.isEmpty)
     }

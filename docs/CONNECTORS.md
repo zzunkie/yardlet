@@ -703,7 +703,8 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
     client ID `digits.digits`; Slack secret (optional) is 32 hex digits.
 - **What a setup page has added:** the Slack page's sign-in step, each product on the Zoom page, each App Store Connect
   key and each mail account have Disconnect (when the row's `…` menu has it) and Remove…, which asks first with the
-  row's words (`ConnectorManageButtons`).
+  row's words (`ConnectorManageButtons`). On Windows the question stands under the row, as the page is a dialog itself
+  (`ConnectorManageRow`).
 - **The composer's "+" menu (`ComposerPlusMenu`, `ComposerMenuList`):** Add files or photos ("Add files" for a harness
   that cannot take images) · Add folder | Slash commands ▸ · Connectors ▸ (with the number that need reconnecting as a
   hint). A submenu opens in the same popover with a title and back, like "‹ Connectors". Keys: ↑↓ highlight, Return or

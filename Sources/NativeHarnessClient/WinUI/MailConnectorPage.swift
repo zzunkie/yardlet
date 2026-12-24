@@ -23,7 +23,7 @@ final class MailConnectorPage: ConnectorServicePage {
     private let connect = ConversationStyle.prominentButton(L10n.string("Connect")) {}
     private var draft = MailAccountDraft()
     private var shownService: String?
-    private var lines: [(id: UUID, state: ConnectorStateLine)] = []
+    private var lines: [ConnectorManageRow] = []
     private var steps: ConnectorSetupSteps?
 
     private static let services = MailServerPreset.all.map { (id: $0.id, name: L10n.string($0.name)) }
@@ -93,17 +93,10 @@ final class MailConnectorPage: ConnectorServicePage {
         let records = center.connectors.filter { $0.localService == .imapMail }
         if records.map(\.id) != lines.map(\.id) {
             accounts.children.clear()
-            lines = records.map { ($0.id, ConnectorStateLine(name: $0.account ?? $0.name)) }
-            let rows = zip(records, lines).map { record, line in
-                let remove = SettingsGroup.button(L10n.string("Remove")) { [weak self] in self?.center.remove(line.id) }
-                try? AutomationProperties.setName(remove, L10n.string("Remove") + ", " + (record.account ?? record.name))
-                return ConnectorSetupParts.ending(line.state.view, [remove])
-            }
-            if !rows.isEmpty { accounts.children.append(ConnectorSetupParts.card(rows)) }
+            lines = records.map { ConnectorManageRow($0, name: $0.account ?? $0.name, center: center) }
+            if !lines.isEmpty { accounts.children.append(ConnectorSetupParts.card(lines.map(\.view))) }
         }
-        for (record, line) in zip(records, lines) {
-            line.state.show(ConnectorSettingsState.make(record, in: center), note: record.name)
-        }
+        for (record, line) in zip(records, lines) { line.show(record, note: record.name) }
     }
 
     private func typed() {
