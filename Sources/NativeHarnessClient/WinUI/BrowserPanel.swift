@@ -82,7 +82,6 @@ final class BrowserPanel {
     private var drawnBars = Bars()
     private var drawnCover: Cover?
     private var drawnDialog: BrowserJavaScriptDialog?
-    private var presentedChooser: Int?
     private var drawnState: String?
     private var drawnStage: WebPageStage?
     private var picker: BrowserElementPicker?
@@ -94,6 +93,8 @@ final class BrowserPanel {
     var isInFront: @MainActor () -> Bool = { true }
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
+    private static var presentedChoosers: [BrowserTabID: Int] = [:]
+    private var pageHere: BrowserTab? { isPageElsewhere ? nil : tab }
 
     init(session: UUID, workspace: TaskWorkspaceState, client: BrowserHostClient, log: QAEventLog, place: Place = .panel,
          attach: (@MainActor (BrowserComment) -> Void)?, onClose: (@MainActor () -> Void)? = nil) {
@@ -943,7 +944,7 @@ extension BrowserPanel {
 
     private func draw() {
         guard !isStopped else { return }
-        let isLoading = tab?.isLoading ?? false
+        let isLoading = pageHere?.isLoading ?? false
         BrowserPanelParts.enable(back, tab?.canGoBack ?? false)
         BrowserPanelParts.enable(forward, tab?.canGoForward ?? false)
         BrowserPanelParts.enable(reload, tab != nil)
@@ -964,7 +965,7 @@ extension BrowserPanel {
         bubble.visibility = status == nil ? .collapsed : .visible
         if let status { bubbleText.text = status }
         drawDialog()
-        if tab?.fileDialog != nil, tab?.fileDialogByAgent == false { chooseFile() }
+        if pageHere?.fileDialog != nil, tab?.fileDialogByAgent == false { chooseFile() }
     }
 
     private func drawSubmit() {
@@ -1050,8 +1051,8 @@ extension BrowserPanel {
     }
 
     private func drawState(isLoading: Bool) {
-        let isAlert = tab?.unresponsive != nil || tab?.crash != nil || errorMessage != nil
-        let state = BrowserPanelText.state(isUnresponsive: tab?.unresponsive != nil, isCrashed: tab?.crash != nil,
+        let page = pageHere, isAlert = page?.unresponsive != nil || page?.crash != nil || errorMessage != nil
+        let state = BrowserPanelText.state(isUnresponsive: page?.unresponsive != nil, isCrashed: page?.crash != nil,
                                            hasError: errorMessage != nil, isLoading: isLoading, hasTab: tab != nil)
         guard state != drawnState else { return }
         drawnState = state
@@ -1091,6 +1092,7 @@ extension BrowserPanel {
     }
 
     private func drawBars() {
+        let tab = pageHere
         let next = Bars(isUnresponsive: tab?.unresponsive != nil, permission: tab?.permissionPrompt,
                         app: tab?.externalAppQuestion, chooser: tab?.fileDialogByAgent == true ? tab?.fileDialog : nil,
                         handoff: tab?.handoff.flatMap { $0.answer == nil ? $0 : nil }, notice: notice)
@@ -1136,9 +1138,12 @@ extension BrowserPanel {
     }
 
     private func chooseFile() {
-        guard let tab, let dialog = tab.fileDialog, presentedChooser != dialog.id, !isCovered else { return }
-        presentedChooser = dialog.id
+        guard let tab = pageHere, let dialog = tab.fileDialog, !isCovered, Self.presentedChoosers[tab.id] != dialog.id else {
+            return
+        }
+        Self.presentedChoosers[tab.id] = dialog.id
         Task { [weak self] in
+            defer { Self.presentedChoosers[tab.id] = nil }
             guard let self else { return }
             let title = L10n.string("The page asks for a file"), window = self.windowHandle(), kinds = dialog.extensions
             let chosen = switch dialog.mode {
@@ -1147,7 +1152,6 @@ extension BrowserPanel {
                 WindowsFolderPicker.chooseItems(window: window, title: title, folders: false, kinds: kinds, offersAll: true)
             default: WindowsFolderPicker.chooseFile(window: window, title: title, kinds: kinds, offersAll: true).map { [$0] }
             }
-            self.presentedChooser = nil
             guard self.tab?.fileDialog?.id == dialog.id else { return }
             self.answerFileChooser(chosen?.map { $0.path(percentEncoded: false) })
         }
@@ -1236,7 +1240,7 @@ extension BrowserPanel {
     }
 
     private func drawDialog() {
-        let next = tab?.javaScriptDialog
+        let next = pageHere?.javaScriptDialog
         guard next != drawnDialog else { return }
         drawnDialog = next
         dialogCard.show(next, takesKeyboard: hasPageKeyboard || hasControlKeyboard)
