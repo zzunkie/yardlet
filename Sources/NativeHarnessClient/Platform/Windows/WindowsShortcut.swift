@@ -314,6 +314,15 @@ struct WindowsShortcutTable: Equatable, Sendable {
         commands[chord]?.filter { $0.scope == scope } ?? []
     }
 
+    func actsOnce(_ chord: WindowsKeyChord) -> Bool {
+        let once: [WindowsShortcut] = [
+            .archive, .closeTab, .closePane, .newWindow, .splitRight, .splitDown, .browserClose, .help, .newTab, .browserNew,
+            .togglePinned, .toggleSidebar, .toggleActivityView, .toggleSessionRail, .toggleSidePanel, .toggleTerminal,
+            .maximizePane, .surfaceReview, .surfaceTerminal, .surfaceBrowser, .browserPrint, .browserDevTools, .sendMail
+        ]
+        return commands[chord]?.contains(where: once.contains) == true
+    }
+
     func displayText(for command: WindowsShortcut, send: SendShortcut = .return) -> String? {
         chords(for: command, send: send).first?.displayText
     }

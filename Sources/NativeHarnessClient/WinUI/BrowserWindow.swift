@@ -65,7 +65,8 @@ final class BrowserWindow {
         panel.windowHandle = { [weak self] in self?.window.appWindow.id.value ?? 0 }
         root.children.append(panel.view)
         root.previewKeyDown.addHandler { _, args in
-            guard let args, let press = TaskKeys.terminalPress(args.key.rawValue), WebPageKeys.takeInPanel(press) else { return }
+            guard let args, let press = TaskKeys.terminalPress(args.key.rawValue),
+                  WebPageKeys.takeInPanel(press, isHeld: args.keyStatus.wasKeyDown) else { return }
             args.handled = true
         }
         let scaled = ScaledWindowRoot(root: root) { _ in }

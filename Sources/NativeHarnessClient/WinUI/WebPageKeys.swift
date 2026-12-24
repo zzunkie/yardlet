@@ -24,7 +24,7 @@ enum WebPageKeys {
         if view != nil { return takeInView(message) }
         guard let panel, panel.hasPageKeyboard,
               let press = TaskKeys.terminalPress(Int32(truncatingIfNeeded: message.wParam)) else { return false }
-        if panel.take(press, inPage: true) { return true }
+        if isRepeated(press, in: message) || panel.take(press, inPage: true) { return true }
         if panel.place == .panel, !BrowserPanelCommand.staysInPage(press), windowTakes(press, from: message) { return true }
         if panel.holdsKey(press) { return true }
         if !BrowserPanelCommand.isModifier(press) { panel.typed() }
@@ -39,17 +39,22 @@ enum WebPageKeys {
             close()
             return true
         }
-        return windowTakes(press, from: message)
+        return isRepeated(press, in: message) || windowTakes(press, from: message)
     }
 
     private static func windowTakes(_ press: TerminalKeys.Press, from message: MSG) -> Bool {
         window?(press, UInt64(UInt(bitPattern: GetAncestor(message.hwnd, UINT(GA_ROOT))))) == true
     }
 
-    static func takeInPanel(_ press: TerminalKeys.Press) -> Bool {
-        if let hostPane, hostPane.hasKeyboard { return hostPane.take(press) }
+    private static func isRepeated(_ press: TerminalKeys.Press, in message: MSG) -> Bool {
+        message.lParam & 0x4000_0000 != 0 && TaskKeys.actsOnce(press)
+    }
+
+    static func takeInPanel(_ press: TerminalKeys.Press, isHeld: Bool) -> Bool {
+        let isRepeated = isHeld && TaskKeys.actsOnce(press)
+        if let hostPane, hostPane.hasKeyboard { return isRepeated || hostPane.take(press) }
         guard let panel, panel.hasControlKeyboard else { return false }
-        return panel.take(press, inPage: false)
+        return isRepeated || panel.take(press, inPage: false)
     }
 
     private static func isPage(_ window: HWND?) -> Bool {

@@ -98,6 +98,24 @@ final class WindowsShortcutTests: XCTestCase {
                        .attachSelection)
     }
 
+    func testAHeldKeyClosesOpensOrSplitsOnce() {
+        let table = WindowsShortcutTable.standard
+        for chord in [Chord.letter("W"), Chord(0x73, control: true), .letter("A", shift: true), .letter("N", shift: true),
+                      .letter("D", shift: true), .letter("D", shift: true, alt: true)] {
+            XCTAssertTrue(table.actsOnce(chord), chord.displayText)
+        }
+        for command in [WindowsShortcut.help, .newTab, .togglePinned, .toggleSidebar, .toggleSidePanel, .toggleTerminal, .sendMail] {
+            XCTAssertFalse(table.chords(for: command).isEmpty, command.id)
+            for chord in table.chords(for: command) { XCTAssertTrue(table.actsOnce(chord), chord.displayText) }
+        }
+        for chord in [Chord(0xBB, control: true), Chord(Chord.tab, control: true), Chord(0x25, alt: true)] {
+            XCTAssertFalse(table.actsOnce(chord), chord.displayText)
+        }
+        let chosen = table.assigning(.letter("Q"), to: .archive, send: .return)
+        XCTAssertTrue(chosen.actsOnce(.letter("Q")))
+        XCTAssertFalse(chosen.actsOnce(.letter("A", shift: true)))
+    }
+
     func testAMessageIsSentByTheChosenKey() {
         let table = WindowsShortcutTable.standard.assigning(.letter("Q"), to: .composerSend, send: .return)
         func resolve(_ chord: Chord, _ keys: SendShortcut = .return) -> ComposerReturnKey? {

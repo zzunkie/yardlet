@@ -62,7 +62,7 @@ final class TaskKeys {
             }
             guard let press, !self.isCovered() else { return }
             let focused = args.originalSource as? Control
-            if WebPageKeys.takeInPanel(press) {
+            if WebPageKeys.takeInPanel(press, isHeld: args.keyStatus.wasKeyDown) {
                 args.handled = true
                 return
             }
@@ -72,9 +72,13 @@ final class TaskKeys {
             guard let action = self.action(for: press, typing: focused is TextBox || focused is PasswordBox,
                                            focused: focused) else { return }
             args.handled = true
-            action()
+            if !args.keyStatus.wasKeyDown || !Self.actsOnce(press) { action() }
         }
         followStrayKeyboard(in: element)
+    }
+
+    static func actsOnce(_ press: TerminalKeys.Press) -> Bool {
+        WindowsShortcutPreferences.shared.table.actsOnce(WindowsKeyChord(press))
     }
 
     static func isRecorded(_ press: TerminalKeys.Press) -> Bool {
