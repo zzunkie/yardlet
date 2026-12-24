@@ -242,13 +242,14 @@ enum FilePreviews {
     static func elsewhere(_ url: URL, openPage: (@MainActor (URL) -> Void)?) -> StackPanel {
         var places = places(of: url)
         if let openPage { places.insert((L10n.string("Open in the browser panel"), { openPage(url) }), at: 0) }
-        let stack = StackPanel()
-        stack.spacing = 6
-        for (title, open) in places {
+        let buttons = places.map { title, open in
             let button = ConversationStyle.grayButton(title, action: open)
             button.horizontalAlignment = .center
-            stack.children.append(button)
+            return button
         }
+        let stack = ConversationStyle.row(buttons, spacing: 8)
+        stack.horizontalAlignment = .center
+        stack.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
         return stack
     }
 }
