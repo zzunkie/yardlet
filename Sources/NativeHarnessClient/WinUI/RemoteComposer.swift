@@ -58,6 +58,7 @@ final class RemoteComposer {
         var compact: Compact?
         var acceptsImages: Bool
         var acceptsFiles: Bool
+        var hasConnectors: Bool
 
         struct Compact: Equatable {
             var isAvailable: Bool
@@ -117,6 +118,12 @@ final class RemoteComposer {
             self.write("/")
             self.focus()
             self.showCommands()
+        }
+        attachments.connectors = { [weak self] in
+            self?.taskID.flatMap { self?.model.composerStates[$0]?.connectorList }
+        }
+        attachments.onConnectorSwitch = { [weak self] id, on in
+            self?.act("connector", itemID: id.uuidString, value: on ? "on" : "off")
         }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         card.attachments.child = attachments.chipRow
@@ -233,7 +240,8 @@ final class RemoteComposer {
             queued: model.conversations[taskID]?.queued ?? [], isQueuePaused: state?.queuePaused == true,
             extended: model.composerExtensions,
             compact: model.compactOffer(taskID).map { Shown.Compact(isAvailable: $0.isAvailable, reason: $0.unavailableReason) },
-            acceptsImages: task?.acceptsImages == true, acceptsFiles: task?.acceptsFiles == true)
+            acceptsImages: task?.acceptsImages == true, acceptsFiles: task?.acceptsFiles == true,
+            hasConnectors: state?.connectors != nil)
     }
 
     private func readHostComposer(_ shown: Shown) {
@@ -248,6 +256,7 @@ final class RemoteComposer {
             if readsCommands, let read = await self.model.composerCommands(taskID), self.taskID == taskID {
                 self.commands = read
                 self.showCommands()
+                self.showPlus()
             }
             _ = await self.model.readComposerState(taskID)
         }
@@ -282,7 +291,7 @@ final class RemoteComposer {
             chips.turnOffPlanMode = nil
         }
         attachments.show(policy: shown.inputPolicy)
-        attachments.plusButton.visibility = shown.acceptsAttachments ? .visible : .collapsed
+        showPlus()
         attachments.plusButton.isEnabled = shown.isConnected
         card.leading.children.append(attachments.plusButton)
         if let options {
@@ -401,6 +410,11 @@ final class RemoteComposer {
         guard let taskID else { return }
         log.write("remote queued \(action.rawValue)")
         model.send(.actOnQueued(taskID: taskID, itemID: itemID, action: action))
+    }
+
+    private func showPlus() {
+        let offers = shown.map { $0.acceptsAttachments || $0.hasConnectors || commands?.isEmpty == false } == true
+        attachments.plusButton.visibility = offers ? .visible : .collapsed
     }
 
     private func act(_ action: String, itemID: String? = nil, value: String? = nil) {

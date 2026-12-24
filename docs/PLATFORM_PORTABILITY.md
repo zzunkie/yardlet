@@ -1016,7 +1016,7 @@ DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage")
 adds, sets up, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). A Windows layer for the rest of what `Platform/Portable/` stands in for:
 credential storage for the vault; signing in to a saved account other than the one New task uses; answering the questions Codex asks
 in a message while it works (`request_user_input_async`); and a new task's account and attachments. Until the app is installed with a Start menu shortcut, its notifications carry the
-executable's name. A host's window has no tabs or splits, and its composer no connectors in "+".
+executable's name. A host's window has no tabs or splits.
 
 ## Installing and updating the Windows app
 
