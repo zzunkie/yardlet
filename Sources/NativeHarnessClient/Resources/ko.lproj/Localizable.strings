@@ -689,8 +689,8 @@
 "Stage all" = "모두 스테이지";
 "Unstage all" = "모두 스테이지 해제";
 "Changes have changed. Refresh and review them again." = "변경 내용이 달라졌습니다. 새로고침한 뒤 다시 검토해 주세요.";
-"Unstaged changes and new files in this list will be discarded." = "목록에 있는 미스테이지 변경과 새 파일을 버립니다.";
-"Uncommitted changes" = "미커밋 변경";
+"Unstaged changes and new files in this list will be discarded." = "목록에 있는 스테이징 전 변경 사항과 새 파일을 버립니다.";
+"Uncommitted changes" = "커밋하지 않은 변경 사항";
 "Base branch" = "기준 브랜치";
 "Stop active work before starting a review." = "검토를 시작하기 전에 진행 중인 작업을 멈춰 주세요.";
 "Fast" = "Fast";
@@ -1022,8 +1022,8 @@
 "Bottom" = "아래";
 "Right" = "오른쪽";
 "A shell in the task's folder in the side panel." = "사이드 패널에서 작업 폴더의 셸을 엽니다.";
-"Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message." = "에이전트가 작업의 터미널 탭을 읽을 수 있고 입력은 하지 않습니다. ⌘⇧L로 터미널에서 고른 부분을 메시지에 붙입니다.";
-"Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message." = "에이전트가 작업의 터미널 탭을 읽을 수 있고 입력은 하지 않습니다. Ctrl+Shift+L로 터미널에서 고른 부분을 메시지에 붙입니다.";
+"Agents can read a task's terminal tabs but can't type in them. ⌘⇧L attaches a terminal selection to your message." = "에이전트가 작업의 터미널 탭을 읽을 수 있지만 입력할 수는 없습니다. ⌘⇧L로 터미널에서 고른 부분을 메시지에 붙입니다.";
+"Agents can read a task's terminal tabs but can't type in them. Ctrl+Shift+L attaches a terminal selection to your message." = "에이전트가 작업의 터미널 탭을 읽을 수 있지만 입력할 수는 없습니다. Ctrl+Shift+L로 터미널에서 고른 부분을 메시지에 붙입니다.";
 "Attach Selection to Message" = "선택 영역을 메시지에 붙이기";
 "Paste" = "붙여 넣기";
 "Terminal (%@):" = "터미널(%@):";
@@ -1041,7 +1041,7 @@
 "Resize terminal" = "터미널 크기 조절";
 "Restore split view" = "분할 화면으로 돌아가기";
 "Expand panel" = "패널 확대";
-"Stopped by signal %d" = "시그널 %d로 종료됨";
+"Stopped by signal %d" = "시그널 %d(으)로 종료됨";
 "The selected harness is unavailable. Choose another harness or manage harnesses." = "선택한 하네스를 사용할 수 없습니다. 다른 하네스를 선택하거나 하네스 관리에서 확인하세요.";
 "Draft restored. Review before sending." = "초안을 복원했습니다. 내용을 확인한 후 보내세요.";
 "Drafts could not be restored. Copy your current input before closing." = "초안을 복원하지 못했습니다. 닫기 전에 현재 입력 내용을 복사해 두세요.";
@@ -1074,7 +1074,7 @@
 "File unavailable" = "파일을 열 수 없습니다";
 "Files unavailable" = "파일 목록을 불러올 수 없습니다";
 "No files found" = "파일이 없습니다";
-"File is too large to preview" = "미리 보기에는 파일이 너무 큽니다";
+"File is too large to preview" = "파일이 너무 커서 미리 볼 수 없습니다";
 "Preview unavailable for this file" = "이 파일은 미리 볼 수 없습니다";
 "File list is limited" = "파일 목록의 일부만 표시됩니다";
 "Large file: shown without syntax highlighting or editing" = "파일이 커서 문법 강조와 편집 없이 표시합니다";
@@ -1632,7 +1632,7 @@
 "Couldn't create the worktree: %@" = "워크트리를 만들지 못했습니다: %@";
 "In the worktree of “%@”, %lld Git LFS files stay pointers: their content isn't on this Mac." = "“%@”의 워크트리에서 Git LFS 파일 %lld개는 이 Mac에 내용이 없어 포인터 파일로 남았습니다.";
 "Every worktree name for this task is already taken." = "이 작업에 쓸 워크트리 이름이 모두 이미 쓰이고 있습니다.";
-"Git exited with status %d." = "Git이 상태 %d로 끝났습니다.";
+"Git exited with status %d." = "Git이 종료 코드 %d(으)로 끝났습니다.";
 "Kept the worktree of “%@” because it has uncommitted changes." = "커밋하지 않은 변경 사항이 있어 “%@”의 워크트리를 남겨 두었습니다.";
 "Kept the worktree of “%@” because %@ has commits that aren't on another branch." = "%2$@에 다른 브랜치에 없는 커밋이 있어 “%1$@”의 워크트리를 남겨 두었습니다.";
 "Kept the worktree of “%@” because it has commits that aren't on any branch." = "어느 브랜치에도 없는 커밋이 있어 “%@”의 워크트리를 남겨 두었습니다.";
@@ -1689,7 +1689,7 @@
 "%lld / %lld+ results" = "결과 %lld / %lld+개";
 "A shell command is already running" = "셸 명령이 이미 실행 중입니다";
 "Yardlet is already open with administrator rights, so it can't be brought forward from here. Use its window, or quit it there and open Yardlet again." = "Yardlet이 이미 관리자 권한으로 열려 있어 여기에서는 앞으로 가져올 수 없습니다. 열려 있는 창을 쓰거나, 그 창에서 Yardlet을 종료한 뒤 다시 여세요.";
-"Working directory “%@” does not exist" = "작업 폴더 “%@”가 없습니다";
+"Working directory “%@” does not exist" = "작업 폴더 “%@”이(가) 없습니다";
 "Could not start %@" = "%@을(를) 시작하지 못했습니다";
 "The shell did not become ready within %lld seconds" = "셸이 %lld초 안에 준비되지 않았습니다";
 "The shell exited before it was ready" = "셸이 준비되기 전에 끝났습니다";
@@ -1735,12 +1735,12 @@
 "Couldn't refresh" = "새로고침하지 못함";
 "All" = "전체";
 "No chats" = "채팅 없음";
-"Expand folder" = "폴더 확장";
-"Collapse folder" = "폴더 축소";
+"Expand folder" = "폴더 펼치기";
+"Collapse folder" = "폴더 접기";
 "Current account" = "현재 계정";
 "Harness settings sections" = "하네스 설정 섹션";
 "Use the left and right arrow keys to switch sections." = "왼쪽·오른쪽 화살표 키로 섹션을 전환하세요.";
-"Sent by scheduled task" = "예약된 작업으로 전송됨";
+"Sent by scheduled task" = "예약된 작업에서 보냄";
 "Scheduled task" = "예약된 작업";
 "Scheduled check-in" = "예약된 체크인";
 "Scheduled task: %@" = "예약된 작업: %@";
@@ -1984,7 +1984,7 @@
 "Claude Code compacts this task before its context reaches this size. Default follows Settings › General." = "Claude Code가 이 작업의 컨텍스트가 이 크기에 닿기 전에 압축합니다. 기본값은 설정 › 일반을 따릅니다.";
 "Default (%@)" = "기본값 (%@)";
 "Default (Claude Code)" = "기본값 (Claude Code)";
-"Available when %@ finishes this turn" = "%@가 이번 차례를 마치면 사용할 수 있습니다";
+"Available when %@ finishes this turn" = "%@이(가) 이번 턴을 마치면 사용할 수 있습니다";
 "Available when reconnected" = "다시 연결되면 사용할 수 있습니다";
 "Manage connectors" = "커넥터 관리";
 "Add connectors" = "커넥터 추가";
@@ -2057,7 +2057,7 @@
 "Same Wi-Fi" = "같은 Wi-Fi";
 "Yardlet server" = "Yardlet 서버";
 "Connecting to the Yardlet server…" = "Yardlet 서버에 연결하는 중…";
-"Can't reach the Yardlet server" = "Yardlet 서버에 닿지 않음";
+"Can't reach the Yardlet server" = "Yardlet 서버에 연결할 수 없음";
 "Scan this code with Yardlet on your phone." = "휴대폰의 Yardlet으로 이 QR 코드를 찍으세요.";
 "Get the Android app" = "Android 앱 받기";
 "Works once for 5 minutes · %@ left" = "5분 동안 한 번 쓸 수 있습니다 · %@ 남음";
@@ -2308,7 +2308,7 @@
 "Read other projects' tasks" = "다른 프로젝트의 작업 읽기";
 "List every project's tasks" = "모든 프로젝트의 작업 목록 보기";
 "Create a task in another project" = "다른 프로젝트에 작업 만들기";
-"Run a subagent outside this task's folders" = "이 작업의 폴더 밖에서 하위 에이전트 실행";
+"Run a subagent outside this task's folders" = "이 작업의 폴더 밖에서 서브에이전트 실행";
 "Open a file outside this task's folders?" = "작업 폴더 밖의 파일을 열까요?";
 "Archive %lld tasks" = "작업 %lld개 보관";
 "Archive this task" = "이 작업 보관";
@@ -2423,10 +2423,10 @@
 "Sign in with gh to see checks and reviews." = "gh로 로그인하면 검사와 리뷰가 보입니다.";
 "GitHub rate limit reached." = "GitHub 요청 한도에 도달했습니다.";
 "GitHub didn't answer in time." = "GitHub이 제때 답하지 않았습니다.";
-"gh exited with status %lld." = "gh가 상태 %lld로 끝났습니다.";
+"gh exited with status %lld." = "gh가 종료 코드 %lld(으)로 끝났습니다.";
 "gh could not start." = "gh를 시작할 수 없습니다.";
 "gh gave an answer Yardlet can't read." = "gh가 Yardlet이 읽을 수 없는 답을 주었습니다.";
-"Session details" = "세션 세부정보";
+"Session details" = "세션 세부 정보";
 "Show" = "보기";
 "Reset to defaults" = "기본값으로 재설정";
 "Reorder %@" = "%@ 순서 변경";
@@ -2884,10 +2884,10 @@
 "(Earlier output not shown)" = "(앞 출력은 보이지 않음)";
 "Output unavailable" = "출력을 읽을 수 없음";
 "No output yet" = "아직 출력 없음";
-"This subagent's conversation was not kept." = "이 하위 에이전트의 대화는 남아 있지 않습니다.";
+"This subagent's conversation was not kept." = "이 서브에이전트의 대화는 남아 있지 않습니다.";
 "Background terminal" = "백그라운드 터미널";
 "Changes need a Git repository" = "변경 사항을 보려면 Git 저장소가 필요합니다";
-"None was found for this task, or its folder couldn’t be reached." = "이 작업의 폴더에서 저장소를 찾지 못했거나 폴더에 닿지 못했습니다.";
+"None was found for this task, or its folder couldn’t be reached." = "이 작업의 폴더에서 저장소를 찾지 못했거나 폴더에 접근할 수 없습니다.";
 "All Tasks…" = "모든 작업…";
 "No matching tasks" = "일치하는 작업 없음";
 "Showing in another pane" = "다른 구획에 열려 있음";
@@ -3544,7 +3544,7 @@
 "Personal agent" = "개인 에이전트";
 "This personal agent is not in the chosen account." = "선택한 계정에는 이 개인 에이전트가 없습니다.";
 "Loading personal agents…" = "개인 에이전트를 불러오는 중…";
-"Create your dot in ChatGPT, then refresh here." = "ChatGPT에서 Dots를 만든 뒤 새로고침해 주세요.";
+"Create your dot in ChatGPT, then refresh here." = "ChatGPT에서 Dot을 만든 뒤 새로고침해 주세요.";
 "Open Accounts" = "계정 설정 열기";
 "Read-only conversation" = "읽기 전용 대화";
 "Refresh conversation" = "대화 새로고침";
@@ -3637,7 +3637,7 @@
 "Insert a row" = "행 추가";
 "New value" = "새 값";
 "Operation" = "작업";
-"Request from your dot" = "dot의 요청";
+"Request from your dot" = "Dot의 요청";
 "Row" = "행";
 "Send the same answer again" = "같은 답변 다시 보내기";
 "Sending your answer…" = "답변을 보내는 중…";
@@ -3657,10 +3657,10 @@
 "This request needs verification on your device. Yardlet can't complete it." = "기기에서 본인 확인이 필요한 요청입니다. Yardlet에서는 완료할 수 없습니다.";
 "This request opens a sign-in or web page. Yardlet doesn't open it from here." = "로그인이나 웹 페이지를 여는 요청입니다. Yardlet은 여기서 열지 않습니다.";
 "This request sets up a payment method. Yardlet can't complete it." = "결제 수단을 등록하는 요청입니다. Yardlet에서는 완료할 수 없습니다.";
-"This request signs in to a site in your dot's browser. Yardlet can't complete it." = "dot의 브라우저에서 사이트에 로그인하는 요청입니다. Yardlet에서는 완료할 수 없습니다.";
+"This request signs in to a site in your dot's browser. Yardlet can't complete it." = "Dot의 브라우저에서 사이트에 로그인하는 요청입니다. Yardlet에서는 완료할 수 없습니다.";
 "Update a value" = "값 변경";
 "Yardlet can't answer this kind of request yet." = "Yardlet에서는 아직 이런 요청에 답할 수 없습니다.";
-"Yardlet can't confirm what this change would do, so it can't be allowed here. You can deny it, or open the dot on the web." = "이 변경이 무엇을 바꾸는지 확인할 수 없어 여기서는 허용할 수 없습니다. 거부하거나 웹에서 dot을 열어 확인하세요.";
+"Yardlet can't confirm what this change would do, so it can't be allowed here. You can deny it, or open the dot on the web." = "이 변경이 무엇을 바꾸는지 확인할 수 없어 여기서는 허용할 수 없습니다. 거부하거나 웹에서 Dot을 열어 확인하세요.";
 "Yardlet couldn't record this answer, so it was not sent." = "답변 기록을 저장하지 못해 보내지 않았습니다.";
 "An answer to a question that is no longer shown could not be confirmed. It may already have arrived." = "더 이상 보이지 않는 질문에 보낸 답변이 전달됐는지 확인하지 못했습니다. 이미 전달됐을 수 있습니다.";
 "A saved answer to a question could not be read. Keep it as a backup to answer questions again." = "저장된 질문 답변을 읽지 못했습니다. 백업으로 보관하면 다시 질문에 답할 수 있습니다.";
@@ -4059,7 +4059,7 @@
 "Calendar" = "캘린더";
 "Shows the calendars of accounts connected in Connectors beside your tasks." = "커넥터에 연결한 계정의 캘린더를 작업 옆에 보여 줍니다.";
 "All day" = "종일";
-"Not replied" = "답장 전";
+"Not replied" = "응답 전";
 "Open the scheduled task" = "예약된 작업 열기";
 "(No title)" = "(제목 없음)";
 "Reading the calendar…" = "캘린더를 읽는 중…";
@@ -4242,7 +4242,7 @@
 "Clear and assign" = "기존 키를 비우고 지정";
 "Close command palette" = "명령어 팔레트 닫기";
 "Complete selection" = "선택 항목 완성";
-"Composer" = "작성창";
+"Composer" = "입력창";
 "Cut" = "잘라내기";
 "Dialog" = "대화상자";
 "Dialog or menu" = "대화상자 또는 메뉴";
@@ -4400,7 +4400,7 @@
 "Agents sign in with what is saved here in the browser panel, without seeing the passwords." = "에이전트가 여기 저장된 로그인 정보로 브라우저 패널에서 로그인합니다. 비밀번호는 에이전트에게 보이지 않습니다.";
 "Offers to save them from forms you send in the browser panel, and fills them there for you. Agents can't fill a card." = "브라우저 패널에서 보낸 양식의 주소와 카드를 저장할지 묻고, 다음에 그곳에서 대신 채워 줍니다. 에이전트는 카드를 채우지 못합니다.";
 "Macs on your account" = "내 계정의 Mac";
-"Confirm %@ on the other Mac or on a phone already connected to it." = "상대 Mac이나 이미 연결된 휴대폰에서 숫자 %@을 확인하고 연결을 허용하세요.";
+"Confirm %@ on the other Mac or on a phone already connected to it." = "상대 Mac이나 이미 연결된 휴대폰에서 숫자 %@을(를) 확인하고 연결을 허용하세요.";
 "Couldn’t load the Macs on your account. Try refreshing." = "계정의 Mac 목록을 불러오지 못했습니다. 새로고침해 보세요.";
 "The connection request expired. Try again." = "연결 요청이 만료되었습니다. 다시 시도하세요.";
 "Use a connection link" = "연결 링크 사용";
@@ -4743,7 +4743,7 @@
 "Computers on your account" = "내 계정의 컴퓨터";
 "No more computers to connect on this account." = "이 계정에서 새로 연결할 컴퓨터가 없습니다.";
 "Couldn't load the computers on your account. Try refreshing." = "계정의 컴퓨터 목록을 불러오지 못했습니다. 새로고침해 보세요.";
-"Confirm %@ on the other computer or on a phone already connected to it." = "상대 컴퓨터나 이미 연결된 휴대폰에서 숫자 %@을 확인하고 연결을 허용하세요.";
+"Confirm %@ on the other computer or on a phone already connected to it." = "상대 컴퓨터나 이미 연결된 휴대폰에서 숫자 %@을(를) 확인하고 연결을 허용하세요.";
 "Check that both computers are signed in to the same Yardlet account." = "두 컴퓨터가 같은 Yardlet 계정에 로그인되어 있는지 확인하세요.";
 "Connect to %@" = "%@에 연결";
 "%@ has used 100%% of its plan limit. Resets %@." = "%@ 계정이 요금제 한도를 100%% 사용했습니다. %@에 초기화됩니다.";
