@@ -42,7 +42,7 @@ final class ConversationFindBar {
         SidebarStyle.columns(top, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         glass.verticalAlignment = .center
         top.children.append(glass)
-        searching.visibility = .collapsed
+        ConnectorSetupParts.show(searching, when: false)
         try? AutomationProperties.setName(searching, L10n.string("Searching"))
         top.children.append(searching)
         SidebarStyle.styleSearch(field, cornerRadius: 6, fill: WindowsTheme.elevated)
@@ -148,7 +148,7 @@ final class ConversationFindBar {
         view.visibility = isPresented ? .visible : .collapsed
         if field.text != query { field.text = query }
         glass.visibility = isSearching ? .collapsed : .visible
-        searching.visibility = isSearching ? .visible : .collapsed
+        ConnectorSetupParts.show(searching, when: isSearching)
         results.visibility = find.normalizedQuery.isEmpty ? .collapsed : .visible
         if status.text != words { status.text = words }
         previous.isEnabled = hasMatches

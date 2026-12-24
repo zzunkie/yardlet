@@ -239,6 +239,7 @@ enum ConnectorSetupParts {
 
     static func show(_ element: UIElement, when isShown: Bool) {
         element.visibility = isShown ? .visible : .collapsed
+        (element as? ProgressRing)?.isActive = isShown
     }
 
     static func check(_ title: String, isOn: Bool, name: String? = nil,

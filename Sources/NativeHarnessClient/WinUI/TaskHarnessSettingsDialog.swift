@@ -13,7 +13,7 @@ final class TaskHarnessSettingsDialog {
     private let log: QAEventLog
     private let source: HarnessSettingsSource
     private let dialog = ContentDialog()
-    private let progress = Border()
+    private let progress = ConversationStyle.spinner(size: 14)
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh capabilities"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
     private let sections = StackPanel()
@@ -114,8 +114,6 @@ final class TaskHarnessSettingsDialog {
         words.children.append(place)
         try? Grid.setColumn(words, 1)
         header.children.append(words)
-        progress.child = ConversationStyle.spinner(size: 14)
-        progress.verticalAlignment = .center
         try? Grid.setColumn(progress, 2)
         header.children.append(progress)
         refresh.click.addHandler { [weak self] _, _ in
@@ -142,7 +140,7 @@ final class TaskHarnessSettingsDialog {
 
     private func draw() {
         let visible = content.section(named: section.rawValue)
-        progress.visibility = content.isLoading ? .visible : .collapsed
+        ConnectorSetupParts.show(progress, when: content.isLoading)
         drawSections(Sections(all: content.sections, shown: visible))
         drawPage(visible)
         drawMessages()

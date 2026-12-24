@@ -67,6 +67,7 @@ final class MailComposePane {
     private let close: Button
     private let send: Button
     private let strip = Border()
+    private let sending = ConversationStyle.spinner()
     private let undo: HyperlinkButton
     private let failure = ConnectorSetupParts.problem()
     private let form = Grid()
@@ -124,7 +125,7 @@ final class MailComposePane {
         strip.borderBrush = WindowsTheme.separator.brush
         strip.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
         strip.child = ConnectorSetupParts.ending(ConnectorSetupParts.line(spacing: 8, [
-            ConversationStyle.spinner(),
+            sending,
             ComposerParts.label(L10n.string("Sending…"), size: 12.5, color: WindowsTheme.text, weight: 400)
         ]), [undo])
         strip.visibility = .collapsed
@@ -271,6 +272,7 @@ final class MailComposePane {
         if old == nil || old?.composition.attachments != composition.attachments
             || old?.composition.forwardedMessageID != composition.forwardedMessageID { showAttachments(composition) }
         ConnectorSetupParts.show(strip, when: next.isGoing)
+        sending.isActive = next.isGoing
         ConnectorSetupParts.show(undo, when: next.isWaiting)
         ConnectorSetupParts.show(next.failure, in: failure)
         for button in [attach, discard, close, send, addBcc] + removers { ConnectorSetupParts.enable(button, !next.isGoing) }

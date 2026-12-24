@@ -195,7 +195,6 @@ final class RemoteNewTaskPane {
             self.form?.worktree = self.worktree.isChecked == true
         }
 
-        starting.isActive = true
         starting.minWidth = 0
         starting.minHeight = 0
         starting.width = 14
@@ -439,7 +438,7 @@ final class RemoteNewTaskPane {
         if controls.extended {
             for control in chips.trailing(controls.options) { card.trailing.children.append(control) }
         }
-        starting.visibility = controls.isStarting ? .visible : .collapsed
+        ConnectorSetupParts.show(starting, when: controls.isStarting)
         card.trailing.children.append(starting)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: controls.extended ? chips.modelLabel : nil)

@@ -150,7 +150,7 @@ enum ConversationWorkLines {
         let thumbnails = ConversationImages.thumbnails(face.pictures)
         thumbnails?.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
         return .init(label: labels, name: face.title.text, beside: thumbnails) { open in
-            spinner.visibility = face.phase == .running && !open ? .visible : .collapsed
+            ConnectorSetupParts.show(spinner, when: face.phase == .running && !open)
             caret.glyph = open ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
             for subject in subjects { subject.foreground = ConversationStyle.brush(open ? .primary : .secondary) }
             thumbnails?.visibility = open ? .collapsed : .visible

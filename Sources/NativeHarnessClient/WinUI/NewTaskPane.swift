@@ -210,7 +210,6 @@ final class NewTaskPane {
         accountLine.visibility = .collapsed
         card.extras.children.append(accountLine)
 
-        starting.isActive = true
         starting.minWidth = 0
         starting.minHeight = 0
         starting.width = 14
@@ -657,7 +656,7 @@ final class NewTaskPane {
         if let options { for control in chips.leading(options) { card.leading.children.append(control) } }
         card.trailing.children.clear()
         if let options { for control in chips.trailing(options) { card.trailing.children.append(control) } }
-        starting.visibility = draft.isCreating ? .visible : .collapsed
+        ConnectorSetupParts.show(starting, when: draft.isCreating)
         card.trailing.children.append(starting)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: chips.modelLabel)

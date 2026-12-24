@@ -111,7 +111,7 @@ final class TaskAccountDialog {
             }
         }
         refresh.isEnabled = !state.isChecking
-        loading.visibility = state.isLoading ? .visible : .collapsed
+        ConnectorSetupParts.show(loading, when: state.isLoading)
         Self.show(state.problem, in: problem)
         report.visibility = isLocal ? problem.visibility : .collapsed
         Self.show(state.empty, in: empty)

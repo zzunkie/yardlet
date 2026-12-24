@@ -159,7 +159,7 @@ final class CLIUpdateEntry {
     private let newerWords = SettingsGroup.text("")
     private let useButton: Button
     private let checkButton: Button
-    private let progress = Border()
+    private let progress = ConversationStyle.spinner()
 
     init(_ harness: HarnessKind, check: @escaping @MainActor () -> Void, useNewest: @escaping @MainActor () -> Void) {
         self.harness = harness
@@ -184,7 +184,6 @@ final class CLIUpdateEntry {
         words.children.append(newer)
         try? Grid.setColumn(words, 1)
         view.children.append(words)
-        progress.child = ConversationStyle.spinner()
         progress.verticalAlignment = .top
         progress.margin = Thickness(left: 0, top: 5, right: 0, bottom: 0)
         try? Grid.setColumn(progress, 2)
@@ -207,7 +206,7 @@ final class CLIUpdateEntry {
             try? AutomationProperties.setName(
                 useButton, L10n.format("Use %1$@ %2$@", harness.displayName, state.newerVersion ?? ""))
         }
-        progress.visibility = state.isWorking ? .visible : .collapsed
+        ConnectorSetupParts.show(progress, when: state.isWorking)
         useButton.isEnabled = !state.isWorking && isEditable
         checkButton.isEnabled = !state.isWorking && isEditable
     }
