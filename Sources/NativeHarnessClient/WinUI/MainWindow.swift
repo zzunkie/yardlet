@@ -8,6 +8,8 @@ import YardletRemote
 
 @MainActor
 final class MainWindow {
+    let splits: SplitStore
+    private let windows: MainWindows
     private let model: AppModel
     private let directory: RemoteHostDirectory
     private let log = QAEventLog.shared
@@ -15,7 +17,7 @@ final class MainWindow {
     private let root = Grid()
     private let content = Border()
     private var sidebar: TaskSidebar?
-    private lazy var actions = TaskActions(source: .local(model), log: log, host: { [weak self] in self?.root },
+    private lazy var actions = TaskActions(source: .local(model), splits: splits, log: log, host: { [weak self] in self?.root },
                                            windowHandle: { [weak self] in self?.windowHandle ?? 0 })
     private var header: TaskHeader?
     private var chrome: WindowChrome?
@@ -23,7 +25,6 @@ final class MainWindow {
     private let history = HistoryButtons()
     private lazy var drag = TaskDrag(root: root, log: log)
     private var activityButton: ActivityButton?
-    private var externalAgentApprovals: ExternalAgentApprovals?
     private var tabsGeneration = 0
     private var showsTabs = false
     private var shownItem: WindowItem?
@@ -32,25 +33,21 @@ final class MainWindow {
     private var keys: TaskKeys?
     private lazy var palette = CommandPalettePane(log: log)
     private var splitter: SidebarSplitter?
-    private lazy var placement = WindowPlacement(window: window, key: DesktopWindowPlacement.mainWindowKey,
-                                                 keepsPosition: true)
+    private lazy var placement = WindowPlacement(window: window, key: windows.placementKey(of: splits), keepsPosition: true)
     private let conversations: TaskConversations
     private lazy var panes = SplitTaskPanes(makeSurface: { [unowned self] in self.makeSurface() },
                                             makeHeader: { [unowned self] in self.makeHeader() })
     private var surface: TaskSurfacePane { panes.current }
-    private lazy var splitTitle = SplitTitle(menu: actions.splitMenu { [weak self] in self?.model.splits.activeSplit })
+    private lazy var splitTitle = SplitTitle(menu: actions.splitMenu { [splits] in splits.activeSplit })
     private var pullRequestSession: SessionRecord?
     private var newTask: NewTaskPane?
     private var homeWorkspace: HomeWorkspace?
     private let signIn: HarnessSignIn
     private var importPane: ImportConversationPane?
     private var appImport: OtherAppImportPane?
-    private var hostWindows: [String: RemoteHostWindow] = [:]
     private var hostDetails: [String: RemoteHostDetail] = [:]
-    private var hostDrafts: [String: RemoteComposerDrafts] = [:]
     private var hostActions: [String: TaskActions] = [:]
     private var shownHost: String?
-    private var hostsGeneration = 0
     private var shownReviewID: UUID?
     private let hostFrame = Grid()
     private let hostContent = Border()
@@ -88,30 +85,30 @@ final class MainWindow {
     private var shownPanel: TaskSidePanel? {
         shown == .task ? surface.sidePanel : showsHomeWorkspace ? homeWorkspace?.sidePanel : nil
     }
-    private let windowID = UUID()
+    private var windowID: UUID { splits.id }
     private let activity = WindowActivity()
     private var isSeen = true
-    private var hasSavedForQuit = false
-    var onTrayPreferenceChange: () -> Void = {}
-    var onOfferUpdate: () -> Void = {}
-    var onRestart: () -> Void = {}
+    private(set) var isEnded = false
+    private var signInQuestion: ContentDialog?
+    private var isFront: Bool { splits === model.splits }
 
-    init(model: AppModel, directory: RemoteHostDirectory, updater: WindowsUpdater? = nil) {
-        self.model = model
-        self.directory = directory
-        self.updater = updater
-        signIn = HarnessSignIn(model: model)
-        agents = Self.makeAgents(model)
-        conversations = TaskConversations(model: model, log: QAEventLog.shared)
+    init(_ splits: SplitStore, in windows: MainWindows) {
+        self.splits = splits
+        self.windows = windows
+        model = windows.model
+        directory = windows.directory
+        updater = windows.updater
+        signIn = windows.signIn
+        conversations = windows.conversations
+        agents = Self.makeAgents(windows.model, splits: splits)
     }
 
     func open() {
         model.setShowsTasks(true, inWindow: windowID)
-        directory.openHostWindow = { [weak self] in self?.openHost($0) }
         placement.restore()
-        window.closed.addHandler { [weak self] _, _ in self?.saveBeforeQuit() }
+        window.closed.addHandler { [weak self] _, _ in self?.closed() }
 
-        let newTask = NewTaskPane(model: model, log: log, signIn: signIn) { [weak self] in self?.windowHandle ?? 0 }
+        let newTask = NewTaskPane(model: model, splits: splits, log: log, signIn: signIn) { [weak self] in self?.windowHandle ?? 0 }
         newTask.onStarted = { [weak self] in self?.showSelectedTask() }
         newTask.onOpenTask = { [weak self] id in self?.show(.task(id)) }
         newTask.onOpenSchedule = { [weak self] id in self?.showSchedule(id) }
@@ -156,9 +153,12 @@ final class MainWindow {
         let hosts = SidebarHostSource(
             directory: directory, localName: ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows",
             actions: { [weak self] hostID in self?.hostTaskActions(hostID) })
-        let sidebar = TaskSidebar(source: .local(model), actions: actions, account: accountSource(), hosts: hosts,
-                                  agents: makeAgentRows())
-        sidebar.onChoose = { [weak self] place in self?.show(place) }
+        let sidebar = TaskSidebar(source: .local(model), splits: splits, actions: actions, account: accountSource(),
+                                  hosts: hosts, agents: makeAgentRows())
+        sidebar.onChoose = { [weak self] place in
+            self?.comeToFront()
+            self?.show(place)
+        }
         actions.onNewNestedTask = { [weak self] session in
             guard let self else { return }
             self.model.startNestedDraft(under: session)
@@ -186,15 +186,9 @@ final class MainWindow {
         sidebar.hostEvents = SidebarHostEvents(
             newTask: { [weak self] host in self?.showNewTask(on: host) },
             newTaskInProject: { [weak self] hostID, folder in self?.showRemoteNewTask(hostID, folder: folder) },
-            openWindow: { [weak self] hostID in self?.openHost(hostID) },
-            openSettings: { [weak self] hostID in
-                self?.openHost(hostID)
-                self?.hostWindows[hostID]?.showSettings()
-            },
-            openArchived: { [weak self] hostID in
-                self?.openHost(hostID)
-                self?.hostWindows[hostID]?.showArchived()
-            },
+            openWindow: { [weak self] hostID in self?.windows.openHost(hostID) },
+            openSettings: { [weak self] hostID in self?.windows.openHost(hostID)?.showSettings() },
+            openArchived: { [weak self] hostID in self?.windows.openHost(hostID)?.showArchived() },
             remove: { [weak self] hostID in self?.confirmRemoval(of: hostID) },
             settings: { [weak self] in self?.showSettings() },
             connectAnother: { [weak self] in self?.showSettings(connecting: true) })
@@ -220,7 +214,7 @@ final class MainWindow {
         content.child = chrome.surface
         let splitter = SidebarSplitter(root: root, sidebar: sidebar.view, content: content, chrome: chrome)
         self.splitter = splitter
-        let keys = TaskKeys(source: .local(model), sidebar: sidebar, splitter: splitter, actions: actions)
+        let keys = TaskKeys(source: .local(model), splits: splits, sidebar: sidebar, splitter: splitter, actions: actions)
         keys.shown = { [weak self] in
             guard let self else { return (.home, nil) }
             let session = self.shown == .task ? self.selectedSession : nil
@@ -303,20 +297,14 @@ final class MainWindow {
             case .newTask, .agent, .other: return false
             }
         }
-        WebPageKeys.window = { [weak keys] press in keys?.take(press) ?? false }
         self.keys = keys
-        WindowsAgentToolService.shared.confirmsSignIn = { [weak self] in await self?.confirmConnectorSignIn($0) ?? false }
-        externalAgentApprovals = WindowsAgentToolService.shared.externalAgents.map { bridge in
-            ExternalAgentApprovals(bridge: bridge) { [weak self] in self?.root }
-        }
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
         chrome.frame(window, title: YardletProduct.name, sidebar: sidebar.view, sidebarButton: bell.view, content: root,
                      keys: keys)
         window.activated.addHandler { [weak self] _, args in
-            guard let self else { return }
-            self.model.resourceMonitor.setApplicationActive(args?.windowActivationState != .deactivated)
-            self.model.pullRequests.setApplicationActive(args?.windowActivationState != .deactivated)
+            guard let self, !self.isEnded else { return }
+            self.windows.activityChanged(of: self, isActive: args?.windowActivationState != .deactivated)
             self.panes.windowChanged(isActive: args?.windowActivationState != .deactivated)
             self.activity.note(isActive: args?.windowActivationState != .deactivated)
             if args?.windowActivationState == .deactivated { self.drag.stop() }
@@ -326,25 +314,24 @@ final class MainWindow {
         }
         QABackground.open(window)
         placement.finishOpening()
+    }
 
-        Task {
-            let newestRuntimes = Task { await model.runtimeSelections.findNewest() }
-            await model.restoreIndex()
-            log.write("tasks: \(model.store.sessions.count)")
-            model.startPullRequestLookups()
-            model.startBackgroundWork(afterFinding: newestRuntimes)
-            followRevealRequests()
-            followReviewRequests()
-            followMail()
-            followCalendar()
-            followAgents()
-            followPairedHosts()
-            followTabs()
-            if shown != .other { showItem(model.splits.selection) }
-        }
+    func follow() {
+        followRevealRequests()
+        followReviewRequests()
+        followMail()
+        followCalendar()
+        followAgents()
+        followTabs()
+        if shown != .other { showItem(splits.selection) }
+    }
+
+    private func comeToFront() {
+        if !isEnded { windows.use(self) }
     }
 
     private func show(_ place: SidebarPlace) {
+        guard !isEnded else { return }
         switch place {
         case .home:
             showHome()
@@ -357,8 +344,8 @@ final class MainWindow {
         case let .split(id):
             leaveRemote()
             stopPicker()
-            model.splits.activate(.split(id))
-            showItem(model.splits.selection)
+            splits.activate(.split(id))
+            showItem(splits.selection)
         case let .remoteTask(hostID, id):
             showRemoteTask(hostID, id: id)
         case .settings:
@@ -408,7 +395,7 @@ final class MainWindow {
     }
 
     private func showItem(_ item: WindowItem) {
-        guard item != shownItem else { return }
+        guard !isEnded, item != shownItem else { return }
         switch item {
         case let .session(id): show(.task(id))
         case let .remoteTask(ref) where hostDetail(ref.hostID) != nil: showRemoteTask(ref.hostID, id: ref.taskID)
@@ -422,19 +409,24 @@ final class MainWindow {
         tabRow.actions = WindowTabRow.Actions(
             select: { [weak self] item in
                 guard let self else { return }
-                self.model.splits.selectTab(item)
-                self.showItem(self.model.splits.selection)
+                self.comeToFront()
+                self.splits.selectTab(item)
+                self.showItem(self.splits.selection)
             },
             close: { [weak self] in self?.closeTab($0) },
-            closeOthers: { [weak self] in self?.model.splits.closeOtherTabs(than: $0) },
-            closeToRight: { [weak self] in self?.model.splits.closeTabs(toTheRightOf: $0) },
-            togglePin: { [weak self] in self?.model.splits.togglePinTab($0) },
-            move: { [weak self] in self?.model.splits.moveTab($0, before: $1) },
+            closeOthers: { [weak self] in self?.splits.closeOtherTabs(than: $0) },
+            closeToRight: { [weak self] in self?.splits.closeTabs(toTheRightOf: $0) },
+            togglePin: { [weak self] in self?.splits.togglePinTab($0) },
+            move: { [weak self] in self?.splits.moveTab($0, before: $1) },
             reopenClosed: { [weak self] in self?.reopenClosedTab() },
-            newTab: { [weak self] in self?.showHome() })
+            newTab: { [weak self] in
+                self?.comeToFront()
+                self?.showHome()
+            })
     }
 
     private func followTabs() {
+        guard !isEnded else { return }
         tabsGeneration += 1
         let generation = tabsGeneration
         let (drawing, isShown, selection, split, name, visits) = withObservationTracking { readTabs() } onChange: { [weak self] in
@@ -459,7 +451,7 @@ final class MainWindow {
         }
     }
 
-    private var isShowingTab: Bool { shown != .other && model.splits.selection != .home }
+    private var isShowingTab: Bool { shown != .other && splits.selection != .home }
 
     private func splitName(_ split: SplitGroup) -> String {
         split.customName ?? split.panes.compactMap { pane in
@@ -469,12 +461,12 @@ final class MainWindow {
     }
 
     private var activeSplit: SplitTaskPanes.Drawing? {
-        model.splits.activeSplit.map { SplitTaskPanes.Drawing(split: $0, maximized: model.splits.maximizedPane?.id) }
+        splits.activeSplit.map { SplitTaskPanes.Drawing(split: $0, maximized: splits.maximizedPane?.id) }
     }
 
     private func readTabs() -> (drawing: WindowTabRow.Drawing, isShown: Bool, selection: WindowItem,
                                 split: SplitTaskPanes.Drawing?, splitName: String?, history: HistoryButtons.State) {
-        let splits = model.splits, selection = splits.selection, isShowingTab = isShowingTab, split = activeSplit
+        let splits = splits, selection = splits.selection, isShowingTab = isShowingTab, split = activeSplit
         let history = HistoryButtons.State(canGoBack: shown == .other || splits.canGoBack, canGoForward: splits.canGoForward)
         for ref in splits.tabs.compactMap(\.remoteTask) + splits.splits.flatMap(\.remoteTasks) {
             let sessions = directory.sidebarHost(ref.hostID)?.sidebar.sessions
@@ -500,28 +492,28 @@ final class MainWindow {
 
     private func goBack() {
         if shown != .other {
-            guard model.splits.canGoBack else { return }
-            model.splits.goBack()
+            guard splits.canGoBack else { return }
+            splits.goBack()
         }
         followPanes()
     }
 
     private func goForward() {
-        guard model.splits.canGoForward else { return }
-        model.splits.goForward()
+        guard splits.canGoForward else { return }
+        splits.goForward()
         followPanes()
     }
 
     private func connectPanes() {
-        panes.area.onResize = { [weak self] path, fractions in self?.model.splits.resize(at: path, fractions: fractions) }
+        panes.area.onResize = { [weak self] path, fractions in self?.splits.resize(at: path, fractions: fractions) }
         panes.onFocus = { [weak self] id in
-            self?.model.splits.focusPane(id)
+            self?.splits.focusPane(id)
             self?.followPanes()
         }
         panes.makeGuest = { [weak self] in self?.makeGuest($0) }
         panes.onClose = { [weak self] in self?.closePane($0) }
         panes.onToggleMaximized = { [weak self] id in
-            self?.model.splits.focusPane(id)
+            self?.splits.focusPane(id)
             self?.toggleMaximizedPane()
         }
     }
@@ -537,7 +529,7 @@ final class MainWindow {
         setBody(panes.area.view)
         panes.show(drawing, newTask: newTask.view)
         shown = focused.agent != nil ? .agent : focused.remote != nil ? .remote : focused.isEmpty ? .newTask : .task
-        shownItem = model.splits.selection
+        shownItem = splits.selection
         sidebar?.choose(focused.agent.map(SidebarPlace.personalAgent)
             ?? focused.remote.map { .remoteTask($0.hostID, $0.taskID) } ?? .split(drawing.split.id))
         model.pullRequests.show(model.pullRequestTargets())
@@ -572,7 +564,7 @@ final class MainWindow {
 
     private func followPanes() {
         shownItem = nil
-        showItem(model.splits.selection)
+        showItem(splits.selection)
     }
 
     private func focusShownPane() {
@@ -598,67 +590,67 @@ final class MainWindow {
 
     private func splitPane(_ direction: SplitDirection) {
         guard canSplit(direction) else { return }
-        model.splits.split(direction, pinned: selectedSession?.isPinned ?? false)
+        splits.split(direction, pinned: selectedSession?.isPinned ?? false)
         followPanes()
         focusShownPane()
     }
 
     private func closePane(_ id: UUID? = nil) {
-        guard showsTasks, model.splits.canClosePane else { return }
-        model.splits.closePane(id)
+        guard showsTasks, splits.canClosePane else { return }
+        splits.closePane(id)
         followPanes()
         focusShownPane()
     }
 
     private func toggleMaximizedPane() {
-        guard showsTasks, model.splits.activeSplit != nil else { return }
-        model.splits.toggleMaximizedPane()
+        guard showsTasks, splits.activeSplit != nil else { return }
+        splits.toggleMaximizedPane()
         followPanes()
         focusShownPane()
     }
 
     private func movePaneFocus(_ direction: PaneFocusDirection) {
-        guard showsTasks, model.splits.activeSplit != nil else { return }
-        model.splits.moveFocus(direction)
+        guard showsTasks, splits.activeSplit != nil else { return }
+        splits.moveFocus(direction)
         followPanes()
         focusShownPane()
     }
 
     private func canOpenInSplitView(_ id: UUID) -> Bool {
-        switch model.splits.selection {
+        switch splits.selection {
         case .home: true
         case let .session(current): current != id && canSplit(.right)
-        case .split: model.splits.activeSplit?.pane(hosting: id) != nil || canSplit(.right)
+        case .split: splits.activeSplit?.pane(hosting: id) != nil || canSplit(.right)
         case .personalAgent, .remoteTask: canSplit(.right)
         }
     }
 
     private func canOpenInSplitView(_ ref: RemoteTaskRef) -> Bool {
-        switch model.splits.selection {
+        switch splits.selection {
         case .home: true
         case let .remoteTask(current): current != ref && canSplit(.right)
-        case .split: model.splits.activeSplit?.pane(hostingRemote: ref) != nil || canSplit(.right)
+        case .split: splits.activeSplit?.pane(hostingRemote: ref) != nil || canSplit(.right)
         case .session, .personalAgent: canSplit(.right)
         }
     }
 
     private func openInSplitView(_ ref: RemoteTaskRef) {
         guard canOpenInSplitView(ref) else { return }
-        guard model.splits.openRemoteInSplitView(ref) else { return show(.remoteTask(ref.hostID, ref.taskID)) }
+        guard splits.openRemoteInSplitView(ref) else { return show(.remoteTask(ref.hostID, ref.taskID)) }
         followPanes()
         focusShownPane()
     }
 
     private func canOpenAgentInSplitView() -> Bool {
-        switch model.splits.selection {
+        switch splits.selection {
         case .home, .personalAgent, .remoteTask: false
         case .session: canSplit(.right)
-        case .split: isShowingTab && model.splits.activeSplit?.agent != nil || canSplit(.right)
+        case .split: isShowingTab && splits.activeSplit?.agent != nil || canSplit(.right)
         }
     }
 
     private func openInSplitView(_ agent: PersonalAgentIdentity) {
-        guard canOpenAgentInSplitView(), model.splits.openPersonalAgentInSplitView(agent) else {
+        guard canOpenAgentInSplitView(), splits.openPersonalAgentInSplitView(agent) else {
             return show(.personalAgent(agent))
         }
         followPanes()
@@ -667,8 +659,8 @@ final class MainWindow {
 
     private func openInSplitView(_ id: UUID) {
         guard canOpenInSplitView(id) else { return }
-        guard model.splits.selection != .home else { return show(.task(id)) }
-        guard model.splits.openInSplitView(id, pinned: selectedSession?.isPinned ?? false) else { return }
+        guard splits.selection != .home else { return show(.task(id)) }
+        guard splits.openInSplitView(id, pinned: selectedSession?.isPinned ?? false) else { return }
         followPanes()
         focusShownPane()
     }
@@ -677,8 +669,8 @@ final class MainWindow {
         var commands = SplitCommandItems()
         commands.canSplit = { [weak self] in self?.canSplit($0) ?? false }
         commands.split = { [weak self] in self?.splitPane($0) }
-        guard showsTasks, let split = model.splits.activeSplit else { return commands }
-        let actions = actions, splits = model.splits, members = actions.members(of: split)
+        guard showsTasks, let split = splits.activeSplit else { return commands }
+        let actions = actions, splits = splits, members = actions.members(of: split)
         commands.active = split
         commands.name = splitName(split)
         commands.isMaximized = splits.maximizedPane != nil
@@ -706,7 +698,7 @@ final class MainWindow {
     private func dropGeometry() -> WindowDropGeometry {
         var geometry = WindowDropGeometry()
         if showsTabs { geometry.windowTabs = tabRow.dropStrip(in: root) }
-        guard shown != .other, model.splits.selection != .home else { return geometry }
+        guard shown != .other, splits.selection != .home else { return geometry }
         if isSplitShown {
             geometry.panes = panes.dropPanes(in: root)
         } else if let body = chrome?.body, let frame = TaskDrag.frame(of: body, in: root) {
@@ -719,12 +711,12 @@ final class MainWindow {
         guard let task = subject.task, model.store.sessions.contains(where: { $0.id == task }) else { return }
         switch place {
         case let .window(.windowTabs(index)):
-            model.splits.openInOwnTab(task, before: geometry.windowTabs?.id(before: index) as? WindowItem)
+            splits.openInOwnTab(task, before: geometry.windowTabs?.id(before: index) as? WindowItem)
         case let .window(.pane(pane, direction)):
-            model.splits.place(task, beside: pane, direction: direction, pinned: selectedSession?.isPinned ?? false)
-        case let .window(.swapPane(pane)): model.splits.swap(task, withPane: pane)
+            splits.place(task, beside: pane, direction: direction, pinned: selectedSession?.isPinned ?? false)
+        case let .window(.swapPane(pane)): splits.swap(task, withPane: pane)
         case .window(.panelTabs), .railCard: return
-        case let .split(id): model.splits.add(task, to: id)
+        case let .split(id): splits.add(task, to: id)
         case let .nest(parent, _, _): return actions.nest(task, under: parent)
         case let .project(project): return actions.move(task, to: project)
         case .newProject: return actions.makeProject(from: task)
@@ -734,26 +726,26 @@ final class MainWindow {
     }
 
     private func openInNewTab(_ item: WindowItem) {
-        model.splits.openInNewTab(item)
-        showItem(model.splits.selection)
+        splits.openInNewTab(item)
+        showItem(splits.selection)
     }
 
     private func closeTab(_ item: WindowItem? = nil) {
-        guard item != nil || model.splits.canCloseTab(isShowingTab: isShowingTab) else { return }
-        model.splits.closeTab(item)
-        if shown != .other { showItem(model.splits.selection) }
+        guard item != nil || splits.canCloseTab(isShowingTab: isShowingTab) else { return }
+        splits.closeTab(item)
+        if shown != .other { showItem(splits.selection) }
     }
 
     private func reopenClosedTab() {
-        guard model.splits.canReopenClosedTab else { return }
-        model.splits.reopenClosedTab()
-        showItem(model.splits.selection)
+        guard splits.canReopenClosedTab else { return }
+        splits.reopenClosedTab()
+        showItem(splits.selection)
     }
 
     private func selectTab(offset: Int) {
         guard showsTabs else { return }
-        model.splits.selectTab(offset: offset, isShowingTab: isShowingTab)
-        showItem(model.splits.selection)
+        splits.selectTab(offset: offset, isShowingTab: isShowingTab)
+        showItem(splits.selection)
     }
 
     private func leaveHome() {
@@ -762,10 +754,10 @@ final class MainWindow {
     }
 
     private func showHome() {
-        guard let newTask, let homeWorkspace else { return }
+        guard !isEnded, let newTask, let homeWorkspace else { return }
         leaveRemote()
         panes.release()
-        model.splits.showNewTask()
+        splits.showNewTask()
         shownItem = .home
         homeWorkspace.show()
         header?.showHome(homeWorkspace.sidePanel)
@@ -834,17 +826,10 @@ final class MainWindow {
         case .checkForUpdates:
             showSettings()
             settings?.checkForUpdates()
-        case .taskResourceUsage: showResourceUsage()
-        case .installUpdate: onOfferUpdate()
+        case .taskResourceUsage: windows.showResourceUsage(over: windowHandle)
+        case .installUpdate: windows.onOfferUpdate()
         case .updateWaiting: break
         case .cancelUpdateWait: updater?.stopWaiting()
-        }
-    }
-
-    private func showResourceUsage() {
-        TaskResourceWindow.open(over: windowHandle, monitor: model.resourceMonitor) { [model] task in
-            model.revealTask(task)
-            model.bringForwardFromMenuBar()
         }
     }
 
@@ -853,7 +838,7 @@ final class MainWindow {
         settings?.revealAccounts(of: harness, adding: adding)
     }
 
-    private func showSettings(connecting: Bool = false) {
+    func showSettings(connecting: Bool = false) {
         sidebar?.choose(.settings)
         show(.settings)
         if connecting { settings?.revealConnect() }
@@ -870,7 +855,10 @@ final class MainWindow {
         commands.splits = splitCommands()
         commands.newTask = { [weak self] in self?.showHome() }
         commands.showArchived = { [weak self] in self?.showArchived() }
-        commands.showResourceUsage = { [weak self] in self?.showResourceUsage() }
+        commands.showResourceUsage = { [weak self] in
+            guard let self else { return }
+            self.windows.showResourceUsage(over: self.windowHandle)
+        }
         commands.owner = root
         commands.importConversation = { [weak self] in
             guard let self else { return }
@@ -896,7 +884,7 @@ final class MainWindow {
     }
 
     private func hostTasks() -> [(date: Date, item: CommandPaletteItem)] {
-        let open = shown == .other ? nil : model.splits.shownRemoteTask
+        let open = shown == .other ? nil : splits.shownRemoteTask
         return directory.sidebarHosts.flatMap { host in
             host.sidebar.sessions.filter { open != RemoteTaskRef(hostID: host.id, taskID: $0.id) }.map { session in
                 (session.updatedAt, CommandPaletteItem(
@@ -933,12 +921,13 @@ final class MainWindow {
     }
 
     private func followMail() {
+        guard !isEnded else { return }
         let (revealed, isOn) = withObservationTracking {
             (model.mailReveal, model.mailbox.isEnabled)
         } onChange: { [weak self] in
             Task { @MainActor in self?.followMail() }
         }
-        if let revealed {
+        if let revealed, isFront {
             model.mailReveal = nil
             sidebar?.choose(.mail)
             show(.mail)
@@ -980,6 +969,7 @@ final class MainWindow {
     }
 
     private func followCalendar() {
+        guard !isEnded else { return }
         let isOn = withObservationTracking { model.calendar.isEnabled } onChange: { [weak self] in
             Task { @MainActor in self?.followCalendar() }
         }
@@ -1006,16 +996,16 @@ final class MainWindow {
         return pane
     }
 
-    private static func makeAgents(_ model: AppModel) -> PersonalAgentsWindowState? {
+    private static func makeAgents(_ model: AppModel, splits: SplitStore) -> PersonalAgentsWindowState? {
 #if DEBUG
         if let providers = StandInAgents.providers {
-            return PersonalAgentsWindowState(model: model, center: PersonalAgentCenter(), providers: providers)
+            return PersonalAgentsWindowState(model: model, center: PersonalAgentCenter(), providers: providers, splits: splits)
         }
 #endif
         guard !QABackground.isOn else { return nil }
         return PersonalAgentsWindowState(model: model, center: PersonalAgentCenter(
             drafts: .live, preparer: PersonalAgentImagePreparation.live, responses: DotsResponseJournalFiles.live,
-            readings: model.personalAgentReadings))
+            readings: model.personalAgentReadings), splits: splits)
     }
 
     private func makeAgentRows() -> SidebarAgents? {
@@ -1042,7 +1032,7 @@ final class MainWindow {
     }
 
     private func followAgentSource() {
-        guard let agents else { return }
+        guard let agents, !isEnded else { return }
         let key = withObservationTracking { agents.loadKey } onChange: { [weak self] in
             Task { @MainActor in self?.followAgentSource() }
         }
@@ -1053,10 +1043,11 @@ final class MainWindow {
     }
 
     private func followAgentReveal() {
+        guard !isEnded else { return }
         let reveal = withObservationTracking { model.personalAgentReveal } onChange: { [weak self] in
             Task { @MainActor in self?.followAgentReveal() }
         }
-        guard let reveal else { return }
+        guard let reveal, isFront else { return }
         model.personalAgentReveal = nil
         agents?.choose(account: reveal.accountChoiceID)
         show(.personalAgent(reveal.agent))
@@ -1065,7 +1056,7 @@ final class MainWindow {
     private func showAgent(_ identity: PersonalAgentIdentity) {
         guard let screen = makeAgentScreen() else { return showHome() }
         follow(.personalAgent(identity))
-        guard model.splits.activeSplit == nil else { return showSplit() }
+        guard splits.activeSplit == nil else { return showSplit() }
         leaveRemote()
         stopPicker()
         leaveHome()
@@ -1157,7 +1148,7 @@ final class MainWindow {
     private func showRemoteTask(_ hostID: String, id: UUID) {
         guard directory.model(for: hostID) != nil else { return }
         follow(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: id)))
-        guard model.splits.activeSplit == nil else { return showSplit() }
+        guard splits.activeSplit == nil else { return showSplit() }
         guard let detail = hostDetail(hostID) else { return }
         detail.choose(session: id)
         presentRemote(hostID, detail: detail)
@@ -1166,8 +1157,8 @@ final class MainWindow {
     }
 
     private func follow(_ item: WindowItem) {
-        if model.splits.selection != item { model.splits.activate(item) }
-        shownItem = model.splits.selection
+        if splits.selection != item { splits.activate(item) }
+        shownItem = splits.selection
     }
 
     private func presentRemote(_ hostID: String, detail: RemoteHostDetail) {
@@ -1200,7 +1191,7 @@ final class MainWindow {
         case let .task(taskID):
             let id = RemoteSidebarMirror.sessionID(for: taskID)
             follow(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: id)))
-            guard model.splits.activeSplit == nil else { return showSplit() }
+            guard splits.activeSplit == nil else { return showSplit() }
             sidebar?.choose(.remoteTask(hostID, id))
         default:
             follow(.home)
@@ -1219,12 +1210,12 @@ final class MainWindow {
 
     private func makeHostDetail(_ hostModel: RemoteHostModel) -> RemoteHostDetail {
         let hostID = hostModel.id
-        let detail = RemoteHostDetail(model: hostModel, directory: directory, drafts: drafts(for: hostModel), log: log,
+        let detail = RemoteHostDetail(model: hostModel, directory: directory, drafts: windows.drafts(for: hostModel), log: log,
                                       followsModel: false, window: activity,
                                       windowHandle: { [weak self] in self?.windowHandle ?? 0 })
         detail.drag = drag
         detail.onUnpaired = { [weak self] in
-            Task { @MainActor in self?.forgetHost(hostID) }
+            Task { @MainActor in self?.windows.forgetHost(hostID) }
         }
         detail.openInNewTab = { [weak self] in
             self?.openInNewTab(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: $0)))
@@ -1232,23 +1223,12 @@ final class MainWindow {
         return detail
     }
 
-    private func drafts(for hostModel: RemoteHostModel) -> RemoteComposerDrafts {
-        if let drafts = hostDrafts[hostModel.id] { return drafts }
-        let drafts = RemoteComposerDrafts()
-        drafts.restore(from: hostModel.cacheFolder)
-        hostDrafts[hostModel.id] = drafts
-        return drafts
-    }
-
     private func hostTaskActions(_ hostID: String) -> TaskActions? {
         if let actions = hostActions[hostID] { return actions }
         guard let hostModel = directory.openModels.first(where: { $0.id == hostID }) else { return nil }
         let actions = TaskActions(source: .remote(hostModel), log: log, host: { [weak self] in self?.root },
                                   windowHandle: { [weak self] in self?.windowHandle ?? 0 })
-        actions.manageAccounts = { [weak self] in
-            self?.openHost(hostID)
-            self?.hostWindows[hostID]?.showAccounts(of: $0)
-        }
+        actions.manageAccounts = { [weak self] in self?.windows.openHost(hostID)?.showAccounts(of: $0) }
         actions.openInNewTab = { [weak self] in self?.openInNewTab(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: $0))) }
         actions.openInSplitView = { [weak self] in self?.openInSplitView(RemoteTaskRef(hostID: hostID, taskID: $0)) }
         actions.canOpenInSplitView = { [weak self] in
@@ -1270,24 +1250,26 @@ final class MainWindow {
         Task { [weak self] in
             guard let result = try? await dialog.showAsync()?.get(), result == .primary, let self else { return }
             self.log.write("remote host removed: \(saved.name)")
-            self.forgetHost(hostID)
+            self.windows.forgetHost(hostID)
             await self.directory.forget(hostID)
         }
     }
 
-    private func forgetHost(_ hostID: String) {
-        hostDrafts[hostID]?.stopSaving()
-        hostWindows[hostID]?.close()
+    var knownHosts: Set<String> {
+        Set(hostDetails.keys).union(hostActions.keys).union(splits.tabs.compactMap { $0.remoteTask?.hostID })
+            .union(splits.splits.flatMap(\.remoteTasks).map(\.hostID))
+    }
+
+    func forgetHost(_ hostID: String) {
         panes.endGuests { if case let .remote(ref) = $0 { ref.hostID == hostID } else { false } }
-        model.splits.removeRemoteHost(hostID)
+        splits.removeRemoteHost(hostID)
         remoteTitles = remoteTitles.filter { $0.key.hostID != hostID }
         if shownHost == hostID {
             shownItem = nil
-            showItem(model.splits.selection)
+            showItem(splits.selection)
         }
         hostDetails[hostID]?.forget()
         hostDetails[hostID] = nil
-        hostDrafts[hostID] = nil
         hostActions[hostID] = nil
     }
 
@@ -1310,24 +1292,25 @@ final class MainWindow {
     }
 
     private func choose(_ id: SessionRecord.ID) {
-        if model.splits.focusedSessionID != id { model.splits.activate(.session(id)) }
-        if model.store.selectedSessionID != id { model.store.selectedSessionID = id }
-        guard model.splits.activeSplit == nil else { return showSplit() }
+        if splits.focusedSessionID != id { splits.activate(.session(id)) }
+        if isFront, model.store.selectedSessionID != id { model.store.selectedSessionID = id }
+        guard splits.activeSplit == nil else { return showSplit() }
         leaveHome()
         header?.show(nil)
         let surface = panes.showTask(id)
         setBody(surface.view)
         shown = .task
-        shownItem = model.splits.selection
+        shownItem = splits.selection
         sidebar?.choose(.task(id))
         surface.show(id)
     }
 
     private var selectedSession: SessionRecord? {
-        model.store.selectedSessionID.flatMap { id in model.store.sessions.first { $0.id == id } }
+        splits.focusedSessionID.flatMap { id in model.store.sessions.first { $0.id == id } }
     }
 
     private lazy var surfaceWindow = TaskSurfacePane.Window(
+        splits: splits, isInFront: { [weak self] in self?.isFront ?? false },
         root: { [weak self] in self?.root },
         handle: { [weak self] in self?.windowHandle ?? 0 },
         actions: { [weak self] in self?.actions },
@@ -1385,7 +1368,7 @@ final class MainWindow {
     }
 
     func showSelectedTask() {
-        guard let id = model.store.selectedSessionID else { return showHome() }
+        guard let id = splits.focusedSessionID else { return showHome() }
         show(.task(id))
     }
 
@@ -1394,7 +1377,7 @@ final class MainWindow {
         model.mailbox.setVisible(false, window: windowID)
         if isShowingCalendar { calendar?.hide() }
         newTask?.isInTray = true
-        saveWindowState()
+        windows.saveWindowState()
     }
 
     func setSeen(_ isSeen: Bool) {
@@ -1411,30 +1394,51 @@ final class MainWindow {
 
     var dialogOwner: FrameworkElement { root }
 
-    func hideForQuit() {
-        saveBeforeQuit()
-        for hostWindow in Array(hostWindows.values) { hostWindow.close() }
-        TaskResourceWindow.close()
-        try? window.appWindow?.hide()
+    func take(_ press: TerminalKeys.Press) -> Bool { keys?.take(press) ?? false }
+
+    func takePages() {
+        panes.takePages()
+        homeWorkspace?.sidePanel.takePage()
     }
 
-    func saveBeforeQuit() {
-        guard !hasSavedForQuit else { return }
-        hasSavedForQuit = true
-        model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
-        model.mailbox.putWritingAside()
-        directory.persistNow()
-        saveWindowState()
-        NativeSurfaceResourceRegistry.shared.stopAll()
-    }
-
-    func saveWindowState() {
+    func savePlacement(as key: String? = nil) {
+        if let key { placement.key = key }
         placement.save()
-        for drafts in hostDrafts.values { drafts.save() }
-        model.persistBeforeQuit()
     }
 
-    private func confirmConnectorSignIn(_ confirmation: ConnectorSignInConfirmation) async -> Bool {
+    var stepBeside: Int { placement.stepBeside }
+
+    func hide() { try? window.appWindow?.hide() }
+
+    func close() { try? window.close() }
+
+    private func closed() {
+        if !isEnded { windows.saveBeforeQuit() }
+        Task { @MainActor in withExtendedLifetime(self) {} }
+    }
+
+    func end() {
+        guard !isEnded else { return }
+        isEnded = true
+        tabsGeneration += 1
+        model.setShowsTasks(false, inWindow: windowID)
+        actions.hoverCard?.dismiss()
+        try? signInQuestion?.hide()
+        stopPicker()
+        sidebar?.end()
+        panes.end()
+        newTask?.hide()
+        homeWorkspace?.end()
+        for detail in hostDetails.values { detail.forget() }
+        if isShowingMail { mail?.hide() }
+        model.mailbox.setVisible(false, window: windowID)
+        if isShowingCalendar { calendar?.hide() }
+        agentScreen?.hide()
+        agentsLoading?.cancel()
+        if let agents { Task { await agents.center.disconnect() } }
+    }
+
+    func confirmConnectorSignIn(_ confirmation: ConnectorSignInConfirmation) async -> Bool {
         model.bringForwardFromMenuBar()
         let message = TextBlock()
         message.text = confirmation.message
@@ -1448,6 +1452,8 @@ final class MainWindow {
         dialog.xamlRoot = root.xamlRoot
         dialog.requestedTheme = root.actualTheme
         log.write("connector sign-in confirmation: \(confirmation.signInHost)")
+        signInQuestion = dialog
+        defer { signInQuestion = nil }
         guard let result = try? await dialog.showAsync()?.get() else { return false }
         return result == .primary
     }
@@ -1456,7 +1462,7 @@ final class MainWindow {
         if shown == .task, let id = surface.sessionID, !model.isSessionVisible(id) {
             Task { @MainActor [weak self] in
                 guard let self, self.shown == .task, self.surface.sessionID == id,
-                      self.model.splits.focusedSessionID == id else { return }
+                      self.splits.focusedSessionID == id else { return }
                 await self.model.store.markRead(id: id)
             }
         }
@@ -1466,23 +1472,6 @@ final class MainWindow {
         newTask?.isInTray = false
     }
 
-    private func followPairedHosts() {
-        hostsGeneration += 1
-        let generation = hostsGeneration
-        let paired = withObservationTracking {
-            Set(directory.hosts.map(\.id))
-        } onChange: { [weak self] in
-            Task { @MainActor in
-                guard let self, generation == self.hostsGeneration else { return }
-                self.followPairedHosts()
-            }
-        }
-        let known = Set(hostDetails.keys).union(hostDrafts.keys).union(hostActions.keys).union(hostWindows.keys)
-            .union(model.splits.tabs.compactMap { $0.remoteTask?.hostID })
-            .union(model.splits.splits.flatMap(\.remoteTasks).map(\.hostID))
-        for hostID in known.subtracting(paired) { forgetHost(hostID) }
-    }
-
     private func followRevealRequests() {
         _ = withObservationTracking { model.taskSurfaceRevealRequest } onChange: { [weak self] in
             Task { @MainActor in self?.revealRequested() }
@@ -1490,28 +1479,24 @@ final class MainWindow {
     }
 
     private func followReviewRequests() {
+        guard !isEnded else { return }
         let request = withObservationTracking { model.pendingCodexReview } onChange: { [weak self] in
             Task { @MainActor in self?.followReviewRequests() }
         }
-        guard let request, request.id != shownReviewID else { return }
+        guard let request, request.id != shownReviewID, isFront else { return }
         shownReviewID = request.id
         actions.review(request)
     }
 
     private func revealRequested() {
+        guard !isEnded else { return }
         followRevealRequests()
+        guard isFront else { return }
         shownItem = nil
-        showItem(model.splits.selection)
-    }
-
-    func close() {
-        for hostWindow in Array(hostWindows.values) { hostWindow.close() }
-        TaskResourceWindow.close()
-        try? window.close()
+        showItem(splits.selection)
     }
 
     func receive(_ link: URL) {
-        model.bringForwardFromMenuBar()
         if RemoteAccountClient.isSignInCallback(link) {
             let accepted = model.remoteControl?.receiveSignInCallback(link) ?? false
             log.write("yardlet account callback: \(accepted ? "accepted" : "ignored")")
@@ -1542,36 +1527,12 @@ final class MainWindow {
                                 windowHandle: { [weak self] in self?.windowHandle ?? 0 }) { [weak self] in
             self?.newTask?.chosenHarness
         }
-        pane.onOpenHost = { [weak self] hostID in self?.openHost(hostID) }
-        pane.onRemoveHost = { [weak self] hostID in self?.forgetHost(hostID) }
-        pane.onTrayPreferenceChange = { [weak self] in self?.onTrayPreferenceChange() }
-        pane.onOfferUpdate = { [weak self] in self?.onOfferUpdate() }
-        pane.onRestart = { [weak self] in self?.onRestart() }
+        pane.onOpenHost = { [weak self] hostID in self?.windows.openHost(hostID) }
+        pane.onRemoveHost = { [weak self] hostID in self?.windows.forgetHost(hostID) }
+        pane.onTrayPreferenceChange = { [weak self] in self?.windows.onTrayPreferenceChange() }
+        pane.onOfferUpdate = { [weak self] in self?.windows.onOfferUpdate() }
+        pane.onRestart = { [weak self] in self?.windows.onRestart() }
         settings = pane
         return pane
-    }
-
-    private func openHost(_ hostID: String) {
-        if let open = hostWindows[hostID] {
-            open.bringForward()
-            return
-        }
-        guard let hostModel = directory.model(for: hostID) else { return }
-        let hostWindow = RemoteHostWindow(model: hostModel, directory: directory, drafts: drafts(for: hostModel), log: log)
-        hostWindow.onClose = { [weak self] in self?.hostWindows[hostID] = nil }
-        hostWindow.onOpenLocalSettings = { [weak self] in
-            self?.model.bringForwardFromMenuBar()
-            self?.showSettings()
-        }
-        hostWindow.onConnectAnother = { [weak self] in
-            self?.model.bringForwardFromMenuBar()
-            self?.showSettings(connecting: true)
-        }
-        hostWindow.onRemove = { [weak self] in
-            self?.hostWindows[hostID] = nil
-            self?.forgetHost(hostID)
-        }
-        hostWindows[hostID] = hostWindow
-        hostWindow.open()
     }
 }

@@ -11,6 +11,7 @@ final class ExternalAgentApprovals {
     private let log = QAEventLog.shared
     private var shown: (id: UUID, dialog: ContentDialog)?
     private var asking: Task<Void, Never>?
+    private var isMoving = false
     private static let pause: Duration = .milliseconds(600)
     private static let tallest: Double = 320
 
@@ -36,6 +37,12 @@ final class ExternalAgentApprovals {
             }
             self?.finished()
         }
+    }
+
+    func moveOn() {
+        guard let shown else { return }
+        isMoving = true
+        try? shown.dialog.hide()
     }
 
     private func finished() {
@@ -66,6 +73,7 @@ final class ExternalAgentApprovals {
         log.write("external agent request shown: \(approval.tool)")
         let result = try? await operation.get()
         shown = nil
+        guard !isMoving else { return isMoving = false }
         guard let result else { return }
         bridge.answer(approval.id, allow: result == .primary)
         log.write("external agent request answered: \(result == .primary ? "allowed" : "denied")")

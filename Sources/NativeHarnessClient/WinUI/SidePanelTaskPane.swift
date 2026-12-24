@@ -48,17 +48,18 @@ final class SidePanelTaskPane {
         var isUnread = false
 
         @MainActor
-        init?(of id: SessionRecord.ID, in model: AppModel) {
+        init?(of id: SessionRecord.ID, in model: AppModel, splits: SplitStore) {
             guard let task = model.store.sessions.first(where: { $0.id == id }) else { return nil }
             taskID = id
             identity = Identity(harness: task.harness, projectName: model.projects.displayName(for: task))
-            isElsewhere = model.splits.activeSplit?.pane(hosting: id) != nil
+            isElsewhere = splits.activeSplit?.pane(hosting: id) != nil
             isUnread = task.hasUnreadUpdate
         }
     }
 
     let view = Grid()
     private let model: AppModel
+    private let splits: SplitStore
     private let conversation: TaskConversationPane
     private let screen: FrameworkElement
     private let openTask: @MainActor (SessionRecord.ID) -> Void
@@ -73,9 +74,10 @@ final class SidePanelTaskPane {
 
     var headerActions: [FrameworkElement] { [open] }
 
-    init(model: AppModel, conversation: TaskConversationPane, screen: FrameworkElement,
+    init(model: AppModel, splits: SplitStore, conversation: TaskConversationPane, screen: FrameworkElement,
          openTask: @escaping @MainActor (SessionRecord.ID) -> Void) {
         self.model = model
+        self.splits = splits
         self.conversation = conversation
         self.screen = screen
         self.openTask = openTask
@@ -121,7 +123,7 @@ final class SidePanelTaskPane {
         let read = reads
         guard let taskID else { return draw(nil) }
         let next = withObservationTracking {
-            Reading(of: taskID, in: model)
+            Reading(of: taskID, in: model, splits: splits)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, read == self.reads else { return }

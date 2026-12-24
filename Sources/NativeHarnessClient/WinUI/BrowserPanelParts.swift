@@ -82,6 +82,22 @@ enum BrowserPanelParts {
         return covering(stack)
     }
 
+    static func elsewhere(_ show: @escaping @MainActor () -> Void) -> UIElement {
+        let words = ConversationStyle.text(L10n.string("This page is open in another window."),
+                                           size: ConversationStyle.calloutSize, tone: .secondary)
+        words.textAlignment = .center
+        let icon = ConversationStyle.icon("\u{E8A7}", size: 26), button = ConversationStyle.grayButton(L10n.string("Show Here"), action: show)
+        let stack = StackPanel()
+        stack.spacing = 12
+        stack.verticalAlignment = .center
+        stack.padding = Thickness(left: 24, top: 24, right: 24, bottom: 24)
+        for element in [icon, words, button] as [FrameworkElement] {
+            element.horizontalAlignment = .center
+            stack.children.append(element)
+        }
+        return covering(stack)
+    }
+
     static func covering(_ content: UIElement) -> Border {
         let border = Border()
         border.background = SidebarStyle.clear

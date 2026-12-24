@@ -23,6 +23,7 @@ final class NewTaskPane {
     }
 
     private let model: AppModel
+    private let splits: SplitStore
     private let log: QAEventLog
     private let signIn: HarnessSignIn
     private let windowHandle: () -> UInt64
@@ -91,8 +92,9 @@ final class NewTaskPane {
         var accountLine: String?
     }
 
-    init(model: AppModel, log: QAEventLog, signIn: HarnessSignIn, windowHandle: @escaping () -> UInt64) {
+    init(model: AppModel, splits: SplitStore, log: QAEventLog, signIn: HarnessSignIn, windowHandle: @escaping () -> UInt64) {
         self.model = model
+        self.splits = splits
         self.log = log
         self.signIn = signIn
         signInRow = SignInRow(signIn: signIn)
@@ -862,6 +864,7 @@ final class NewTaskPane {
             var submission = begun
             submission.approvedLimit = approval
             submission.takesDraftWorkspace = takesWorkspace()
+            submission.windowID = splits.id
             if let account = await model.newTaskAccount(harness: harness,
                 model: AppModel.modelOption(submission.providerOptions, harness: harness)) {
                 submission.connection = account.connection
@@ -871,7 +874,7 @@ final class NewTaskPane {
             }
             do {
                 let created = try await model.createTask(submission)
-                let unstartedError = created == nil ? model.store.selectedSessionID.flatMap { id in
+                let unstartedError = created == nil ? splits.focusedSessionID.flatMap { id in
                     existingTasks.contains(id) ? nil : model.errorBySessionID[id]
                 } : nil
                 let failure = created == nil

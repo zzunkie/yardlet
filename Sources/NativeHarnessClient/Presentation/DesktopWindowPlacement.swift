@@ -12,6 +12,8 @@ struct DesktopWindowPlacement: Codable, Equatable {
     var isMaximized: Bool
 
     static let mainWindowKey = "WindowsMainWindowPlacement"
+    static func mainWindowKey(number: Int) -> String { number > 1 ? "\(mainWindowKey)-\(number)" : mainWindowKey }
+
     static let remoteWindowKey = "WindowsRemoteWindowPlacement"
 
     func fitted(into area: Frame, minimumWidth: Int, minimumHeight: Int) -> DesktopWindowPlacement {
@@ -29,8 +31,18 @@ struct DesktopWindowPlacement: Codable, Equatable {
         return DesktopWindowPlacement(frame: frame, isMaximized: false).fitted(into: area, minimumWidth: 0, minimumHeight: 0).frame
     }
 
+    func beside(_ offset: Int) -> DesktopWindowPlacement {
+        DesktopWindowPlacement(frame: Frame(x: frame.x + offset, y: frame.y + offset, width: frame.width, height: frame.height),
+                               isMaximized: false)
+    }
+
     static func saved(_ key: String, in defaults: UserDefaults = .yardlet) -> DesktopWindowPlacement? {
         defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(DesktopWindowPlacement.self, from: $0) }
+    }
+
+    static func forget(_ key: String, in defaults: UserDefaults = .yardlet) {
+        defaults.removeObject(forKey: key)
+        defaults.synchronize()
     }
 
     func save(_ key: String, in defaults: UserDefaults = .yardlet) {

@@ -19,6 +19,7 @@ final class AppQuit {
     var onLeave: @MainActor () -> Void = {}
     var onEnd: @MainActor () -> Void = {}
     private(set) var reopens = false
+    var isAsking: Bool { stage == .asking }
     var isLeaving: Bool { stage == .leaving || stage == .ended }
 
     init(model: AppModel, updater: WindowsUpdater?, owner: @escaping @MainActor () -> FrameworkElement?) {

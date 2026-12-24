@@ -236,6 +236,10 @@ final class TaskSidePanel {
         frame.fit()
     }
 
+    func takePage() {
+        if case let .browser(panel) = content { panel.takePage() }
+    }
+
     func show(_ target: Target?) {
         guard target != self.target else { return }
         self.target = target
@@ -786,6 +790,7 @@ final class TaskSidePanel {
     }
 
     var windowHandle: @MainActor () -> UInt64 = { 0 }
+    var isInFront: @MainActor () -> Bool = { true }
     private var placedTarget: Target?
 
     private func place(_ mode: Mode?) {
@@ -883,6 +888,7 @@ final class TaskSidePanel {
         }
         let attach = attachment(to: id)
         let panel = BrowserPanel(session: id, workspace: workspace, client: client, log: log, attach: attach)
+        panel.isInFront = isInFront
         panel.moveOut = { [weak self] in
             guard let self else { return }
             BrowserWindows.shared.open(BrowserWindowRequest(

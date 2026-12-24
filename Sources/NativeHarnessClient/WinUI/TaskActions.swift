@@ -7,6 +7,7 @@ import YardletRemote
 @MainActor
 final class TaskActions {
     private let source: TaskSource
+    private let ownSplits: SplitStore?
     private let log: QAEventLog
     private let host: () -> UIElement?
     private let windowHandle: () -> UInt64
@@ -21,9 +22,10 @@ final class TaskActions {
     var openInSidePanel: (@MainActor (UUID) -> Void)?
     var canOpenInSidePanel: @MainActor (UUID) -> Bool = { _ in true }
 
-    init(source: TaskSource, log: QAEventLog, host: @escaping () -> UIElement?,
+    init(source: TaskSource, splits: SplitStore? = nil, log: QAEventLog, host: @escaping () -> UIElement?,
          windowHandle: @escaping () -> UInt64) {
         self.source = source
+        ownSplits = splits
         self.log = log
         self.host = host
         self.windowHandle = windowHandle
@@ -68,6 +70,16 @@ final class TaskActions {
 
     private var model: AppModel? {
         if case let .local(model) = source { model } else { nil }
+    }
+
+    private var splits: SplitStore? { ownSplits ?? model?.splits }
+
+    private func show(_ next: UUID, startedFrom id: UUID, in model: AppModel) {
+        if model.store.selectedSessionID == next {
+            model.revealTask(next)
+        } else if let ownSplits, ownSplits !== model.splits, ownSplits.focusedSessionID == id {
+            ownSplits.activate(.session(next))
+        }
     }
 
     struct Family {
@@ -317,9 +329,8 @@ final class TaskActions {
         switch source {
         case let .local(model):
             Task {
-                guard let original = await model.openOriginalClaudeConversation(from: session),
-                      model.store.selectedSessionID == original.id else { return }
-                model.revealTask(original.id)
+                guard let original = await model.openOriginalClaudeConversation(from: session) else { return }
+                show(original.id, startedFrom: id, in: model)
             }
         case let .remote(model): Task { await model.openOriginalConversation(of: session) }
         }
@@ -430,7 +441,7 @@ final class TaskActions {
     func branch(_ id: UUID, at point: BranchPoint = .latest) async {
         guard let model, let session = session(id), let child = await model.branch(session, at: point) else { return }
         log.write("branched: \(session.title)")
-        if model.store.selectedSessionID == child.id { model.revealTask(child.id) }
+        show(child.id, startedFrom: id, in: model)
     }
 
     func rename(_ id: UUID) {
@@ -469,7 +480,7 @@ final class TaskActions {
 
     func splitRowMenu(for id: UUID) -> MenuFlyout {
         menu { [weak self] menu in
-            guard let self, let split = self.model?.splits.splits.first(where: { $0.id == id }) else { return }
+            guard let self, let split = self.splits?.splits.first(where: { $0.id == id }) else { return }
             if let openSplitInNewTab = self.openSplitInNewTab {
                 menu.items.append(Self.item(L10n.string("Open in New Tab")) { openSplitInNewTab(id) })
                 menu.items.append(MenuFlyoutSeparator())
@@ -484,7 +495,7 @@ final class TaskActions {
 
     private func appendSplitEnding(_ split: SplitGroup, to menu: MenuFlyout) {
         menu.items.append(Self.item(L10n.string("End split view")) { [weak self] in
-            self?.model?.splits.dissolve(split.id)
+            self?.splits?.dissolve(split.id)
         })
         menu.items.append(MenuFlyoutSeparator())
         let archive = Self.item(L10n.string("Archive tasks…")) { [weak self] in self?.archive(split) }
@@ -493,7 +504,7 @@ final class TaskActions {
     }
 
     func togglePinnedSplit(_ id: UUID) {
-        model?.splits.togglePinned(id)
+        splits?.togglePinned(id)
     }
 
     func members(of split: SplitGroup) -> [SessionRecord] {
@@ -501,14 +512,14 @@ final class TaskActions {
     }
 
     func rename(_ split: SplitGroup) {
-        guard let model else { return }
+        guard let splits else { return }
         let field = TextBox()
         field.text = split.customName ?? ""
         field.header = Self.text(L10n.string("Leave the name empty to show the tasks' titles."))
         field.placeholderText = L10n.string("Split view name")
         try? AutomationProperties.setName(field, L10n.string("Split view name"))
         ask(title: L10n.string("Rename split view"), content: field, confirm: L10n.string("Save"), isDefault: true) {
-            model.splits.rename(split.id, to: field.text)
+            splits.rename(split.id, to: field.text)
         }
     }
 

@@ -33,12 +33,14 @@ final class TaskKeys {
     var findNext: (_ backward: Bool) -> Bool = { _ in false }
 
     private let source: TaskSource
+    private let splits: SplitStore?
     private let sidebar: TaskSidebar
     private let splitter: SidebarSplitter
     private let actions: TaskActions
 
-    init(source: TaskSource, sidebar: TaskSidebar, splitter: SidebarSplitter, actions: TaskActions) {
+    init(source: TaskSource, splits: SplitStore? = nil, sidebar: TaskSidebar, splitter: SidebarSplitter, actions: TaskActions) {
         self.source = source
+        self.splits = splits
         self.sidebar = sidebar
         self.splitter = splitter
         self.actions = actions
@@ -197,7 +199,7 @@ final class TaskKeys {
     }
 
     private func showPinned(_ index: Int) {
-        let lists = source.lists()
+        let lists = source.lists(splits: splits)
         let rows = SidebarProjection.layout(
             visibleGroups: lists.groups, allGroups: lists.groups, chats: lists.chats, splits: lists.splits,
             isFiltering: false, archivedParents: lists.archivedParents).pinned.flatMap(\.rowsWithChildren)
@@ -207,7 +209,7 @@ final class TaskKeys {
 
     private func targets() -> TaskCommandTargets {
         let (selection, session) = shown()
-        let lists = source.lists()
+        let lists = source.lists(splits: splits)
         return TaskCommandTargets.make(
             layout: sidebar.layout, selection: selection, shownSession: session,
             sidebarSessions: lists.groups.flatMap(\.sessions) + lists.chats, splits: lists.splits, details: lists.details,

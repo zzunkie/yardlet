@@ -4565,6 +4565,8 @@
 "Open in Separate Window" = "別ウインドウで開く";
 "Dock Back into Panel" = "パネルに戻す";
 "This browser is open in a separate window." = "このブラウザは別のウインドウで開いています。";
+"Show Here" = "ここに表示";
+"This page is open in another window." = "このページは別のウインドウで開いています。";
 "Show Window" = "ウインドウを表示";
 "Basic" = "基本";
 "Restrict features…" = "機能を制限…";

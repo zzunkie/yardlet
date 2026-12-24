@@ -3,9 +3,8 @@ import WinSDK
 
 @MainActor
 final class WindowsApplicationAttention: ApplicationAttention {
-    var mainWindow: HWND? {
-        didSet { showBadge() }
-    }
+    var front: @MainActor () -> UInt64? = { nil }
+    var windows: @MainActor () -> [UInt64] = { [] }
     var onBringForward: (() -> Void)?
     private let badge = WindowsTaskbarBadge()
     private var badgeLabel: String?
@@ -17,14 +16,17 @@ final class WindowsApplicationAttention: ApplicationAttention {
         showBadge()
     }
 
+    func windowsChanged() { showBadge() }
+
     private func showBadge() {
-        guard let window = ownWindow else { return }
-        let shown = badge.show(badgeLabel, on: window)
+        let windows = windows().compactMap(Self.ownWindow)
+        guard !windows.isEmpty else { return }
+        let shown = windows.map { badge.show(badgeLabel, on: $0) }.allSatisfy(\.self)
         QAEventLog.shared.write("taskbar badge: \(badgeLabel ?? "none")\(shown ? "" : " (not taken)")")
     }
 
     func requestAttention() {
-        guard let window = ownWindow else { return }
+        guard let window = front().flatMap(Self.ownWindow) else { return }
         var flash = FLASHWINFO()
         flash.cbSize = UINT(MemoryLayout<FLASHWINFO>.size)
         flash.hwnd = window
@@ -33,7 +35,7 @@ final class WindowsApplicationAttention: ApplicationAttention {
     }
 
     func bringForward() {
-        if let window = ownWindow {
+        if let window = front().flatMap(Self.ownWindow) {
             if !IsWindowVisible(window) {
                 _ = ShowWindow(window, SW_SHOW)
                 showBadge()
@@ -44,10 +46,10 @@ final class WindowsApplicationAttention: ApplicationAttention {
         onBringForward?()
     }
 
-    private var ownWindow: HWND? {
-        guard let mainWindow, IsWindow(mainWindow) else { return nil }
+    private static func ownWindow(_ handle: UInt64) -> HWND? {
+        guard let window = HWND(bitPattern: UInt(handle)), IsWindow(window) else { return nil }
         var process: DWORD = 0
-        _ = GetWindowThreadProcessId(mainWindow, &process)
-        return process == GetCurrentProcessId() ? mainWindow : nil
+        _ = GetWindowThreadProcessId(window, &process)
+        return process == GetCurrentProcessId() ? window : nil
     }
 }

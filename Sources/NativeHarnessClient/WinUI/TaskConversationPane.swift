@@ -65,6 +65,12 @@ final class TaskConversationPane {
         timeline.cover = width
     }
 
+    func end() {
+        setPaused(true)
+        sessionID = nil
+        leave()
+    }
+
     var session: SessionRecord? {
         sessionID.flatMap { id in model.store.sessions.first { $0.id == id } }
     }

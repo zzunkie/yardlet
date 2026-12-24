@@ -5,7 +5,12 @@ import WinUI
 
 @MainActor
 final class BrowserPanel {
+    private struct Reference { weak var panel: BrowserPanel? }
+
+    private static var all: [Reference] = []
+
     private enum Cover: Equatable {
+        case elsewhere
         case start(pages: [BrowserStartPageView.Site], sites: [BrowserStartPageView.Site])
         case failure(title: String, message: String, action: String)
     }
@@ -57,6 +62,7 @@ final class BrowserPanel {
     private var scaleReads = 0
     private var isStopped = false
     private var isCovered = false
+    private var isPageElsewhere = false
     private var errorMessage: String?
     private var errorAddress: String?
     private var pendingError: (address: String, message: String)?
@@ -78,6 +84,7 @@ final class BrowserPanel {
     private var picker: BrowserElementPicker?
     private let attach: (@MainActor (BrowserComment) -> Void)?
     var windowHandle: @MainActor () -> UInt64 = { 0 }
+    var isInFront: @MainActor () -> Bool = { true }
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
 
@@ -95,6 +102,7 @@ final class BrowserPanel {
         connect()
         tabsObserver = client.addTabsObserver(forSession: session) { [weak self] in self?.tabsChanged() }
         followScale()
+        Self.all = Self.all.filter { $0.panel != nil } + [Reference(panel: self)]
     }
 
     func start() {
@@ -114,6 +122,29 @@ final class BrowserPanel {
         noticeTask?.cancel()
         if let tab { release(tab) }
         if WebPageKeys.panel === self { WebPageKeys.panel = nil }
+        Self.all.removeAll { $0.panel === self }
+    }
+
+    func takePage() {
+        guard !isStopped, let tab, tab.panel !== self else { return }
+        take(tab)
+        showPage(of: tab)
+        if let url = tab.currentURL {
+            address.show(url)
+            isBlankPage = BrowserTabAddress.isBlank(url)
+        }
+        draw()
+    }
+
+    private func losePage(of tab: BrowserTab) {
+        guard !isStopped, self.tab === tab else { return }
+        isPageElsewhere = true
+        stopPicking()
+        hold.show(false)
+        pointer.hide()
+        if hasPageKeyboard { client.setPanelKeyboard(false, on: tab) }
+        hasPageKeyboard = false
+        draw()
     }
 
     private func setCovered(_ covered: Bool) {
@@ -208,7 +239,21 @@ final class BrowserPanel {
         clearError()
         findResult = nil
         alwaysAllowsApp = false
+        let takes = tab.panel == nil || isInFront()
+        if takes { take(tab) } else { isPageElsewhere = true }
+        client.attachPanel(to: tab, occluded: isCovered)
+        if takes { showPage(of: tab) }
+        let shown = tab.currentURL ?? key.flatMap { workspace.browserTabs.tab($0)?.address } ?? ""
+        address.show(shown)
+        isBlankPage = BrowserTabAddress.isBlank(shown)
+        log.write("browser: showing tab \(tab.id)")
+    }
+
+    private func take(_ tab: BrowserTab) {
+        let former = tab.panel as? BrowserPanel
         tab.panel = self
+        isPageElsewhere = false
+        if let former, former !== self, former.place == place { former.losePage(of: tab) }
         if let failure = tab.openFailure { errorMessage = BrowserPanelText.message(for: failure) }
         tab.eventHandler = { [weak self, weak tab] event in
             guard let self, let tab, self.tab === tab else { return }
@@ -227,12 +272,6 @@ final class BrowserPanel {
             self.point(cue, on: tab)
         }
         hold.show(tab.isAgentHolding)
-        client.attachPanel(to: tab, occluded: isCovered)
-        showPage(of: tab)
-        let shown = tab.currentURL ?? key.flatMap { workspace.browserTabs.tab($0)?.address } ?? ""
-        address.show(shown)
-        isBlankPage = BrowserTabAddress.isBlank(shown)
-        log.write("browser: showing tab \(tab.id)")
     }
 
     private func showPage(of tab: BrowserTab) {
@@ -256,12 +295,14 @@ final class BrowserPanel {
         client.detachPanel(from: tab, occluded: isCovered)
         AppBrowser.shared.host?.park(tab.id, from: stage)
         self.tab = nil
+        isPageElsewhere = false
         fitStage()
         hold.show(false)
         pointer.hide()
         hasPageKeyboard = false
         statusText = nil
         downloads = []
+        if tab.panel == nil { Self.all.lazy.compactMap(\.panel).first { $0.tab === tab }?.takePage() }
     }
 
     private func used(_ use: WebPage.Use, on tab: BrowserTab) {
@@ -1086,6 +1127,7 @@ extension BrowserPanel {
     }
 
     private func nextCover() -> Cover? {
+        if isPageElsewhere { return .elsewhere }
         if tab?.unresponsive != nil { return nil }
         if let crash = tab?.crash {
             return .failure(title: L10n.string("This page crashed"),
@@ -1114,6 +1156,9 @@ extension BrowserPanel {
         guard next != drawnCover else { return }
         drawnCover = next
         switch next {
+        case .elsewhere?:
+            cover.child = BrowserPanelParts.elsewhere { [weak self] in self?.takePage() }
+            log.write("browser cover: page in another window")
         case let .start(pages, sites)?:
             cover.child = BrowserStartPageView.make(pages: pages, sites: sites, BrowserStartPageView.Actions(
                 open: { [weak self] in self?.load($0, typed: false) },

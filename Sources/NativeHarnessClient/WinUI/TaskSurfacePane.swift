@@ -7,6 +7,8 @@ import WinUI
 @MainActor
 final class TaskSurfacePane {
     struct Window {
+        var splits: SplitStore
+        var isInFront: @MainActor () -> Bool
         var root: @MainActor () -> FrameworkElement?
         var handle: @MainActor () -> UInt64
         var actions: @MainActor () -> TaskActions?
@@ -91,6 +93,13 @@ final class TaskSurfacePane {
         rail.setPaused(true)
     }
 
+    func end() {
+        onShow = { _ in }
+        rest()
+        sidePanel.show(nil)
+        for conversation in [conversation] + besides.map(\.conversation) { conversation.end() }
+    }
+
     func setPaused(_ paused: Bool) {
         isPaused = paused
         rail.setPaused(paused || isResting)
@@ -158,7 +167,8 @@ final class TaskSurfacePane {
             },
             pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
         window.offerResults(in: &beside.timeline.links, of: model)
-        return SidePanelTaskPane(model: model, conversation: beside, screen: self.beside(beside), openTask: window.openTask)
+        return SidePanelTaskPane(model: model, splits: window.splits, conversation: beside, screen: self.beside(beside),
+                                 openTask: window.openTask)
     }
 
     private func beside(_ conversation: TaskConversationPane) -> FrameworkElement {
@@ -205,6 +215,7 @@ final class TaskSurfacePane {
         }
         terminal.windowHandle = window.handle
         sidePanel.windowHandle = window.handle
+        sidePanel.isInFront = window.isInFront
         terminal.onLeave = { [weak self] in self?.composer.focus() }
         sidePanel.onLeave = { [weak self] in self?.composer.focus() }
         timeline.links = ConversationLinks(runInTerminal: { [weak self] in self?.terminal.run($0) },

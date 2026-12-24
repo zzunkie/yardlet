@@ -1,0 +1,241 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+import YardletRemote
+
+@MainActor
+final class MainWindows {
+    private static let closingTime: Duration = .milliseconds(300)
+    let model: AppModel
+    let directory: RemoteHostDirectory
+    let updater: WindowsUpdater?
+    let signIn: HarnessSignIn
+    let conversations: TaskConversations
+    private(set) var all: [MainWindow] = []
+    private let log = QAEventLog.shared
+    private var active: Set<UUID> = []
+    private var hostWindows: [String: RemoteHostWindow] = [:]
+    private var hostDrafts: [String: RemoteComposerDrafts] = [:]
+    private var hostsGeneration = 0
+    private var externalAgentApprovals: ExternalAgentApprovals?
+    private var isFollowing = false
+    private var hasSavedForQuit = false
+    var onOpen: @MainActor (MainWindow) -> Void = { _ in }
+    var onChange: @MainActor () -> Void = {}
+    var onTrayPreferenceChange: @MainActor () -> Void = {}
+    var onOfferUpdate: @MainActor () -> Void = {}
+    var onRestart: @MainActor () -> Void = {}
+
+    init(model: AppModel, directory: RemoteHostDirectory, updater: WindowsUpdater?) {
+        self.model = model
+        self.directory = directory
+        self.updater = updater
+        signIn = HarnessSignIn(model: model)
+        conversations = TaskConversations(model: model, log: QAEventLog.shared)
+    }
+
+    var front: MainWindow? { all.first { $0.splits === model.splits } ?? all.first }
+
+    func start() {
+        directory.openHostWindow = { [weak self] in self?.openHost($0) }
+        WebPageKeys.window = { [weak self] press in self?.front?.take(press) ?? false }
+        WindowsAgentToolService.shared.confirmsSignIn = { [weak self] in
+            await self?.front?.confirmConnectorSignIn($0) ?? false
+        }
+        externalAgentApprovals = WindowsAgentToolService.shared.externalAgents.map { bridge in
+            ExternalAgentApprovals(bridge: bridge) { [weak self] in self?.front?.dialogOwner }
+        }
+        for splits in model.splitWindows.stores.reversed() { add(splits) }
+        Task {
+            let newestRuntimes = Task { await model.runtimeSelections.findNewest() }
+            await model.restoreIndex()
+            log.write("tasks: \(model.store.sessions.count)")
+            model.startPullRequestLookups()
+            model.startBackgroundWork(afterFinding: newestRuntimes)
+            isFollowing = true
+            followPairedHosts()
+            for window in all { window.follow() }
+        }
+    }
+
+    private func add(_ splits: SplitStore) {
+        let window = MainWindow(splits, in: self)
+        all.append(window)
+        window.open()
+        onOpen(window)
+        onChange()
+        if isFollowing { window.follow() }
+    }
+
+    func openWindow() {
+        guard !hasSavedForQuit else { return }
+        let source = front
+        source?.savePlacement()
+        let beside = source.flatMap { DesktopWindowPlacement.saved(placementKey(of: $0.splits))?.beside($0.stepBeside) }
+        let splits = model.splitWindows.open(), key = placementKey(of: splits)
+        if let beside { beside.save(key) } else { DesktopWindowPlacement.forget(key) }
+        add(splits)
+        log.write("main windows: \(all.count)")
+    }
+
+    func placementKey(of splits: SplitStore) -> String {
+        DesktopWindowPlacement.mainWindowKey(number: model.splitWindows.number(of: splits) ?? 1)
+    }
+
+    func use(_ window: MainWindow) {
+        guard !window.isEnded else { return }
+        let changes = window !== front
+        model.splitWindows.use(window.splits)
+        if changes { window.takePages() }
+    }
+
+    func activityChanged(of window: MainWindow, isActive: Bool) {
+        if isActive { active.insert(window.splits.id) } else { active.remove(window.splits.id) }
+        if isActive { use(window) }
+        tellActivity()
+    }
+
+    private func tellActivity() {
+        model.resourceMonitor.setApplicationActive(!active.isEmpty)
+        model.pullRequests.setApplicationActive(!active.isEmpty)
+    }
+
+    func answer(closing window: MainWindow, quit: AppQuit?, tray: WindowsTrayIcon?) -> WindowsCloseToTray.Answer {
+        if window.isEnded { return .close }
+        if quit?.isLeaving == true { return quit?.mayClose() == true ? .close : .keep }
+        if all.count > 1 {
+            if quit?.isAsking != true { Task { end(window) } }
+            return .keep
+        }
+        if tray?.isShown == true { return .hide }
+        return quit?.mayClose() ?? true ? .close : .keep
+    }
+
+    private func end(_ window: MainWindow) {
+        guard all.count > 1, !window.isEnded else { return }
+        all.removeAll { $0 === window }
+        active.remove(window.splits.id)
+        window.end()
+        model.splitWindows.close(window.splits)
+        for other in all { other.savePlacement(as: placementKey(of: other.splits)) }
+        DesktopWindowPlacement.forget(DesktopWindowPlacement.mainWindowKey(number: all.count + 1))
+        model.pullRequests.show(model.pullRequestTargets())
+        tellActivity()
+        externalAgentApprovals?.moveOn()
+        window.hide()
+        onChange()
+        front?.takePages()
+        log.write("main windows: \(all.count)")
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.closingTime)
+            window.close()
+            self?.watchRelease(of: window)
+        }
+    }
+
+    private func watchRelease(of window: MainWindow) {
+        guard QABackground.isOn else { return }
+        Task { [weak window, log] in
+            try? await Task.sleep(for: .seconds(5))
+            log.write("closed main window: \(window == nil ? "released" : "still held")")
+        }
+    }
+
+    func showResourceUsage(over source: UInt64) {
+        TaskResourceWindow.open(over: source, monitor: model.resourceMonitor) { [model] task in
+            Task { await model.openTaskFromMenuBar(task) }
+        }
+    }
+
+    func receive(_ link: URL) {
+        model.bringForwardFromMenuBar()
+        front?.receive(link)
+    }
+
+    func hideForQuit() {
+        saveBeforeQuit()
+        for hostWindow in Array(hostWindows.values) { hostWindow.close() }
+        TaskResourceWindow.close()
+        for window in all { window.hide() }
+    }
+
+    func close() {
+        for hostWindow in Array(hostWindows.values) { hostWindow.close() }
+        TaskResourceWindow.close()
+        for window in all { window.close() }
+    }
+
+    func saveBeforeQuit() {
+        guard !hasSavedForQuit else { return }
+        hasSavedForQuit = true
+        model.recordWorkForRestart(trigger: updater?.downloaded == nil ? .quit : .update)
+        model.mailbox.putWritingAside()
+        directory.persistNow()
+        saveWindowState()
+        NativeSurfaceResourceRegistry.shared.stopAll()
+    }
+
+    func saveWindowState() {
+        for window in all { window.savePlacement() }
+        for drafts in hostDrafts.values { drafts.save() }
+        model.persistBeforeQuit()
+    }
+}
+
+extension MainWindows {
+    @discardableResult
+    func openHost(_ hostID: String) -> RemoteHostWindow? {
+        if let open = hostWindows[hostID] {
+            open.bringForward()
+            return open
+        }
+        guard let hostModel = directory.model(for: hostID) else { return nil }
+        let hostWindow = RemoteHostWindow(model: hostModel, directory: directory, drafts: drafts(for: hostModel), log: log)
+        hostWindow.onClose = { [weak self] in self?.hostWindows[hostID] = nil }
+        hostWindow.onOpenLocalSettings = { [weak self] in self?.showSettings() }
+        hostWindow.onConnectAnother = { [weak self] in self?.showSettings(connecting: true) }
+        hostWindow.onRemove = { [weak self] in
+            self?.hostWindows[hostID] = nil
+            self?.forgetHost(hostID)
+        }
+        hostWindows[hostID] = hostWindow
+        hostWindow.open()
+        return hostWindow
+    }
+
+    private func showSettings(connecting: Bool = false) {
+        model.bringForwardFromMenuBar()
+        front?.showSettings(connecting: connecting)
+    }
+
+    func drafts(for hostModel: RemoteHostModel) -> RemoteComposerDrafts {
+        if let drafts = hostDrafts[hostModel.id] { return drafts }
+        let drafts = RemoteComposerDrafts()
+        drafts.restore(from: hostModel.cacheFolder)
+        hostDrafts[hostModel.id] = drafts
+        return drafts
+    }
+
+    func forgetHost(_ hostID: String) {
+        hostDrafts[hostID]?.stopSaving()
+        hostWindows[hostID]?.close()
+        for window in all { window.forgetHost(hostID) }
+        hostDrafts[hostID] = nil
+    }
+
+    private func followPairedHosts() {
+        hostsGeneration += 1
+        let generation = hostsGeneration
+        let paired = withObservationTracking {
+            Set(directory.hosts.map(\.id))
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, generation == self.hostsGeneration else { return }
+                self.followPairedHosts()
+            }
+        }
+        let known = all.reduce(into: Set(hostDrafts.keys).union(hostWindows.keys)) { $0.formUnion($1.knownHosts) }
+        for hostID in known.subtracting(paired) { forgetHost(hostID) }
+    }
+}

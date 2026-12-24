@@ -366,14 +366,15 @@ final class WindowsTrayIcon {
 
 @MainActor
 final class WindowsCloseToTray {
-    fileprivate static var current: WindowsCloseToTray?
+    enum Answer { case close, hide, keep }
+
+    fileprivate static var all: [WindowsCloseToTray] = []
     private static let windowProcedureIndex: Int32 = -4
 
-    private let window: HWND
+    fileprivate let window: HWND
     fileprivate private(set) var original: LONG_PTR = 0
     private var sessionEnding = false
-    private let keepsRunning: @MainActor () -> Bool
-    private let mayClose: @MainActor () -> Bool
+    private let answer: @MainActor () -> Answer
     private let onHide: @MainActor () -> Void
     private let onSeen: @MainActor (Bool) -> Void
     private var isSeen = true
@@ -381,40 +382,30 @@ final class WindowsCloseToTray {
     private let onSleep: @MainActor (Bool) -> Void
     private let onPowerChange: @MainActor () -> Void
 
-    init(window: HWND, keepsRunning: @escaping @MainActor () -> Bool,
-         mayClose: @escaping @MainActor () -> Bool = { true }, onHide: @escaping @MainActor () -> Void,
+    init(window: HWND, answer: @escaping @MainActor () -> Answer, onHide: @escaping @MainActor () -> Void,
          onSeen: @escaping @MainActor (Bool) -> Void = { _ in }, onSessionEnd: @escaping @MainActor () -> Void,
          onSleep: @escaping @MainActor (Bool) -> Void = { _ in },
          onPowerChange: @escaping @MainActor () -> Void = {}) {
         self.window = window
-        self.keepsRunning = keepsRunning
-        self.mayClose = mayClose
+        self.answer = answer
         self.onHide = onHide
         self.onSeen = onSeen
         self.onSessionEnd = onSessionEnd
         self.onSleep = onSleep
         self.onPowerChange = onPowerChange
-        Self.current = self
+        Self.all.append(self)
         let replacement: WNDPROC = mainWindowProcedure
         let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
         original = previous
     }
 
     fileprivate func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
+        if Self.all.first === self { handleForApp(message, wParam) }
         switch message {
         case UINT(WM_QUERYENDSESSION):
             sessionEnding = true
         case UINT(WM_ENDSESSION):
             sessionEnding = wParam != 0
-            if sessionEnding { onSessionEnd() }
-        case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMSUSPEND):
-            QAEventLog.shared.write("power: suspend")
-            onSleep(true)
-        case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMRESUMEAUTOMATIC):
-            QAEventLog.shared.write("power: resume")
-            onSleep(false)
-        case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMPOWERSTATUSCHANGE):
-            onPowerChange()
         case UINT(WM_WINDOWPOSCHANGED):
             let seen = IsWindowVisible(window) && !IsIconic(window)
             guard seen != isSeen else { break }
@@ -423,18 +414,42 @@ final class WindowsCloseToTray {
             onSeen(seen)
         case UINT(WM_NCDESTROY):
             _ = SetWindowLongPtrW(window, Self.windowProcedureIndex, original)
-            if Self.current === self { Self.current = nil }
-        case UINT(WM_CLOSE) where !sessionEnding && keepsRunning():
-            _ = ShowWindow(window, SW_HIDE)
-            QAEventLog.shared.write("window: hidden to tray")
-            onHide()
-            return 0
-        case UINT(WM_CLOSE) where !sessionEnding && !mayClose():
-            return 0
+            Self.all.removeAll { $0 === self }
+        case UINT(WM_CLOSE) where !sessionEnding:
+            return close()
         default:
             break
         }
         return nil
+    }
+
+    private func close() -> LRESULT? {
+        switch answer() {
+        case .close: return nil
+        case .keep: return 0
+        case .hide:
+            _ = ShowWindow(window, SW_HIDE)
+            QAEventLog.shared.write("window: hidden to tray")
+            onHide()
+            return 0
+        }
+    }
+
+    private func handleForApp(_ message: UINT, _ wParam: WPARAM) {
+        switch message {
+        case UINT(WM_ENDSESSION) where wParam != 0:
+            onSessionEnd()
+        case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMSUSPEND):
+            QAEventLog.shared.write("power: suspend")
+            onSleep(true)
+        case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMRESUMEAUTOMATIC):
+            QAEventLog.shared.write("power: resume")
+            onSleep(false)
+        case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMPOWERSTATUSCHANGE):
+            onPowerChange()
+        default:
+            break
+        }
     }
 }
 
@@ -444,8 +459,9 @@ private func trayWindowProcedure(_ window: HWND?, _ message: UINT, _ wParam: WPA
 }
 
 private func mainWindowProcedure(_ window: HWND?, _ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT {
+    let handle = UInt(bitPattern: window)
     let (handled, original): (LRESULT?, LONG_PTR) = MainActor.assumeIsolated {
-        guard let close = WindowsCloseToTray.current else { return (nil, 0) }
+        guard let close = WindowsCloseToTray.all.first(where: { UInt(bitPattern: $0.window) == handle }) else { return (nil, 0) }
         return (close.handle(message, wParam, lParam), close.original)
     }
     if let handled { return handled }

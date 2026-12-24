@@ -4565,6 +4565,8 @@
 "Open in Separate Window" = "별도 창으로 열기";
 "Dock Back into Panel" = "패널로 되돌리기";
 "This browser is open in a separate window." = "이 브라우저는 별도 창에서 열려 있습니다.";
+"Show Here" = "여기에 표시";
+"This page is open in another window." = "이 페이지는 다른 창에서 열려 있습니다.";
 "Show Window" = "창 보기";
 "Basic" = "기본";
 "Restrict features…" = "기능 제한…";

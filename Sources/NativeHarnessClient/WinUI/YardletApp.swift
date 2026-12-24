@@ -5,10 +5,9 @@ import WinUIApplication
 
 @main
 final class YardletApp: XamlApplication {
-    private var mainWindow: MainWindow?
+    private var mainWindows: MainWindows?
     private var updater: WindowsUpdater?
     private var tray: WindowsTrayIcon?
-    private var closeToTray: WindowsCloseToTray?
     private var links: WindowsLinkReceiver?
     private var activeCounter: ActiveCounter?
     private var workActivity: WindowsWorkActivity?
@@ -61,13 +60,12 @@ final class YardletApp: XamlApplication {
         }
         self.quit = nil
         self.tray = nil
-        closeToTray = nil
-        mainWindow = nil
+        mainWindows = nil
     }
 
     override func launched() {
         let console = WindowsConsole.makeHidden()
-        let (window, updater, tray, closeToTray, links, activeCounter, workActivity, quit) = MainActor.assumeIsolated {
+        let (windows, updater, tray, links, activeCounter, workActivity, quit) = MainActor.assumeIsolated {
             InterfaceFonts.shared.use(ColorTheme.current().font)
             let updater = WindowsUpdater.installed { QAEventLog.shared.write($0) }
             PrivateFeedbackContext.installedVersion = updater?.currentVersion
@@ -88,35 +86,35 @@ final class YardletApp: XamlApplication {
                 model.settingsUpdateChecks = YardletSettingSwitch(get: { [weak updater] in updater?.checksAutomatically == true },
                                                                   set: { [weak updater] in updater?.checksAutomatically = $0 })
             }
-            let window = MainWindow(model: model, directory: directory, updater: updater)
-            window.open()
+            let windows = MainWindows(model: model, directory: directory, updater: updater)
+            windows.start()
             let executable = Bundle.main.executableURL
             QAEventLog.shared.write(WindowsLinkProtocol.register(
                 executable: executable, replacing: WindowsUpdater.feed(besides: executable) != nil))
             let links = WindowsLinkReceiver(open: { [weak model] in model?.bringForwardFromMenuBar() },
-                                            receive: { [weak window] link in window?.receive(link) })
-            if let link = WindowsLinkProtocol.link(in: CommandLine.arguments) { window.receive(link) }
+                                            receive: { [weak windows] link in windows?.receive(link) })
+            if let link = WindowsLinkProtocol.link(in: CommandLine.arguments) { windows.receive(link) }
             directory.startAutoConnect()
-            let handle = HWND(bitPattern: UInt(window.windowHandle))
-            attention.mainWindow = handle
-            attention.onBringForward = { [weak window] in window?.cameForward() }
-            let quit = AppQuit(model: model, updater: updater, owner: { [weak window] in window?.dialogOwner })
+            attention.front = { [weak windows] in windows?.front?.windowHandle }
+            attention.windows = { [weak windows] in windows?.all.map(\.windowHandle) ?? [] }
+            attention.onBringForward = { [weak windows] in windows?.front?.cameForward() }
+            let quit = AppQuit(model: model, updater: updater, owner: { [weak windows] in windows?.front?.dialogOwner })
             let tray = WindowsTrayIcon.live(model: model, update: { [weak updater] in updater?.line },
                                             installUpdate: { [weak quit] in quit?.offerUpdate() },
                                             quit: { [weak quit] in quit?.start() })
-            window.onOfferUpdate = { [weak quit] in quit?.offerUpdate() }
-            window.onRestart = { [weak quit] in quit?.restart() }
-            quit.onLeave = { [weak window, weak tray, weak links] in
+            windows.onOfferUpdate = { [weak quit] in quit?.offerUpdate() }
+            windows.onRestart = { [weak quit] in quit?.restart() }
+            quit.onLeave = { [weak windows, weak tray, weak links] in
                 links?.remove()
-                window?.hideForQuit()
+                windows?.hideForQuit()
                 tray?.remove()
             }
-            quit.onEnd = { [weak window] in
-                window?.close()
+            quit.onEnd = { [weak windows] in
+                windows?.close()
                 PostQuitMessage(0)
             }
             tray.update()
-            window.onTrayPreferenceChange = { [weak tray] in tray?.update() }
+            windows.onTrayPreferenceChange = { [weak tray] in tray?.update() }
             QAEventLog.shared.write(console)
             QAEventLog.shared.write("language: \(L10n.windowsLanguageNote)")
             QAHarnessCheck.runIfAsked(model: model)
@@ -126,15 +124,18 @@ final class YardletApp: XamlApplication {
             activeCounter?.start()
             let workActivity = WindowsWorkActivity()
             workActivity.follow(model)
-            let closeToTray = handle.map { handle in
-                WindowsCloseToTray(
+            windows.onOpen = { [weak windows, weak tray, weak quit, weak updater, weak workActivity] window in
+                guard let handle = HWND(bitPattern: UInt(window.windowHandle)) else { return }
+                _ = WindowsCloseToTray(
                     window: handle,
-                    keepsRunning: { [weak tray, weak quit] in tray?.isShown == true && quit?.isLeaving != true },
-                    mayClose: { [weak quit] in quit?.mayClose() ?? true },
+                    answer: { [weak windows, weak window, weak tray, weak quit] in
+                        guard let windows, let window else { return .close }
+                        return windows.answer(closing: window, quit: quit, tray: tray)
+                    },
                     onHide: { [weak window] in window?.hiddenToTray() },
                     onSeen: { [weak window] in window?.setSeen($0) },
-                    onSessionEnd: { [weak window, weak tray, weak updater] in
-                        window?.saveBeforeQuit()
+                    onSessionEnd: { [weak windows, weak tray, weak updater] in
+                        windows?.saveBeforeQuit()
                         tray?.remove()
                         updater?.applyOnExit()
                     },
@@ -143,12 +144,14 @@ final class YardletApp: XamlApplication {
                     },
                     onPowerChange: { [weak workActivity] in workActivity?.refresh() })
             }
-            return (window, updater, tray, closeToTray, links, activeCounter, workActivity, quit)
+            for window in windows.all { windows.onOpen(window) }
+            windows.onChange = { [weak attention] in attention?.windowsChanged() }
+            attention.windowsChanged()
+            return (windows, updater, tray, links, activeCounter, workActivity, quit)
         }
-        mainWindow = window
+        mainWindows = windows
         self.updater = updater
         self.tray = tray
-        self.closeToTray = closeToTray
         self.links = links
         self.activeCounter = activeCounter
         self.workActivity = workActivity

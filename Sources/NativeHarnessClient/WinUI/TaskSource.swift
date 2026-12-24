@@ -51,12 +51,12 @@ enum TaskSource {
         }
     }
 
-    func members(ofSplit id: UUID) -> Set<UUID> {
+    func members(ofSplit id: UUID, in splits: SplitStore?) -> Set<UUID> {
         guard case let .local(model) = self else { return [] }
-        return Set(model.splits.splits.first { $0.id == id }?.sessionIDs ?? [])
+        return Set((splits ?? model.splits).splits.first { $0.id == id }?.sessionIDs ?? [])
     }
 
-    func lists(in order: SidebarOrderHold? = nil) -> Lists {
+    func lists(in order: SidebarOrderHold? = nil, splits: SplitStore? = nil) -> Lists {
         func ordered(_ sessions: [SessionRecord]) -> [SessionRecord] { order?.listing(sessions) ?? sessions }
         switch self {
         case let .local(model):
@@ -65,7 +65,7 @@ enum TaskSource {
             return Lists(groups: groups, chats: model.projects.chats(sessions: listed),
                          details: model.taskAttentionDetails, shellBusy: model.shellBusySessionIDs,
                          archivedParents: model.store.archivedParentIDs,
-                         projectNames: model.projects.projectNames(for: groups), splits: model.splits.splits,
+                         projectNames: model.projects.projectNames(for: groups), splits: (splits ?? model.splits).splits,
                          isRestoring: model.isRestoringIndex)
         case let .remote(model):
             let mirror = model.sidebar

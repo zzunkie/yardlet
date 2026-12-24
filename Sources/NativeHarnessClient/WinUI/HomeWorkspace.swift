@@ -31,6 +31,7 @@ final class HomeWorkspace {
         sidePanel.taskTitle = { _ in L10n.string("New task") }
         sidePanel.windowHandle = window.handle
         sidePanel.onCover = { [slot] in slot.padding = Thickness(left: 0, top: 0, right: $0, bottom: 0) }
+        sidePanel.isInFront = window.isInFront
         terminal.windowHandle = window.handle
         sidePanel.onLeave = { [weak self] in self?.home.focus() }
         terminal.onLeave = { [weak self] in self?.home.focus() }
@@ -72,6 +73,12 @@ final class HomeWorkspace {
         slot.child = nil
     }
 
+    func end() {
+        rest()
+        sidePanel.show(nil)
+        beside?.conversation.end()
+    }
+
     func setPaused(_ paused: Bool) {
         isPaused = paused
         beside?.conversation.setPaused(paused)
@@ -110,7 +117,8 @@ final class HomeWorkspace {
                                     root: { [weak self] in self?.view })
         let screen = BesideConversation(conversation: beside, agents: agents, log: log)
         self.beside = screen
-        return SidePanelTaskPane(model: model, conversation: beside, screen: screen.view, openTask: window.openTask)
+        return SidePanelTaskPane(model: model, splits: window.splits, conversation: beside, screen: screen.view,
+                                 openTask: window.openTask)
     }
 
     private var replyTask: SessionRecord? {

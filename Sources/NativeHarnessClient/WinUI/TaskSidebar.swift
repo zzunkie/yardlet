@@ -64,6 +64,7 @@ final class TaskSidebar {
     private(set) var layout = SidebarProjection.Layout()
 
     private let source: TaskSource
+    private let splits: SplitStore?
     private let actions: TaskActions
     private let disclosure: SidebarDisclosureStore
     private let hosts: SidebarHostSource?
@@ -74,6 +75,7 @@ final class TaskSidebar {
     private var pullRequests: SidebarPullRequestLooks?
     private(set) var chosen: SidebarPlace?
     private var generation = 0
+    private var isEnded = false
     private let agents: SidebarAgents?
 
     private let places = SidebarList()
@@ -110,9 +112,10 @@ final class TaskSidebar {
     private var collapsedHosts: [String: Bool]
     private static let collapsedHostsKey = "Yardlet.sidebar.collapsedHosts"
 
-    init(source: TaskSource, actions: TaskActions, footer: FrameworkElement, hosts: SidebarHostSource? = nil,
-         agents: SidebarAgents? = nil) {
+    init(source: TaskSource, splits: SplitStore? = nil, actions: TaskActions, footer: FrameworkElement,
+         hosts: SidebarHostSource? = nil, agents: SidebarAgents? = nil) {
         self.source = source
+        self.splits = splits
         self.actions = actions
         self.hosts = hosts
         self.agents = agents
@@ -134,10 +137,10 @@ final class TaskSidebar {
         follow()
     }
 
-    convenience init(source: TaskSource, actions: TaskActions, account: SidebarAccountSource, hosts: SidebarHostSource,
-                     agents: SidebarAgents?) {
+    convenience init(source: TaskSource, splits: SplitStore, actions: TaskActions, account: SidebarAccountSource,
+                     hosts: SidebarHostSource, agents: SidebarAgents?) {
         let footer = SidebarAccountFooter(source: account)
-        self.init(source: source, actions: actions, footer: footer.view, hosts: hosts, agents: agents)
+        self.init(source: source, splits: splits, actions: actions, footer: footer.view, hosts: hosts, agents: agents)
         self.footer = footer
     }
 
@@ -334,7 +337,7 @@ final class TaskSidebar {
         let state = SidebarGroupingStore.shared.grouping == .state ? source.attention : nil
         let shown: Set<UUID> = switch chosen?.item {
         case let .session(id): [id]
-        case let .split(id): source.members(ofSplit: id)
+        case let .split(id): source.members(ofSplit: id, in: splits)
         default: []
         }
         if isPointerOverList {
@@ -491,7 +494,14 @@ final class TaskSidebar {
         var showsHosts: Bool { localHost != nil }
     }
 
+    func end() {
+        isEnded = true
+        generation += 1
+        pullRequests?.end()
+    }
+
     private func follow() {
+        guard !isEnded else { return }
         generation += 1
         let generation = generation
         holdOrder()
@@ -507,7 +517,7 @@ final class TaskSidebar {
     }
 
     private func read() -> Drawing {
-        let lists = source.lists(in: orderHold)
+        let lists = source.lists(in: orderHold, splits: splits)
         let held = orderHold.heldStates, attention = source.attention
         let state: ((SessionRecord) -> TaskAttentionState)? = SidebarGroupingStore.shared.grouping == .state
             ? { held[$0.id] ?? attention($0) } : nil

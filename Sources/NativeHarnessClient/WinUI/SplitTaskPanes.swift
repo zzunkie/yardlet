@@ -61,6 +61,15 @@ final class SplitTaskPanes {
         for surface in surfaces { surface.windowChanged(isActive: isActive) }
     }
 
+    func takePages() {
+        for surface in surfaces where !surface.isResting { surface.sidePanel.takePage() }
+    }
+
+    func end() {
+        endGuests { _ in true }
+        for surface in surfaces { surface.end() }
+    }
+
     func showTask(_ id: SessionRecord.ID) -> TaskSurfacePane {
         release()
         current = surfaces.first { $0.sessionID == id } ?? current

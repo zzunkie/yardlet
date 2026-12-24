@@ -26,7 +26,7 @@ final class WindowPlacement {
     static let standardHeight: Double = 680
 
     private let window: Window
-    private let key: String
+    var key: String
     private let keepsPosition: Bool
     private let handle: HWND?
     private let presenter: OverlappedPresenter?
@@ -40,6 +40,8 @@ final class WindowPlacement {
         handle = HWND(bitPattern: UInt(window.appWindow.id.value))
         presenter = try? OverlappedPresenter.create()
     }
+
+    var stepBeside: Int { Int((32 * scale).rounded()) }
 
     private var scale: Double {
         guard let handle else { return 1 }
