@@ -162,6 +162,32 @@ final class WindowsCalendarTests: XCTestCase {
         }
     }
 
+    func testTheShownDaysFollowTodayIntoTheNextOnes() {
+        var time = at(20, on: at(24 * 5))
+        let window = CalendarWindowState(calendar: calendar, now: { time })
+        let week = window.range
+        XCTAssertEqual(time.addingTimeInterval(4 * 3_600), week.end)
+        time = week.end
+        window.noteDayChanged()
+        XCTAssertEqual(window.today, week.end)
+        XCTAssertEqual(window.range.start, week.end)
+        window.move(-1)
+        XCTAssertFalse(window.showsToday)
+        window.showToday()
+        XCTAssertTrue(window.showsToday)
+
+        window.show(time, as: .day)
+        time = time.addingTimeInterval(86_400)
+        window.noteDayChanged()
+        XCTAssertEqual(window.days, [time])
+
+        window.move(-3)
+        let elsewhere = window.days
+        time = time.addingTimeInterval(86_400)
+        window.noteDayChanged()
+        XCTAssertEqual(window.days, elsewhere)
+    }
+
     func testAnEventNamesItsPlaceItsPeopleAndItsService() throws {
         var event = event("Review", from: at(9), to: at(10), response: .accepted)
         XCTAssertNil(CalendarText.people(event))

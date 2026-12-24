@@ -58,7 +58,7 @@ final class CalendarWindowState {
         return [DateInterval(start: min(shown.start, upcoming.start), end: max(shown.end, upcoming.end))]
     }
 
-    var showsToday: Bool { range.contains(today) }
+    var showsToday: Bool { shows(today) }
 
     func move(_ steps: Int) {
         anchor = calendar.date(byAdding: span == .day ? .day : .weekOfYear, value: steps, to: anchor) ?? anchor
@@ -82,9 +82,11 @@ final class CalendarWindowState {
     func noteDayChanged() {
         let start = calendar.startOfDay(for: now())
         guard start != today else { return }
-        if range.contains(today) && !range.contains(start) { anchor = start }
+        if shows(today) && !shows(start) { anchor = start }
         today = start
     }
+
+    private func shows(_ day: Date) -> Bool { range.start <= day && day < range.end }
 
     func reset() {
         today = calendar.startOfDay(for: now())
