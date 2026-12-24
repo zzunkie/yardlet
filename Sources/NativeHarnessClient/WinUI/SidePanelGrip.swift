@@ -8,11 +8,17 @@ final class SidePanelGrip {
     var onDrag: @MainActor (Double) -> Void = { _ in }
     var onEnd: @MainActor () -> Void = {}
     var onReset: @MainActor () -> Void = {}
+    var onStep: @MainActor (Double) -> Void {
+        get { slider.onMove }
+        set { slider.onMove = newValue }
+    }
     var isEnabled = true {
         didSet { if !isEnabled { cancel() } }
     }
     private let area: UIElement
     private let line = Border()
+    private let slider = DividerSlider(.horizontal, name: L10n.string("Resize side panel"))
+    private var hasKeyboard = false
     private var start: (x: Double, width: Double)?
 
     init(in area: UIElement) {
@@ -21,10 +27,23 @@ final class SidePanelGrip {
         view.background = SidebarStyle.clear
         line.width = 1
         line.horizontalAlignment = .left
-        line.background = WindowsTheme.separator.brush
-        view.child = line
-        try? AutomationProperties.setName(view, L10n.string("Resize side panel"))
+        let parts = Grid()
+        for part in [line, slider.view] as [FrameworkElement] { parts.children.append(part) }
+        view.child = parts
+        drawLine()
+        slider.onFocus = { [weak self] in
+            self?.hasKeyboard = $0
+            self?.drawLine()
+        }
         handlePointer()
+    }
+
+    func follow(_ width: Double, in range: ClosedRange<Double>) {
+        slider.follow(width, in: range)
+    }
+
+    private func drawLine() {
+        line.background = (hasKeyboard ? WindowsTheme.accent : WindowsTheme.separator).brush
     }
 
     func cancel() {
@@ -34,7 +53,7 @@ final class SidePanelGrip {
     }
 
     private func end() {
-        line.background = WindowsTheme.separator.brush
+        drawLine()
         guard start != nil else { return }
         start = nil
         onEnd()
@@ -48,7 +67,7 @@ final class SidePanelGrip {
         }
         view.pointerExited.addHandler { [weak self] _, _ in
             guard let self, self.start == nil else { return }
-            self.line.background = WindowsTheme.separator.brush
+            self.drawLine()
         }
         view.pointerPressed.addHandler { [weak self] _, args in
             guard let self, self.isEnabled, let args, let point = try? args.getCurrentPoint(self.area),

@@ -64,6 +64,7 @@ final class SidePanelFrame {
         grip.width = { [weak self] in self?.slot.width ?? 0 }
         grip.onDrag = { [weak self] in self?.dragged(to: $0) }
         grip.onEnd = { [weak self] in self?.beforeDrag = nil }
+        grip.onStep = { [weak self] in self?.resize(to: $0) }
         grip.onReset = { [weak self] in
             guard let self else { return }
             var standard = self.preferences()
@@ -104,6 +105,10 @@ final class SidePanelFrame {
             return onClose()
         }
         beforeDrag = before
+        resize(to: width)
+    }
+
+    private func resize(to width: Double) {
         let area = view.actualWidth
         let fitting = SidePanelWidth.clamped(width, areaWidth: area)
         var next = preferences()
@@ -134,6 +139,9 @@ final class SidePanelFrame {
             element.width = Double(room.conversationWidth)
         case .sheet:
             element.width = min(conversationWidth ?? width, width)
+        }
+        if room.placement == .beside {
+            grip.follow(slot.width, in: Double(SidePanelWidth.minimum)...Double(SidePanelWidth.maximum(areaWidth: width)))
         }
         if room.placement == .beside || room.placement == .over { conversationWidth = Double(room.conversationWidth) }
         tellCover(Double(room.conversationCover))

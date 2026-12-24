@@ -80,6 +80,8 @@ final class TaskTerminalPanel {
     private let log: QAEventLog
     private let handle = Border()
     private let line = Border()
+    private let slider = DividerSlider(.vertical, name: L10n.string("Resize terminal"))
+    private var isDividerFocused = false
     private let panel = Grid()
     private let tabRow = StackPanel()
     private let split = ComposerParts.iconButton("\u{E745}", name: L10n.string("Split Terminal"), size: 12,
@@ -358,11 +360,17 @@ extension TaskTerminalPanel {
     private func makeHandle() {
         line.height = 1
         line.verticalAlignment = .center
-        line.background = WindowsTheme.separator.brush
+        drawLine()
         handle.height = Self.handleHeight
         handle.background = SidebarStyle.clear
-        handle.child = line
-        try? AutomationProperties.setName(handle, L10n.string("Resize terminal"))
+        let parts = Grid()
+        for part in [line, slider.view] as [FrameworkElement] { parts.children.append(part) }
+        handle.child = parts
+        slider.onMove = { [weak self] in self?.resize(to: $0) }
+        slider.onFocus = { [weak self] in
+            self?.isDividerFocused = $0
+            self?.drawLine()
+        }
         try? Grid.setRow(handle, 1)
         view.children.append(handle)
         handle.pointerEntered.addHandler { [weak self] _, _ in
@@ -371,7 +379,7 @@ extension TaskTerminalPanel {
         }
         handle.pointerExited.addHandler { [weak self] _, _ in
             guard let self, self.dragStart == nil else { return }
-            self.line.background = WindowsTheme.separator.brush
+            self.drawLine()
         }
         handle.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args, let point = try? args.getCurrentPoint(self.view), point.properties.isLeftButtonPressed,
@@ -394,29 +402,40 @@ extension TaskTerminalPanel {
         }
         handle.pointerCaptureLost.addHandler { [weak self] _, _ in
             self?.dragStart = nil
-            self?.line.background = WindowsTheme.separator.brush
+            self?.drawLine()
         }
         handle.doubleTapped.addHandler { [weak self] _, _ in
             self?.layout?.layout.terminalHeight = TaskWorkspaceSizes.defaultTerminalHeight
         }
     }
 
+    private func drawLine() {
+        line.background = (isDividerFocused ? WindowsTheme.accent : WindowsTheme.separator).brush
+    }
+
     private func dragged(to height: Double) {
-        guard let layout else { return }
+        guard layout != nil else { return }
         guard height >= TaskWorkspaceSizes.terminalClosingHeight else {
             dragStart = nil
             _ = try? handle.releasePointerCaptures()
             return toggle()
         }
-        layout.layout.terminalHeight = TaskWorkspaceSizes.terminalHeight(height, available: view.actualHeight,
-                                                                           isBesidePanel: isBesidePanel())
+        resize(to: height)
+    }
+
+    private func resize(to height: Double) {
+        layout?.layout.terminalHeight = fitting(height)
+    }
+
+    private func fitting(_ height: Double) -> Double {
+        TaskWorkspaceSizes.terminalHeight(height, available: view.actualHeight, isBesidePanel: isBesidePanel())
     }
 
     private func fit() {
         guard isShown, !isInSidePanel, view.actualHeight > 0 else { return }
-        let height = max(0, TaskWorkspaceSizes.terminalHeight(drawing.height, available: view.actualHeight,
-                                                              isBesidePanel: isBesidePanel()))
+        let height = max(0, fitting(drawing.height))
         if panel.height != height { panel.height = height }
+        slider.follow(height, in: max(0, fitting(0))...max(0, fitting(.infinity)))
     }
 
     private func makePanel() {
