@@ -43,6 +43,45 @@ final class WindowsHostLinkTests: XCTestCase {
         XCTAssertEqual(links.last?.absoluteString, "https://example.com")
     }
 
+    func testLinksOfAHostsMarkdownFileStartAtItsFolder() throws {
+        func place(_ link: String, in document: RemoteMarkdownDocument) throws -> WorkspaceFileLocation? {
+            document.link(try XCTUnwrap(URL(string: link))).flatMap(RemoteFileReference.location)
+        }
+        let guide = RemoteMarkdownDocument(path: "docs/guide.md", workspace: URL(filePath: "/Users/dana/app"))
+        XCTAssertEqual(try place("setup.md", in: guide), .init(relativePath: "docs/setup.md"))
+        XCTAssertEqual(try place("../README.md#L4C2", in: guide), .init(relativePath: "README.md", line: 4, column: 2))
+        XCTAssertEqual(try place("./img/a%20b.png", in: guide), .init(relativePath: "docs/img/a b.png"))
+        XCTAssertEqual(try place("../../other/x.md", in: guide), .init(relativePath: "/Users/dana/other/x.md"))
+        XCTAssertEqual(try place("../../app/Sources/A.swift", in: guide), .init(relativePath: "Sources/A.swift"))
+        XCTAssertEqual(try place("/Users/dana/app/A.swift:7", in: guide), .init(relativePath: "A.swift", line: 7))
+        let page = try XCTUnwrap(URL(string: "https://example.com/a"))
+        XCTAssertEqual(guide.link(page), page)
+
+        let unplaced = RemoteMarkdownDocument(path: "docs/guide.md", workspace: nil)
+        XCTAssertEqual(try place("../README.md", in: unplaced), .init(relativePath: "README.md"))
+        XCTAssertNil(try place("../../other/x.md", in: unplaced))
+        let notes = RemoteMarkdownDocument(path: #"C:\work\notes\a.md"#, workspace: nil)
+        XCTAssertEqual(try place("../img/b.png", in: notes), .init(relativePath: #"C:\work\img\b.png"#))
+    }
+
+    @MainActor
+    func testPicturesOfAHostsMarkdownFileAreReadOnceEach() async throws {
+        var asked: [String] = []
+        let document = RemoteMarkdownDocument(path: "docs/guide.md", workspace: URL(filePath: "/Users/dana/app"))
+        let links = ConversationLinks.onHost(document, open: { _ in }, picture: {
+            asked.append($0)
+            return URL(filePath: "/copies/" + $0)
+        })
+        guard case let .file(link) = AnswerPictures.shown("img/a.png", links: links) else { return XCTFail("no picture") }
+        XCTAssertTrue(HostPictures.isPicture(link))
+        XCTAssertFalse(HostPictures.isPicture(try XCTUnwrap(URL(string: "docs/film.mp4"))))
+        let pictures = try XCTUnwrap(links.hostPictures)
+        let first = await pictures.copy(of: link), second = await pictures.copy(of: link)
+        XCTAssertEqual(first, URL(filePath: "/copies/docs/img/a.png"))
+        XCTAssertEqual(second, first)
+        XCTAssertEqual(asked, ["docs/img/a.png"])
+    }
+
     func testAHostsFilesAreNeverLookedForOnThisPC() throws {
         var links = ConversationLinks()
         links.filesAreOnHost = true

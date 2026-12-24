@@ -893,7 +893,8 @@ final class TaskSidePanel {
     private func reviewContext(_ target: Target) -> DiffReviewPane.Context {
         guard case let .local(id, _, _) = target else {
             return DiffReviewPane.Context(review: remoteReviews[target.key] ?? DiffReviewPreferences(),
-                                          keep: { [weak self] in self?.remoteReviews[target.key] = $0 })
+                                          keep: { [weak self] in self?.remoteReviews[target.key] = $0 },
+                                          openHostFile: hostFileOpener)
         }
         let workspace = workspaces?.state(for: id)
         return DiffReviewPane.Context(review: workspace?.review ?? DiffReviewPreferences(),
@@ -901,6 +902,11 @@ final class TaskSidePanel {
                                       lastTurn: { [lastTurn] in lastTurn(id) },
                                       openFile: { [weak self] in self?.openFile($0) }, notes: reviewNotes(id),
                                       openPage: pageOpener, fileTasks: fileTasks(id), codexChanges: codexChanges(id))
+    }
+
+    private var hostFileOpener: (@MainActor (WorkspaceFileLocation) -> Void)? {
+        guard state.offered.contains(.files) else { return nil }
+        return { [weak self] in self?.openHostFile($0) }
     }
 
     private var pageOpener: (@MainActor (URL) -> Void)? {

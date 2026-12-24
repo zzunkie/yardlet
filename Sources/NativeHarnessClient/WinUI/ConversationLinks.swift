@@ -18,6 +18,8 @@ struct ConversationLinks {
     var webImages: TranscriptWebImages?
     var opensOnlyPages = false
     var filesAreOnHost = false
+    var hostDocument: RemoteMarkdownDocument?
+    var hostPictures: HostPictures?
 
     struct Doors: Equatable {
         let tasks: Bool
@@ -45,7 +47,13 @@ struct ConversationLinks {
 
     func words(_ content: TranscriptInlineContent) -> AttributedString {
         guard openFile != nil else { return content.attributed }
-        return filesAreOnHost ? RemoteFileReference.links(in: content.attributed) : content.resolved(relativeTo: workspace)
+        return filesAreOnHost ? RemoteFileReference.links(in: content.attributed, of: hostDocument)
+            : content.resolved(relativeTo: workspace)
+    }
+
+    func placed(_ url: URL) -> URL? {
+        guard let hostDocument else { return url }
+        return hostDocument.link(url)
     }
 
     func target(_ url: URL) -> URL? {

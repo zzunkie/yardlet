@@ -264,7 +264,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   Pressing its button again, or opening another panel, hides it and keeps it; the panel's close button ends it, as
   closing its tab does on the Mac. A host's task offers each only where the host does (`DesktopHostCapabilities`: `reviewReading` and
   `workspaceFiles`), and while the host is not connected each says it is available when reconnected and reads again
-  once it is. The Mac's Task menu keys work with Ctrl for ⌘ and Alt for ⌥ wherever the focus is, a composer's
+  once it is. Links in a host's Markdown file open the host's files in Files, also from Review, and its pictures are read
+  from the host one after another (`WinUI/HostPictures.swift`). The Mac's Task menu keys work with Ctrl for ⌘ and Alt for ⌥ wherever the focus is, a composer's
   field included, as they are read before the field (`WinUI/TaskKeys.swift`): Ctrl+N,
   Ctrl+Shift+[ and ], Ctrl+Alt+A, Ctrl+Alt+P, Ctrl+Shift+U, Ctrl+Shift+A and Ctrl+Shift+M, the Mac's Control+Shift+M
   for the model menu of the task's composer or New task's, and F2 renames the shown task as Windows renames what is

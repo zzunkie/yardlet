@@ -16,6 +16,7 @@ final class DiffReviewPane {
         var keep: @MainActor (DiffReviewPreferences) -> Void = { _ in }
         var lastTurn: (@MainActor () -> ReviewLastTurn)?
         var openFile: (@MainActor (URL) -> Void)?
+        var openHostFile: (@MainActor (WorkspaceFileLocation) -> Void)?
         var notes: DiffLinesView.Notes?
         var openPage: (@MainActor (URL) -> Void)?
         var fileTasks: FileTaskServices?
@@ -678,7 +679,7 @@ final class DiffReviewPane {
         showsLines = false
         diffSlot.child = SidePanelParts.loading(L10n.string("Loading preview…"))
         let folder = (file.url(in: place.root) ?? place.root.appending(path: file.path)).deletingLastPathComponent()
-        let links = reading.isRemote ? ConversationLinks()
+        let links = reading.isRemote ? hostLinks(from: file, in: place.root)
             : ConversationLinks(workspace: folder, openFile: context.openFile, openInPanel: context.openPage)
         markdownTask = Task { [weak self, reading] in
             let outcome = await MarkdownReviewDiff.outcome(of: file, sections: sections, at: place, using: reading)
@@ -693,6 +694,19 @@ final class DiffReviewPane {
                 self.fileNote.visibility = .visible
                 self.showLines(file)
             }
+        }
+    }
+
+    private func hostLinks(from file: DiffFile, in root: URL) -> ConversationLinks {
+        guard case let .remote(model, taskID) = source, let open = context.openHostFile,
+              let path = RemoteFileReference.hostPath(file.path, in: root) else { return ConversationLinks() }
+        let shown = shownMarkdown
+        return .onHost(RemoteMarkdownDocument(path: path, workspace: nil), open: open) { [weak self] picture in
+            guard let self, self.shownMarkdown == shown,
+                  !RemoteFileReference.isAbsolute(RemoteFileReference.path(picture, in: root)),
+                  case let .success(copy) = await model.files.copy(taskID: taskID, path: picture),
+                  WorkspaceFileMedia(copy)?.kind == .image else { return nil }
+            return copy
         }
     }
 

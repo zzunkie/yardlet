@@ -1,0 +1,43 @@
+import Foundation
+
+@MainActor
+final class HostPictures {
+    private let read: @MainActor (String) async -> URL?
+    private var asked: [String: Task<URL?, Never>] = [:]
+    private var last: Task<URL?, Never>?
+
+    init(_ read: @escaping @MainActor (String) async -> URL?) { self.read = read }
+
+    static func isPicture(_ link: URL) -> Bool {
+        path(link).map { FileTypes.mediaKind(forExtension: URL(filePath: $0).pathExtension) == .image } ?? false
+    }
+
+    private static func path(_ link: URL) -> String? { RemoteFileReference.location(link)?.relativePath }
+
+    func copy(of link: URL) async -> URL? {
+        guard let path = Self.path(link) else { return nil }
+        if let known = asked[path] { return await known.value }
+        let task = Task { [read, last] in
+            _ = await last?.value
+            return await read(path)
+        }
+        asked[path] = task
+        last = task
+        return await task.value
+    }
+}
+
+extension ConversationLinks {
+    @MainActor
+    static func onHost(_ document: RemoteMarkdownDocument, open: @escaping @MainActor (WorkspaceFileLocation) -> Void,
+                       picture: @escaping @MainActor (String) async -> URL?) -> ConversationLinks {
+        var links = ConversationLinks()
+        links.filesAreOnHost = true
+        links.hostDocument = document
+        links.hostPictures = HostPictures(picture)
+        links.openFile = { link in
+            if let place = RemoteFileReference.location(link) { open(place) }
+        }
+        return links
+    }
+}

@@ -86,6 +86,7 @@ final class AnswerPictures {
         var media: AnswerMediaReading?
         var player: AnswerMediaPlayer?
         var hasFailed = false
+        var isOnItsWay = false
         var item = TranscriptPicturePlacement.Item(natural: .zero, scales: false)
     }
 
@@ -121,7 +122,8 @@ final class AnswerPictures {
             case let .web(url): follow(url, at: index)
             case let .movie(url): read(AnswerMediaReading(film: url), at: index)
             case let .audio(url): read(AnswerMediaReading(sound: url), at: index)
-            case .file, .none: break
+            case let .file(url): readFromHost(url, at: index)
+            case .none: break
             }
             fill(index)
         }
@@ -133,12 +135,23 @@ final class AnswerPictures {
         places[index].reading?.follow { [weak self] in self?.refill(index) }
     }
 
+    private func readFromHost(_ link: URL, at index: Int) {
+        guard let pictures = links.hostPictures, HostPictures.isPicture(link) else { return }
+        places[index].isOnItsWay = true
+        Task { [weak self] in
+            let copy = await pictures.copy(of: link)
+            guard let self else { return }
+            self.places[index].isOnItsWay = false
+            if let copy { self.read(copy, at: index) }
+            self.refill(index)
+        }
+    }
+
     private func read(_ media: AnswerMediaReading, at index: Int) {
         places[index].media = media
         media.onChange = { [weak self] in
             guard let self, self.places[index].player == nil else { return }
-            self.fill(index)
-            self.arrange()
+            self.refill(index)
         }
     }
 
@@ -173,7 +186,8 @@ final class AnswerPictures {
         let target = TranscriptPictureTarget(source, workspace: links.workspace)
         guard links.filesAreOnHost else { return target.isLocalFile && links.openFile == nil ? .none : target }
         guard target == .none || target.isLocalFile else { return target }
-        return TranscriptPictureTarget.linkURL(source).flatMap(RemoteFileReference.file).flatMap(links.target).map { .file($0) } ?? .none
+        let file = TranscriptPictureTarget.linkURL(source).flatMap(RemoteFileReference.file).flatMap(links.placed)
+        return file.flatMap(links.target).map { .file($0) } ?? .none
     }
 
     private func refill(_ index: Int) {
@@ -207,6 +221,8 @@ final class AnswerPictures {
             place.holder.child = drawn(bitmap, place)
         case let .reading(size)?:
             keepRoom(index, size)
+        case nil where place.isOnItsWay:
+            keepRoom(index, nil)
         case .failed?, nil:
             self.place(chip(place), at: index, height: 28)
         }
@@ -299,7 +315,7 @@ final class AnswerPictures {
 
     private func destination(_ place: Place) -> URL? {
         let workspace = links.openFile == nil ? nil : links.workspace
-        if let link = place.picture.target(in: workspace).flatMap(links.target) { return link }
+        if let link = place.picture.target(in: workspace).flatMap(links.placed).flatMap(links.target) { return link }
         guard case let .web(url) = place.target else { return nil }
         return links.target(url)
     }

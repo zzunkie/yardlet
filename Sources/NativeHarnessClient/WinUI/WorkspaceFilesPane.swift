@@ -414,9 +414,22 @@ final class WorkspaceFilesPane {
     }
 
     private func links(from path: String) -> ConversationLinks {
-        guard let file = localFile(path) else { return ConversationLinks() }
+        guard let file = localFile(path) else { return hostLinks(from: path) }
         return ConversationLinks(workspace: file.deletingLastPathComponent(), openFile: { [weak self] in self?.open($0) },
                                  openInPanel: openPage)
+    }
+
+    private func hostLinks(from path: String) -> ConversationLinks {
+        let shown = drawn
+        return .onHost(RemoteMarkdownDocument(path: path, workspace: state.resolvedWorkspace), open: { [weak self] in
+            self?.open($0)
+            self?.takeKeyboard()
+        }, picture: { [weak self] picture in
+            guard let self, self.drawn == shown, !RemoteFileReference.isAbsolute(picture) else { return nil }
+            let read = try? await self.state.provider.read(WorkspaceFileLocation(relativePath: picture), in: self.workspace)
+            guard case let .media(media)? = read, media.kind == .image else { return nil }
+            return media.url
+        })
     }
 
     private func showOnly(_ element: UIElement) {
