@@ -12,6 +12,7 @@ final class RemoteNewTaskPane {
     var onOpenTask: ((String) -> Void)?
     var onOpenSchedule: ((UUID) -> Void)?
     var onOpenEvent: ((CalendarEvent) -> Void)?
+    var onManageAccounts: ((HarnessKind) -> Void)?
     private let model: RemoteHostModel
     private let drafts: RemoteComposerDrafts
     private let log: QAEventLog
@@ -471,6 +472,13 @@ final class RemoteNewTaskPane {
             let id = account.id
             item.click.addHandler { [weak self] _, _ in self?.form?.chooseAccount(id) }
             menu.items.append(item)
+        }
+        if TaskSource.remote(model).showsAccountSettings {
+            let harness = HarnessKind(rawValue: controls.harness ?? HarnessKind.claudeCode.rawValue)
+            menu.items.append(MenuFlyoutSeparator())
+            menu.items.append(ComposerParts.menuItem(L10n.string("Manage accounts")) { [weak self] in
+                self?.onManageAccounts?(harness)
+            })
         }
         menu.opening.addHandler { [weak self] _, _ in
             guard let form = self?.form else { return }

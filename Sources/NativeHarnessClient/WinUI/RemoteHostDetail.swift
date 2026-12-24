@@ -108,6 +108,7 @@ final class RemoteHostDetail {
         newTask.onStarted = { [weak self] taskID in self?.choose(.task(taskID)) }
         newTask.onOpenSchedule = { [weak self] in self?.showSchedule($0) }
         newTask.onOpenEvent = { [weak self] in self?.showEvent($0) }
+        newTask.onManageAccounts = { [weak self] in self?.showAccounts(of: $0) }
         newTask.onOpenTask = { [weak self] taskID in self?.choose(.task(taskID)) }
         pane.openTask = { [weak self] taskID in self?.choose(.task(taskID)) }
         pane.openDetail = { [weak self] in self?.panel.open($0) }
@@ -156,9 +157,9 @@ final class RemoteHostDetail {
             },
             openTask: { [weak self] in self?.choose(.task($0.uuidString)) },
             openDetail: { [weak self] in self?.panel.open($0) },
-            draftFix: { [weak self] text in
-                guard let self, let taskID = self.selectedTaskID else { return }
-                let draft = self.drafts.draft(for: taskID)
+            manageAccounts: { [weak self] in self?.showAccounts(of: $0) },
+            draftFix: { [drafts] text, taskID in
+                let draft = drafts.draft(for: taskID)
                 let isEmpty = draft.text.allSatisfy(\.isWhitespace)
                 draft.text = isEmpty ? text : draft.text + "\n\n" + text
             },

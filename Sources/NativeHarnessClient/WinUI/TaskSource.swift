@@ -17,6 +17,13 @@ enum TaskSource {
         var isRestoring: Bool
     }
 
+    var showsAccountSettings: Bool {
+        switch self {
+        case .local: true
+        case let .remote(model): model.offersHostSettings && model.offersHostAccounts
+        }
+    }
+
     var listedSessions: [SessionRecord] {
         switch self {
         case let .local(model): model.store.listedSessions

@@ -15,6 +15,7 @@ final class NewTaskPane {
     var onImportConversation: (() -> Void)?
     var onImportFromOtherApps: (() -> Void)?
     var onOpenUsage: (() -> Void)?
+    var onManageAccounts: ((_ harness: HarnessKind, _ adding: Bool) -> Void)?
     var takesWorkspace: @MainActor () -> Bool = { false }
     var reply: NewTaskHomeReplyPane? {
         didSet { attachReply() }
@@ -688,10 +689,18 @@ final class NewTaskPane {
             }
             menu.items.append(item)
         }
+        if !choices.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
         if signIn.needsSignIn(harness) {
-            if !choices.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
             menu.items.append(ComposerParts.menuItem(L10n.string("Sign in")) { [weak self] in self?.signIn.start(harness) })
         }
+        if HarnessConnectionCapabilities.capabilities(for: harness).supportsSeparateHome {
+            menu.items.append(ComposerParts.menuItem(L10n.string("Add another account")) { [weak self] in
+                self?.onManageAccounts?(harness, true)
+            })
+        }
+        menu.items.append(ComposerParts.menuItem(L10n.string("Manage accounts")) { [weak self] in
+            self?.onManageAccounts?(harness, false)
+        })
         control.flyout = menu
         return control
     }

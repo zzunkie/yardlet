@@ -109,6 +109,7 @@ final class MainWindow {
             self?.showSettings()
             self?.settings?.show(.usage)
         }
+        newTask.onManageAccounts = { [weak self] in self?.showAccounts(of: $0, adding: $1) }
         newTask.onImportConversation = { [weak self] in
             guard let self else { return }
             self.importPane?.present(over: self.root.xamlRoot)
@@ -148,6 +149,7 @@ final class MainWindow {
         }
         actions.onMovedToProject = { [weak sidebar] project in sidebar?.expand(project) }
         actions.hoverCard = SidebarHoverCard { [weak self] in self?.root }
+        actions.manageAccounts = { [weak self] in self?.showAccounts(of: $0, adding: false) }
         actions.openInNewTab = { [weak self] in self?.openInNewTab(.session($0)) }
         actions.openSplitInNewTab = { [weak self] in self?.openInNewTab(.split($0)) }
         actions.openInSplitView = { [weak self] in self?.openInSplitView($0) }
@@ -707,8 +709,7 @@ final class MainWindow {
             showSettings()
             settings?.show(section)
         case .usage, .addAccount, .accountUsage:
-            showSettings()
-            settings?.revealAccounts(of: destination.harness, adding: destination == .addAccount)
+            showAccounts(of: destination.harness, adding: destination == .addAccount)
         case .archivedTasks: showArchived()
         case .importConversation: importPane?.present(over: root.xamlRoot)
         case .importFromOtherApps: appImport?.present(over: root)
@@ -726,6 +727,11 @@ final class MainWindow {
             model.revealTask(task)
             model.bringForwardFromMenuBar()
         }
+    }
+
+    private func showAccounts(of harness: HarnessKind?, adding: Bool) {
+        showSettings()
+        settings?.revealAccounts(of: harness, adding: adding)
     }
 
     private func showSettings(connecting: Bool = false) {
@@ -1090,6 +1096,10 @@ final class MainWindow {
         guard let hostModel = directory.openModels.first(where: { $0.id == hostID }) else { return nil }
         let actions = TaskActions(source: .remote(hostModel), log: log, host: { [weak self] in self?.root },
                                   windowHandle: { [weak self] in self?.windowHandle ?? 0 })
+        actions.manageAccounts = { [weak self] in
+            self?.openHost(hostID)
+            self?.hostWindows[hostID]?.showAccounts(of: $0)
+        }
         actions.openInNewTab = { [weak self] in self?.openInNewTab(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: $0))) }
         hostActions[hostID] = actions
         return actions

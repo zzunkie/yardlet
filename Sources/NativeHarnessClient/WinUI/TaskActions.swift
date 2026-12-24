@@ -13,6 +13,7 @@ final class TaskActions {
     var onMovedToProject: (Project) -> Void = { _ in }
     var onNewNestedTask: (SessionRecord) -> Void = { _ in }
     var onBackToConversation: (UUID) -> Void = { _ in }
+    var manageAccounts: (@MainActor (HarnessKind) -> Void)?
     var openInNewTab: (@MainActor (UUID) -> Void)?
     var openSplitInNewTab: (@MainActor (UUID) -> Void)?
     var openInSplitView: (@MainActor (UUID) -> Void)?
@@ -393,7 +394,7 @@ final class TaskActions {
 
     func chooseAccount(_ id: UUID) {
         guard let session = session(id), let owner = host() as? FrameworkElement else { return }
-        TaskAccountDialog(source: source, task: session, log: log).show(in: owner)
+        TaskAccountDialog(source: source, task: session, log: log, manage: manageAccounts).show(in: owner)
     }
 
     func showHarnessSettings(_ id: UUID, section: HarnessSettingsSection = .controls) {

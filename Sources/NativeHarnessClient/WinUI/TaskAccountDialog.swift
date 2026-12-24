@@ -13,6 +13,7 @@ final class TaskAccountDialog {
     private let task: SessionRecord
     private let log: QAEventLog
     private let continuing: (@MainActor (ProviderConnection) -> Void)?
+    private let manage: (@MainActor (HarnessKind) -> Void)?
     private let dialog = ContentDialog()
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
@@ -38,11 +39,13 @@ final class TaskAccountDialog {
     }
 
     init(source: TaskSource, task: SessionRecord, log: QAEventLog,
-         continuing: (@MainActor (ProviderConnection) -> Void)? = nil) {
+         continuing: (@MainActor (ProviderConnection) -> Void)? = nil,
+         manage: (@MainActor (HarnessKind) -> Void)? = nil) {
         self.source = source
         self.task = task
         self.log = log
         self.continuing = continuing
+        self.manage = source.showsAccountSettings ? manage : nil
     }
 
     func show(in owner: FrameworkElement) {
@@ -83,9 +86,10 @@ final class TaskAccountDialog {
         check(.ifStale)
         log.write("task account: shown")
         Task {
-            _ = try? await dialog.showAsync()?.get()
+            let result = try? await dialog.showAsync()?.get()
             isOpen = false
             generation += 1
+            if result == .primary { manage?(task.harness) }
         }
     }
 
@@ -104,6 +108,7 @@ final class TaskAccountDialog {
         Self.show(state.problem, in: problem)
         Self.show(state.empty, in: empty)
         list.show(state.sections)
+        dialog.primaryButtonText = state.empty != nil && manage != nil ? L10n.string("Manage accounts") : ""
     }
 
     private static func show(_ words: String?, in block: TextBlock) {

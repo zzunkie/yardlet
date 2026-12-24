@@ -11,7 +11,8 @@ final class RemoteHostRail {
         var openChanges: (@MainActor () -> Void)?
         var openTask: @MainActor (UUID) -> Void = { _ in }
         var openDetail: @MainActor (TaskSideDetail) -> Void = { _ in }
-        var draftFix: @MainActor (String) -> Void = { _ in }
+        var manageAccounts: (@MainActor (HarnessKind) -> Void)?
+        var draftFix: @MainActor (_ text: String, _ taskID: String) -> Void = { _, _ in }
         var suggestions: @MainActor () -> TaskSuggestionActions? = { nil }
     }
 
@@ -92,7 +93,8 @@ final class RemoteHostRail {
         if source.managesTasks, TaskAccountSwitch.supports(reading.session.harness) {
             actions.chooseAccount = { [weak self, session = reading.session] in
                 guard let self else { return }
-                TaskAccountDialog(source: source, task: session, log: self.log).show(in: self.frame.view)
+                TaskAccountDialog(source: source, task: session, log: self.log, manage: self.doors.manageAccounts)
+                    .show(in: self.frame.view)
             }
         }
         return actions
@@ -122,7 +124,7 @@ final class RemoteHostRail {
                         let response = await model.response(to: .railAction(taskID: taskID, action: "draftFix", targetID: nil,
                                                                             confirmed: true))
                         if response.ok, let text = response.output {
-                            self?.doors.draftFix(text)
+                            self?.doors.draftFix(text, taskID)
                         } else if !response.ok {
                             model.commandError = RemoteHostModel.message(for: response.error, host: model.name)
                         }

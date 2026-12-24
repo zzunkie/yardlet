@@ -56,6 +56,7 @@ final class RemoteHostWindow {
 
         let actions = TaskActions(source: .remote(model), log: log, host: { [weak self] in self?.root },
                                   windowHandle: windowHandle)
+        actions.manageAccounts = { [weak self] in self?.showAccounts(of: $0) }
         footer.onRemove = { [weak self] in
             guard let self else { return }
             let remove = onRemove
@@ -158,11 +159,13 @@ final class RemoteHostWindow {
 
     func showArchived() { detail?.show(.archived) }
 
+    func showAccounts(of harness: HarnessKind?) { detail?.showAccounts(of: harness) }
+
     private func open(_ destination: SidebarAccountMenu.Destination) {
         switch destination {
         case .archivedTasks: showArchived()
         case let .settingsSection(section): showSettings(section)
-        case .usage, .accountUsage: detail?.showAccounts(of: destination.harness)
+        case .usage, .accountUsage: showAccounts(of: destination.harness)
         default: showSettings()
         }
     }
