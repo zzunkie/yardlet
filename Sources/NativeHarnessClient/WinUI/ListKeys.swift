@@ -11,14 +11,13 @@ enum ListKeys {
         }
     }
 
-    private static func firstControl(in panel: WinUI.Panel) -> WinUI.Control? {
+    private static func firstControl(in element: UIElement?) -> WinUI.Control? {
+        guard let element, element.visibility == .visible else { return nil }
+        if let control = element as? WinUI.Control { return control.isEnabled && control.isTabStop ? control : nil }
+        if let frame = element as? Border { return firstControl(in: frame.child) }
+        guard let panel = element as? WinUI.Panel else { return nil }
         for index in 0..<panel.children.size {
-            let child = panel.children.getAt(index)
-            if let control = child as? WinUI.Control {
-                if control.isEnabled, control.isTabStop, control.visibility == .visible { return control }
-            } else if let inner = child as? WinUI.Panel, inner.visibility == .visible, let control = firstControl(in: inner) {
-                return control
-            }
+            if let control = firstControl(in: panel.children.getAt(index)) { return control }
         }
         return nil
     }

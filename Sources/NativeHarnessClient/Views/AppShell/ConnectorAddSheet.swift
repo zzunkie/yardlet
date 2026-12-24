@@ -322,13 +322,6 @@ struct ConnectorAddSheet: View {
             || ConnectorSetupGuide.matchesZoom(query: query)
     }
 
-    private var ownAppNames: String {
-        var names = [L10n.string("Google (Gmail, Calendar, Drive)")]
-        if !microsoftBuiltIn { names.append("Microsoft 365") }
-        names += ["Slack", "Zoom"]
-        return names.joined(separator: ", ")
-    }
-
     private func section<Rows: View>(_ title: String, caption: String?, @ViewBuilder rows: () -> Rows) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline)
@@ -365,7 +358,7 @@ struct ConnectorAddSheet: View {
                         .rotationEffect(.degrees(showsOwnApps ? 90 : 0))
                         .frame(width: 12)
                     Text(L10n.string("Needs an OAuth app of your own")).font(.headline)
-                    Text(ownAppNames)
+                    Text(ConnectorSetupGuide.ownAppNames(microsoftBuiltIn: microsoftBuiltIn))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

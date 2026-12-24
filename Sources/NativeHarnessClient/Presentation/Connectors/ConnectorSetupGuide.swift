@@ -95,6 +95,13 @@ struct ConnectorSetupGuide: Equatable {
         matches(["Zoom", "Zoom Meetings", "Zoom Team Chat", "Zoom Docs"], query: query)
     }
 
+    static func ownAppNames(microsoftBuiltIn: Bool) -> String {
+        var names = [L10n.string("Google (Gmail, Calendar, Drive)")]
+        if !microsoftBuiltIn { names.append("Microsoft 365") }
+        names += ["Slack", "Zoom"]
+        return names.joined(separator: ", ")
+    }
+
     private static func matches(_ names: [String], query: String) -> Bool {
         let wanted = query.trimmingCharacters(in: .whitespaces)
         guard !wanted.isEmpty else { return true }

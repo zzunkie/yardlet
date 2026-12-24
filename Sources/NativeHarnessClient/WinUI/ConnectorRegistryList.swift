@@ -15,6 +15,8 @@ final class ConnectorRegistryList {
     private let ring = ConnectorSetupParts.ring(12)
     private let caption = SettingsGroup.text("")
     private let rows = StackPanel()
+    private let card: Border
+    private let more = ConnectorSetupParts.ring()
     private let note = SettingsGroup.text("")
     private let retry = StackPanel()
     private var query = ""
@@ -25,6 +27,8 @@ final class ConnectorRegistryList {
     private var busy: String?
     private var failure: (row: String, message: String)?
     private var key = ""
+    private var pressedRow: String?
+    private var entryField: WinUI.Control?
     private var search: Task<Void, Never>?
     private var generation = 0
     private var isClosed = false
@@ -50,14 +54,18 @@ final class ConnectorRegistryList {
         self.center = center
         self.onProgram = onProgram
         self.onAdded = onAdded
-        view.spacing = 4
-        let title = SettingsGroup.groupTitle(L10n.string("From MCP registries"))
-        title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        let header = ConnectorSetupParts.line(spacing: 6, [title, ring])
-        header.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
-        view.children.append(header)
+        more.margin = Thickness(left: 0, top: 10, right: 0, bottom: 10)
+        more.horizontalAlignment = .center
+        card = ConnectorSetupParts.card([rows, more], spacing: 0)
+        card.padding = Thickness(left: 12, top: 0, right: 12, bottom: 0)
+        card.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        card.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
+        view.spacing = 6
+        view.children.append(ConnectorSetupParts.line(spacing: 6, [
+            ConnectorSetupParts.heading(L10n.string("From MCP registries")), ring
+        ]))
         view.children.append(caption)
-        view.children.append(rows)
+        view.children.append(card)
         view.children.append(note)
         let again = ConnectorSetupParts.link(L10n.string("Try again")) { [weak self] in self?.load() }
         retry.children.append(again)
@@ -151,6 +159,8 @@ final class ConnectorRegistryList {
         while rows.children.size > UInt32(wanted.count) { rows.children.removeAtEnd() }
         if drawn.count != wanted.count { log.write("connector registry: \(wanted.count) of \(total)") }
         drawn = wanted
+        ConnectorSetupParts.show(card, when: !wanted.isEmpty)
+        ConnectorSetupParts.show(more, when: query.isEmpty && shown.phase == .loading)
         var words = ""
         if case .failed(let message) = shown.phase {
             words = message
@@ -163,29 +173,23 @@ final class ConnectorRegistryList {
 
     private func element(_ row: Row, isFirst: Bool) -> UIElement {
         let entry = row.entry
-        let words = StackPanel()
-        words.spacing = 1
-        words.verticalAlignment = .center
-        var title = entry.title
-        if entry.isPublishedByService(), let domain = entry.publisherDomain { title += " · \(domain)" }
-        words.children.append(line(title, isTitle: true))
-        if !entry.summary.isEmpty { words.children.append(line(entry.summary)) }
+        let words = ConnectorSetupParts.column(spacing: 1, [title(entry)])
+        if !entry.summary.isEmpty { words.children.append(ConnectorSetupParts.short(entry.summary)) }
         if let need = entry.need {
-            let block = line(need)
+            let block = ConnectorSetupParts.short(need)
             block.foreground = (entry.isOutOfReach ? ComposerParts.orange : WindowsTheme.tertiaryText).brush
             words.children.append(block)
         }
         let top = Grid()
         top.columnSpacing = 10
         SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto])
-        let icon = ConnectorIcon.element(entry.title, sources: .make(serverURL: entry.remote?.url, serverIcons: entry.icons, preset: nil))
-        top.children.append(ConnectorIcon.leading(icon, words))
+        top.children.append(words)
         if let control = control(row) {
-            control.verticalAlignment = .center
+            control.verticalAlignment = .top
             try? Grid.setColumn(control, 1)
             top.children.append(control)
         }
-        let content = ConnectorSetupParts.column(spacing: 6, [top])
+        let content = ConnectorSetupParts.column([top])
         if row.isOpen, case .key(let url, let header) = entry.reach {
             content.children.append(keyEntry(entry, url: url, header: header))
         }
@@ -195,15 +199,23 @@ final class ConnectorRegistryList {
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 0, top: isFirst ? 0 : 1, right: 0, bottom: 0)
         frame.child = content
-        return frame
+        let icon = ConnectorIcon.element(entry.title, sources: .make(serverURL: entry.remote?.url, serverIcons: entry.icons, preset: nil))
+        icon.verticalAlignment = .top
+        icon.margin = Thickness(left: 0, top: isFirst ? 8 : 9, right: 0, bottom: 0)
+        return ConnectorIcon.leading(icon, frame)
     }
 
-    private func line(_ words: String, isTitle: Bool = false) -> TextBlock {
-        let block = SettingsGroup.text(words, isTitle: isTitle)
-        block.textWrapping = .noWrap
-        block.textTrimming = .characterEllipsis
-        if !isTitle { try? ToolTipService.setToolTip(block, words) }
-        return block
+    private func title(_ entry: MCPRegistryEntry) -> TextBlock {
+        let title = ConnectorSetupParts.short(entry.title, isTitle: true)
+        guard entry.isPublishedByService(), let domain = entry.publisherDomain else { return title }
+        let place = Run()
+        place.text = " · \(domain)"
+        place.fontSize = 12
+        place.fontWeight = UWP.FontWeight(weight: 400)
+        place.foreground = WindowsTheme.secondaryText.brush
+        title.inlines.append(place)
+        try? ToolTipService.setToolTip(title, "\(entry.title) · \(domain)")
+        return title
     }
 
     private func control(_ row: Row) -> FrameworkElement? {
@@ -214,13 +226,11 @@ final class ConnectorRegistryList {
         case .signIn(let url):
             return button(L10n.string("Connect"), for: entry) { [weak self] in self?.add(entry, url: url) }
         case .key:
-            return button(row.isOpen ? L10n.string("Cancel") : L10n.string("Connect"), for: entry) { [weak self] in
-                guard let self else { return }
-                self.expanded = self.expanded == entry.id ? nil : entry.id
-                self.key = ""
-                self.failure = nil
-                self.follow()
+            let toggle = button(row.isOpen ? L10n.string("Cancel") : L10n.string("Connect"), for: entry) { [weak self] in
+                self?.toggle(entry.id)
             }
+            if pressedRow == entry.id { entryField = toggle }
+            return toggle
         case .local(let package):
             return button(L10n.string("Review…"), for: entry) { [weak self] in
                 self?.onProgram(.registry(entry, package: package))
@@ -228,6 +238,18 @@ final class ConnectorRegistryList {
         case .unavailable:
             return nil
         }
+    }
+
+    private func toggle(_ row: String) {
+        expanded = expanded == row ? nil : row
+        key = ""
+        failure = nil
+        pressedRow = row
+        follow()
+        try? view.updateLayout()
+        _ = try? entryField?.focus(.programmatic)
+        pressedRow = nil
+        entryField = nil
     }
 
     private func button(_ title: String, for entry: MCPRegistryEntry, action: @escaping @MainActor () -> Void) -> Button {
@@ -241,24 +263,27 @@ final class ConnectorRegistryList {
         let name = L10n.string("Paste your API key")
         field.placeholderText = name
         field.password = key
-        field.width = 300
+        ConnectorSetupParts.compact(field)
         try? AutomationProperties.setName(field, name)
         field.passwordChanged.addHandler { [weak self] sender, _ in
             guard let field = sender as? PasswordBox else { return }
             self?.key = field.password
         }
-        let connect: @MainActor @Sendable (PasswordBox) -> Void = { [weak self] field in
+        field.keyDown.addHandler { [weak self] sender, args in
+            guard let args, args.key == .enter, let field = sender as? PasswordBox else { return }
+            args.handled = true
             self?.key = field.password
             self?.add(entry, url: url, header: header)
         }
-        field.keyDown.addHandler { sender, args in
-            guard let args, args.key == .enter, let field = sender as? PasswordBox else { return }
-            args.handled = true
-            connect(field)
+        let connect = ConversationStyle.prominentButton(L10n.string("Connect")) { [weak self] in
+            self?.add(entry, url: url, header: header)
         }
-        let panel = ConnectorSetupParts.column(spacing: 4, [
-            ConnectorSetupParts.line(spacing: 6, [field, SettingsGroup.button(L10n.string("Connect")) { connect(field) }])
-        ])
+        if pressedRow == entry.id { entryField = field }
+        ConnectorSetupParts.enable(connect, ConnectorSettings.trimmed(key) != nil)
+        field.passwordChanged.addHandler { sender, _ in
+            ConnectorSetupParts.enable(connect, ConnectorSettings.trimmed((sender as? PasswordBox)?.password) != nil)
+        }
+        let panel = ConnectorSetupParts.column([ConnectorSetupParts.ending(field, [connect])])
         if !header.input.summary.isEmpty { panel.children.append(SettingsGroup.text(header.input.summary)) }
         if let site = entry.website ?? entry.repository {
             panel.children.append(ConnectorSetupParts.link(L10n.string("Find your API key"), url: site))

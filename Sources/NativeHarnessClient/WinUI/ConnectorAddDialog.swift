@@ -28,6 +28,8 @@ final class ConnectorAddDialog {
     private var page: (any ConnectorServicePage)?
     private var generation = 0
     private var showsOwnApps = false
+    private var showsSignInDetails = false
+    private var form: [ConnectorField] = []
     private var entryField: WinUI.Control?
     private var pressedRow: String?
     private let bridges: [(bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft)]
@@ -69,7 +71,8 @@ final class ConnectorAddDialog {
         ListKeys.move(in: list, from: search)
         directory.children.append(SearchRow.style(search, words: L10n.string("Search services")))
         directory.children.append(scroller)
-        list.spacing = 4
+        list.spacing = 22
+        list.padding = Thickness(left: 0, top: 12, right: 0, bottom: 0)
         stage.width = Self.width
         stage.keyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .escape, self.goBack() else { return }
@@ -232,6 +235,7 @@ final class ConnectorAddDialog {
 
     private func draw() {
         entryField = nil
+        form = []
         list.children.clear()
         let gitHubSignIn = center.canSignInToGitHub
         let oneClick = ConnectorSetupGuide.Kind.oneClick.presets(gitHubSignIn: gitHubSignIn)
@@ -239,32 +243,53 @@ final class ConnectorAddDialog {
         let keys = ConnectorSetupGuide.Kind.key.presets(gitHubSignIn: gitHubSignIn)
             .filter { center.isAvailable($0) && ConnectorSetupGuide.matches($0, query: query) }
         let microsoftSignsIn = center.microsoftBuiltInApp != nil && ConnectorSetupGuide.matchesMicrosoft(query: query)
-        let ownApps = ownAppRows()
         if !oneClick.isEmpty || microsoftSignsIn {
-            list.children.append(heading(L10n.string("Connect in one click")))
-            if microsoftSignsIn { list.children.append(microsoftRow()) }
-            for preset in oneClick { list.children.append(presetRow(preset, kind: .oneClick)) }
+            var parts: [FrameworkElement] = []
+            if microsoftSignsIn { parts.append(Self.card([microsoftRow()])) }
+            if !oneClick.isEmpty {
+                parts.append(ConnectorSetupParts.columns(oneClick.map(tile), count: 2, spacing: 8, rowSpacing: 8))
+            }
+            list.children.append(section(L10n.string("Connect in one click"), caption: L10n.string(
+                "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all."),
+                                         parts))
         }
         let agents = bridges.filter { query.isEmpty || $0.bridge.name.localizedCaseInsensitiveContains(query) }
         if !agents.isEmpty {
-            list.children.append(heading(ConnectorProgramWords.agents))
-            list.children.append(SettingsGroup.text(ConnectorProgramWords.agentsCaption))
-            for agent in agents { list.children.append(bridgeRow(agent.bridge, draft: agent.draft)) }
+            list.children.append(section(ConnectorProgramWords.agents, caption: ConnectorProgramWords.agentsCaption,
+                                         [Self.card(agents.map { bridgeRow($0.bridge, draft: $0.draft) })]))
         }
         if !keys.isEmpty {
-            list.children.append(heading(L10n.string("Paste a key or token")))
-            for preset in keys { list.children.append(presetRow(preset, kind: .key)) }
+            list.children.append(section(
+                L10n.string("Paste a key or token"),
+                caption: L10n.string("Create one with the service, paste it, and Yardlet connects."),
+                [Self.card(keys.map(keyRow))]))
         }
-        if !ownApps.isEmpty { list.children.append(ownAppSection(ownApps)) }
-        if oneClick.isEmpty, keys.isEmpty, ownApps.isEmpty, agents.isEmpty, !microsoftSignsIn {
+        let ownApps = ownAppSection()
+        if let ownApps { list.children.append(ownApps) }
+        if oneClick.isEmpty, keys.isEmpty, ownApps == nil, agents.isEmpty, !microsoftSignsIn {
             list.children.append(SettingsGroup.text(L10n.string("No service in the directory has that name. Add it by its address below.")))
         }
         if let registry {
             registry.show(query: query)
             list.children.append(registry.view)
         }
-        list.children.append(heading(L10n.string("Another MCP server")))
-        list.children.append(customRow())
+        list.children.append(section(L10n.string("Another MCP server"), [Self.card([customRow()])]))
+    }
+
+    private func section(_ title: String, caption: String? = nil, _ parts: [FrameworkElement]) -> StackPanel {
+        parts.first?.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
+        let head: [UIElement?] = [ConnectorSetupParts.heading(title), caption.map { SettingsGroup.text($0) }]
+        return ConnectorSetupParts.column(spacing: 6, head.compactMap { $0 } + parts)
+    }
+
+    private static func card(_ rows: [UIElement]) -> Border {
+        ConnectorSetupParts.list(rows, inset: 34)
+    }
+
+    private func row(_ icon: Border, _ title: String, summary: String?, control: FrameworkElement) -> Grid {
+        let (row, detail) = SettingsGroup.row(title: title, description: summary, control: control)
+        ConnectorSetupParts.shorten(detail)
+        return ConnectorIcon.leading(icon, row)
     }
 
     static func offered(_ preset: ConnectorPreset, in center: ConnectorCenter) -> Bool {
@@ -278,20 +303,14 @@ final class ConnectorAddDialog {
             if let preset { self?.open(preset) }
         }
         try? AutomationProperties.setName(button, title + ", " + words)
-        let row = ConnectorIcon.leading(ConnectorIcon.element(title, presetID: preset?.id, sources: icons),
-                                        SettingsGroup.row(title: title, description: summary, control: button).row)
-        row.padding = Thickness(left: 0, top: 6, right: 0, bottom: 6)
-        return row
+        return row(ConnectorIcon.element(title, presetID: preset?.id, sources: icons), title, summary: summary, control: button)
     }
 
     private func bridgeRow(_ bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft) -> UIElement {
         let words = L10n.string("Review…")
         let button = SettingsGroup.button(words) { [weak self] in self?.open(draft) }
         try? AutomationProperties.setName(button, "\(bridge.name), \(words)")
-        let row = ConnectorIcon.leading(ConnectorIcon.element(bridge.name),
-                                        SettingsGroup.row(title: bridge.name, description: bridge.summary, control: button).row)
-        row.padding = Thickness(left: 0, top: 6, right: 0, bottom: 6)
-        return row
+        return row(ConnectorIcon.element(bridge.name), bridge.name, summary: bridge.summary, control: button)
     }
 
     private func microsoftRow() -> UIElement {
@@ -307,7 +326,6 @@ final class ConnectorAddDialog {
     private func ownAppRows() -> [UIElement] {
         var rows: [UIElement] = []
         if ConnectorSetupGuide.matchesGoogle(query: query), let gmail = ConnectorPreset.preset(id: "gmail") {
-            rows.append(googleNote())
             rows.append(setUpRow(L10n.string("Google · Gmail, Calendar, Drive"),
                                  summary: ConnectorSettingsProjection.addSummary(gmail, in: center), preset: gmail,
                                  icons: .google))
@@ -326,27 +344,35 @@ final class ConnectorAddDialog {
         return rows
     }
 
-    private func ownAppSection(_ rows: [UIElement]) -> UIElement {
-        let title = L10n.string("Needs an OAuth app of your own")
-        let expander = Expander()
-        expander.header = title
-        expander.horizontalAlignment = .stretch
-        expander.horizontalContentAlignment = .stretch
-        expander.margin = Thickness(left: 0, top: 12, right: 0, bottom: 0)
-        expander.content = ConnectorSetupParts.column(spacing: 2, [
-            SettingsGroup.text(L10n.string("These don't connect with a plain sign-in. A setup assistant takes you through registering the app with the service, then you paste its client ID here."))
-        ] + rows)
-        expander.isExpanded = showsOwnApps || !query.isEmpty
-        try? AutomationProperties.setName(expander, title)
-        guard query.isEmpty else { return expander }
-        expander.expanding.addHandler { [weak self] _, _ in self?.showsOwnApps = true }
-        expander.collapsed.addHandler { [weak self] _, _ in self?.showsOwnApps = false }
-        return expander
+    private func ownAppSection() -> UIElement? {
+        let rows = ownAppRows()
+        guard !rows.isEmpty else { return nil }
+        let words = L10n.string("Needs an OAuth app of your own")
+        let names = ConnectorSetupParts.short(ConnectorSetupGuide.ownAppNames(microsoftBuiltIn: center.microsoftBuiltInApp != nil))
+        names.verticalAlignment = .center
+        try? Grid.setColumn(names, 1)
+        let title = Grid()
+        title.columnSpacing = 8
+        SidebarStyle.columns(title, [SidebarStyle.auto, SidebarStyle.star])
+        title.children.append(ConnectorSetupParts.heading(words))
+        title.children.append(names)
+        let contents = ConnectorSetupParts.column()
+        if ConnectorSetupGuide.matchesGoogle(query: query) { contents.children.append(googleNote()) }
+        contents.children.append(Self.card(rows))
+        let note = SettingsGroup.text(L10n.string("These don't connect with a plain sign-in. A setup assistant takes you through registering the app with the service, then you paste its client ID here."))
+        let isSearching = !query.isEmpty
+        return ConnectorSetupParts.fold(title, name: words, isOpen: showsOwnApps || isSearching, note: note, contents) {
+            [weak self] isOpen in
+            if !isSearching { self?.showsOwnApps = isOpen }
+        }
     }
 
     private func googleNote() -> UIElement {
         let title = SettingsGroup.text(
             L10n.string("Gmail, Google Calendar, and Google Drive can't be connected with a plain Google sign-in."), isTitle: true)
+        title.fontWeight = UWP.FontWeight(weight: 600)
+        let mark = ComposerParts.glyph(ConversationStyle.Glyph.info, size: 14, color: ComposerParts.orange)
+        mark.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
         let name = L10n.string("Use claude.ai account connectors")
         let toggle = SettingsGroup.toggle(named: name)
         toggle.isOn = ClaudeAIConnectorPreference.isEnabled()
@@ -355,65 +381,63 @@ final class ConnectorAddDialog {
             UserDefaults.yardlet.set(toggle.isOn, forKey: ClaudeAIConnectorPreference.key)
         }
         let card = ConnectorSetupParts.card([
-            title,
+            ConversationStyle.marked(mark, title, spacing: 8),
             SettingsGroup.text(L10n.string("Create a Personal Mode client for each Google account you use with agent tools.")),
             SettingsGroup.row(title: name, control: toggle).row
         ])
-        card.borderBrush = ComposerParts.orange.brush
-        card.margin = Thickness(left: 0, top: 6, right: 0, bottom: 4)
+        card.background = ConversationStyle.orange.opacity(0.08).brush
+        card.borderBrush = ConversationStyle.orange.opacity(0.25).brush
         return card
     }
 
-    private func heading(_ words: String) -> TextBlock {
-        let block = SettingsGroup.groupTitle(words)
-        block.margin = Thickness(left: 0, top: 12, right: 0, bottom: 2)
-        return block
+    private func control(_ preset: ConnectorPreset, _ title: String, action: @escaping @MainActor () -> Void) -> FrameworkElement {
+        guard busy != preset.id else { return ConnectorSetupParts.ring() }
+        guard !ConnectorSettingsProjection.isAdded(preset, in: center) else { return SettingsGroup.text(L10n.string("Connector added")) }
+        let button = SettingsGroup.button(title, action: action)
+        try? AutomationProperties.setName(button, preset.name)
+        if pressedRow == preset.id { entryField = button }
+        return button
     }
 
-    private func presetRow(_ preset: ConnectorPreset, kind: ConnectorSetupGuide.Kind) -> UIElement {
-        if Self.hasPage(preset) {
-            return setUpRow(preset.name, summary: ConnectorSettingsProjection.addSummary(preset, in: center), preset: preset)
+    private func tile(_ preset: ConnectorPreset) -> FrameworkElement {
+        let words = ConnectorSetupParts.column(spacing: 1, [ConnectorSetupParts.short(preset.name, isTitle: true)])
+        words.verticalAlignment = .center
+        if let summary = ConnectorSettingsProjection.addSummary(preset, in: center) {
+            words.children.append(ConnectorSetupParts.short(summary))
         }
-        let panel = StackPanel()
-        panel.spacing = 6
-        panel.padding = Thickness(left: 0, top: 6, right: 0, bottom: 6)
-        let isAdded = ConnectorSettingsProjection.isAdded(preset, in: center)
-        let isOpen = expanded == preset.id
-        let control: FrameworkElement
-        if busy == preset.id {
-            let ring = ProgressRing()
-            ring.width = 16
-            ring.height = 16
-            ring.isActive = true
-            control = ring
-        } else if isAdded {
-            let button = SettingsGroup.button(L10n.string("Added")) {}
-            button.isEnabled = false
-            control = button
-        } else if kind == .oneClick {
-            control = SettingsGroup.button(L10n.string("Connect")) { [weak self] in
-                self?.add(row: preset.id, name: preset.name, serverURL: preset.serverURL, preset: preset)
-            }
-        } else {
-            control = SettingsGroup.button(isOpen ? L10n.string("Cancel") : L10n.string("Connect")) { [weak self] in
-                self?.toggle(preset.id)
-            }
+        let control = control(preset, L10n.string("Connect")) { [weak self] in
+            self?.add(row: preset.id, name: preset.name, serverURL: preset.serverURL, preset: preset)
         }
-        try? AutomationProperties.setName(control, "\(preset.name)")
-        if !isOpen, pressedRow == preset.id { entryField = control as? WinUI.Control }
-        panel.children.append(ConnectorIcon.leading(
-            ConnectorIcon.element(preset.name, presetID: preset.id),
-            SettingsGroup.row(title: preset.name, description: ConnectorSettingsProjection.addSummary(preset, in: center),
-                              control: control).row))
-        if isOpen, kind == .key, !isAdded {
-            panel.children.append(keyEntry(preset))
-            if let links = ConnectorSetupParts.links(of: preset) { panel.children.append(links) }
+        let row = ConnectorIcon.leading(ConnectorIcon.element(preset.name, presetID: preset.id, size: 22),
+                                        ConnectorSetupParts.ending(words, [control]), spacing: 8)
+        row.minHeight = 44
+        let failure = failure?.row == preset.id ? failure?.message : nil
+        let tile = ConnectorSetupParts.card([row] + (failure.map { [ConnectorSetupParts.problem($0)] } ?? []), spacing: 0)
+        tile.padding = Thickness(left: 10, top: 0, right: 10, bottom: failure == nil ? 0 : 8)
+        tile.verticalAlignment = .top
+        return tile
+    }
+
+    private func keyRow(_ preset: ConnectorPreset) -> UIElement {
+        let summary = ConnectorSettingsProjection.addSummary(preset, in: center)
+        guard !Self.hasPage(preset) else { return setUpRow(preset.name, summary: summary, preset: preset) }
+        let isOpen = expanded == preset.id && !ConnectorSettingsProjection.isAdded(preset, in: center)
+        let control = control(preset, L10n.string(isOpen ? "Cancel" : "Connect")) { [weak self] in self?.toggle(preset.id) }
+        let panel = ConnectorSetupParts.column(spacing: 8, [
+            row(ConnectorIcon.element(preset.name, presetID: preset.id), preset.name, summary: summary, control: control)
+        ])
+        let entry = ConnectorSetupParts.column()
+        entry.margin = Thickness(left: 34, top: 0, right: 0, bottom: 0)
+        if isOpen {
+            entry.children.append(keyEntry(preset))
+            if let links = ConnectorSetupParts.links(of: preset) { entry.children.append(links) }
             if preset.acceptsRegisteredClient {
-                panel.children.append(SettingsGroup.text(
+                entry.children.append(SettingsGroup.text(
                     L10n.string("You can also use an OAuth app of your own from the connector's menu after adding it.")))
             }
         }
-        if let failure, failure.row == preset.id { panel.children.append(error(failure.message)) }
+        if let failure, failure.row == preset.id { entry.children.append(ConnectorSetupParts.problem(failure.message)) }
+        if entry.children.size > 0 { panel.children.append(entry) }
         return panel
     }
 
@@ -422,10 +446,10 @@ final class ConnectorAddDialog {
         let field = PasswordBox()
         field.placeholderText = preset.tokenQueryParameter == nil ? L10n.string("Paste a personal access token")
             : L10n.string("Paste your API key")
+        ConnectorSetupParts.compact(field)
         try? AutomationProperties.setName(field, field.placeholderText)
-        field.width = 280
         field.password = typed[key] ?? ""
-        let connect = SettingsGroup.button(L10n.string("Connect")) { [weak self] in self?.addWithKey(preset) }
+        let connect = ConversationStyle.prominentButton(L10n.string("Connect")) { [weak self] in self?.addWithKey(preset) }
         let isBusy = busy == preset.id
         ConnectorSetupParts.enable(connect, !isBusy && ConnectorSettings.trimmed(typed[key]) != nil)
         field.passwordChanged.addHandler { [weak self] sender, _ in
@@ -440,7 +464,7 @@ final class ConnectorAddDialog {
             self.addWithKey(preset)
         }
         entryField = field
-        return ConnectorSetupParts.line(spacing: 6, [field, connect])
+        return ConnectorSetupParts.ending(field, [connect])
     }
 
     private static func tokenKey(_ preset: ConnectorPreset) -> String { "\(preset.id).token" }
@@ -451,100 +475,65 @@ final class ConnectorAddDialog {
     }
 
     private func customRow() -> UIElement {
-        let panel = StackPanel()
-        panel.spacing = 6
-        panel.padding = Thickness(left: 0, top: 6, right: 0, bottom: 6)
         let isOpen = expanded == Self.customID
         let toggle = SettingsGroup.button(isOpen ? L10n.string("Cancel") : L10n.string("Add…")) { [weak self] in
             self?.toggle(Self.customID)
         }
-        panel.children.append(SettingsGroup.row(title: L10n.string("Add by URL"),
-                                                description: L10n.string("A remote MCP server (Streamable HTTP)"),
-                                                control: toggle).row)
+        let icon = Border()
+        icon.width = 24
+        icon.height = 24
+        icon.background = WindowsTheme.subtleFill.brush
+        icon.cornerRadius = ConversationStyle.corners(6)
+        icon.child = ComposerParts.glyph(SettingsStyle.glyph(.connectors), size: 11)
+        let head = row(icon, L10n.string("Add by URL"), summary: L10n.string("A remote MCP server (Streamable HTTP)"), control: toggle)
         guard isOpen else {
             if pressedRow == Self.customID { entryField = toggle }
-            return panel
+            return head
         }
-        let name = field(L10n.string("Name"), key: "name")
-        let url = field(L10n.string("MCP server URL"), key: "url", placeholder: "https://")
-        entryField = failure?.row == Self.customID ? url : name
-        let token = secret(L10n.string("Access token"), key: "token")
+        let form = customForm()
+        form.margin = Thickness(left: 34, top: 0, right: 0, bottom: 0)
+        return ConnectorSetupParts.column(spacing: 8, [head, form])
+    }
+
+    private func customForm() -> StackPanel {
+        let name = field(L10n.string("Name"), key: "name", label: .beside(100))
+        let url = field(L10n.string("MCP server URL"), key: "url", placeholder: "https://", label: .beside(100))
+        entryField = failure?.row == Self.customID ? url.input : name.input
+        let token = field(L10n.string("Access token"), key: "token", isSecret: true)
         let client = field(L10n.string("OAuth client ID"), key: "client")
-        let clientSecret = secret(L10n.string("Client secret (optional)"), key: "secret")
-        panel.children.append(name)
-        panel.children.append(url)
-        let note = SettingsGroup.text(L10n.string("Only for a server without a sign-in Yardlet can use: an access token, or an OAuth client you registered with it."))
-        let details = Expander()
-        details.header = L10n.string("Sign-in details (optional)")
-        details.horizontalAlignment = .stretch
-        details.horizontalContentAlignment = .stretch
-        let inner = StackPanel()
-        inner.spacing = 6
-        inner.children.append(note)
-        inner.children.append(token)
-        inner.children.append(client)
-        inner.children.append(clientSecret)
-        inner.children.append(ConnectorSettings.redirectLine())
-        details.content = inner
-        panel.children.append(details)
-        let add = SettingsGroup.button(L10n.string("Add and connect")) { [weak self] in
-            self?.typed = ["name": name.text, "url": url.text, "token": token.password, "client": client.text,
-                           "secret": clientSecret.password]
-            self?.addCustom()
+        let secret = field(L10n.string("Client secret (optional)"), key: "secret", isSecret: true)
+        let words = L10n.string("Sign-in details (optional)")
+        let inner = ConnectorSetupParts.column([
+            SettingsGroup.text(L10n.string("Only for a server without a sign-in Yardlet can use: an access token, or an OAuth client you registered with it.")),
+            token.view, ConnectorSetupParts.columns([client.view, secret.view], count: 2, spacing: 6), ConnectorSettings.redirectLine()
+        ])
+        let details = ConnectorSetupParts.fold(SettingsGroup.text(words), name: words, isOpen: showsSignInDetails, inner) {
+            [weak self] in self?.showsSignInDetails = $0
         }
-        add.horizontalAlignment = .right
-        panel.children.append(add)
-        if let failure, failure.row == Self.customID { panel.children.append(error(failure.message)) }
-        return panel
+        let problem = ConnectorSetupParts.problem(failure?.row == Self.customID ? failure?.message ?? "" : "")
+        problem.verticalAlignment = .center
+        return ConnectorSetupParts.column([
+            name.view, url.view, details,
+            ConnectorSetupParts.ending(problem, [ConversationStyle.prominentButton(L10n.string("Add and connect")) { [weak self] in
+                self?.addCustom()
+            }])
+        ])
     }
 
-    private func field(_ title: String, key: String, placeholder: String? = nil) -> TextBox {
-        let field = TextBox()
-        field.header = title
-        field.placeholderText = placeholder ?? ""
+    private func field(_ title: String, key: String, isSecret: Bool = false, placeholder: String = "",
+                       label: ConnectorField.Label = .inside) -> ConnectorField {
+        let field = ConnectorField(title, isSecret: isSecret, placeholder: placeholder, label: label)
         field.text = typed[key] ?? ""
-        try? AutomationProperties.setName(field, title)
-        field.textChanged.addHandler { [weak self] sender, _ in
-            guard let field = sender as? TextBox else { return }
-            self?.typed[key] = field.text
-        }
-        field.keyDown.addHandler { [weak self] sender, args in
-            guard let self, let args, args.key == .enter, let field = sender as? TextBox else { return }
-            args.handled = true
-            self.typed[key] = field.text
-            self.addCustom()
-        }
+        field.onChange = { [weak self, weak field] in self?.typed[key] = field?.text ?? "" }
+        field.onSubmit = { [weak self] in self?.addCustom() }
+        form.append(field)
         return field
-    }
-
-    private func secret(_ title: String, key: String) -> PasswordBox {
-        let field = PasswordBox()
-        field.header = title
-        field.password = typed[key] ?? ""
-        try? AutomationProperties.setName(field, title)
-        field.passwordChanged.addHandler { [weak self] sender, _ in
-            guard let field = sender as? PasswordBox else { return }
-            self?.typed[key] = field.password
-        }
-        field.keyDown.addHandler { [weak self] sender, args in
-            guard let self, let args, args.key == .enter, let field = sender as? PasswordBox else { return }
-            args.handled = true
-            self.typed[key] = field.password
-            self.addCustom()
-        }
-        return field
-    }
-
-    private func error(_ message: String) -> TextBlock {
-        let block = SettingsGroup.text(message)
-        block.foreground = SidebarStyle.red.brush
-        block.isTextSelectionEnabled = true
-        return block
     }
 
     private func toggle(_ row: String) {
         expanded = expanded == row ? nil : row
         typed = [:]
+        showsSignInDetails = false
         if failure?.row != row { failure = nil }
         redraw(row)
     }
@@ -558,6 +547,7 @@ final class ConnectorAddDialog {
     }
 
     private func addCustom() {
+        for field in form { field.onChange() }
         guard let url = ConnectorSettingsProjection.serverURL(from: typed["url"] ?? "") else {
             failure = (Self.customID, L10n.string("Enter a full URL, such as https://example.com"))
             redraw(Self.customID)
