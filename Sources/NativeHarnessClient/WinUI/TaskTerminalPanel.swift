@@ -100,6 +100,8 @@ final class TaskTerminalPanel {
     private var reads = 0
     private var dragStart: (y: Double, height: Double)?
     private var runningHandoff: TerminalCommandRequest.ID?
+    private var keyboardWanted: ContinuousClock.Instant?
+    private static let keyboardPatience = Duration.seconds(3)
 
     convenience init(above: UIElement, workspaces: TaskWorkspaceStore, log: QAEventLog) {
         self.init(above: above, places: Places(workspaces), log: log)
@@ -185,8 +187,10 @@ final class TaskTerminalPanel {
     func focus() {
         guard isShown else { return }
         if drawing.hasStarted, let grid = drawing.shown.flatMap({ grids[$0] }) {
+            keyboardWanted = nil
             Task { grid.focus() }
         } else {
+            keyboardWanted = .now + Self.keyboardPatience
             _ = try? start.focus(.programmatic)
         }
     }
@@ -315,8 +319,10 @@ final class TaskTerminalPanel {
         if ids.count > 1 { screens.children.append(divider) }
         placed = ids
         log.write("terminal: \(ids.count) on screen")
+        let wanted = keyboardWanted.map { .now < $0 } == true ? drawing.shown : nil
+        if !ids.isEmpty { keyboardWanted = nil }
         for id in ids {
-            guard let session = session(id), session.focusesWhenShown, let grid = grids[id] else { continue }
+            guard let session = session(id), session.focusesWhenShown || id == wanted, let grid = grids[id] else { continue }
             session.focusesWhenShown = false
             Task { grid.focus() }
         }
@@ -344,6 +350,7 @@ final class TaskTerminalPanel {
         screens.children.clear()
         grids = [:]
         placed = []
+        keyboardWanted = nil
         drawing = Drawing()
         tabRow.children.clear()
     }

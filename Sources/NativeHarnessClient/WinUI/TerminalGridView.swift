@@ -43,6 +43,7 @@ final class TerminalGridView {
     private var followsEnd = true
     private var isDrawPending = false
     private var isFocused = false
+    private var focusesWhenLoaded = false
     private var typing = TerminalTyping()
     private var selection: TerminalSelection?
     private var isSelecting = false
@@ -66,7 +67,11 @@ final class TerminalGridView {
         view.children.append(screen)
         view.children.append(thumb)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
-        view.loaded.addHandler { [weak self] _, _ in self?.fit() }
+        view.loaded.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.fit()
+            if self.focusesWhenLoaded { self.focus() }
+        }
         handlePointer()
         view.contextFlyout = menu()
         CodeFont.shared.follow(self) { [weak self] in self?.followFont() }
@@ -91,10 +96,11 @@ final class TerminalGridView {
     }
 
     func detach() {
+        focusesWhenLoaded = false
         session.hide(from: self)
     }
 
-    func focus() { _ = try? input.focus(.programmatic) }
+    func focus() { focusesWhenLoaded = (try? input.focus(.programmatic)) != true }
 
     static func isInput(_ element: Control?) -> Bool {
         (element as? TextBox).flatMap { try? AutomationProperties.getAutomationId($0) } == inputID
@@ -228,7 +234,10 @@ final class TerminalGridView {
               let action = TerminalKeys.action(for: press, hasSelection: selection?.isEmpty == false,
                                                applicationCursor: terminal.applicationCursor,
                                                table: WindowsShortcutPreferences.shared.table) else { return false }
-        if case .send = action { sendTyped() }
+        if case .send = action {
+            typing.endComposition()
+            sendTyped()
+        }
         perform(action)
         return true
     }
