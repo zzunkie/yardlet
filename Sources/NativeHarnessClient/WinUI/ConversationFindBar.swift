@@ -5,7 +5,10 @@ import WinUI
 
 @MainActor
 final class ConversationFindBar {
-    let view = Border()
+    let view = Grid()
+    private static let width: Double = 340
+    private static let radius: Double = 18
+    private let shadow = CardShadow(cornerRadius: radius, fill: WindowsTheme.elevated)
     private let field = TextBox()
     private let results = Grid()
     private let status = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary,
@@ -36,7 +39,7 @@ final class ConversationFindBar {
         top.height = 40
         top.columnSpacing = 8
         top.padding = Thickness(left: 14, top: 0, right: 8, bottom: 0)
-        SidebarStyle.columns(top, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        SidebarStyle.columns(top, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         glass.verticalAlignment = .center
         top.children.append(glass)
         searching.visibility = .collapsed
@@ -55,7 +58,14 @@ final class ConversationFindBar {
         field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         try? Grid.setColumn(field, 1)
         top.children.append(field)
-        try? Grid.setColumn(close, 2)
+        let line = Border()
+        line.width = 1
+        line.height = 16
+        line.margin = Thickness(left: 2, top: 0, right: 2, bottom: 0)
+        line.background = WindowsTheme.strongSeparator.brush
+        try? Grid.setColumn(line, 2)
+        top.children.append(line)
+        try? Grid.setColumn(close, 3)
         top.children.append(close)
 
         results.height = 34
@@ -73,18 +83,23 @@ final class ConversationFindBar {
         try? Grid.setColumn(status, 2)
         results.children.append(status)
 
-        let card = StackPanel()
-        card.children.append(top)
-        card.children.append(results)
-        view.child = card
-        view.width = 340
-        view.horizontalAlignment = .right
+        let rows = StackPanel()
+        rows.children.append(top)
+        rows.children.append(results)
+        let card = Border()
+        card.child = rows
+        card.background = WindowsTheme.elevated.brush
+        card.borderBrush = WindowsTheme.strongSeparator.brush
+        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        card.cornerRadius = ConversationStyle.corners(Self.radius)
+        SidebarStyle.columns(view, [SidebarStyle.star, GridLength(value: 1_000, gridUnitType: .star)])
+        view.columnDefinitions.getAt(1)?.maxWidth = Self.width
+        for part in [shadow.view, card] as [FrameworkElement] {
+            try? Grid.setColumn(part, 1)
+            view.children.append(part)
+        }
         view.verticalAlignment = .top
         view.margin = Thickness(left: 16, top: 8, right: 16, bottom: 0)
-        view.background = WindowsTheme.elevated.brush
-        view.borderBrush = WindowsTheme.strongSeparator.brush
-        view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        view.cornerRadius = ConversationStyle.corners(18)
         view.visibility = .collapsed
         try? AutomationProperties.setName(view, L10n.string("Find in chat"))
         view.previewKeyDown.addHandler { [weak self] _, args in

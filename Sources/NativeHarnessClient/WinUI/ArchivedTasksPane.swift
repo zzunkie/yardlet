@@ -307,8 +307,7 @@ final class ArchivedTasksPane {
                 ?? cache.transcript(transcript, harness: session.harness, status: .ready,
                                     latestTurnIsComplete: session.completionState == .completed,
                                     latestTurnWasCutOff: session.completionState == .interrupted)
-            timeline.show(presentation, conversationID: id,
-                          placeholder: outcome == .reading ? L10n.string("Loading…") : nil)
+            timeline.show(presentation, conversationID: id, isLoading: outcome == .reading)
         }
     }
 

@@ -225,7 +225,7 @@ final class ConversationTimeline {
     }
 
     func show(_ presentation: ConversationPresentation?, conversationID: String?, placeholder: String? = nil,
-              requestNote: String? = nil) {
+              isLoading: Bool = false, requestNote: String? = nil) {
         if conversationID != self.conversationID {
             rememberPlace()
             self.conversationID = conversationID
@@ -254,7 +254,8 @@ final class ConversationTimeline {
             planDock.show(nil, of: nil)
             marks.show([], hasMore: false)
             latest.isShown = false
-            let placeholder = placeholder ?? (presentation == nil ? nil : L10n.string("Start a conversation"))
+            let placeholder = isLoading ? L10n.string("Loading conversation")
+                : placeholder ?? (presentation == nil ? nil : L10n.string("Start a conversation"))
             guard self.placeholder != placeholder || !order.isEmpty else { return }
             turnsPanel.children.clear()
             drawn = [:]
@@ -262,7 +263,9 @@ final class ConversationTimeline {
             questionCards = [:]
             self.placeholder = placeholder
             if let placeholder {
-                let label = ConversationStyle.text(placeholder, size: 13, tone: .secondary)
+                let label: FrameworkElement = isLoading ? ConversationStyle.spinner(size: 16)
+                    : ConversationStyle.text(placeholder, size: 13, tone: .secondary)
+                if isLoading { try? AutomationProperties.setName(label, placeholder) }
                 label.horizontalAlignment = .center
                 label.margin = Thickness(left: 0, top: 96 - ConversationStyle.topPadding, right: 0, bottom: 0)
                 turnsPanel.children.append(label)

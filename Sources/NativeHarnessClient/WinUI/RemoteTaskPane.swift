@@ -267,7 +267,7 @@ final class RemoteTaskPane {
         }
         timeline.notices = shown.limit
         timeline.show(presentation.withoutShowTab(), conversationID: taskID,
-                      placeholder: conversation.isLoaded ? nil : L10n.string("Loading…"))
+                      isLoading: !conversation.isLoaded)
         showNotices(task?.notices, harness: conversation.harness)
         refusal.text = error ?? ""
         refusal.visibility = (error ?? "").isEmpty ? .collapsed : .visible

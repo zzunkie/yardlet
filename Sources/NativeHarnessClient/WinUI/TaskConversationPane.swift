@@ -218,8 +218,7 @@ final class TaskConversationPane {
             }
             onDraw(session)
         }
-        let placeholder = session != nil ? (loading ? L10n.string("Loading…") : nil)
-            : L10n.string(hasTasks ? "Choose a task" : "No tasks")
+        let placeholder = session == nil ? L10n.string(hasTasks ? "Choose a task" : "No tasks") : nil
         timeline.workspaceURL = session?.workspaceURL
         timeline.connectorViews = session.flatMap { model.connectorViewHost(for: $0.id) }
         if forks != (timeline.fork != nil) {
@@ -235,7 +234,8 @@ final class TaskConversationPane {
         timeline.offersRetry = retries
         timeline.threadID = session?.providerSessionID
         timeline.historySelection = session.flatMap { model.codexHistorySelectionBySessionID[$0.id] }
-        timeline.show(presentation, conversationID: session?.id.uuidString, placeholder: placeholder)
+        timeline.show(presentation, conversationID: session?.id.uuidString, placeholder: placeholder,
+                      isLoading: session != nil && loading)
         if let wanted, let session {
             log.write("conversation place: \(timeline.show(call: wanted.callID) ? "shown" : "not found")")
             model.finishConversationPlace(wanted, in: session.id)

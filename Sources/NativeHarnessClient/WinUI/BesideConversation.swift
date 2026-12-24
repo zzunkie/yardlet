@@ -27,6 +27,8 @@ final class BesideConversation {
         let head = Grid()
         head.padding = Thickness(left: 8, top: 4, right: 8, bottom: 4)
         head.columnSpacing = 6
+        head.borderBrush = WindowsTheme.separator.brush
+        head.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
         SidebarStyle.columns(head, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         title.verticalAlignment = .center
         title.textTrimming = .characterEllipsis
