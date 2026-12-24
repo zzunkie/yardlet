@@ -129,6 +129,28 @@ final class WindowsWebSocketTests: XCTestCase {
         XCTAssertNil(try address("https://relay.example.test/"))
     }
 
+    func testOnlyAddressesOnTheInternetGoThroughTheSystemsProxy() throws {
+        func follows(_ text: String) throws -> Bool? {
+            RemoteClientWebSocket.Address(try XCTUnwrap(URL(string: text)))?.followsProxy
+        }
+        for text in ["wss://relay.example.test/v1", "wss://93.184.216.34/", "wss://[2606:2800:220:1::1]/"] {
+            XCTAssertEqual(try follows(text), true, text)
+        }
+        for text in ["wss://localhost:8443/", "wss://127.0.0.1/", "wss://[::1]/", "wss://192.168.0.4/", "wss://100.100.1.2/",
+                     "wss://[fd00::1]/", "wss://office-pc/", "wss://office.local/", "wss://office.tail1.ts.net/",
+                     "ws://relay.example.test/"] {
+            XCTAssertEqual(try follows(text), false, text)
+        }
+    }
+
+    func testASlowSearchForAProxyLeavesTimeForTheDirectWay() {
+        for timeout in [RemoteHostConnection.Timing().relayTimeout, RemoteRelayClient.silenceLimit, 60] {
+            let limit = RemoteClientWebSocket.detectionLimit(within: timeout)
+            XCTAssertGreaterThan(limit, 2)
+            XCTAssertGreaterThan(timeout - limit, limit)
+        }
+    }
+
     private static func socket(to server: LoopbackWebSocketServer, maximumMessageSize: Int = 1 << 20,
                                timeout: TimeInterval = 10) -> RemoteClientWebSocket {
         let url = URL(string: "ws://127.0.0.1:\(server.port)/")!
