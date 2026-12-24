@@ -41,7 +41,9 @@ final class SettingsPageFrame {
         page.maxWidth = Self.pageWidth
         page.children.append(column)
         page.children.append(highlight.layer)
-        scroller.content = page
+        let ground = Grid()
+        ground.children.append(page)
+        scroller.content = ground
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
 

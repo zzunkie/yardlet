@@ -52,7 +52,9 @@ final class SidePanelLauncherPane {
         }
         found.spacing = 1
         for part in [Self.heading(L10n.string("Tasks")), searchRow, found] as [FrameworkElement] { tasks.children.append(part) }
-        view.content = stack
+        let ground = Grid()
+        ground.children.append(stack)
+        view.content = ground
         view.verticalScrollBarVisibility = .auto
         view.horizontalScrollBarVisibility = .disabled
         try? AutomationProperties.setName(view, L10n.string("New tab"))

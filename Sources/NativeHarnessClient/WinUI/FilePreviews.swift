@@ -109,7 +109,9 @@ enum FilePreviews {
             element?.margin = Thickness(left: 0, top: index == 0 ? 0 : spacing(before: index, in: file.entries), right: 0, bottom: 0)
             if let element { entries.children.append(element) }
         }
-        return scroller(page, name: name, sideways: false)
+        let ground = Grid()
+        ground.children.append(page)
+        return scroller(ground, name: name, sideways: false)
     }
 
     private static func spacing(before index: Int, in entries: [WorkspaceMarkdownFile.Entry]) -> Double {

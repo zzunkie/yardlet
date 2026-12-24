@@ -87,7 +87,9 @@ final class MailThreadPane {
         column.maxWidth = Self.readingWidth + 2 * WindowsTheme.conversationInset
         column.padding = Thickness(left: WindowsTheme.conversationInset, top: 24, right: WindowsTheme.conversationInset, bottom: 24)
         for part in [subject, messages, replies] as [UIElement] { column.children.append(part) }
-        scroller.content = column
+        let ground = Grid()
+        ground.children.append(column)
+        scroller.content = ground
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         failure.margin = Thickness(left: 16, top: 6, right: 16, bottom: 6)

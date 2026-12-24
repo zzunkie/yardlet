@@ -41,8 +41,9 @@ enum BrowserStartPageView {
             list.children.append(grid(sites, actions))
             stack.children.append(list)
         }
-        let scroller = ScrollViewer()
-        scroller.content = stack
+        let ground = Grid(), scroller = ScrollViewer()
+        ground.children.append(stack)
+        scroller.content = ground
         return BrowserPanelParts.covering(scroller)
     }
 
