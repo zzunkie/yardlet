@@ -58,8 +58,7 @@ final class AddAccountDialog {
         dialog.content = content
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary
-        dialog.xamlRoot = owner.xamlRoot
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: owner.xamlRoot)
         dialog.primaryButtonClick.addHandler { [weak self] _, event in
             guard let self, !self.add() else { return }
             event?.cancel = true

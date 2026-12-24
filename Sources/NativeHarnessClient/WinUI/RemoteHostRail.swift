@@ -172,8 +172,7 @@ final class RemoteHostRail {
         dialog.primaryButtonText = confirm
         dialog.closeButtonText = cancel
         dialog.defaultButton = .close
-        dialog.xamlRoot = frame.view.xamlRoot
-        dialog.requestedTheme = frame.view.actualTheme
+        dialog.place(over: frame.view.xamlRoot)
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return otherwise() }
             then()

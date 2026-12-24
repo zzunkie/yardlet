@@ -274,8 +274,7 @@ final class TaskSuggestionOptionsFlyout {
         dialog.primaryButtonText = confirmation.confirm
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = root
-        dialog.requestedTheme = card.actualTheme
+        dialog.place(over: root)
         Task {
             if let result = try? await dialog.showAsync()?.get(), result == .primary { confirmed() } else { cancelled() }
         }

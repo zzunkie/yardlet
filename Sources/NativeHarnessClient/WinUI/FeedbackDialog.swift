@@ -43,8 +43,7 @@ final class FeedbackDialog {
     }
 
     private func show(in owner: FrameworkElement) {
-        dialog.xamlRoot = owner.xamlRoot
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: owner.xamlRoot)
         dialog.primaryButtonClick.addHandler { [weak self] _, args in self?.primaryPressed(args) }
         dialog.closing.addHandler { [weak self] _, args in
             if self?.mayClose() == false { args?.cancel = true }

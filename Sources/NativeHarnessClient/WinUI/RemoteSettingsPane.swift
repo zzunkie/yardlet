@@ -548,7 +548,7 @@ final class RemoteSettingsPane {
         dialog.content = L10n.string("The device disconnects and has to pair again.")
         dialog.primaryButtonText = L10n.string("Remove")
         dialog.closeButtonText = L10n.string("Cancel")
-        dialog.xamlRoot = view.xamlRoot
+        dialog.place(over: view.xamlRoot)
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
             await service.remove(device)

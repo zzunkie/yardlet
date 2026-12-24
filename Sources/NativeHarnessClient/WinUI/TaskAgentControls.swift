@@ -112,8 +112,7 @@ struct TaskAgentDoors {
         dialog.primaryButtonText = L10n.string("Stop all")
         dialog.closeButtonText = L10n.string("Keep running")
         dialog.defaultButton = .close
-        dialog.xamlRoot = root.xamlRoot
-        dialog.requestedTheme = root.actualTheme
+        dialog.place(over: root.xamlRoot)
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
             stop()

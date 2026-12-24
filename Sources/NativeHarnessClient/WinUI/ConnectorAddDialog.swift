@@ -73,8 +73,7 @@ final class ConnectorAddDialog {
         _ = dialog.resources?.insert("ContentDialogMaxWidth", Self.width + 80)
         dialog.content = stage
         dialog.closeButtonText = L10n.string("Done")
-        dialog.xamlRoot = owner.xamlRoot
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: owner.xamlRoot)
         switch start {
         case .preset(let preset)? where Self.hasPage(preset): open(preset)
         case .program(let draft)?: open(draft)

@@ -423,8 +423,7 @@ enum AccountDialogs {
     static func dialog(title: String, in view: FrameworkElement) -> ContentDialog {
         let dialog = ContentDialog()
         dialog.title = title
-        dialog.xamlRoot = view.xamlRoot
-        dialog.requestedTheme = view.actualTheme
+        dialog.place(over: view.xamlRoot)
         return dialog
     }
 

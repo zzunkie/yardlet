@@ -365,8 +365,7 @@ final class TaskSurfacePane {
         dialog.primaryButtonText = question.confirm
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = view.xamlRoot
-        dialog.requestedTheme = view.actualTheme
+        dialog.place(over: view.xamlRoot)
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else {
                 return details.cancelMerge(taskID: id)

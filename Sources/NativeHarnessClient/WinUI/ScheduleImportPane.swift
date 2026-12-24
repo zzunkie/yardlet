@@ -41,8 +41,7 @@ final class ScheduleImportPane {
         dialog.primaryButtonText = L10n.string("Import")
         dialog.closeButtonText = L10n.string("Done")
         dialog.defaultButton = .primary
-        dialog.xamlRoot = root
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: root)
         scroller.height = min(360, max(160, Double(root.size.height) - 330))
         _ = dialog.resources?.insert("ContentDialogMaxWidth", 760.0)
         dialog.content = stack

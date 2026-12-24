@@ -45,8 +45,7 @@ final class NewProjectDialog {
         dialog.primaryButtonText = L10n.string("Create")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary
-        dialog.xamlRoot = owner.xamlRoot
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: owner.xamlRoot)
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
             create(name.text, otherRoots)

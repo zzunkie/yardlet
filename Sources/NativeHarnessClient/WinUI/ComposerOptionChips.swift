@@ -280,7 +280,7 @@ final class ComposerOptionChips {
             confirm(confirmation) { [weak self] in self?.choose(id, value, apply) }
             return
         }
-        guard let host = host(), let root = host.xamlRoot else {
+        guard let root = host()?.xamlRoot else {
             redraw()
             return
         }
@@ -290,8 +290,7 @@ final class ComposerOptionChips {
         dialog.primaryButtonText = confirmation.confirm
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = root
-        dialog.requestedTheme = host.actualTheme
+        dialog.place(over: root)
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else {
                 redraw()

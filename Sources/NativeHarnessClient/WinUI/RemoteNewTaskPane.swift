@@ -563,7 +563,7 @@ final class RemoteNewTaskPane {
         dialog.primaryButtonText = confirm.button
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = view.xamlRoot
+        dialog.place(over: view.xamlRoot)
         Task { [weak self] in
             let result = try? await dialog.showAsync()?.get()
             self?.asking = nil

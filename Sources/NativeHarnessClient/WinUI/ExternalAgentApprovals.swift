@@ -53,7 +53,7 @@ final class ExternalAgentApprovals {
     }
 
     private func ask(_ approval: ExternalAgentApproval) async {
-        guard let root = root(), let xamlRoot = root.xamlRoot else { return }
+        guard let root = root()?.xamlRoot else { return }
         let message = TextBlock()
         message.text = approval.message
         message.textWrapping = .wrap
@@ -68,8 +68,7 @@ final class ExternalAgentApprovals {
         dialog.primaryButtonText = L10n.string("Allow once")
         dialog.closeButtonText = L10n.string("Deny")
         dialog.defaultButton = .close
-        dialog.xamlRoot = xamlRoot
-        dialog.requestedTheme = root.actualTheme
+        dialog.place(over: root)
         guard let operation = try? dialog.showAsync() else { return }
         shown = (approval.id, dialog)
         log.write("external agent request shown: \(approval.tool)")

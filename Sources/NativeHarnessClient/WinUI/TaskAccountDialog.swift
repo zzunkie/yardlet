@@ -79,8 +79,7 @@ final class TaskAccountDialog {
         dialog.title = L10n.string(continuing == nil ? "Choose account" : "Continue with another account")
         dialog.content = content
         dialog.closeButtonText = L10n.string("Done")
-        dialog.xamlRoot = owner.xamlRoot
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: owner.xamlRoot)
         dialog.opened.addHandler { [weak self] _, _ in self?.list.focusFirstChoice() }
         follow()
         check(.ifStale)

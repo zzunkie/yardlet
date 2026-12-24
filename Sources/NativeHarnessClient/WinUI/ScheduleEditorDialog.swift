@@ -69,9 +69,8 @@ final class ScheduleEditorDialog {
         check()
     }
 
-    func show(in root: XamlRoot?, theme: ElementTheme) {
-        dialog.xamlRoot = root
-        dialog.requestedTheme = theme
+    func show(in root: XamlRoot?) {
+        dialog.place(over: root)
         log.write("schedule editor: shown")
         Task { [weak self] in
             guard let self else { return }

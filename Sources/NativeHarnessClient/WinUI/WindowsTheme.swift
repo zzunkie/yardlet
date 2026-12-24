@@ -174,12 +174,16 @@ enum WindowsTheme {
         for requested in requestedRoots { requested.root.map(request) }
     }
 
-    private static func request(_ root: FrameworkElement) {
-        let theme: ElementTheme = switch preference {
+    static var requested: ElementTheme {
+        switch preference {
         case .system: .default
         case .light: .light
         case .dark: .dark
         }
+    }
+
+    private static func request(_ root: FrameworkElement) {
+        let theme = requested
         if root.requestedTheme != theme { root.requestedTheme = theme }
     }
 
@@ -197,6 +201,14 @@ enum WindowsTheme {
         PackagedImage.showTheme(dark: dark)
         onChange?()
         QAEventLog.shared.write("theme: \(dark ? "dark" : "light")")
+    }
+}
+
+extension ContentDialog {
+    @MainActor
+    func place(over root: XamlRoot?) {
+        xamlRoot = root
+        requestedTheme = WindowsTheme.requested
     }
 }
 

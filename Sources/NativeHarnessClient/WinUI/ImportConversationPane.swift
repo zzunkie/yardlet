@@ -149,7 +149,7 @@ final class ImportConversationPane {
         let dialog = ContentDialog()
         dialog.title = L10n.string("Import conversation")
         dialog.closeButtonText = L10n.string("Done")
-        dialog.xamlRoot = root
+        dialog.place(over: root)
         _ = dialog.resources?.insert("ContentDialogMaxWidth", 700.0)
         dialog.content = stack
         dialog.closed.addHandler { [weak self] _, _ in

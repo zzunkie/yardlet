@@ -88,8 +88,7 @@ final class RemoteConnectorDialog {
         _ = dialog.resources?.insert("ContentDialogMaxWidth", Self.width + 80)
         dialog.content = stage
         dialog.defaultButton = .primary
-        dialog.xamlRoot = owner.xamlRoot
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: owner.xamlRoot)
         dialog.primaryButtonClick.addHandler { [weak self] _, args in
             args?.cancel = true
             self?.connect()

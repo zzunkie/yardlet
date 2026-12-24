@@ -93,8 +93,7 @@ final class ImageMarkupDialog {
         dialog.primaryButtonText = L10n.string("Done")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary
-        dialog.xamlRoot = root
-        dialog.requestedTheme = (root.content as? FrameworkElement)?.actualTheme ?? .default
+        dialog.place(over: root)
         for name in ["ContentDialogMaxWidth", "ContentDialogMaxHeight"] { _ = dialog.resources?.insert(name, 100_000.0) }
         drawTools()
         fit()

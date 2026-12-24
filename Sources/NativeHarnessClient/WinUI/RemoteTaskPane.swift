@@ -303,8 +303,7 @@ final class RemoteTaskPane {
         dialog.primaryButtonText = L10n.string("Stop task")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = view.xamlRoot
-        dialog.requestedTheme = view.actualTheme
+        dialog.place(over: view.xamlRoot)
         guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
         agentControls.stop(activity.id, in: taskID) { [model] in
             let response = await model.response(to: .subtask(taskID: taskID, activityID: activity.id, stop: true))
@@ -381,7 +380,7 @@ final class RemoteTaskPane {
         dialog.primaryButtonText = action.decision == .deny ? L10n.string("Deny") : L10n.string("Allow")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = view.xamlRoot
+        dialog.place(over: view.xamlRoot)
         let result = try? await dialog.showAsync()?.get()
         return result == .primary
     }

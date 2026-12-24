@@ -630,7 +630,7 @@ final class SchedulesPane {
         guard let editor = source.editor?(id, { [weak self] in self?.select($0) }) else { return }
         self.editor = editor
         editor.onClose = { [weak self] in self?.editor = nil }
-        editor.show(in: view.xamlRoot, theme: view.actualTheme)
+        editor.show(in: view.xamlRoot)
     }
 
     private func confirmDelete(_ schedule: ScheduledTask) {
@@ -641,8 +641,7 @@ final class SchedulesPane {
         dialog.primaryButtonText = L10n.string("Delete")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = view.xamlRoot
-        dialog.requestedTheme = view.actualTheme
+        dialog.place(over: view.xamlRoot)
         Task { [weak self] in
             guard let result = try? await dialog.showAsync()?.get(), result == .primary, let self else { return }
             self.source.delete([schedule.id], false)
@@ -659,8 +658,7 @@ final class SchedulesPane {
         dialog.primaryButtonText = L10n.string("Delete")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = view.xamlRoot
-        dialog.requestedTheme = view.actualTheme
+        dialog.place(over: view.xamlRoot)
         Task { [weak self] in
             guard let result = try? await dialog.showAsync()?.get(), result == .primary, let self else { return }
             let left = ids.intersection(self.completed)

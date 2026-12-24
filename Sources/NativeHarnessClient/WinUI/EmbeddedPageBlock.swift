@@ -282,7 +282,7 @@ private enum EmbeddedPageDialog {
         dialog.title = title
         dialog.content = place
         dialog.closeButtonText = L10n.string("Done")
-        dialog.xamlRoot = root
+        dialog.place(over: root)
         let changed = root.changed.addHandler { _, _ in resize() }
         page.expand(in: place) { try? dialog.hide() }
         QAEventLog.shared.write("embedded page: expanded")

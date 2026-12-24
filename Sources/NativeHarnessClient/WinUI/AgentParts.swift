@@ -50,8 +50,7 @@ enum AgentParts {
         dialog.primaryButtonText = action
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = root
-        dialog.requestedTheme = view.actualTheme
+        dialog.place(over: root)
         Task { if (try? await dialog.showAsync()?.get()) == .primary { perform() } }
     }
 

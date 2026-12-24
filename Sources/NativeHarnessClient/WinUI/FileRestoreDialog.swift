@@ -74,8 +74,7 @@ final class FileRestoreDialog {
         dialog.title = L10n.string("Restore files")
         dialog.content = content
         dialog.closeButtonText = L10n.string("Close")
-        dialog.xamlRoot = owner.xamlRoot
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: owner.xamlRoot)
         dialog.closing.addHandler { [weak self] _, args in
             if self?.isRestoring == true { args?.cancel = true }
         }

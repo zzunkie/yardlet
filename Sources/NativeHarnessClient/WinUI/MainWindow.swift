@@ -1245,7 +1245,7 @@ final class MainWindow {
         dialog.primaryButtonText = L10n.string("Remove")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = root.xamlRoot
+        dialog.place(over: root.xamlRoot)
         Task { [weak self] in
             guard let result = try? await dialog.showAsync()?.get(), result == .primary, let self else { return }
             self.log.write("remote host removed: \(saved.name)")
@@ -1474,8 +1474,7 @@ final class MainWindow {
         dialog.primaryButtonText = L10n.string("Continue")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = root.xamlRoot
-        dialog.requestedTheme = root.actualTheme
+        dialog.place(over: root.xamlRoot)
         log.write("connector sign-in confirmation: \(confirmation.signInHost)")
         guard let result = try? await dialog.showAsync()?.get() else { return false }
         return result == .primary

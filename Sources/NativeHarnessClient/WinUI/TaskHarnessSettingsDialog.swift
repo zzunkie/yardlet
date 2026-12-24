@@ -84,8 +84,7 @@ final class TaskHarnessSettingsDialog {
         dialog.title = L10n.string("Harness settings")
         dialog.content = frame
         dialog.closeButtonText = L10n.string("Done")
-        dialog.xamlRoot = owner.xamlRoot
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: owner.xamlRoot)
         follow()
         log.write("harness settings: shown")
         let isLoaded = model.hasLoadedHarnessSettings(for: task)

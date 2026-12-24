@@ -112,11 +112,10 @@ final class AppQuit {
 
     private func answer(naming name: String,
                         _ make: @MainActor ([SessionRecord]) -> ContentDialog) async -> ContentDialogResult? {
-        while case let active = model.activeLocalSessions, !active.isEmpty, let owner = owner(), let root = owner.xamlRoot {
+        while case let active = model.activeLocalSessions, !active.isEmpty, let root = owner()?.xamlRoot {
             let dialog = make(active)
             dialog.closeButtonText = L10n.string("Cancel")
-            dialog.xamlRoot = root
-            dialog.requestedTheme = owner.actualTheme
+            dialog.place(over: root)
             if let operation = try? dialog.showAsync() {
                 log.write("quit: asked, \(name)")
                 return (try? await operation.get()) ?? ContentDialogResult.none

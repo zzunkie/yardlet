@@ -51,7 +51,7 @@ enum BrowserProfileParts {
         dialog.primaryButtonText = action
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary
-        dialog.xamlRoot = root
+        dialog.place(over: root)
         field.loaded.addHandler { sender, _ in
             guard let field = sender as? TextBox else { return }
             try? field.selectAll()
@@ -153,7 +153,7 @@ final class BrowserProfileSettings {
         dialog.primaryButtonText = L10n.string("Delete")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = view.xamlRoot
+        dialog.place(over: view.xamlRoot)
         Task { [weak self] in
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
             self?.browser.removeNamedProfile(id)

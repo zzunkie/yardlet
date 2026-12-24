@@ -750,15 +750,14 @@ final class TaskActions {
 
     private func ask(title: String, content: UIElement, confirm: String, isDefault: Bool = false, cancels: Bool = true,
                      action: @escaping @MainActor () async -> Void) {
-        guard let owner = host() as? FrameworkElement, let root = owner.xamlRoot else { return }
+        guard let root = host()?.xamlRoot else { return }
         let dialog = ContentDialog()
-        dialog.requestedTheme = owner.actualTheme
         dialog.title = title
         dialog.content = content
         dialog.primaryButtonText = confirm
         if cancels { dialog.closeButtonText = L10n.string("Cancel") }
         dialog.defaultButton = isDefault ? .primary : .close
-        dialog.xamlRoot = root
+        dialog.place(over: root)
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
             await action()

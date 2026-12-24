@@ -37,8 +37,7 @@ final class CodexReviewDialog {
         dialog.primaryButtonText = L10n.string("Review")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary
-        dialog.xamlRoot = owner.xamlRoot
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: owner.xamlRoot)
         draw()
         log.write("code review: shown")
         Task {

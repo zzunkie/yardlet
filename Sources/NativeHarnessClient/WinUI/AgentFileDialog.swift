@@ -36,8 +36,7 @@ final class AgentFileDialog {
         dialog.primaryButtonText = L10n.string("Save…")
         dialog.closeButtonText = L10n.string("Done")
         dialog.defaultButton = .close
-        dialog.xamlRoot = root
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: root)
         dialog.primaryButtonClick.addHandler { [weak self] _, args in
             args?.cancel = true
             self?.save()

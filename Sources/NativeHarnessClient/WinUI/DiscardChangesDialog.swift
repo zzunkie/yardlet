@@ -29,8 +29,7 @@ enum DiscardChangesDialog {
         dialog.primaryButtonText = L10n.string("Discard changes")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = owner.xamlRoot
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: owner.xamlRoot)
         return (try? await dialog.showAsync()?.get()) == .primary
     }
 }

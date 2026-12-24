@@ -68,7 +68,7 @@ enum ImageActions {
         dialog.title = saveTitle
         dialog.content = error.localizedDescription
         dialog.closeButtonText = L10n.string("Close")
-        dialog.xamlRoot = root
+        dialog.place(over: root)
         Task { _ = try? await dialog.showAsync()?.get() }
     }
 }
