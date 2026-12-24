@@ -32,6 +32,7 @@ final class NewTaskPane {
     private var readCommands: (place: CommandPlace, source: ComposerCommandList.Source)?
     private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
     private let chips = ComposerOptionChips()
+    private var accountPicker: NewTaskAccountPicker?
     private let attachments: ComposerAttachments
     private let recent = StackPanel()
     private let home: NewTaskHomeFrame
@@ -621,6 +622,7 @@ final class NewTaskPane {
     private func showControls() {
         guard !chips.holdsForMenu() else { return }
         shownControls = controlsShown()
+        let keepsFocus = accountPicker?.keepsFocus == true
         let harness = chosenHarness
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: harness?.displayName)
         ComposerKeys.tell(card.field, sending: "Press %@ to start the task", with: ComposerSendKeys.shared.choice.keys)
@@ -644,6 +646,7 @@ final class NewTaskPane {
         card.trailing.children.append(starting)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: chips.modelLabel)
+        if keepsFocus, card.field.focusState == .unfocused { accountPicker?.takeFocus() }
 
         if let harness, let limit = draft.planLimit(in: model.connections) {
             var switchAccount: (@MainActor () -> Void)?
@@ -710,55 +713,10 @@ final class NewTaskPane {
         let control = ComposerParts.control(title: display.title, glyph: "\u{E77B}", chevron: true,
                                             name: L10n.string("Choose account"))
         try? ToolTipService.setToolTip(control, display.accessibilityTitle)
-        let menu = MenuFlyout()
-        menu.placement = .top
-        if connections.offersAutomaticNewTaskAccount(for: harness) {
-            menu.items.append(automaticItem(harness, isChecked: startsAutomatically))
-            menu.items.append(MenuFlyoutSeparator())
-        }
-        for choice in choices {
-            let item = RadioMenuFlyoutItem()
-            item.text = choice.title
-            item.groupName = "account"
-            item.isChecked = !startsAutomatically && choice.connection?.id == selected?.connection?.id
-            item.isEnabled = choice.canSelect
-            item.click.addHandler { [weak self] _, _ in
-                guard let self else { return }
-                self.model.connections.choose(choice)
-                self.log.write("new task account: \(choice.title)")
-                self.refreshSettings()
-            }
-            menu.items.append(item)
-        }
-        if !choices.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
-        if signIn.needsSignIn(harness) {
-            menu.items.append(ComposerParts.menuItem(L10n.string("Sign in")) { [weak self] in self?.signIn.start(harness) })
-        }
-        if HarnessConnectionCapabilities.capabilities(for: harness).supportsSeparateHome {
-            menu.items.append(ComposerParts.menuItem(L10n.string("Add another account")) { [weak self] in
-                self?.onManageAccounts?(harness, true)
-            })
-        }
-        menu.items.append(ComposerParts.menuItem(L10n.string("Manage accounts")) { [weak self] in
-            self?.onManageAccounts?(harness, false)
-        })
-        control.flyout = menu
+        accountPicker = NewTaskAccountPicker(control, .local(
+            model, signIn: signIn, harness: harness, chosen: { [weak self] in self?.refreshSettings() },
+            manage: { [weak self] in self?.onManageAccounts?(harness, $0) }), log: log)
         return control
-    }
-
-    private func automaticItem(_ harness: HarnessKind, isChecked: Bool) -> RadioMenuFlyoutItem {
-        let item = RadioMenuFlyoutItem()
-        item.text = L10n.string("Automatic")
-        item.groupName = "account"
-        item.isChecked = isChecked
-        try? ToolTipService.setToolTip(item, L10n.string("Each new task starts on the account with the most room left in its limits"))
-        item.click.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.model.connections.chooseAutomaticNewTaskAccount(for: harness)
-            self.log.write("new task account: automatic")
-            self.refreshSettings()
-        }
-        return item
     }
 
     private func showSendable() {

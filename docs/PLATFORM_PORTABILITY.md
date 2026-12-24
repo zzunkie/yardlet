@@ -336,7 +336,11 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   worktree, the permission and the model, and Start task. Where the task works
   is a project, a folder chosen in Windows' own folder dialog (`Platform/Windows/WindowsFolderPicker.swift`) or a
   chat with no project, and the model, effort and permission are what the harness takes before its task exists, from
-  the menus the Mac's controls read and with the Mac's question before a choice that skips asking. A harness whose
+  the menus the Mac's controls read and with the Mac's question before a choice that skips asking. The account chip
+  opens the Mac's account list (`WinUI/NewTaskAccountPicker.swift`, over the rows of `WinUI/AccountRows.swift`):
+  Automatic where it is offered, each account with what is left of its limits, when they reset and when that was read,
+  Refresh usage, Sign in on a signed-out account, Add another account and Manage accounts. The flyout is narrower than
+  the Mac's popover, so the bars stand under an account's name. A harness whose
   login reads signed out says so in the card with Sign in, and its account chip says it too. Choosing a task
   reads its saved history as the Mac does (`refreshConversationStatus`, which starts no turn), and its conversation
   draws from the projection the Mac's timeline reads; a change to files opens to each file's diff.
@@ -770,9 +774,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`WinUI/RemoteNewTaskPane.swift`), drawn with the main window's New task pieces (`WinUI/NewTaskParts.swift`, the
   composer card and chips, and the home's lists of the host's projects, whose folders and pull requests are not read
   here): the title names the host's project the task starts in, its name the menu of the host's projects and Chat (no
-  project), and the bottom row holds New worktree where the host can make one, the host's harnesses, accounts and
-  new-task settings, and Start. The choices, their reading from the host and the start are the engine's
-  `RemoteNewTaskForm`, which the Mac's host window uses too; once the host started the task, the window shows it. The
+  project), and the bottom row holds New worktree where the host can make one, the host's harnesses, its accounts in the
+  main window's list with the usage the host read and a refresh it makes, new-task settings, and Start. The choices,
+  their reading from the host and the start are the engine's `RemoteNewTaskForm`, which the Mac's host window uses
+  too; once the host started the task, the window shows it. The
   chosen task (`WinUI/RemoteTaskPane.swift`) draws through the main window's `ConversationTimeline` and acts on the
   host as the Mac's window does (`RemoteHostModel.respond`, docs/REMOTE_PROTOCOL.md §15.13–§15.23): a request card
   answers there, an answer that leaves a rule behind on the host asked about first; Retry while the task is idle, Edit

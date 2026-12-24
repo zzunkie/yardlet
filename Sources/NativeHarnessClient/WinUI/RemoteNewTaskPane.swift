@@ -23,6 +23,7 @@ final class RemoteNewTaskPane {
     private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
     private let mentionIndex = RemoteComposerMentionIndex()
     private let chips = ComposerOptionChips()
+    private var accountPicker: NewTaskAccountPicker?
     private let attachments: ComposerAttachments
     private let recent = StackPanel()
     private let home: NewTaskHomeFrame
@@ -239,6 +240,7 @@ final class RemoteNewTaskPane {
         ticking = nil
         home.hide()
         form = nil
+        accountPicker = nil
         autosave?.cancel()
         autosave = nil
         drafts.save()
@@ -410,6 +412,7 @@ final class RemoteNewTaskPane {
 
     private func showControls() {
         guard let controls = shownControls, !chips.holdsForMenu() else { return }
+        let keepsFocus = accountPicker?.keepsFocus == true
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: controls.harnessName)
         ComposerKeys.tell(card.field, sending: "Press %@ to start the task", with: controls.send.keys)
         card.leading.children.clear()
@@ -447,6 +450,7 @@ final class RemoteNewTaskPane {
         card.trailing.children.append(starting)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: controls.extended ? chips.modelLabel : nil)
+        if keepsFocus, card.field.focusState == .unfocused { accountPicker?.takeFocus() }
         accountLine.text = controls.accountLine ?? ""
         accountLine.visibility = (controls.accountLine ?? "").isEmpty ? .collapsed : .visible
         if let line = controls.accountLine { try? ToolTipService.setToolTip(accountLine, line) }
@@ -462,32 +466,11 @@ final class RemoteNewTaskPane {
             ?? accounts.first { $0.current == true }?.name ?? L10n.string("Account unavailable")
         let control = ComposerParts.control(title: title, glyph: "\u{E77B}", chevron: true, name: L10n.string("Choose account"))
         try? ToolTipService.setToolTip(control, title)
-        let menu = MenuFlyout()
-        menu.placement = .top
-        let chosen = controls.accountID ?? accounts.first { $0.current == true }?.id
-        for account in accounts {
-            let item = RadioMenuFlyoutItem()
-            item.text = account.name
-            item.groupName = "account"
-            item.isChecked = account.id == chosen
-            item.isEnabled = account.available == true
-            if let detail = account.detail { try? ToolTipService.setToolTip(item, detail) }
-            let id = account.id
-            item.click.addHandler { [weak self] _, _ in self?.form?.chooseAccount(id) }
-            menu.items.append(item)
-        }
-        if TaskSource.remote(model).showsAccountSettings {
-            let harness = HarnessKind(rawValue: controls.harness ?? HarnessKind.claudeCode.rawValue)
-            menu.items.append(MenuFlyoutSeparator())
-            menu.items.append(ComposerParts.menuItem(L10n.string("Manage accounts")) { [weak self] in
-                self?.onManageAccounts?(harness)
-            })
-        }
-        menu.opening.addHandler { [weak self] _, _ in
-            guard let form = self?.form else { return }
-            Task { await form.readOptions() }
-        }
-        control.flyout = menu
+        guard let form else { return control }
+        let harness = HarnessKind(rawValue: controls.harness ?? HarnessKind.claudeCode.rawValue)
+        accountPicker = NewTaskAccountPicker(control, .host(form, harness: harness) { [weak self] in
+            self?.onManageAccounts?(harness)
+        }, log: log)
         return control
     }
 
