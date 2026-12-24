@@ -26,11 +26,10 @@ final class TaskConversations {
                                        historySelection: model.codexHistorySelectionBySessionID[session.id])
             presentation.limitCardEntryID = presentation.latestLimitCard(in: nil)
         } else {
-            let entries = model.transcriptBySessionID[session.id] ?? []
-            presentation = cache.transcript(entries, harness: session.harness, status: session.status,
+            presentation = cache.transcript(model.transcript(for: session.id), harness: session.harness, status: session.status,
                                             latestTurnIsComplete: session.completionState == .completed,
                                             latestTurnWasCutOff: session.completionState == .interrupted)
-            presentation.limitCardEntryID = presentation.latestLimitCard(in: entries)
+            presentation.limitCardEntryID = presentation.latestLimitCard(in: model.transcriptBySessionID[session.id] ?? [])
         }
         if model.hasEarlierClaudeHistory(session) { presentation.earlier = .providerFile }
         presentation.appendHeldRequests(model.heldRequests(in: session.id))
