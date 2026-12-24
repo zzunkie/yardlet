@@ -514,49 +514,84 @@ enum AccountDialogs {
 @MainActor
 final class WrappingRow {
     let view = StackPanel()
-    private let spacing: Double
-    private var items: [FrameworkElement] = []
-    private var lines: [Range<Int>] = []
+    private let lines: WrappedLines
 
-    init(spacing: Double) {
-        self.spacing = spacing
+    init(spacing: Double, _ items: [FrameworkElement] = []) {
+        lines = WrappedLines(spacing: spacing)
         view.spacing = spacing
-        view.sizeChanged.addHandler { [weak self] _, _ in self?.arrange() }
+        view.sizeChanged.addHandler { [lines] sender, _ in
+            if let view = sender as? StackPanel { lines.arrange(in: view) }
+        }
+        if !items.isEmpty { fill(items) }
     }
 
     func fill(_ items: [FrameworkElement]) {
-        self.items = items
-        lines = []
-        place([items.indices])
-        arrange()
+        lines.fill(items, in: view)
     }
 
-    private func arrange() {
-        let width = view.actualWidth
-        guard width > 0, !items.isEmpty else { return }
+    nonisolated static func lines(of widths: [Double], spacing: Double, in width: Double) -> [Range<Int>] {
+        guard !widths.isEmpty else { return [] }
         var lines: [Range<Int>] = []
         var start = 0
         var used = 0.0
-        for (index, item) in items.enumerated() {
-            try? item.measure(.init(width: .infinity, height: .infinity))
-            let next = Double(item.desiredSize.width)
-            if index > start, used + spacing + next > width {
+        for (index, next) in widths.enumerated() {
+            let gap = used > 0 && next > 0 ? spacing : 0
+            if used > 0, used + gap + next > width {
                 lines.append(start..<index)
                 start = index
                 used = next
             } else {
-                used += (index > start ? spacing : 0) + next
+                used += gap + next
             }
         }
-        lines.append(start..<items.count)
-        place(lines)
+        lines.append(start..<widths.count)
+        return lines
+    }
+}
+
+@MainActor
+private final class WrappedLines {
+    private let spacing: Double
+    private var items: [(element: FrameworkElement, widest: Double)] = []
+    private var lines: [Range<Int>] = []
+
+    init(spacing: Double) {
+        self.spacing = spacing
     }
 
-    private func place(_ lines: [Range<Int>]) {
+    func fill(_ items: [FrameworkElement], in view: StackPanel) {
+        for (item, widest) in self.items { item.maxWidth = widest }
+        self.items = items.map { ($0, $0.maxWidth) }
+        lines = []
+        place([items.indices], in: view)
+        arrange(in: view)
+    }
+
+    func arrange(in view: StackPanel) {
+        let width = view.actualWidth
+        guard width > 0, !items.isEmpty else { return }
+        let widths = items.map { item, widest in
+            item.maxWidth = min(widest, width)
+            try? item.measure(.init(width: .infinity, height: .infinity))
+            return Double(item.desiredSize.width)
+        }
+        place(WrappingRow.lines(of: widths, spacing: spacing, in: width), in: view)
+    }
+
+    private func place(_ lines: [Range<Int>], in view: StackPanel) {
         guard lines != self.lines else { return }
         self.lines = lines
+        let held = HeldFocus(items.compactMap { $0.element as? Control })
         for index in 0..<view.children.size { (view.children.getAt(index) as? StackPanel)?.children.clear() }
         view.children.clear()
-        for line in lines { view.children.append(ConversationStyle.row(Array(items[line]), spacing: spacing)) }
+        for line in lines {
+            let row = ConversationStyle.row(items[line].map(\.element), spacing: spacing)
+            row.horizontalAlignment = .left
+            row.sizeChanged.addHandler { [weak self] sender, _ in
+                if let view = (sender as? StackPanel)?.parent as? StackPanel { self?.arrange(in: view) }
+            }
+            view.children.append(row)
+        }
+        if let held { Task { held.restore() } }
     }
 }

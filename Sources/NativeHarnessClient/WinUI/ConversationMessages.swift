@@ -207,6 +207,7 @@ enum ConversationMessages {
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
                           editRequest: (@MainActor () -> Void)? = nil, showHarnessSettings: (@MainActor () -> Void)? = nil,
                           signIn: SignInRow?, continueElsewhere: (@MainActor () -> Void)? = nil,
+                          switchError: String? = nil, links: ConversationLinks = ConversationLinks(),
                           surface: PrivateFeedbackContext.Surface = .localTask) -> UIElement {
         let heading = ConversationStyle.text(
             TranscriptRecoveryProjection.errorCardTitle(error.title, message: error.message, harness: harness),
@@ -219,25 +220,13 @@ enum ConversationMessages {
         words.children.append(heading)
         words.children.append(summary)
         let mark = ConversationStyle.icon(ConversationStyle.Glyph.warning, size: 15, brush: ConversationStyle.red.solid.brush)
-        mark.verticalAlignment = .top
         mark.margin = Thickness(left: 0, top: 1, right: 0, bottom: 0)
-        let top = Grid()
-        top.columnSpacing = 10
-        for width in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 1, gridUnitType: .star)] {
-            let column = ColumnDefinition()
-            column.width = width
-            top.columnDefinitions.append(column)
-        }
-        top.children.append(mark)
-        try? Grid.setColumn(words, 1)
-        top.children.append(words)
-
         let card = StackPanel()
         card.spacing = 10
-        card.children.append(top)
+        card.children.append(ConversationStyle.marked(mark, words))
         let settings = showHarnessSettings.map { ConversationStyle.grayButton(L10n.string("Harness settings"), action: $0) }
         if let signIn { signIn.place(in: card, insteadOf: settings) }
-        var buttons: [UIElement] = []
+        var buttons: [FrameworkElement] = []
         if let continueElsewhere {
             buttons.append(ConversationStyle.grayButton(L10n.string("Continue with another account"), action: continueElsewhere))
         }
@@ -257,7 +246,14 @@ enum ConversationMessages {
         }
         try? ToolTipService.setToolTip(report, L10n.string("Tell the Yardlet team privately what happened"))
         buttons.append(report)
-        card.children.append(ConversationStyle.row(buttons, spacing: 8))
+        card.children.append(WrappingRow(spacing: 8, buttons).view)
+        if let page = ProviderSignIn.billingPage(in: error.message, harness: harness) {
+            card.children.append(links.text("claude.ai/settings/billing", to: page, size: ConversationStyle.calloutSize,
+                                            color: WindowsTheme.accentText))
+        }
+        if let switchError, ProviderSignIn.needsSubscriptionPayment(error.message, harness: harness) {
+            card.children.append(ConversationStyle.text(switchError, size: ConversationStyle.captionSize, tone: .secondary))
+        }
         card.children.append(errorDetails(error, harness: surface == .localTask ? harness : nil))
 
         let frame = Border()
@@ -287,14 +283,14 @@ enum ConversationMessages {
                     size: ConversationStyle.captionSize, tone: .secondary, semibold: true
                 ))
                 stack.children.append(ConversationWorkLines.outputBox(message))
-                var buttons: [UIElement] = [ConversationStyle.copyButton(L10n.string("Copy error details")) { message }]
+                var buttons: [FrameworkElement] = [ConversationStyle.copyButton(L10n.string("Copy error details")) { message }]
                 if let harness {
                     buttons.append(ConversationStyle.actionButton(L10n.string("Report a Problem…"),
                                                                   glyph: ConversationStyle.Glyph.report) {
                         WindowsProblemReport.open(harness: harness, message: message)
                     })
                 }
-                stack.children.append(ConversationStyle.row(buttons, spacing: 14))
+                stack.children.append(WrappingRow(spacing: 14, buttons).view)
                 return stack
             }
         )

@@ -283,6 +283,10 @@ enum ConversationTurnProgress: Equatable, Sendable {
 enum ConversationTurnOutcome: Equatable, Sendable {
     case error(ConversationTurnError)
     case usageLimit(HarnessRateLimit, entryID: UUID)
+
+    var error: ConversationTurnError? {
+        if case let .error(error) = self { error } else { nil }
+    }
 }
 
 struct ConversationTurnError: Equatable, Sendable {

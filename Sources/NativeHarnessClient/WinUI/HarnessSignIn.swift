@@ -238,7 +238,7 @@ final class SignInRow {
             guard let self, let choice = self.otherAccount else { return }
             self.signIn.move(task: taskID, to: choice)
         }
-        view.children.append(ConversationStyle.row([button, other], spacing: 8))
+        view.children.append(WrappingRow(spacing: 8, [button, other]).view)
     }
 
     static func isOffered(for message: String, harness: HarnessKind) -> Bool {

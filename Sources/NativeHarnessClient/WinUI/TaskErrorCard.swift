@@ -9,6 +9,7 @@ final class TaskErrorCard {
         let harness: HarnessKind
         let message: String
         var otherAccount: String?
+        var switchError: String?
     }
 
     let view = Border()
@@ -56,7 +57,7 @@ final class TaskErrorCard {
         return ConversationMessages.errorCard(
             ConversationTurnError(title: nil, message: reading.message, isRecoverable: true), harness: reading.harness,
             retry: nil, showHarnessSettings: { [weak self] in self?.showHarnessSettings() }, signIn: signInRow,
-            continueElsewhere: reading.otherAccount == nil ? nil : continueElsewhere)
+            continueElsewhere: reading.otherAccount == nil ? nil : continueElsewhere, switchError: reading.switchError)
     }
 }
 
@@ -65,6 +66,22 @@ extension TaskErrorCard.Reading {
     init?(of session: SessionRecord, in model: AppModel, notices: TaskProviderNotices?) {
         guard let message = model.errorNotice(for: session) else { return nil }
         self.init(taskID: session.id, harness: session.harness, message: message,
-                  otherAccount: notices?.paymentRecovery(for: message, harness: session.harness)?.name)
+                  otherAccount: notices?.paymentRecovery(for: message, harness: session.harness)?.name,
+                  switchError: ProviderSignIn.needsSubscriptionPayment(message, harness: session.harness)
+                      ? notices?.switchError : nil)
+    }
+}
+
+struct PaymentRefusal: Equatable {
+    let message: String
+    let otherAccount: String?
+
+    @MainActor
+    init?(_ messages: [String?], harness: HarnessKind, notices: TaskProviderNotices?) {
+        guard let notices, notices.canContinue, let message = messages.compactMap(\.self).first(where: {
+            ProviderSignIn.needsSubscriptionPayment($0, harness: harness)
+        }) else { return nil }
+        self.message = message
+        otherAccount = notices.paymentRecovery(for: message, harness: harness)?.name
     }
 }

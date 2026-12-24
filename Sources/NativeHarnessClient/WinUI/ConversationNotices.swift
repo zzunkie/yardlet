@@ -113,11 +113,9 @@ enum ConversationNotices {
             words.children.append(bars)
         }
         let mark = ConversationStyle.icon(ConversationStyle.Glyph.gauge, size: 15, brush: ConversationStyle.orange.solid.brush)
-        mark.verticalAlignment = .top
-        let head = ConversationStyle.row([mark, words], spacing: 10)
         let stack = StackPanel()
         stack.spacing = 10
-        stack.children.append(head)
+        stack.children.append(ConversationStyle.marked(mark, words))
         var waitsForReset: Date?
         var resets: [UsageResetButton] = []
         if offersActions, let notices {
@@ -127,7 +125,7 @@ enum ConversationNotices {
             if let load = notices.hostUsageReset {
                 resets.append(UsageResetButton(.host(load: load, use: notices.useHostUsageReset), placement: .limitCard))
             }
-            var actions: [UIElement] = resets.map(\.view)
+            var actions: [FrameworkElement] = resets.map(\.view)
             if let chooseAccount, notices.accounts()?.others.isEmpty == false {
                 actions.append(accountButton(notices, choose: chooseAccount))
             } else if let hostAccounts = notices.hostAccounts {
@@ -140,7 +138,7 @@ enum ConversationNotices {
                 actions.append(resumeButton { resume(entryID) })
             }
             if !actions.isEmpty {
-                let row = ConversationStyle.row(actions, spacing: 14)
+                let row = WrappingRow(spacing: 14, actions).view
                 row.margin = Thickness(left: 25, top: 0, right: 0, bottom: 0)
                 stack.children.append(row)
             }
@@ -162,7 +160,7 @@ enum ConversationNotices {
         return (frame, waitsForReset, resets)
     }
 
-    private static func accountButton(_ notices: TaskProviderNotices, choose: @escaping @MainActor () -> Void) -> UIElement {
+    private static func accountButton(_ notices: TaskProviderNotices, choose: @escaping @MainActor () -> Void) -> Button {
         Task { await notices.refreshAccounts() }
         let title = L10n.string("Continue with another account")
         return ConversationStyle.plainButton(
@@ -170,7 +168,7 @@ enum ConversationNotices {
             name: title, action: choose)
     }
 
-    private static func menuButton(_ menu: MenuFlyout) -> UIElement {
+    private static func menuButton(_ menu: MenuFlyout) -> Button {
         let title = ConversationStyle.text(L10n.string("Continue with another account"), size: ConversationStyle.calloutSize,
                                            selectable: false, wraps: false)
         let caret = ConversationStyle.icon(ConversationStyle.Glyph.chevronDown, size: 8)
@@ -181,7 +179,7 @@ enum ConversationNotices {
     }
 
     private static func hostAccountMenu(load: @escaping @MainActor () async -> [UsageLimitHostAccount],
-                                        choose: @escaping @MainActor (String) -> Void) -> UIElement {
+                                        choose: @escaping @MainActor (String) -> Void) -> Button {
         let menu = MenuFlyout()
         menu.items.append(disabledItem(L10n.string("Loading…")))
         Task { @MainActor in
@@ -206,7 +204,7 @@ enum ConversationNotices {
         return item
     }
 
-    private static func autoContinueSwitch(isOn: Bool, set: @escaping @MainActor (Bool) -> Void) -> UIElement {
+    private static func autoContinueSwitch(isOn: Bool, set: @escaping @MainActor (Bool) -> Void) -> Grid {
         let state = SwitchState(isOn: isOn)
         let toggle = ToggleSwitch()
         toggle.isOn = isOn
@@ -220,9 +218,15 @@ enum ConversationNotices {
         }
         try? AutomationProperties.setName(toggle, L10n.string("Auto-continue when limits reset"))
         let words = ConversationStyle.text(L10n.string("Auto-continue when limits reset"),
-                                           size: ConversationStyle.calloutSize, selectable: false, wraps: false)
+                                           size: ConversationStyle.calloutSize, selectable: false)
         words.verticalAlignment = .center
-        return ConversationStyle.row([words, toggle], spacing: 8)
+        let row = Grid()
+        row.columnSpacing = 8
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
+        try? Grid.setColumn(toggle, 1)
+        row.children.append(words)
+        row.children.append(toggle)
+        return row
     }
 
     private final class SwitchState {
@@ -230,7 +234,7 @@ enum ConversationNotices {
         init(isOn: Bool) { self.isOn = isOn }
     }
 
-    private static func resumeButton(_ resume: @escaping @MainActor () -> Void) -> UIElement {
+    private static func resumeButton(_ resume: @escaping @MainActor () -> Void) -> Button {
         let words = ConversationStyle.text(L10n.string("Resume"), size: ConversationStyle.calloutSize, selectable: false,
                                            wraps: false)
         words.foreground = WindowsTheme.accentText.brush

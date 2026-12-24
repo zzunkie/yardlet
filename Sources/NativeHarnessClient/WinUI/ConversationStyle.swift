@@ -132,6 +132,17 @@ enum ConversationStyle {
         return row
     }
 
+    static func marked(_ mark: FrameworkElement, _ words: FrameworkElement, spacing: Double = 10) -> Grid {
+        mark.verticalAlignment = .top
+        let row = Grid()
+        row.columnSpacing = spacing
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
+        try? Grid.setColumn(words, 1)
+        row.children.append(mark)
+        row.children.append(words)
+        return row
+    }
+
     static func corners(_ radius: Double) -> CornerRadius {
         CornerRadius(topLeft: radius, topRight: radius, bottomRight: radius, bottomLeft: radius)
     }

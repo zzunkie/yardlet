@@ -26,6 +26,7 @@ final class TaskConversationPane {
     private let pace = RedrawPace()
     private var drawnSessionID: SessionRecord.ID?
     private var followed: Followed?
+    private var checkedPayment: String?
     private var loggedAnswer: String?
     private(set) var isPaused = false
     private var missedDrawing = false
@@ -177,12 +178,15 @@ final class TaskConversationPane {
     private func draw() {
         reads += 1
         let read = reads
-        let (session, presentation, error, loading, hasTasks, notices, forks, wanted,
+        let (session, presentation, error, refusal, loading, hasTasks, notices, forks, wanted,
              startsTurns, retries) = withObservationTracking {
             let session = session, notices = session.flatMap { model.providerNotices(for: $0) }
+            let presentation = session.map(conversations.presentation(of:))
+            let error = session.flatMap { TaskErrorCard.Reading(of: $0, in: model, notices: notices) }
             _ = session.map { model.isAttached($0.id) }
-            return (session, session.map(conversations.presentation(of:)),
-                    session.flatMap { TaskErrorCard.Reading(of: $0, in: model, notices: notices) },
+            return (session, presentation, error,
+                    session.flatMap { PaymentRefusal([presentation?.turns.last?.outcome?.error?.message, error?.message],
+                                                     harness: $0.harness, notices: notices) },
                     session.map { model.isReadingSavedConversation($0.id) } ?? false,
                     !model.store.sessions.isEmpty, notices,
                     session.map { model.canBranch($0) } ?? false,
@@ -199,6 +203,7 @@ final class TaskConversationPane {
         onRead(session)
         if session?.id != drawnSessionID {
             drawnSessionID = session?.id
+            checkedPayment = nil
             if let session { log.write("\(placeWord): \(session.title)") }
             composer.show(session?.id)
             timeline.signIn = session.map { ConversationSignInDoor(signIn: signIn, taskID: $0.id) }
@@ -217,6 +222,8 @@ final class TaskConversationPane {
             timeline.fork = forks ? fork : nil
         }
         timeline.notices = notices
+        timeline.paymentRefusal = refusal
+        checkAccounts(refusal, notices)
         errorCard.show(error, notices: notices)
         providerLines.show(notices)
         timeline.startsTurns = startsTurns
@@ -235,6 +242,12 @@ final class TaskConversationPane {
                 log.write(line)
             }
         }
+    }
+
+    private func checkAccounts(_ refusal: PaymentRefusal?, _ notices: TaskProviderNotices?) {
+        guard refusal?.message != checkedPayment else { return }
+        checkedPayment = refusal?.message
+        if refusal != nil, let notices { Task { await notices.refreshAccounts() } }
     }
 
     private var placeWord: String {

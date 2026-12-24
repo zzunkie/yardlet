@@ -30,6 +30,12 @@ enum ProviderSignIn {
                     "subscription has expired"].contains(where: text.contains))
     }
 
+    static func billingPage(in message: String, harness: HarnessKind) -> URL? {
+        let address = "https://claude.ai/settings/billing"
+        guard needsSubscriptionPayment(message, harness: harness), message.contains(address) else { return nil }
+        return URL(string: address)
+    }
+
     static func neededHere(_ harness: HarnessKind) -> String {
         switch harness {
         case .claudeCode: L10n.string("Claude Code needs a one-time sign-in here. The Claude app keeps its own sign-in.")

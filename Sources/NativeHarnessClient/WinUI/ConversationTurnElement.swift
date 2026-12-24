@@ -563,6 +563,8 @@ final class ConversationTurnElement {
                 error: error, retries: canRetry && context.retry != nil,
                 draft: editsRequest ? turn.actions.failedRequestDraft : nil,
                 otherAccount: canRetry ? context.notices?.paymentRecovery(for: error.message, harness: harness)?.name : nil,
+                switchError: canRetry && ProviderSignIn.needsSubscriptionPayment(error.message, harness: harness)
+                    ? context.notices?.switchError : nil,
                 opensSettings: error.entryID != nil && context.showHarnessSettings != nil, asksToSignIn: row != nil)
             put(id, from: source) { errorCard(source, signIn: row) }
         case let .usageLimit(limit, entryID):
@@ -594,6 +596,7 @@ final class ConversationTurnElement {
                                               editRequest: editRequest,
                                               showHarnessSettings: source.opensSettings ? settings : nil, signIn: signIn,
                                               continueElsewhere: source.otherAccount == nil ? nil : continueElsewhere,
+                                              switchError: source.switchError, links: context.links,
                                               surface: context.surface)
     }
 
@@ -683,6 +686,7 @@ final class ConversationTurnElement {
         let retries: Bool
         let draft: CodexComposerDraft?
         let otherAccount: String?
+        let switchError: String?
         let opensSettings: Bool
         let asksToSignIn: Bool
     }

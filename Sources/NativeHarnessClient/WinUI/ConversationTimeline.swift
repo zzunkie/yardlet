@@ -65,6 +65,7 @@ final class ConversationTimeline {
     private var actionsChanged = false
     private lazy var wheel = PageWheel(history)
     var notices: TaskProviderNotices?
+    var paymentRefusal: PaymentRefusal?
     var chooseLimitAccount: (@MainActor () -> Void)?
     var surface = PrivateFeedbackContext.Surface.localTask
     private var limitState: LimitState?
@@ -420,7 +421,7 @@ final class ConversationTimeline {
         dockedPlanTurnID = planTurnID
         context.dockedPlanTurnID = planTurnID
         planDock.show(plan, of: planTurnID)
-        let limit = LimitState(context.notices, card: presentation.limitCardEntryID)
+        let limit = LimitState(context.notices, card: presentation.limitCardEntryID, refusal: paymentRefusal)
         let limitChanged = limit != limitState
         limitState = limit
         let offers = [startsTurns, offersRetry]
@@ -571,9 +572,11 @@ private struct LimitState: Equatable {
     let canContinue: Bool
     let autoContinueResetsAt: Date?
     let switchError: String?
+    let refusal: PaymentRefusal?
 
-    init(_ notices: TaskProviderNotices?, card: UUID?) {
+    init(_ notices: TaskProviderNotices?, card: UUID?, refusal: PaymentRefusal?) {
         self.card = card
+        self.refusal = refusal
         canContinue = notices?.canContinue == true
         autoContinueResetsAt = notices?.autoContinueResetsAt
         switchError = notices?.switchError
