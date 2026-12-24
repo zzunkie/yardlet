@@ -1181,6 +1181,29 @@ final class RemoteBridgeTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAFinishedTurnIsAnnouncedUnlessThePersonStoppedItOrMoreFollows() async throws {
+        let folder = URL(filePath: "/tmp/remote-bridge-finishes", directoryHint: .isDirectory)
+        func task(_ title: String, _ status: SessionStatus, _ completion: SessionCompletionState) -> SessionRecord {
+            SessionRecord(harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/tmp/claude"),
+                          title: title, status: status, hasUnreadUpdate: true, completionState: completion)
+        }
+        let finished = task("Finished", .ready, .completed), stopped = task("Stopped", .ready, .completed)
+        let queued = task("Queued", .ready, .completed), cutOff = task("Cut off", .ready, .interrupted)
+        let new = task("New", .ready, .none), failed = task("Failed", .failed, .failed), running = task("Running", .running, .none)
+        let tasks = [finished, stopped, queued, cutOff, new, failed, running]
+        let asked = [TranscriptEntry(content: .user(text: "Go")), TranscriptEntry(content: .assistant(text: "Done", isStreaming: false))]
+        let model = try Self.model(sessions: tasks, transcripts: Dictionary(uniqueKeysWithValues: tasks.map { ($0.id, asked) }),
+                                   queues: [queued.id: [QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text("And then")]))]])
+        model.continuations.stoppedByPerson.insert(stopped.id)
+        let bridge: any RemoteBridge = AppModelRemoteBridge(model: model)
+        for (session, announces) in [(finished, true), (stopped, false), (queued, false), (cutOff, false), (new, false),
+                                     (failed, true), (running, false)] {
+            let answer = await bridge.announcesFinish(of: session.id.uuidString)
+            XCTAssertEqual(answer, announces, session.title)
+        }
+        await model.shutdown()
+    }
+
     func testScheduledTasksAreTheMacsListAndActThroughItsMenu() async throws {
         let now = Date(timeIntervalSince1970: 1_792_158_000)
         let folder = URL(filePath: "/tmp/remote-bridge-schedules", directoryHint: .isDirectory)

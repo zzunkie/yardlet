@@ -182,7 +182,10 @@ final class AppModelRemoteBridge: RemoteBridge {
         switch session.status {
         case .failed: return true
         case .completed: return model.announcesCompletion(of: session)
-        case .ready, .running, .waitingForApproval: return false
+        case .ready:
+            return session.completionState == .completed && !model.continuations.stoppedByPerson.contains(id)
+                && model.announcesCompletion(of: session)
+        case .running, .waitingForApproval: return false
         }
     }
 
