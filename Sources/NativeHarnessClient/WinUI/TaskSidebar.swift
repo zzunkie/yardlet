@@ -83,6 +83,7 @@ final class TaskSidebar {
     private let search = TextBox()
     private let scroller = ScrollViewer()
     private let lists = StackPanel()
+    private lazy var reveal = SidebarReveal(in: scroller, content: lists) { [weak self] in self?.chosenRow }
     private let status = TextBlock()
     private let statusLine = StackPanel()
     private let restoring = ProgressRing()
@@ -107,7 +108,7 @@ final class TaskSidebar {
     private let hostsPanel = StackPanel()
     private var hostSections: [String: SidebarHostSection] = [:]
     private var hostDisclosures: [String: SidebarDisclosureStore] = [:]
-    private var shownHostIDs: [String] = []
+    private var shownHosts: [SidebarHostSection] = []
     private let connectAnother = Button()
     private var collapsedHosts: [String: Bool]
     private static let collapsedHostsKey = "Yardlet.sidebar.collapsedHosts"
@@ -171,6 +172,29 @@ final class TaskSidebar {
     }
 
     func choose(_ place: SidebarPlace?) {
+        guard place != chosen else { return take(place) }
+        take(place)
+        guard chosenKey != nil else { return reveal.stop() }
+        if chosenRow == nil { follow() }
+        reveal.start()
+    }
+
+    private var chosenKey: String? {
+        if case let .remoteTask(hostID, id) = chosen { return Self.remoteKey(hostID, id) }
+        return chosen?.item.flatMap(SidebarRowKey.key)
+    }
+
+    private var chosenRow: ListViewItem? { visibleLists.lazy.compactMap(\.chosenRow).first }
+
+    private var visibleLists: [SidebarList] {
+        guard !isShowingActivity else { return [activityList.list] }
+        var shown = [pinned, searchList].filter { $0.view.visibility == .visible }
+        if local.view.visibility == .visible { shown += local.visibleLists }
+        if hostsPanel.visibility == .visible { shown += shownHosts.flatMap(\.visibleLists) }
+        return shown
+    }
+
+    private func take(_ place: SidebarPlace?) {
         let isNew = place != chosen
         chosen = place
         if isShowingActivity, case let .task(id) = place, activityPlaces[id] == nil {
@@ -195,8 +219,7 @@ final class TaskSidebar {
     private func markChosen() {
         places.choose(placeRows.first { $0.place == chosen }?.key)
         agents?.choose(chosen?.item?.personalAgent)
-        let rowKey: String? = if case let .remoteTask(hostID, id) = chosen { Self.remoteKey(hostID, id) }
-            else { chosen?.item.flatMap(SidebarRowKey.key) }
+        let rowKey = chosenKey
         pinned.choose(rowKey)
         activityList.list.choose(rowKey)
         searchList.choose(rowKey)
@@ -213,7 +236,8 @@ final class TaskSidebar {
 
     private func pick(_ place: SidebarPlace) {
         guard place != chosen else { return }
-        choose(place)
+        take(place)
+        reveal.stop()
         onChoose(place)
     }
 
@@ -300,6 +324,7 @@ final class TaskSidebar {
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         followPointer()
+        SidebarRowSteps.follow(lists) { [weak self] in self?.visibleLists ?? [] }
         try? Grid.setRow(scroller, 3)
         view.children.append(scroller)
 
@@ -416,6 +441,9 @@ final class TaskSidebar {
         self.query = query
         if query == nil { conversationSearch?.clear() }
         follow()
+        guard chosenRow == nil else { return reveal.start() }
+        reveal.stop()
+        _ = try? scroller.changeView(nil, 0, nil, true)
     }
 
     static func showMore(in button: Button) {
@@ -446,6 +474,7 @@ final class TaskSidebar {
     }
 
     private func toggleHost(_ host: DesktopHostID) {
+        reveal.stop()
         let key = host.disclosureKey
         let isCollapsed = host == .local ? localHeader.drawn?.isCollapsed ?? false
             : hostSections[host.remoteID ?? ""]?.header.drawn?.isCollapsed ?? false
@@ -710,6 +739,7 @@ final class TaskSidebar {
             : showsActivity && isEmpty ? L10n.string("Nothing needs attention") : ""
         showStatus(note, isRestoring: drawing.isRestoring && !searching)
         markChosen()
+        reveal.rowsChanged()
         pullRequests?.rowsChanged()
     }
 
@@ -793,9 +823,8 @@ final class TaskSidebar {
         }
         hostSections = hostSections.filter { kept.contains($0.key) }
         hostDisclosures = hostDisclosures.filter { kept.contains($0.key) }
-        let ids = ordered.map { String(describing: ObjectIdentifier($0)) }
-        if ids != shownHostIDs {
-            shownHostIDs = ids
+        if ordered.map(ObjectIdentifier.init) != shownHosts.map(ObjectIdentifier.init) {
+            shownHosts = ordered
             hostsPanel.children.clear()
             for section in ordered { hostsPanel.children.append(section.view) }
         }
@@ -958,6 +987,11 @@ final class SidebarTaskBody {
         view.children.append(projectsPanel)
         view.children.append(groupsPanel)
         chats.onPick = { [weak self] key in self?.pickRow(key) }
+    }
+
+    var visibleLists: [SidebarList] {
+        let sections = shownProjectKeys.compactMap { projects[$0]?.list } + shownGroupKeys.compactMap { groups[$0]?.list }
+        return ([chats] + sections).filter { $0.view.visibility == .visible }
     }
 
     func choose(_ item: WindowItem?) {

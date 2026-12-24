@@ -123,7 +123,7 @@ enum SidebarStyle {
 final class SidebarList {
     let view = ListView()
     private(set) var keys: [String] = []
-    private var plates: [SidebarRowPlate] = []
+    private var rows: [SidebarItem] = []
     var onPick: (String) -> Void = { _ in }
     var isQuiet = false
 
@@ -152,23 +152,39 @@ final class SidebarList {
         isQuiet = true
         view.items.clear()
         keys = []
-        for plate in plates { plate.isChosen = false }
-        plates = []
+        for row in rows { row.plate.isChosen = false }
+        rows = []
         isQuiet = false
     }
 
-    func fill(_ rows: [(key: String, item: SidebarItem)]) {
+    func fill(_ filled: [(key: String, item: SidebarItem)]) {
         isQuiet = true
-        for row in rows { view.items.append(row.item.view) }
-        keys = rows.map(\.key)
-        plates = rows.map(\.item.plate)
+        for row in filled { view.items.append(row.item.view) }
+        keys = filled.map(\.key)
+        rows = filled.map(\.item)
         markPlates()
         isQuiet = false
     }
 
     private func markPlates() {
         let index = Int(view.selectedIndex)
-        for (place, plate) in plates.enumerated() { plate.isChosen = place == index }
+        for (place, row) in rows.enumerated() { row.plate.isChosen = place == index }
+    }
+
+    var chosenRow: ListViewItem? {
+        let index = Int(view.selectedIndex)
+        return rows.indices.contains(index) ? rows[index].view : nil
+    }
+
+    func index(of row: ListViewItem) -> Int? {
+        let index = Int((try? view.indexFromContainer(row)) ?? -1)
+        return keys.indices.contains(index) ? index : nil
+    }
+
+    func step(to index: Int) {
+        guard rows.indices.contains(index) else { return }
+        _ = try? rows[index].view.focus(.keyboard)
+        view.selectedIndex = Int32(index)
     }
 
     func choose(_ key: String?) {

@@ -286,6 +286,8 @@ final class SidebarHostSection {
         view.children.append(empty)
     }
 
+    var visibleLists: [SidebarList] { body.view.visibility == .visible ? body.visibleLists : [] }
+
     func show(_ state: SidebarHostHeader.State, body drawing: SidebarTaskBody.Drawing) {
         header.show(state)
         body.view.visibility = state.isCollapsed ? .collapsed : .visible

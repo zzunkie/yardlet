@@ -76,6 +76,33 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(drawing.rows.first?.state.isUnread, true)
     }
 
+    func testTheArrowKeysGoThroughEverySectionAndSkipTheSummaries() {
+        let lists = [["task:a"], [], ["task:b", "family:b", "task:c"], ["family:d", "split:e"]]
+        func step(_ list: Int, _ row: Int, _ offset: Int) -> [Int]? {
+            SidebarRowSteps.target(from: .init(list: list, row: row), by: offset, in: lists).map { [$0.list, $0.row] }
+        }
+        XCTAssertEqual(step(0, 0, 1), [2, 0])
+        XCTAssertEqual(step(2, 0, 1), [2, 2])
+        XCTAssertEqual(step(2, 2, 1), [3, 1])
+        XCTAssertEqual(step(3, 1, 1), [0, 0])
+        XCTAssertEqual(step(0, 0, -1), [3, 1])
+        XCTAssertEqual(step(2, 0, -1), [0, 0])
+        XCTAssertEqual(step(2, 1, 1), [2, 2])
+        XCTAssertEqual(step(2, 1, -1), [2, 0])
+        XCTAssertNil(SidebarRowSteps.target(from: .init(list: 0, row: 0), by: 1, in: [["family:a"]]))
+    }
+
+    func testTheListMovesOnlyAsFarAsTheShownTaskNeeds() {
+        func offset(_ top: Double, from offset: Double) -> Double? {
+            SidebarReveal.offset(showing: top, height: 30, in: 300, from: offset)
+        }
+        XCTAssertNil(offset(100, from: 0))
+        XCTAssertNil(offset(270, from: 0))
+        XCTAssertEqual(offset(500, from: 0), 234)
+        XCTAssertEqual(offset(100, from: 400), 96)
+        XCTAssertEqual(offset(2, from: 400), 0)
+    }
+
     func testTheGroupingIsKept() throws {
         let suite = "yardlet-sidebar-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
