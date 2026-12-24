@@ -86,6 +86,7 @@ final class RemoteHostWindow {
 
         let detail = RemoteHostDetail(model: model, directory: directory, drafts: drafts, log: log, followsModel: true,
                                       windowHandle: windowHandle)
+        detail.panel.offerDrags(drag)
         detail.onUnpaired = { [weak self] in self?.splitter?.isAvailable = false }
         detail.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
         detail.onUpdate = { [weak self] shown in

@@ -37,6 +37,7 @@ final class SidePanelStrip {
     private let add: Button
     private let trailing = StackPanel()
     private let expand = SidePanelStrip.button("\u{E740}", name: L10n.string("Expand panel"))
+    private var drag: (drag: TaskDrag, owner: UUID)?
     private var items: [Item] = []
     private var tabs: [SidePanelTabView] = []
     private static let height: Double = 40
@@ -81,6 +82,33 @@ final class SidePanelStrip {
                 self?.fit()
                 Task { @MainActor in self?.reveal() }
             }
+        }
+    }
+
+    func offer(_ drag: TaskDrag, owner: UUID) {
+        guard self.drag == nil else { return }
+        self.drag = (drag, owner)
+        for index in tabs.indices { offerDrag(at: index) }
+    }
+
+    func dropStrip(in root: UIElement) -> WindowDropGeometry.Strip? {
+        guard let frame = TaskDrag.frame(of: view, in: root) else { return nil }
+        let shown = zip(items, tabs).compactMap { item, tab in
+            TaskDrag.frame(of: tab.view, in: root).map { (item.tab.id, $0) }
+        }
+        return .init(frame: frame, tabs: shown.map(\.1), ids: shown.map { AnyHashable($0.0) })
+    }
+
+    private func offerDrag(at index: Int) {
+        guard let (drag, owner) = drag else { return }
+        let handle = TaskDrag.Handle(button: tabs[index].handle) { [weak self] in
+            guard let self, self.tabs.indices.contains(index) else { return nil }
+            return self.tabs[index].view
+        }
+        drag.offer(on: tabs[index].view, handle: handle) { [weak self] in
+            guard let self, self.items.indices.contains(index) else { return nil }
+            let tab = self.items[index].tab
+            return .init(subject: .panelTab(owner: owner, tab: tab.id), preview: .init(title: tab.title, harness: tab.harness))
         }
     }
 
@@ -140,6 +168,7 @@ final class SidePanelStrip {
         tab.fill = { [weak self] menu in self?.fill(menu, at: index) }
         tabs.append(tab)
         row.children.append(tab.view)
+        offerDrag(at: index)
     }
 
     private func fit() {
@@ -258,6 +287,8 @@ private final class SidePanelTabView {
             self.perform(.close)
         }
     }
+
+    var handle: ButtonBase { button }
 
     func focus() {
         _ = try? button.focus(.programmatic)

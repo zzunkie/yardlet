@@ -89,6 +89,7 @@ final class TaskSidePanel {
     private var terminalPanel: TaskTerminalPanel?
     var sideChat: (@MainActor () -> SideChatPane?)?
     var tasks: SidePanelTasks?
+    private let dragOwner = UUID()
     var makeDetail: (@MainActor (TaskSideDetail, Target) -> (any TaskSideDetailPane)?)?
     private let host: RemoteHostModel?
     private let workspaces: TaskWorkspaceStore?
@@ -204,6 +205,20 @@ final class TaskSidePanel {
         strip.perform = { [weak self] action, id in self?.perform(action, on: id) }
         addMenu.opening.addHandler { [weak self] _, _ in self?.fillAddMenu() }
         strip.offer(addMenu)
+    }
+
+    func offerDrags(_ drag: TaskDrag) {
+        strip.offer(drag, owner: dragOwner)
+        drag.add(.init(
+            tabs: { [weak self] root in self.flatMap { $0.state.mode == nil ? nil : $0.strip.dropStrip(in: root) } },
+            move: { [weak self] in self?.moveTab($0, before: $1) },
+            close: { [weak self] in self?.closeTabs([$0]) }), of: dragOwner)
+    }
+
+    private func moveTab(_ id: String, before: String?) {
+        guard panels.trailingTabs.contains(id) else { return }
+        panels = Navigation.movingTab(id, before: before, in: panels)
+        select(id)
     }
 
     var keepsRail: @MainActor () -> Bool {

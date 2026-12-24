@@ -31,7 +31,7 @@ final class TaskDrag {
     }
 
     struct Handle {
-        let button: UIElement
+        let button: ButtonBase
         let holder: @MainActor () -> UIElement?
     }
 
@@ -41,16 +41,26 @@ final class TaskDrag {
         var drop: @MainActor (WindowDragSubject, Place, WindowDropGeometry) -> Void = { _, _, _ in }
     }
 
+    struct PanelStrip {
+        let tabs: @MainActor (UIElement) -> WindowDropGeometry.Strip?
+        let move: @MainActor (_ tab: String, _ before: String?) -> Void
+        let close: @MainActor (_ tab: String) -> Void
+    }
+
     var targets = Targets()
+    private var panelStrips: [UUID: PanelStrip] = [:]
     var onStart: @MainActor () -> Void = {}
     private(set) var isDragging = false
     let root: Grid
     let log: QAEventLog
     private let layer: TaskDragLayer
-    private var press: (start: Start, at: CGPoint, source: UIElement)?
+    private var press: (start: Start, at: CGPoint, source: UIElement, offer: Int)?
+    private var isCapturing = false
+    private var offered = 0
     private var spot: Spot?
     private var onStopped: @MainActor () -> Void = {}
     private static let slop: Double = 6
+    private static let apart = 0
 #if DEBUG
     private var offers: [(view: FrameworkElement, start: @MainActor () -> Start?)] = []
     private let checkFile = QABackground.isOn ? ProcessInfo.processInfo.environment["YARDLET_DRAG_QA"] : nil
@@ -63,29 +73,50 @@ final class TaskDrag {
         root.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, self.isDragging, let args, args.key == .escape else { return }
             args.handled = true
-            let stopped = self.onStopped
-            self.cancel()
-            stopped()
+            self.stop()
+        }
+        root.pointerMoved.addHandler { [weak self] _, args in self?.movedApart(args) }
+        root.pointerReleased.addHandler { [weak self] _, args in
+            guard let self, self.isDragging, self.press != nil else { return }
+            self.released(args)
+        }
+        root.pointerCaptureLost.addHandler { [weak self] _, args in
+            guard let self, self.isDragging else { return }
+            self.lost(args)
         }
 #if DEBUG
         followCheck()
 #endif
     }
 
+    func add(_ strip: PanelStrip, of owner: UUID) {
+        panelStrips[owner] = strip
+    }
+
+    private var geometry: WindowDropGeometry {
+        var geometry = targets.geometry()
+        geometry.panelStrips = panelStrips.compactMapValues { $0.tabs(root) }
+        return geometry
+    }
+
     func offer(on element: FrameworkElement, within item: UIElement? = nil, handle: Handle? = nil,
                start: @escaping @MainActor () -> Start?) {
+        offered += 1
+        let offer = offered
         if let handle {
             let holder = handle.holder
-            handle.button.pointerMoved.addHandler { [weak self] _, args in
-                guard let self, self.press == nil else { return }
-                self.pressed(holder(), args, start)
+            handle.button.pointerMoved.addHandler { [weak self] sender, args in
+                guard let self, self.press?.offer != offer, Self.isPressed(sender as? ButtonBase) else { return }
+                self.pressed(holder(), args, offer, start)
             }
         }
-        element.pointerPressed.addHandler { [weak self] sender, args in self?.pressed(sender as? UIElement, args, start) }
+        element.pointerPressed.addHandler { [weak self] sender, args in
+            self?.pressed(sender as? UIElement, args, offer, start)
+        }
         element.pointerReleased.addHandler { [weak self] _, args in self?.released(args) }
-        element.pointerCaptureLost.addHandler { [weak self] _, _ in self?.cancel() }
+        element.pointerCaptureLost.addHandler { [weak self] _, args in self?.lost(args) }
         for part in [element, item].compactMap(\.self) {
-            part.pointerMoved.addHandler { [weak self] _, args in self?.moved(args) }
+            part.pointerMoved.addHandler { [weak self] _, args in self?.moved(args, offer) }
         }
         record(element, start)
     }
@@ -110,7 +141,7 @@ final class TaskDrag {
 
     func move(_ subject: WindowDragSubject, preview: WindowDragPreview, to point: CGPoint) {
         guard isDragging else { return }
-        let next = spot(for: subject, at: point, in: targets.geometry())
+        let next = spot(for: subject, at: point, in: geometry)
         if next?.place != spot?.place { log.write("task drag over: \(Self.words(next?.place))") }
         spot = next
         layer.show(preview, at: point, over: next)
@@ -122,7 +153,15 @@ final class TaskDrag {
         cancel()
         guard let place else { return log.write("task drag: dropped nowhere") }
         log.write("task drag: dropped on \(Self.words(place))")
-        targets.drop(subject, place, targets.geometry())
+        let geometry = geometry
+        if case let .panelTab(owner, tab) = subject {
+            if case let .window(.panelTabs(_, index)) = place {
+                panelStrips[owner]?.move(tab, geometry.panelStrips[owner]?.id(before: index) as? String)
+                return
+            }
+            panelStrips[owner]?.close(tab)
+        }
+        targets.drop(subject, place, geometry)
     }
 
     func cancel() {
@@ -135,26 +174,36 @@ final class TaskDrag {
         if wasDragging { try? source?.releasePointerCaptures() }
     }
 
+    func stop() {
+        let stopped = onStopped
+        cancel()
+        stopped()
+    }
+
+    private static func hasPointer(_ element: UIElement) -> Bool { (element.pointerCaptures?.size ?? 0) > 0 }
+
+    private static func isPressed(_ button: ButtonBase?) -> Bool { button.map { $0.isPressed || hasPointer($0) } ?? false }
+
     static func frame(of element: FrameworkElement, in root: UIElement) -> CGRect? {
         guard element.actualWidth > 0, element.actualHeight > 0,
               let corner = try? element.transformToVisual(root)?.transformPoint(Point(x: 0, y: 0)) else { return nil }
         return CGRect(x: Double(corner.x), y: Double(corner.y), width: element.actualWidth, height: element.actualHeight)
     }
 
-    private func pressed(_ source: UIElement?, _ args: PointerRoutedEventArgs?, _ start: @MainActor () -> Start?) {
+    private func pressed(_ source: UIElement?, _ args: PointerRoutedEventArgs?, _ offer: Int, _ start: @MainActor () -> Start?) {
         press = nil
         guard !isDragging, let source, let args, args.pointer?.pointerDeviceType != .touch, !TaskKeys.isControlDown,
               let point = try? args.getCurrentPoint(root), point.properties.isLeftButtonPressed, let start = start() else { return }
-        press = (start, Self.place(point.position), source)
+        press = (start, Self.place(point.position), source, offer)
     }
 
-    private func moved(_ args: PointerRoutedEventArgs?) {
-        guard let press, let args, let point = try? args.getCurrentPoint(root) else { return }
+    private func moved(_ args: PointerRoutedEventArgs?, _ offer: Int) {
+        guard let press, press.offer == offer, let args, let point = try? args.getCurrentPoint(root) else { return }
         guard point.properties.isLeftButtonPressed else { return cancel() }
         let place = Self.place(point.position)
         if !isDragging {
             guard hypot(place.x - press.at.x, place.y - press.at.y) > Self.slop else { return }
-            guard (try? press.source.capturePointer(args.pointer)) == true else {
+            guard capture(on: press.source, args) else {
                 self.press = nil
                 return
             }
@@ -163,6 +212,34 @@ final class TaskDrag {
             move(press.start.subject, preview: press.start.preview, to: place)
         }
         args.handled = true
+    }
+
+    private func movedApart(_ args: PointerRoutedEventArgs?) {
+        guard isDragging, let press, let args, let point = try? args.getCurrentPoint(root) else { return }
+        guard point.properties.isLeftButtonPressed else { return cancel() }
+        if !Self.hasPointer(press.source) { _ = takeOver(args) }
+        move(press.start, to: Self.place(point.position))
+        args.handled = true
+    }
+
+    private func lost(_ args: PointerRoutedEventArgs?) {
+        guard !isCapturing, let press else { return }
+        guard isDragging else { return self.press = nil }
+        guard !Self.hasPointer(press.source), press.offer == Self.apart || !takeOver(args) else { return }
+        cancel()
+    }
+
+    private func takeOver(_ args: PointerRoutedEventArgs?) -> Bool {
+        guard let press, let args, (try? args.getCurrentPoint(root))?.properties.isLeftButtonPressed == true,
+              capture(on: root, args) else { return false }
+        self.press = (press.start, press.at, root, Self.apart)
+        return true
+    }
+
+    private func capture(on element: UIElement, _ args: PointerRoutedEventArgs) -> Bool {
+        isCapturing = true
+        defer { isCapturing = false }
+        return (try? element.capturePointer(args.pointer)) == true
     }
 
     private func released(_ args: PointerRoutedEventArgs?) {
@@ -182,10 +259,7 @@ final class TaskDrag {
         guard let target = geometry.target(for: subject, at: point) else { return nil }
         switch target {
         case let .windowTabs(index):
-            guard let strip = geometry.windowTabs else { return nil }
-            let x = strip.tabs.indices.contains(index) ? strip.tabs[index].minX : strip.tabs.last?.maxX ?? strip.frame.minX
-            return Spot(place: .window(target), frame: CGRect(x: x - 1.25, y: strip.frame.maxY - 29, width: 2.5, height: 22),
-                        shape: .line)
+            return geometry.windowTabs.map { Spot(place: .window(target), frame: Self.line(before: index, in: $0), shape: .line) }
         case let .pane(id, edge):
             guard let pane = geometry.panes.first(where: { $0.paneID == id }) else { return nil }
             return Spot(place: .window(target), frame: Self.half(of: pane.frame, at: edge).insetBy(dx: 4, dy: 4),
@@ -193,9 +267,17 @@ final class TaskDrag {
         case let .swapPane(id):
             guard let pane = geometry.panes.first(where: { $0.paneID == id }) else { return nil }
             return Spot(place: .window(target), frame: pane.frame.insetBy(dx: 4, dy: 4), shape: .area(radius: 6))
-        case .panelTabs:
-            return nil
+        case let .panelTabs(owner, index):
+            return geometry.panelStrips[owner].map {
+                Spot(place: .window(target), frame: Self.line(before: index, in: $0), shape: .line)
+            }
         }
+    }
+
+    static func line(before index: Int, in strip: WindowDropGeometry.Strip) -> CGRect {
+        let next = strip.tabs.indices.contains(index) ? strip.tabs[index] : nil
+        let x = next?.minX ?? strip.tabs.last?.maxX ?? strip.frame.minX
+        return CGRect(x: x - 1.25, y: (strip.tabs.first ?? strip.frame).midY - 11, width: 2.5, height: 22)
     }
 
     static func half(of frame: CGRect, at edge: SplitDirection) -> CGRect {
@@ -215,7 +297,7 @@ final class TaskDrag {
         case let .window(.windowTabs(index)): "tab \(index)"
         case let .window(.pane(_, edge)): "a pane's \(edge.rawValue) half"
         case .window(.swapPane): "a pane's middle"
-        case .window(.panelTabs): "the side panel's tabs"
+        case let .window(.panelTabs(_, index)): "the side panel's tab \(index)"
         case let .nest(parent, _, drop): parent == nil ? "the top level (\(drop))" : "a row (\(drop))"
         case let .project(project): "project \(project.name)"
         case .newProject: "a new project"

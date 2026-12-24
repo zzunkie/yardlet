@@ -126,6 +126,7 @@ final class MainWindow {
                                  place: .panelTask)
         }
         homeWorkspace = HomeWorkspace(model: model, home: newTask, log: log, window: surfaceWindow, makeConversation: conversation)
+        homeWorkspace?.sidePanel.offerDrags(drag)
         let importPane = ImportConversationPane(model: model, log: log) { [weak self] in self?.windowHandle ?? 0 }
         importPane.onImported = { [weak self] in self?.showSelectedTask() }
         self.importPane = importPane
@@ -1114,6 +1115,7 @@ final class MainWindow {
         guard let hostModel = directory.model(for: hostID) else { return nil }
         let detail = RemoteHostDetail(model: hostModel, directory: directory, drafts: drafts(for: hostModel), log: log,
                                       followsModel: false, windowHandle: { [weak self] in self?.windowHandle ?? 0 })
+        detail.panel.offerDrags(drag)
         detail.onUnpaired = { [weak self] in
             Task { @MainActor in self?.forgetHost(hostID) }
         }
@@ -1233,6 +1235,7 @@ final class MainWindow {
             guard let self, let surface else { return }
             self.surfaceShowed(session, on: surface)
         }
+        surface.sidePanel.offerDrags(drag)
         return surface
     }
 

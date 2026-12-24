@@ -175,7 +175,7 @@ final class TaskHeader {
         servers?.fit(view.actualWidth - (panelButtons.visibility == .visible ? panelButtons.actualWidth : 0))
     }
 
-    var dragHandle: UIElement { title }
+    var dragHandle: ButtonBase { title }
 
     var interactive: [FrameworkElement] {
         guard view.visibility == .visible else { return [] }

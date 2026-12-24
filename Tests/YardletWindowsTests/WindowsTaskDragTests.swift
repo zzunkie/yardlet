@@ -39,6 +39,45 @@ final class WindowsTaskDragTests: XCTestCase {
         XCTAssertNil(geometry.target(for: subject, at: CGPoint(x: 100, y: 380)))
     }
 
+    func testAPanelTabStaysInItsPanelUnlessItIsATask() {
+        let owner = UUID(), other = UUID()
+        var geometry = geometry
+        geometry.panelStrips = [
+            owner: .init(frame: CGRect(x: 1200, y: 80, width: 400, height: 40),
+                         tabs: [CGRect(x: 1208, y: 87, width: 90, height: 26), CGRect(x: 1302, y: 87, width: 90, height: 26)],
+                         ids: [AnyHashable("files"), AnyHashable("review")]),
+            other: .init(frame: CGRect(x: 1200, y: 400, width: 400, height: 40), tabs: []),
+        ]
+        let files = WindowDragSubject.panelTab(owner: owner, tab: "files")
+        XCTAssertEqual(geometry.target(for: files, at: CGPoint(x: 1390, y: 100)), .panelTabs(owner: owner, index: 2))
+        XCTAssertNil(geometry.target(for: files, at: CGPoint(x: 1300, y: 420)))
+        XCTAssertNil(geometry.target(for: files, at: CGPoint(x: 330, y: 380)))
+        XCTAssertNil(geometry.target(for: files, at: CGPoint(x: 320, y: 10)))
+        let task = WindowDragSubject.panelTab(owner: owner, tab: TaskSurfaceNavigationProjection.taskTabID(task))
+        XCTAssertEqual(geometry.target(for: task, at: CGPoint(x: 330, y: 380)), .pane(left, .left))
+        XCTAssertEqual(geometry.target(for: task, at: CGPoint(x: 320, y: 10)), .windowTabs(index: 0))
+    }
+
+    func testATabLiftedOutOfTheStripTakesAHalfOfAnotherPane() {
+        let tab = WindowDragSubject.windowTab(.session(task))
+        XCTAssertEqual(geometry.target(for: tab, at: CGPoint(x: 330, y: 380)), .pane(left, .left))
+        XCTAssertEqual(geometry.target(for: tab, at: CGPoint(x: 320, y: 10)), .windowTabs(index: 0))
+        XCTAssertNil(geometry.target(for: tab, at: CGPoint(x: 900, y: 380)))
+        XCTAssertNil(geometry.target(for: .windowTab(.split(UUID())), at: CGPoint(x: 330, y: 380)))
+    }
+
+    func testTheLineStandsAtTheStartOfAnEmptyStrip() {
+        let strip = WindowDropGeometry.Strip(frame: CGRect(x: 1200, y: 80, width: 400, height: 40), tabs: [])
+        XCTAssertEqual(WindowDropGeometry.index(at: 1390, in: strip), 0)
+        XCTAssertEqual(TaskDrag.line(before: 0, in: strip), CGRect(x: 1198.75, y: 89, width: 2.5, height: 22))
+    }
+
+    func testTheLineStandsWhereTheTabWillGo() {
+        guard let strip = geometry.windowTabs else { return XCTFail("no tabs") }
+        XCTAssertEqual(TaskDrag.line(before: 1, in: strip), CGRect(x: 398.75, y: 7, width: 2.5, height: 22))
+        XCTAssertEqual(TaskDrag.line(before: 2, in: strip), CGRect(x: 498.75, y: 7, width: 2.5, height: 22))
+    }
+
     func testTheMarkCoversTheHalfTheTaskWillTake() {
         let pane = CGRect(x: 300, y: 80, width: 400, height: 600)
         XCTAssertEqual(TaskDrag.half(of: pane, at: .left), CGRect(x: 300, y: 80, width: 200, height: 600))
