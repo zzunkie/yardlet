@@ -7,12 +7,13 @@ actor GitDiffService {
     private let arguments: [String]?
     private let argumentLimit: Int
     private let parser = UnifiedDiffParser()
+    private static let changeTimeout = Duration.seconds(600)
     private static let plainDiff = ["-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-ext-diff",
                                     "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short",
                                     "--unified=3"]
 
     init(
-        processTimeout: Duration = .seconds(10),
+        processTimeout: Duration = PathRules.current.isWindows ? .seconds(30) : .seconds(10),
         executableURL: URL = GitExecutableLocator.preferredURL(),
         arguments: [String]? = nil,
         argumentLimit: Int = PathRules.current.isWindows ? 24_000 : 500_000
@@ -84,11 +85,14 @@ actor GitDiffService {
             for path in paths.prefix(200) {
                 if text.utf8.count >= outputLimit { truncated = true; break }
                 try Task.checkCancellation()
-                let added = try await read(
-                    workspaceURL: root,
-                    arguments: Self.plainDiff + ["--no-index", "--", "/dev/null", path],
-                    deadline: deadline
-                )
+                let added: Output
+                do {
+                    added = try await read(workspaceURL: root, arguments: Self.plainDiff + ["--no-index", "--", "/dev/null", path],
+                                           deadline: deadline)
+                } catch GitDiffServiceError.timedOut {
+                    truncated = true
+                    break
+                }
                 try check(added, allowed: [0, 1])
                 let remaining = outputLimit - text.utf8.count
                 let bytes = Array(added.text.utf8)
@@ -249,7 +253,7 @@ actor GitDiffService {
         let target: GitDiffTarget = action == .unstage ? .staged : .unstaged
         let fresh = try await load(workspaceURL: workspaceURL, target: target)
         guard fresh == expected else { throw GitDiffServiceError.changedSinceReview }
-        let deadline = ContinuousClock.now + processTimeout
+        let deadline = ContinuousClock.now + max(processTimeout, Self.changeTimeout)
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
         let paths = Array(Set(expected.files.flatMap { [$0.oldPath, $0.newPath].compactMap { $0 } })).sorted()
         for path in paths {
