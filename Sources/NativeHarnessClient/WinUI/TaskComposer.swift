@@ -277,7 +277,7 @@ final class TaskComposer {
         }
         if text != textInDraft {
             textInDraft = text
-            if card.field.text != text { card.field.text = text }
+            if card.text != text { card.field.text = text }
         }
         if let session, let action = draft.blockedAction, let limit, !draft.submission.isEmpty, state?.isShellMode != true {
             var switchAccount: (@MainActor () -> Void)?
@@ -550,7 +550,7 @@ final class TaskComposer {
 
     @discardableResult
     func keepTyped() -> TaskComposerDraft? {
-        let text = card.field.text
+        let text = card.text
         guard let sessionID, textInDraft != nil, text != textInDraft else { return nil }
         let draft = model.composerDrafts.tasks.draft(for: sessionID)
         textInDraft = text
@@ -745,7 +745,7 @@ final class TaskComposer {
     }
 
     private func submit(_ action: CodexComposerAction, allowing approval: PlanLimit? = nil) {
-        let text = card.field.text
+        let text = card.text
         guard let session else {
             if ComposerKeys.canSend(text) { log.write("sent: \(text)") }
             card.field.text = ""
@@ -767,7 +767,7 @@ final class TaskComposer {
         onSent?()
         let noticeAsSent = draft.notice
         textInDraft = draft.text
-        if card.field.text != draft.text { card.field.text = draft.text }
+        if card.text != draft.text { card.field.text = draft.text }
         let sent = (action == .automatic ? "sent" : "sent (\(action.rawValue))") + ": "
             + text.trimmingCharacters(in: .whitespacesAndNewlines)
         Task { [log] in

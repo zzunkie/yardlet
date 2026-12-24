@@ -82,9 +82,11 @@ final class ScheduleEditorDialog {
         }
     }
 
+    private var instructions: String { YardletInstructionsSettings.normalizedNewlines(prompt.text) }
+
     private func save(confirmed: Bool) {
         draft.name = name.text
-        draft.prompt = FeedbackDialog.lines(prompt.text)
+        draft.prompt = instructions
         for field in timeFields { field.read() }
         guard !isSaving, problemText() == nil, desk.isReady(picks, mode: draft.mode) else { return }
         isSaving = true
@@ -150,7 +152,7 @@ final class ScheduleEditorDialog {
         try? AutomationProperties.setName(prompt, L10n.string("Instructions"))
         prompt.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
-            self.draft.prompt = FeedbackDialog.lines(self.prompt.text)
+            self.draft.prompt = self.instructions
             self.changed()
         }
         stack.children.append(Self.group(L10n.string("Instructions"), [prompt]))

@@ -272,7 +272,7 @@ final class RemoteNewTaskPane {
         }
         if reading.text != textInDraft {
             textInDraft = reading.text
-            if card.field.text != reading.text { card.field.text = reading.text }
+            if card.text != reading.text { card.field.text = reading.text }
         }
         home.show(reading.home)
         showRecent(reading.home.showsRecentTasks ? reading.recent : [])
@@ -519,7 +519,7 @@ final class RemoteNewTaskPane {
 
     @discardableResult
     private func keepTyped() -> Bool {
-        let text = card.field.text
+        let text = card.text
         guard textInDraft != nil, text != textInDraft else { return false }
         textInDraft = text
         drafts.newTask.text = text
@@ -542,8 +542,8 @@ final class RemoteNewTaskPane {
 
     private func start() {
         guard let form else { return }
-        if form.draft.text != card.field.text {
-            form.draft.text = card.field.text
+        if form.draft.text != card.text {
+            form.draft.text = card.text
             textInDraft = form.draft.text
         }
         guard form.canStart else { return }

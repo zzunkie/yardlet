@@ -31,6 +31,7 @@ final class ComposerMentionList {
     private var dismissedText: String?
     private var drawn: Drawn?
     private var generation = 0
+    private var text: String { YardletInstructionsSettings.normalizedNewlines(field.text) }
 
     init(field: TextBox, log: QAEventLog) {
         self.field = field
@@ -42,7 +43,7 @@ final class ComposerMentionList {
     }
 
     func update() {
-        let text = field.text
+        let text = text
         if dismissedText != text { dismissedText = nil }
         let source = source()
         let caret = ComposerCaret(text: text, selection: NSRange(location: Int(field.selectionStart),
@@ -71,7 +72,7 @@ final class ComposerMentionList {
             guard let match = search.highlightedMatch else { return false }
             choose(match)
         case .dismiss:
-            dismissedText = field.text
+            dismissedText = text
             update()
         }
         return true

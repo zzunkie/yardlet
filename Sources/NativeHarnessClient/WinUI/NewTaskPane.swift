@@ -243,7 +243,7 @@ final class NewTaskPane {
         draft.dropUnavailableProject(visible: projects)
         if let harness = draft.harness, !harnesses.contains(harness) { draft.harness = harnesses.first }
         log.write("new task harnesses: \(descriptors.map(\.displayName).joined(separator: ", "))")
-        if card.field.text != draft.text {
+        if card.text != draft.text {
             textInDraft = draft.text
             card.field.text = draft.text
         }
@@ -341,7 +341,7 @@ final class NewTaskPane {
         }
         if text != textInDraft {
             textInDraft = text
-            if card.field.text != text { card.field.text = text }
+            if card.text != text { card.field.text = text }
         }
         home.show(reading)
         readToday(isInTray ? nil : day)
@@ -742,7 +742,7 @@ final class NewTaskPane {
     }
 
     private func keepTyped() {
-        let text = card.field.text
+        let text = card.text
         guard textInDraft != nil, text != textInDraft else { return }
         textInDraft = text
         draft.text = text
@@ -837,8 +837,8 @@ final class NewTaskPane {
     }
 
     private func startTask(allowing approval: PlanLimit? = nil) {
-        textInDraft = card.field.text
-        draft.text = card.field.text
+        textInDraft = card.text
+        draft.text = card.text
         guard let harness = chosenHarness, !draft.refusesAttachments(options: optionsNow()) else { return }
         guard let runtime = runtimeURL else {
             card.showNotice(L10n.format("%@ is not available in Yardlet.", harness.displayName))

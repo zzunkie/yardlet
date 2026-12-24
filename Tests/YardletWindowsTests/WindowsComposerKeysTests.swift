@@ -22,6 +22,13 @@ final class WindowsComposerKeysTests: XCTestCase {
     }
 
     @MainActor
+    func testAMessageLeavesTheBoxWithTheMacsLineEndsAndTheSamePlaces() {
+        let typed = "가나\r- \u{1F600}\r\r@a", sent = YardletInstructionsSettings.normalizedNewlines(typed)
+        XCTAssertEqual(sent, "가나\n- \u{1F600}\n\n@a")
+        XCTAssertEqual((sent as NSString).range(of: "@a"), (typed as NSString).range(of: "@a"))
+    }
+
+    @MainActor
     func testTypedDraftsAreKeptWhileTheirComposerLives() {
         var kept: [String] = []
         let living = DraftTyping()

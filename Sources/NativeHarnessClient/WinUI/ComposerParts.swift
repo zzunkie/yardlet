@@ -239,6 +239,7 @@ final class ComposerCard {
     let suggestions = StackPanel()
     var leading: StackPanel { footer.leading }
     var trailing: StackPanel { footer.trailing }
+    var text: String { YardletInstructionsSettings.normalizedNewlines(field.text) }
     let extras = StackPanel()
     let drop: ComposerDrop
     private let notice = TextBlock()

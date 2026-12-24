@@ -212,7 +212,7 @@ final class RemoteComposer {
         }
         if text != textInDraft {
             textInDraft = text
-            if card.field.text != text { card.field.text = text }
+            if card.text != text { card.field.text = text }
         }
         if fromHost != hostNotice {
             let previous = hostNotice
@@ -462,7 +462,7 @@ final class RemoteComposer {
 
     @discardableResult
     private func keepTyped() -> Bool {
-        let text = card.field.text
+        let text = card.text
         guard let taskID, textInDraft != nil, text != textInDraft else { return false }
         textInDraft = text
         drafts.draft(for: taskID).text = text
@@ -508,8 +508,8 @@ final class RemoteComposer {
     private func send(_ mode: FollowUpMode?) {
         guard let taskID, let shown else { return }
         let draft = drafts.draft(for: taskID)
-        if draft.text != card.field.text {
-            draft.text = card.field.text
+        if draft.text != card.text {
+            draft.text = card.text
             textInDraft = draft.text
         }
         guard canSend else { return }
