@@ -48,6 +48,7 @@ final class BrowserPanel {
     private let zoom = Button()
     private let findRow = BrowserFindRow()
     private let barStack = StackPanel()
+    private let barScroller = ScrollViewer()
     private let page = Grid()
     private let stage = Grid()
     private let cover = Border()
@@ -689,13 +690,24 @@ extension BrowserPanel {
         page.children.append(dialogCard.view)
         address.list.margin = Thickness(left: 100, top: 0, right: 10, bottom: 0)
         page.children.append(address.list)
-        let rows: [FrameworkElement] = [strip?.view ?? Border(), toolbar, findRow.view, barStack, page, downloads.view]
+        barScroller.content = barStack
+        barScroller.horizontalScrollBarVisibility = .disabled
+        barScroller.verticalScrollBarVisibility = .auto
+        let rows: [FrameworkElement] = [strip?.view ?? Border(), toolbar, findRow.view, barScroller, page, downloads.view]
         for (index, element) in rows.enumerated() {
             try? Grid.setRow(element, Int32(index))
             view.children.append(element)
         }
-        page.sizeChanged.addHandler { [weak self] _, _ in self?.fitStage() }
+        page.sizeChanged.addHandler { [weak self] _, _ in
+            self?.fitBars()
+            self?.fitStage()
+        }
         try? AutomationProperties.setName(view, L10n.string("Browser"))
+    }
+
+    private func fitBars() {
+        let most = ((barScroller.actualHeight + page.actualHeight) / 2).rounded(.down)
+        if most > 0, barScroller.maxHeight != most { barScroller.maxHeight = most }
     }
 
     private func placeToolbar() {
