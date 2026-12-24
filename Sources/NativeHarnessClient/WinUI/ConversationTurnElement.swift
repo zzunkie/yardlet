@@ -437,20 +437,30 @@ final class ConversationTurnElement {
         let isOpen = folds && openedStretches.contains(stretch.id)
         if let message = stretch.message { add(message) }
         if folds {
-            let id = stretch.id, foldID = "fold:" + id
-            let title = stretch.foldTitle(harness: context.harness)
-            put(foldID, from: FoldSource(title: title, isOpen: isOpen, isInset: stretch.opensWithAnswer)) {
+            let id = stretch.id, foldID = "fold:" + id, hidden = stretch.hidden
+            let title = ConversationWorkStretch.foldTitle(hiding: hidden, harness: context.harness)
+            let pictures = isOpen ? [] : hidden.flatMap { $0.toolPictures(in: context.links.workspace) }
+            put(foldID, from: FoldSource(title: title, isOpen: isOpen, isInset: stretch.opensWithAnswer,
+                                         pictures: pictures.map(\.key))) {
                 let fold = workDetailsFold(title: title, isOpen: isOpen) { [weak self] open in
                     self?.redraw(foldID) { element in
                         if open { element.openedStretches.insert(id) } else { element.openedStretches.remove(id) }
                     }
                 }
                 foldToggles[foldID] = fold
+                let line = Grid()
+                SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
+                line.children.append(fold)
+                if let thumbnails = ConversationImages.thumbnails(pictures) {
+                    thumbnails.margin = Thickness(left: 2, top: 0, right: 0, bottom: 0)
+                    try? Grid.setColumn(thumbnails, 1)
+                    line.children.append(thumbnails)
+                }
                 if stretch.opensWithAnswer {
                     let inset = -ConversationStyle.itemSpacing / 2
-                    fold.margin = Thickness(left: 0, top: inset, right: 0, bottom: inset)
+                    line.margin = Thickness(left: 0, top: inset, right: 0, bottom: inset)
                 }
-                return fold
+                return line
             }
         }
         for run in ConversationWorkGrouping.runs(isOpen ? Array(stretch.work) : stretch.kept) {
@@ -740,5 +750,6 @@ final class ConversationTurnElement {
         let isOpen: Bool
         var isInset = false
         var canExpand = true
+        var pictures: [String] = []
     }
 }
