@@ -80,10 +80,12 @@ final class DiffLinesView {
     private static let clear = ConversationStyle.clear.brush
 
     let view = ScrollViewer()
+    let headed = Grid()
     var openFile: (@MainActor (URL) -> Void)?
     private let notes: Notes?
     private let log: QAEventLog
     private let stack = StackPanel()
+    private let head = DiffLinesHead()
     private let menu = MenuFlyout()
     private let plus = Button()
     private var plusPlace: (block: Int, line: Int)?
@@ -111,6 +113,13 @@ final class DiffLinesView {
         view.content = stack
         view.isTabStop = true
         view.useSystemFocusVisuals = true
+        for (row, part) in ([head.view, view] as [FrameworkElement]).enumerated() {
+            let definition = RowDefinition()
+            definition.height = row == 0 ? SidebarStyle.auto : SidebarStyle.star
+            headed.rowDefinitions.append(definition)
+            try? Grid.setRow(part, Int32(row))
+            headed.children.append(part)
+        }
         stack.padding = Thickness(left: 0, top: 4, right: 0, bottom: 12)
         view.viewChanged.addHandler { [weak self] _, _ in self?.drawVisible() }
         view.sizeChanged.addHandler { [weak self] _, _ in
@@ -175,6 +184,7 @@ final class DiffLinesView {
     private func measureGutter() {
         let numbers = lines.reduce(0) { max($0, $1.oldLine ?? 0, $1.newLine ?? 0) }
         gutter = max(38, Double(String(numbers).count) * CodeFont.shared.size(7.5) + 12)
+        head.fit(gutter)
     }
 
     private func follow() {

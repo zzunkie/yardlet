@@ -707,7 +707,7 @@ final class DiffReviewPane {
         lines.show(file, url: localFile(file), root: (shown?.root ?? workspace)?.standardizedFileURL.nativePath)
         guard !showsLines else { return }
         showsLines = true
-        diffSlot.child = lines.view
+        diffSlot.child = lines.headed
     }
 
     private func makeLines() -> DiffLinesView {
