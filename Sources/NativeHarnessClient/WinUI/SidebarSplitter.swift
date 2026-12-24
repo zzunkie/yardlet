@@ -17,6 +17,7 @@ final class SidebarSplitter {
     private var sidebarHasKeyboard = false
     private(set) var isShown = true
     var onLeave: @MainActor () -> Void = {}
+    var onApply: @MainActor () -> Void = {}
     var isAvailable = true {
         didSet { apply() }
     }
@@ -71,6 +72,7 @@ final class SidebarSplitter {
         sidebar.visibility = visible ? .visible : .collapsed
         grip.visibility = visible ? .visible : .collapsed
         chrome.follow(sidebarWidth: sidebar.width, isShown: visible, isOffered: isAvailable)
+        onApply()
         if leaves { onLeave() }
     }
 

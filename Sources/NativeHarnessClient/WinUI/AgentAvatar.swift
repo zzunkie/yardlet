@@ -82,7 +82,7 @@ final class AgentAvatar {
         try? AutomationProperties.setAccessibilityView(view, .raw)
         guard plays else { return }
         view.loaded.addHandler { [weak self] _, _ in self?.play() }
-        view.unloaded.addHandler { [weak self] _, _ in self?.stop() }
+        view.unloaded.addHandler { [weak self] _, _ in self?.play() }
     }
 
     func show(_ look: Look, motion: PersonalAgentSpriteLayout.Motion = .idle) {
@@ -158,8 +158,8 @@ final class AgentAvatar {
         let durations = motion.durations
         playing = Task { [weak self] in
             var step = 0
-            while !Task.isCancelled {
-                self?.petImage.source = images[step]
+            while !Task.isCancelled, let image = self?.petImage {
+                image.source = images[step]
                 try? await Task.sleep(for: .seconds(durations[step]))
                 step = (step + 1) % min(images.count, durations.count)
             }

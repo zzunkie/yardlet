@@ -16,6 +16,7 @@ final class SidebarAgents {
     private struct Entry: Equatable {
         var agent: PersonalAgent
         var look: AgentAvatar.Look
+        var motion: PersonalAgentSpriteLayout.Motion
         var status: SidebarAgentRow.Status?
         var unread: PersonalAgentUnread?
     }
@@ -50,6 +51,8 @@ final class SidebarAgents {
     private var chosen: PersonalAgentIdentity?
     private var drawn: Drawing?
     private var isHovering = false
+    private var petsMove = false
+    var isInView: @MainActor () -> Bool = { false }
 
     init(_ agents: PersonalAgentsWindowState, watch: PersonalAgentWatch, doors: Doors) {
         self.agents = agents
@@ -64,6 +67,14 @@ final class SidebarAgents {
     func choose(_ identity: PersonalAgentIdentity?) {
         chosen = identity
         markChosen()
+    }
+
+    func fitMotion() {
+        let moves = isInView()
+        guard moves != petsMove else { return }
+        petsMove = moves
+        for row in rows.values { row.isStill = !moves }
+        QAEventLog.shared.write(moves ? "sidebar pets move" : "sidebar pets hold still")
     }
 
     private static func key(_ identity: PersonalAgentIdentity) -> String {
@@ -153,7 +164,8 @@ final class SidebarAgents {
         guard isExpanded else { return drawing }
         drawing.accounts = agents.accounts
         drawing.rows = center.agents.map { agent in
-            Entry(agent: agent, look: .init(agent, in: center), status: .init(of: agent, in: center), unread: watch.unread[agent.id])
+            Entry(agent: agent, look: .init(agent, in: center), motion: center.motion(for: agent),
+                  status: .init(of: agent, in: center), unread: watch.unread[agent.id])
         }
         guard center.agents.isEmpty else { return drawing }
         if let failure = center.failure {
@@ -208,7 +220,8 @@ final class SidebarAgents {
                 newTab: { [weak self] in self?.doors.openInNewTab(entry.agent.id) },
                 splitView: { [weak self] in self?.doors.openInSplitView(entry.agent.id) },
                 canSplit: { [weak self] in self?.doors.canOpenInSplitView() ?? false }))
-            row.show(entry.agent.name, look: entry.look, status: entry.status, unread: entry.unread)
+            row.isStill = !petsMove
+            row.show(entry.agent.name, look: entry.look, motion: entry.motion, status: entry.status, unread: entry.unread)
             kept[key] = row
             identities[key] = entry.agent.id
             items.append((key: key, item: row.entry))
@@ -266,10 +279,13 @@ final class SidebarAgentRow {
     }
 
     let entry: SidebarItem
-    private let avatar = AgentAvatar(size: 18)
+    private let avatar = AgentAvatar(size: 18, plays: true)
     private let name = SidebarStyle.label("", size: SidebarStyle.titleFontSize, color: WindowsTheme.text)
     private let status = SidebarStyle.label("", size: 11)
     private let mark = SidebarAgentRow.dot()
+    var isStill = true {
+        didSet { avatar.isPaused = isStill }
+    }
     var isChosen = false {
         didSet { if isChosen != oldValue { name.fontWeight = UWP.FontWeight(weight: isChosen ? 500 : 400) } }
     }
@@ -287,6 +303,7 @@ final class SidebarAgentRow {
                                     SidebarStyle.auto])
         let item = ListViewItem()
         entry = SidebarItem(view: item, plate: SidebarList.shape(item, around: grid))
+        avatar.isPaused = true
         avatar.view.horizontalAlignment = .center
         avatar.view.verticalAlignment = .center
         grid.children.append(avatar.view)
@@ -318,8 +335,9 @@ final class SidebarAgentRow {
         return dot
     }
 
-    func show(_ title: String, look: AgentAvatar.Look, status: Status?, unread: PersonalAgentUnread?) {
-        avatar.show(look)
+    func show(_ title: String, look: AgentAvatar.Look, motion: PersonalAgentSpriteLayout.Motion, status: Status?,
+              unread: PersonalAgentUnread?) {
+        avatar.show(look, motion: motion)
         name.text = title
         self.status.text = status?.words ?? ""
         self.status.foreground = (status?.color ?? WindowsTheme.secondaryText).brush

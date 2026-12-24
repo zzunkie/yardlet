@@ -164,6 +164,7 @@ final class TaskSidebar {
 
     func columnChanged() {
         actions.hoverCard?.dismiss()
+        agents?.fitMotion()
         if isShowingActivity, column?.page?.place == .schedules {
             isShowingActivity = false
             activityPlaces = [:]
@@ -548,6 +549,7 @@ final class TaskSidebar {
         isEnded = true
         generation += 1
         pullRequests?.end()
+        agents?.fitMotion()
     }
 
     private func follow() {

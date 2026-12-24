@@ -152,8 +152,9 @@ final class MainWindow {
         let hosts = SidebarHostSource(
             directory: directory, localName: ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows",
             actions: { [weak self] hostID in self?.hostTaskActions(hostID) })
+        let agentRows = makeAgentRows()
         let sidebar = TaskSidebar(source: .local(model), splits: splits, actions: actions, account: accountSource(),
-                                  hosts: hosts, agents: makeAgentRows())
+                                  hosts: hosts, agents: agentRows)
         sidebar.onChoose = { [weak self] place in
             self?.comeToFront()
             self?.show(place)
@@ -225,6 +226,7 @@ final class MainWindow {
         let splitter = SidebarSplitter(root: root, sidebar: column.view, content: content, chrome: chrome)
         self.splitter = splitter
         column.onShow = { [weak splitter] in splitter?.show() }
+        if let agentRows { followPets(in: agentRows, splitter) }
         let keys = TaskKeys(source: .local(model), splits: splits, sidebar: sidebar, splitter: splitter, actions: actions)
         keys.shown = { [weak self] in
             guard let self else { return (.home, nil) }
@@ -1099,6 +1101,16 @@ final class MainWindow {
                 canOpenInSplitView: { [weak self] in self?.canOpenAgentInSplitView() ?? false },
                 accounts: { [weak self] in self?.showAgentAccounts() }))
         }
+    }
+
+    private func followPets(in rows: SidebarAgents, _ splitter: SidebarSplitter) {
+        rows.isInView = { [weak self] in
+            guard let self, !self.isEnded, self.splitter?.isShown == true, self.column?.page == nil else { return false }
+            return self.activity.isActive && self.activity.isSeen
+        }
+        splitter.onApply = { [weak rows] in rows?.fitMotion() }
+        activity.follow(UUID()) { [weak rows] in rows?.fitMotion() }
+        rows.fitMotion()
     }
 
     private func showAgentAccounts() {
