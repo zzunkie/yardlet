@@ -198,7 +198,7 @@ enum ConversationMessages {
         }
         words.isTextTrimmedChanged.addHandler { sender, _ in
             guard let sender, state.isFolded, prefix.isWhole else { return }
-            toggle.visibility = sender.isTextTrimmed ? .visible : .collapsed
+            (sender.parent as? StackPanel)?.children.getAt(1)?.visibility = sender.isTextTrimmed ? .visible : .collapsed
         }
         return stack
     }
