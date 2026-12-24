@@ -1252,6 +1252,9 @@ which the app did when it quit; `WindowsPreferences` writes a second after a cha
 them too. `synchronize()` answers false for a path beyond ASCII although the file is written, so its answer is not used.
 It posts `UserDefaults.didChangeNotification` for each change too, as Apple's does and Foundation's elsewhere does not, so
 what follows a preference (the context limit for Claude Code tasks, moving tasks between accounts) follows it at once.
+Foundation empties the file and then writes it, so an end in between leaves it empty or cut off, which reads as no
+settings at all. After each write, and at the start, a file that reads as a whole is copied to `preferences-copy.plist`
+beside it, and a start that finds the file broken takes that copy; without the file a start is a first one.
 Code Windows runs reads and writes `UserDefaults.yardlet`, never `.standard`.
 
 ## Foundation `Process`, `FileHandle` and file permissions on Windows

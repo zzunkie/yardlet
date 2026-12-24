@@ -14,10 +14,12 @@ enum WindowsDataFolder {
 
 final class WindowsPreferences: UserDefaults {
     static let fileName = "preferences"
+    static let copyName = "preferences-copy"
     static let writeDelay: TimeInterval = 1
     private static let writes = DispatchQueue(label: "yardlet.preferences", qos: .utility)
     private let lock = NSLock()
     private var willWrite = false
+    private var copy: PreferencesCopy?
 
     static func live() -> UserDefaults {
         (try? WindowsDataFolder.url()).flatMap { open(in: $0, movingFrom: .standard) } ?? .standard
@@ -26,7 +28,12 @@ final class WindowsPreferences: UserDefaults {
     static func open(in folder: URL, movingFrom earlier: UserDefaults) -> UserDefaults? {
         let file = folder.appending(path: fileName)
         let isNew = !FileManager.default.fileExists(atPath: file.appendingPathExtension("plist").nativePath)
+        let copy = PreferencesCopy(file: file.appendingPathExtension("plist"),
+                                   copy: folder.appending(path: copyName).appendingPathExtension("plist"))
+        copy.restore()
+        copy.keep()
         guard let preferences = WindowsPreferences(suiteName: file.nativePath) else { return nil }
+        preferences.copy = copy
         if isNew {
             for (key, value) in earlier.dictionaryRepresentation() { preferences.set(value, forKey: key) }
         }
@@ -66,7 +73,30 @@ final class WindowsPreferences: UserDefaults {
         Self.writes.asyncAfter(deadline: .now() + Self.writeDelay) {
             preferences.lock.withLock { preferences.willWrite = false }
             _ = preferences.synchronize()
+            preferences.copy?.keep()
         }
+    }
+}
+
+struct PreferencesCopy {
+    let file: URL
+    let copy: URL
+
+    func keep() {
+        let isThere = FileManager.default.fileExists(atPath: file.nativePath)
+        let saved = isThere ? try? Data(contentsOf: file) : nil
+        if isThere, saved.map(Self.isWhole) != true || saved == (try? Data(contentsOf: copy)) { return }
+        try? StateFile.write(saved, to: copy)
+    }
+
+    func restore() {
+        guard let saved = try? Data(contentsOf: file), !Self.isWhole(saved),
+              let kept = try? Data(contentsOf: copy), Self.isWhole(kept) else { return }
+        try? StateFile.write(kept, to: file)
+    }
+
+    private static func isWhole(_ data: Data) -> Bool {
+        (try? PropertyListSerialization.propertyList(from: data, format: nil)) is [String: Any]
     }
 }
 #endif

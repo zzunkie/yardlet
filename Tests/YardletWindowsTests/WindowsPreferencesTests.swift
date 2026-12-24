@@ -56,6 +56,43 @@ final class WindowsPreferencesTests: XCTestCase {
         XCTAssertEqual(try written { $0.isEmpty } as NSDictionary, [:])
     }
 
+    func testAFileLeftHalfWrittenIsTakenFromItsCopy() throws {
+        let whole = try PropertyListSerialization.data(fromPropertyList: ["theme": "dark", "size": 240], format: .xml, options: 0)
+        for broken in [Data(), Data(whole.prefix(whole.count / 2))] {
+            let folder = folder.appending(path: "\(broken.count)", directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try whole.write(to: folder.appending(path: "\(WindowsPreferences.copyName).plist"))
+            try broken.write(to: folder.appending(path: "\(WindowsPreferences.fileName).plist"))
+            let preferences = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier(["theme": "light"])))
+            XCTAssertEqual(preferences.string(forKey: "theme"), "dark")
+            XCTAssertEqual(preferences.integer(forKey: "size"), 240)
+        }
+    }
+
+    func testTheCopyFollowsTheFileAndGoesWithIt() throws {
+        let file = folder.appending(path: "a.plist"), kept = folder.appending(path: "b.plist")
+        let copy = PreferencesCopy(file: file, copy: kept)
+        let first = try PropertyListSerialization.data(fromPropertyList: ["size": 1], format: .xml, options: 0)
+        try first.write(to: file)
+        copy.restore()
+        copy.keep()
+        XCTAssertEqual(try Data(contentsOf: kept), first)
+        try Data().write(to: file)
+        copy.keep()
+        XCTAssertEqual(try Data(contentsOf: kept), first)
+        try FileManager.default.removeItem(at: file)
+        copy.restore()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.nativePath))
+        copy.keep()
+        XCTAssertFalse(FileManager.default.fileExists(atPath: kept.nativePath))
+    }
+
+    func testAChangeReachesTheCopyToo() throws {
+        let preferences = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])))
+        preferences.set("dark", forKey: "theme")
+        XCTAssertEqual(try written(to: WindowsPreferences.copyName) { !$0.isEmpty } as NSDictionary, ["theme": "dark"])
+    }
+
     func testAChosenLanguageIsReadBack() throws {
         let preferences = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])))
         XCTAssertEqual(AppLanguagePreference.stored(in: preferences), .system)
@@ -70,8 +107,9 @@ final class WindowsPreferencesTests: XCTestCase {
         EarlierPreferences(values)
     }
 
-    private func written(when isExpected: ([String: Any]) -> Bool) throws -> [String: Any] {
-        let file = folder.appending(path: "\(WindowsPreferences.fileName).plist")
+    private func written(to name: String = WindowsPreferences.fileName,
+                         when isExpected: ([String: Any]) -> Bool) throws -> [String: Any] {
+        let file = folder.appending(path: "\(name).plist")
         var found: [String: Any]?
         for _ in 0..<60 {
             found = Self.values(in: file) ?? found
