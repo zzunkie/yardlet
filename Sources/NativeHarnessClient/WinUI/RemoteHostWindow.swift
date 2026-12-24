@@ -23,6 +23,7 @@ final class RemoteHostWindow {
     private var splitter: SidebarSplitter?
     private var keys: TaskKeys?
     private lazy var palette = CommandPalettePane(log: log)
+    private let tabs: RemoteHostTabBar
     private lazy var placement = WindowPlacement(window: window, key: DesktopWindowPlacement.remoteWindowKey,
                                                  keepsPosition: false)
     private var loggedTaskCount: Int?
@@ -38,6 +39,7 @@ final class RemoteHostWindow {
         self.drafts = drafts
         self.log = log
         footer = RemoteHostFooter(model: model, directory: directory, log: log)
+        tabs = RemoteHostTabBar(model: model, log: log)
     }
 
     func open() {
@@ -57,6 +59,7 @@ final class RemoteHostWindow {
         let actions = TaskActions(source: .remote(model), log: log, host: { [weak self] in self?.root },
                                   windowHandle: windowHandle)
         actions.manageAccounts = { [weak self] in self?.showAccounts(of: $0) }
+        actions.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
         footer.onRemove = { [weak self] in
             guard let self else { return }
             let remove = onRemove
@@ -72,14 +75,19 @@ final class RemoteHostWindow {
         self.sidebar = sidebar
         let header = TaskHeader(actions: actions)
         self.header = header
-        let chrome = WindowChrome(header: header.view) { [weak header] in header?.interactive ?? [] }
+        let chrome = WindowChrome(header: header.view, leading: tabs.history.view) { [weak header, tabs] in
+            tabs.interactive + (tabs.isShown ? [] : header?.interactive ?? [])
+        }
         self.chrome = chrome
+        connectTabs()
 
         let detail = RemoteHostDetail(model: model, directory: directory, drafts: drafts, log: log, followsModel: true,
                                       windowHandle: windowHandle)
         detail.onUnpaired = { [weak self] in self?.splitter?.isAvailable = false }
+        detail.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
         detail.onUpdate = { [weak self] shown in
             self?.markSelection(shown)
+            self?.tabs.note(Self.item(shown.selection), isCovered: shown.place != nil)
             self?.header?.show(shown.session, panel: self?.detail?.panel, rail: self?.detail?.railFrame)
         }
         self.detail = detail
@@ -104,6 +112,32 @@ final class RemoteHostWindow {
         detail.show()
     }
 
+    private func connectTabs() {
+        tabs.show = { [weak self] in self?.show($0) }
+        tabs.leavePlace = { [weak self] in
+            guard let self, let detail = self.detail else { return }
+            if self.model.newTask == nil, detail.selection.taskID == nil { return detail.leavePlace() }
+            self.show(Self.item(detail.selection))
+        }
+        tabs.onShow = { [weak self] row in
+            self?.chrome?.show(tabs: row)
+            self?.header?.isBelowTabs = row != nil
+        }
+        tabs.history.takeMouseButtons(on: root)
+    }
+
+    private static func item(_ selection: RemoteHostModel.Selection) -> WindowItem {
+        if case let .task(id) = selection { .session(RemoteSidebarMirror.sessionID(for: id)) } else { .home }
+    }
+
+    private func show(_ item: WindowItem) {
+        switch item {
+        case .home: show(SidebarPlace.home)
+        case let .session(id): show(.task(id))
+        case .split, .personalAgent, .remoteTask: break
+        }
+    }
+
     func bringForward() {
         QABackground.open(window)
     }
@@ -118,14 +152,14 @@ final class RemoteHostWindow {
             guard let self, let session = self.detail?.shownSession else { return (.home, nil) }
             return (.session(session.id), session)
         }
-        keys.activate = { [weak self] item in
-            switch item {
-            case .home: self?.show(.home)
-            case let .session(id): self?.show(.task(id))
-            case .split, .personalAgent, .remoteTask: break
-            }
-        }
-        keys.newTask = { [weak self] in self?.show(.home) }
+        keys.activate = { [weak self] in self?.show($0) }
+        keys.newTask = { [weak self] in self?.show(SidebarPlace.home) }
+        keys.newTab = { [tabs] in tabs.newTab() }
+        keys.closeTab = { [tabs] in tabs.closeShown() }
+        keys.reopenClosedTab = { [tabs] in tabs.reopenClosed() }
+        keys.selectTab = { [tabs] in tabs.select(by: $0) }
+        keys.goBack = { [tabs] in tabs.goBack() }
+        keys.goForward = { [tabs] in tabs.goForward() }
         keys.openSettings = { [weak self] in self?.showSettings() }
         keys.openPalette = { [weak self] focused in self?.showPalette(actions: actions, splitter: splitter, from: focused) }
         keys.panel = { [weak self] in self?.detail?.panel }
@@ -146,7 +180,7 @@ final class RemoteHostWindow {
         commands.shown = detail?.shownSession
         commands.panel = detail?.panel
         commands.rail = detail?.railFrame
-        if model.newTask != nil { commands.newTask = { [weak self] in self?.show(.home) } }
+        if model.newTask != nil { commands.newTask = { [weak self] in self?.show(SidebarPlace.home) } }
         if model.offersHostSettings { commands.showSettings = { [weak self] in self?.showSettings($0) } }
         if model.taskActions { commands.showArchived = { [weak self] in self?.showArchived() } }
         palette.show(.init(commands: commands.items, tasks: commands.tasks), in: root, from: focused)

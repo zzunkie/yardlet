@@ -464,7 +464,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   two tabs, or with one while New task or a page such as Settings is shown. Ctrl+T, or +, opens New task for another tab, and Ctrl+click, a middle click or Open in New Tab
   on a sidebar row opens that task in one. Ctrl+W or a middle click closes a tab, Ctrl+Shift+T brings the last closed
   one back, Ctrl+Tab and Ctrl+Page Up or Down go through them, and dragging reorders them. A tab's menu pins it and
-  closes the others. A paired computer's task can be a tab too. Tabs in a paired computer's own window are missing.
+  closes the others. A paired computer's task can be a tab too. The computer's
+  own window has the same row, and Back and Forward (`WinUI/RemoteHostTabBar.swift`), over the rules it shares with the
+  Mac's (`HostWindowTabs`). It pins no tabs and forgets them when it closes.
 - **Split view.** Tasks stand side by side in the main window as in the Mac's split view (`WinUI/SplitTaskPanes.swift`),
   with `SplitStore`'s panes, sizes and focus. Each pane has its own header and its own `TaskSurfacePane`, the
   conversation, message box, session rail and side panel of one task. Open in Split View on a sidebar row,
@@ -1015,7 +1017,7 @@ since the Windows app has no vault yet and no JavaScript engine for code mode. I
 DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage"), and Settings › Connectors lists,
 adds, sets up, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). The vault also needs a Windows layer for its
 credential storage, which `Platform/Portable/` stands in for. Until the app is installed with a Start menu shortcut, its notifications carry the
-executable's name. A host's window has no tabs or splits.
+executable's name.
 
 ## Installing and updating the Windows app
 

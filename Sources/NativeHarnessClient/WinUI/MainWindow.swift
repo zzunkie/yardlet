@@ -469,12 +469,7 @@ final class MainWindow {
     private func connectHistory() {
         history.goBack = { [weak self] in self?.goBack() }
         history.goForward = { [weak self] in self?.goForward() }
-        root.pointerPressed.addHandler { [weak self] _, args in
-            guard let self, let args, let buttons = try? args.getCurrentPoint(self.root)?.properties,
-                  buttons.isXButton1Pressed || buttons.isXButton2Pressed else { return }
-            args.handled = true
-            if buttons.isXButton1Pressed { self.goBack() } else { self.goForward() }
-        }
+        history.takeMouseButtons(on: root)
     }
 
     private func goBack() {
@@ -1079,6 +1074,9 @@ final class MainWindow {
             Task { @MainActor in self?.forgetHost(hostID) }
         }
         detail.onUpdate = { [weak self] shown in self?.remoteUpdated(hostID, shown) }
+        detail.openInNewTab = { [weak self] in
+            self?.openInNewTab(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: $0)))
+        }
         hostDetails[hostID] = detail
         return detail
     }

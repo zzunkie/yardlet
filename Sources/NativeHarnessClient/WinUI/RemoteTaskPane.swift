@@ -35,7 +35,7 @@ final class RemoteTaskPane {
     private var loggedAnswer: String?
 
     struct OpenLink {
-        var task: @MainActor (TaskLink) -> Void = { _ in }
+        var task: @MainActor (TaskLink, TaskLinkPlace?) -> Void = { _, _ in }
         var file: @MainActor (URL) -> Void = { _ in }
         var web: @MainActor (URL) -> Void = { _ in }
         var changes: @MainActor (String) -> Void = { _ in }
@@ -257,7 +257,7 @@ final class RemoteTaskPane {
     private func links(_ place: LinkPlace) -> ConversationLinks {
         var links = ConversationLinks()
         links.filesAreOnHost = true
-        links.openTask = { [weak self] link, _ in self?.openLink.task(link) }
+        links.openTask = { [weak self] in self?.openLink.task($0, $1) }
         links.openWeb = { [weak self] in self?.openLink.web($0) }
         if place.files { links.openFile = { [weak self] in self?.openLink.file($0) } }
         if place.pages { links.openInPanel = { [weak self] in self?.openLink.page($0) } }

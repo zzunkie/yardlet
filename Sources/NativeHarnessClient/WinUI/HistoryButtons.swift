@@ -34,6 +34,15 @@ final class HistoryButtons {
         }
     }
 
+    func takeMouseButtons(on root: UIElement) {
+        root.pointerPressed.addHandler { [weak self] sender, args in
+            guard let self, let args, let buttons = try? args.getCurrentPoint(sender as? UIElement)?.properties,
+                  buttons.isXButton1Pressed || buttons.isXButton2Pressed else { return }
+            args.handled = true
+            if buttons.isXButton1Pressed { self.goBack() } else { self.goForward() }
+        }
+    }
+
     var interactive: [FrameworkElement] { [back, forward].filter(\.isEnabled) }
 
     func show(_ next: State) {

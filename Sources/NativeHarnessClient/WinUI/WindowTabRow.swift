@@ -15,7 +15,7 @@ final class WindowTabRow {
         var close: @MainActor (WindowItem) -> Void = { _ in }
         var closeOthers: @MainActor (WindowItem) -> Void = { _ in }
         var closeToRight: @MainActor (WindowItem) -> Void = { _ in }
-        var togglePin: @MainActor (WindowItem) -> Void = { _ in }
+        var togglePin: (@MainActor (WindowItem) -> Void)?
         var move: @MainActor (WindowItem, _ before: WindowItem?) -> Void = { _, _ in }
         var reopenClosed: @MainActor () -> Void = {}
         var newTab: @MainActor () -> Void = {}
@@ -213,8 +213,10 @@ final class WindowTabRow {
             entry.isEnabled = enabled
             menu.items.append(entry)
         }
-        add(L10n.string(tabs[index].isPinned ? "Unpin Tab" : "Pin Tab")) { [weak self] in self?.actions.togglePin(item) }
-        menu.items.append(MenuFlyoutSeparator())
+        if let togglePin = actions.togglePin {
+            add(L10n.string(tabs[index].isPinned ? "Unpin Tab" : "Pin Tab")) { togglePin(item) }
+            menu.items.append(MenuFlyoutSeparator())
+        }
         add(L10n.string("Close tab"), enabled: !tabs[index].isPinned) { [weak self] in self?.actions.close(item) }
         add(L10n.string("Close Other Tabs"), enabled: tabs.contains { $0.id != item && !$0.isPinned }) { [weak self] in
             self?.actions.closeOthers(item)

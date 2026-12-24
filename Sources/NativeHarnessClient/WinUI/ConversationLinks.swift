@@ -87,10 +87,10 @@ struct ConversationLinks {
     @MainActor
     func menu(for url: URL, text: String) -> MenuFlyout {
         let menu = MenuFlyout()
-        var places = ConversationLinkPlaces(taskPlaces: [.newTab, .splitView, .sidePanel], browserPanel: openInPanel)
-        if filesAreOnHost {
-            places.fileElsewhere = openFile
-        } else if let openTask {
+        var places = ConversationLinkPlaces(taskPlaces: filesAreOnHost ? [.newTab] : [.newTab, .splitView, .sidePanel],
+                                            browserPanel: openInPanel)
+        if filesAreOnHost { places.fileElsewhere = openFile }
+        if let openTask {
             places.task = { link, _, place in openTask(link, place) }
         }
         let groups = ConversationLinkMenu.items(for: url, opensLocalFiles: !filesAreOnHost, places: places, workspace: workspace,

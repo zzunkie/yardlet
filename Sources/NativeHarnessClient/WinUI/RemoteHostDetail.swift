@@ -10,6 +10,7 @@ final class RemoteHostDetail {
     let model: RemoteHostModel
     var onUnpaired: () -> Void = {}
     var onUpdate: (Shown) -> Void = { _ in }
+    var openInNewTab: @MainActor (UUID) -> Void = { _ in }
     private let directory: RemoteHostDirectory
     private let log: QAEventLog
     private let drafts: RemoteComposerDrafts
@@ -112,7 +113,7 @@ final class RemoteHostDetail {
         newTask.onOpenTask = { [weak self] taskID in self?.choose(.task(taskID)) }
         pane.openTask = { [weak self] taskID in self?.choose(.task(taskID)) }
         pane.openDetail = { [weak self] in self?.panel.open($0) }
-        pane.openLink = .init(task: { [weak self] in self?.open($0) }, file: { [weak self] in self?.openFile($0) },
+        pane.openLink = .init(task: { [weak self] in self?.open($0, in: $1) }, file: { [weak self] in self?.openFile($0) },
                               web: { [weak self] in self?.openWeb($0) },
                               changes: { [weak self] in self?.panel.openHostChanges($0) },
                               page: { [weak self] url in
@@ -203,6 +204,12 @@ final class RemoteHostDetail {
         if isShown { follow() }
     }
 
+    func leavePlace() {
+        guard over != nil else { return }
+        over = nil
+        if isShown { follow() }
+    }
+
     private func offers(_ place: Place) -> Bool {
         switch place {
         case .mail: model.mailbox.isEnabled
@@ -275,17 +282,18 @@ final class RemoteHostDetail {
 
     private func openTerminalLink(_ url: URL) {
         switch ConversationLinkKind(url) {
-        case let .task(link): open(link)
+        case let .task(link): open(link, in: TaskKeys.isControlDown ? .newTab : nil)
         case .web: openWeb(url)
         case .file: openFile(url)
         case .place, .other: WindowsBeep.refuse()
         }
     }
 
-    private func open(_ link: TaskLink) {
+    private func open(_ link: TaskLink, in place: TaskLinkPlace?) {
         switch link {
         case let .task(id), let .conversation(id):
-            if model.task(id.uuidString) == nil { WindowsBeep.refuse() } else { choose(.task(id.uuidString)) }
+            guard model.task(id.uuidString) != nil else { return WindowsBeep.refuse() }
+            if place == .newTab { openInNewTab(id) } else { choose(.task(id.uuidString)) }
         default: WindowsBeep.refuse()
         }
     }
