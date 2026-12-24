@@ -432,6 +432,7 @@ final class WindowsCloseToTray {
     private let onSessionEnd: @MainActor () -> Void
     private let onSleep: @MainActor (Bool) -> Void
     private let onPowerChange: @MainActor () -> Void
+    private var sleepNews: HPOWERNOTIFY?
 
     init(window: HWND, answer: @escaping @MainActor () -> Answer, onHide: @escaping @MainActor () -> Void,
          onSeen: @escaping @MainActor (Bool) -> Void = { _ in }, onSessionEnd: @escaping @MainActor () -> Void,
@@ -448,6 +449,7 @@ final class WindowsCloseToTray {
         let replacement: WNDPROC = mainWindowProcedure
         let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
         original = previous
+        sleepNews = RegisterSuspendResumeNotification(UnsafeMutableRawPointer(window), DWORD(DEVICE_NOTIFY_WINDOW_HANDLE))
         noteSeen()
     }
 
@@ -469,6 +471,8 @@ final class WindowsCloseToTray {
         case UINT(WM_WINDOWPOSCHANGED):
             noteSeen()
         case UINT(WM_NCDESTROY):
+            if let sleepNews { UnregisterSuspendResumeNotification(sleepNews) }
+            sleepNews = nil
             _ = SetWindowLongPtrW(window, Self.windowProcedureIndex, original)
             Self.all.removeAll { $0 === self }
         case UINT(WM_CLOSE) where !sessionEnding:

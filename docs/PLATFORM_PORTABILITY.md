@@ -729,7 +729,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   down (`WM_QUERYENDSESSION`) never waits for a question; when the session ends (`WM_ENDSESSION`) without a close, the app saves the window's place
   and the paired hosts' unsent words, removes the icon and hands a downloaded update to the updater first; hiding the
   window to the icon saves them too. The same window procedure passes sleep and wake (`WM_POWERBROADCAST`,
-  `PBT_APMSUSPEND` and `PBT_APMRESUMEAUTOMATIC`) to `RemoteHostDirectory.pauseAutoConnect()` and `wakeAutoConnect()`. Choosing a task or New task from the menu or a notification moves
+  `PBT_APMSUSPEND` and `PBT_APMRESUMEAUTOMATIC`) to `RemoteHostDirectory.pauseAutoConnect()` and `wakeAutoConnect()`; on
+  computers with Modern Standby Windows sends these only to a window that asked (`RegisterSuspendResumeNotification`). Choosing a task or New task from the menu or a notification moves
   the window through the engine's shared selection (`SplitStore`, `AppModel.taskSurfaceRevealRequest`), as on the
   Mac. The icon follows the Mac's
   Show in menu bar preference (`MenuBarPreference`), on by default, as Settings › General › Show in notification area.
