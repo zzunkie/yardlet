@@ -766,9 +766,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (confirmed in swift-foundation's source), which Windows writes in its display language, while ICU maps only the
   zone's registry name (`Korea Standard Time`); on a Korean Windows `TimeZone.current` was GMT, and a chat started at
   07:22 in Seoul got the day before's folder (seen on a PC). Before anything reads a time, the app asks the system's
-  ICU (`icu.dll`, Windows 10 1903 and later) for the zone Windows is set to (`ucal_getDefaultTimeZone`, `Asia/Seoul`)
+  ICU (`icu.dll`, Windows 10 1903 and later) for the zone Windows is set to (`ucal_getHostTimeZone`, `Asia/Seoul`)
   and has Foundation read it again from `TZ`, which names it only for that read, so no program the app starts inherits
-  it (`Platform/Windows/WindowsTimeZone.swift`). A `TZ` already set is left as it is. The QA event log's `time zone:`
+  it (`Platform/Windows/WindowsTimeZone.swift`). It asks again when Windows says that the time or a setting changed
+  (`WM_TIMECHANGE`, `WM_SETTINGCHANGE`). A `TZ` already set is left as it is. The QA event log's `time zone:`
   line says what Foundation reads; the window check sets Windows to Seoul's zone and needs `Asia/Seoul`.
 - **Staying awake.** While a task works, or waits for an approval a paired phone can give, `WindowsWorkActivity` holds a
   power request for the system (`PowerRequestSystemRequired`), so the computer does not go to sleep on its own; the

@@ -22,6 +22,18 @@ final class WindowsLocaleTests: XCTestCase {
             .format(date))
     }
 
+    func testTimesFollowANewTimeZone() {
+        let before = TimeZone.current.identifier, calendar = WindowsLocale.calendar
+        defer { WindowsTimeZone.use(before) }
+        func words() -> String { ScheduleDateFormatters.shared.formatter(.time, calendar: calendar).string(from: date) }
+        XCTAssertEqual(WindowsTimeZone.use("Asia/Tokyo"), "Asia/Tokyo")
+        XCTAssertEqual(calendar.component(.hour, from: date), 10)
+        let tokyo = words()
+        WindowsTimeZone.use("America/New_York")
+        XCTAssertEqual(calendar.component(.hour, from: date), 20)
+        XCTAssertNotEqual(words(), tokyo)
+    }
+
     func testOnlyAnotherLanguageNeedsARestart() throws {
         let shown = try XCTUnwrap(L10n.shownLocalization).lowercased()
         let named = AppLanguagePreference.availableCases.filter { $0 != .system }

@@ -511,6 +511,8 @@ final class WindowsCloseToTray {
             onSleep(false)
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMPOWERSTATUSCHANGE):
             onPowerChange()
+        case UINT(WM_TIMECHANGE), UINT(WM_SETTINGCHANGE):
+            if let note = WindowsTimeZone.adoptIfChanged() { QAEventLog.shared.write(note) }
         default:
             break
         }
