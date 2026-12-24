@@ -2529,6 +2529,10 @@
 "Every %lld hours" = "%lld 時間ごと";
 "At" = "時刻";
 "Time" = "時刻";
+"Day" = "日";
+"Minute" = "分";
+"Hour" = "時";
+"AM or PM" = "午前/午後";
 "Add time" = "時刻を追加";
 "Remove time" = "時刻を削除";
 "Weekdays" = "平日";
@@ -2556,6 +2560,7 @@
 "Choose the task to continue." = "続行するタスクを選択してください。";
 "Choose at least one day." = "曜日を 1 つ以上選択してください。";
 "Choose a time." = "時刻を選択してください。";
+"Enter the minutes as 00 to 59." = "分は 00〜59 で入力してください。";
 "Schedules run at most once an hour." = "スケジュールは最大で 1 時間に 1 回実行されます。";
 "Choose a time that has not passed." = "現在より後の時刻を選択してください。";
 "Every day at %@" = "毎日 %@";

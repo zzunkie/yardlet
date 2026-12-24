@@ -567,6 +567,15 @@ final class SettingsGroup {
         return toggle
     }
 
+    static func choiceControl(named name: String, title: String, limit: Double = 220) -> (control: Button, title: TextBlock?) {
+        var label: TextBlock?
+        let control = ComposerParts.control(title: title, chevron: true, tint: WindowsTheme.text, name: name) { label = $0.title }
+        control.background = WindowsTheme.subtleFill.brush
+        _ = control.resources?.insert("ButtonBackground", WindowsTheme.subtleFill.brush)
+        label?.maxWidth = limit
+        return (control, label)
+    }
+
     static func choice(named name: String, options: [(value: String, title: String)], selected: String,
                        pick: @escaping @MainActor (String) -> Void) -> FrameworkElement {
         if options.count <= ChoiceSegments.mostChoices {
@@ -577,15 +586,7 @@ final class SettingsGroup {
 
     static func picker(named name: String, options: [(value: String, title: String)], selected: String,
                        pick: @escaping @MainActor (String) -> Void) -> Button {
-        var captured: ComposerParts.ControlLabel?
-        let current = options.first { $0.value == selected }?.title ?? ""
-        let control = ComposerParts.control(title: current, chevron: true, tint: WindowsTheme.text, name: name) {
-            captured = $0
-        }
-        let label = captured
-        control.background = WindowsTheme.subtleFill.brush
-        _ = control.resources?.insert("ButtonBackground", WindowsTheme.subtleFill.brush)
-        label?.title.maxWidth = 220
+        let (control, title) = choiceControl(named: name, title: options.first { $0.value == selected }?.title ?? "")
         let menu = MenuFlyout()
         for option in options {
             let item = RadioMenuFlyoutItem()
@@ -594,7 +595,7 @@ final class SettingsGroup {
             item.isChecked = option.value == selected
             item.click.addHandler { sender, _ in
                 (sender as? RadioMenuFlyoutItem)?.isChecked = true
-                label?.title.text = option.title
+                title?.text = option.title
                 pick(option.value)
             }
             menu.items.append(item)

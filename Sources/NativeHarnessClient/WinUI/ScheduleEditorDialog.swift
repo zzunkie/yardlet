@@ -19,6 +19,10 @@ final class ScheduleEditorDialog {
     private let eachPanel = StackPanel()
     private let problem = TextBlock()
     private let question = Border()
+    private var timeFields: [ScheduleTimeField] = []
+    private var dateField: ScheduleDateField?
+    private var dayRow: WrappingRow?
+    private var taskPicker: ScheduleTaskPicker?
     private var isSaving = false
     private var failure: String?
     private var offered: Offered?
@@ -81,6 +85,7 @@ final class ScheduleEditorDialog {
     private func save(confirmed: Bool) {
         draft.name = name.text
         draft.prompt = prompt.text
+        for field in timeFields { field.read() }
         guard !isSaving, problemText() == nil, desk.isReady(picks, mode: draft.mode) else { return }
         isSaving = true
         changed()
@@ -197,6 +202,11 @@ final class ScheduleEditorDialog {
         stack.children.append(question)
         stack.children.append(problem)
         scroller.content = stack
+        scroller.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .enter, ComposerKeys.isControlDown else { return }
+            args.handled = true
+            self.save(confirmed: false)
+        }
         return scroller
     }
 
@@ -221,6 +231,7 @@ final class ScheduleEditorDialog {
 
     private func redrawWhen() {
         whenPanel.children.clear()
+        timeFields = []
         switch draft.kind {
         case .daily, .weekly:
             for timeRow in draft.timeRows { whenPanel.children.append(timeLine(timeRow)) }
@@ -244,7 +255,7 @@ final class ScheduleEditorDialog {
             })
             whenPanel.children.append(dayChoices(draft.intervalDays) { [weak self] days in self?.draft.intervalDays = days })
         case .once:
-            whenPanel.children.append(onceLine())
+            showOnce()
         }
         check()
     }
@@ -253,10 +264,7 @@ final class ScheduleEditorDialog {
         let line = StackPanel()
         line.orientation = .horizontal
         line.spacing = 6
-        line.children.append(hourMinute(timeRow.time) { [weak self] time in
-            self?.draft.setTime(time, of: timeRow.id)
-            self?.check()
-        })
+        line.children.append(timeField(timeRow.time) { [weak self] in self?.draft.setTime($0, of: timeRow.id) })
         if draft.timeRows.count > 1 {
             let remove = SettingsGroup.button(L10n.string("Remove time")) { [weak self] in
                 self?.draft.removeTime(timeRow.id)
@@ -267,37 +275,19 @@ final class ScheduleEditorDialog {
         return line
     }
 
-    private func hourMinute(_ time: ScheduleTime, change: @escaping @MainActor (ScheduleTime) -> Void) -> FrameworkElement {
-        var current = time
-        let line = StackPanel()
-        line.orientation = .horizontal
-        line.spacing = 4
-        let hours = (0..<24).map { (value: "\($0)", title: String(format: "%02d", $0)) }
-        line.children.append(SettingsGroup.choice(named: L10n.string("Time"), options: hours,
-                                                  selected: "\(time.hour)") { value in
-            current = ScheduleTime(hour: Int(value) ?? 0, minute: current.minute)
-            change(current)
-        })
-        let colon = SettingsGroup.text(":")
-        colon.verticalAlignment = .center
-        line.children.append(colon)
-        var minutes = Array(stride(from: 0, to: 60, by: 5))
-        if !minutes.contains(time.minute) { minutes.append(time.minute); minutes.sort() }
-        line.children.append(SettingsGroup.choice(named: L10n.string("Time"), options: minutes.map {
-            (value: "\($0)", title: String(format: "%02d", $0))
-        }, selected: "\(time.minute)") { value in
-            current = ScheduleTime(hour: current.hour, minute: Int(value) ?? 0)
-            change(current)
-        })
-        return line
+    private func timeField(_ time: ScheduleTime, change: @escaping @MainActor (ScheduleTime) -> Void) -> FrameworkElement {
+        let field = ScheduleTimeField(time, calendar: calendar) { [weak self] time in
+            change(time)
+            self?.check()
+        }
+        timeFields.append(field)
+        return field.view
     }
 
     private func dayChoices(_ days: Set<ScheduleWeekday>,
                             change: @escaping @MainActor (Set<ScheduleWeekday>) -> Void) -> FrameworkElement {
         var chosen = days
-        let line = StackPanel()
-        line.orientation = .horizontal
-        line.spacing = 2
+        var boxes: [(day: ScheduleWeekday, box: CheckBox)] = []
         let symbols = calendar.shortWeekdaySymbols
         for day in ScheduleWeekday.ordered(ScheduleWeekday.everyDay, calendar: calendar) {
             let box = CheckBox()
@@ -311,39 +301,38 @@ final class ScheduleEditorDialog {
                 change(chosen)
                 self?.check()
             }
-            line.children.append(box)
+            boxes.append((day, box))
         }
-        return line
+        let sets = [("Weekdays", ScheduleWeekday.weekdays), ("Every day", ScheduleWeekday.everyDay)].map { title, set in
+            SettingsGroup.link(L10n.string(title)) { [weak self] in
+                chosen = set
+                for (day, box) in boxes { box.isChecked = set.contains(day) }
+                change(set)
+                self?.check()
+            }
+        }
+        let row = WrappingRow(spacing: 6)
+        row.fill(boxes.map(\.box) + sets)
+        dayRow = row
+        return row.view
     }
 
-    private func onceLine() -> FrameworkElement {
-        let line = StackPanel()
-        line.orientation = .horizontal
-        line.spacing = 8
-        let today = calendar.startOfDay(for: desk.now())
-        var days = (0..<60).compactMap { calendar.date(byAdding: .day, value: $0, to: today) }
-        let chosenDay = calendar.startOfDay(for: draft.onceAt)
-        if !days.contains(chosenDay) { days.append(chosenDay); days.sort() }
-        let options = days.map { day in
-            (value: "\(Int(day.timeIntervalSince1970))", title: day.formatted(date: .abbreviated, time: .omitted))
-        }
-        line.children.append(SettingsGroup.choice(named: L10n.string("Schedule"), options: options,
-                                                  selected: "\(Int(chosenDay.timeIntervalSince1970))") { [weak self] value in
-            guard let self, let seconds = Double(value) else { return }
-            let parts = self.calendar.dateComponents([.hour, .minute], from: self.draft.onceAt)
-            let day = Date(timeIntervalSince1970: seconds)
-            self.draft.onceAt = self.calendar.date(bySettingHour: parts.hour ?? 9, minute: parts.minute ?? 0, second: 0,
-                                                   of: day) ?? day
-            self.check()
+    private func showOnce() {
+        let now: @MainActor () -> Date = { [desk] in desk.now() }
+        let field = ScheduleDateField(calendar: calendar, now: now, moment: { [weak self] in self?.draft.onceAt ?? now() },
+                                      pick: { [weak self] in
+            self?.draft.onceAt = $0
+            self?.check()
         })
+        dateField = field
+        whenPanel.children.append(field.view)
         let parts = calendar.dateComponents([.hour, .minute], from: draft.onceAt)
-        line.children.append(hourMinute(ScheduleTime(hour: parts.hour ?? 9, minute: parts.minute ?? 0)) { [weak self] time in
+        let time = ScheduleTime(hour: parts.hour ?? 9, minute: parts.minute ?? 0)
+        whenPanel.children.append(timeField(time) { [weak self] time in
             guard let self else { return }
             let day = self.calendar.startOfDay(for: self.draft.onceAt)
             self.draft.onceAt = self.calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: day) ?? day
-            self.check()
         })
-        return line
     }
 
     private var offeredNow: Offered {
@@ -356,22 +345,19 @@ final class ScheduleEditorDialog {
         eachPanel.children.clear()
         switch draft.mode {
         case .continueTask:
-            let sessions = desk.tasks.sorted { $0.updatedAt > $1.updatedAt }.prefix(60)
-            var options = sessions.map { (value: $0.id.uuidString, title: taskTitle($0)) }
-            if let target = draft.targetTaskID, !options.contains(where: { $0.value == target.uuidString }),
-               let session = desk.task(target) {
-                options.insert((value: target.uuidString, title: taskTitle(session)), at: 0)
-            }
-            if draft.targetTaskID == nil { options.insert((value: "", title: L10n.string("Choose a task")), at: 0) }
+            var sessions = desk.tasks.sorted { $0.updatedAt > $1.updatedAt }
+            if let target = targetTask, !sessions.contains(where: { $0.id == target.id }) { sessions.insert(target, at: 0) }
             let note = SettingsGroup.text(continueNote())
-            let task = SettingsGroup.picker(named: L10n.string("Task"), options: options,
-                                            selected: draft.targetTaskID?.uuidString ?? "") { [weak self] value in
+            let picker = ScheduleTaskPicker(sessions.map {
+                .init(id: $0.id, title: $0.title, place: desk.projectName($0), harness: $0.harness)
+            }, chosen: draft.targetTaskID) { [weak self] id in
                 guard let self else { return }
-                self.draft.targetTaskID = UUID(uuidString: value)
+                self.draft.targetTaskID = id
                 note.text = self.continueNote()
                 self.check()
             }
-            eachPanel.children.append(Self.row(L10n.string("Task"), task))
+            taskPicker = picker
+            eachPanel.children.append(Self.row(L10n.string("Task"), picker.view))
             eachPanel.children.append(note)
         case .newTask:
             var places: [(value: String, title: String)] = desk.projects.filter { !$0.isHidden }.map {
@@ -427,10 +413,6 @@ final class ScheduleEditorDialog {
         draft.targetTaskID.flatMap { desk.task($0) }
     }
 
-    private func taskTitle(_ session: SessionRecord) -> String {
-        "\(session.title) — \(desk.projectName(session))"
-    }
-
     private func continueNote() -> String {
         targetTask.map {
             L10n.format("Each run is sent to “%@” as its next message, with its own harness, account and model.", $0.title)
@@ -452,7 +434,8 @@ final class ScheduleEditorDialog {
     }
 
     private func problemText() -> String? {
-        draft.problem(now: desk.now(), calendar: calendar)
+        guard timeFields.allSatisfy(\.isComplete) else { return L10n.string("Enter the minutes as 00 to 59.") }
+        return draft.problem(now: desk.now(), calendar: calendar)
     }
 
     private func check() {
@@ -463,7 +446,7 @@ final class ScheduleEditorDialog {
         problem.text = issue ?? ""
         problem.visibility = issue == nil ? .collapsed : .visible
         dialog.isPrimaryButtonEnabled = problemText() == nil && !isSaving && desk.isReady(picks, mode: draft.mode)
-        if let next = draft.nextRun(now: now, calendar: calendar) {
+        if timeFields.allSatisfy(\.isComplete), let next = draft.nextRun(now: now, calendar: calendar) {
             nextRun.text = L10n.format("Next run %@", ScheduleText.moment(next, relativeTo: now, calendar: calendar))
             nextRun.visibility = .visible
         } else {

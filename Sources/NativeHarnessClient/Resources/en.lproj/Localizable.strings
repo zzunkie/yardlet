@@ -2615,6 +2615,10 @@
 "Every %lld hours" = "Every %lld hours";
 "At" = "At";
 "Time" = "Time";
+"Day" = "Day";
+"Minute" = "Minute";
+"Hour" = "Hour";
+"AM or PM" = "AM or PM";
 "Add time" = "Add time";
 "Remove time" = "Remove time";
 "Weekdays" = "Weekdays";
@@ -2642,6 +2646,7 @@
 "Choose the task to continue." = "Choose the task to continue.";
 "Choose at least one day." = "Choose at least one day.";
 "Choose a time." = "Choose a time.";
+"Enter the minutes as 00 to 59." = "Enter the minutes as 00 to 59.";
 "Schedules run at most once an hour." = "Schedules run at most once an hour.";
 "Choose a time that has not passed." = "Choose a time that has not passed.";
 "Every day at %@" = "Every day at %@";

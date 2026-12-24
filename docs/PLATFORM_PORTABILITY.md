@@ -362,9 +362,12 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   runs by day, a run opening the task it started (`ScheduledTaskDetailProjection`, `ScheduledRunRow`, which the Mac's
   page reads too). A host's window has the same screen over the host's schedules (`WinUI/ScheduleSource.swift`), in the
   host's time zone; Home's lines and the calendar's runs open it there too. New scheduled task and Edit… open the Mac's editor as a dialog over `ScheduleDraft`
-  (`WinUI/ScheduleEditorDialog.swift`): name, instructions, daily, weekly, every few hours or once, with times picked
-  from menus of hours and five-minute steps, and each run as a new task in a project or chat with its harness, or
-  continuing a task. A new task has its account, model, permissions and browser profile there too
+  (`WinUI/ScheduleEditorDialog.swift`): name, instructions, daily, weekly, every few hours or once, and each run as
+  a new task in a project or chat with its harness, or continuing a task. The WinUI projection has no time or date
+  picker, so a time is an hour from a menu, in the region's 12 or 24 hours, and a minute typed as 00 to 59, a date a
+  year, month and day from menus that leave out the past (`WinUI/ScheduleMomentFields.swift`, over the window-free
+  `WinUI/ScheduleMomentParts.swift`). Weekdays and Every day stand after the day boxes, the task to continue is chosen
+  from all tasks with a search field (`WinUI/ScheduleTaskPicker.swift`), and Ctrl+Enter saves. A new task has its account, model, permissions and browser profile there too
   (`WinUI/ScheduleRunChoices.swift`). Over a host's schedules the same editor asks the host what it offers each time a
   choice changes (`RemoteScheduleOptions`, `WinUI/RemoteScheduleDesk.swift`), saves there, and stays open with the
   reason when the host refuses.

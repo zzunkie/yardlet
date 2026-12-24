@@ -2529,6 +2529,10 @@
 "Every %lld hours" = "%lld시간마다";
 "At" = "시각";
 "Time" = "시간";
+"Day" = "일";
+"Minute" = "분";
+"Hour" = "시";
+"AM or PM" = "오전/오후";
 "Add time" = "시각 추가";
 "Remove time" = "시각 제거";
 "Weekdays" = "평일";
@@ -2556,6 +2560,7 @@
 "Choose the task to continue." = "이어 갈 작업을 고르세요.";
 "Choose at least one day." = "요일을 하나 이상 고르세요.";
 "Choose a time." = "시각을 고르세요.";
+"Enter the minutes as 00 to 59." = "분은 00부터 59까지 입력하세요.";
 "Schedules run at most once an hour." = "예약은 한 시간에 한 번까지 실행됩니다.";
 "Choose a time that has not passed." = "지나지 않은 시각을 고르세요.";
 "Every day at %@" = "매일 %@";

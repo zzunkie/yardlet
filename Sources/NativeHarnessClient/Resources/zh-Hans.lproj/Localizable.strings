@@ -2529,6 +2529,10 @@
 "Every %lld hours" = "每 %lld 小时";
 "At" = "时间";
 "Time" = "时间";
+"Day" = "日";
+"Minute" = "分";
+"Hour" = "时";
+"AM or PM" = "上午/下午";
 "Add time" = "添加时间";
 "Remove time" = "移除时间";
 "Weekdays" = "工作日";
@@ -2556,6 +2560,7 @@
 "Choose the task to continue." = "请选择要继续的任务。";
 "Choose at least one day." = "请至少选择一天。";
 "Choose a time." = "请选择一个时间。";
+"Enter the minutes as 00 to 59." = "请输入 00 到 59 之间的分钟数。";
 "Schedules run at most once an hour." = "定时任务每小时最多运行一次。";
 "Choose a time that has not passed." = "请选择一个尚未过去的时间。";
 "Every day at %@" = "每天 %@";
