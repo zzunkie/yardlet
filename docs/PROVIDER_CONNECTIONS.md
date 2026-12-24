@@ -170,6 +170,15 @@ runtime it last started with, as a record only: it is not run and does not becom
 (docs/NATIVE_SESSION_STORAGE.md, "Runtime paths"). Choosing a runtime with Choose…
 under Runtime and connection details checks the accounts again with `restart`.
 
+Claude Code's Bypass permissions still has a safety check: the CLI holds a shell command that removes a top-level
+folder, or one it cannot read well enough to rule that out (such as zsh's `${(f)NAME}`). For the Claude app, which it
+knows by `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, it refuses such a command at once and tells Claude how to go on. Any
+other client gets a `can_use_tool` request, which would leave a task that asks nothing waiting for the person. In the
+bypass, Yardlet refuses it the same way (`ClaudeProtocol.bypassRefusal`): a request with `classifier_approvable` false,
+the reason type `safetyCheck` or `subcommandResults`, and no `matched_ask_rule`. It never allows one, and keeps its own
+entrypoint. A command that one of the person's own `ask` rules names still shows its card, as do all requests in the
+other modes.
+
 Switching accounts rechecks the binding and task state, closes that handle and resumes with the same provider session
 ID. Other tasks' handles and drafts stay. A closed ACP transport is not reused.
 
