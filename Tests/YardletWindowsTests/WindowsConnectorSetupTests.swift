@@ -214,6 +214,31 @@ final class WindowsConnectorSetupTests: XCTestCase {
         }
     }
 
+    func testATileSaysHowFarAServiceIs() throws {
+        func tile(_ id: String, in center: ConnectorCenter) throws -> ConnectorSetupTile {
+            try XCTUnwrap(ConnectorSetupTile.all(in: center).first { $0.id == id })
+        }
+        for tile in ConnectorSetupTile.all(in: center()) {
+            XCTAssertEqual([tile.status, tile.action], [L10n.string("Not set up"), L10n.string("Set up…")], tile.id)
+        }
+        let app = "123-abc.apps.googleusercontent.com"
+        XCTAssertEqual(try tile("gmail", in: center(googleClient: app)).status, L10n.string("App saved · no account yet"))
+
+        let waiting = try record(.gmail, account: "dana@example.com", status: .signInRequired)
+        let gmail = try tile("gmail", in: center([waiting], googleClient: app))
+        XCTAssertEqual(gmail.status, L10n.format("%lld Google accounts", Int64(1)))
+        XCTAssertFalse(gmail.isDone)
+        let connected = try record(.gmail, account: "dana@example.com", status: .connected)
+        let done = try tile("gmail", in: center([connected], googleClient: app))
+        XCTAssertEqual([done.isDone, try tile("outlook-mail", in: center([connected], googleClient: app)).isDone], [true, false])
+        XCTAssertEqual(done.action, L10n.string("Open"))
+
+        let outlook = try record(.outlookMail, account: "dana@example.com", status: .connected)
+        XCTAssertFalse(try tile("outlook-mail", in: center([outlook])).isDone, "Nothing can sign in without the app")
+        let microsoft = MicrosoftOAuth.App(clientID: "11111111-2222-3333-4444-555555555555", tenant: nil)
+        XCTAssertTrue(try tile("outlook-mail", in: center([outlook], microsoftApp: microsoft)).isDone)
+    }
+
     func testTheWordsNameThisComputerAndNotAKeychain() {
         let words = [AppStoreConnectWords.intro, AppStoreConnectWords.connecting, AppStoreConnectWords.trashAdvice]
             + ConnectorSetupAssistant.zoom(opened: [], products: [], clientEntered: false, connected: false).steps.compactMap(\.detail)

@@ -288,6 +288,37 @@ final class WindowsMailboxTests: XCTestCase {
         XCTAssertNil(window.composition)
     }
 
+    func testAMessageOnItsWayIsNeitherReplacedNorThrownAway() async throws {
+        let transport = WritingMailbox()
+        let center = await center([(first, transport)])
+        let window = MailWindowState()
+        window.undoWindow = .seconds(60)
+        window.write(.new, account: first, center: center)
+        window.composition?.subject = "Lunch"
+        window.send(in: center)
+        XCTAssertFalse(window.isLeaving)
+        XCTAssertEqual(window.writingFailure, L10n.string("Add at least one recipient."))
+
+        window.composition?.to = "jun@example.org"
+        window.send(in: center)
+        XCTAssertTrue(window.isLeaving)
+        XCTAssertNil(window.writingFailure)
+        let leaving = try XCTUnwrap(window.composition)
+        window.write(.new, account: first, center: center)
+        window.close(in: center)
+        window.discard(in: center)
+        XCTAssertEqual(window.composition, leaving)
+        XCTAssertTrue(window.isLeaving)
+
+        window.undoSend()
+        XCTAssertFalse(window.isLeaving)
+        XCTAssertEqual(window.composition, leaving)
+        window.discard(in: center)
+        XCTAssertNil(window.composition)
+        let sent = await transport.sent
+        XCTAssertEqual(sent, [])
+    }
+
     func testQuittingHoldsBackAMessageInItsUndoTime() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: folder) }

@@ -29,6 +29,16 @@ final class WindowsUpdateWaitTests: XCTestCase {
         XCTAssertEqual(source.applied, [.whileWatched])
     }
 
+    func testOnlyAGitHubRepositoryIsReadThroughGitHub() {
+        for feed in ["https://github.com/owner/app", "https://github.com/owner/app/"] {
+            XCTAssertTrue(VelopackManager.isGitHubRepository(feed), feed)
+        }
+        for feed in ["http://github.com/owner/app", "https://github.com/owner", "https://github.com/owner/app/releases",
+                     "https://github.com.example.test/owner/app", "https://example.test/owner/app", #"C:\updates\app"#, ""] {
+            XCTAssertFalse(VelopackManager.isGitHubRepository(feed), feed)
+        }
+    }
+
     func testRestartsOnceNoTaskHasRunForAWhile() async {
         let updater = WindowsUpdater(manager: Source(), log: { _ in })
         _ = await updater.check()

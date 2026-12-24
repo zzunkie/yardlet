@@ -75,6 +75,23 @@ final class WindowsTaskWorktreeTests: XCTestCase {
         XCTAssertTrue(exists(worktree.workspaceURL.appending(path: "main.txt")))
     }
 
+    func testAWorktreeOfABareRepositoryIsRemovedWhereGitWantsItNamed() async throws {
+        _ = try repository(named: "shop")
+        let bare = root.appending(path: "shop.git", directoryHint: .isDirectory)
+        try git(["clone", "-q", "--bare", "shop", "shop.git"], in: root)
+        try git(["worktree", "add", "-q", "../main", "main"], in: bare)
+        let explicit = ["GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.bareRepository", "GIT_CONFIG_VALUE_0": "explicit"]
+        let service = TaskWorktreeService(
+            layout: TaskWorktreeLayout(rootURL: root.appending(path: "worktrees", directoryHint: .isDirectory)),
+            environment: Self.environment.merging(explicit) { $1 })
+        let main = root.appending(path: "main", directoryHint: .isDirectory)
+        let worktree = try await service.create(from: main, prompt: "Fix the login")
+        XCTAssertTrue(exists(worktree.worktreeURL))
+        let removed = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+        XCTAssertEqual(removed, .removed)
+        XCTAssertFalse(exists(worktree.worktreeURL))
+    }
+
     func testUnsavedWorkKeepsTheWorktree() async throws {
         let repository = try repository()
         let worktree = try await service.create(from: repository, prompt: "Unsaved")

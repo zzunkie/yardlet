@@ -149,6 +149,33 @@ final class WindowsSidePanelTests: XCTestCase {
     }
 
     @MainActor
+    func testABrowserTabIsNamedByItsOwnPageAndOpensTheNextBesideIt() throws {
+        let workspace = TaskWorkspaceState()
+        let first = try XCTUnwrap(workspace.openBrowserTab(address: "https://first.test/"))
+        let second = try XCTUnwrap(workspace.openBrowserTab(address: "https://second.test/a"))
+        func item(_ key: UUID) -> SidePanelStrip.Item? {
+            BrowserTabCommands.item(TaskSurfaceNavigationProjection.browserTabID(key), isShown: key == second, in: workspace)
+        }
+        let shown = try XCTUnwrap(item(second))
+        XCTAssertEqual(shown.tab.id, TaskSurfaceNavigationProjection.browserTabID(second))
+        XCTAssertEqual(shown.page, .init(key: second, address: "https://second.test/a", isOpen: false))
+        XCTAssertTrue(shown.isShown)
+        XCTAssertEqual(item(first)?.page?.address, "https://first.test/")
+        XCTAssertNil(BrowserTabCommands.item(second.uuidString, isShown: true, in: workspace))
+
+        XCTAssertTrue(BrowserTabCommands.perform(.duplicate, on: first, in: workspace))
+        let keys = TaskSurfaceNavigationProjection.browserKeys(in: workspace.panels)
+        XCTAssertEqual(keys.count, 3)
+        XCTAssertEqual([keys.first, keys.last], [first, second])
+        XCTAssertEqual(keys.dropFirst().first.flatMap(item)?.page?.address, "https://first.test/")
+        for _ in keys.count..<BrowserHostClient.maxTabsPerSession {
+            XCTAssertTrue(BrowserTabCommands.perform(.newToTheRight, on: second, in: workspace))
+        }
+        XCTAssertFalse(BrowserTabCommands.perform(.newToTheRight, on: second, in: workspace))
+        XCTAssertFalse(BrowserTabCommands.perform(.duplicate, on: second, in: workspace))
+    }
+
+    @MainActor
     func testTheOtherTasksAreOfferedButNotThePanelsOwn() {
         let tasks = (1...3).map { index in
             SessionRecord(harness: index == 2 ? .claudeCode : .codex, workspaceURL: URL(filePath: "C:/work/app"),
