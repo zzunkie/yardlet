@@ -193,6 +193,18 @@ enum FilePreviews {
         return scroller
     }
 
+    static func menu(for file: URL) -> MenuFlyout {
+        let menu = MenuFlyout()
+        for (title, action) in outside(file) { menu.items.append(TaskActions.item(title, action: action)) }
+        return menu
+    }
+
+    static func outside(_ file: URL) -> [(title: String, action: @MainActor () -> Void)] {
+        [(L10n.string("Open in its app"), { WindowsFileExplorer.open(file) }),
+         (L10n.string("Show in File Explorer"), { WindowsFileExplorer.reveal(file) }),
+         (L10n.string("Copy path"), { ConversationStyle.copy(ConversationLinkMenu.copiedPath(file)) })]
+    }
+
     static func elsewhere(_ url: URL, openPage: (@MainActor (URL) -> Void)?) -> StackPanel {
         var buttons: [UIElement] = []
         if let openPage {

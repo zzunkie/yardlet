@@ -196,7 +196,17 @@ final class RemoteHostArchivePane {
         try? AutomationProperties.setName(unarchive, L10n.format("Unarchive %@", row.title))
         try? Grid.setColumn(unarchive, 2)
         grid.children.append(unarchive)
+        grid.background = SidebarStyle.clear
+        SidePanelParts.offerMenu(on: grid) { [weak self] in self?.menu(for: record) }
         return Line(row: row, view: grid, unarchive: unarchive)
+    }
+
+    private func menu(for record: ArchivedSessionRecord) -> MenuFlyout {
+        let menu = MenuFlyout()
+        let restore = TaskActions.item(L10n.string("Unarchive")) { [weak self] in self?.restore(record) }
+        restore.isEnabled = lines[record.id]?.unarchive.isEnabled == true
+        menu.items.append(restore)
+        return menu
     }
 
     private func restore(_ record: ArchivedSessionRecord) {

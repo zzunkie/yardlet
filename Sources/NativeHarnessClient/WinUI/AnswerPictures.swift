@@ -314,11 +314,7 @@ final class AnswerPictures {
         ImageActions.add(to: menu, name: picture.name, root: root) { await picture.originalData() }
         guard let file = picture.file else { return menu }
         menu.items.append(MenuFlyoutSeparator())
-        let rest: [(String, @MainActor () -> Void)] = [
-            (L10n.string("Open in its app"), { WindowsFileExplorer.open(file) }),
-            (L10n.string("Show in File Explorer"), { WindowsFileExplorer.reveal(file) }),
-            (L10n.string("Copy path"), { ConversationStyle.copy(ConversationLinkMenu.copiedPath(file)) })]
-        for (title, action) in rest { menu.items.append(TaskActions.item(title, action: action)) }
+        for (title, action) in FilePreviews.outside(file) { menu.items.append(TaskActions.item(title, action: action)) }
         return menu
     }
 

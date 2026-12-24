@@ -62,7 +62,9 @@ final class PDFPages {
                 place.child = unavailable()
                 return
             }
-            place.child = pages.scroller(name: name)
+            let scroller = pages.scroller(name: name)
+            SidePanelParts.offerMenu(on: scroller) { FilePreviews.menu(for: url) }
+            place.child = scroller
             QAEventLog.shared.write("files pdf: \(pages.aspects.count) pages")
         }
         return place
@@ -111,10 +113,12 @@ final class PDFPages {
         stack.spacing = PDFPagePlaces.spacing
         let margin = PDFPagePlaces.margin
         stack.padding = Thickness(left: margin, top: margin, right: margin, bottom: margin)
+        stack.background = ConversationStyle.clear.brush
         for page in pages { stack.children.append(page) }
         let scroller = ScrollViewer()
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
+        scroller.isTabStop = true
         scroller.content = stack
         try? AutomationProperties.setName(scroller, name)
         scroller.sizeChanged.addHandler { sender, _ in

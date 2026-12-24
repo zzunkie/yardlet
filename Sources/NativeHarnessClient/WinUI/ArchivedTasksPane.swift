@@ -167,7 +167,7 @@ final class ArchivedTasksPane {
         guard rows != shownRows else { return }
         shownRows = rows
         list.empty()
-        list.fill(rows.map { (key: $0.record.id.uuidString, item: Self.item($0)) })
+        list.fill(rows.map { (key: $0.record.id.uuidString, item: item($0)) })
         list.choose(reading?.record.id.uuidString)
     }
 
@@ -182,7 +182,7 @@ final class ArchivedTasksPane {
         }
     }
 
-    private static func item(_ row: Row) -> SidebarItem {
+    private func item(_ row: Row) -> SidebarItem {
         let session = row.record.session
         let grid = Grid()
         grid.height = 44
@@ -204,7 +204,21 @@ final class ArchivedTasksPane {
         grid.children.append(words)
         item.content = grid
         try? AutomationProperties.setName(item, "\(session.title), \(session.harness.displayName)")
+        SidePanelParts.offerMenu(on: item) { [weak self] in self?.menu(for: row.record) }
         return SidebarItem(view: item, plate: plate)
+    }
+
+    private func menu(for record: ArchivedSessionRecord) -> MenuFlyout {
+        let menu = MenuFlyout()
+        menu.items.append(TaskActions.item(L10n.string("Open")) { [weak self] in
+            let key = record.id.uuidString
+            self?.open(key)
+            self?.list.choose(key)
+        })
+        let restore = TaskActions.item(L10n.string("Unarchive")) { [weak self] in self?.restore(record) }
+        restore.isEnabled = !model.unarchivingSessionIDs.contains(record.id)
+        menu.items.append(restore)
+        return menu
     }
 
     private func open(_ key: String) {
@@ -271,7 +285,7 @@ final class ArchivedTasksPane {
     }
 
     private func restore(_ record: ArchivedSessionRecord) {
-        unarchive.isEnabled = false
+        if reading?.record.id == record.id { unarchive.isEnabled = false }
         log.write("unarchive: \(record.session.title)")
         Task {
             await model.unarchive(record)
