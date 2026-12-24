@@ -43,6 +43,11 @@ final class SettingsPane {
         set { general.onTrayPreferenceChange = newValue }
     }
 
+    var onOfferUpdate: () -> Void {
+        get { general.onOfferUpdate }
+        set { general.onOfferUpdate = newValue }
+    }
+
     init(model: AppModel, directory: RemoteHostDirectory, signIn: HarnessSignIn, updater: WindowsUpdater?,
          log: QAEventLog, windowHandle: @escaping @MainActor () -> UInt64, chosenHarness: @escaping @MainActor () -> HarnessKind?) {
         self.log = log
@@ -224,6 +229,7 @@ final class SettingsPane {
 final class GeneralSettings {
     let view = StackPanel()
     var onTrayPreferenceChange: () -> Void = {}
+    var onOfferUpdate: () -> Void = {}
     private let trayToggle = SettingsGroup.toggle(named: YardletSetting.showInMenuBar.title)
     private let activeCountToggle = SettingsGroup.toggle(named: YardletSetting.anonymousActiveCounts.title)
     private let updateToggle = SettingsGroup.toggle(named: YardletSetting.checkForUpdates.title)
@@ -266,9 +272,7 @@ final class GeneralSettings {
         let activeCounts = SettingsGroup.row(title: YardletSetting.anonymousActiveCounts.title,
                                              description: YardletSetting.anonymousActiveCounts.detail,
                                              control: activeCountToggle).row
-        checkButton.content = L10n.string("Check for Updates")
-        try? AutomationProperties.setName(checkButton, L10n.string("Check for Updates"))
-        checkButton.click.addHandler { [weak self] _, _ in self?.check() }
+        checkButton.click.addHandler { [weak self] _, _ in self?.press() }
         let version = updater.map { L10n.format("Version %@", $0.currentVersion) } ?? YardletProduct.name
         let (row, line) = SettingsGroup.row(title: version, description: Self.updateText(updater),
                                            control: updater == nil ? nil : checkButton)
@@ -306,6 +310,7 @@ final class GeneralSettings {
         view.children.append(tasks.view)
         view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.terminal.title))
         view.children.append(terminal.view)
+        followUpdates()
     }
 
     var places: [String: FrameworkElement] {
@@ -333,17 +338,39 @@ final class GeneralSettings {
         for rows in [beside, tasks, terminal] { rows.refresh() }
         if let updater, updateToggle.isOn != updater.checksAutomatically {
             updateToggle.isOn = updater.checksAutomatically
-        } else if updater?.downloaded != nil {
-            describeUpdates()
         }
     }
 
+    private func followUpdates() {
+        _ = withObservationTracking { updater?.line } onChange: { [weak self] in
+            Task { @MainActor in self?.followUpdates() }
+        }
+        describeUpdates()
+    }
+
     private func describeUpdates() {
-        if !isChecking { updateLine.text = Self.updateText(updater) }
+        guard !isChecking else { return }
+        updateLine.text = Self.updateText(updater)
+        let title = switch updater?.line {
+        case .waiting: YardletUpdateMenu.cancelWaiting.title
+        case let .ready(build): MenuBarMenu.UpdateLine.ready(build: build).title
+        case nil: L10n.string("Check for Updates")
+        }
+        checkButton.content = title
+        try? AutomationProperties.setName(checkButton, title)
+    }
+
+    private func press() {
+        switch updater?.line {
+        case .waiting: updater?.stopWaiting()
+        case .ready: onOfferUpdate()
+        case nil: check()
+        }
     }
 
     private static func updateText(_ updater: WindowsUpdater?) -> String {
         guard let updater else { return L10n.string("This copy of Yardlet was not installed, so it does not update itself.") }
+        if updater.isWaiting, let help = updater.line?.help { return help }
         if let downloaded = updater.downloaded {
             return L10n.format("Version %@ is ready and installs when Yardlet quits.", downloaded)
         }
@@ -362,10 +389,10 @@ final class GeneralSettings {
             let outcome = await updater.check()
             isChecking = false
             checkButton.isEnabled = true
+            describeUpdates()
             switch outcome {
             case .none: updateLine.text = L10n.string("Up to date")
-            case let .downloaded(version):
-                updateLine.text = L10n.format("Version %@ is ready and installs when Yardlet quits.", version)
+            case .downloaded: break
             case let .failed(reason): updateLine.text = L10n.format("Couldn't check for updates: %@", reason)
             }
         }

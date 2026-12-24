@@ -6,6 +6,7 @@ enum WindowsTrayMenu {
         case openApp
         case newTask
         case letScreenLock
+        case installUpdate
         case quit
         case openTask(Foundation.UUID)
         case openRemoteTask(RemoteTaskReveal)
@@ -37,9 +38,11 @@ enum WindowsTrayMenu {
         entries += [
             .command(L10n.string("New task"), .newTask), .separator,
             .command(L10n.format("Open %@", YardletProduct.name), .openApp), .separator,
-            .command(L10n.format("Quit %@", YardletProduct.name), .quit),
         ]
-        return entries
+        if let update = menu.update {
+            entries.append(update == .waiting ? .label(update.title) : .command(update.title, .installUpdate))
+        }
+        return entries + [.command(L10n.format("Quit %@", YardletProduct.name), .quit)]
     }
 
     private static func task(_ row: MenuBarMenu.TaskRow) -> Entry {
@@ -58,15 +61,17 @@ final class WindowsTrayIcon {
         var newTask: @MainActor () -> Void
         var openTask: @MainActor (Foundation.UUID) -> Void
         var openRemoteTask: @MainActor (RemoteTaskReveal) -> Void
+        var installUpdate: @MainActor () -> Void
         var quit: @MainActor () -> Void
 
-        static func routing(to model: AppModel, quit: @escaping @MainActor () -> Void) -> Actions {
+        static func routing(to model: AppModel, installUpdate: @escaping @MainActor () -> Void,
+                            quit: @escaping @MainActor () -> Void) -> Actions {
             Actions(
                 openApp: { [weak model] in model?.bringForwardFromMenuBar() },
                 newTask: { [weak model] in model?.showNewTaskFromMenuBar() },
                 openTask: { [weak model] id in Task { await model?.openTaskFromMenuBar(id) } },
                 openRemoteTask: { [weak model] remote in Task { await model?.openRemoteTaskFromMenuBar(remote) } },
-                quit: quit)
+                installUpdate: installUpdate, quit: quit)
         }
     }
 
@@ -116,9 +121,15 @@ final class WindowsTrayIcon {
         Self.current = self
     }
 
-    static func live(model: AppModel, quit: @escaping @MainActor () -> Void) -> WindowsTrayIcon {
-        WindowsTrayIcon(content: { [weak model] in model?.menuBarMenu() ?? .empty },
-                        actions: .routing(to: model, quit: quit),
+    static func live(model: AppModel, update: @escaping @MainActor () -> MenuBarMenu.UpdateLine? = { nil },
+                     installUpdate: @escaping @MainActor () -> Void = {},
+                     quit: @escaping @MainActor () -> Void) -> WindowsTrayIcon {
+        WindowsTrayIcon(content: { [weak model] in
+                            var menu = model?.menuBarMenu() ?? .empty
+                            menu.update = update()
+                            return menu
+                        },
+                        actions: .routing(to: model, installUpdate: installUpdate, quit: quit),
                         checkUsage: { [weak model] in await model?.checkUsageAccounts() })
     }
 
@@ -250,6 +261,10 @@ final class WindowsTrayIcon {
         case .letScreenLock:
             log.write("tray: let the screen lock")
             defaults.set(false, forKey: KeepScreenAwakePreference.key)
+        case .installUpdate:
+            log.write("tray: install the update")
+            let install = actions.installUpdate
+            Task { @MainActor in install() }
         case .quit:
             log.write("tray: quit")
             let quit = actions.quit
@@ -282,7 +297,7 @@ final class WindowsTrayIcon {
                 case .openApp: id = Self.openCommand
                 case .newTask: id = Self.newTaskCommand
                 case .quit: id = Self.quitCommand
-                case .openTask, .openRemoteTask, .letScreenLock:
+                case .openTask, .openRemoteTask, .letScreenLock, .installUpdate:
                     id = next
                     next += 1
                     commands[id] = command

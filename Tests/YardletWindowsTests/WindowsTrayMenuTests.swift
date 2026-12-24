@@ -36,6 +36,16 @@ final class WindowsTrayMenuTests: XCTestCase {
         XCTAssertEqual(WindowsTrayMenu.entries(for: .empty).first, .command(L10n.string("New task"), .newTask))
     }
 
+    func testADownloadedUpdateIsOfferedAboveQuit() {
+        var menu = MenuBarMenu.empty
+        menu.update = .ready(build: "1.1.0")
+        let quit = WindowsTrayMenu.Entry.command(L10n.format("Quit %@", YardletProduct.name), .quit)
+        XCTAssertEqual(Array(WindowsTrayMenu.entries(for: menu).suffix(2)),
+                       [.command(L10n.string("Restart to update"), .installUpdate), quit])
+        menu.update = .waiting
+        XCTAssertEqual(Array(WindowsTrayMenu.entries(for: menu).suffix(2)), [.label(L10n.string("Waiting to Update")), quit])
+    }
+
     func testTheScreenBeingKeptOnIsSaidFirstWithAWayToTurnItOff() {
         var menu = MenuBarMenu.empty
         menu.keepsScreenAwake = true

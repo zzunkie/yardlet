@@ -92,6 +92,7 @@ final class MainWindow {
     private var isSeen = true
     private var hasSavedForQuit = false
     var onTrayPreferenceChange: () -> Void = {}
+    var onOfferUpdate: () -> Void = {}
 
     init(model: AppModel, directory: RemoteHostDirectory, updater: WindowsUpdater? = nil) {
         self.model = model
@@ -786,11 +787,11 @@ final class MainWindow {
         SidebarAccountSource(menu: { [model, updater] in
             SidebarAccountMenu.make(
                 settingsSections: SettingsPane.sections(model: model), usage: model.connections.usageLines(),
-                usageToday: model.tokenUsage.todayLine,
-                checksForUpdates: true, refreshing: model.isFollowingSessionLists
+                usageToday: model.tokenUsage.todayLine, updateIsWaiting: updater?.isWaiting ?? false,
+                checksForUpdates: updater?.downloaded == nil, refreshing: model.isFollowingSessionLists
             ).offering { destination in
                 switch destination {
-                case .checkForUpdates: updater != nil
+                case .checkForUpdates, .installUpdate: updater != nil
                 default: true
                 }
             }
@@ -805,6 +806,7 @@ final class MainWindow {
             }
             FeedbackDialog.open(.feedback(surface: surface), from: self.root)
         },
+        update: { [updater] in updater?.line },
         onSelect: { [weak self] in self?.open($0) })
     }
 
@@ -824,7 +826,9 @@ final class MainWindow {
             showSettings()
             settings?.checkForUpdates()
         case .taskResourceUsage: showResourceUsage()
-        case .installUpdate, .updateWaiting, .cancelUpdateWait: break
+        case .installUpdate: onOfferUpdate()
+        case .updateWaiting: break
+        case .cancelUpdateWait: updater?.stopWaiting()
         }
     }
 
@@ -1517,6 +1521,7 @@ final class MainWindow {
         pane.onOpenHost = { [weak self] hostID in self?.openHost(hostID) }
         pane.onRemoveHost = { [weak self] hostID in self?.forgetHost(hostID) }
         pane.onTrayPreferenceChange = { [weak self] in self?.onTrayPreferenceChange() }
+        pane.onOfferUpdate = { [weak self] in self?.onOfferUpdate() }
         settings = pane
         return pane
     }

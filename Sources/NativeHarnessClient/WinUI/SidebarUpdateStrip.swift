@@ -1,0 +1,71 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+
+@MainActor
+final class SidebarUpdateStrip {
+    private static let height = 32.0
+    let view = Border()
+    private let read: () -> MenuBarMenu.UpdateLine?
+    private let onRestart: () -> Void
+    private var shown: MenuBarMenu.UpdateLine?
+
+    init(read: @escaping () -> MenuBarMenu.UpdateLine?, onRestart: @escaping () -> Void) {
+        self.read = read
+        self.onRestart = onRestart
+        view.margin = Thickness(left: SidebarStyle.rowInset, top: 2, right: SidebarStyle.rowInset, bottom: 0)
+        view.height = Self.height
+        view.cornerRadius = ConversationStyle.corners(SidebarStyle.rowCornerRadius)
+        view.background = WindowsTheme.hoverFill.brush
+        view.visibility = .collapsed
+        follow()
+    }
+
+    private func follow() {
+        let line = withObservationTracking { read() } onChange: { [weak self] in
+            Task { @MainActor in self?.follow() }
+        }
+        guard line != shown else { return }
+        shown = line
+        view.child = line.map { $0 == .waiting ? waiting($0) : ready($0) }
+        view.visibility = line == nil ? .collapsed : .visible
+    }
+
+    private func waiting(_ line: MenuBarMenu.UpdateLine) -> FrameworkElement {
+        let row = StackPanel()
+        row.orientation = .horizontal
+        row.spacing = 6
+        row.margin = Thickness(left: 10, top: 0, right: 10, bottom: 0)
+        let clock = SidebarStyle.glyph("\u{E823}", size: 11, color: WindowsTheme.tertiaryText)
+        clock.verticalAlignment = .center
+        row.children.append(clock)
+        row.children.append(SidebarStyle.label(line.title, size: SidebarStyle.titleFontSize))
+        try? ToolTipService.setToolTip(view, line.help)
+        return row
+    }
+
+    private func ready(_ line: MenuBarMenu.UpdateLine) -> FrameworkElement {
+        let button = Button()
+        SidebarStyle.stylePlain(button)
+        button.verticalAlignment = .stretch
+        button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
+        let row = Grid()
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
+        let title = SidebarStyle.label(line.title, size: SidebarStyle.titleFontSize, color: WindowsTheme.text, semibold: true)
+        title.textTrimming = .characterEllipsis
+        title.verticalAlignment = .center
+        row.children.append(title)
+        let arrow = SidebarStyle.glyph("\u{E72A}", size: 10, color: WindowsTheme.tertiaryText)
+        arrow.verticalAlignment = .center
+        try? Grid.setColumn(arrow, 1)
+        row.children.append(arrow)
+        button.content = row
+        button.pointerEntered.addHandler { _, _ in arrow.foreground = WindowsTheme.secondaryText.brush }
+        button.pointerExited.addHandler { _, _ in arrow.foreground = WindowsTheme.tertiaryText.brush }
+        try? ToolTipService.setToolTip(view, line.help)
+        try? AutomationProperties.setName(button, line.title)
+        button.click.addHandler { [weak self] _, _ in self?.onRestart() }
+        return button
+    }
+}

@@ -8,6 +8,7 @@ struct SidebarAccountSource {
     var menu: () -> SidebarAccountMenu
     var checkUsage: () async -> Void = {}
     var sendFeedback: (() -> Void)?
+    var update: () -> MenuBarMenu.UpdateLine? = { nil }
     var onSelect: (SidebarAccountMenu.Destination) -> Void
 }
 
@@ -17,7 +18,9 @@ final class SidebarAccountFooter {
     private static let markSize: Double = 20
     private static let markFill = ThemeColor(light: .ink(0.1), dark: .paper(0.1))
 
-    let view = Grid()
+    let view = StackPanel()
+    private let row = Grid()
+    private let strip: SidebarUpdateStrip
     private let source: SidebarAccountSource
     private let account = Button()
     private let feedback = Button()
@@ -26,9 +29,12 @@ final class SidebarAccountFooter {
 
     init(source: SidebarAccountSource) {
         self.source = source
-        view.margin = Thickness(left: SidebarStyle.rowInset, top: 1, right: SidebarStyle.rowInset, bottom: 1)
-        view.columnSpacing = 2
-        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        strip = SidebarUpdateStrip(read: source.update, onRestart: { source.onSelect(.installUpdate) })
+        view.children.append(strip.view)
+        view.children.append(row)
+        row.margin = Thickness(left: SidebarStyle.rowInset, top: 1, right: SidebarStyle.rowInset, bottom: 1)
+        row.columnSpacing = 2
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         makeAccount()
         make(feedback, glyph: ConversationStyle.Glyph.message, name: L10n.string("Send Feedback"), column: 1) { [weak self] in
             self?.source.sendFeedback?()
@@ -48,27 +54,27 @@ final class SidebarAccountFooter {
         SidebarStyle.stylePlain(account)
         account.height = Self.height
         account.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
-        let row = Grid()
-        SidebarStyle.columns(row, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star, SidebarStyle.auto])
-        row.children.append(makeMark())
+        let content = Grid()
+        SidebarStyle.columns(content, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star, SidebarStyle.auto])
+        content.children.append(makeMark())
         let name = SidebarStyle.label(source.identity.name, size: SidebarStyle.titleFontSize)
         name.textTrimming = .characterEllipsis
         name.verticalAlignment = .center
         try? Grid.setColumn(name, 1)
-        row.children.append(name)
+        content.children.append(name)
         let arrows = StackPanel()
         arrows.verticalAlignment = .center
         for code in ["\u{E70E}", "\u{E70D}"] {
             arrows.children.append(SidebarStyle.glyph(code, size: 6, color: WindowsTheme.tertiaryText))
         }
         try? Grid.setColumn(arrows, 2)
-        row.children.append(arrows)
-        account.content = row
+        content.children.append(arrows)
+        account.content = content
         Self.brighten(account) { name.foreground = $0.brush }
         try? ToolTipService.setToolTip(account, source.identity.name)
         try? AutomationProperties.setName(account, L10n.format("Account menu, %@", source.identity.name))
         account.click.addHandler { [weak self] _, _ in self?.open() }
-        view.children.append(account)
+        row.children.append(account)
     }
 
     private func makeMark() -> Border {
@@ -92,7 +98,7 @@ final class SidebarAccountFooter {
     private func make(_ button: Button, glyph: String, name: String, column: Int32, _ action: @escaping @MainActor () -> Void) {
         Self.dress(button, glyph: glyph, name: name, height: Self.height, action)
         try? Grid.setColumn(button, column)
-        view.children.append(button)
+        row.children.append(button)
     }
 
     static func dress(_ button: Button, glyph: String, name: String, height: Double, _ action: @escaping @MainActor () -> Void) {

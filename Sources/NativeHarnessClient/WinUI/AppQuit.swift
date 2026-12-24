@@ -11,6 +11,7 @@ final class AppQuit {
     private enum Stage { case running, asking, leaving, ended }
 
     private let model: AppModel
+    private let updater: WindowsUpdater?
     private let owner: @MainActor () -> FrameworkElement?
     private let log = QAEventLog.shared
     private var stage = Stage.running
@@ -19,8 +20,9 @@ final class AppQuit {
     var onEnd: @MainActor () -> Void = {}
     var isLeaving: Bool { stage == .leaving || stage == .ended }
 
-    init(model: AppModel, owner: @escaping @MainActor () -> FrameworkElement?) {
+    init(model: AppModel, updater: WindowsUpdater?, owner: @escaping @MainActor () -> FrameworkElement?) {
         self.model = model
+        self.updater = updater
         self.owner = owner
     }
 
@@ -30,61 +32,107 @@ final class AppQuit {
     }
 
     func start() {
+        ask({ await $0.askToQuit() }, else: { $0.leave() })
+    }
+
+    func offerUpdate() {
+        guard updater?.line != nil, updater?.isWaiting == false else { return }
+        ask({ await $0.askToUpdate() }, else: { $0.leave(.whileWatched) })
+    }
+
+    private func ask(_ question: @escaping @MainActor (AppQuit) async -> Void, else leave: @MainActor (AppQuit) -> Void) {
         switch stage {
         case .leaving, .ended: return
         case .asking: model.bringForwardFromMenuBar()
         case .running:
-            guard question() != nil else { return leave() }
+            guard !model.activeLocalSessions.isEmpty else { return leave(self) }
             stage = .asking
             model.bringForwardFromMenuBar()
-            Task { [weak self] in await self?.ask() }
+            Task { await question(self) }
         }
     }
 
-    private func question() -> QuitConfirmation? {
-        let active = model.activeLocalSessions
-        guard !active.isEmpty else { return nil }
-        return QuitConfirmation(active: active, continuing: model.tasksContinuingAfterRestart(),
-                                enabledSchedules: model.scheduledTasks.enabledCount)
+    private func askToQuit() async {
+        let answer = await answer(naming: "quit", quitDialog)
+        guard answer == nil || answer == .primary else { return keepOpen() }
+        settle { self.leave() }
     }
 
-    private func ask() async {
-        while let question = question(), let dialog = dialog(asking: question) {
-            guard let operation = try? dialog.showAsync() else {
-                try? await Task.sleep(for: Self.pause)
-                continue
-            }
-            log.write("quit: asked")
-            guard (try? await operation.get()) == .primary else {
-                log.write("quit: kept open")
-                stage = .running
-                return
-            }
-            break
-        }
-        leave()
-    }
-
-    private func dialog(asking question: QuitConfirmation) -> ContentDialog? {
-        guard let owner = owner(), let root = owner.xamlRoot else { return nil }
-        let scroller = ScrollViewer()
-        scroller.maxHeight = Self.tallest
-        scroller.horizontalScrollBarVisibility = .disabled
-        scroller.verticalScrollBarVisibility = .auto
-        scroller.content = ConversationStyle.text(question.message, size: ConversationStyle.calloutSize)
-        let dialog = ContentDialog()
-        dialog.title = question.title
-        dialog.content = scroller
+    private func quitDialog(_ active: [SessionRecord]) -> ContentDialog {
+        let question = QuitConfirmation(active: active, continuing: model.tasksContinuingAfterRestart(),
+                                        enabledSchedules: model.scheduledTasks.enabledCount)
+        let dialog = Self.dialog(question.title, question.message)
         dialog.primaryButtonText = question.quitButton
-        dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = root
-        dialog.requestedTheme = owner.actualTheme
         return dialog
     }
 
-    private func leave() {
+    private func askToUpdate() async {
+        let answer = await answer(naming: "update", updateDialog)
+        guard let answer else { return settle { self.leave(.whileWatched) } }
+        switch answer {
+        case .primary: settle { self.waitForTasks() }
+        case .secondary: settle { self.leave(.whileWatched) }
+        default: keepOpen()
+        }
+    }
+
+    private func updateDialog(_ active: [SessionRecord]) -> ContentDialog {
+        let explanation = YardletUpdateOffer.explanation(active: active, continuing: model.tasksContinuingAfterRestart())
+        let dialog = Self.dialog(YardletUpdateOffer.question(version: updater?.downloaded), explanation)
+        dialog.primaryButtonText = YardletUpdateOffer.waitForTasks.title
+        dialog.secondaryButtonText = YardletUpdateOffer.installNow.title
+        dialog.defaultButton = .primary
+        return dialog
+    }
+
+    private func settle(_ next: @MainActor () -> Void) {
+        guard stage == .asking else { return }
+        stage = .running
+        next()
+    }
+
+    private func keepOpen() {
+        settle { log.write("quit: kept open") }
+    }
+
+    private func waitForTasks() {
+        updater?.waitForTasks(activeTasks: { [weak model] in model?.activeLocalSessions.count ?? 0 },
+                              restart: { [weak self] in self?.leave(.unattended) })
+    }
+
+    private func answer(naming name: String,
+                        _ make: @MainActor ([SessionRecord]) -> ContentDialog) async -> ContentDialogResult? {
+        while case let active = model.activeLocalSessions, !active.isEmpty, let owner = owner(), let root = owner.xamlRoot {
+            let dialog = make(active)
+            dialog.closeButtonText = L10n.string("Cancel")
+            dialog.xamlRoot = root
+            dialog.requestedTheme = owner.actualTheme
+            if let operation = try? dialog.showAsync() {
+                log.write("quit: asked, \(name)")
+                return (try? await operation.get()) ?? ContentDialogResult.none
+            }
+            try? await Task.sleep(for: Self.pause)
+        }
+        return nil
+    }
+
+    private static func dialog(_ title: String, _ message: String) -> ContentDialog {
+        let scroller = ScrollViewer()
+        scroller.maxHeight = tallest
+        scroller.horizontalScrollBarVisibility = .disabled
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.content = ConversationStyle.text(message, size: ConversationStyle.calloutSize)
+        let dialog = ContentDialog()
+        dialog.title = title
+        dialog.content = scroller
+        return dialog
+    }
+
+    private func leave(_ restart: AppUpdateRestart = .none) {
+        guard !isLeaving else { return }
         stage = .leaving
+        updater?.restart = restart
         log.write("quit: leaving")
         onLeave()
         Task {

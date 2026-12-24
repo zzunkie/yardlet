@@ -92,8 +92,11 @@ final class YardletApp: XamlApplication {
             let handle = HWND(bitPattern: UInt(window.windowHandle))
             attention.mainWindow = handle
             attention.onBringForward = { [weak window] in window?.cameForward() }
-            let quit = AppQuit(model: model, owner: { [weak window] in window?.dialogOwner })
-            let tray = WindowsTrayIcon.live(model: model) { [weak quit] in quit?.start() }
+            let quit = AppQuit(model: model, updater: updater, owner: { [weak window] in window?.dialogOwner })
+            let tray = WindowsTrayIcon.live(model: model, update: { [weak updater] in updater?.line },
+                                            installUpdate: { [weak quit] in quit?.offerUpdate() },
+                                            quit: { [weak quit] in quit?.start() })
+            window.onOfferUpdate = { [weak quit] in quit?.offerUpdate() }
             quit.onLeave = { [weak window, weak tray, weak links] in
                 links?.remove()
                 window?.hideForQuit()

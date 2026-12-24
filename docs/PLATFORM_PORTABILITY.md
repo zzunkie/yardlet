@@ -1077,7 +1077,14 @@ and once it quits (Quit Yardlet in its notification area menu, or closing its wi
 the update to Velopack's updater, which waits for the process to
 end and puts the update in place without showing anything or opening the app again. A feed that is a GitHub
 repository's address is read from its newest ten releases, for the `releases.win.json` among their files, so a release
-made for the Mac alone in between does no harm. Velopack checks a download against the SHA-256 the feed lists; nothing
+made for the Mac alone in between does no harm. A downloaded update is offered where the Mac offers its own: a strip above the
+account at the foot of the sidebar (`WinUI/SidebarUpdateStrip.swift`), the account menu, the notification area's menu
+and Settings › General. With no task working, Yardlet restarts right away. Otherwise it asks
+(`YardletUpdateOffer`, `WinUI/AppQuit.swift`): Restart When Tasks Finish waits until no task has run for five seconds
+(`YardletUpdateWaitPolicy`), Install and Restart stops them now. Velopack then opens the new version; it shows its own
+progress only when a person asked for the restart just now. An update nobody asked for still installs the next time
+Yardlet quits. In a debug build in the background test mode, `YARDLET_UPDATE_QA=<version>` stands in for a downloaded
+update. Velopack checks a download against the SHA-256 the feed lists; nothing
 else vouches for it until the files are signed, where the Mac's updates also carry an EdDSA signature that Sparkle
 checks. Settings › General shows the installed version with Check for Updates, which looks at once and downloads
 what it finds in the same way, and says when a downloaded update waits for the app to quit; a build with no feed says
