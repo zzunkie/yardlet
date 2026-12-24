@@ -3015,6 +3015,7 @@
 "Delete all passwords…" = "비밀번호 모두 지우기…";
 "Delete all saved passwords?" = "저장한 비밀번호를 모두 지울까요?";
 "Every saved sign-in and its history is deleted from this Mac." = "저장한 로그인 정보와 사용 기록을 이 Mac에서 모두 지웁니다.";
+"Every saved sign-in and its history is deleted from this PC." = "저장한 로그인 정보와 사용 기록을 이 PC에서 모두 지웁니다.";
 "Delete All" = "모두 지우기";
 "Remove Yardlet's passkey on these sites too" = "이 사이트에서도 Yardlet 패스키를 지우세요";
 "New sign-in" = "새 로그인 정보";
@@ -3025,6 +3026,8 @@
 "show the saved password" = "저장한 비밀번호 보기";
 "Add Secret Field" = "비밀 칸 추가";
 "Field name" = "칸 이름";
+"Separate sites with commas, such as example.com, mail.example.com." = "사이트는 example.com, mail.example.com처럼 쉼표로 구분하세요.";
+"Secret field" = "비밀 칸";
 "show a saved secret field" = "저장한 비밀 칸 보기";
 "Two-factor setup key" = "2단계 인증 설정 키";
 "Setup key or otpauth:// address" = "설정 키 또는 otpauth:// 주소";
@@ -3130,6 +3133,9 @@
 "Other passwords" = "다른 비밀번호";
 "No matching passwords" = "일치하는 비밀번호가 없습니다";
 "No saved passwords" = "저장한 비밀번호가 없습니다";
+"Saved passwords are locked" = "저장한 비밀번호가 잠겨 있습니다";
+"Unlock" = "잠금 해제";
+"Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Yardlet을 시작한 뒤 Windows Hello로 한 번 열면 Yardlet을 종료할 때까지 열려 있습니다.";
 "No site" = "사이트 없음";
 "Passwords for %@" = "%@의 비밀번호";
 "Two-factor codes for %@" = "%@의 인증 코드";

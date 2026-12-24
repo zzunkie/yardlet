@@ -22,6 +22,12 @@ final class WindowsVaultTests: XCTestCase {
         ((try? FileManager.default.contentsOfDirectory(atPath: directory.nativePath)) ?? []).sorted()
     }
 
+    func testSitesMayBeSeparatedByTheCommasOfOtherKeyboards() {
+        var draft = VaultItemDraft(nil)
+        draft.sitesText = "example.com，example.org、 example.net,example.com"
+        XCTAssertEqual(draft.sites(suffixes: .bundled), ["example.com", "example.org", "example.net"])
+    }
+
     func testSecretsComeBackOnlyWithTheSameKey() throws {
         let keys = FakeKeys(), id = UUID()
         let store = WindowsVaultSecretStore(directory: directory, keys: keys)
@@ -181,6 +187,29 @@ final class WindowsVaultTests: XCTestCase {
         XCTAssertEqual(names(), [])
     }
 
+    @MainActor
+    func testWindowsHelloSetUpLaterTurnsTheVaultOn() async throws {
+        let hello = Hello(), defaults = try XCTUnwrap(UserDefaults(suiteName: "yardlet-vault-\(UUID().uuidString)"))
+        let center = VaultCenter(environment: VaultCenter.Environment(
+            secrets: InMemoryVaultSecretStore(), repository: InMemoryVaultRepository(), hmac: WindowsVault.hmac,
+            isAllowedBuild: false, checkBuild: { await hello.answer() }, defaults: defaults))
+        await center.checkAgain()
+        let before = await hello.asked
+        XCTAssertEqual(before, 0)
+        await center.prepare()
+        XCTAssertFalse(center.isAllowedBuild)
+        await center.checkAgain()
+        XCTAssertFalse(center.isAllowedBuild)
+        await hello.setUp()
+        await center.prepare()
+        XCTAssertFalse(center.isAllowedBuild)
+        await center.checkAgain()
+        XCTAssertTrue(center.isAllowedBuild)
+        await center.checkAgain()
+        let asked = await hello.asked
+        XCTAssertEqual(asked, 3)
+    }
+
     func testShowingKeysIsRememberedButNotBelievedWhileClosed() throws {
         let keys = FakeKeys(), store = WindowsVaultSecretStore(directory: directory, keys: keys)
         try store.saveShowsCredentials(true)
@@ -239,6 +268,18 @@ final class WindowsVaultTests: XCTestCase {
         XCTAssertEqual(OneTimeCode.code(for: sha1, at: date, hmac: WindowsVault.hmac), "94287082")
         let sha256 = OneTimeCodeSecret(key: Data("12345678901234567890123456789012".utf8), digits: 8, algorithm: .sha256)
         XCTAssertEqual(OneTimeCode.code(for: sha256, at: date, hmac: WindowsVault.hmac), "46119246")
+    }
+}
+
+private actor Hello {
+    private(set) var asked = 0
+    private var isSetUp = false
+
+    func setUp() { isSetUp = true }
+
+    func answer() -> Bool {
+        asked += 1
+        return isSetUp
     }
 }
 

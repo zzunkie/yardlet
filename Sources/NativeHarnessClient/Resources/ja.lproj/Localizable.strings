@@ -3015,6 +3015,7 @@
 "Delete all passwords…" = "すべてのパスワードを削除…";
 "Delete all saved passwords?" = "保存されているすべてのパスワードを削除しますか？";
 "Every saved sign-in and its history is deleted from this Mac." = "保存済みのすべてのサインイン情報とその履歴がこの Mac から削除されます。";
+"Every saved sign-in and its history is deleted from this PC." = "保存済みのすべてのサインイン情報とその履歴がこの PC から削除されます。";
 "Delete All" = "すべて削除";
 "Remove Yardlet's passkey on these sites too" = "これらのサイトにある Yardlet のパスキーも削除";
 "New sign-in" = "新規サインイン";
@@ -3025,6 +3026,8 @@
 "show the saved password" = "保存済みのパスワードを表示";
 "Add Secret Field" = "シークレットフィールドを追加";
 "Field name" = "フィールド名";
+"Separate sites with commas, such as example.com, mail.example.com." = "サイトは example.com, mail.example.com のようにカンマで区切ってください。";
+"Secret field" = "シークレットフィールド";
 "show a saved secret field" = "保存済みのシークレットフィールドを表示";
 "Two-factor setup key" = "2要素認証のセットアップキー";
 "Setup key or otpauth:// address" = "セットアップキーまたは otpauth:// アドレス";
@@ -3130,6 +3133,9 @@
 "Other passwords" = "その他のパスワード";
 "No matching passwords" = "一致するパスワードがありません";
 "No saved passwords" = "保存済みのパスワードはありません";
+"Saved passwords are locked" = "保存したパスワードはロックされています";
+"Unlock" = "ロックを解除";
+"Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Yardlet の起動後に Windows Hello で一度開くと、Yardlet を終了するまで開いたままです。";
 "No site" = "サイトなし";
 "Passwords for %@" = "%@ のパスワード";
 "Two-factor codes for %@" = "%@ の2要素認証コード";

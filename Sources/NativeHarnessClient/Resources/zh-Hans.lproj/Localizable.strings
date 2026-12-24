@@ -3015,6 +3015,7 @@
 "Delete all passwords…" = "删除所有密码…";
 "Delete all saved passwords?" = "确定要删除所有已保存的密码吗？";
 "Every saved sign-in and its history is deleted from this Mac." = "将从此 Mac 删除所有已保存的登录信息及其历史记录。";
+"Every saved sign-in and its history is deleted from this PC." = "所有已保存的登录信息及其历史记录都会从这台电脑中删除。";
 "Delete All" = "全部删除";
 "Remove Yardlet's passkey on these sites too" = "同时移除这些网站上 Yardlet 的通行密钥";
 "New sign-in" = "新建登录信息";
@@ -3025,6 +3026,8 @@
 "show the saved password" = "显示已保存的密码";
 "Add Secret Field" = "添加机密字段";
 "Field name" = "字段名称";
+"Separate sites with commas, such as example.com, mail.example.com." = "请用逗号分隔网站，例如 example.com, mail.example.com。";
+"Secret field" = "机密字段";
 "show a saved secret field" = "显示已保存的机密字段";
 "Two-factor setup key" = "双重认证设置密钥";
 "Setup key or otpauth:// address" = "设置密钥或 otpauth:// 地址";
@@ -3130,6 +3133,9 @@
 "Other passwords" = "其他密码";
 "No matching passwords" = "没有匹配的密码";
 "No saved passwords" = "没有已保存的密码";
+"Saved passwords are locked" = "已保存的密码处于锁定状态";
+"Unlock" = "解锁";
+"Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Yardlet 启动后用 Windows Hello 打开一次，之后会一直保持打开，直到退出 Yardlet。";
 "No site" = "无网站";
 "Passwords for %@" = "%@ 的密码";
 "Two-factor codes for %@" = "%@ 的双重认证验证码";

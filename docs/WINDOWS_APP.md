@@ -137,6 +137,6 @@ AltGr are never taken as shortcuts.
 - Computer Use, and the iOS simulator and Android panel
 - Keeping tasks working with the lid closed
 - Connectors for the Mac's own calendars, reminders and contacts, and for Xcode
-- Passwords: saved sign-ins, passkeys and one-time codes, and filling them in
+- Signing in with a saved passkey
 - MCP Code Mode, and **Send now in Antigravity tasks**
 - Markdown shown styled while it is typed

@@ -160,7 +160,7 @@ struct VaultSettingsView: View {
     private var switchCard: some View {
         SettingsGroup {
             SettingsRow(title: YardletSetting.passwordManager.title, detail: YardletSetting.passwordManager.detail,
-                        notes: vault.isAllowedBuild ? [] : [L10n.string("Available in team-signed builds of Yardlet.")],
+                        notes: vault.isAllowedBuild ? [] : [HostWords.passwordsUnavailable],
                         anchor: YardletSetting.passwordManager.id) {
                 Toggle(YardletSetting.passwordManager.title, isOn: Binding(
                     get: { vault.isAllowedBuild && vault.isEnabled }, set: { vault.isEnabled = $0 }))
@@ -314,7 +314,7 @@ struct VaultSettingsView: View {
         for item in codes {
             guard let site = siteToLink(item) else { continue }
             if await vault.link(item.id, to: site) == nil {
-                linkFailure = L10n.string("Yardlet could not read this sign-in from the keychain.")
+                linkFailure = HostWords.passwordUnreadable
             } else {
                 linkSites[item.id] = nil
             }
@@ -511,7 +511,7 @@ private struct VaultItemRow: View {
     }
 
     private var detail: String {
-        [item.sites.joined(separator: ", "), item.kindsTitle].filter { !$0.isEmpty }.joined(separator: " · ")
+        item.sitesAndKinds
     }
 
     private var lastUsed: String {

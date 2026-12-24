@@ -46,6 +46,7 @@ enum SettingsStyle {
         case .browser: "\u{E774}"
         case .instructions: "\u{E8E4}"
         case .remote: "\u{E703}"
+        case .vault: "\u{E8D7}"
         default: "\u{E713}"
         }
     }
@@ -355,7 +356,11 @@ enum WindowsSettingsSearch {
     static let windowsNotifications = "windows_notifications"
     static let externalAgents = "external_agents_windows"
 
-    static let pageItems = SettingsSearch.pageItems + [
+    static let passwordFiles = ["Import from Another Browser…", "Import File…", "Import QR Code…", "Export"]
+
+    static let pageItems = SettingsSearch.pageItems.filter { item in
+        !passwordFiles.contains { item.id == "item:\(SettingsSearch.Anchor.importLogins):\($0)" }
+    } + [
         .pageItem(appVersion, in: .general, title: "Check for Updates", keywords: YardletSetting.checkForUpdates.keywords),
         .pageItem(connectToMac, in: .remote, title: "Connect to another computer",
                   keywords: "another computer, connection link, paired Macs"),

@@ -142,7 +142,8 @@ only the person can bring back.
 - "Every time" and showing a saved password ask with Windows Hello's own question (`UserConsentVerifier`), which names the
   reason. It belongs to the Yardlet window in front, or else to the main window. Yardlet lets it come to the front only
   while Yardlet is there itself. "While unlocked" ends when the PC locks or sleeps.
-- Where Windows Hello isn't set up, the vault stays off and Settings says so.
+- Where Windows Hello isn't set up, the vault stays off and Settings says so. The Passwords page asks again when it is
+  shown and when the person comes back to it.
 - Setting Windows Hello up again (a new PIN after a reset) makes a new key: the saved passwords can't be opened any more,
   and Settings says that they have to be deleted. An encrypted backup is the way back. Once no sign-in is left, the next
   password that is saved starts over with a new key.

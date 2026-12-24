@@ -3116,6 +3116,7 @@
 "Delete all passwords…" = "Delete all passwords…";
 "Delete all saved passwords?" = "Delete all saved passwords?";
 "Every saved sign-in and its history is deleted from this Mac." = "Every saved sign-in and its history is deleted from this Mac.";
+"Every saved sign-in and its history is deleted from this PC." = "Every saved sign-in and its history is deleted from this PC.";
 "Delete All" = "Delete All";
 "Remove Yardlet's passkey on these sites too" = "Remove Yardlet's passkey on these sites too";
 "New sign-in" = "New sign-in";
@@ -3126,6 +3127,8 @@
 "show the saved password" = "show the saved password";
 "Add Secret Field" = "Add Secret Field";
 "Field name" = "Field name";
+"Separate sites with commas, such as example.com, mail.example.com." = "Separate sites with commas, such as example.com, mail.example.com.";
+"Secret field" = "Secret field";
 "show a saved secret field" = "show a saved secret field";
 "Two-factor setup key" = "Two-factor setup key";
 "Setup key or otpauth:// address" = "Setup key or otpauth:// address";
@@ -3239,6 +3242,9 @@
 "Other passwords" = "Other passwords";
 "No matching passwords" = "No matching passwords";
 "No saved passwords" = "No saved passwords";
+"Saved passwords are locked" = "Saved passwords are locked";
+"Unlock" = "Unlock";
+"Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits.";
 "No site" = "No site";
 "Passwords for %@" = "Passwords for %@";
 "Two-factor codes for %@" = "Two-factor codes for %@";

@@ -278,6 +278,7 @@ final class VaultCenter: ObservableObject {
     static let enabledKey = "Yardlet.vault.enabled"
     static let walletEnabledKey = "Yardlet.vault.wallet.enabled"
     static let didChangeNotification = Notification.Name("Yardlet.VaultCenter.didChange")
+    static let itemsDidChangeNotification = Notification.Name("Yardlet.VaultCenter.itemsDidChange")
 
     private var visibilityRequest: UUID?
     private var lockGeneration = UUID()
@@ -309,13 +310,16 @@ final class VaultCenter: ObservableObject {
     }
 
     private var environment: Environment
-    @Published private(set) var items: [VaultItem]
+    @Published private(set) var items: [VaultItem] {
+        didSet { NotificationCenter.default.post(name: Self.itemsDidChangeNotification, object: self) }
+    }
     @Published var isEnabled: Bool {
         didSet {
             guard isEnabled != oldValue else { return }
             environment.defaults.set(isEnabled, forKey: Self.enabledKey)
             if !isEnabled { lock(); onTurnedOff?() }
             onToolsChanged?()
+            NotificationCenter.default.post(name: Self.itemsDidChangeNotification, object: self)
         }
     }
     @Published var isWalletEnabled: Bool {
@@ -354,6 +358,13 @@ final class VaultCenter: ObservableObject {
         }
         preparation = task
         await task.value
+    }
+
+    func checkAgain() async {
+        guard !environment.isAllowedBuild, let last = preparation else { return }
+        await last.value
+        if !environment.isAllowedBuild, preparation == last { preparation = nil }
+        await prepare()
     }
 
     var isClosed: Bool { environment.isAllowedBuild && environment.isClosed() }
