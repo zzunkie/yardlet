@@ -86,6 +86,7 @@ final class TaskConversationPane {
         timeline.restoreFiles = { [weak self] in self?.restoreFiles() }
         timeline.answerQuestion = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: false) }
         timeline.answerQuestionWhileWorking = { [weak self] _, answer in self?.answerQuestion(answer, whileWorking: true) }
+        timeline.chooseLimitAccount = { [weak self] in self?.chooseLimitAccount() }
         timeline.implementPlan = { [weak self] _, plan in self?.implementPlan(plan) }
         timeline.signIn = signIn
         timeline.loadEarlier = { [weak self] in
@@ -205,6 +206,11 @@ final class TaskConversationPane {
     private func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse) {
         guard let session = session else { return }
         conversations.answer(request, response, in: session)
+    }
+
+    private func chooseLimitAccount() {
+        guard let session, let notices = model.providerNotices(for: session) else { return }
+        TaskAccountDialog(source: .local(model), task: session, log: log, continuing: notices.continueWithAccount).show(in: view)
     }
 
     private func retry(_ turnID: String) {

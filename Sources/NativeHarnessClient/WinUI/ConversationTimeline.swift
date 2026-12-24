@@ -64,6 +64,7 @@ final class ConversationTimeline {
     private var actionsChanged = false
     private lazy var wheel = PageWheel(history)
     var notices: TaskProviderNotices?
+    var chooseLimitAccount: (@MainActor () -> Void)?
     var surface = PrivateFeedbackContext.Surface.localTask
     private var limitState: LimitState?
     private let findBar = ConversationFindBar()
@@ -372,6 +373,7 @@ final class ConversationTimeline {
         var context = turnContext(harness: presentation.harness)
         context.notices = notices
         context.limitCardEntryID = presentation.limitCardEntryID
+        context.chooseLimitAccount = chooseLimitAccount
         context.suggestions = suggestions
         context.agents = agents
         context.shellRun = shellRun

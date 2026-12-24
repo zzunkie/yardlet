@@ -12,6 +12,7 @@ final class TaskAccountDialog {
     private let source: TaskSource
     private let task: SessionRecord
     private let log: QAEventLog
+    private let continuing: (@MainActor (ProviderConnection) -> Void)?
     private let dialog = ContentDialog()
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
@@ -36,10 +37,12 @@ final class TaskAccountDialog {
         var isLoading = false
     }
 
-    init(source: TaskSource, task: SessionRecord, log: QAEventLog) {
+    init(source: TaskSource, task: SessionRecord, log: QAEventLog,
+         continuing: (@MainActor (ProviderConnection) -> Void)? = nil) {
         self.source = source
         self.task = task
         self.log = log
+        self.continuing = continuing
     }
 
     func show(in owner: FrameworkElement) {
@@ -70,7 +73,7 @@ final class TaskAccountDialog {
         for element in [header, problem, empty, loading, scroller] as [UIElement] { content.children.append(element) }
 
         _ = dialog.resources?.insert("ContentDialogMaxWidth", width + 48)
-        dialog.title = L10n.string("Choose account")
+        dialog.title = L10n.string(continuing == nil ? "Choose account" : "Continue with another account")
         dialog.content = content
         dialog.closeButtonText = L10n.string("Done")
         dialog.xamlRoot = owner.xamlRoot
@@ -110,11 +113,12 @@ final class TaskAccountDialog {
 
     private var session: SessionRecord { source.session(task.id) ?? task }
 
+    private var mode: AccountListMode { continuing == nil ? .switchTask(session) : .continueAfterLimit(session) }
+
     private func read() -> State {
         switch source {
         case let .local(model):
-            let mode = AccountListMode.switchTask(session)
-            let store = model.connections
+            let mode = mode, store = model.connections
             let choices = AccountListProjection.choices(mode, store: store)
             return State(sections: AccountListProjection.groups(choices).map {
                              AccountListEntry.entries($0, mode: mode, store: store)
@@ -134,7 +138,7 @@ final class TaskAccountDialog {
     private func check(_ policy: AccountCheckPolicy) {
         switch source {
         case let .local(model):
-            let mode = AccountListMode.switchTask(session)
+            let mode = mode
             let choices = AccountListProjection.choices(mode, store: model.connections)
             Task {
                 await model.connections.checkList(mode, choices: choices, policy: policy,
@@ -174,6 +178,7 @@ final class TaskAccountDialog {
             log.write("task account: chosen")
             let session = session
             try? dialog.hide()
+            if let continuing { return continuing(connection) }
             Task { await model.chooseAccount(connection, for: session) }
         case let .remote(model):
             guard let account = hostAccounts?.first(where: { $0.id == choice.snapshot?.id }) else { return }

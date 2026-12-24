@@ -58,7 +58,7 @@ enum ConversationNotices {
     }
 
     static func limitCard(_ limit: HarnessRateLimit, entryID: UUID, isLatest: Bool, notices: TaskProviderNotices?,
-                          now: Date = Date()) -> (card: UIElement, resetsAt: Date?, resets: [UsageResetButton]) {
+                          chooseAccount: (@MainActor () -> Void)?, now: Date = Date()) -> (card: UIElement, resetsAt: Date?, resets: [UsageResetButton]) {
         let offersActions = isLatest && notices?.canContinue == true
         let isArmed = isLatest && UsageLimitAutoContinue.isSameReset(notices?.autoContinueResetsAt, limit.resetsAt)
         let detail: String?
@@ -97,8 +97,8 @@ enum ConversationNotices {
                 resets.append(UsageResetButton(.host(load: load, use: notices.useHostUsageReset), placement: .limitCard))
             }
             var actions: [UIElement] = resets.map(\.view)
-            if let accounts = notices.accounts(), !accounts.others.isEmpty {
-                actions.append(accountMenu(accounts, notices: notices))
+            if let chooseAccount, notices.accounts()?.others.isEmpty == false {
+                actions.append(accountButton(notices, choose: chooseAccount))
             } else if let hostAccounts = notices.hostAccounts {
                 actions.append(hostAccountMenu(load: hostAccounts, choose: notices.continueWithHostAccount))
             }
@@ -131,23 +131,12 @@ enum ConversationNotices {
         return (frame, waitsForReset, resets)
     }
 
-    private static func accountMenu(_ accounts: UsageLimitAccounts, notices: TaskProviderNotices) -> UIElement {
-        let menu = MenuFlyout()
-        menu.items.append(disabledItem(L10n.string("Loading…")))
-        Task { @MainActor in
-            await notices.refreshAccounts()
-            let mode = AccountListMode.continueAfterLimit(accounts.session)
-            menu.items.clear()
-            for choice in AccountListProjection.choices(mode, store: accounts.store) {
-                guard AccountListProjection.canChoose(choice, mode: mode), let target = choice.switchTarget else { continue }
-                let item = MenuFlyoutItem()
-                item.text = choice.fullTitle
-                item.click.addHandler { _, _ in notices.continueWithAccount(target) }
-                menu.items.append(item)
-            }
-            if menu.items.size == 0 { menu.items.append(disabledItem(L10n.string("No other account can continue this task."))) }
-        }
-        return menuButton(menu)
+    private static func accountButton(_ notices: TaskProviderNotices, choose: @escaping @MainActor () -> Void) -> UIElement {
+        Task { await notices.refreshAccounts() }
+        let title = L10n.string("Continue with another account")
+        return ConversationStyle.plainButton(
+            ConversationStyle.text(title, size: ConversationStyle.calloutSize, selectable: false, wraps: false),
+            name: title, action: choose)
     }
 
     private static func menuButton(_ menu: MenuFlyout) -> UIElement {
