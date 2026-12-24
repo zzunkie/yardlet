@@ -2303,6 +2303,7 @@
 "Claude Code, Codex, Antigravity, OpenCode, Kimi Code, Grok Build, Hermes and Kiro CLI tasks continue where they left off after Yardlet quits or updates" = "Yardlet 退出或更新后，Claude Code、Codex、Antigravity、OpenCode、Kimi Code、Grok Build、Hermes 和 Kiro CLI 任务将从上次中断处继续";
 "Codex did not answer %@ within %lld seconds." = "Codex 未在 %2$lld 秒内响应 %1$@。";
 "This conversation is open in another Codex app, such as ChatGPT, so it cannot continue here. Quit that app, then send again." = "此对话已在另一个 Codex 应用（例如 ChatGPT）中打开，因此无法在此继续。请退出该应用，然后重新发送。";
+"This conversation was archived in Codex, so it cannot continue here. Unarchive it, then send again." = "此对话已在 Codex 中归档，因此无法在此继续。请取消归档，然后重新发送。";
 "Sent from %@" = "由 %@ 发送";
 "Sent from another task" = "由另一个任务发送";
 "Open the task that sent this message" = "打开发送此消息的任务";

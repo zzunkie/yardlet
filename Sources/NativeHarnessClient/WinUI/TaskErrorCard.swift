@@ -10,6 +10,7 @@ final class TaskErrorCard {
         let message: String
         var otherAccount: String?
         var switchError: String?
+        var isArchived = false
     }
 
     let view = Border()
@@ -56,11 +57,12 @@ final class TaskErrorCard {
         let continueElsewhere: @MainActor () -> Void = { [weak self] in
             self?.notices?.paymentRecovery(for: reading.message, harness: reading.harness)?.resume()
         }
+        let unarchive: @MainActor () async -> Void = { [weak self] in await self?.notices?.unarchive?() }
         return ConversationMessages.errorCard(
             ConversationTurnError(title: nil, message: reading.message, isRecoverable: true), harness: reading.harness,
             retry: nil, showHarnessSettings: { [weak self] in self?.showHarnessSettings() }, signIn: signInRow,
             continueElsewhere: reading.otherAccount == nil ? nil : continueElsewhere, switchError: reading.switchError,
-            surface: surface)
+            unarchive: reading.isArchived ? unarchive : nil, surface: surface)
     }
 }
 
@@ -71,7 +73,8 @@ extension TaskErrorCard.Reading {
         self.init(taskID: session.id, harness: session.harness, message: message,
                   otherAccount: notices?.paymentRecovery(for: message, harness: session.harness)?.name,
                   switchError: ProviderSignIn.needsSubscriptionPayment(message, harness: session.harness)
-                      ? notices?.switchError : nil)
+                      ? notices?.switchError : nil,
+                  isArchived: notices?.unarchive != nil && CodexThreadArchived.explains(message))
     }
 }
 

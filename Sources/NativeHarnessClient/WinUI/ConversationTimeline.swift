@@ -629,6 +629,7 @@ struct LimitState: Equatable {
     let offersAccounts: Bool
     let autoContinueResetsAt: Date?
     let switchError: String?
+    let isArchived: Bool
     let refusal: PaymentRefusal?
 
     @MainActor
@@ -639,6 +640,7 @@ struct LimitState: Equatable {
         offersAccounts = card != nil && canContinue && notices?.accounts()?.others.isEmpty == false
         autoContinueResetsAt = notices?.autoContinueResetsAt
         switchError = notices?.switchError
+        isArchived = notices?.unarchive != nil
     }
 }
 

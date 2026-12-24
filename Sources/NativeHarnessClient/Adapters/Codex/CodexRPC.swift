@@ -129,6 +129,10 @@ struct CodexRPCRequestFailure: LocalizedError, Equatable, Sendable {
         payload["message"]?.stringValue?.contains("already has an active writer") == true
     }
 
+    var isArchivedThread: Bool {
+        CodexThreadArchived.explains(payload["message"]?.stringValue ?? "")
+    }
+
     var isNoActiveTurn: Bool {
         payload["message"]?.stringValue?.hasPrefix("no active turn") == true
     }
@@ -150,6 +154,21 @@ struct CodexThreadHeldElsewhere: LocalizedError, Equatable, Sendable {
             "This conversation is open in another Codex app, such as ChatGPT, so it cannot continue here. Quit that app, then send again."
         )
         return providerMessage.isEmpty ? notice : "\(notice)\n\n\(providerMessage)"
+    }
+}
+
+struct CodexThreadArchived: LocalizedError, Equatable, Sendable {
+    let providerMessage: String
+
+    var errorDescription: String? {
+        let notice = L10n.string(
+            "This conversation was archived in Codex, so it cannot continue here. Unarchive it, then send again."
+        )
+        return "\(notice)\n\n\(providerMessage)"
+    }
+
+    static func explains(_ message: String) -> Bool {
+        message.contains("codex unarchive")
     }
 }
 

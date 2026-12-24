@@ -2303,6 +2303,7 @@
 "Claude Code, Codex, Antigravity, OpenCode, Kimi Code, Grok Build, Hermes and Kiro CLI tasks continue where they left off after Yardlet quits or updates" = "Yardlet の終了やアップデートのあとも、Claude Code、Codex、Antigravity、OpenCode、Kimi Code、Grok Build、Hermes、Kiro CLI のタスクを中断した箇所から続行します";
 "Codex did not answer %@ within %lld seconds." = "Codex が %@ に対して %lld 秒以内に応答しませんでした。";
 "This conversation is open in another Codex app, such as ChatGPT, so it cannot continue here. Quit that app, then send again." = "この会話は ChatGPT などの別の Codex アプリで開かれているため、ここでは続行できません。そのアプリを終了してから、もう一度送信してください。";
+"This conversation was archived in Codex, so it cannot continue here. Unarchive it, then send again." = "この会話は Codex でアーカイブされているため、ここでは続行できません。アーカイブを解除してから、もう一度送信してください。";
 "Sent from %@" = "%@ から送信";
 "Sent from another task" = "別のタスクから送信";
 "Open the task that sent this message" = "このメッセージを送信したタスクを開く";

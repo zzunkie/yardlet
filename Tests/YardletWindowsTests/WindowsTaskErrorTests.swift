@@ -51,6 +51,32 @@ final class WindowsTaskErrorTests: XCTestCase {
         XCTAssertEqual(state([], card: nil), state([other], card: nil))
     }
 
+    func testAConversationArchivedInCodexSaysSoAndIsUnarchivedOnlyWhenAsked() async throws {
+        let threadID = "0000aaaa-0000-0000-0000-000000000001"
+        let words = "session \(threadID) is archived. Run `codex unarchive \(threadID)` to unarchive it first."
+        let transport = RefusingTransport(refusals: ["thread/resume": words])
+        let adapter = CodexAdapter(executableURL: URL(filePath: #"C:\none\codex.exe"#), transport: transport)
+        do {
+            _ = try await adapter.resumeSession(providerSessionID: threadID, localSessionID: UUID(),
+                                                workspaceURL: URL(filePath: #"C:\work\shop"#, directoryHint: .isDirectory))
+            XCTFail("An archived conversation must not go on")
+        } catch let error as CodexThreadArchived {
+            let text = error.localizedDescription
+            XCTAssertTrue(CodexThreadArchived.explains(text))
+            XCTAssertTrue(text.hasSuffix(words), "Codex's own words stay in the details")
+            XCTAssertEqual(TranscriptRecoveryProjection.errorCardSummary(text, harness: .codex), L10n.string(
+                "This conversation was archived in Codex, so it cannot continue here. Unarchive it, then send again."))
+        }
+        let asked = await transport.methods
+        XCTAssertEqual(asked, ["initialize", "thread/resume"])
+        try await adapter.unarchiveProviderSession(providerSessionID: threadID)
+        let after = await transport.methods
+        XCTAssertEqual(after, ["initialize", "thread/resume", "thread/unarchive"])
+        for other in [unpaid, "no rollout found for thread id \(threadID)", "The conversation is archived."] {
+            XCTAssertFalse(CodexThreadArchived.explains(other), other)
+        }
+    }
+
     func testButtonsGoOntoMoreLinesWhereTheyDoNotFit() {
         func lines(_ widths: [Double], in width: Double) -> [Range<Int>] {
             WrappingRow.lines(of: widths, spacing: 8, in: width)
@@ -62,4 +88,33 @@ final class WindowsTaskErrorTests: XCTestCase {
         XCTAssertEqual(lines([0, 300, 0], in: 300), [0..<3], "A hidden button takes no line and no space")
         XCTAssertEqual(lines([146, 0, 146], in: 300), [0..<3])
     }
+}
+
+private actor RefusingTransport: CodexTransport {
+    private let refusals: [String: String]
+    private let frames = AsyncStream<CodexRawFrame>.makeStream()
+    private(set) var methods: [String] = []
+
+    init(refusals: [String: String]) {
+        self.refusals = refusals
+    }
+
+    func start() async throws {}
+
+    func request(_ request: CodexRPCRequest) async throws -> CodexRPCIncomingMessage {
+        methods.append(request.method)
+        if let words = refusals[request.method] {
+            throw CodexRPCRequestFailure(requestID: 1, payload: .object(["code": .integer(-32600), "message": .string(words)]))
+        }
+        return CodexRPCIncomingMessage(id: request.id, method: nil, params: nil,
+                                       result: .object(["platformOs": .string("windows")]), error: nil, emittedAtMs: nil)
+    }
+
+    func sendResponse(_ response: CodexRPCResponse) async throws {}
+
+    func sendErrorResponse(_ response: CodexRPCErrorResponse) async throws {}
+
+    func notifications() async -> AsyncStream<CodexRawFrame> { frames.stream }
+
+    func stop() async {}
 }

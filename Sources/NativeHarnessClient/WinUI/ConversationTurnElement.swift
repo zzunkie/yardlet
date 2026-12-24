@@ -617,6 +617,7 @@ final class ConversationTurnElement {
                 otherAccount: canRetry ? context.notices?.paymentRecovery(for: error.message, harness: harness)?.name : nil,
                 switchError: canRetry && ProviderSignIn.needsSubscriptionPayment(error.message, harness: harness)
                     ? context.notices?.switchError : nil,
+                isArchived: isTurnOutcome && context.notices?.unarchive != nil && CodexThreadArchived.explains(error.message),
                 opensSettings: error.entryID != nil && context.showHarnessSettings != nil, asksToSignIn: row != nil)
             put(id, from: source) { errorCard(source, signIn: row) }
         case let .usageLimit(limit, entryID):
@@ -641,6 +642,7 @@ final class ConversationTurnElement {
         let continueElsewhere: @MainActor () -> Void = { [weak self] in
             self?.context.notices?.paymentRecovery(for: error.message, harness: harness)?.resume()
         }
+        let unarchive: @MainActor () async -> Void = { [weak self] in await self?.context.notices?.unarchive?() }
         let editRequest = source.draft.map { draft -> @MainActor () -> Void in
             { [weak self] in self?.context.restoreRequest?(draft) }
         }
@@ -648,7 +650,8 @@ final class ConversationTurnElement {
                                               editRequest: editRequest,
                                               showHarnessSettings: source.opensSettings ? settings : nil, signIn: signIn,
                                               continueElsewhere: source.otherAccount == nil ? nil : continueElsewhere,
-                                              switchError: source.switchError, links: context.links,
+                                              switchError: source.switchError,
+                                              unarchive: source.isArchived ? unarchive : nil, links: context.links,
                                               surface: context.surface)
     }
 
@@ -744,6 +747,7 @@ final class ConversationTurnElement {
         let draft: CodexComposerDraft?
         let otherAccount: String?
         let switchError: String?
+        let isArchived: Bool
         let opensSettings: Bool
         let asksToSignIn: Bool
     }

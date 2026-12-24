@@ -214,7 +214,8 @@ enum ConversationMessages {
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
                           editRequest: (@MainActor () -> Void)? = nil, showHarnessSettings: (@MainActor () -> Void)? = nil,
                           signIn: SignInRow?, continueElsewhere: (@MainActor () -> Void)? = nil,
-                          switchError: String? = nil, links: ConversationLinks = ConversationLinks(),
+                          switchError: String? = nil, unarchive: (@MainActor () async -> Void)? = nil,
+                          links: ConversationLinks = ConversationLinks(),
                           surface: PrivateFeedbackContext.Surface = .localTask) -> UIElement {
         let heading = ConversationStyle.text(
             TranscriptRecoveryProjection.errorCardTitle(error.title, message: error.message, harness: harness),
@@ -236,6 +237,18 @@ enum ConversationMessages {
         var buttons: [FrameworkElement] = []
         if let continueElsewhere {
             buttons.append(ConversationStyle.grayButton(L10n.string("Continue with another account"), action: continueElsewhere))
+        }
+        if let unarchive {
+            let button = ConversationStyle.grayButton(L10n.string("Unarchive")) {}
+            button.click.addHandler { sender, _ in
+                guard let button = sender as? Button else { return }
+                button.isEnabled = false
+                Task { @MainActor in
+                    await unarchive()
+                    button.isEnabled = true
+                }
+            }
+            buttons.append(button)
         }
         buttons += signInButtons
         if let retry { buttons.append(ConversationStyle.grayButton(L10n.string("Retry"), action: retry)) }

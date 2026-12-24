@@ -2378,6 +2378,7 @@
 "Claude Code, Codex, Antigravity, OpenCode, Kimi Code, Grok Build, Hermes and Kiro CLI tasks continue where they left off after Yardlet quits or updates" = "Claude Code, Codex, Antigravity, OpenCode, Kimi Code, Grok Build, Hermes and Kiro CLI tasks continue where they left off after Yardlet quits or updates";
 "Codex did not answer %@ within %lld seconds." = "Codex did not answer %@ within %lld seconds.";
 "This conversation is open in another Codex app, such as ChatGPT, so it cannot continue here. Quit that app, then send again." = "This conversation is open in another Codex app, such as ChatGPT, so it cannot continue here. Quit that app, then send again.";
+"This conversation was archived in Codex, so it cannot continue here. Unarchive it, then send again." = "This conversation was archived in Codex, so it cannot continue here. Unarchive it, then send again.";
 
 /* Session tools */
 "Sent from %@" = "Sent from %@";

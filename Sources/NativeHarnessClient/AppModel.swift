@@ -2805,6 +2805,21 @@ final class AppModel {
         }
     }
 
+    func unarchiveInCodex(_ id: UUID) async {
+        guard let session = store.sessions.first(where: { $0.id == id }), let shown = errorBySessionID[id],
+              CodexThreadArchived.explains(shown), unarchivingSessionIDs.insert(id).inserted else { return }
+        defer { unarchivingSessionIDs.remove(id); taskMayHaveSettled(id) }
+        var failure: String?
+        do {
+            guard let (provider, providerSessionID) = try await providerSessionLifecycle(for: session) else { return }
+            try await provider.unarchiveProviderSession(providerSessionID: providerSessionID)
+            if matchingSession(session) != nil { keepListedWhileSourceArchives(id) }
+        } catch {
+            failure = error.localizedDescription
+        }
+        if errorBySessionID[id] == shown { errorBySessionID[id] = failure }
+    }
+
     struct TaskArchiveOutcome: Equatable {
         let sessionID: UUID
         var failure: String?

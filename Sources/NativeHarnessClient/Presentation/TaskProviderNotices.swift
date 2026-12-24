@@ -20,6 +20,7 @@ struct TaskProviderNotices {
     var usageReset: @MainActor () -> (choice: AccountChoice, context: UsageResetContext)? = { nil }
     var hostAccounts: (@MainActor () async -> [UsageLimitHostAccount])? = nil
     var continueWithHostAccount: @MainActor (_ accountID: String) -> Void = { _ in }
+    var unarchive: (@MainActor () async -> Void)? = nil
 }
 
 extension TaskProviderNotices {

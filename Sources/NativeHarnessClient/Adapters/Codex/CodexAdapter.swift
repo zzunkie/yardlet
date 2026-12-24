@@ -338,6 +338,8 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                 config: overrides.config, developerInstructions: overrides.developerInstructions, runLocation: runLocation)
         } catch let failure as CodexRPCRequestFailure where failure.isThreadWriterConflict {
             throw CodexThreadHeldElsewhere(providerMessage: failure.localizedDescription)
+        } catch let failure as CodexRPCRequestFailure where failure.isArchivedThread {
+            throw CodexThreadArchived(providerMessage: failure.localizedDescription)
         }
         let resumedThreadID = try threadID(from: response)
         if transferred || checksWorkspace {
@@ -387,7 +389,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             return try await transport.request(request(page: .object([
                 "sortDirection": .string("desc"), "itemsView": .string("full"), "limit": .integer(3)
             ])))
-        } catch let failure as CodexRPCRequestFailure where !failure.isThreadWriterConflict {
+        } catch let failure as CodexRPCRequestFailure where !failure.isThreadWriterConflict && !failure.isArchivedThread {
             return try await transport.request(request(page: nil))
         }
     }
