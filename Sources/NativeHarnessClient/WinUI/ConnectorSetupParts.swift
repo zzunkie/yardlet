@@ -145,8 +145,11 @@ enum ConnectorSetupParts {
                                               fill: nil, radius: 6)
         button.width = 24
         button.height = 24
-        button.click.addHandler { _, _ in
-            if let words = words() { ConversationStyle.copy(words) }
+        let mark = ComposerParts.glyph(ConversationStyle.Glyph.copy)
+        button.content = mark
+        let feedback = CopyFeedback(name, mark: mark)
+        button.click.addHandler { sender, _ in
+            if let words = words() { feedback.show(ConversationStyle.copy(words), on: sender as? Button) }
         }
         return button
     }
