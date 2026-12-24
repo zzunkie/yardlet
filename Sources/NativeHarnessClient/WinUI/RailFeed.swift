@@ -18,6 +18,7 @@ final class RailFeed: RailSource {
     var suggestions: TaskSuggestionActions?
 
     private static let pause = Duration.milliseconds(500)
+    private static var found: [SessionRecord.ID: (git: SessionRailGitInfo, sources: TaskInstructionSources)] = [:]
     private let model: AppModel
     private let controls: TaskAgentControls
     private var id: SessionRecord.ID?
@@ -49,8 +50,9 @@ final class RailFeed: RailSource {
         generation += 1
         for task in [waiting, gitRead, work] { task?.cancel() }
         (waiting, gitRead, work) = (nil, nil, nil)
-        (git, gitKey, workKey, readAt) = (nil, nil, nil, nil)
-        sources = TaskInstructionSources(origin: .detected, paths: [])
+        (gitKey, workKey, readAt) = (nil, nil, nil)
+        let known = id.flatMap { Self.found[$0] }
+        (git, sources) = (known?.git, known?.sources ?? TaskInstructionSources(origin: .detected, paths: []))
         terminals = []
         subagents = []
         agentCalls = SessionRailAgents.Calls()
@@ -165,7 +167,9 @@ final class RailFeed: RailSource {
         gitRead = Task { [weak self] in
             guard let sources = await self?.model.readInstructionSources(for: session) else { return }
             let git = await SessionRailGitInfo.read(folder: session.workspaceURL, knownBranch: session.branch)
-            guard !Task.isCancelled, let self, git != self.git || sources != self.sources else { return }
+            guard !Task.isCancelled, let self else { return }
+            Self.found[session.id] = (git, sources)
+            guard git != self.git || sources != self.sources else { return }
             self.git = git
             self.sources = sources
             self.read()
