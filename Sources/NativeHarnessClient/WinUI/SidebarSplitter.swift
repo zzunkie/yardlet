@@ -10,6 +10,8 @@ final class SidebarSplitter {
     private let chrome: WindowChrome
     private let grip = Border()
     private let line = Border()
+    private let slider = DividerSlider(.horizontal, name: L10n.string("Resize sidebar"), growsForward: true)
+    private var hasKeyboard = false
     private var isDragging = false
     private(set) var isShown = true
     var isAvailable = true {
@@ -33,8 +35,15 @@ final class SidebarSplitter {
         grip.margin = Thickness(left: 0, top: WindowChrome.titleBarHeight, right: 0, bottom: 0)
         grip.horizontalAlignment = .left
         grip.background = SidebarStyle.clear
-        grip.child = line
-        try? AutomationProperties.setName(grip, L10n.string("Resize sidebar"))
+        let parts = Grid()
+        for part in [line, slider.view] as [FrameworkElement] { parts.children.append(part) }
+        grip.child = parts
+        slider.onMove = { [weak self] in self?.step(to: $0) }
+        slider.onFocus = { [weak self] in
+            self?.hasKeyboard = $0
+            self?.drawLine()
+        }
+        followWidth()
         try? Grid.setColumn(grip, 1)
         root.children.append(grip)
         handlePointer()
@@ -58,6 +67,21 @@ final class SidebarSplitter {
         chrome.follow(sidebarWidth: sidebar.width, isShown: visible, isOffered: isAvailable)
     }
 
+    private func drawLine() {
+        line.background = hasKeyboard ? WindowsTheme.accent.brush : SidebarStyle.clear
+    }
+
+    private func followWidth() {
+        slider.follow(sidebar.width, in: DesktopSidebarWidth.minimum...DesktopSidebarWidth.maximum)
+    }
+
+    private func step(to width: Double) {
+        sidebar.width = DesktopSidebarWidth.clamped(width)
+        chrome.follow(sidebarWidth: sidebar.width, isShown: true)
+        DesktopSidebarWidth.save(sidebar.width)
+        followWidth()
+    }
+
     private func handlePointer() {
         grip.pointerEntered.addHandler { [weak self] _, _ in
             self?.line.background = WindowsTheme.strongSeparator.brush
@@ -65,7 +89,7 @@ final class SidebarSplitter {
         }
         grip.pointerExited.addHandler { [weak self] _, _ in
             guard let self, !self.isDragging else { return }
-            self.line.background = SidebarStyle.clear
+            self.drawLine()
         }
         grip.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args, let point = try? args.getCurrentPoint(self.grip),
@@ -93,8 +117,9 @@ final class SidebarSplitter {
     private func finishDragging() {
         guard isDragging else { return }
         isDragging = false
-        line.background = SidebarStyle.clear
+        drawLine()
         DesktopSidebarWidth.save(sidebar.width)
+        followWidth()
     }
 
     static func showResizeCursor(_ axis: SplitAxis) {

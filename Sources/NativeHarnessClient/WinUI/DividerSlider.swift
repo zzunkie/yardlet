@@ -10,10 +10,10 @@ final class DividerSlider {
     private var isFollowing = false
     private static let step: Double = 30
 
-    init(_ axis: SplitAxis, name: String) {
+    init(_ axis: SplitAxis, name: String, growsForward: Bool = false) {
         let isAcross = axis == .horizontal
         view.orientation = isAcross ? .horizontal : .vertical
-        view.isDirectionReversed = isAcross
+        view.isDirectionReversed = isAcross != growsForward
         view.smallChange = Self.step
         view.largeChange = Self.step
         view.isThumbToolTipEnabled = false
@@ -26,8 +26,8 @@ final class DividerSlider {
         view.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args, !ComposerKeys.isControlDown, !ComposerKeys.isAltDown else { return }
             switch args.key {
-            case isAcross ? .left : .up: self.step(by: Self.step)
-            case isAcross ? .right : .down: self.step(by: -Self.step)
+            case isAcross ? .left : .up: self.step(by: growsForward ? -Self.step : Self.step)
+            case isAcross ? .right : .down: self.step(by: growsForward ? Self.step : -Self.step)
             default: return
             }
             args.handled = true
