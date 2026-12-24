@@ -376,6 +376,8 @@ final class TaskSurfacePane {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else {
                 return details.cancelMerge(taskID: id)
             }
+            guard details.state(for: id)?.detail?.number == number else { return }
+            details.requestMerge(taskID: id, kind)
             await details.confirmMerge(taskID: id)
         }
     }
