@@ -71,6 +71,14 @@ enum HostWords {
     static var passwordsUnavailable: String { L10n.string("Set up Windows Hello in Windows' settings to save passwords.") }
 
     static var keyHidingFixed: String { L10n.string("Always on until Windows Hello is set up.") }
+
+    static var passkeysStayed: String {
+        L10n.string("Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:")
+    }
+
+    static func backedUp(_ count: Int) -> String {
+        L10n.format("Backed up %lld items. Passkeys stay on this PC.", Int64(count))
+    }
 #else
     static let kind = "Mac"
 
@@ -137,5 +145,13 @@ enum HostWords {
     static var passwordsUnavailable: String { L10n.string("Available in team-signed builds of Yardlet.") }
 
     static var keyHidingFixed: String { L10n.string("Always on in a build that is not team-signed.") }
+
+    static var passkeysStayed: String {
+        L10n.string("Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:")
+    }
+
+    static func backedUp(_ count: Int) -> String {
+        L10n.format("Backed up %lld items. Passkeys stay on this Mac.", Int64(count))
+    }
 #endif
 }

@@ -155,6 +155,12 @@ only the person can bring back.
   `BrowserVaultPanel`, and each app draws them. While the vault is closed, nothing a page does asks for Windows Hello: the
   save bar comes without a comparison with the saved password, and the question comes when the person presses a button. A
   bar whose question was refused stays. Saved passkeys don't sign in on Windows yet.
+- Importing, exporting and backing up (section 8.1) work as on the Mac, after Windows Hello. A CSV or a backup is written
+  with an access list that names the person's account alone, next to where it was asked for and then renamed into place, so
+  no part of it is left in a temporary folder. The window stays out of screenshots and screen sharing while a recovery key
+  is shown or typed. The export's warning comes before the save dialog, which has no room for it.
+- Windows has no QR reader for programs, so Yardlet reads the pictures of "Import QR Code…" itself (`QRCodeReader`).
+- "Import from Another Browser…" is there too. It brings cookies from Firefox alone (`docs/BROWSER_SESSION_ISOLATION.md`).
 - What this does not stop: a program of the same user that reads the memory of the running app, or that takes Yardlet's
   place and asks for Windows Hello itself.
 

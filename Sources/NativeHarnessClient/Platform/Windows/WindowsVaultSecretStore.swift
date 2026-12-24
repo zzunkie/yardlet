@@ -74,6 +74,8 @@ final class WindowsVaultSecretStore: VaultSecretStoring, @unchecked Sendable {
         try write(true, as: Self.showsCredentialsName)
     }
 
+    func unlock() throws { _ = try open(creating: true) }
+
     func deleteAll() throws { try deleteAll(keeping: nil) }
 
     func deleteAll(keeping wallet: VaultWallet?) throws {

@@ -16,7 +16,9 @@ final class PasswordSettings {
     private let codes: PasswordCodeList
     private let unlinked: PasswordCodeLinks
     private let items: PasswordItemList
+    private let otherBrowser = ConversationStyle.compactButton()
     private let addButton = ConversationStyle.compactButton()
+    private let files: PasswordFiles
     private let deleteButton = ConversationStyle.compactButton()
     private let problem = ConnectorSetupParts.problem()
     private var drawn: Drawn?
@@ -28,7 +30,8 @@ final class PasswordSettings {
         var isClosed: Bool
     }
 
-    init(vault: VaultCenter, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
+    init(vault: VaultCenter, log: QAEventLog, windowHandle: @escaping @MainActor () -> UInt64,
+         context: @escaping @MainActor () -> YardletSettingsContext) {
         self.vault = vault
         self.log = log
         var source = SettingRowSource.app(context)
@@ -42,20 +45,27 @@ final class PasswordSettings {
         unlinked = PasswordCodeLinks(vault: vault)
         items = PasswordItemList()
         searchRow = SearchRow.style(search, words: L10n.string("Search passwords"))
+        files = PasswordFiles(vault: vault, log: log, windowHandle: windowHandle, after: otherBrowser, before: addButton)
+        files.onEnd = { [weak self] in self?.refresh() }
         items.onOpen = { [weak self] in self?.edit($0) }
         view.spacing = SettingsStyle.groupSpacing
 
         search.textChanged.addHandler { [weak self] _, _ in self?.refresh() }
 
-        addButton.content = L10n.string("Add sign-in")
-        addButton.horizontalAlignment = .right
+        otherBrowser.content = L10n.string("Import from Another Browser…")
+        otherBrowser.click.addHandler { [weak self] _, _ in self?.importFromBrowser() }
+        ConnectorSetupParts.show(otherBrowser, when: AppBrowser.isAvailable)
+        let add = L10n.string("Add sign-in")
+        addButton.content = ComposerParts.glyph(ComposerParts.Glyph.plus, size: 11, color: WindowsTheme.text)
+        try? AutomationProperties.setName(addButton, add)
+        try? ToolTipService.setToolTip(addButton, add)
         addButton.click.addHandler { [weak self] _, _ in self?.edit(nil) }
         deleteButton.content = L10n.string("Delete all passwords…")
         deleteButton.click.addHandler { [weak self] _, _ in self?.askToDeleteAll() }
         let ending = ConnectorSetupParts.column([deleteButton, problem])
         wallet.view.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
         for part in [switches.view, locked.view, searchRow, codes.view, unlinked.view,
-                     ConnectorSetupParts.column([items.view, addButton]), ending, wallet.view] as [UIElement] {
+                     ConnectorSetupParts.column([items.view, files.view]), ending, wallet.view] as [UIElement] {
             view.children.append(part)
         }
         for name in [VaultCenter.itemsDidChangeNotification, VaultCenter.didChangeNotification] {
@@ -75,7 +85,7 @@ final class PasswordSettings {
 
     var places: [String: FrameworkElement] {
         switches.places.merging(wallet.places) { first, _ in first }
-            .merging([SettingsSearch.Anchor.importLogins: addButton,
+            .merging([SettingsSearch.Anchor.importLogins: files.view,
                       SettingsSearch.Anchor.twoFactorCodes: codes.view]) { first, _ in first }
     }
 
@@ -85,6 +95,7 @@ final class PasswordSettings {
     }
 
     func refresh() {
+        guard !files.isBusy else { return }
         switches.refresh()
         switches.note(vault.isAllowedBuild ? nil : HostWords.passwordsUnavailable, for: .passwordManager)
         wallet.refresh()
@@ -95,6 +106,7 @@ final class PasswordSettings {
         drawn = now
         ConnectorSetupParts.show(wallet.view, when: now.query.isEmpty)
         if last?.isAllowed != now.isAllowed { ConnectorSetupParts.enable(addButton, now.isAllowed) }
+        files.show(isAllowed: now.isAllowed, hasItems: !now.items.isEmpty)
         ConnectorSetupParts.show(locked.view, when: now.isClosed && !now.items.isEmpty)
         for element in [searchRow, deleteButton] as [UIElement] { ConnectorSetupParts.show(element, when: !now.items.isEmpty) }
         codes.show(now.items.filter(\.hasOneTimeCode), matching: now.query, isOpen: now.isAllowed && !now.isClosed)
@@ -113,6 +125,14 @@ final class PasswordSettings {
             self.refresh()
             if let item, !self.items.focus(item.id) { _ = try? self.addButton.focus(.programmatic) }
             PasswordParts.tellPasskeySites(sites, over: self.view)
+        }
+    }
+
+    private func importFromBrowser() {
+        let title = L10n.string("Import from Another Browser")
+        BrowserLoginImportDialog.open(BrowserLoginImportRequest(site: nil, scope: .newTasks), into: [nil],
+                                      client: AppBrowser.shared.client, over: view) { [weak self] notice, _ in
+            if let self { AgentParts.tell(title, notice, over: self.view) }
         }
     }
 

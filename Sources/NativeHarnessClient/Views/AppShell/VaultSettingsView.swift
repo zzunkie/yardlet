@@ -7,7 +7,7 @@ struct VaultSettingsView: View {
     @State private var editing: Editing?
     @State private var confirmsEmptying = false
     @State private var passkeySites: [String] = []
-    @State private var imported: Imported?
+    @State private var imported: VaultFileResult?
     @State private var backup: ShownBackup?
     @State private var backupToOpen: BackupFile?
     @State private var failure: String?
@@ -28,13 +28,6 @@ struct VaultSettingsView: View {
     private struct Editing: Identifiable {
         let id = UUID()
         let item: VaultItem?
-    }
-
-    private struct Imported {
-        let title: String
-        let count: Int
-        let files: [URL]
-        var detail: String? = nil
     }
 
     private struct ShownBackup: Identifiable {
@@ -93,7 +86,7 @@ struct VaultSettingsView: View {
                 .alert(imported?.title ?? "",
                        isPresented: Binding(get: { imported != nil }, set: { if !$0 { imported = nil } }),
                        presenting: imported) { result in
-                    if result.count > 0, !result.files.isEmpty {
+                    if result.offersTrash {
                         Button(L10n.string("Move the file to the Trash")) {
                             for file in result.files { try? FileManager.default.trashItem(at: file, resultingItemURL: nil) }
                         }
@@ -146,7 +139,7 @@ struct VaultSettingsView: View {
         .sheet(item: $browserImport, onDismiss: {
             guard let notice = browserImportNotice else { return }
             browserImportNotice = nil
-            imported = Imported(title: notice, count: 0, files: [])
+            imported = VaultFileResult(title: notice)
         }) { request in
             BrowserLoginImportSheet(request: request) { profile, sites, history in
                 browserImportNotice = try await MacBrowserHost.shared.client.importFromBrowser(
@@ -354,7 +347,7 @@ struct VaultSettingsView: View {
         var encoding = String.Encoding.utf8
         let text = (try? String(contentsOf: url, usedEncoding: &encoding)) ?? ""
         let count = await vault.importSignIns(VaultCSVImport.entries(text, suffixes: vault.suffixes))
-        imported = Imported(title: L10n.format("Imported %lld sign-ins.", Int64(count)), count: count, files: [url])
+        imported = .imported(count, from: url)
     }
 
     private func exportCSV() {
@@ -375,11 +368,7 @@ struct VaultSettingsView: View {
                 failure = error.localizedDescription
                 return
             }
-            let title = export.unreadable > 0
-                ? L10n.format("Exported %lld sign-ins. %lld could not be read and were left out.",
-                              Int64(export.count), Int64(export.unreadable))
-                : L10n.format("Exported %lld sign-ins.", Int64(export.count))
-            imported = Imported(title: title, count: 0, files: [])
+            imported = .exported(export)
         }
     }
 
@@ -415,14 +404,7 @@ struct VaultSettingsView: View {
         }
         let restored = await vault.restoreBackup(contents)
         backupToOpen = nil
-        var title = L10n.format("Imported %lld items from the backup.", Int64(restored.count))
-        if restored.walletCount > 0 {
-            title += " " + L10n.format("%lld addresses and cards were added.", Int64(restored.walletCount))
-        }
-        let detail = restored.passkeys.isEmpty ? nil
-            : L10n.string("Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:")
-                + "\n" + restored.passkeys.joined(separator: "\n")
-        Task { @MainActor in imported = Imported(title: title, count: restored.count, files: [], detail: detail) }
+        Task { @MainActor in imported = .restored(restored) }
         return nil
     }
 
@@ -435,14 +417,7 @@ struct VaultSettingsView: View {
         guard panel.runModal() == .OK, !panel.urls.isEmpty else { return }
         let found = OneTimeCodeSetup.setups(in: panel.urls.flatMap(VaultQRCodeReader.messages(in:)))
         let count = await vault.importOneTimeCodes(found.setups)
-        var title = found.setups.isEmpty && found.unsupported == 0
-            ? L10n.string("No two-factor QR code is in the picture.")
-            : L10n.format("Imported %lld two-factor codes.", Int64(count))
-        if found.unsupported > 0 {
-            title = L10n.format("Imported %lld two-factor codes. %lld counter-based codes were left out.",
-                                Int64(count), Int64(found.unsupported))
-        }
-        imported = Imported(title: title, count: count, files: panel.urls)
+        imported = .codes(found, saved: count, from: panel.urls)
     }
 
     private func empty() async {

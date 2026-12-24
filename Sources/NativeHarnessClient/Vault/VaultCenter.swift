@@ -11,6 +11,11 @@ protocol VaultSecretStoring: Sendable {
     func saveWallet(_ wallet: VaultWallet?) throws
     func loadShowsCredentials() throws -> Bool
     func saveShowsCredentials(_ shows: Bool) throws
+    func unlock() throws
+}
+
+extension VaultSecretStoring {
+    func unlock() throws {}
 }
 
 extension VaultSecretStoring {
@@ -274,6 +279,7 @@ final class VaultCenter: ObservableObject {
         var defaults: UserDefaults = .yardlet
         var isClosed: @Sendable () -> Bool = { false }
         var holdsWallet: @Sendable () -> Bool = { false }
+        var writeFile: @Sendable (Data, URL) throws -> Void = { try StateFile.write($0, to: $1, isPrivate: true) }
     }
 
     static let enabledKey = "Yardlet.vault.enabled"
@@ -372,7 +378,7 @@ final class VaultCenter: ObservableObject {
     var isClosed: Bool { environment.isAllowedBuild && environment.isClosed() }
 
     func open() async throws {
-        for item in items where isClosed { _ = try await store { try $0.load(item.id) } }
+        if isClosed { try await store { try $0.unlock() } }
     }
 
     func secretsOpened() async {
@@ -604,6 +610,8 @@ final class VaultCenter: ObservableObject {
     }
 
     func randomBytes(_ count: Int) -> [UInt8]? { environment.randomBytes(count) }
+
+    func writeFile(_ data: Data, to file: URL) throws { try environment.writeFile(data, file) }
 
     func authorizeNewPassword(_ request: VaultFillRequest, username: String) async -> Result<VaultUse.Confirmation, VaultRefusal> {
         let host = VaultSite.host(of: request.origin)

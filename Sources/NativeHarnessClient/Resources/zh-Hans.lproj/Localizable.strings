@@ -2984,6 +2984,9 @@
 "Imported %lld sign-ins." = "已导入 %lld 条登录信息。";
 "Encrypted Backup…" = "加密备份…";
 "CSV for Another Password Manager…" = "用于其他密码管理器的 CSV…";
+"Yardlet couldn't write the file: %@" = "无法写入文件：%@";
+"Back up passwords to an encrypted file" = "将密码备份到加密文件";
+"Export passwords to a CSV file" = "将密码导出到 CSV 文件";
 "export all saved passwords to a file" = "将所有已保存的密码导出到文件";
 "Yardlet Passwords.csv" = "Yardlet 密码.csv";
 "Passkeys are not included. Anyone who can open the file can read the passwords in it." = "不包含通行密钥。任何能打开此文件的人都可以读取其中的密码。";
@@ -2998,11 +3001,13 @@
 "Imported %lld items from the backup." = "已从备份导入 %lld 个条目。";
 "%lld addresses and cards were added." = "已添加 %lld 个地址和银行卡。";
 "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:" = "通行密钥只保留在创建它的 Mac 上。请在以下每个网站上创建新的 Yardlet 通行密钥：";
+"Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:" = "通行密钥只保留在创建它的电脑上。请在以下每个网站上创建新的 Yardlet 通行密钥：";
 "Save the recovery key" = "保存恢复密钥";
 "The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file." = "备份只能用此密钥打开，且 Yardlet 不会保留它。请立即将其保存在备份文件以外的地方。";
 "Recovery key" = "恢复密钥";
 "Copied. It will be cleared from the clipboard in 90 seconds." = "已拷贝。90 秒后将从剪贴板清除。";
 "Backed up %lld items. Passkeys stay on this Mac." = "已备份 %lld 个条目。通行密钥保留在此 Mac 上。";
+"Backed up %lld items. Passkeys stay on this PC." = "已备份 %lld 个条目。通行密钥保留在这台电脑上。";
 "%lld could not be read and were left out." = "有 %lld 个无法读取，已跳过。";
 "Import “%@”" = "导入“%@”";
 "Enter the recovery key Yardlet showed when it made this backup." = "请输入 Yardlet 创建此备份时显示的恢复密钥。";
@@ -3011,6 +3016,7 @@
 "This recovery key does not open the backup." = "此恢复密钥无法打开该备份。";
 "Yardlet could not make a recovery key. Try again." = "Yardlet 无法生成恢复密钥。请重试。";
 "Move the file to the Trash" = "将文件移到废纸篓";
+"Move the file to the Recycle Bin" = "将文件移到回收站";
 "Keep" = "保留";
 "Delete all passwords…" = "删除所有密码…";
 "Delete all saved passwords?" = "确定要删除所有已保存的密码吗？";

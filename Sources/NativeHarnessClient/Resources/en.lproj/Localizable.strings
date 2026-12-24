@@ -3085,6 +3085,9 @@
 "Imported %lld sign-ins." = "Imported %lld sign-ins.";
 "Encrypted Backup…" = "Encrypted Backup…";
 "CSV for Another Password Manager…" = "CSV for Another Password Manager…";
+"Yardlet couldn't write the file: %@" = "Yardlet couldn't write the file: %@";
+"Back up passwords to an encrypted file" = "Back up passwords to an encrypted file";
+"Export passwords to a CSV file" = "Export passwords to a CSV file";
 "export all saved passwords to a file" = "export all saved passwords to a file";
 "Yardlet Passwords.csv" = "Yardlet Passwords.csv";
 "Passkeys are not included. Anyone who can open the file can read the passwords in it." = "Passkeys are not included. Anyone who can open the file can read the passwords in it.";
@@ -3099,11 +3102,13 @@
 "Imported %lld items from the backup." = "Imported %lld items from the backup.";
 "%lld addresses and cards were added." = "%lld addresses and cards were added.";
 "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:" = "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:";
+"Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:" = "Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:";
 "Save the recovery key" = "Save the recovery key";
 "The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file." = "The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file.";
 "Recovery key" = "Recovery key";
 "Copied. It will be cleared from the clipboard in 90 seconds." = "Copied. It will be cleared from the clipboard in 90 seconds.";
 "Backed up %lld items. Passkeys stay on this Mac." = "Backed up %lld items. Passkeys stay on this Mac.";
+"Backed up %lld items. Passkeys stay on this PC." = "Backed up %lld items. Passkeys stay on this PC.";
 "%lld could not be read and were left out." = "%lld could not be read and were left out.";
 "Import “%@”" = "Import “%@”";
 "Enter the recovery key Yardlet showed when it made this backup." = "Enter the recovery key Yardlet showed when it made this backup.";
@@ -3112,6 +3117,7 @@
 "This recovery key does not open the backup." = "This recovery key does not open the backup.";
 "Yardlet could not make a recovery key. Try again." = "Yardlet could not make a recovery key. Try again.";
 "Move the file to the Trash" = "Move the file to the Trash";
+"Move the file to the Recycle Bin" = "Move the file to the Recycle Bin";
 "Keep" = "Keep";
 "Delete all passwords…" = "Delete all passwords…";
 "Delete all saved passwords?" = "Delete all saved passwords?";

@@ -356,11 +356,7 @@ enum WindowsSettingsSearch {
     static let windowsNotifications = "windows_notifications"
     static let externalAgents = "external_agents_windows"
 
-    static let passwordFiles = ["Import from Another Browser…", "Import File…", "Import QR Code…", "Export"]
-
-    static let pageItems = SettingsSearch.pageItems.filter { item in
-        !passwordFiles.contains { item.id == "item:\(SettingsSearch.Anchor.importLogins):\($0)" }
-    } + [
+    static let pageItems = SettingsSearch.pageItems + [
         .pageItem(appVersion, in: .general, title: "Check for Updates", keywords: YardletSetting.checkForUpdates.keywords),
         .pageItem(connectToMac, in: .remote, title: "Connect to another computer",
                   keywords: "another computer, connection link, paired Macs"),

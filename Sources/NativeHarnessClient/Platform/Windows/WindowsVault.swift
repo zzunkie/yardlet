@@ -19,7 +19,7 @@ enum WindowsVault {
                 confirm: { reason in
                     QAEventLog.shared.write("password confirmation: \(reason)")
                     return qaConfirm?(reason) ?? confirms
-                }))
+                }, writeFile: WindowsVaultFiles.write))
             if let file = environment[WindowsVaultQAItems.variable], !file.isEmpty {
                 Task { @MainActor in
                     let saved = await (try? WindowsVaultQAItems(file: URL(filePath: file)))?.save(in: center)
@@ -37,7 +37,7 @@ enum WindowsVault {
         let center = VaultCenter(environment: VaultCenter.Environment(
             secrets: secrets, repository: repository, hmac: hmac, isAllowedBuild: false,
             checkBuild: { await WindowsHelloKey.isSupported() }, confirm: confirm, isClosed: { !secrets.isOpen },
-            holdsWallet: { secrets.holdsWallet }))
+            holdsWallet: { secrets.holdsWallet }, writeFile: WindowsVaultFiles.write))
         opened.center = center
         Task { await center.prepare() }
         return center

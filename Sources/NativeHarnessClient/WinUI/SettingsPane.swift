@@ -71,7 +71,7 @@ final class SettingsPane {
         browser = CatalogSettingRows(YardletSettingCatalog.rowsWithChoices(in: .browser, context: context()), log: log,
                                      context: context)
         browserProfiles = BrowserProfileSettings(browser: .shared, log: log)
-        passwords = vault.map { PasswordSettings(vault: $0, log: log, context: context) }
+        passwords = vault.map { PasswordSettings(vault: $0, log: log, windowHandle: windowHandle, context: context) }
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
         remote = service.map { RemoteSettingsPane(service: $0) }

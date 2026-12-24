@@ -2984,6 +2984,9 @@
 "Imported %lld sign-ins." = "%lld 件のサインイン情報を読み込みました。";
 "Encrypted Backup…" = "暗号化バックアップ…";
 "CSV for Another Password Manager…" = "他のパスワードマネージャ用 CSV…";
+"Yardlet couldn't write the file: %@" = "ファイルを保存できませんでした: %@";
+"Back up passwords to an encrypted file" = "パスワードを暗号化ファイルにバックアップする";
+"Export passwords to a CSV file" = "パスワードを CSV ファイルに書き出す";
 "export all saved passwords to a file" = "保存済みのパスワードをすべてファイルに書き出す";
 "Yardlet Passwords.csv" = "Yardlet パスワード.csv";
 "Passkeys are not included. Anyone who can open the file can read the passwords in it." = "パスキーは含まれません。ファイルを開ける人は誰でも、中のパスワードを読むことができます。";
@@ -2998,11 +3001,13 @@
 "Imported %lld items from the backup." = "バックアップから %lld 件の項目を読み込みました。";
 "%lld addresses and cards were added." = "%lld 件の住所とカードを追加しました。";
 "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:" = "パスキーは作成した Mac にのみ残ります。次の各サイトで新しい Yardlet パスキーを作成してください:";
+"Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:" = "パスキーは作成したコンピュータにのみ残ります。次の各サイトで新しい Yardlet パスキーを作成してください:";
 "Save the recovery key" = "復旧キーを保存";
 "The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file." = "バックアップはこのキーでのみ開けます。Yardlet はこのキーを保管しません。今すぐ、バックアップファイルとは別の場所に保存してください。";
 "Recovery key" = "復旧キー";
 "Copied. It will be cleared from the clipboard in 90 seconds." = "コピーしました。90秒後にクリップボードから消去されます。";
 "Backed up %lld items. Passkeys stay on this Mac." = "%lld 件の項目をバックアップしました。パスキーはこの Mac に残ります。";
+"Backed up %lld items. Passkeys stay on this PC." = "%lld 件の項目をバックアップしました。パスキーはこの PC に残ります。";
 "%lld could not be read and were left out." = "%lld 件は読み取れなかったため除外されました。";
 "Import “%@”" = "「%@」を読み込む";
 "Enter the recovery key Yardlet showed when it made this backup." = "このバックアップの作成時に Yardlet が表示した復旧キーを入力してください。";
@@ -3011,6 +3016,7 @@
 "This recovery key does not open the backup." = "この復旧キーではバックアップを開けません。";
 "Yardlet could not make a recovery key. Try again." = "Yardlet は復旧キーを作成できませんでした。もう一度お試しください。";
 "Move the file to the Trash" = "ファイルをゴミ箱に入れる";
+"Move the file to the Recycle Bin" = "ファイルをごみ箱に入れる";
 "Keep" = "残す";
 "Delete all passwords…" = "すべてのパスワードを削除…";
 "Delete all saved passwords?" = "保存されているすべてのパスワードを削除しますか？";

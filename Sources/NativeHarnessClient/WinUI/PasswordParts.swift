@@ -102,6 +102,17 @@ enum PasswordParts {
         }
     }
 
+    static func answer(to dialog: ContentDialog) async -> ContentDialogResult {
+        for _ in 0..<600 {
+            do {
+                return try await dialog.showAsync()?.get() ?? ContentDialogResult.none
+            } catch {
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
+        return ContentDialogResult.none
+    }
+
     static func tellPasskeySites(_ sites: [String], over view: FrameworkElement) {
         guard !sites.isEmpty else { return }
         AgentParts.tell(L10n.string("Remove Yardlet's passkey on these sites too"), sites.joined(separator: "\n"), over: view)
