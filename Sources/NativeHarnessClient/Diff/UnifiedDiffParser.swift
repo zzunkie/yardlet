@@ -93,8 +93,8 @@ struct UnifiedDiffParser: Sendable {
         let parts = text.split(separator: " ")
         guard parts.count >= 4, parts[0] == "@@", parts[3] == "@@",
               parts[1].hasPrefix("-"), parts[2].hasPrefix("+") else { return (nil, nil) }
-        return (parts[1].dropFirst().split(separator: ",").first.flatMap { Int($0) },
-                parts[2].dropFirst().split(separator: ",").first.flatMap { Int($0) })
+        return (parts[1].dropFirst().split(separator: ",").first.flatMap { Int($0) }.map { min($0, 1 << 40) },
+                parts[2].dropFirst().split(separator: ",").first.flatMap { Int($0) }.map { min($0, 1 << 40) })
     }
 
     static func files(from lines: [DiffLine]) -> [DiffFile] {

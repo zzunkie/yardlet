@@ -40,6 +40,13 @@ final class WindowsWholeNumberTests: XCTestCase {
         XCTAssertEqual(request.prompt, 1 << 51)
     }
 
+    func testAPatchMayStartAtAnyLine() {
+        let start = "@@ -9223372036854775807 +9223372036854775807,2 @@"
+        let lines = UnifiedDiffParser().parse(start + "\n a\n-b\n+c\n+d").lines
+        XCTAssertEqual(lines.map(\.kind), [.hunkHeader, .context, .deletion, .addition, .addition])
+        XCTAssertEqual(UnifiedDiffParser().parse("@@ -3,2 +4 @@\n a").lines.last?.newLine, 4)
+    }
+
     func testALimitsWindowMayBeAnyLength() {
         XCTAssertEqual(CodexStatusProjection.windowLabel(minutes: 300), L10n.format("%lldh limit", Int64(5)))
         XCTAssertEqual(CodexStatusProjection.windowLabel(minutes: 43_200), L10n.format("%lldmo limit", Int64(1)))
