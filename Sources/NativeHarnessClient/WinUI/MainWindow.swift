@@ -914,6 +914,7 @@ final class MainWindow {
         commands.splits = splitCommands()
         commands.newTask = { [weak self] in self?.startNewTask() }
         commands.newWindow = { [weak self] in self?.windows.openWindow() }
+        commands.addProject = { [weak self] in self?.addProject() }
         commands.showArchived = { [weak self] in self?.showArchived() }
         commands.showResourceUsage = { [weak self] in
             guard let self else { return }

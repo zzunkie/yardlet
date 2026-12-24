@@ -14,6 +14,7 @@ struct CommandPaletteCommands {
     var splits: SplitCommandItems?
     var newTask: (@MainActor () -> Void)?
     var newWindow: (@MainActor () -> Void)?
+    var addProject: (@MainActor () -> Void)?
     var showTask: @MainActor (UUID) -> Void
     var showArchived: (@MainActor () -> Void)?
     var showResourceUsage: (@MainActor () -> Void)?
@@ -34,6 +35,11 @@ struct CommandPaletteCommands {
                                             subtitle: L10n.string("Work on other tasks in a window of its own."),
                                             systemName: "macwindow.badge.plus", keys: WindowsShortcut.newWindow.keys,
                                             action: { newWindow() }))
+        }
+        if let addProject {
+            items.append(CommandPaletteItem(id: "add-project", title: L10n.string("Add project…"),
+                                            subtitle: L10n.string("Projects"), systemName: "folder.badge.plus",
+                                            action: { addProject() }))
         }
         items.append(CommandPaletteItem(id: "toggle-sidebar",
                                         title: L10n.string(splitter.isShown ? "Hide sidebar" : "Show sidebar"),
