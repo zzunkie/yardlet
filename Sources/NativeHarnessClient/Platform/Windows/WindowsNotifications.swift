@@ -13,11 +13,17 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
 
     func authorization() async -> SystemNotificationAuthorization {
         guard register() else { return .unknown }
-        switch AppNotificationManager.default.setting {
+        switch setting {
         case .enabled: return .authorized
         case .disabledForApplication, .disabledForUser, .disabledByGroupPolicy, .disabledByManifest: return .denied
         default: return .unknown
         }
+    }
+
+    private var setting: AppNotificationSetting? {
+        let manager: __ABI_Microsoft_Windows_AppNotifications.IAppNotificationManager? =
+            AppNotificationManager.default?.getInterfaceForCaching()
+        return try? manager?.get_Setting()
     }
 
     func requestAuthorization() async -> Bool {
@@ -102,7 +108,7 @@ final class LocalSystemNotificationCenter: SystemNotificationCenter {
 
     private func show(title: String, body: String, identifier: String, launch: String?, allowOnce: String?,
                       whileActive: Bool) {
-        guard register(), AppNotificationManager.default.setting == .enabled else { return }
+        guard register(), setting == .enabled else { return }
         guard whileActive || !WindowsForeground.isYardlet else {
             QAEventLog.shared.write("notification held: Yardlet is in front")
             return
