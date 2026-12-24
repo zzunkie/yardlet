@@ -323,6 +323,23 @@ final class WindowsHostTerminalTests: XCTestCase {
     }
 }
 
+final class WindowsRemoteCheckTests: XCTestCase {
+    func testTheHostOfACheckNeedsTheBackgroundTestModeAndItsOwnIdentity() throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "check-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let identity = RemoteIdentity.generate()
+        try identity.stored.write(to: file)
+        let environment = ["YARDLET_REMOTE_QA_IDENTITY": file.nativePath, "YARDLET_REMOTE_QA_PORT": "47999"]
+        XCTAssertNil(WindowsRemoteCheck(environment, isInBackground: false))
+        XCTAssertNil(WindowsRemoteCheck(environment.filter { $0.key != "YARDLET_REMOTE_QA_PORT" }, isInBackground: true))
+        let check = try XCTUnwrap(WindowsRemoteCheck(environment, isInBackground: true))
+        XCTAssertEqual(try check.identity.load(), identity)
+        XCTAssertThrowsError(try check.identity.save(.generate()))
+        XCTAssertNil(check.platform.builtInRelay())
+        XCTAssertTrue(check.platform.interfaces().isEmpty)
+    }
+}
+
 @MainActor
 private final class FakeHost: TerminalHosting {
     var onOutput: ((ArraySlice<UInt8>) -> Void)?

@@ -10,6 +10,7 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
     private let staticKey: RemoteKeyPair
     private let preferredPort: UInt16
     private let advertisement: Advertisement?
+    private let isLoopbackOnly: Bool
     private let lock = NSLock()
     private var serving: RemoteWinsockServing?
     private var registration: RemoteDNSServiceRegistration?
@@ -17,11 +18,12 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
     public var onStateChange: (@Sendable (State) -> Void)?
 
     public init(server: RemoteServer, staticKey: RemoteKeyPair, port: UInt16 = RemoteProtocol.securePort,
-                advertisement: Advertisement?) {
+                advertisement: Advertisement?, isLoopbackOnly: Bool = false) {
         self.server = server
         self.staticKey = staticKey
         preferredPort = port
         self.advertisement = advertisement
+        self.isLoopbackOnly = isLoopbackOnly
     }
 
     public func start() {
@@ -29,8 +31,10 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
             guard serving == nil else { return }
             update(.starting)
             guard RemoteWinsock.isStarted else { return update(.failed("Winsock did not start")) }
-            var opened = RemoteWinsockServing.open(port: preferredPort)
-            if case .failure = opened, preferredPort != 0 { opened = RemoteWinsockServing.open(port: 0) }
+            var opened = RemoteWinsockServing.open(port: preferredPort, isLoopbackOnly: isLoopbackOnly)
+            if case .failure = opened, preferredPort != 0 {
+                opened = RemoteWinsockServing.open(port: 0, isLoopbackOnly: isLoopbackOnly)
+            }
             switch opened {
             case let .success(serving):
                 serving.start(server: server, staticKey: staticKey) { [weak self] message in self?.fail(serving, message) }
@@ -100,8 +104,8 @@ private final class RemoteWinsockServing: @unchecked Sendable {
         self.wakeAddress = wakeAddress
     }
 
-    static func open(port: UInt16) -> Result<RemoteWinsockServing, RemoteWinsockFailure> {
-        var listening = openSocket(AF_INET6, SOCK_STREAM, IPPROTO_TCP.rawValue)
+    static func open(port: UInt16, isLoopbackOnly: Bool) -> Result<RemoteWinsockServing, RemoteWinsockFailure> {
+        var listening = isLoopbackOnly ? INVALID_SOCKET : openSocket(AF_INET6, SOCK_STREAM, IPPROTO_TCP.rawValue)
         let dualStack = listening != INVALID_SOCKET
         if !dualStack { listening = openSocket(AF_INET, SOCK_STREAM, IPPROTO_TCP.rawValue) }
         guard listening != INVALID_SOCKET else { return .failure(RemoteWinsockFailure("socket")) }
@@ -124,6 +128,7 @@ private final class RemoteWinsockServing: @unchecked Sendable {
             var address = sockaddr_in()
             address.sin_family = ADDRESS_FAMILY(AF_INET)
             address.sin_port = port.bigEndian
+            if isLoopbackOnly { _ = inet_pton(AF_INET, "127.0.0.1", &address.sin_addr) }
             bound = withUnsafePointer(to: address) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listening, $0, Int32(MemoryLayout<sockaddr_in>.size)) }
             }

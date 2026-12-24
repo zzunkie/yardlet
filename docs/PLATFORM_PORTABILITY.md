@@ -940,6 +940,10 @@ must leave the keyboard alone too. UI Automation gives the focus to what it sele
 `IUIAutomation2`'s `AutoSetFocus` is off, and the managed client (`System.Windows.Automation`) has no such switch. A
 console program started without a console, such as a debug build of the app or PowerShell, opens a terminal window in
 front of the others, so start it under `conhost.exe --headless`.
+A host and the computer paired with it can both be checked on one PC: in this mode a debug build with
+`YARDLET_REMOTE_QA_IDENTITY=<file>` (a stored `RemoteIdentity`) and `YARDLET_REMOTE_QA_PORT=<port>` listens on
+127.0.0.1 only, without Bonjour or a relay, and leaves the identity and account in the Credential Manager alone
+(`WindowsRemoteCheck`). Nothing outside the PC can reach it, so Windows Firewall has nothing to ask.
 
 **Why the screens are Swift.** Before the app target, the same window (sidebar, conversation, composer) was built in
 Swift and in C# with WinUI 3 and opened on a GitHub Actions Windows runner. Both held 28–30 MB of private
