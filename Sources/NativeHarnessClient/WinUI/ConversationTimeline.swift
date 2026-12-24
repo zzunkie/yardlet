@@ -84,6 +84,8 @@ final class ConversationTimeline {
     }
     private var chosenTurn: String?
     private var returnsTo: ConversationPlaces.Place?
+    private var restsAtEnd = true
+    private var knownHeight = 0.0
     var historySelection: CodexHistorySearchSelection?
     var threadID: String?
     private var news = ConversationNews()
@@ -122,7 +124,8 @@ final class ConversationTimeline {
             self.dock.fit(height: self.view.actualHeight)
         }
         turnsPanel.spacing = ConversationStyle.turnSpacing
-        turnsPanel.sizeChanged.addHandler { [weak self] _, _ in self?.followPlace(byReader: false) }
+        turnsPanel.sizeChanged.addHandler { [weak self] _, change in self?.turnsResized(change) }
+        history.sizeChanged.addHandler { [weak self] _, _ in self?.keepEnd() }
         history.horizontalScrollBarVisibility = .disabled
         loadMore.content = L10n.string("Load more history")
         loadMore.visibility = .collapsed
@@ -305,8 +308,21 @@ final class ConversationTimeline {
         return order.isEmpty ? nil : order[max(0, low - 1)]
     }
 
+    private func keepEnd() {
+        knownHeight = history.viewportHeight
+        guard restsAtEnd, returnsTo == nil else { return followPlace(byReader: false) }
+        scroll(to: history.scrollableHeight, animated: false)
+    }
+
+    private func turnsResized(_ change: SizeChangedEventArgs?) {
+        guard let change, change.previousSize.width > 0, change.newSize.width != change.previousSize.width,
+              restsAtEnd, returnsTo == nil else { return followPlace(byReader: false) }
+        scroll(to: history.scrollableHeight, animated: false)
+    }
+
     private func followPlace(byReader: Bool) {
         let isAtEnd = isAtEnd
+        if history.viewportHeight == knownHeight { restsAtEnd = isAtEnd }
         latest.isShown = shown != nil && !isAtEnd && history.viewportHeight >= 60
         if byReader { chosenTurn = nil }
         marks.focus(on: chosenTurn ?? (isAtEnd ? order.last : turnInView))
