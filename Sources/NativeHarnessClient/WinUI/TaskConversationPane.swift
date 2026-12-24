@@ -218,7 +218,7 @@ final class TaskConversationPane {
             }
             onDraw(session)
         }
-        let placeholder = session == nil ? L10n.string(hasTasks ? "Choose a task" : "No tasks") : nil
+        let placeholder = session == nil ? L10n.string(hasTasks ? "Choose a task" : "No tasks yet") : nil
         timeline.workspaceURL = session?.workspaceURL
         timeline.connectorViews = session.flatMap { model.connectorViewHost(for: $0.id) }
         if forks != (timeline.fork != nil) {
