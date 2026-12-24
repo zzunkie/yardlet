@@ -17,6 +17,9 @@ final class PersonalAgentPreviewFile: Identifiable {
                                                attributes: [.posixPermissions: 0o700])
         do {
             try StateFile.write(download.data, to: url, isPrivate: true)
+#if os(Windows)
+            DownloadMark.set(on: url)
+#endif
         } catch {
             try? FileManager.default.removeItem(at: directory)
             throw error

@@ -156,7 +156,6 @@ final class RemoteHostRail {
         Task { [model] in
             switch await model.files.copy(taskID: taskID, path: path) {
             case let .success(copy):
-                WindowsFileExplorer.markAsDownloaded(copy)
                 if reveals { WindowsFileExplorer.reveal(copy) } else { WindowsFileExplorer.openOrReveal(copy) }
             case let .failure(failure):
                 model.commandError = failure.message(host: model.name)

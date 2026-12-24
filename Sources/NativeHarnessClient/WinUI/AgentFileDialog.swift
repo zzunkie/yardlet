@@ -56,6 +56,7 @@ final class AgentFileDialog {
                                                               name: file.url.lastPathComponent) else { return }
         do {
             try Data(contentsOf: file.url).write(to: place, options: .atomic)
+            DownloadMark.set(on: place)
             ConnectorSetupParts.show(nil, in: problem)
         } catch {
             ConnectorSetupParts.show(L10n.string("The attachment could not be saved."), in: problem)

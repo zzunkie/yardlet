@@ -138,10 +138,14 @@ final class RemoteHostFiles {
         return .failure(.unavailable(nil))
     }
 
-    private func makeCopy(named name: String) -> (url: URL, handle: FileHandle)? {
+    func makeCopy(named name: String) -> (url: URL, handle: FileHandle)? {
         let manager = FileManager.default
+#if os(Windows)
+        let safe = MailAttachmentDownload.safeName(name)
+#else
         let last = URL(filePath: name).lastPathComponent
         let safe = last.isEmpty || last == "." || last == ".." || last == "/" ? "file" : last
+#endif
         let directory = folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         do {
             try manager.createDirectory(at: directory, withIntermediateDirectories: true,
@@ -149,6 +153,9 @@ final class RemoteHostFiles {
             try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path(percentEncoded: false))
             let url = directory.appending(path: safe)
             try StateFile.write(Data(), to: url, isPrivate: true)
+#if os(Windows)
+            DownloadMark.set(on: url)
+#endif
             return (url, try FileHandle(forWritingTo: url))
         } catch {
             return nil

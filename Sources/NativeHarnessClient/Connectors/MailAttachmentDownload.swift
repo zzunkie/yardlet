@@ -31,7 +31,9 @@ enum MailAttachmentDownload {
             let name = safeName(filename)
             let url = folder.appending(component: name, directoryHint: .notDirectory)
             try data.write(to: url, options: .withoutOverwriting)
-            #if !os(Windows)
+            #if os(Windows)
+            DownloadMark.set(on: url)
+            #else
             try manager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.nativePath)
             #endif
             return .object(["path": .string(url.nativePath), "filename": .string(name), "size": .integer(Int64(data.count)),

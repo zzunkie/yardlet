@@ -304,9 +304,33 @@ final class WindowsRemoteFilesTests: XCTestCase {
             (file.nativePath + ":Zone.Identifier").withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) } != INVALID_FILE_ATTRIBUTES
         }
         XCTAssertFalse(isMarked())
-        WindowsFileExplorer.markAsDownloaded(file)
+        DownloadMark.set(on: file)
         XCTAssertTrue(isMarked())
         XCTAssertEqual(try Data(contentsOf: file), Data("notes\n".utf8))
+    }
+
+    @MainActor
+    func testACopyOfAHostsFileIsMarkedBeforeItIsFilled() throws {
+        let files = RemoteHostFiles(hostID: UUID().uuidString, temporaryFolder: workspace)
+        defer { files.removeAll() }
+        for (name, kept) in [("report.pdf", "report.pdf"), ("setup.exe.", "setup.exe"), ("setup.exe ", "setup.exe"),
+                             ("10:30.md", "10_30.md")] {
+            let copy = try XCTUnwrap(files.makeCopy(named: name), name)
+            try copy.handle.write(contentsOf: Data("%PDF".utf8))
+            try copy.handle.close()
+            let folder = copy.url.deletingLastPathComponent()
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath), [kept])
+            let mark = String(decoding: try readStream(copy.url, stream: "Zone.Identifier"), as: UTF8.self)
+            XCTAssertTrue(mark.contains("ZoneId=3"), name)
+            XCTAssertEqual(try Data(contentsOf: copy.url), Data("%PDF".utf8), name)
+        }
+    }
+
+    func testAnAgentsFileIsMarkedInItsPreview() throws {
+        let file = try PersonalAgentPreviewFile(download: .init(data: Data("%PDF".utf8), name: "report.pdf"))
+        let mark = String(decoding: try readStream(file.url, stream: "Zone.Identifier"), as: UTF8.self)
+        XCTAssertTrue(mark.contains("ZoneId=3"), mark)
+        XCTAssertEqual(try Data(contentsOf: file.url), Data("%PDF".utf8))
     }
 
     func testADeviceSeesNoPathOfThisPCOutsideTheProject() {
