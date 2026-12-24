@@ -213,7 +213,7 @@ struct RailCards {
             color: WindowsTheme.secondaryText)])
         list.margin = Thickness(left: 0, top: 4, right: 0, bottom: 4)
         for path in sources.paths.prefix(Self.instructionSourceLimit) {
-            let label = Self.words(ProjectSidebarPresentation.displayPath(for: URL(filePath: path)))
+            let label = Self.words(actions.isOnHost ? path : ProjectSidebarPresentation.displayPath(for: URL(filePath: path)))
             try? ToolTipService.setToolTip(label, path)
             list.children.append(label)
         }
@@ -392,7 +392,7 @@ struct RailCards {
                 Self.words(RelativeTime.ago($0, relativeTo: Date(), named: true), color: WindowsTheme.tertiaryText)
             }
             let openFile = actions.openFile, reveal = actions.reveal
-            let path = output.url.nativePath
+            let path = actions.isOnHost ? RemoteFileReference.location(output.url)?.relativePath ?? "" : output.url.nativePath
             let button = Self.button(Self.row(Self.glyph(output.url), output.name, trailing: date.map { [$0] } ?? []),
                                      name: output.name, help: path) { openFile(output.url) }
             var items = [MenuEntry(L10n.string("Open in its app")) { openFile(output.url) }]

@@ -102,14 +102,14 @@ extension RailCards {
             let open = actions.openTask
             return { open(id) }
         }
-        guard agent.opensPanel, let open = actions.openDetail else { return nil }
+        guard agent.opensPanel else { return nil }
         let title = agent.title
-        switch agent.kind {
-        case let .harnessSubtask(activity): return { open(.subtask(activityID: activity.id, title: title)) }
-        case let .codexThread(id): return { open(.panel(.codexThread(id, title: title))) }
-        case let .antigravitySubagent(id): return { open(.panel(.antigravitySubagent(id, title: title))) }
-        case let .yardletAgent(id?, _): return { open(.panel(.agentRun(id, title: title))) }
-        case .yardletAgent(nil, _), .childTask: return nil
+        return switch agent.kind {
+        case let .harnessSubtask(activity): actions.opening(.subtask(activityID: activity.id, title: title))
+        case let .codexThread(id): actions.opening(.panel(.codexThread(id, title: title)))
+        case let .antigravitySubagent(id): actions.opening(.panel(.antigravitySubagent(id, title: title)))
+        case let .yardletAgent(id?, _): actions.opening(.panel(.agentRun(id, title: title)))
+        case .yardletAgent(nil, _), .childTask: nil
         }
     }
 
@@ -215,13 +215,9 @@ extension RailCards {
             stopButton = button
         }
         let line = Self.row("\u{E9F5}", row.title, trailing: [state])
-        var open: (@MainActor () -> Void)?
-        if let openDetail = actions.openDetail {
-            let id = row.activity.id, title = row.title
-            let detail: TaskSideDetail = row.opensConversation ? .subtask(activityID: id, title: title)
-                : .panel(.claudeTaskOutput(activityID: id, title: title))
-            open = { openDetail(detail) }
-        }
+        let id = row.activity.id, title = row.title
+        let open = actions.opening(row.opensConversation ? .subtask(activityID: id, title: title)
+            : .panel(.claudeTaskOutput(activityID: id, title: title)))
         let placed = Self.opening(line, name: row.title, hint: row.opensConversation ? "Open conversation" : "View output",
                                   stop: stopButton, action: open)
         placed.margin = Thickness(left: Double(row.depth) * 16, top: 0, right: 0, bottom: 0)
@@ -260,12 +256,8 @@ extension RailCards {
             button.isEnabled = !isStopping
             stopButton = button
         }
-        var open: (@MainActor () -> Void)?
-        if let openDetail = actions.openDetail {
-            let detail = TaskPanelDetail.codexTerminal(processID: terminal.processID, itemID: terminal.itemID,
-                                                       title: terminal.command)
-            open = { openDetail(.panel(detail)) }
-        }
+        let open = actions.opening(.panel(.codexTerminal(processID: terminal.processID, itemID: terminal.itemID,
+                                                         title: terminal.command)))
         return Self.opening(Self.row("\u{E756}", title, trailing: trailing), name: title.text, hint: "View output",
                             stop: stopButton, action: open)
     }

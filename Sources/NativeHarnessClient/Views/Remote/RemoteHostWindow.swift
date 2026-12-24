@@ -1770,7 +1770,7 @@ struct RemoteTaskView: View {
                 case .itsApp, .finder: NSWorkspace.shared.activateFileViewerSelecting([copy])
                 }
             case let .failure(failure):
-                model.commandError = RemoteFileOpening.message(failure, host: model.name)
+                model.commandError = failure.message(host: model.name)
             }
         }
     }

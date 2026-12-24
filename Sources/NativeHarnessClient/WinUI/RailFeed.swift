@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 @MainActor
-final class RailFeed {
+final class RailFeed: RailSource {
     struct Reading {
         let session: SessionRecord
         let options: ComposerSessionOptions

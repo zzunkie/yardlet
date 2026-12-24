@@ -4,6 +4,11 @@ import UWP
 import WinUI
 
 @MainActor
+protocol RailSource: AnyObject {
+    func follow(_ id: SessionRecord.ID?)
+}
+
+@MainActor
 final class RailFrame {
     struct State: Equatable {
         var taskID: UUID?
@@ -23,7 +28,7 @@ final class RailFrame {
     private let window: SessionRailWindowState
     private let workspaces: TaskWorkspaceStore
     private let pane: RailPane
-    private let feed: RailFeed
+    private let feed: any RailSource
     private let log: QAEventLog
     private let column = ColumnDefinition()
     private let besideSlot = Border()
@@ -32,7 +37,7 @@ final class RailFrame {
     private var place = Place.hidden
     private var isPaused = false
 
-    init(conversation: UIElement, pane: RailPane, feed: RailFeed, workspaces: TaskWorkspaceStore, log: QAEventLog) {
+    init(conversation: UIElement, pane: RailPane, feed: any RailSource, workspaces: TaskWorkspaceStore, log: QAEventLog) {
         self.pane = pane
         self.feed = feed
         self.log = log

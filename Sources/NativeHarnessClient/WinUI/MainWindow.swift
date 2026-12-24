@@ -237,8 +237,15 @@ final class MainWindow {
         }
         keys.openSettings = { [weak self] in self?.showSettings() }
         keys.toggleRail = { [weak self] in
-            guard let self, self.shown == .task else { return }
-            self.surface.rail.toggle()
+            guard let self else { return }
+            switch self.shown {
+            case .task: self.surface.rail.toggle()
+            case .remote:
+                if let detail = self.shownHost.flatMap({ self.hostDetails[$0] }), detail.shownSession != nil {
+                    detail.railFrame.toggle()
+                }
+            default: break
+            }
         }
         keys.openPalette = { [weak self] focused in self?.showPalette(from: focused) }
         keys.isCovered = { [weak self] in self?.palette.isShown == true }
@@ -1032,7 +1039,7 @@ final class MainWindow {
         guard shownHost == hostID, let hostModel = hostDetails[hostID]?.model else { return }
         header?.show(shown.session, actions: hostTaskActions(hostID),
                      host: TaskHeader.Host(name: hostModel.name, connection: shown.connection),
-                     panel: hostDetails[hostID]?.panel)
+                     panel: hostDetails[hostID]?.panel, rail: hostDetails[hostID]?.railFrame)
         if shown.selection == .newTask {
             if pickerChosen != .remote(hostID) { followPicker(chosen: .remote(hostID)) }
         } else {

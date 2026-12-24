@@ -74,7 +74,7 @@ final class RemoteHostWindow {
         detail.onUnpaired = { [weak self] in self?.splitter?.isAvailable = false }
         detail.onUpdate = { [weak self] shown in
             self?.markSelection(shown)
-            self?.header?.show(shown.session, panel: self?.detail?.panel)
+            self?.header?.show(shown.session, panel: self?.detail?.panel, rail: self?.detail?.railFrame)
         }
         self.detail = detail
 
@@ -121,6 +121,9 @@ final class RemoteHostWindow {
         keys.newTask = { [weak self] in self?.show(.home) }
         keys.openPalette = { [weak self] focused in self?.showPalette(actions: actions, splitter: splitter, from: focused) }
         keys.panel = { [weak self] in self?.detail?.panel }
+        keys.toggleRail = { [weak self] in
+            if self?.detail?.shownSession != nil { self?.detail?.railFrame.toggle() }
+        }
         keys.isCovered = { [weak self] in self?.palette.isShown == true }
         keys.findOnPage = { [weak self] in self?.detail?.openFind() ?? false }
         keys.findNext = { [weak self] backward in self?.detail?.findNext(backward: backward) ?? false }
@@ -134,6 +137,7 @@ final class RemoteHostWindow {
                                               showTask: { [weak self] id in self?.show(.task(id)) })
         commands.shown = detail?.shownSession
         commands.panel = detail?.panel
+        commands.rail = detail?.railFrame
         if model.newTask != nil { commands.newTask = { [weak self] in self?.show(.home) } }
         palette.show(.init(commands: commands.items, tasks: commands.tasks), in: root, from: focused)
     }

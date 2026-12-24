@@ -9,6 +9,14 @@ final class RemoteHostFiles {
         case notServed
         case tooLarge
         case unavailable(RemoteError?)
+
+        @MainActor func message(host: String) -> String {
+            switch self {
+            case .notServed: L10n.format("This file opens only on %@.", host)
+            case .tooLarge: L10n.format("The file is too large to open from %@.", host)
+            case let .unavailable(error): RemoteHostModel.message(for: error, host: host)
+            }
+        }
     }
 
     private(set) var outputs: [String: [RemoteOutput]] = [:]

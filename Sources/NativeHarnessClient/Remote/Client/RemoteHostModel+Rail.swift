@@ -49,8 +49,23 @@ extension RemoteHostModel {
         }
     }
 
+    func isRunningRailAction(_ action: String, targetID: String? = nil, in taskID: String) -> Bool {
+        runningRailActions.contains(taskID + ":" + action + ":" + (targetID ?? ""))
+    }
 
+    func stopRailAgent(_ agent: SessionRailAgents.Agent, in taskID: String) {
+        guard let wire = railAgent(agent, in: taskID) else { return }
+        performRailAction(taskID, action: RemoteRailProjection.stopAction(wire.kind), targetID: wire.targetID)
+    }
 
+    func isStoppingRailAgent(_ agent: SessionRailAgents.Agent, in taskID: String) -> Bool {
+        guard let wire = railAgent(agent, in: taskID) else { return false }
+        return isRunningRailAction(RemoteRailProjection.stopAction(wire.kind), targetID: wire.targetID, in: taskID)
+    }
+
+    private func railAgent(_ agent: SessionRailAgents.Agent, in taskID: String) -> RemoteRailFacts.Agent? {
+        taskRailFacts[taskID]?.agents.first { $0.id == agent.id }
+    }
 }
 
 enum RemoteRailProjection {

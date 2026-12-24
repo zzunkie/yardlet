@@ -1,0 +1,102 @@
+import Foundation
+import Observation
+import YardletRemote
+
+@MainActor
+final class RemoteRailFeed: RailSource {
+    var onRead: (RailFeed.Reading) -> Void = { _ in }
+    var suggestions: @MainActor () -> TaskSuggestionActions? = { nil }
+
+    private static let pause = Duration.milliseconds(500)
+    private let model: RemoteHostModel
+    private let preferences: SessionRailPreferenceStore
+    private(set) var taskID: String?
+    private var generation = 0
+    private var waiting: Task<Void, Never>?
+    private var outputsReadFor: String?
+
+    init(model: RemoteHostModel, preferences: SessionRailPreferenceStore) {
+        self.model = model
+        self.preferences = preferences
+    }
+
+    func follow(_ id: SessionRecord.ID?) {
+        let next = id.map { id in
+            model.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString
+        }
+        guard next != taskID else { return }
+        taskID = next
+        outputsReadFor = nil
+        generation += 1
+        waiting?.cancel()
+        waiting = nil
+        read()
+    }
+
+    func read() {
+        guard let taskID else { return }
+        generation += 1
+        let current = generation
+        let (reading, outputsOf) = withObservationTracking {
+            (make(taskID), outputsMoment(taskID))
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.generation == current else { return }
+                self.readSoon()
+            }
+        }
+        if let outputsOf, outputsOf != outputsReadFor {
+            outputsReadFor = outputsOf
+            model.files.loadOutputs(taskID)
+        }
+        if let reading { onRead(reading) }
+    }
+
+    private func readSoon() {
+        guard waiting == nil else { return }
+        waiting = Task { [weak self] in
+            try? await Task.sleep(for: Self.pause)
+            guard !Task.isCancelled else { return }
+            self?.waiting = nil
+            self?.read()
+        }
+    }
+
+    private func outputsMoment(_ taskID: String) -> String? {
+        guard model.offersTaskFiles, model.isConnected, let task = model.task(taskID) else { return nil }
+        return "\(task.attention.rawValue)-\(task.running)-\(task.running ? 0 : task.lastActivityAt)"
+    }
+
+    private func make(_ taskID: String) -> RailFeed.Reading? {
+        let id = RemoteSidebarMirror.sessionID(for: taskID)
+        guard let session = model.sidebar.sessions.first(where: { $0.id == id }) else { return nil }
+        let options = model.railComposerOptions(taskID) ?? ComposerSessionOptions(
+            harnessName: session.harness.displayName, input: HarnessComposerInputPolicy(harness: session.harness),
+            submission: .providerInput)
+        let content = RemoteRailProjection.content(
+            session: session,
+            projectName: model.projects.first { $0.id == session.projectID?.uuidString }?.name ?? L10n.string("Chats"),
+            options: options, outputs: model.offersTaskFiles ? model.files.outputs[taskID] ?? [] : [], hostName: model.name,
+            facts: model.taskRailFacts[taskID], connectors: model.composerStates[taskID]?.connectorList,
+            suggestions: model.conversations[taskID]?.openSuggestions ?? [],
+            fallbackAccountName: model.task(taskID)?.accountName)
+        let offers = suggestions()
+        var progress: [String: TaskSuggestionStore.Progress] = [:]
+        for suggestion in content.suggestions { progress[suggestion.id] = offers?.progress(suggestion.id) }
+        return RailFeed.Reading(session: session, options: options, content: content, preferences: preferences.preferences,
+                                isAttached: model.isConnected, suggestionProgress: progress,
+                                stopping: stopping(in: content, of: taskID))
+    }
+
+    private func stopping(in content: SessionRailContent, of taskID: String) -> Set<String> {
+        var ids = Set((content.agents?.agents ?? []).filter { model.isStoppingRailAgent($0, in: taskID) }.map(\.controlKey))
+        for row in content.backgroundTasks?.rows ?? []
+        where model.isRunningRailAction("stopBackground", targetID: row.activity.id, in: taskID) { ids.insert(row.id) }
+        let stopsAll = model.isRunningRailAction("stopAllTerminals", in: taskID)
+        for terminal in content.backgroundTerminals
+        where stopsAll || model.isRunningRailAction("stopTerminal", targetID: terminal.processID, in: taskID) {
+            ids.insert(terminal.id)
+        }
+        return ids
+    }
+}

@@ -3,6 +3,7 @@ import Foundation
 @MainActor
 struct RailActions {
     let chips: ComposerOptionChips
+    var isOnHost = false
     var openURL: @MainActor (URL) -> Void = { _ in }
     var openFile: @MainActor (URL) -> Void = { _ in }
     var reveal: (@MainActor (URL) -> Void)?
@@ -23,4 +24,12 @@ struct RailActions {
     var stopEverything: (@MainActor () -> Void)?
     var openSchedule: (@MainActor (UUID) -> Void)?
     var pullRequest: RailPullRequestActions?
+
+    func opening(_ detail: TaskSideDetail) -> (@MainActor () -> Void)? {
+        guard let openDetail else { return nil }
+        if isOnHost {
+            guard case .subtask = detail else { return nil }
+        }
+        return { openDetail(detail) }
+    }
 }

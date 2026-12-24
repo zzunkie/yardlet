@@ -17,6 +17,8 @@ final class RemoteHostDetail {
     private let banner: RemoteConnectionBanner
     private let pane: RemoteTaskPane
     let panel: TaskSidePanel
+    private let rail: RemoteHostRail
+    var railFrame: RailFrame { rail.frame }
     private let terminal: TaskTerminalPanel
     private let newTask: RemoteNewTaskPane
     private let placeholder = StackPanel()
@@ -77,7 +79,8 @@ final class RemoteHostDetail {
         banner = RemoteConnectionBanner(model: model, directory: directory, log: log)
         banner.onRemove = { [drafts] in drafts.stopSaving() }
         pane = RemoteTaskPane(model: model, drafts: drafts, log: log)
-        let panel = TaskSidePanel(conversation: pane.view, host: model, log: log)
+        rail = RemoteHostRail(conversation: pane.view, model: model, log: log)
+        let panel = TaskSidePanel(conversation: rail.frame.view, host: model, log: log)
         self.panel = panel
         let doors = Doors()
         self.doors = doors
@@ -104,6 +107,7 @@ final class RemoteHostDetail {
                               web: { [weak self] in self?.openWeb($0) },
                               changes: { [weak self] in self?.panel.openHostChanges($0) })
         panel.onLeave = { [weak self] in self?.pane.focus() }
+        connectRail()
         panel.terminal = terminal
         doors.openLink = { [weak self] url, _ in self?.openTerminalLink(url) }
         terminal.windowHandle = { windowHandle() }
@@ -126,6 +130,26 @@ final class RemoteHostDetail {
         try? Grid.setRow(body, 1)
         view.children.append(body)
         makePlaceholders()
+    }
+
+    private func connectRail() {
+        railFrame.isPanelOpen = { [weak self] in self?.panel.state.mode != nil }
+        railFrame.onToggle = { [weak self] in self?.panel.fit() }
+        panel.keepsRail = { [weak self] in self?.railFrame.isWanted ?? false }
+        rail.doors = .init(
+            openWeb: { [weak self] in self?.openWeb($0) },
+            openChanges: { [weak self] in
+                if let panel = self?.panel, panel.state.mode != .review { panel.toggle(.review) }
+            },
+            openTask: { [weak self] in self?.choose(.task($0.uuidString)) },
+            openDetail: { [weak self] in self?.panel.open($0) },
+            draftFix: { [weak self] text in
+                guard let self, let taskID = self.selectedTaskID else { return }
+                let draft = self.drafts.draft(for: taskID)
+                let isEmpty = draft.text.allSatisfy(\.isWhitespace)
+                draft.text = isEmpty ? text : draft.text + "\n\n" + text
+            },
+            suggestions: { [weak self] in self?.pane.suggestions })
     }
 
     var selection: RemoteHostModel.Selection {
@@ -207,6 +231,7 @@ final class RemoteHostDetail {
     }
 
     private func showPanels(of taskID: String?) {
+        railFrame.show(taskID.map(RemoteSidebarMirror.sessionID))
         panel.show(taskID.map { .remote(taskID: $0) })
         terminal.show(taskID.map {
             .init(id: RemoteSidebarMirror.sessionID(for: $0), folder: RemoteTerminalModel.placeholderFolder(for: $0),
