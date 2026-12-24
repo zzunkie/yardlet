@@ -1359,6 +1359,7 @@
 "The server sent a reply Yardlet could not read (%@)." = "サーバーから Yardlet が読み取れない応答が返されました（%@）。";
 "The server ended the session." = "サーバーがセッションを終了しました。";
 "The keychain refused the connector's credential: %@" = "Keychain がコネクタの認証情報を拒否しました: %@";
+"Windows refused the connector's credential: %@" = "Windows がコネクタの認証情報を拒否しました: %@";
 "Sign-in was not completed" = "サインインが完了しませんでした";
 "Connected to Yardlet" = "Yardlet に接続しました";
 "You can close this tab and return to Yardlet." = "このタブを閉じて Yardlet に戻ることができます。";
@@ -1403,6 +1404,7 @@
 "No connectors yet" = "コネクタはまだありません";
 "Claude tasks also load the connectors each Claude account has on claude.ai. A service also connected here appears twice." = "Claude タスクでは、各 Claude アカウントが claude.ai 上に持つコネクタも読み込まれます。ここでも接続されているサービスは二重に表示されます。";
 "Pick a service. Sign-ins and keys stay in your keychain." = "サービスを選択してください。サインイン情報やキーは Keychain に保存されます。";
+"Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account." = "サービスを選択してください。サインイン情報やキーはこのコンピューター上で Windows アカウント向けに保護されて保存されます。";
 "Connect in one click" = "ワンクリックで接続";
 "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all." = "Yardlet がサービスをすぐに追加します。サインインが必要な場合はブラウザが開くので、サインインして許可するだけで完了です。";
 "Paste a key or token" = "キーまたはトークンを貼り付け";
@@ -2048,6 +2050,7 @@
 "Works once for 5 minutes · %@ left" = "5分間・1回限り有効 · 残り %@";
 "A code to scan with your phone, or a link for Yardlet on another computer." = "スマートフォンでスキャンするコード、または別のコンピュータの Yardlet 用リンクです。";
 "%@ wants to connect to this Mac" = "%@ がこの Mac への接続を求めています";
+"%@ wants to connect to this computer" = "%@ がこのコンピューターへの接続を求めています";
 "Link code" = "リンクコード";
 "Allow it if the phone shows the same number." = "スマートフォンに同じ番号が表示されている場合は許可してください。";
 "Sign in with %@" = "%@ でサインイン";
