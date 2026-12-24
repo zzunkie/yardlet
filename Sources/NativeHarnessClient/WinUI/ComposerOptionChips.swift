@@ -32,6 +32,7 @@ final class ComposerOptionChips {
     private var drawn: [String: Button] = [:]
     private var focused: String?
     private var visit = 0
+    private var question: ContentDialog?
 
     private(set) var modelLabel: ComposerParts.ControlLabel?
 
@@ -42,6 +43,7 @@ final class ComposerOptionChips {
         opening = nil
         startsAtEffort = false
         closeMenus()
+        try? question?.hide()
     }
 
     func holdsForMenu() -> Bool {
@@ -399,8 +401,12 @@ final class ComposerOptionChips {
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
         dialog.place(over: root)
+        question = dialog
+        let visit = visit
         Task {
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary else {
+            let result = try? await dialog.showAsync()?.get()
+            question = nil
+            guard let result, result == .primary, visit == self.visit else {
                 redraw()
                 return
             }

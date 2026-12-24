@@ -53,6 +53,7 @@ final class RailPane {
         if next.session.id != reading?.session.id {
             showsAll = []
             for card in cards.values { card.put(nil, drawing: nil) }
+            makeActions(next).chips.leaveTask()
             _ = try? view.changeView(nil, 0, nil, true)
         }
         let isNew = reading?.session.id != next.session.id
