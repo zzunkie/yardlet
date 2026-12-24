@@ -159,7 +159,8 @@ enum ConversationImages {
 
 private extension ConversationPicture {
     var canShow: Bool {
-        if let file { return (try? file.checkResourceIsReachable()) == true }
-        return inlineData?.isEmpty == false
+        guard let file else { return inlineData?.isEmpty == false }
+        guard WorkspaceFileLocation.canLookQuickly(at: PathRules.current.path(of: file), from: nil) else { return true }
+        return (try? file.checkResourceIsReachable()) == true
     }
 }

@@ -1,4 +1,5 @@
 import Foundation
+import WinSDK
 import XCTest
 @testable import NativeHarnessClient
 
@@ -51,6 +52,16 @@ final class WindowsAnswerPictureTests: XCTestCase {
         let shared = URL(filePath: "//server/share/work", directoryHint: .isDirectory)
         XCTAssertTrue(WorkspaceFileLocation.canLookQuickly(at: "//server/share/work/a.png", from: shared))
         XCTAssertTrue(WorkspaceFileLocation.canLookQuickly(at: "Sources/a.png", from: work))
+        for path in ["/Users/dana/a.png", "\\home\\dana\\a.png"] {
+            XCTAssertTrue(WorkspaceFileLocation.canLookQuickly(at: path, from: nil), path)
+        }
+        for path in [#"\\server\share\a.png"#, #"\\?\UNC\server\share\a.png"#, #"\\.\pipe\a.png"#] {
+            XCTAssertFalse(WorkspaceFileLocation.canLookQuickly(at: path, from: nil), path)
+        }
+        let used = GetLogicalDrives()
+        if let free = (0..<26).first(where: { used & (1 << $0) == 0 }), let letter = Unicode.Scalar(65 + free) {
+            XCTAssertTrue(WorkspaceFileLocation.canLookQuickly(at: "\(letter):/a.png", from: nil))
+        }
     }
 
     func testAToolsPictureOnAnotherComputerIsNotAskedFor() {

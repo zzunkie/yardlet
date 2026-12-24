@@ -21,10 +21,10 @@ extension WorkspaceFileLocation {
     static func canLookQuickly(at path: String, from workspace: URL?) -> Bool {
         if let workspace, !names(aFileHere: path, from: workspace) { return false }
 #if os(Windows)
-        guard let drive = drive(of: path) else { return workspace != nil }
+        guard let drive = drive(of: path) else { return workspace != nil || !PathRules.current.isNetworkOrDevice(path) }
         if let workspace, drive == self.drive(of: PathRules.current.path(of: workspace)) { return true }
         let kind = "\(drive)\\".withCString(encodedAs: UTF16.self) { GetDriveTypeW($0) }
-        return kind == UINT(DRIVE_FIXED)
+        return kind == UINT(DRIVE_FIXED) || kind == UINT(DRIVE_NO_ROOT_DIR)
 #else
         return true
 #endif
