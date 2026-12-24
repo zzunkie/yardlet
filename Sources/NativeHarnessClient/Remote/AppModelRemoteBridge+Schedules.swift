@@ -26,8 +26,8 @@ extension AppModelRemoteBridge {
     nonisolated static func scheduleDefinition(_ schedule: ScheduledTask, projectID: UUID?, root: URL?) -> Data? {
         var copy = schedule
         copy.origin = nil
-        copy.name = Self.scheduleText(copy.name, root: root, isEditable: true)
-        copy.prompt = Self.scheduleText(copy.prompt, root: root, isEditable: true)
+        copy.name = Self.editableText(copy.name, root: root).shown
+        copy.prompt = Self.editableText(copy.prompt, root: root).shown
         copy.destination.accountID = nil
         copy.destination.projectID = projectID
         copy.destination.workspacePath = schedule.destination.workspacePath == nil ? nil : hostFolder
@@ -94,8 +94,16 @@ extension AppModelRemoteBridge {
         return try! NSRegularExpression(pattern: "(?:\(start)\(PathRules.current.isWindows ? onAPC : ""))[^\(end)]+")
     }
 
-    nonisolated private static func kept(_ text: String, for supplied: String, root: URL?) -> String {
-        supplied == scheduleText(text, root: root, isEditable: true) ? text : supplied
+    nonisolated static func editableText(_ text: String, root: URL?) -> RemoteHiddenText {
+        RemoteHiddenText(text, masked: scheduleText(text, root: root, isEditable: true))
+    }
+
+    nonisolated private static func kept(_ text: String?, for supplied: String, root: URL?) -> String? {
+        guard let text else { return supplied }
+        let hidden = editableText(text, root: root)
+        guard let restored = hidden.restored(supplied),
+              !hidden.isShown(in: scheduleText(restored, root: root, isEditable: true), beyond: supplied) else { return nil }
+        return restored
     }
 
     static func scheduleSettings(_ options: ComposerSessionOptions) -> [RemoteSetting] {
@@ -269,8 +277,13 @@ extension AppModelRemoteBridge {
             var schedule = existing ?? ScheduledTask(name: supplied.name, prompt: supplied.prompt,
                 trigger: supplied.trigger, destination: destination, createdAt: center.now())
             let root = existing.flatMap { Self.sharedRoot($0.destination, model: model) }
-            schedule.name = existing.map { Self.kept($0.name, for: supplied.name, root: root) } ?? supplied.name
-            let prompt = existing.map { Self.kept($0.prompt, for: supplied.prompt, root: root) } ?? supplied.prompt
+            guard let name = Self.kept(existing?.name, for: supplied.name, root: root),
+                  let prompt = Self.kept(existing?.prompt, for: supplied.prompt, root: root) else {
+                return .failure(RemoteError(.notAllowed, L10n.string(
+                    "Yardlet can't tell what a ••• stands for. Keep the number after each •••, or edit this scheduled task on the computer that runs it."),
+                    reason: .failed))
+            }
+            schedule.name = name
             if schedule.prompt != prompt { schedule.agentTaskID = nil }
             schedule.prompt = prompt
             schedule.trigger = supplied.trigger

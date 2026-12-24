@@ -2185,6 +2185,7 @@
 "Write a message first." = "先にメッセージを入力してください。";
 "Yardlet on %@ quit." = "%@ の Yardlet が終了しました。";
 "This scheduled task is starting already." = "このスケジュールタスクはすでに開始しています。";
+"Yardlet can't tell what a ••• stands for. Keep the number after each •••, or edit this scheduled task on the computer that runs it." = "••• が何を隠しているのか判断できません。••• の後の番号をそのまま残すか、このスケジュールタスクを実行するコンピュータで編集してください。";
 "Reading %@ from %@…" = "%2$@ から %1$@ を読み込み中…";
 "It starts with the choices set on %@." = "%@ で設定された内容で開始します。";
 "%@ couldn't start this task." = "%@ がこのタスクを開始できませんでした。";

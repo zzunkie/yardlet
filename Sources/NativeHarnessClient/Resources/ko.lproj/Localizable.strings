@@ -2185,6 +2185,7 @@
 "Write a message first." = "먼저 메시지를 쓰세요.";
 "Yardlet on %@ quit." = "%@의 Yardlet이 종료되었습니다.";
 "This scheduled task is starting already." = "이 예약된 작업은 이미 시작 중입니다.";
+"Yardlet can't tell what a ••• stands for. Keep the number after each •••, or edit this scheduled task on the computer that runs it." = "•••가 무엇을 가린 것인지 알 수 없습니다. ••• 뒤의 번호를 그대로 두거나, 이 예약된 작업을 실행하는 컴퓨터에서 편집하세요.";
 "Reading %@ from %@…" = "%2$@에서 %1$@ 파일을 읽는 중…";
 "It starts with the choices set on %@." = "%@에 정해 둔 선택으로 시작합니다.";
 "%@ couldn't start this task." = "%@에서 이 작업을 시작하지 못했습니다.";

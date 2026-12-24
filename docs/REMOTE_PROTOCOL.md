@@ -2825,10 +2825,13 @@ writes a schedule to its own repository.
   folder appears as the presentation marker `yardlet-host-folder`. A project the host hides, or one since removed,
   is sent without `projectID` or `projectName`, like an unregistered folder; retaining the marker preserves the
   schedule's place, while choosing Chat clears it. Failed-start diagnostics use the same masking. The
-  host retains its original data when applying an edit. `sessionSchedules` contains `{taskId, job}` for the tasks
-  the snapshot lists, where `job` is base64-encoded JSON using `ClaudeSessionJob`'s Codable shape; paths are
-  unmasked only inside the task's listed project. These are the CLI's session jobs and
-  open their owning task, as on the host. They have no independent edit or delete control.
+  host retains its original data when applying an edit: a `•••` in the edited name or instructions stands for what
+  it hid. When a text hides several different parts, their marks are numbered (`•••1`, `•••2`), so moving, repeating or
+  deleting one leaves no doubt; a mark that names none of them, or whose part can't be told from the next one, refuses
+  the save (`notAllowed`, reason `failed`), as does an edit that would show what a mark hides (`Say •••1`).
+  `sessionSchedules` contains `{taskId, job}` for the tasks the snapshot lists, where `job` is base64-encoded JSON
+  using `ClaudeSessionJob`'s Codable shape; paths are unmasked only inside the task's listed project. These are the
+  CLI's session jobs and open their owning task, as on the host. They have no independent edit or delete control.
 - `scheduledTaskOptions` takes optional `projectId`, optional `harness`, optional `scheduleId`, optional `accountId`, and `settings`, and returns the host's
   new-task choices as in §15.16. With `scheduleId`, the host resolves the existing account, folder and saved
   choices before constructing the menus. `accounts` reuses §15.17's `RemoteAccount` shape, with only selectable

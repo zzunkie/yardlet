@@ -2253,6 +2253,7 @@
 "Write a message first." = "Write a message first.";
 "Yardlet on %@ quit." = "Yardlet on %@ quit.";
 "This scheduled task is starting already." = "This scheduled task is starting already.";
+"Yardlet can't tell what a ••• stands for. Keep the number after each •••, or edit this scheduled task on the computer that runs it." = "Yardlet can't tell what a ••• stands for. Keep the number after each •••, or edit this scheduled task on the computer that runs it.";
 "Reading %@ from %@…" = "Reading %@ from %@…";
 "It starts with the choices set on %@." = "It starts with the choices set on %@.";
 "%@ couldn't start this task." = "%@ couldn't start this task.";

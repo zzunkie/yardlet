@@ -2185,6 +2185,7 @@
 "Write a message first." = "请先输入一条消息。";
 "Yardlet on %@ quit." = "%@ 上的 Yardlet 已退出。";
 "This scheduled task is starting already." = "此定时任务已在启动。";
+"Yardlet can't tell what a ••• stands for. Keep the number after each •••, or edit this scheduled task on the computer that runs it." = "无法确定 ••• 代表什么。请保留每个 ••• 后面的编号，或在运行此定时任务的电脑上编辑。";
 "Reading %@ from %@…" = "正在从 %2$@ 读取 %1$@…";
 "It starts with the choices set on %@." = "它将使用 %@ 上设置的选项启动。";
 "%@ couldn't start this task." = "%@ 无法启动此任务。";
