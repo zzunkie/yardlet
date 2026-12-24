@@ -84,7 +84,7 @@ final class ScheduleEditorDialog {
 
     private func save(confirmed: Bool) {
         draft.name = name.text
-        draft.prompt = prompt.text
+        draft.prompt = FeedbackDialog.lines(prompt.text)
         for field in timeFields { field.read() }
         guard !isSaving, problemText() == nil, desk.isReady(picks, mode: draft.mode) else { return }
         isSaving = true
@@ -150,7 +150,7 @@ final class ScheduleEditorDialog {
         try? AutomationProperties.setName(prompt, L10n.string("Instructions"))
         prompt.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
-            self.draft.prompt = self.prompt.text
+            self.draft.prompt = FeedbackDialog.lines(self.prompt.text)
             self.changed()
         }
         stack.children.append(Self.group(L10n.string("Instructions"), [prompt]))
