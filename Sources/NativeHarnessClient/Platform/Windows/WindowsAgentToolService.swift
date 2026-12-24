@@ -178,7 +178,7 @@ final class WindowsAgentToolService {
 
     private func startListener() throws {
         if listener != nil { return }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try WindowsPrivateFolder.prepare(directory.nativePath)
         let broker = broker
         listener = try WindowsNamedPipeListener(path: endpoint) { body, peer in
             await broker.respond(to: body, peer: peer)
