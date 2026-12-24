@@ -471,7 +471,8 @@ enum IMAPDate {
         let time = fields[1].split(separator: ":").compactMap { Int($0) }
         let zone = fields[2]
         guard day.count == 3, let dayNumber = Int(day[0]), let year = Int(day[2]),
-              let month = months.firstIndex(of: day[1].lowercased()), time.count == 3,
+              (1...31).contains(dayNumber), (1...9999).contains(year),
+              let month = months.firstIndex(of: day[1].lowercased()), time.count == 3, time.allSatisfy({ (0...60).contains($0) }),
               zone.count == 5, let sign = zone.first, sign == "+" || sign == "-",
               let hours = Int(zone.dropFirst().prefix(2)), let minutes = Int(zone.suffix(2)) else { return nil }
         var calendar = Calendar(identifier: .gregorian)

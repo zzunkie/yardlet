@@ -30,6 +30,14 @@ final class WindowsWholeNumberTests: XCTestCase {
         XCTAssertEqual([BrowserAgentTools.format(12), BrowserAgentTools.format(-0.5)], ["12", "-0.5"])
     }
 
+    func testAMailDateThatCannotBeIsNoDate() {
+        XCTAssertEqual(IMAPDate.parse("25-Dec-2026 10:00:00 +0900"), Date(timeIntervalSince1970: 1_798_160_400))
+        for text in ["25-Dec-9223372036854775807 10:00:00 +0000", "9223372036854775807-Dec-2026 10:00:00 +0000",
+                     "25-Dec-2026 9223372036854775807:00:00 +0000", "25-Dec-2026 -9223372036854775807:00:00 +0000"] {
+            XCTAssertNil(IMAPDate.parse(text), text)
+        }
+    }
+
     func testTheTokenCountsOfALogMayBeAnyNumber() throws {
         let line = """
             {"type":"assistant","timestamp":"2026-12-25T10:00:00Z","message":{"model":"a","usage":{"input_tokens":9e18,\
