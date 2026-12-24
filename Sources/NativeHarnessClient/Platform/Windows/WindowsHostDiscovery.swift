@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import WinSDK
 import YardletRemote
 
@@ -97,6 +98,8 @@ final class WindowsHostWatch: @unchecked Sendable {
 }
 
 private final class WindowsServiceResolution: @unchecked Sendable {
+    private static let waiting = Mutex<(last: UInt, open: [UInt: WindowsServiceResolution])>((0, [:]))
+
     private let query: WideText
     private let cancel: UnsafeMutablePointer<DNS_SERVICE_CANCEL>
     private let done: @Sendable ([String]) -> Void
@@ -111,20 +114,26 @@ private final class WindowsServiceResolution: @unchecked Sendable {
     deinit { cancel.deallocate() }
 
     func start() {
-        let context = Unmanaged.passRetained(self)
+        let key = Self.waiting.withLock { waiting in
+            waiting.last += 1
+            waiting.open[waiting.last] = self
+            return waiting.last
+        }
         var request = DNS_SERVICE_RESOLVE_REQUEST()
         request.Version = ULONG(DNS_QUERY_REQUEST_VERSION1)
         request.QueryName = query.pointer
         request.pResolveCompletionCallback = { status, context, instance in
             defer { if let instance { DnsServiceFreeInstance(instance) } }
-            guard let context else { return }
-            let resolution = Unmanaged<WindowsServiceResolution>.fromOpaque(context).takeRetainedValue()
+            guard let resolution = WindowsServiceResolution.take(UInt(bitPattern: context)) else { return }
             resolution.done(status == DWORD(ERROR_SUCCESS) ? instance.map(WindowsServiceResolution.addresses) ?? [] : [])
         }
-        request.pQueryContext = context.toOpaque()
-        guard DnsServiceResolve(&request, cancel) != DWORD(DNS_REQUEST_PENDING) else { return }
-        context.release()
+        request.pQueryContext = UnsafeMutableRawPointer(bitPattern: key)
+        guard DnsServiceResolve(&request, cancel) != DWORD(DNS_REQUEST_PENDING), Self.take(key) != nil else { return }
         done([])
+    }
+
+    private static func take(_ key: UInt) -> WindowsServiceResolution? {
+        waiting.withLock { $0.open.removeValue(forKey: key) }
     }
 
     func stop() { DnsServiceResolveCancel(cancel) }
