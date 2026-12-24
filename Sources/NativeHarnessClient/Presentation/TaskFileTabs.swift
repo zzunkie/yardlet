@@ -14,10 +14,17 @@ final class TaskFileTabs {
         explorer = WorkspaceFilesState(preferences: preferences)
     }
 
+    func hasReader(for tabPath: String, in workspace: URL) -> Bool { readers[tabPath]?.workspace == workspace }
+
     func reader(for tabPath: String, in workspace: URL) -> WorkspaceFilesState {
         if let cached = readers[tabPath], cached.workspace == workspace { return cached.state }
         let url = WorkspaceFileLocation.url(for: tabPath, in: workspace)
-        let path = (try? WorkspaceFileLocation.opening(url, in: workspace))?.relativePath ?? tabPath
+        return reader(for: tabPath, at: WorkspaceFilePlace(url, in: workspace), in: workspace)
+    }
+
+    func reader(for tabPath: String, at place: WorkspaceFilePlace, in workspace: URL) -> WorkspaceFilesState {
+        if let cached = readers[tabPath], cached.workspace == workspace { return cached.state }
+        let path = if case let .file(location, _) = place { location.relativePath } else { tabPath }
         var preferences = WorkspaceFilePreferences(selectedPath: path)
         let saved = explorer.preferences
         preferences.bookmarks[path] = saved.bookmarks[tabPath] ?? saved.bookmarks[path]
@@ -51,14 +58,17 @@ extension TaskWorkspaceState {
 
     @discardableResult
     func openFileTab(_ url: URL, in workspace: URL) -> Bool {
+        openFileTab(WorkspaceFilePlace(url, in: workspace), in: workspace)
+    }
+
+    @discardableResult
+    func openFileTab(_ place: WorkspaceFilePlace, in workspace: URL) -> Bool {
         typealias Navigation = TaskSurfaceNavigationProjection
-        guard WorkspaceFileLocation.folder(url, in: workspace) == nil,
-              let location = try? WorkspaceFileLocation.opening(url, in: workspace) else { return false }
+        guard case let .file(location, absolute) = place else { return false }
         let paths = openFilePaths
-        let absolute = WorkspaceFileLocation.normalizedPath(of: WorkspaceFileLocation.url(for: location.relativePath, in: workspace))
         let path = paths.contains(location.relativePath) ? location.relativePath : absolute
         guard paths.contains(path) || paths.count < Navigation.maxTabsPerKind else { return false }
-        let reader = fileTabs.reader(for: path, in: workspace)
+        let reader = fileTabs.reader(for: path, at: place, in: workspace)
         if location.line != nil || location.column != nil || reader.fileError != nil {
             reader.open(location, in: workspace)
         } else {

@@ -343,12 +343,22 @@ final class TaskSidePanel {
     }
 
     func openFile(_ url: URL) {
-        guard case let .local(_, folder, _) = target, let workspace = localWorkspace else { return }
-        if let shown = WorkspaceFileLocation.folder(url, in: folder) {
+        guard case let .local(_, folder, _) = target else { return }
+        let asked = target
+        fileOpening?.cancel()
+        fileOpening = WorkspaceFilePlace.find(url, in: folder) { [weak self] place in
+            guard let self, self.target == asked else { return }
+            self.openFile(url, at: place, in: folder)
+        }
+    }
+
+    private func openFile(_ url: URL, at place: WorkspaceFilePlace, in folder: URL) {
+        guard let workspace = localWorkspace else { return }
+        if case let .folder(shown) = place {
             WindowsFileExplorer.open(shown)
             return
         }
-        guard workspace.openFileTab(url, in: folder) else {
+        guard workspace.openFileTab(place, in: folder) else {
             log.write("files: not opened \(url.lastPathComponent)")
             return WindowsBeep.refuse()
         }
@@ -826,12 +836,16 @@ final class TaskSidePanel {
     var windowHandle: @MainActor () -> UInt64 = { 0 }
     var isInFront: @MainActor () -> Bool = { true }
     private var placedTarget: Target?
+    private var fileOpening: Task<Void, Never>?
+    private var fileReading: Task<Void, Never>?
 
     private func place(_ mode: Mode?) {
         let hadKeyboard = frame.hasKeyboard
         defer { if hadKeyboard, mode == nil { onLeave() } }
         content?.stop()
         content = nil
+        fileReading?.cancel()
+        fileReading = nil
         slot.child = nil
         strip.show(actions: [])
         strip.show(status: nil)
@@ -846,7 +860,7 @@ final class TaskSidePanel {
             let source = WorkspaceFilesPane.Source.explorer(workspace: folder, files) { [weak self] in self?.openFile($0) }
             content = .files(WorkspaceFilesPane(source: source, log: log, openPage: pageOpener))
         case let (.file(path), .local(id, folder, _)):
-            guard let reader = localWorkspace?.fileTabs.reader(for: path, in: folder) else { break }
+            guard let reader = reader(of: path, in: folder) else { break }
             let source = WorkspaceFilesPane.Source.file(workspace: folder, reader, open: { [weak self] in self?.openFile($0) },
                                                         list: { [weak self] in self?.select("files") })
             content = .files(WorkspaceFilesPane(source: source, log: log, openPage: pageOpener, fileTasks: fileTasks(id)))
@@ -878,7 +892,7 @@ final class TaskSidePanel {
             content = host.map { .files(WorkspaceFilesPane(source: .remote($0, taskID: taskID), log: log)) }
         }
         strip.show(actions: content?.actions ?? [])
-        slot.child = content?.element
+        slot.child = content?.element ?? (fileReading == nil ? nil : FilePreviews.loading())
         if !frame.isShown { frame.show(body) }
         if case let .browser(panel) = content {
             panel.windowHandle = windowHandle
@@ -888,6 +902,21 @@ final class TaskSidePanel {
             pane.performOnTabs = { [weak self] in self?.perform($0) }
             pane.start()
         }
+    }
+
+    private func reader(of path: String, in folder: URL) -> WorkspaceFilesState? {
+        guard let tabs = localWorkspace?.fileTabs else { return nil }
+        let url = WorkspaceFileLocation.url(for: path, in: folder), asked = target
+        guard !tabs.hasReader(for: path, in: folder), !WorkspaceFilePlace.isQuick(url, in: folder) else {
+            return tabs.reader(for: path, in: folder)
+        }
+        fileReading = Task { [weak self] in
+            let place = await WorkspaceFilePlace.read(url, in: folder)
+            guard let self, !Task.isCancelled, self.target == asked, self.state.mode == .file(path) else { return }
+            _ = tabs.reader(for: path, at: place, in: folder)
+            self.place(.file(path))
+        }
+        return nil
     }
 
     private func reviewContext(_ target: Target) -> DiffReviewPane.Context {

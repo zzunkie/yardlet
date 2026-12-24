@@ -8,14 +8,11 @@ enum WindowsFileExplorer {
     ]
 
     static func runs(_ url: URL) -> Bool {
-        var isFolder: ObjCBool = false
-        if FileManager.default.fileExists(atPath: url.nativePath, isDirectory: &isFolder), isFolder.boolValue {
-            return false
-        }
         let kind = url.pathExtension.lowercased()
         let isKnown = SessionRailContent.documentExtensions.contains(kind) || textKinds.contains(kind)
             || FileTypes.mediaKind(forExtension: kind) != nil
-        return !isKnown || ("." + kind).withCString(encodedAs: UTF16.self) { AssocIsDangerous($0) }
+        guard !isKnown || ("." + kind).withCString(encodedAs: UTF16.self, { AssocIsDangerous($0) }) else { return false }
+        return !DiskLook.isQuick(url) || !DiskLook.holdsFolder(url)
     }
 
     static func openOrReveal(_ url: URL) {
@@ -39,12 +36,23 @@ enum WindowsFileExplorer {
     @discardableResult
     static func open(_ url: URL) -> Bool {
         guard !QABackground.holds("opening \(url.lastPathComponent)") else { return true }
+        guard !DiskLook.isQuick(url) else { return launch(url) }
+        let thread = Thread {
+            let started = CoInitializeEx(nil, DWORD(COINIT_APARTMENTTHREADED.rawValue | COINIT_DISABLE_OLE1DDE.rawValue))
+            defer { if started >= 0 { CoUninitialize() } }
+            if !launch(url) { Task { @MainActor in WindowsBeep.refuse() } }
+        }
+        thread.start()
+        return true
+    }
+
+    private static func launch(_ url: URL) -> Bool {
         guard let item = item(at: url) else { return false }
         defer { ILFree(item) }
         return "open".withCString(encodedAs: UTF16.self) { verb in
             var opening = SHELLEXECUTEINFOW()
             opening.cbSize = DWORD(MemoryLayout<SHELLEXECUTEINFOW>.size)
-            opening.fMask = ULONG(SEE_MASK_IDLIST | SEE_MASK_FLAG_NO_UI)
+            opening.fMask = ULONG(SEE_MASK_IDLIST | SEE_MASK_FLAG_NO_UI | (Thread.isMainThread ? 0 : SEE_MASK_NOASYNC))
             opening.lpVerb = verb
             opening.lpIDList = UnsafeMutableRawPointer(item)
             opening.nShow = SW_SHOWNORMAL

@@ -55,7 +55,8 @@ extension WorkspaceFilesPane {
 
     func noPreview(_ title: String, detail: String? = nil, of path: String?) -> UIElement {
         let empty = SidePanelParts.emptyState(title: title, detail: detail, glyph: ComposerParts.Glyph.file)
-        guard let file = path.flatMap(localFile), FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
+        guard let file = path.flatMap(localFile),
+              !DiskLook.isQuick(file) || FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) else {
             return empty
         }
         let buttons = FilePreviews.elsewhere(file, openPage: FilePreviews.isPDF(file) ? openPage : nil), place = Grid()

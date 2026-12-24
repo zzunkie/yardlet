@@ -184,13 +184,17 @@ final class TaskSurfacePane {
     }
 
     private func openFile(_ url: URL, of task: SessionRecord) {
-        if let folder = WorkspaceFileLocation.folder(url, in: task.workspaceURL) {
-            WindowsFileExplorer.open(folder)
-            return
-        }
         guard task.workspaceURL != session?.workspaceURL else { return sidePanel.openFile(url) }
-        window.openTask(task.id)
-        if !model.taskWorkspaces.state(for: task.id).openFileTab(url, in: task.workspaceURL) { WindowsBeep.refuse() }
+        let shown = session?.id
+        WorkspaceFilePlace.find(url, in: task.workspaceURL) { [weak self] place in
+            guard let self, self.session?.id == shown else { return }
+            if case let .folder(folder) = place {
+                WindowsFileExplorer.open(folder)
+                return
+            }
+            self.window.openTask(task.id)
+            if !self.model.taskWorkspaces.state(for: task.id).openFileTab(place, in: task.workspaceURL) { WindowsBeep.refuse() }
+        }
     }
 
     private func connectTerminal() {

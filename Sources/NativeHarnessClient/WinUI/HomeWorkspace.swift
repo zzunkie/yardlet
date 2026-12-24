@@ -158,11 +158,15 @@ final class HomeWorkspace {
     }
 
     private func openFile(_ url: URL, of task: SessionRecord) {
-        if let folder = WorkspaceFileLocation.folder(url, in: task.workspaceURL) {
-            WindowsFileExplorer.open(folder)
-            return
+        let replied = home.reply?.sessionID
+        WorkspaceFilePlace.find(url, in: task.workspaceURL) { [weak self] place in
+            guard let self, !self.isPaused, self.home.reply?.sessionID == replied else { return }
+            if case let .folder(folder) = place {
+                WindowsFileExplorer.open(folder)
+                return
+            }
+            self.window.openTask(task.id)
+            if !self.model.taskWorkspaces.state(for: task.id).openFileTab(place, in: task.workspaceURL) { WindowsBeep.refuse() }
         }
-        window.openTask(task.id)
-        if !model.taskWorkspaces.state(for: task.id).openFileTab(url, in: task.workspaceURL) { WindowsBeep.refuse() }
     }
 }

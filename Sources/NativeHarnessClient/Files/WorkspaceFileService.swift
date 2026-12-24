@@ -49,9 +49,8 @@ struct WorkspaceFileLocation: Equatable, Sendable {
         guard url.isFileURL || url.scheme == nil, let workspace = workspace ?? (url.scheme == nil ? nil : URL(filePath: "/")),
               let path = try? target(of: url, in: workspace).path,
               webPageExtensions.contains(URL(filePath: path).pathExtension.lowercased()) else { return nil }
-        var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue { return nil }
-        return URL(filePath: path).standardizedFileURL
+        let page = URL(filePath: path).standardizedFileURL
+        return DiskLook.isQuick(page) && DiskLook.holdsFolder(page) ? nil : page
     }
 
     static let webPageExtensions: Set<String> = ["html", "htm", "xhtml"]
@@ -72,7 +71,7 @@ struct WorkspaceFileLocation: Equatable, Sendable {
             line = Int(match.1)
             column = match.2.flatMap { Int($0) }
         }
-        if !FileManager.default.fileExists(atPath: path),
+        if PathRules.current.isWindows || !FileManager.default.fileExists(atPath: path),
            let match = path.firstMatch(of: /:([0-9]+)(?::([0-9]+))?$/) {
             line = line ?? Int(match.1)
             column = column ?? match.2.flatMap { Int($0) }
