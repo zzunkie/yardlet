@@ -14,6 +14,7 @@ struct ConversationAgentActions {
     var run: @MainActor (_ agentID: String?, _ prompt: String) -> AgentRun? = { _, _ in nil }
     var openRun: @MainActor (AgentRun) -> Void = { _ in }
     var stopRun: @MainActor (AgentRun) -> Void = { _ in }
+    var modelNames: @MainActor () -> HarnessModelNames? = { nil }
 }
 
 @MainActor
@@ -42,6 +43,7 @@ final class ConversationAgentCard {
         var progress: String?
         var needsApproval = false
         var errors: [String] = []
+        var model: String?
     }
 
     private static let pause = Duration.milliseconds(500)
@@ -51,6 +53,7 @@ final class ConversationAgentCard {
     private let head = Border()
     private let details = StackPanel()
     private let progress: TextBlock
+    private var model = TextBlock()
     private let buttons = StackPanel()
     private let errors = StackPanel()
     private var item: ConversationItem
@@ -168,7 +171,8 @@ final class ConversationAgentCard {
         let kind = subagent.kind ?? L10n.string("Subagent")
         if kind != subagent.title { pieces.append((small(kind, .tertiary), false)) }
         if subagent.isApproved { pieces.append((ConversationWorkLines.allowedMark(), false)) }
-        if let model = subagent.harnessLabel ?? subagent.model, !model.isEmpty { pieces.append((small(model, .tertiary), false)) }
+        model = small(modelLabel ?? "", .tertiary)
+        pieces.append((model, false))
         if let caret { pieces.append((caret, false)) }
 
         let line = Grid()
@@ -186,6 +190,10 @@ final class ConversationAgentCard {
         try? Grid.setColumn(end, 2)
         line.children.append(end)
         return line
+    }
+
+    private var modelLabel: String? {
+        subagent.harnessLabel ?? actions?.modelNames()?.label(model: subagent.model) ?? subagent.model
     }
 
     private func drawDetails() {
@@ -206,7 +214,7 @@ final class ConversationAgentCard {
     private func follow() {
         generation += 1
         let current = generation
-        guard actions != nil else { return show(Controls()) }
+        guard actions != nil else { return show(readControls()) }
         show(withObservationTracking { readControls() } onChange: { [weak self] in
             Task { @MainActor in
                 try? await Task.sleep(for: Self.pause)
@@ -218,6 +226,7 @@ final class ConversationAgentCard {
 
     private func readControls() -> Controls {
         var controls = Controls()
+        controls.model = modelLabel
         guard let actions else { return controls }
         for (index, route) in subagent.routes.enumerated() {
             func add(_ action: Action, _ title: String, _ glyph: String, isEnabled: Bool = true) {
@@ -266,6 +275,9 @@ final class ConversationAgentCard {
     private static let openGlyph = "\u{E72A}"
 
     private func show(_ next: Controls) {
+        let label = next.model ?? ""
+        if model.text != label { model.text = label }
+        model.visibility = label.isEmpty ? .collapsed : .visible
         progress.text = next.progress ?? ""
         progress.visibility = next.progress == nil ? .collapsed : .visible
         progress.foreground = next.needsApproval ? ConversationStyle.orange.solid.brush : WindowsTheme.secondaryText.brush

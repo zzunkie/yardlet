@@ -83,6 +83,12 @@ struct TaskAgentDoors {
         actions.run = { model.sessionTools.run(agentID: $0, prompt: $1, hostTaskID: id) }
         actions.openRun = { open(.panel(.agentRun($0.id, title: $0.name))) }
         actions.stopRun = { run in Task { await model.stopAgentRun(run) } }
+        actions.modelNames = {
+            HarnessModelNames(harness: session.harness,
+                              claude: model.modelCatalogs.claudeModels(for: session.connection),
+                              codex: model.modelCatalogs.codexModels(for: session.connection),
+                              threadModel: model.modelCatalogs.codexThreads[id]?.model)
+        }
         return actions
     }
 
