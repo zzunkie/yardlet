@@ -45,7 +45,8 @@ final class HomeWorkspace {
                 guard let self, let task = self.replyTask else { return }
                 self.home.reply?.onClose()
                 self.window.startSuggestedTask(prompt, task)
-            })
+            },
+            pages: EmbeddedPageActions(draft: { [weak self] in self?.home.reply?.add($0) }))
         window.offerResults(in: &replyLinks, of: model)
         home.reply?.links = replyLinks
         terminal.attachSelection = { [weak self] selection, title in

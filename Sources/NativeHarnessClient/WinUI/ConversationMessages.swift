@@ -254,7 +254,7 @@ enum ConversationMessages {
         if let switchError, ProviderSignIn.needsSubscriptionPayment(error.message, harness: harness) {
             card.children.append(ConversationStyle.text(switchError, size: ConversationStyle.captionSize, tone: .secondary))
         }
-        card.children.append(errorDetails(error, harness: surface == .localTask ? harness : nil))
+        card.children.append(errorDetails(error, harness: [.home, .localTask].contains(surface) ? harness : nil))
 
         let frame = Border()
         frame.padding = Thickness(left: 14, top: 14, right: 14, bottom: 14)

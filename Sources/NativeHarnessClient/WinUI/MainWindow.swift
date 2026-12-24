@@ -125,17 +125,14 @@ final class MainWindow {
             guard let self else { return }
             self.importPane?.present(over: self.root.xamlRoot)
         }
-        newTask.reply = NewTaskHomeReplyPane(
-            model: model, log: log, signIn: signIn,
-            presentation: { [conversations] session in conversations.presentation(of: session) },
-            answer: { [conversations] request, response, session in conversations.answer(request, response, in: session) },
-            askForFolder: { [weak self] in self?.askForTaskFolder() })
-        self.newTask = newTask
-        let conversation: @MainActor () -> TaskConversationPane = { [model, conversations, signIn, log, surfaceWindow] in
+        let conversation: @MainActor (TaskComposer.Place) -> TaskConversationPane = {
+            [model, conversations, signIn, log, surfaceWindow] place in
             TaskConversationPane(model: model, conversations: conversations, signIn: signIn, log: log, window: surfaceWindow,
-                                 place: .panelTask)
+                                 place: place)
         }
-        homeWorkspace = HomeWorkspace(model: model, home: newTask, log: log, window: surfaceWindow, makeConversation: conversation)
+        newTask.reply = NewTaskHomeReplyPane(model: model, conversation: conversation(.home), log: log)
+        self.newTask = newTask
+        homeWorkspace = HomeWorkspace(model: model, home: newTask, log: log, window: surfaceWindow) { conversation(.panelTask) }
         homeWorkspace?.sidePanel.offerDrags(drag)
         let importPane = ImportConversationPane(model: model, log: log) { [weak self] in self?.windowHandle ?? 0 }
         importPane.onImported = { [weak self] in self?.showSelectedTask() }
@@ -1394,6 +1391,7 @@ final class MainWindow {
         agentScreen?.windowHidden(!isSeen)
         panes.setPaused(!isSeen || !showsTasks)
         homeWorkspace?.setPaused(!isSeen || !showsHomeWorkspace)
+        newTask?.reply?.setPaused(!isSeen)
     }
 
     var dialogOwner: FrameworkElement { root }
@@ -1451,6 +1449,7 @@ final class MainWindow {
         sidebar?.end()
         panes.end()
         newTask?.hide()
+        newTask?.reply?.end()
         homeWorkspace?.end()
         for detail in hostDetails.values { detail.forget() }
         if isShowingMail { mail?.hide() }

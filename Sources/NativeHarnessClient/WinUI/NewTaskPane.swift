@@ -485,7 +485,6 @@ final class NewTaskPane {
     private func attachReply() {
         guard let reply else { return }
         reply.view.visibility = .collapsed
-        reply.windowHandle = windowHandle
         reply.onOpen = { [weak self] id in self?.perform(.openTask(id)) }
         reply.onClose = { [weak self] in self?.showReply(nil) }
         reply.onReplied = { [weak self] in self?.replied() }

@@ -12,6 +12,7 @@ final class TaskConversationPane {
     var onRead: @MainActor (SessionRecord?) -> Void = { _ in }
     var onDraw: @MainActor (SessionRecord?) -> Void = { _ in }
     var onResume: @MainActor () -> Void = {}
+    var onReplied: (@MainActor () -> Void)?
     private let model: AppModel
     let conversations: TaskConversations
     private let log: QAEventLog
@@ -47,7 +48,8 @@ final class TaskConversationPane {
         self.signIn = signIn
         timeline = ConversationTimeline(answersFromComposer: true, fadesTop: place == .task)
         composer = TaskComposer(model: model, log: log, place: place)
-        errorCard = TaskErrorCard(signIn: signIn, log: log)
+        if place == .home { timeline.surface = .home }
+        errorCard = TaskErrorCard(signIn: signIn, log: log, surface: timeline.surface)
         placeParts()
         connectTimeline()
         connectComposer()
@@ -254,7 +256,8 @@ final class TaskConversationPane {
         switch place {
         case .sideChat: "side chat"
         case .panelTask: "panel task"
-        case .task, .home: "showing"
+        case .home: "home reply"
+        case .task: "showing"
         }
     }
 
@@ -270,7 +273,9 @@ final class TaskConversationPane {
 
     private func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse) {
         guard let session = session else { return }
+        let waitsOn = onReplied != nil && (model.railChildWait(session)?.requests ?? []).contains { $0.id != request.id }
         conversations.answer(request, response, in: session)
+        if !waitsOn { onReplied?() }
     }
 
     private func chooseLimitAccount() {
@@ -287,6 +292,7 @@ final class TaskConversationPane {
     private func answerQuestion(_ answer: String, whileWorking: Bool) {
         guard let session = session else { return }
         conversations.answerQuestion(answer, whileWorking: whileWorking, in: session)
+        onReplied?()
     }
 
     private func implementPlan(_ plan: String) {

@@ -17,14 +17,16 @@ final class TaskErrorCard {
     var onLoseKeyboard: @MainActor () -> Void = {}
     private let signIn: HarnessSignIn
     private let log: QAEventLog
+    private let surface: PrivateFeedbackContext.Surface
     private var shown: Reading?
     private var notices: TaskProviderNotices?
     private var signInRow: SignInRow?
     private var hasKeyboard = false
 
-    init(signIn: HarnessSignIn, log: QAEventLog) {
+    init(signIn: HarnessSignIn, log: QAEventLog, surface: PrivateFeedbackContext.Surface) {
         self.signIn = signIn
         self.log = log
+        self.surface = surface
         view.visibility = .collapsed
         WindowsTheme.conversationColumn(view, top: 8)
         view.gotFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = true }
@@ -57,7 +59,8 @@ final class TaskErrorCard {
         return ConversationMessages.errorCard(
             ConversationTurnError(title: nil, message: reading.message, isRecoverable: true), harness: reading.harness,
             retry: nil, showHarnessSettings: { [weak self] in self?.showHarnessSettings() }, signIn: signInRow,
-            continueElsewhere: reading.otherAccount == nil ? nil : continueElsewhere, switchError: reading.switchError)
+            continueElsewhere: reading.otherAccount == nil ? nil : continueElsewhere, switchError: reading.switchError,
+            surface: surface)
     }
 }
 
