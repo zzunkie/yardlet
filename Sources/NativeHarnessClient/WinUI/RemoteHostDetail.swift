@@ -11,6 +11,7 @@ final class RemoteHostDetail {
     var onUnpaired: () -> Void = {}
     var onUpdate: (Shown) -> Void = { _ in }
     var openInNewTab: @MainActor (UUID) -> Void = { _ in }
+    var openElsewhere: (@MainActor (RemoteHostModel.Selection) -> Void)?
     private let directory: RemoteHostDirectory
     private let log: QAEventLog
     private let drafts: RemoteComposerDrafts
@@ -112,12 +113,12 @@ final class RemoteHostDetail {
         newTask = RemoteNewTaskPane(model: model, drafts: drafts, log: log)
         pane.windowHandle = windowHandle
         newTask.windowHandle = windowHandle
-        newTask.onStarted = { [weak self] taskID in self?.choose(.task(taskID)) }
+        newTask.onStarted = { [weak self] taskID in self?.go(to: .task(taskID)) }
         newTask.onOpenSchedule = { [weak self] in self?.showSchedule($0) }
         newTask.onOpenEvent = { [weak self] in self?.showEvent($0) }
         newTask.onManageAccounts = { [weak self] in self?.showAccounts(of: $0) }
-        newTask.onOpenTask = { [weak self] taskID in self?.choose(.task(taskID)) }
-        pane.openTask = { [weak self] taskID in self?.choose(.task(taskID)) }
+        newTask.onOpenTask = { [weak self] taskID in self?.go(to: .task(taskID)) }
+        pane.openTask = { [weak self] taskID in self?.go(to: .task(taskID)) }
         pane.openDetail = { [weak self] in self?.panel.open($0) }
         pane.openLink = .init(task: { [weak self] in self?.open($0, in: $1) }, file: { [weak self] in self?.openFile($0) },
                               web: { [weak self] in self?.openWeb($0) },
@@ -162,7 +163,7 @@ final class RemoteHostDetail {
             openChanges: { [weak self] in
                 if let panel = self?.panel, panel.state.mode != .review { panel.toggle(.review) }
             },
-            openTask: { [weak self] in self?.choose(.task($0.uuidString)) },
+            openTask: { [weak self] in self?.go(to: .task($0.uuidString)) },
             openDetail: { [weak self] in self?.panel.open($0) },
             manageAccounts: { [weak self] in self?.showAccounts(of: $0) },
             draftFix: { [drafts] text, taskID in
@@ -202,6 +203,22 @@ final class RemoteHostDetail {
         guard isShown else { return }
         watchOwnTask()
         follow()
+    }
+
+    func choose(session id: UUID) {
+        choose(.task(model.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString))
+    }
+
+    private func go(to next: RemoteHostModel.Selection) {
+        if let openElsewhere, next != selection { openElsewhere(next) } else { choose(next) }
+    }
+
+    func followsBrowser() {
+        if let taskID = selectedTaskID, model.selection.taskID == nil { model.browser.follow(taskID) }
+    }
+
+    func focus() {
+        if showing == .task { pane.focus() }
     }
 
     func show(_ place: Place) {
@@ -299,7 +316,7 @@ final class RemoteHostDetail {
         switch link {
         case let .task(id), let .conversation(id):
             guard model.task(id.uuidString) != nil else { return WindowsBeep.refuse() }
-            if place == .newTab { openInNewTab(id) } else { choose(.task(id.uuidString)) }
+            if place == .newTab { openInNewTab(id) } else { go(to: .task(id.uuidString)) }
         default: WindowsBeep.refuse()
         }
     }
@@ -486,7 +503,7 @@ final class RemoteHostDetail {
         pane.onOpenTask = { [weak self] id in
             guard let self else { return }
             let taskID = self.model.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString
-            self.choose(.task(taskID))
+            self.go(to: .task(taskID))
         }
         schedules = pane
         return pane
@@ -527,7 +544,7 @@ final class RemoteHostDetail {
             let kept = draft.text.trimmingCharacters(in: .whitespacesAndNewlines)
             draft.text = kept.isEmpty ? reference : kept + "\n\n" + reference
         }
-        choose(.newTask)
+        go(to: .newTask)
     }
 
     private func makePlaceholders() {
@@ -542,7 +559,7 @@ final class RemoteHostDetail {
         placeholderText.textAlignment = .center
         placeholder.children.append(placeholderText)
         placeholderNewTask = ConversationStyle.grayButton(L10n.string("New task")) { [weak self] in
-            self?.choose(.newTask)
+            self?.go(to: .newTask)
         }
         placeholderNewTask.fontSize = 12
         placeholderNewTask.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)

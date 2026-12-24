@@ -474,8 +474,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   conversation, message box, session rail and side panel of one task. Open in Split View on a sidebar row,
   Ctrl+Shift+D (right) and Ctrl+Alt+Shift+D (down) split the focused pane, Ctrl+Alt+arrow keys or a click move the
   focus, Ctrl+Alt+Enter maximizes a pane, Ctrl+Alt+W closes one, and dragging the line between panes resizes them
-  (`SplitPaneSizes`). The split view's name in the title bar renames, pins or ends it, or archives its tasks. A paired
-  computer's task opens in its own tab instead. The sidebar lists a split view as one row in place of its tasks' rows,
+  (`SplitPaneSizes`). The split view's name in the title bar renames, pins or ends it, or archives its tasks. A pane can
+  also hold a paired computer's task or one personal agent (`WinUI/PaneGuests.swift`): from the same menu of their rows,
+  or by choosing one while the focused pane is empty. A task its conversation leads to opens in place of the split view,
+  as on the Mac. The sidebar lists a split view as one row in place of its tasks' rows,
   with their state and the Mac's menu (`SidebarProjection`). A task's row can be dragged onto a split view's row, between the
   window's tabs or onto a half of the task or pane on screen, which opens it there (`WinUI/TaskDrag.swift`). A tab
   pulled down out of the row goes there too, and so does a pane by its header, which changes places with the pane it is

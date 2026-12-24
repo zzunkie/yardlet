@@ -15,10 +15,13 @@ final class SplitTaskPanes {
     var onToggleMaximized: @MainActor (UUID) -> Void = { _ in }
     var drag: TaskDrag?
     var dragPreview: @MainActor (UUID) -> WindowDragPreview? = { _ in nil }
+    var makeGuest: @MainActor (PaneGuestID) -> PaneGuest? = { _ in nil }
     private(set) var drawing: Drawing?
     private(set) lazy var current = addSurface()
     private var surfaces: [TaskSurfacePane] = []
     private var frames: [UUID: SplitPaneFrame] = [:]
+    private var guests: [PaneGuestID: PaneGuest] = [:]
+    private var placed: [UUID: PaneGuest] = [:]
     private let makeSurface: @MainActor () -> TaskSurfacePane
     private let makeHeader: @MainActor () -> TaskHeader
 
@@ -26,6 +29,10 @@ final class SplitTaskPanes {
         self.makeSurface = makeSurface
         self.makeHeader = makeHeader
     }
+
+    var focusedGuest: PaneGuest? { drawing.flatMap { placed[$0.split.focusedPaneID] } }
+
+    var holdsAgent: Bool { placed.values.contains { $0 is AgentPaneGuest } }
 
     func header(of surface: TaskSurfacePane) -> TaskHeader? {
         frames.values.first { $0.surface === surface }?.header
@@ -63,6 +70,8 @@ final class SplitTaskPanes {
 
     func release() {
         guard drawing != nil else { return }
+        leaveGuests()
+        placed = [:]
         drawing = nil
         area.clear()
         for frame in frames.values { frame.release() }
@@ -71,14 +80,16 @@ final class SplitTaskPanes {
     }
 
     func show(_ next: Drawing, newTask: UIElement) {
-        guard next != drawing else { return }
+        guard next != drawing else { return enterGuests() }
         let split = next.split, before = drawing
         let shown = next.maximized.flatMap { id in split.panes.first { $0.id == id } }
         let panes = shown.map { [$0] } ?? split.panes
         drawing = next
         let taken = assign(panes)
+        invite(panes, of: split)
         let wanted: [UUID: UIElement] = Dictionary(uniqueKeysWithValues: panes.compactMap { pane in
             if let surface = taken[pane.id] { return (pane.id, surface.view) }
+            if let guest = placed[pane.id] { return (pane.id, guest.view) }
             return pane.isEmpty && pane.id == split.focusedPaneID ? (pane.id, newTask) : nil
         })
         for (id, frame) in frames where frame.surface !== taken[id] || !frame.holds(wanted[id]) { frame.release() }
@@ -91,14 +102,47 @@ final class SplitTaskPanes {
                 moved.insert(pane.id)
             }
             frame.show(.init(isFocused: pane.id == split.focusedPaneID, isMaximized: next.maximized == pane.id,
-                             showsTask: frame.surface != nil))
+                             content: frame.surface != nil ? .task : placed[pane.id] != nil ? .guest : .empty))
             frame.place(wanted[pane.id])
         }
         area.show(shown.map(SplitNode.pane) ?? split.root, panes: frames.mapValues(\.view))
         if let focused = taken[split.focusedPaneID] { current = focused }
+        enterGuests()
         for pane in panes {
             guard let id = pane.sessionID, let surface = taken[pane.id] else { continue }
             if moved.contains(pane.id) || surface.sessionID != id || surface.isResting || before == nil { surface.show(id) }
+        }
+    }
+
+    private func invite(_ panes: [SplitPane], of split: SplitGroup) {
+        let kept = Set(split.panes.compactMap(\.guest))
+        endGuests { !kept.contains($0) }
+        placed = [:]
+        for pane in panes {
+            guard let id = pane.guest, let guest = guests[id] ?? makeGuest(id) else { continue }
+            guests[id] = guest
+            placed[pane.id] = guest
+        }
+        for guest in guests.values where !placed.values.contains(where: { $0 === guest }) { guest.leave() }
+    }
+
+    private func enterGuests() {
+        for (id, guest) in placed {
+            guard let frame = frames[id] else { continue }
+            guest.enter(frame)
+        }
+        focusedGuest?.chosen()
+    }
+
+    func leaveGuests() {
+        for guest in guests.values { guest.leave() }
+    }
+
+    func endGuests(where isOver: (PaneGuestID) -> Bool) {
+        for (id, guest) in guests where isOver(id) {
+            guest.end()
+            guests[id] = nil
+            placed = placed.filter { $0.value !== guest }
         }
     }
 

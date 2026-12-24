@@ -4,10 +4,12 @@ import WinUI
 
 @MainActor
 final class SplitPaneFrame {
+    enum Content { case task, guest, empty }
+
     struct Drawing: Equatable {
         var isFocused = false
         var isMaximized = false
-        var showsTask = false
+        var content = Content.empty
     }
 
     let id: UUID
@@ -17,8 +19,10 @@ final class SplitPaneFrame {
     var onClose: @MainActor () -> Void = {}
     var onToggleMaximized: @MainActor () -> Void = {}
     weak var surface: TaskSurfacePane?
+    weak var guest: PaneGuest?
     private let bar = Grid()
     private let empty = StackPanel()
+    private let heading = Border()
     private let slot = Border()
     private let wash = Border()
     private let maximize = ComposerParts.iconButton("\u{E740}", name: SplitPaneFrame.maximizeTitle(false), size: 12,
@@ -27,6 +31,7 @@ final class SplitPaneFrame {
                                                  foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     private var drawing: Drawing?
     private var placed: UIElement?
+    private var shownHeading: FrameworkElement?
     private static let washFill = ThemeColor(light: .ink(0.018), dark: .paper(0.015))
     private static let height: Double = 40
 
@@ -75,7 +80,7 @@ final class SplitPaneFrame {
         drawing = next
         wash.visibility = next.isFocused ? .collapsed : .visible
         bar.opacity = next.isFocused ? 1 : 0.6
-        empty.visibility = next.showsTask ? .collapsed : .visible
+        empty.visibility = next.content == .empty ? .visible : .collapsed
         if before?.isMaximized != next.isMaximized {
             let title = Self.maximizeTitle(next.isMaximized)
             maximize.content = ComposerParts.glyph(next.isMaximized ? "\u{E73F}" : "\u{E740}", size: 12)
@@ -93,7 +98,14 @@ final class SplitPaneFrame {
         slot.child = element
     }
 
+    func showHeading(_ element: FrameworkElement?) {
+        guard shownHeading !== element else { return }
+        shownHeading = element
+        heading.child = element
+    }
+
     func release() {
+        guest?.leave()
         placed = nil
         slot.child = nil
         surface = nil
@@ -115,6 +127,7 @@ final class SplitPaneFrame {
         empty.children.append(ComposerParts.label(L10n.string("Or choose a task in the sidebar"), size: 12))
         bar.children.append(empty)
         bar.children.append(header.view)
+        bar.children.append(heading)
         let buttons = StackPanel()
         buttons.orientation = .horizontal
         buttons.spacing = 4

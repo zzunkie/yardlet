@@ -14,6 +14,7 @@ final class AgentScreen {
     private enum Place { case hidden, beside, raised }
 
     static let conversationWidth: Double = 500
+    private static let belowToolbar = Thickness(left: 0, top: SidePanelParts.toolbarHeight, right: 0, bottom: 0)
 
     let view = Grid()
     private let agents: PersonalAgentsWindowState
@@ -55,7 +56,7 @@ final class AgentScreen {
         try? Grid.setColumn(beside, 1)
         view.children.append(beside)
         raised.onDismiss = { [weak self] in self?.dismiss() }
-        raised.view.margin = Thickness(left: 0, top: SidePanelParts.toolbarHeight, right: 0, bottom: 0)
+        raised.view.margin = Self.belowToolbar
         try? Grid.setColumnSpan(raised.view, 2)
         view.children.append(raised.view)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
@@ -82,6 +83,16 @@ final class AgentScreen {
         reads += 1
         pane.hide()
         details.hide()
+    }
+
+    func lendHeading() -> FrameworkElement {
+        raised.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        return pane.lendToolbar()
+    }
+
+    func takeHeadingBack() {
+        raised.view.margin = Self.belowToolbar
+        pane.takeToolbarBack()
     }
 
     func windowHidden(_ isHidden: Bool) {

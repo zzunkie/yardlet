@@ -8,6 +8,8 @@ final class SidebarAgents {
     struct Doors {
         var open: @MainActor (PersonalAgentIdentity) -> Void
         var openInNewTab: @MainActor (PersonalAgentIdentity) -> Void
+        var openInSplitView: @MainActor (PersonalAgentIdentity) -> Void
+        var canOpenInSplitView: @MainActor () -> Bool
         var accounts: @MainActor () -> Void
     }
 
@@ -200,7 +202,10 @@ final class SidebarAgents {
         for entry in entries {
             let key = Self.key(entry.agent.id)
             guard kept[key] == nil else { continue }
-            let row = rows[key] ?? SidebarAgentRow { [weak self] in self?.doors.openInNewTab(entry.agent.id) }
+            let row = rows[key] ?? SidebarAgentRow(.init(
+                newTab: { [weak self] in self?.doors.openInNewTab(entry.agent.id) },
+                splitView: { [weak self] in self?.doors.openInSplitView(entry.agent.id) },
+                canSplit: { [weak self] in self?.doors.canOpenInSplitView() ?? false }))
             row.show(entry.agent.name, look: entry.look, status: entry.status, unread: entry.unread)
             kept[key] = row
             identities[key] = entry.agent.id
@@ -267,7 +272,13 @@ final class SidebarAgentRow {
         didSet { if isChosen != oldValue { name.fontWeight = UWP.FontWeight(weight: isChosen ? 500 : 400) } }
     }
 
-    init(openInNewTab: @escaping @MainActor () -> Void) {
+    struct Places {
+        var newTab: @MainActor () -> Void
+        var splitView: @MainActor () -> Void
+        var canSplit: @MainActor () -> Bool
+    }
+
+    init(_ places: Places) {
         let grid = Grid()
         grid.height = SidebarStyle.rowHeight
         SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star, SidebarStyle.auto,
@@ -286,7 +297,12 @@ final class SidebarAgentRow {
         }
         item.content = grid
         let menu = MenuFlyout()
-        menu.items.append(TaskActions.item(L10n.string("Open in New Tab"), action: openInNewTab))
+        menu.items.append(TaskActions.item(L10n.string("Open in New Tab"), action: places.newTab))
+        menu.items.append(TaskActions.item(L10n.string("Open in Split View"), action: places.splitView))
+        menu.opening.addHandler { sender, _ in
+            guard let menu = sender as? MenuFlyout, let split = menu.items.getAt(1) else { return }
+            split.isEnabled = places.canSplit()
+        }
         item.contextFlyout = menu
     }
 
