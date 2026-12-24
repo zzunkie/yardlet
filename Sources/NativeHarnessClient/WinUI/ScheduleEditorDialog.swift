@@ -422,7 +422,7 @@ final class ScheduleEditorDialog {
         } ?? L10n.string("Each run is sent to the task as its next message.")
     }
 
-    private static func placeKey(_ place: ScheduleDraft.Place) -> String {
+    static func placeKey(_ place: ScheduleDraft.Place) -> String {
         switch place {
         case let .project(id): "project:" + id.uuidString
         case let .folder(path): "folder:" + path
@@ -430,7 +430,7 @@ final class ScheduleEditorDialog {
         }
     }
 
-    private static func place(from key: String) -> ScheduleDraft.Place {
+    static func place(from key: String) -> ScheduleDraft.Place {
         if key.hasPrefix("project:"), let id = UUID(uuidString: String(key.dropFirst(8))) { return .project(id) }
         if key.hasPrefix("folder:") { return .folder(String(key.dropFirst(7))) }
         return .chat

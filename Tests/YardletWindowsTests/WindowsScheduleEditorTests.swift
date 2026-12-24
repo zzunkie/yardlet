@@ -73,6 +73,17 @@ final class WindowsScheduleEditorTests: XCTestCase {
         XCTAssertEqual(january, try date(2027, 1, 20, 9, 41))
     }
 
+    func testAScheduleRunsInThePlaceThatWasChosen() {
+        let id = UUID()
+        let places: [ScheduleDraft.Place] = [
+            .project(id), .folder(#"C:\work\project:shop"#), .folder(#"\\server\share\가게"#), .folder("chat"),
+            .folder("project:\(id)"), .chat,
+        ]
+        XCTAssertEqual(places.map { ScheduleEditorDialog.place(from: ScheduleEditorDialog.placeKey($0)) }, places)
+        XCTAssertEqual(Set(places.map(ScheduleEditorDialog.placeKey)).count, places.count)
+        XCTAssertEqual(ScheduleEditorDialog.place(from: "project:gone"), .chat)
+    }
+
     func testTasksAreFoundByTheirTitleAndProject() {
         let items = [("Tidy the notes", "Garden"), ("Water plants", "Garden"), ("Notes of today", "House")].map {
             ScheduleTaskPicker.Item(id: UUID(), title: $0.0, place: $0.1, harness: .codex)
