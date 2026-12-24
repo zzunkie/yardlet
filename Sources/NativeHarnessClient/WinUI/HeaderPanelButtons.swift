@@ -61,6 +61,7 @@ final class HeaderPanelButtons {
         view.orientation = .horizontal
         view.spacing = 4
         view.verticalAlignment = .center
+        view.xyFocusKeyboardNavigation = .enabled
         view.visibility = .collapsed
         for (kind, button) in buttons {
             button.visibility = .collapsed
