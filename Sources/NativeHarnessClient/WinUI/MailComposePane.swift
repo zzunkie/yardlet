@@ -89,6 +89,7 @@ final class MailComposePane {
     private let attachments = StackPanel()
     private var removers: [Button] = []
     private var sender: Button?
+    private var held: HeldFocus?
     private var showsBcc = false
     private var drawn: Drawing?
     private var timed: [String]?
@@ -215,18 +216,18 @@ final class MailComposePane {
             self.window.close(in: self.center)
         }
         send.click.addHandler { [weak self] _, _ in self?.sendNow() }
-        undo.click.addHandler { [weak self] _, _ in self?.window.undoSend() }
+        undo.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.window.undoSend()
+            self.follow()
+            self.held?.restore()
+        }
         addBcc.click.addHandler { [weak self] _, _ in
             guard let self else { return }
             self.showsBcc = true
             self.showBcc()
             try? self.view.updateLayout()
             _ = try? self.entries[2].box.focus(.programmatic)
-        }
-        view.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, TaskKeys.command(args.key, in: .mail) == .sendMail else { return }
-            args.handled = true
-            self.sendNow()
         }
         view.loaded.addHandler { [weak self] _, _ in self?.focusFirst() }
     }
@@ -239,7 +240,7 @@ final class MailComposePane {
         _ = try? box.focus(.programmatic)
     }
 
-    private func sendNow() {
+    func sendNow() {
         guard drawn?.isGoing == false else { return }
         takeTyped()
         window.send(in: center)
@@ -288,10 +289,16 @@ final class MailComposePane {
         sending.isActive = next.isGoing
         ConnectorSetupParts.show(undo, when: next.isWaiting)
         ConnectorSetupParts.show(next.failure, in: failure)
+        let boxes = entries.map(\.box) + [body.box]
+        if next.isGoing, old?.isGoing != true { held = HeldFocus(boxes + [send]) }
         for button in [attach, discard, close, send, addBcc] + removers + [sender].compactMap(\.self) {
             ConnectorSetupParts.enable(button, !next.isGoing)
         }
-        for box in entries.map(\.box) + [body.box] { box.isEnabled = !next.isGoing }
+        for box in boxes { box.isEnabled = !next.isGoing }
+        if next.isWaiting, old?.isWaiting != true, held != nil {
+            try? view.updateLayout()
+            _ = try? undo.focus(.programmatic)
+        }
         saveLater(composition.content)
     }
 

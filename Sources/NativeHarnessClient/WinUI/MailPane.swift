@@ -102,6 +102,11 @@ final class MailPane {
             columns.children.append(part)
         }
         columns.sizeChanged.addHandler { [weak self] _, _ in self?.fitList() }
+        columns.previewKeyDown.addHandler { [weak self] _, args in
+            guard let args, let pane = self?.writing?.pane, TaskKeys.command(args.key, in: .mail) == .sendMail else { return }
+            args.handled = true
+            pane.sendNow()
+        }
     }
 
     private func fitList() {
