@@ -155,14 +155,10 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
     }
 
     private func answer(_ connection: SOCKET) {
-        var limit: DWORD = 5_000
-        _ = withUnsafeBytes(of: &limit) {
-            setsockopt(connection, SOL_SOCKET, SO_RCVTIMEO, $0.baseAddress?.assumingMemoryBound(to: CChar.self), Int32($0.count))
-        }
         var buffer = Data()
         var chunk = [CChar](repeating: 0, count: 16 * 1024)
         var head: String?
-        while head == nil, buffer.count <= OAuthLoopbackRequest.headLimit {
+        while head == nil, buffer.count <= OAuthLoopbackRequest.headLimit, isReady(connection) {
             let read = recv(connection, &chunk, Int32(chunk.count), 0)
             guard read > 0 else { return }
             buffer.append(contentsOf: chunk[..<Int(read)].map { UInt8(bitPattern: $0) })
@@ -176,6 +172,14 @@ final class WindowsOAuthLoopback: OAuthLoopbackReceiving, @unchecked Sendable {
         finish(.success(url))
         let onCallback = onCallback
         Task { @MainActor in onCallback() }
+    }
+
+    private func isReady(_ connection: SOCKET) -> Bool {
+        for _ in 0..<100 where !lock.withLock({ stopping }) {
+            var polled = [WSAPOLLFD(fd: connection, events: SHORT(POLLRDNORM), revents: 0)]
+            if WSAPoll(&polled, 1, 50) != 0 { return true }
+        }
+        return false
     }
 
     private func send(_ data: Data, on connection: SOCKET) {
