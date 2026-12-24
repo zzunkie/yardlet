@@ -14,6 +14,7 @@ struct RailActions {
     var compact: ContextUsageDetails.Compact?
     var setConnector: @MainActor (UUID, Bool) -> Void = { _, _ in }
     var signInConnector: @MainActor (UUID) -> Void = { _ in }
+    var refreshConnectors: (@MainActor () async -> Void)?
     var manageConnectors: (@MainActor (_ adding: Bool) -> Void)?
     var suggestions: TaskSuggestionActions?
     var openTask: @MainActor (UUID) -> Void = { _ in }

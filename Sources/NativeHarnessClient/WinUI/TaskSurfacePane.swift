@@ -322,6 +322,7 @@ final class TaskSurfacePane {
         actions.compact = composer.compact(reading.options)
         actions.setConnector = { [weak self] id, on in self?.model.connectorCenter?.setConnector(id, on: on, inTask: session.id) }
         actions.signInConnector = { [weak self] in self?.composer.signInConnector($0) }
+        actions.refreshConnectors = { [weak self] in await self?.model.refreshMCPServers(for: session) }
         actions.manageConnectors = window.manageConnectors
         actions.suggestions = timeline.suggestions
         actions.openTask = window.openTask

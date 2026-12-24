@@ -321,8 +321,6 @@ struct SessionRailConnectorsCard: View {
     let list: ComposerConnectorList
     let actions: SessionRailActions
 
-    static let followPauses: [Duration] = [.seconds(1), .seconds(2)]
-
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             SessionRailLimitedList(items: list.rows, limit: 3) { row in
@@ -359,13 +357,7 @@ struct SessionRailConnectorsCard: View {
 
     static func follow(_ list: ComposerConnectorList, refresh: () async -> Void,
                        pause: (Duration) async throws -> Void) async {
-        await refresh()
-        guard list.rows.contains(where: { $0.state == .pending }) else { return }
-        for duration in followPauses {
-            do { try await pause(duration) } catch { return }
-            guard !Task.isCancelled else { return }
-            await refresh()
-        }
+        await list.follow(refresh: refresh, pause: pause)
     }
 }
 

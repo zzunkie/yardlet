@@ -48,4 +48,25 @@ final class WindowsRailCardsTests: XCTestCase {
         XCTAssertEqual(redrawn(reading(model: "large")), [.agents, .backgroundTasks])
         XCTAssertEqual(redrawn(reading(status: .completed)), [.context])
     }
+
+    @MainActor
+    func testConnectorsAreReadAgainOnlyWhileOneIsConnecting() async throws {
+        func list(_ state: HarnessMCPServerStatus.State) throws -> ComposerConnectorList {
+            try XCTUnwrap(ComposerConnectorList.make(
+                ComposerConnectorsSlot(sessionServers: [HarnessMCPServerStatus(name: "sentry", state: state, toolCount: nil)],
+                                       carriesYardletConnectors: false), connectors: []))
+        }
+        var reads = 0
+        var pauses: [Duration] = []
+        try await list(.pending).follow(refresh: { reads += 1 }, pause: { pauses.append($0) })
+        XCTAssertEqual(reads, 3)
+        XCTAssertEqual(pauses, [.seconds(1), .seconds(2)])
+        reads = 0
+        try await list(.pending).follow(refresh: { reads += 1 }, pause: { _ in throw CancellationError() })
+        XCTAssertEqual(reads, 1)
+        reads = 0
+        try await list(.connected).follow(refresh: { reads += 1 }, pause: { pauses.append($0) })
+        XCTAssertEqual(reads, 1)
+        XCTAssertEqual(pauses.count, 2)
+    }
 }

@@ -32,6 +32,7 @@ final class RailPane {
     private let browserPicture = RailBrowserPicture()
     private let pullRequestParts = RailPullRequestParts()
     private var clock: (eachSecond: Bool, task: Task<Void, Never>)?
+    private var connectors: (list: ComposerConnectorList, task: Task<Void, Never>)?
 
     init(preferences: SessionRailPreferenceStore, workspaces: TaskWorkspaceStore, log: QAEventLog,
          actions: @escaping @MainActor (RailFeed.Reading) -> RailActions) {
@@ -43,8 +44,14 @@ final class RailPane {
         view.content = stack
         view.verticalScrollBarVisibility = .auto
         view.horizontalScrollBarVisibility = .disabled
-        view.onLeavingPage { [weak self] in self?.stopClock() }
-        view.loaded.addHandler { [weak self] _, _ in self?.runClock() }
+        view.onLeavingPage { [weak self] in
+            self?.stopClock()
+            self?.followConnectors(nil)
+        }
+        view.loaded.addHandler { [weak self] _, _ in
+            self?.runClock()
+            self?.followConnectors()
+        }
         try? AutomationProperties.setName(view, L10n.string("Session details"))
         inset()
     }
@@ -53,6 +60,7 @@ final class RailPane {
         if next.session.id != reading?.session.id {
             showsAll = []
             for card in cards.values { card.put(nil, drawing: nil) }
+            followConnectors(nil)
             makeActions(next).chips.leaveTask()
             _ = try? view.changeView(nil, 0, nil, true)
         }
@@ -105,6 +113,20 @@ final class RailPane {
             for kind in kinds { if let card = cards[kind] { stack.children.append(card.view) } }
         }
         runClock()
+        followConnectors()
+    }
+
+    private func followConnectors() {
+        let isShown = view.isLoaded && !isPaused && order.contains(.connectors) && !folds.isFolded(.connectors)
+        followConnectors(isShown ? reading?.content.connectors : nil)
+    }
+
+    private func followConnectors(_ list: ComposerConnectorList?) {
+        guard list != connectors?.list else { return }
+        connectors?.task.cancel()
+        connectors = nil
+        guard let list, let reading, let refresh = makeActions(reading).refreshConnectors else { return }
+        connectors = (list, Task { await list.follow(refresh: refresh) { try await Task.sleep(for: $0) } })
     }
 
     func redraw(_ kind: SessionRailCardKind) {
@@ -193,6 +215,7 @@ final class RailPane {
         didSet {
             guard isPaused != oldValue else { return }
             runClock()
+            followConnectors()
             if !isPaused { tick(halfMinute: true) }
         }
     }
