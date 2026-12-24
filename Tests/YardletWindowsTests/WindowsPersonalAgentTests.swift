@@ -346,6 +346,12 @@ final class WindowsPersonalAgentTests: XCTestCase {
         XCTAssertEqual(long.words, L10n.format("%@ characters, over the limit Hermes keeps", "6 / 5"))
     }
 
+    func testACitedWindowsPathKeepsItsBackslashes() throws {
+        let text = #"{path="C:\work\new.md" title="The \"new\" plan" folder="C:\\work"}"#
+        let directive = try XCTUnwrap(CodexDirectiveSyntax.read("codex" + text, from: "codex".startIndex))
+        XCTAssertEqual(directive.attributes, ["path": #"C:\work\new.md"#, "title": #"The "new" plan"#, "folder": #"C:\work"#])
+    }
+
     func testAnOutputSaysWhereItCameFrom() throws {
         let page = try XCTUnwrap(URL(string: "https://example.com/plan"))
         func output(_ kind: PersonalAgentOutput.Kind, _ source: PersonalAgentOutput.Source) -> PersonalAgentOutput {

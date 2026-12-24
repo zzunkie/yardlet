@@ -90,8 +90,9 @@ struct CodexDirectiveSyntax: Equatable, Sendable {
                 while index < text.endIndex {
                     let character = text[index]
                     if character == "\n" { break }
-                    if character == "\\", text.index(after: index) < text.endIndex {
-                        index = text.index(after: index)
+                    let next = text.index(after: index)
+                    if character == "\\", next < text.endIndex, text[next] == quote || text[next] == "\\" {
+                        index = next
                         value.append(text[index])
                     } else if character == quote {
                         closed = true
