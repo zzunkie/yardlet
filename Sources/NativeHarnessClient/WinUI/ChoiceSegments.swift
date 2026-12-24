@@ -6,22 +6,16 @@ import WinUI
 enum ChoiceSegments {
     static let mostChoices = 3
 
-    private final class Chosen {
-        var value: String
-        init(_ value: String) { self.value = value }
-    }
-
     static func make(named name: String, options: [(value: String, title: String)], glyphs: [String] = [], selected: String,
                      pick: @escaping @MainActor (String) -> Void) -> FrameworkElement {
-        let row = StackPanel(), chosen = Chosen(selected)
+        let row = StackPanel()
         row.orientation = .horizontal
         row.spacing = 2
         for (index, option) in options.enumerated() {
             let glyph = glyphs.indices.contains(index) ? glyphs[index] : nil
             row.children.append(part(option.title, glyph: glyph, of: name) { sender in
-                guard chosen.value != option.value else { return }
-                chosen.value = option.value
-                if let row = (sender.parent as? Grid)?.parent as? StackPanel { show(index, in: row) }
+                guard let part = sender.parent as? Grid, part.children.getAt(0)?.visibility != .visible else { return }
+                if let row = part.parent as? StackPanel { show(index, in: row) }
                 pick(option.value)
             })
         }
@@ -71,6 +65,12 @@ enum ChoiceSegments {
         part.children.append(raised)
         part.children.append(button)
         return part
+    }
+
+    static func choose(_ index: Int, in track: Border) -> Bool {
+        guard let row = track.child as? StackPanel, index < Int(row.children.size) else { return false }
+        show(index, in: row)
+        return true
     }
 
     private static func show(_ chosen: Int?, in row: StackPanel) {

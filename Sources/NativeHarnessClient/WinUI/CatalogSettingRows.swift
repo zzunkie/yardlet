@@ -25,6 +25,7 @@ final class CatalogSettingRows {
     private var hints: [String: String] = [:]
     private var notes: [String: String] = [:]
     private var refusals: [String: String] = [:]
+    private var changing: [String: [String]] = [:]
     private(set) var places: [String: FrameworkElement] = [:]
     var onSet: @MainActor (YardletSetting, String) -> Void = { _, _ in }
 
@@ -52,7 +53,7 @@ final class CatalogSettingRows {
     }
 
     func refresh() {
-        for setting in settings {
+        for setting in settings where changing[setting.id] == nil {
             let shown = source.value(setting)
             if setting.shownWhileOn != nil { places[setting.id]?.visibility = shown == nil ? .collapsed : .visible }
             guard let value = shown else { continue }
@@ -61,7 +62,10 @@ final class CatalogSettingRows {
                 if toggle.isOn != isOn { toggle.isOn = isOn }
             } else if let choice = choices[setting.id], choice.shown != value {
                 choices[setting.id]?.shown = value
-                choice.holder.content = control(for: setting, selected: value)
+                let index = setting.choices.firstIndex { $0.value == value }
+                if !SettingsGroup.choose(index, in: choice.holder.content as? UIElement) {
+                    choice.holder.content = control(for: setting, selected: value)
+                }
             }
             showHint(of: setting)
             let isEditable = source.isEditable(setting)
@@ -145,9 +149,12 @@ final class CatalogSettingRows {
     }
 
     private func set(_ setting: YardletSetting, to value: String) {
-        guard source.value(setting) != value else { return }
+        guard (changing[setting.id]?.last ?? source.value(setting)) != value else { return }
+        changing[setting.id, default: []].append(value)
         Task {
             let refusal = await source.set(setting, value)
+            changing[setting.id]?.removeFirst()
+            if changing[setting.id]?.isEmpty == true { changing[setting.id] = nil }
             log.write("settings: \(setting.id) \(refusal == nil ? value : "refused")")
             refusals[setting.id] = refusal
             if refusal == nil { onSet(setting, value) }

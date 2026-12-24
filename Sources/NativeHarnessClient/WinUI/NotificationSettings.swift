@@ -43,6 +43,8 @@ final class NotificationSettings {
         rows.places.merging([WindowsSettingsSearch.windowsNotifications: place]) { first, _ in first }
     }
 
+    func refreshRows() { rows.refresh() }
+
     func refresh() {
         rows.refresh()
         Task { await status.refresh() }

@@ -11,6 +11,7 @@ final class CodeFontSettings {
     private let size = Border()
     private let sample = Border()
     private var families: [String] = []
+    private var drawnFamilies: [String]?
 
     private static let sampleCode = """
         func greet(_ name: String) -> String {
@@ -45,12 +46,18 @@ final class CodeFontSettings {
     private func draw() {
         let font = CodeFont.shared.value
         let isInstalled = families.isEmpty || families.contains(font.name)
-        family.child = SettingsGroup.choice(named: L10n.string("Code font"),
-                                            options: [("", L10n.string("System"))] + families.map { ($0, $0) },
-                                            selected: isInstalled ? font.name : "") { CodeFont.shared.choose(name: $0) }
-        let setting = YardletSetting.codeFontSize
-        size.child = SettingsGroup.choice(named: setting.title, options: setting.choices.map { ($0.value, $0.title) },
-                                          selected: String(font.points)) { CodeFont.shared.choose(size: $0) }
+        let names = [("", L10n.string("System"))] + families.map { ($0, $0) }, name = isInstalled ? font.name : ""
+        let isSameList = families == drawnFamilies
+        drawnFamilies = families
+        if !isSameList || !SettingsGroup.choose(names.firstIndex { $0.0 == name }, in: family.child) {
+            family.child = SettingsGroup.choice(named: L10n.string("Code font"), options: names,
+                                                selected: name) { CodeFont.shared.choose(name: $0) }
+        }
+        let setting = YardletSetting.codeFontSize, points = String(font.points)
+        if !SettingsGroup.choose(setting.choices.firstIndex { $0.value == points }, in: size.child) {
+            size.child = SettingsGroup.choice(named: setting.title, options: setting.choices.map { ($0.value, $0.title) },
+                                              selected: points) { CodeFont.shared.choose(size: $0) }
+        }
         sample.child = MarkdownView.highlighted(Self.sampleCode, language: "swift")
     }
 }

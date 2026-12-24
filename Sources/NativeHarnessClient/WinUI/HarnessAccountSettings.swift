@@ -246,6 +246,10 @@ final class HarnessAccountSettings {
         Self.show(state.empty, in: empty)
         list.show(state.sections)
         drawFound(state.found)
+        refreshSwitches()
+    }
+
+    func refreshSwitches() {
         settings.refresh()
         showSwitches()
     }

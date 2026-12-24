@@ -37,6 +37,8 @@ final class SettingsPane {
             + KeyboardShortcutSettings.searchItems
     }
     private static let sectionKey = "Yardlet.windows.settingsSection"
+    nonisolated(unsafe) private var changes: [any NSObjectProtocol] = []
+    private var willRefresh = false
 
     var onTrayPreferenceChange: () -> Void {
         get { general.onTrayPreferenceChange }
@@ -68,6 +70,7 @@ final class SettingsPane {
             ConnectorSettings(center: $0, externalAgents: WindowsAgentToolService.shared.externalAgents,
                               windowHandle: windowHandle)
         }
+        let vault = model.settingsVault
         browser = AppBrowser.isAvailable
             ? CatalogSettingRows(YardletSettingCatalog.rowsWithChoices(in: .browser, context: context()), log: log,
                                  context: context) : nil
@@ -87,6 +90,35 @@ final class SettingsPane {
         }
         harnesses.onShowAccounts = { [weak self] in self?.revealAccounts(of: $0, adding: false) }
         frame.add(navigation)
+        let sources: [(NSNotification.Name, AnyObject?)] = [(UserDefaults.didChangeNotification, UserDefaults.yardlet),
+                                                            (VaultCenter.didChangeNotification, vault)]
+        changes = sources.map { name, object in
+            NotificationCenter.default.addObserver(forName: name, object: object, queue: nil) { [weak self] _ in
+                Task { @MainActor in self?.refreshSoon() }
+            }
+        }
+    }
+
+    deinit {
+        for change in changes { NotificationCenter.default.removeObserver(change) }
+    }
+
+    private func refreshSoon() {
+        guard !willRefresh, view.isLoaded else { return }
+        willRefresh = true
+        Task { @MainActor [weak self] in
+            self?.willRefresh = false
+            self?.refresh()
+        }
+    }
+
+    private func refresh() {
+        general.refresh()
+        notifications.refreshRows()
+        browser?.refresh()
+        accounts.refreshSwitches()
+        usage.refresh()
+        connectors?.refreshSwitch()
     }
 
     static func sections(model: AppModel) -> [SettingsSection] {
@@ -178,9 +210,9 @@ final class SettingsPane {
     func show() {
         show(section, force: true)
         general.show()
+        refresh()
         appearance.refresh()
         notifications.refresh()
-        browser?.refresh()
         remote?.show()
         yardletAccount?.show()
     }
@@ -258,6 +290,14 @@ final class GeneralSettings {
     private let restartButton = ConversationStyle.compactButton()
     private var updateLine = TextBlock()
     private var isChecking = false
+    private lazy var language = StoredChoice(
+        named: L10n.string("Language"), options: AppLanguagePreference.availableCases.map { ($0.rawValue, $0.title) },
+        stored: { GeneralSettings.storedLanguage.rawValue }) { [weak self] value in
+        guard let language = AppLanguagePreference(rawValue: value) else { return }
+        AppLanguagePreference.store(language, in: .yardlet)
+        self?.offerRestart()
+        QAEventLog.shared.write("settings: language \(value)")
+    }
 
     init(updater: WindowsUpdater?, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
         self.updater = updater
@@ -325,6 +365,7 @@ final class GeneralSettings {
         view.children.append(SettingsGroup.groupTitle(GeneralSettingsGroup.terminal.title))
         view.children.append(terminal.view)
         followUpdates()
+        followLaunch()
     }
 
     var places: [String: FrameworkElement] {
@@ -340,19 +381,35 @@ final class GeneralSettings {
             .filter { $0.generalGroup == .tasks && $0.id != YardletSetting.nextMessageSuggestions.id }
     }
 
-    func show() {
+    func show() { launch?.refresh() }
+
+    func refresh() {
         let isShown = MenuBarPreference.isShown()
         if trayToggle.isOn != isShown { trayToggle.isOn = isShown }
-        if let launch {
-            launch.refresh()
-            if launchToggle.isOn != (launch.isOn == true) { launchToggle.isOn = launch.isOn == true }
-        }
+        if language.refresh() { offerRestart() }
         let countsActive = ActiveCountPreference.isOn()
         if activeCountToggle.isOn != countsActive { activeCountToggle.isOn = countsActive }
         for rows in [beside, tasks, terminal] { rows?.refresh() }
         if let updater, updateToggle.isOn != updater.checksAutomatically {
             updateToggle.isOn = updater.checksAutomatically
         }
+    }
+
+    private static var storedLanguage: AppLanguagePreference {
+        (UserDefaults.yardlet.stringArray(forKey: AppLanguagePreference.key)?.first)
+            .flatMap { code in AppLanguagePreference.availableCases.first { $0 != .system && code.hasPrefix($0.rawValue) } }
+            ?? .system
+    }
+
+    private func offerRestart() {
+        restartButton.visibility = Self.storedLanguage.changesShownLanguage() ? .visible : .collapsed
+    }
+
+    private func followLaunch() {
+        let isOn = withObservationTracking { launch?.isOn } onChange: { [weak self] in
+            Task { @MainActor in self?.followLaunch() }
+        }
+        if launchToggle.isOn != (isOn == true) { launchToggle.isOn = isOn == true }
     }
 
     private func followUpdates() {
@@ -413,25 +470,14 @@ final class GeneralSettings {
     }
 
     private func languageChoice() -> FrameworkElement {
-        let stored = (UserDefaults.yardlet.stringArray(forKey: AppLanguagePreference.key)?.first)
-            .flatMap { code in AppLanguagePreference.availableCases.first { $0 != .system && code.hasPrefix($0.rawValue) } }
-            ?? .system
         restartButton.content = L10n.string("Relaunch")
-        restartButton.visibility = stored.changesShownLanguage() ? .visible : .collapsed
         restartButton.click.addHandler { [weak self] _, _ in self?.onRestart() }
-        let choice = SettingsGroup.choice(named: L10n.string("Language"),
-                                          options: AppLanguagePreference.availableCases.map { ($0.rawValue, $0.title) },
-                                          selected: stored.rawValue) { [weak self] value in
-            guard let language = AppLanguagePreference(rawValue: value) else { return }
-            AppLanguagePreference.store(language, in: .yardlet)
-            self?.restartButton.visibility = language.changesShownLanguage() ? .visible : .collapsed
-            QAEventLog.shared.write("settings: language \(value)")
-        }
+        offerRestart()
         let row = StackPanel()
         row.orientation = .horizontal
         row.spacing = 8
         row.children.append(restartButton)
-        row.children.append(choice)
+        row.children.append(language.view)
         return row
     }
 }
@@ -511,14 +557,17 @@ private final class StoredChoice {
         refresh()
     }
 
-    func refresh() {
+    @discardableResult
+    func refresh() -> Bool {
         let value = stored()
-        guard value != shown else { return }
+        guard value != shown else { return false }
         shown = value
+        guard !SettingsGroup.choose(options.firstIndex { $0.value == value }, in: view.child) else { return true }
         view.child = SettingsGroup.choice(named: name, options: options, selected: value) { [weak self] value in
             self?.shown = value
             self?.pick(value)
         }
+        return true
     }
 }
 
@@ -678,11 +727,11 @@ final class SettingsGroup {
                        pick: @escaping @MainActor (String) -> Void) -> Button {
         let (control, title) = choiceControl(named: name, title: options.first { $0.value == selected }?.title ?? "",
                                              limit: limit)
-        let menu = MenuFlyout()
+        let menu = MenuFlyout(), group = Foundation.UUID().uuidString
         for option in options {
             let item = RadioMenuFlyoutItem()
             item.text = option.title
-            item.groupName = name
+            item.groupName = group
             item.isChecked = option.value == selected
             item.click.addHandler { sender, _ in
                 (sender as? RadioMenuFlyoutItem)?.isChecked = true
@@ -693,6 +742,22 @@ final class SettingsGroup {
         }
         control.flyout = menu
         return control
+    }
+
+    static func choose(_ index: Int?, in choice: UIElement?) -> Bool {
+        guard let index else { return false }
+        if let track = choice as? Border { return ChoiceSegments.choose(index, in: track) }
+        if let list = choice as? StackPanel, index < Int(list.children.size) {
+            guard let button = list.children.getAt(UInt32(index)) as? RadioButton else { return false }
+            button.isChecked = true
+            return true
+        }
+        guard let control = choice as? Button, let menu = control.flyout as? MenuFlyout, index < Int(menu.items.size),
+              let item = menu.items.getAt(UInt32(index)) as? RadioMenuFlyoutItem,
+              let title = (control.content as? StackPanel)?.children.getAt(0) as? TextBlock else { return false }
+        item.isChecked = true
+        title.text = item.text
+        return true
     }
 
     static func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
