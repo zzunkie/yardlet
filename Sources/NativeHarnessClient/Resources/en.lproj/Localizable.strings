@@ -3247,6 +3247,7 @@
 "Always allow pop-ups from this site" = "Always allow pop-ups from this site";
 "Stop allowing pop-ups from this site" = "Stop allowing pop-ups from this site";
 "Pop-ups were blocked on this page." = "Pop-ups were blocked on this page.";
+"Pop-ups are allowed on this site." = "Pop-ups are allowed on this site.";
 "Control and reprogram your MIDI devices" = "Control and reprogram your MIDI devices";
 "Know when you're using this Mac" = "Know when you're using this Mac";
 "Know when you're using this PC" = "Know when you're using this PC";
@@ -4555,6 +4556,7 @@
 "theme color, custom color" = "theme color, custom color";
 "font, typeface, serif" = "font, typeface, serif";
 "allow notifications, notification permission, System Settings" = "allow notifications, notification permission, System Settings";
+"allow notifications, notification permission, Windows Settings" = "allow notifications, notification permission, Windows Settings";
 "monospace, programming font, terminal font" = "monospace, programming font, terminal font";
 "MCP server, custom connector, new connector" = "MCP server, custom connector, new connector";
 "Gmail, Google Calendar, Google Drive, Google Docs" = "Gmail, Google Calendar, Google Drive, Google Docs";

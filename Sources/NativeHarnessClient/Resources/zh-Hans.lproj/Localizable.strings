@@ -3134,6 +3134,7 @@
 "Always allow pop-ups from this site" = "始终允许来自此网站的弹出式窗口";
 "Stop allowing pop-ups from this site" = "不再允许来自此网站的弹出式窗口";
 "Pop-ups were blocked on this page." = "此页面上的弹出式窗口已被阻止。";
+"Pop-ups are allowed on this site." = "此网站允许弹出式窗口。";
 "Control and reprogram your MIDI devices" = "控制和重新编程你的 MIDI 设备";
 "Know when you're using this Mac" = "了解你何时在使用此 Mac";
 "Know when you're using this PC" = "了解你何时在使用此电脑";
@@ -4371,6 +4372,7 @@
 "theme color, custom color" = "主题颜色, 自定义颜色";
 "font, typeface, serif" = "字体, 字形, 衬线体";
 "allow notifications, notification permission, System Settings" = "允许通知, 通知权限, 系统设置";
+"allow notifications, notification permission, Windows Settings" = "允许通知, 通知权限, Windows 设置";
 "monospace, programming font, terminal font" = "等宽字体, 编程字体, 终端字体";
 "MCP server, custom connector, new connector" = "MCP 服务器, 自定义连接器, 新建连接器";
 "Gmail, Google Calendar, Google Drive, Google Docs" = "Gmail, Google 日历, Google 云端硬盘, Google 文档";

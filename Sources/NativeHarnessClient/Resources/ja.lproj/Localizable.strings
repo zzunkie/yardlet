@@ -3134,6 +3134,7 @@
 "Always allow pop-ups from this site" = "このサイトのポップアップを常に許可";
 "Stop allowing pop-ups from this site" = "このサイトのポップアップの許可を停止";
 "Pop-ups were blocked on this page." = "このページでポップアップがブロックされました。";
+"Pop-ups are allowed on this site." = "このサイトではポップアップが許可されています。";
 "Control and reprogram your MIDI devices" = "MIDI デバイスの制御と再プログラミング";
 "Know when you're using this Mac" = "この Mac の使用状況の把握";
 "Know when you're using this PC" = "この PC の使用状況の把握";
@@ -4371,6 +4372,7 @@
 "theme color, custom color" = "テーマカラー, カスタムカラー";
 "font, typeface, serif" = "フォント, 書体, セリフ";
 "allow notifications, notification permission, System Settings" = "通知を許可, 通知権限, システム設定";
+"allow notifications, notification permission, Windows Settings" = "通知を許可, 通知権限, Windows の設定";
 "monospace, programming font, terminal font" = "等幅, プログラミングフォント, ターミナルフォント";
 "MCP server, custom connector, new connector" = "MCP サーバー, カスタムコネクタ, 新しいコネクタ";
 "Gmail, Google Calendar, Google Drive, Google Docs" = "Gmail, Google Calendar, Google Drive, Google Docs";

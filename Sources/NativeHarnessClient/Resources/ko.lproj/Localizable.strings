@@ -3134,6 +3134,7 @@
 "Always allow pop-ups from this site" = "이 사이트의 팝업 항상 허용";
 "Stop allowing pop-ups from this site" = "이 사이트의 팝업 허용 취소";
 "Pop-ups were blocked on this page." = "이 페이지에서 팝업이 차단되었습니다.";
+"Pop-ups are allowed on this site." = "이 사이트에서는 팝업이 허용되어 있습니다.";
 "Control and reprogram your MIDI devices" = "MIDI 기기 제어 및 재프로그래밍";
 "Know when you're using this Mac" = "이 Mac을 사용 중인지 알기";
 "Know when you're using this PC" = "이 PC를 사용 중인지 알기";
@@ -4319,7 +4320,7 @@
 "Claude Code, Codex, Antigravity, OpenCode, CLI, runtime, install, agent" = "클로드 코드, 코덱스, 안티그래비티, 런타임, 설치, 에이전트";
 "update, upgrade, version" = "업데이트, 업그레이드, 버전, 최신 버전";
 "locale, Korean, English" = "언어 설정, 한국어, 영어";
-"status bar, menu bar icon, tray" = "상태 막대, 메뉴바, 메뉴 막대 아이콘";
+"status bar, menu bar icon, tray" = "상태 막대, 메뉴바, 메뉴 막대 아이콘, 트레이";
 "startup, open at login, start automatically" = "시작 프로그램, 로그인할 때 열기, 자동 실행";
 "email, mail, inbox, Gmail, Outlook" = "이메일, 메일, 받은편지함, 지메일, 아웃룩";
 "events, schedule, meetings" = "일정, 이벤트, 회의";
@@ -4371,6 +4372,7 @@
 "theme color, custom color" = "테마 색, 사용자 색상";
 "font, typeface, serif" = "글꼴, 폰트, 서체, 세리프";
 "allow notifications, notification permission, System Settings" = "알림 허용, 알림 권한, 시스템 설정";
+"allow notifications, notification permission, Windows Settings" = "알림 허용, 알림 권한, Windows 설정";
 "monospace, programming font, terminal font" = "고정폭, 코딩 글꼴, 터미널 글꼴, 폰트";
 "MCP server, custom connector, new connector" = "MCP 서버, 직접 추가, 새 커넥터";
 "Gmail, Google Calendar, Google Drive, Google Docs" = "지메일, 구글, 구글 캘린더, 구글 드라이브, 구글 문서";
