@@ -254,7 +254,8 @@ final class TaskTerminalPanel {
 
     private func draw(_ workspace: TaskWorkspaceState, _ target: Target, height: Double) -> Drawing {
         _ = workspace.terminalRevision
-        let shown = workspace.terminal(in: target.folder, launch: .userLoginShell(), taskID: target.taskID)
+        let shown = workspace.shownTerminal
+            ?? workspace.terminal(in: target.folder, launch: .userLoginShell(), taskID: target.taskID)
         if workspace.terminalStartRequested || workspace.terminalHandoff != nil {
             shown.start()
             workspace.splitTerminal?.start()
