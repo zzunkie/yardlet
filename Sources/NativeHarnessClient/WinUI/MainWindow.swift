@@ -714,6 +714,8 @@ final class MainWindow {
         case let .window(.swapPane(pane)): splits.swap(task, withPane: pane)
         case .window(.panelTabs), .railCard: return
         case let .split(id): splits.add(task, to: id)
+        case let .combine(target):
+            splits.combine(task, with: target, pinned: model.store.sessions.first { $0.id == target }?.isPinned ?? false)
         case let .nest(parent, _, _): return actions.nest(task, under: parent)
         case let .project(project): return actions.move(task, to: project)
         case .newProject: return actions.makeProject(from: task)

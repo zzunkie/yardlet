@@ -11,6 +11,7 @@ struct SidebarDrops {
 
     var viewport: FrameworkElement
     var rows: [SidebarTaskRow] = []
+    var combining: [SidebarTaskRow] = []
     var projects: [Header] = []
     var projectsTitle: FrameworkElement?
     var layout: SidebarProjection.Layout
@@ -24,6 +25,11 @@ struct SidebarDrops {
         for row in rows {
             guard let frame = frame(row.entry.view) else { continue }
             return row.isSplit ? split(row, holding: task.id, frame: frame) : nest(task.id, on: row, at: point, frame: frame)
+        }
+        for row in combining {
+            guard let frame = frame(row.entry.view) else { continue }
+            if row.isSplit { return split(row, holding: task.id, frame: frame) }
+            return row.id == task.id ? nil : .init(place: .combine(row.id), frame: frame, shape: .row)
         }
         for header in projects {
             guard let frame = frame(header.view) else { continue }

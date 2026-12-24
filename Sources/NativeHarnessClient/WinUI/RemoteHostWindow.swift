@@ -139,7 +139,7 @@ final class RemoteHostWindow {
                 self.tabs.open(.session(task), before: geometry.windowTabs?.id(before: index) as? WindowItem)
             case let .nest(parent, _, _): actions?.nest(task, under: parent)
             case let .project(project): actions?.move(task, to: project)
-            case .window, .split, .newProject, .railCard: return
+            case .window, .split, .combine, .newProject, .railCard: return
             }
         }
     }

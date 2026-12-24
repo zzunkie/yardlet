@@ -300,6 +300,19 @@ final class SidebarTaskRow {
             var title: String
             var help: String
         }
+
+        var spokenName: String {
+            guard members.isEmpty else {
+                return L10n.format("Split view: %@", members.map(\.title).joined(separator: ", "))
+            }
+            return if case let .harness(harness) = mark { "\(title), \(harness.displayName)" } else { title }
+        }
+
+        func spokenStatus(_ facts: SidebarRowFacts) -> String {
+            ([status?.accessibilityName, isUnread && status != .unread ? SidebarTaskStatus.unread.accessibilityName : nil,
+              subtitle, place == nil ? nil : L10n.string("Nested session")].compactMap(\.self)
+                + facts.spoken(worktree: worktree)).joined(separator: ", ")
+        }
     }
 
     let entry: SidebarItem
@@ -446,10 +459,9 @@ final class SidebarTaskRow {
             mark.margin = Thickness(left: depth * SidebarStyle.familyIndent, top: 0, right: 0, bottom: 0)
             SidebarFamilyGuide.draw(state.place, in: guides, height: height)
         }
-        if before?.title != state.title || before?.members != state.members {
+        if before?.title != state.title || before?.members != state.members || before?.mark != state.mark {
             title.text = state.title
-            try? AutomationProperties.setName(entry.view, state.members.isEmpty ? state.title
-                : L10n.format("Split view: %@", state.members.map(\.title).joined(separator: ", ")))
+            try? AutomationProperties.setName(entry.view, state.spokenName)
         }
         if before?.isUnread != state.isUnread {
             title.fontWeight = UWP.FontWeight(weight: state.isUnread ? 600 : 400)
@@ -468,8 +480,7 @@ final class SidebarTaskRow {
 
     private func describe() {
         guard let state = drawn else { return }
-        let spoken = [state.status?.accessibilityName].compactMap(\.self) + end.facts.spoken(worktree: state.worktree)
-        try? AutomationProperties.setItemStatus(entry.view, spoken.joined(separator: ", "))
+        try? AutomationProperties.setItemStatus(entry.view, state.spokenStatus(end.facts))
         if let card = actions?.hoverCard, !isSplit {
             if card.follows(id), let content = hoverContent { card.changed(content) }
             return

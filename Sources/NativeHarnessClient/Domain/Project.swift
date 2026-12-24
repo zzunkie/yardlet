@@ -262,6 +262,13 @@ enum ProjectSidebarPresentation {
         folder(workspaceURL).path
     }
 
+    static func taskSummary(of sessions: [SessionRecord], shellBusy: Set<SessionRecord.ID>) -> String {
+        let active = sessions.count {
+            $0.status == .running || $0.status == .waitingForApproval || shellBusy.contains($0.id)
+        }
+        return L10n.format("%lld tasks · %lld active", sessions.count, active)
+    }
+
     static func displayPath(for workspaceURL: URL, rules: PathRules = .current) -> String {
         rules.nativePath(normalizedPath(for: workspaceURL))
     }

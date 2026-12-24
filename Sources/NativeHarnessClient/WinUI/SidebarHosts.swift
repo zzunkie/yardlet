@@ -177,6 +177,7 @@ final class SidebarHostHeader {
             self.fillMenu(self.menu, state)
         }
         options.flyout = menu
+        header.contextFlyout = menu
         row.children.append(hoverButtons)
         row.pointerEntered.addHandler { [weak self] _, _ in self?.showHoverButtons(true) }
         row.pointerExited.addHandler { [weak self] _, _ in self?.showHoverButtons(false) }

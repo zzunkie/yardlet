@@ -11,6 +11,7 @@ final class TaskDrag {
         case project(Project)
         case newProject
         case split(UUID)
+        case combine(UUID)
         case railCard(SessionRailCardKind)
     }
 
@@ -311,6 +312,7 @@ final class TaskDrag {
         case let .project(project): "project \(project.name)"
         case .newProject: "a new project"
         case .split: "a split view's row"
+        case .combine: "a task's row"
         case let .railCard(kind): "the card \(kind.rawValue)"
         case nil: "nothing"
         }

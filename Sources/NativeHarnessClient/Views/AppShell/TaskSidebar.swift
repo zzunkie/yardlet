@@ -852,14 +852,8 @@ private struct ProjectTaskHeader: View {
         projects.togglePinned(id)
     }
 
-    private var activeTaskCount: Int {
-        completeGroup.sessions.count {
-            $0.status == .running || $0.status == .waitingForApproval || shellBusyTaskIDs.contains($0.id)
-        }
-    }
-
     private var taskSummary: String {
-        L10n.format("%lld tasks · %lld active", completeGroup.sessions.count, activeTaskCount)
+        ProjectSidebarPresentation.taskSummary(of: completeGroup.sessions, shellBusy: shellBusyTaskIDs)
     }
 
     private var summary: String {

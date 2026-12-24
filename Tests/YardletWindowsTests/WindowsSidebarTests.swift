@@ -76,6 +76,45 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(drawing.rows.first?.state.isUnread, true)
     }
 
+    func testAProjectHeaderCountsAllItsTasksAndNamesItsFolders() throws {
+        let running = session("Build", minutesAgo: 1, status: .running), old = session("Old", minutesAgo: 90)
+        let all = [WorkspaceGroup(workspaceURL: folder, sessions: [running, old])]
+        let layout = SidebarProjection.layout(
+            visibleGroups: [WorkspaceGroup(workspaceURL: folder, sessions: [running])], allGroups: all, chats: [],
+            splits: [], isFiltering: true)
+        let project = try XCTUnwrap(SidebarTaskBody.drawing(layout, details: [:], shellBusy: [], groups: all).projects.first)
+        let summary = L10n.format("%lld tasks · %lld active", 2, 1)
+        XCTAssertEqual(project.summary, summary)
+        XCTAssertEqual(project.folders, [folder])
+        XCTAssertNil(SidebarTaskBody.drawing(layout, details: [:], shellBusy: []).projects.first?.summary)
+
+        let mac = URL(filePath: "/Users/you/app", directoryHint: .isDirectory)
+        var state = SidebarProjectSection.State(name: "yardlet", summary: summary, folders: [folder, mac])
+        XCTAssertEqual(state.help(SidebarRowFacts()).split(separator: "\n").map(String.init),
+                       ["yardlet", summary, "C:\\work\\yardlet", "/Users/you/app", L10n.string("Collapse folder")])
+        state.isCollapsed = true
+        state.status = .running
+        XCTAssertEqual(state.spoken(SidebarRowFacts()), [
+            L10n.string("Collapsed"), summary, SidebarTaskStatus.running.accessibilityName,
+        ].joined(separator: ", "))
+    }
+
+    func testARowIsReadOutWithItsHarnessAndWhatItsMarksSay() {
+        var state = SidebarTaskRow.State(title: "Badges", subtitle: "yardlet", mark: .harness(.codex), isUnread: true,
+                                         status: .running, place: SidebarFamilyPlace(depth: 1))
+        XCTAssertEqual(state.spokenName, "Badges, " + HarnessKind.codex.displayName)
+        XCTAssertEqual(state.spokenStatus(SidebarRowFacts(isScheduledRun: true)), [
+            SidebarTaskStatus.running.accessibilityName, SidebarTaskStatus.unread.accessibilityName, "yardlet",
+            L10n.string("Nested session"), L10n.string("Scheduled task"),
+        ].joined(separator: ", "))
+        state = SidebarTaskRow.State(title: "Badges", mark: .harness(.codex), isUnread: true, status: .unread)
+        XCTAssertEqual(state.spokenStatus(SidebarRowFacts()), SidebarTaskStatus.unread.accessibilityName)
+        state = SidebarTaskRow.State(title: "Two", mark: .split(isVertical: false), isUnread: false,
+                                     members: [.init(id: UUID(), title: "One", help: ""), .init(id: UUID(), title: "Two", help: "")])
+        XCTAssertEqual(state.spokenName, L10n.format("Split view: %@", "One, Two"))
+        XCTAssertEqual(state.spokenStatus(SidebarRowFacts()), "")
+    }
+
     func testTheArrowKeysGoThroughEverySectionAndSkipTheSummaries() {
         let lists = [["task:a"], [], ["task:b", "family:b", "task:c"], ["family:d", "split:e"]]
         func step(_ list: Int, _ row: Int, _ offset: Int) -> [Int]? {
