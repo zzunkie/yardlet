@@ -1295,6 +1295,9 @@
 "Web content" = "网页内容";
 "Download finished" = "下载已完成";
 "Chromium could not start: %@" = "无法启动 Chromium：%@";
+"The Microsoft Edge WebView2 Runtime is missing or too old" = "缺少 Microsoft Edge WebView2 运行时，或其版本过旧";
+"WebView2 gave no page" = "WebView2 未能创建页面";
+"Windows error %lld" = "Windows 错误 %lld";
 "Blocked %@: only http, https, file, about and data addresses open here." = "已拦截 %@：此处仅支持打开 http、https、file、about 和 data 地址。";
 "The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move." = "该页面尝试将已填充的密码放入其地址中。Yardlet 已将其拦截，因此页面未发生跳转。";
 "Crashed" = "已崩溃";

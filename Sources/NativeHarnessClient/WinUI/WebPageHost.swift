@@ -9,8 +9,8 @@ enum WebPageHostError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noRuntime: "The Microsoft Edge WebView2 Runtime is missing or too old"
-        case .noPage: "WebView2 gave no page"
+        case .noRuntime: L10n.string("The Microsoft Edge WebView2 Runtime is missing or too old")
+        case .noPage: L10n.string("WebView2 gave no page")
         }
     }
 }
@@ -176,7 +176,8 @@ final class WebPageHost: BrowserHostConnection {
             try await page.prepare(in: environment)
         } catch {
             guard pages[page.tab] === page else { return false }
-            received(.failed(message: environmentFailure ?? "\(error)", tab: page.tab))
+            let message = environmentFailure ?? (error as? WebPageHostError)?.localizedDescription ?? "\(error)"
+            received(.failed(message: message, tab: page.tab))
             return false
         }
         guard pages[page.tab] === page, let core = page.core else { return false }

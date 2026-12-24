@@ -1295,6 +1295,9 @@
 "Web content" = "웹 콘텐츠";
 "Download finished" = "다운로드 완료";
 "Chromium could not start: %@" = "Chromium을 시작하지 못했습니다: %@";
+"The Microsoft Edge WebView2 Runtime is missing or too old" = "Microsoft Edge WebView2 런타임이 없거나 버전이 너무 오래되었습니다";
+"WebView2 gave no page" = "WebView2가 페이지를 만들지 못했습니다";
+"Windows error %lld" = "Windows 오류 %lld";
 "Blocked %@: only http, https, file, about and data addresses open here." = "%@ 주소는 열지 않았습니다. http, https, file, about, data 주소만 열 수 있습니다.";
 "The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move." = "Yardlet이 채운 비밀번호를 페이지가 주소에 담아 보내려 해서 막았습니다. 페이지는 이동하지 않았습니다.";
 "Crashed" = "비정상 종료";

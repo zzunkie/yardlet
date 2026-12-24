@@ -1295,6 +1295,9 @@
 "Web content" = "Web コンテンツ";
 "Download finished" = "ダウンロード完了";
 "Chromium could not start: %@" = "Chromium を起動できませんでした: %@";
+"The Microsoft Edge WebView2 Runtime is missing or too old" = "Microsoft Edge WebView2 ランタイムがないか、バージョンが古すぎます";
+"WebView2 gave no page" = "WebView2 がページを作成できませんでした";
+"Windows error %lld" = "Windows エラー %lld";
 "Blocked %@: only http, https, file, about and data addresses open here." = "%@ をブロックしました: ここでは http、https、file、about、data のアドレスのみ開けます。";
 "The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move." = "ページが入力されたパスワードをアドレスに含めようとしました。Yardlet が阻止したため、ページは移動しませんでした。";
 "Crashed" = "クラッシュしました";

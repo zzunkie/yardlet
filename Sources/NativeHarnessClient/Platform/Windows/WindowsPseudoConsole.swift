@@ -4,7 +4,7 @@ import WinSDK
 final class WindowsPseudoConsole: @unchecked Sendable {
     struct Failure: LocalizedError {
         let code: DWORD
-        var errorDescription: String? { "Windows error \(code)" }
+        var errorDescription: String? { L10n.format("Windows error %lld", Int64(code)) }
     }
 
     private static let consoleAttribute: DWORD_PTR = 0x0002_0016
