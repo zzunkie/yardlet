@@ -469,7 +469,7 @@ final class NewTaskPane {
             if replyTaskID == id { showReply(nil, markingRead: false) }
             onOpenTask?(id)
         case let .reply(id):
-            guard let reply else { return perform(.openTask(id)) }
+            guard let reply, splits.activeSplit?.pane(hosting: id) == nil else { return perform(.openTask(id)) }
             if replyTaskID == id { reply.focus() } else { showReply(id) }
         case let .chooseProject(id):
             if replyTaskID != nil { showReply(nil) }

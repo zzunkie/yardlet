@@ -228,6 +228,27 @@ final class NewTaskHomeListsView {
     enum Line: Equatable {
         case task(TaskLine)
         case suggestion(id: String, title: String, task: String, action: NewTaskHomeAction)
+        case schedule(ScheduleLine)
+
+        static func upcoming(_ row: NewTaskUpcomingRow, now: Date) -> Line {
+            let action = NewTaskHomeListsLayout.action(row)
+            switch row {
+            case let .suggestion(suggestion, task):
+                return .suggestion(id: row.id, title: suggestion.title, task: L10n.format("Suggested in %@", task.title),
+                                   action: action)
+            case let .schedule(schedule, nextRun):
+                return .schedule(ScheduleLine(id: row.id, harness: schedule.destination.harness, title: schedule.name,
+                                              time: NewTaskHomeListsLayout.nextRunText(nextRun, now: now), action: action))
+            }
+        }
+    }
+
+    struct ScheduleLine: Equatable {
+        var id: String
+        var harness: HarnessKind
+        var title: String
+        var time: String
+        var action: NewTaskHomeAction
     }
 
     struct TaskLine: Equatable {
@@ -285,7 +306,7 @@ final class NewTaskHomeListsView {
                     count: summary.pullRequests.count - 1,
                     help: summary.pullRequests.dropFirst().map { "#\($0.pullRequest.number) \($0.pill.title)" }
                         .joined(separator: "\n")) : nil,
-                lines: panel.tasks.map { Line.task(task($0)) } + panel.upcoming.compactMap(upcoming),
+                lines: panel.tasks.map { Line.task(task($0)) } + panel.upcoming.map { Line.upcoming($0, now: now) },
                 toggle: panel.hidden > 0 || panel.isExpanded
                     ? (panel.isExpanded ? L10n.string("Show less") : L10n.format("Show %lld more", panel.hidden)) : nil)
         }
@@ -322,12 +343,6 @@ final class NewTaskHomeListsView {
                 line.answer = answerLine
             }
             return line
-        }
-
-        private func upcoming(_ row: NewTaskUpcomingRow) -> Line? {
-            guard case let .suggestion(suggestion, task) = row else { return nil }
-            return .suggestion(id: row.id, title: suggestion.title, task: L10n.format("Suggested in %@", task.title),
-                               action: NewTaskHomeListsLayout.action(row))
         }
 
         func idle(_ idle: NewTaskHomeListsLayout.Idle) -> IdlePanel {
@@ -419,6 +434,7 @@ final class NewTaskHomeListsView {
             switch line {
             case let .task(task): stack.children.append(taskRow(task))
             case let .suggestion(id, title, task, action): stack.children.append(suggestionRow(id, title, task, action))
+            case let .schedule(schedule): stack.children.append(scheduleRow(schedule))
             }
         }
         if let toggle = panel.toggle { stack.children.append(toggleRow(toggle, section: panel.section)) }
@@ -577,6 +593,35 @@ final class NewTaskHomeListsView {
         row.children.append(chevron)
         button.content = row
         try? AutomationProperties.setName(button, title)
+        button.click.addHandler { [weak self] _, _ in self?.onAction(action) }
+        return button
+    }
+
+    private func scheduleRow(_ schedule: ScheduleLine) -> FrameworkElement {
+        let button = self.row(schedule.id)
+        let row = Grid()
+        row.columnSpacing = 7
+        SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto,
+                                   SidebarStyle.auto])
+        row.children.append(HomeRows.smallGlyph(ComposerParts.Glyph.clock))
+        if let icon = HarnessIcon.element(for: schedule.harness, size: 14) {
+            try? Grid.setColumn(icon, 1)
+            row.children.append(icon)
+        }
+        let name = ComposerParts.label(schedule.title, size: 13, color: WindowsTheme.text, weight: 400)
+        try? Grid.setColumn(name, 2)
+        row.children.append(name)
+        let time = ComposerParts.label(schedule.time, size: 12, weight: 400)
+        try? Grid.setColumn(time, 3)
+        row.children.append(time)
+        let chevron = HomeRows.chevron(replies: false, isAnswering: false)
+        try? Grid.setColumn(chevron, 4)
+        row.children.append(chevron)
+        button.content = row
+        try? AutomationProperties.setName(button, "\(schedule.title), \(schedule.time)")
+        try? AutomationProperties.setItemStatus(button, schedule.harness.displayName)
+        try? ToolTipService.setToolTip(button, schedule.title)
+        let action = schedule.action
         button.click.addHandler { [weak self] _, _ in self?.onAction(action) }
         return button
     }

@@ -139,6 +139,20 @@ extension WindowsHomeTests {
         XCTAssertTrue(rows(true).isEmpty)
     }
 
+    func testARunDueSoonAndASuggestionStandUnderTheirProject() {
+        let schedule = ScheduledTask(name: "Check", prompt: "-", trigger: .daily([ScheduleTime(hour: 9, minute: 0)]),
+                                     destination: ScheduleDestination(harness: .codex), createdAt: now)
+        let nextRun = now.addingTimeInterval(3600)
+        let suggestion = TaskAttentionSuggestion(id: "tests", title: "Add tests")
+        let source = task("Badges", minutesAgo: 3)
+        XCTAssertEqual(NewTaskHomeListsView.Line.upcoming(.schedule(schedule, nextRun: nextRun), now: now), .schedule(.init(
+            id: "schedule:\(schedule.id)", harness: .codex, title: "Check",
+            time: NewTaskHomeListsLayout.nextRunText(nextRun, now: now), action: .openSchedule(schedule.id))))
+        XCTAssertEqual(NewTaskHomeListsView.Line.upcoming(.suggestion(suggestion, in: source), now: now), .suggestion(
+            id: "suggestion:\(source.id):tests", title: "Add tests", task: L10n.format("Suggested in %@", "Badges"),
+            action: .openTask(source.id)))
+    }
+
     func testTheClosestLimitsComeFirst() {
         func line(_ name: String, _ percents: [Double], runsOut: [String: Date] = [:]) -> TokenUsageLimitLine {
             TokenUsageLimitLine(id: name, account: name, address: name, harness: .claudeCode, windows: percents.map {
