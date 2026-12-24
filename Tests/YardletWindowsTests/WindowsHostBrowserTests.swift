@@ -29,6 +29,49 @@ final class WindowsHostBrowserTests: XCTestCase {
         XCTAssertNil(RemotePageKeys.action(for: .init(key: 0x25, alt: true), inField: true))
     }
 
+    func testAPageShownInTwoWindowsEndsWithTheLastOne() {
+        let browser = RemoteBrowserModel(), first = UUID(), second = UUID(), other = UUID()
+        var ended = 0, fitted: [String] = []
+        browser.send = { request, _ in
+            if case .unwatchTab = request { ended += 1 }
+        }
+        browser.enter(first, taskID: "task") { fitted.append("first") }
+        browser.enter(second, taskID: "task") { fitted.append("second") }
+        browser.enter(other, taskID: "another task") { fitted.append("other") }
+        browser.show(taskID: "task")
+        browser.leave(first)
+        XCTAssertEqual(browser.taskID, "task")
+        XCTAssertEqual(fitted, ["second"], "the page takes the size of the window that is left")
+        browser.leave(other)
+        XCTAssertEqual(browser.taskID, "task", "another task's window doesn't end this one")
+        XCTAssertEqual(ended, 0)
+        browser.leave(second)
+        XCTAssertNil(browser.taskID)
+        XCTAssertEqual(ended, 1)
+        browser.leave(second)
+        XCTAssertEqual(ended, 1)
+    }
+
+    func testAPageStaysWhenTheHostsOwnWindowMovesOn() {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let main = UUID()
+        model.select(.task("first"))
+        model.showTask("first", in: main)
+        model.browser.show(taskID: "first")
+        model.select(.newTask)
+        XCTAssertEqual(model.browser.taskID, "first", "the main window still shows it")
+        model.select(.task("second"))
+        XCTAssertEqual(model.browser.taskID, "first")
+        model.hideTasks(in: main)
+        XCTAssertNil(model.browser.taskID)
+        model.browser.show(taskID: "second")
+        model.select(.task("third"))
+        XCTAssertEqual(model.browser.taskID, "third", "a page nobody else shows goes along")
+        model.select(.newTask)
+        XCTAssertNil(model.browser.taskID)
+    }
+
     func testCopyCutAndPasteAreTheirOwnActions() {
         func action(_ key: Int32, control: Bool = false, shift: Bool = false) -> RemotePageKeys.Action? {
             RemotePageKeys.action(for: .init(key: key, control: control, shift: shift), inField: true)

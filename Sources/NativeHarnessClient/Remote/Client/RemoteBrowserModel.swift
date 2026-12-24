@@ -79,6 +79,22 @@ final class RemoteBrowserModel {
     nonisolated static let noteSettle: Duration = .seconds(2)
     nonisolated static let noteLinger: Duration = .milliseconds(800)
 
+    private struct Pane {
+        var taskID: String
+        var fit: @MainActor () -> Void
+    }
+
+    @ObservationIgnored private var panes: [UUID: Pane] = [:]
+
+    func enter(_ pane: UUID, taskID: String, fit: @escaping @MainActor () -> Void) {
+        panes[pane] = Pane(taskID: taskID, fit: fit)
+    }
+
+    func leave(_ pane: UUID) {
+        guard let taskID = panes.removeValue(forKey: pane)?.taskID, self.taskID == taskID else { return }
+        if let other = panes.values.first(where: { $0.taskID == taskID }) { other.fit() } else { hide() }
+    }
+
     var watchedTab: RemoteBrowserTab? { tabs.first { $0.tabId == tabID } }
 
     var isAgentHolding: Bool { watchedTab?.agentHolding == true && takenTabID != tabID }

@@ -560,7 +560,7 @@ final class RemoteHostModel: Identifiable {
         commandError = nil
         let shownTask: String? = if case let .task(taskID) = selection { taskID } else { nil }
         browser.follow(shownTask)
-        if browser.taskID != nil {
+        if let watched = browser.taskID, !isShowingTask(watched) {
             if let shownTask { browser.show(taskID: shownTask) } else { browser.hide() }
         }
         guard case let .task(taskID) = selection else { return }

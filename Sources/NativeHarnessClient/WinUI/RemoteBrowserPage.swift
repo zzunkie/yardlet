@@ -195,7 +195,7 @@ extension RemoteBrowserPage {
         RemotePageFit(width: size.width, height: size.height, area: (view.actualWidth, view.actualHeight))
     }
 
-    private func fit() {
+    func fit() {
         guard !isStopped, view.actualWidth > 0, view.actualHeight > 0, let root = view.xamlRoot else { return }
         for picture in pictures { place(picture) }
         let scale = InterfaceScale.shared.value

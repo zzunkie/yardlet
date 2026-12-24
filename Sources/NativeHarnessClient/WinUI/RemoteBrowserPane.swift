@@ -38,6 +38,7 @@ final class RemoteBrowserPane {
     var performOnTabs: @MainActor (BrowserPanelCommand) -> Void = { _ in }
     var onLeave: @MainActor () -> Void = {}
     private(set) var hasKeyboard = false
+    private let id = Foundation.UUID()
     private let model: RemoteHostModel
     private let taskID: String
     private let log: QAEventLog
@@ -80,6 +81,7 @@ final class RemoteBrowserPane {
     }
 
     func start() {
+        browser.enter(id, taskID: taskID) { [weak page = self.page] in page?.fit() }
         page.start()
         follow()
     }
@@ -90,7 +92,7 @@ final class RemoteBrowserPane {
         reads += 1
         page.stop()
         if WebPageKeys.hostPane === self { WebPageKeys.hostPane = nil }
-        if browser.taskID == taskID { browser.hide() }
+        browser.leave(id)
     }
 
     func show(_ surface: String) {
