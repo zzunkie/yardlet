@@ -43,7 +43,7 @@ enum BrowserProfileParts {
         content.children.append(field)
         if explains {
             content.children.append(SettingsGroup.text(L10n.string(
-                "A new profile starts with no sign-ins. Sign in on its tabs.")))
+                "A new profile starts with no sign-ins. Import them from another browser, or sign in on its tabs.")))
         }
         let dialog = ContentDialog()
         dialog.title = title
@@ -120,6 +120,15 @@ final class BrowserProfileSettings {
             BrowserProfileParts.askName(L10n.string("Rename Browser Profile"), action: L10n.string("Rename"), name: profile.name,
                                         over: self.view.xamlRoot) { [weak self] in
                 self?.browser.profiles.renameNamedProfile(id, to: $0)
+            }
+        })
+        menu.items.append(TaskActions.item(L10n.string("Import from Another Browser…")) { [weak self] in
+            guard let self, let profile = self.browser.profiles.namedProfile(id) else { return }
+            BrowserLoginImportDialog.open(BrowserLoginImportRequest(site: nil, scope: .named(profile.name)),
+                                          into: [BrowserTabProfile(key: id.uuidString, kind: .named)], client: self.browser.client,
+                                          over: self.view) { [weak self] notice, _ in
+                guard let self else { return }
+                AgentParts.tell(L10n.string("Import from Another Browser"), notice, over: self.view)
             }
         })
         menu.items.append(MenuFlyoutSeparator())

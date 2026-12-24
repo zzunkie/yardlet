@@ -300,7 +300,7 @@ let package = Package(
     ] : []) + (windowsTests ? [
         .testTarget(
             name: "YardletWindowsTests",
-            dependencies: ["NativeHarnessClient", "YardletRemote", "YardletAgentTools",
+            dependencies: ["NativeHarnessClient", "YardletRemote", "YardletAgentTools", "CSQLite",
                            .product(name: "Crypto", package: "swift-crypto"),
                            .product(name: "SwiftTerm", package: "SwiftTerm")]
         )

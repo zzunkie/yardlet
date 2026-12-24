@@ -25,6 +25,7 @@ How the Windows app runs the browser, for people and for agents ([PLATFORM_PORTA
 | `WebPage.swift` | One tab: turns the control's events into the protocol's and carries out its commands |
 | `WebPageParking.swift` | The window that holds the pages no panel shows |
 | `WebPageMemory.swift` | What keeps a page from being let go by the memory saver |
+| `WebPageCookies.swift`, `BrowserLoginImportDialog.swift` | Taking in another browser's sign-ins, and the window that asks which |
 | `WebPageWheel.swift` | Ctrl+wheel: the page first, then the zoom |
 | `WebPageRules.swift` | The names, codes and rules the page uses, as plain functions |
 | `WebPageSiteChoices.swift` | What each site may do, by profile: open windows and other apps, and use the location, camera and the like |
@@ -33,7 +34,7 @@ How the Windows app runs the browser, for people and for agents ([PLATFORM_PORTA
 | `BrowserPanelCommand.swift`, `WebPageKeys.swift` | Which keys are the browser's, and how they are taken before the page |
 | `BrowserProfileParts.swift` | The profile menu, its button in the panel and the profiles in Settings |
 | `BrowserAgentParts.swift` | What the panel shows while an agent works in a page: the cover with "Take control", and the agent's pointer |
-| `QABrowserCheck.swift`, `QABrowserAgentCheck.swift`, `QABrowserMemoryCheck.swift`, `QABrowserWheelCheck.swift` | Open real pages, use them as a person and as an agent would, and check what comes back (`Windows/scripts/check-browser.ps1`) |
+| `QABrowserCheck.swift`, `QABrowserAgentCheck.swift`, `QABrowserMemoryCheck.swift`, `QABrowserWheelCheck.swift`, `QABrowserCookieCheck.swift` | Open real pages, use them as a person and as an agent would, and check what comes back (`Windows/scripts/check-browser.ps1`) |
 
 **Pages no panel shows** still have to run: an agent uses them, and a video goes on. A control that is in no window, or
 collapsed, tells its page that it is hidden, and frames stop. So such a page sits in a second window of the app that is
@@ -101,6 +102,7 @@ stays. When the last page is closed, the runtime ends its browser process too.
 | `requestClose` | DevTools' `Page.close`, which runs the page's `beforeunload` first; the page is closed at `WindowCloseRequested` |
 | `openBlockedPopup` | A page of its own with the address that was held back |
 | `popupPermission`, `allowExternalApp` | Written to `SiteChoices.json` in the browser's folder |
+| `importCookies` | The profile's `CoreWebView2CookieManager`, from a page of that profile or one opened for it off screen, which stays 40 seconds so that Chromium has written the cookies to disk. The chosen sites' cookies are deleted, the others set, and what is there then is counted |
 | `drivenByAgent` | DevTools' `Page.setInterceptFileChooserDialog`, so that a chooser an agent opens is told instead of shown; a kept Allow asks again |
 | `fileDialogResult` | DevTools' `DOM.setFileInputFiles` on the field the chooser is for |
 | `prepareDemotion`, `releaseBrowser` | The memory saver ([BROWSER_HOST](../BROWSER_HOST.md) section 3): the page says whether it can go, then its control is closed |
@@ -140,6 +142,9 @@ frame of another site or with `showOpenFilePicker`, which DevTools does not hold
   (`BrowserProfileParts.swift`). A task's tabs open again at their addresses when its profile changes.
 - A deleted profile is deleted by WebView2 with the pages that use it. WebView2 keeps a folder for each profile, also for
   a temporary one, so the folders no profile is named for go when the browser starts (`AppBrowser.removeLeftProfiles`).
+- Passkeys are Windows', not a profile's: Windows keeps them for the person's Windows account, and every profile can use
+  them, each time with Windows Hello. WebView2 has no setting that keeps them from one profile, so a named profile has no
+  passkey switch here. (The Mac's decides whether a profile gets the key Chromium finds its own Touch ID passkeys with.)
 - Tracking prevention is off, since the macOS browser has none and pages should behave the same on both.
 
 ## 5. The bindings and the library
@@ -157,7 +162,3 @@ frame of another site or with `showOpenFilePicker`, which DevTools does not hold
   (`AppBrowser.isAvailable`). A runtime older than the package the bindings come from counts as none, since a call it
   does not know would end the app (`WebPageRules.oldestRuntimeBuild`). Bundling a fixed version in the app is not used,
   because of its size.
-
-## 7. Not built yet
-
-- Turning passkeys off for a named profile, and bringing sign-ins from another browser into one.

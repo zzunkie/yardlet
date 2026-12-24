@@ -3145,6 +3145,8 @@
 "Undo" = "실행 취소";
 "Import from Another Browser…" = "다른 브라우저에서 가져오기…";
 "Import from Another Browser" = "다른 브라우저에서 가져오기";
+"No Firefox profile to import from was found on this PC." = "이 PC에서 가져올 Firefox 프로필을 찾지 못했습니다.";
+"Chrome, Edge and other Chromium browsers aren't offered: on Windows they lock their cookies so that no other app can read them." = "Chrome, Edge를 비롯한 Chromium 계열 브라우저에서는 가져올 수 없습니다. Windows에서는 이 브라우저들이 다른 앱이 읽지 못하도록 쿠키를 잠가 둡니다.";
 "The sites you choose open signed in, in this task and in new tasks. Their cookies already in Yardlet are replaced." = "고른 사이트는 이 작업과 새 작업에서 로그인된 채로 열립니다. Yardlet에 있던 그 사이트의 쿠키는 가져온 것으로 바뀝니다.";
 "No browser to import from was found on this Mac. Sign-ins import from Chromium and Firefox browsers such as Whale, Chrome, Arc, Comet and Zen." = "이 Mac에서 가져올 브라우저를 찾지 못했습니다. Whale, Chrome, Arc, Comet, Zen 같은 Chromium·Firefox 계열 브라우저에서 가져올 수 있습니다.";
 "macOS doesn't let Yardlet read %@'s data until you allow it." = "macOS는 허용하기 전까지 Yardlet이 %@ 데이터를 읽지 못하게 막습니다.";
@@ -4612,7 +4614,6 @@
 "Rename Browser Profile" = "브라우저 프로필 이름 변경";
 "Delete the profile “%@”?" = "“%@” 프로필을 삭제할까요?";
 "Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared." = "이 프로필의 로그인과 사이트 데이터가 이 Mac에서 삭제됩니다. 이 프로필을 쓰던 작업은 공유 프로필로 옮겨집니다.";
-"A new profile starts with no sign-ins. Sign in on its tabs." = "새 프로필은 로그인 없이 시작합니다. 이 프로필의 탭에서 로그인하세요.";
 "Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared." = "이 프로필의 로그인과 사이트 데이터가 이 PC에서 삭제됩니다. 이 프로필을 쓰던 작업은 공유 프로필로 옮겨집니다.";
 "Used by 1 task" = "작업 1개가 사용 중";
 "Used by %lld tasks" = "작업 %lld개가 사용 중";

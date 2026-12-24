@@ -39,6 +39,7 @@ final class WebPageHost: BrowserHostConnection {
     private var lastPopup: BrowserTabID = 1 << 30
     private var isReadyTold = false
     private var hasEnded = false
+    private static let cookieWriteTime: Duration = .seconds(40)
 
     init(folder: URL, choices: WebPageSiteChoices, downloads: URL? = nil) throws {
         guard Self.installedRuntime != nil else { throw WebPageHostError.noRuntime }
@@ -80,8 +81,11 @@ final class WebPageHost: BrowserHostConnection {
             open(tab, url, viewport, profile)
         case .openBlockedPopup(let tab, let popup):
             openBlockedPopup(popup, from: tab)
-        case .importCookies(let request, _, _, _):
-            received(.cookiesImported(request: request, count: -1))
+        case .importCookies(let request, let profile, let sites, let cookies):
+            Task {
+                let count = try? await importCookies(cookies, sites: sites, into: profile)
+                received(.cookiesImported(request: request, count: count ?? -1))
+            }
         case .close(let tab), .releaseBrowser(let tab):
             pages.removeValue(forKey: tab)?.close()
             opening.removeAll { $0.page.tab == tab }
@@ -181,6 +185,32 @@ final class WebPageHost: BrowserHostConnection {
         }
         received(.opened(tab: page.tab))
         return true
+    }
+
+    private func importCookies(_ cookies: [BrowserImportedCookie], sites: [String],
+                               into profile: BrowserTabProfile?) async throws -> Int {
+        let name = WebPageRules.profileName(of: profile)
+        let open = pages.values.first { $0.core != nil && WebPageRules.profileName(of: $0.profile) == name }
+        let page = if let open { open } else { try await openForCookies(of: profile) }
+        guard let manager = page.core?.cookieManager else { throw WebPageHostError.noPage }
+        return try await WebPageCookies.replace(sites, with: cookies, in: manager)
+    }
+
+    private func openForCookies(of profile: BrowserTabProfile?) async throws -> WebPage {
+        while environment == nil, environmentFailure == nil, !hasEnded { try await Task.sleep(for: .milliseconds(50)) }
+        guard let environment, !hasEnded else { throw WebPageHostError.noPage }
+        let page = makePage(nextPopupTab(), .offscreenDefault, profile), tab = page.tab
+        do {
+            try await page.prepare(in: environment)
+        } catch {
+            pages.removeValue(forKey: tab)?.close()
+            throw error
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.cookieWriteTime)
+            self?.pages.removeValue(forKey: tab)?.close()
+        }
+        return page
     }
 
     private func openBlockedPopup(_ popup: BrowserTabID, from tab: BrowserTabID) {

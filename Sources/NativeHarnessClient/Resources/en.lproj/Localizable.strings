@@ -3260,6 +3260,8 @@
 "Undo" = "Undo";
 "Import from Another Browser…" = "Import from Another Browser…";
 "Import from Another Browser" = "Import from Another Browser";
+"No Firefox profile to import from was found on this PC." = "No Firefox profile to import from was found on this PC.";
+"Chrome, Edge and other Chromium browsers aren't offered: on Windows they lock their cookies so that no other app can read them." = "Chrome, Edge and other Chromium browsers aren't offered: on Windows they lock their cookies so that no other app can read them.";
 "The sites you choose open signed in, in this task and in new tasks. Their cookies already in Yardlet are replaced." = "The sites you choose open signed in, in this task and in new tasks. Their cookies already in Yardlet are replaced.";
 "No browser to import from was found on this Mac. Sign-ins import from Chromium and Firefox browsers such as Whale, Chrome, Arc, Comet and Zen." = "No browser to import from was found on this Mac. Sign-ins import from Chromium and Firefox browsers such as Whale, Chrome, Arc, Comet and Zen.";
 "macOS doesn't let Yardlet read %@'s data until you allow it." = "macOS doesn't let Yardlet read %@'s data until you allow it.";
@@ -4804,7 +4806,6 @@
 "Rename Browser Profile" = "Rename Browser Profile";
 "Delete the profile “%@”?" = "Delete the profile “%@”?";
 "Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared." = "Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared.";
-"A new profile starts with no sign-ins. Sign in on its tabs." = "A new profile starts with no sign-ins. Sign in on its tabs.";
 "Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared." = "Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared.";
 "Used by 1 task" = "Used by 1 task";
 "Used by %lld tasks" = "Used by %lld tasks";

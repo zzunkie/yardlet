@@ -397,6 +397,15 @@ cookies across host restarts.
     app to TCC.
   - No public API was found that reads another browser's data for an app: the import service the rule opens is
     Safari's own, with no documented interface.
+- **On Windows only Firefox is offered.** Chrome, Edge and the other Chromium browsers there bind their cookies' key to
+  the browser itself (app-bound encryption) so that no other app reads them. Yardlet respects that: it holds no code
+  that opens them, and the window says why they are missing. Firefox is looked for in `%APPDATA%\Mozilla\Firefox` and in
+  the folder the Microsoft Store's Firefox has instead (`WindowsFirefoxProfiles.swift`). The rest is the same code
+  (`BrowserHost/BrowserLoginImport.swift`; the Chromium part is the Mac's, `BrowserChromiumLoginImport.swift`): the
+  databases are copied to a temporary folder first, so it works while Firefox runs and writes nothing in Firefox's folder.
+  The window (`WinUI/BrowserLoginImportDialog.swift`) opens from the panel's ⋯ menu and from a named profile's menu in
+  Settings › Browser. How the cookies go in is in
+  [WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md) section 3.
 - **Safari is not included:** macOS opens Safari's cookies
   (`~/Library/Containers/com.apple.Safari/Data/Library/Cookies/Cookies.binarycookies`) only to apps with "Full Disk
   Access", and they are kept in Safari's own binary format, which Yardlet does not read.

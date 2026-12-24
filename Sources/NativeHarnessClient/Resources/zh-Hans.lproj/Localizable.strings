@@ -3145,6 +3145,8 @@
 "Undo" = "撤销";
 "Import from Another Browser…" = "从其他浏览器导入…";
 "Import from Another Browser" = "从其他浏览器导入";
+"No Firefox profile to import from was found on this PC." = "此电脑上未找到可导入的 Firefox 个人资料。";
+"Chrome, Edge and other Chromium browsers aren't offered: on Windows they lock their cookies so that no other app can read them." = "无法从 Chrome、Edge 等基于 Chromium 的浏览器导入：在 Windows 上，它们会锁定自己的 Cookie，其他应用无法读取。";
 "The sites you choose open signed in, in this task and in new tasks. Their cookies already in Yardlet are replaced." = "你选择的网站将在此任务和新任务中以登录状态打开，并替换 Yardlet 中已有的对应 Cookie。";
 "No browser to import from was found on this Mac. Sign-ins import from Chromium and Firefox browsers such as Whale, Chrome, Arc, Comet and Zen." = "此 Mac 上未找到可导入的浏览器。支持从 Whale、Chrome、Arc、Comet 和 Zen 等基于 Chromium 和 Firefox 的浏览器导入登录信息。";
 "macOS doesn't let Yardlet read %@'s data until you allow it." = "在获得你的允许前，macOS 不允许 Yardlet 读取 %@ 的数据。";
@@ -4612,7 +4614,6 @@
 "Rename Browser Profile" = "重命名浏览器配置文件";
 "Delete the profile “%@”?" = "删除配置文件“%@”？";
 "Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared." = "其登录和网站数据会从这台 Mac 上删除。使用它的任务会改用共享配置文件。";
-"A new profile starts with no sign-ins. Sign in on its tabs." = "新的配置文件一开始没有任何登录。请在它的标签页中登录。";
 "Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared." = "其登录和网站数据会从这台 PC 上删除。使用它的任务会改用共享配置文件。";
 "Used by 1 task" = "1 个任务正在使用";
 "Used by %lld tasks" = "%lld 个任务正在使用";

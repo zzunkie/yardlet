@@ -803,12 +803,26 @@ extension BrowserPanel {
             profileItems().forEach { choices.items.append($0) }
             menu.items.append(choices)
         }
+        add("Import from Another Browser…", enabled: isOpen || client.profileSummary?(session).kind != .ephemeral) { [weak self] in
+            self?.startLoginImport()
+        }
         let address = key.flatMap(workspace.browserTabAddress)
         add("Open in External Browser", enabled: BrowserTabAddress.external(address) != nil) { [weak self] in
             guard let self else { return }
             BrowserTabCommands.openOutside(self.key, in: self.workspace)
         }
         return menu
+    }
+
+    private func startLoginImport() {
+        let request = client.loginImportRequest(forSession: session, page: tab?.currentURL, suffixes: .bundled)
+        BrowserLoginImportDialog.open(request, into: client.loginImportProfiles(forSession: session), client: client,
+                                      over: view) { [weak self] notice, sites in
+            guard let self else { return }
+            self.showNotice(notice)
+            let host = self.tab?.currentURL.flatMap { URL(string: $0)?.host(percentEncoded: false) }
+            if let host, sites.contains(where: { BrowserLoginImport.covers($0, host) }) { self.navigate(.reload) }
+        }
     }
 
     private func viewportMenu(isOpen: Bool) -> MenuFlyoutSubItem {

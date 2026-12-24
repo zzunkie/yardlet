@@ -3145,6 +3145,8 @@
 "Undo" = "取り消す";
 "Import from Another Browser…" = "別のブラウザから読み込む…";
 "Import from Another Browser" = "別のブラウザから読み込む";
+"No Firefox profile to import from was found on this PC." = "この PC に読み込み元の Firefox プロファイルが見つかりませんでした。";
+"Chrome, Edge and other Chromium browsers aren't offered: on Windows they lock their cookies so that no other app can read them." = "Chrome や Edge などの Chromium 系ブラウザからは読み込めません。Windows では、ほかのアプリが読み取れないように Cookie をロックしているためです。";
 "The sites you choose open signed in, in this task and in new tasks. Their cookies already in Yardlet are replaced." = "選択したサイトは、このタスクと新しいタスクでサインイン済みの状態で開きます。すでに Yardlet にある該当サイトの Cookie は置き換えられます。";
 "No browser to import from was found on this Mac. Sign-ins import from Chromium and Firefox browsers such as Whale, Chrome, Arc, Comet and Zen." = "この Mac に読み込み元のブラウザが見つかりませんでした。Whale、Chrome、Arc、Comet、Zen などの Chromium 系および Firefox 系ブラウザからサインイン情報を読み込めます。";
 "macOS doesn't let Yardlet read %@'s data until you allow it." = "許可するまで macOS により Yardlet から %@ のデータを読み取れません。";
@@ -4612,7 +4614,6 @@
 "Rename Browser Profile" = "ブラウザプロファイルの名前を変更";
 "Delete the profile “%@”?" = "プロファイル「%@」を削除しますか?";
 "Its sign-ins and site data are deleted from this Mac. Tasks that use it move to Shared." = "このプロファイルのログインとサイトデータがこの Mac から削除されます。このプロファイルを使っていたタスクは共有に移ります。";
-"A new profile starts with no sign-ins. Sign in on its tabs." = "新しいプロファイルはログインなしで始まります。このプロファイルのタブでログインしてください。";
 "Its sign-ins and site data are deleted from this PC. Tasks that use it move to Shared." = "このプロファイルのログインとサイトデータがこの PC から削除されます。このプロファイルを使っていたタスクは共有に移ります。";
 "Used by 1 task" = "1 件のタスクが使用中";
 "Used by %lld tasks" = "%lld 件のタスクが使用中";

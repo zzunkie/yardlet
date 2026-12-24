@@ -55,6 +55,14 @@ enum AgentParts {
         Task { if (try? await dialog.showAsync()?.get()) == .primary { perform() } }
     }
 
+    static func tell(_ title: String, _ words: String, over view: FrameworkElement) {
+        guard view.xamlRoot != nil else { return }
+        let dialog = AccountDialogs.dialog(title: title, in: view)
+        dialog.content = AccountDialogs.words(words)
+        dialog.closeButtonText = L10n.string("OK")
+        Task { _ = try? await dialog.showAsync()?.get() }
+    }
+
     static func detailsButton() -> Button { MailParts.iconButton("\u{E90D}", name: L10n.string("Show details")) {} }
 
     static func mark(_ details: Button, isOn: Bool) {
