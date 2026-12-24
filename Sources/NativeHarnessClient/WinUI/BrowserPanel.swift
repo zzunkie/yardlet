@@ -55,6 +55,7 @@ final class BrowserPanel {
     private let barStack = StackPanel()
     private let barScroller = ScrollViewer()
     private let passwords: BrowserPanelVault?
+    private let wallet: WebPageWallet?
     private let page = Grid()
     private let stage = Grid()
     private let cover = Border()
@@ -113,6 +114,9 @@ final class BrowserPanel {
         passwords = WindowsAgentToolService.shared.vault.map { [view] in
             BrowserPanelVault(session: session, vault: $0, owner: view, log: log)
         }
+        wallet = WindowsAgentToolService.shared.vault.map {
+            WebPageWallet(vault: $0, broker: WindowsAgentToolService.shared.broker, log: log)
+        }
         strip = onClose.map { _ in SidePanelStrip(.browserWindow) }
         if let onClose { strip?.closePanel = onClose }
         layOut()
@@ -153,6 +157,7 @@ final class BrowserPanel {
         guard !isStopped, let tab, tab.panel !== self else { return }
         take(tab)
         passwords?.adopt(tab)
+        wallet?.adopt(tab)
         showPage(of: tab)
         if let url = tab.currentURL {
             address.show(url)
@@ -288,6 +293,7 @@ final class BrowserPanel {
         head.agent.follow(tab)
         if takes {
             passwords?.adopt(tab)
+            wallet?.adopt(tab)
             showPage(of: tab)
         }
         let shown = tab.currentURL ?? key.flatMap { workspace.browserTabs.tab($0)?.address } ?? ""
@@ -732,6 +738,7 @@ extension BrowserPanel {
         let bars = StackPanel()
         bars.children.append(barStack)
         if let passwords { bars.children.append(passwords.bars) }
+        if let wallet { bars.children.append(wallet.view) }
         barScroller.content = bars
         barScroller.horizontalScrollBarVisibility = .disabled
         barScroller.verticalScrollBarVisibility = .auto
@@ -838,6 +845,15 @@ extension BrowserPanel {
         dialogCard.answer = { [weak self] accept, text in self?.answerDialog(accept, text) }
         passwords?.showNotice = { [weak self] in self?.showNotice($0, for: $1) }
         passwords?.focusPage = { [weak self] in self?.focusPage() }
+        wallet?.tell = { [weak self] in self?.showNotice($0) }
+        wallet?.focusPage = { [weak self] in self?.focusPage() }
+        if let wallet {
+            passwords?.wallet = BrowserPanelWallet(said: { [weak wallet] fields, _ in _ = wallet?.take(fields) },
+                                                   isOffered: { [weak wallet] in wallet?.isOfferingFill == true },
+                                                   pageMoved: { [weak wallet] in wallet?.pageMoved(to: $0) },
+                                                   pageLeft: { [weak wallet] in wallet?.release() })
+            wallet.willOfferFill = { [weak passwords] in passwords?.vaultSignInOffer = nil }
+        }
         for part in [view as FrameworkElement] + headerActions {
             part.gotFocus.addHandler { [weak self] _, _ in
                 guard let self else { return }

@@ -806,7 +806,7 @@ enum YardletSettingCatalog {
     ]
 
 #if os(Windows)
-    static let withoutEffectHere: Set<String> = [YardletSetting.agentCodeMode.id, YardletSetting.addressesAndCards.id]
+    static let withoutEffectHere: Set<String> = [YardletSetting.agentCodeMode.id]
 #else
     static let withoutEffectHere: Set<String> = []
 #endif

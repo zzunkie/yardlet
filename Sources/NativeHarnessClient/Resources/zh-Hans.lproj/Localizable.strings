@@ -3135,6 +3135,8 @@
 "No matching passwords" = "没有匹配的密码";
 "No saved passwords" = "没有已保存的密码";
 "Saved passwords are locked" = "已保存的密码处于锁定状态";
+"Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over." = "Windows Hello 已重新设置，因此无法打开已保存的地址和银行卡。请全部删除后重新开始。";
+"Saved addresses and cards are locked" = "已保存的地址和银行卡处于锁定状态";
 "Unlock" = "解锁";
 "Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Yardlet 启动后用 Windows Hello 打开一次，之后会一直保持打开，直到退出 Yardlet。";
 "No site" = "无网站";
@@ -3733,6 +3735,7 @@
 "Add Card…" = "添加银行卡…";
 "Delete all saved addresses and cards?" = "删除所有已保存的地址和银行卡？";
 "They are deleted from this Mac's keychain." = "它们将从此 Mac 的 Keychain 中删除。";
+"They are deleted from this PC." = "它们会从这台电脑中删除。";
 "New address" = "新地址";
 "Address" = "地址";
 "Organization" = "组织";
@@ -3746,6 +3749,7 @@
 "New card" = "新银行卡";
 "Name on card" = "持卡人姓名";
 "Card number" = "卡号";
+"This isn't a card number." = "这不是有效的卡号。";
 "Expires" = "有效期";
 "Month" = "月";
 "Year" = "年";

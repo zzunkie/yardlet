@@ -176,7 +176,7 @@ final class PasswordItemDialog {
         for take in typing { take() }
     }
 
-    private static func line(_ title: String, _ content: FrameworkElement) -> Grid {
+    static func line(_ title: String, _ content: FrameworkElement) -> Grid {
         let words = SettingsGroup.text(title)
         words.horizontalTextAlignment = .right
         words.maxLines = 2

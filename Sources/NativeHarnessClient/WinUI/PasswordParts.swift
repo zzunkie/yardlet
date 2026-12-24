@@ -80,6 +80,15 @@ enum PasswordParts {
         return line
     }
 
+    static func opening(_ line: UIElement, name: String, open: @escaping @MainActor () -> Void) -> Button {
+        let row = ConversationStyle.plainButton(line, name: name, action: open)
+        row.horizontalAlignment = .stretch
+        row.horizontalContentAlignment = .stretch
+        row.margin = Thickness(left: -8, top: 2, right: -8, bottom: 2)
+        row.padding = Thickness(left: 8, top: 10, right: 8, bottom: 10)
+        return row
+    }
+
     static func guardCopies(of field: TextBox) {
         field.copyingToClipboard.addHandler { field, args in
             args?.handled = true

@@ -1901,9 +1901,7 @@ struct BrowserWalletSaveBar: View {
     var body: some View {
         HStack(spacing: 10) {
             Image(systemName: offer.card == nil ? "house" : "creditcard").foregroundStyle(.secondary)
-            Text(offer.card.map { offer.updates ? L10n.format("Update the saved card %@?", $0.label)
-                                                : L10n.format("Save the card %@?", $0.label) }
-                 ?? L10n.format("Save the address %@?", offer.address?.summary ?? ""))
+            Text(offer.question)
                 .font(.callout)
                 .lineLimit(2)
             Spacer(minLength: 8)
@@ -1940,10 +1938,7 @@ struct BrowserWalletFillBar: View {
             : wallet.addresses.map { address in (address.summary, { fillAddress(address) }) }
         HStack(spacing: 10) {
             Image(systemName: offer.which == .card ? "creditcard" : "house").foregroundStyle(.secondary)
-            Text(entries.count == 1
-                 ? (offer.which == .card ? L10n.format("Fill the card %@?", entries[0].label)
-                                         : L10n.format("Fill the address %@?", entries[0].label))
-                 : (offer.which == .card ? L10n.string("Fill a saved card?") : L10n.string("Fill a saved address?")))
+            Text(offer.question(offer.labels(in: wallet)))
                 .font(.callout)
                 .lineLimit(2)
             Spacer(minLength: 8)

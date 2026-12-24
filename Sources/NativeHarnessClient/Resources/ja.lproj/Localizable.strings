@@ -3135,6 +3135,8 @@
 "No matching passwords" = "一致するパスワードがありません";
 "No saved passwords" = "保存済みのパスワードはありません";
 "Saved passwords are locked" = "保存したパスワードはロックされています";
+"Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over." = "Windows Hello が再設定されたため、保存済みの住所とカードを開けません。すべて削除して、最初からやり直してください。";
+"Saved addresses and cards are locked" = "保存した住所とカードはロックされています";
 "Unlock" = "ロックを解除";
 "Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Yardlet の起動後に Windows Hello で一度開くと、Yardlet を終了するまで開いたままです。";
 "No site" = "サイトなし";
@@ -3733,6 +3735,7 @@
 "Add Card…" = "カードを追加…";
 "Delete all saved addresses and cards?" = "保存されているすべての住所とカードを削除しますか？";
 "They are deleted from this Mac's keychain." = "この Mac の Keychain から削除されます。";
+"They are deleted from this PC." = "この PC から削除されます。";
 "New address" = "新規住所";
 "Address" = "住所";
 "Organization" = "組織";
@@ -3746,6 +3749,7 @@
 "New card" = "新規カード";
 "Name on card" = "カード名義";
 "Card number" = "カード番号";
+"This isn't a card number." = "カード番号ではありません。";
 "Expires" = "有効期限";
 "Month" = "月";
 "Year" = "年";

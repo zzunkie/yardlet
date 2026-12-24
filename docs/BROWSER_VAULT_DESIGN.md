@@ -146,7 +146,9 @@ only the person can bring back.
   shown and when the person comes back to it.
 - Setting Windows Hello up again (a new PIN after a reset) makes a new key: the saved passwords can't be opened any more,
   and Settings says that they have to be deleted. An encrypted backup is the way back. Once no sign-in is left, the next
-  password that is saved starts over with a new key.
+  thing that is saved starts over with a new key.
+- The addresses and cards are one more sealed file, `wallet.sealed`, under the same key: "Delete all passwords…" leaves it
+  (section 18.2), except when Windows Hello was set up again: then nothing can open it any more, and it goes too.
 - A copied password is left out of the clipboard's history and of its sync, and is cleared after 90 seconds. Agents' keys
   that paste are refused while the clipboard holds one.
 - **In the browser panel:** the key button, the picker and the bars follow section 8.3 on both systems; their rules live in
@@ -1105,6 +1107,12 @@ filled-document rules of section 5.3.
   the agent's scripts and screenshots are refused there and its snapshot leaves out the filled fields (section 5.3). A
   card number, expiry or code the person types in closes the page to the agent's scripts the same way, as a typed
   password does.
+- **On Windows** they are locked with the passwords until Windows Hello opens the vault once (section 4.4), and a page
+  never causes that question: focusing a field shows "Saved addresses and cards are locked" with Unlock, and Settings has
+  the same row. A card a form sent while they are locked is offered for saving and compared with the saved ones once the
+  person accepts; an address isn't offered then, since most sent addresses are already saved. Filling a card asks with
+  Windows Hello every time, naming the card, also right after Unlock. When Windows Hello was set up again, Settings says
+  that the addresses and cards can't be opened, and saves nothing over them until they are deleted.
 
 ### 18.3 Rules shared with the vault
 

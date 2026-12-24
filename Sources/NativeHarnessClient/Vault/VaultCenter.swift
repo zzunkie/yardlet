@@ -273,6 +273,7 @@ final class VaultCenter: ObservableObject {
         var now: () -> Date = Date.init
         var defaults: UserDefaults = .yardlet
         var isClosed: @Sendable () -> Bool = { false }
+        var holdsWallet: @Sendable () -> Bool = { false }
     }
 
     static let enabledKey = "Yardlet.vault.enabled"
@@ -326,6 +327,7 @@ final class VaultCenter: ObservableObject {
         didSet {
             guard isWalletEnabled != oldValue else { return }
             environment.defaults.set(isWalletEnabled, forKey: Self.walletEnabledKey)
+            NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
         }
     }
     private var storedWallet: VaultWallet?
@@ -997,6 +999,16 @@ final class VaultCenter: ObservableObject {
 
     var wallet: VaultWallet { storedWallet ?? VaultWallet() }
 
+    var isWalletRead: Bool { storedWallet != nil }
+
+    var isWalletLocked: Bool { storedWallet == nil && isClosed && environment.holdsWallet() }
+
+    func openWallet() async throws {
+        await beginChange()
+        defer { endChange() }
+        _ = try await readWallet()
+    }
+
     @discardableResult
     func loadWallet() async -> VaultWallet {
         if let storedWallet { return storedWallet }
@@ -1006,11 +1018,22 @@ final class VaultCenter: ObservableObject {
     }
 
     func readWallet() async throws -> VaultWallet {
+        guard let wallet = try await readableWallet() else { throw VaultRefusal(message: HostWords.walletUnreadable) }
+        return wallet
+    }
+
+    private func readableWallet() async throws -> VaultWallet? {
         if let storedWallet { return storedWallet }
         let wallet = try await store { try $0.loadWallet() } ?? VaultWallet()
+        guard !wallet.isEmpty || !isWalletLocked else { return nil }
+        keep(wallet)
+        return wallet
+    }
+
+    private func keep(_ wallet: VaultWallet) {
         objectWillChange.send()
         storedWallet = wallet
-        return wallet
+        NotificationCenter.default.post(name: Self.didChangeNotification, object: self)
     }
 
     func saveAddress(_ address: VaultAddress) async throws {
@@ -1054,8 +1077,7 @@ final class VaultCenter: ObservableObject {
 
     func storeWallet(_ wallet: VaultWallet) async throws {
         try await store { try $0.saveWallet(wallet.isEmpty ? nil : wallet) }
-        objectWillChange.send()
-        storedWallet = wallet
+        keep(wallet)
     }
 
     func allUses() -> [VaultUse] { environment.repository.allUses() }
@@ -1145,7 +1167,7 @@ final class VaultCenter: ObservableObject {
         await beginChange()
         defer { endChange() }
         let passkeySites = items.filter(\.hasPasskey).flatMap(\.sites)
-        let kept = try await readWallet()
+        let kept = try await readableWallet() ?? VaultWallet()
         try await store { try $0.deleteAll(keeping: kept.isEmpty ? nil : kept) }
         environment.repository.removeAll()
         items = []

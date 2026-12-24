@@ -36,7 +36,8 @@ enum WindowsVault {
         }
         let center = VaultCenter(environment: VaultCenter.Environment(
             secrets: secrets, repository: repository, hmac: hmac, isAllowedBuild: false,
-            checkBuild: { await WindowsHelloKey.isSupported() }, confirm: confirm, isClosed: { !secrets.isOpen }))
+            checkBuild: { await WindowsHelloKey.isSupported() }, confirm: confirm, isClosed: { !secrets.isOpen },
+            holdsWallet: { secrets.holdsWallet }))
         opened.center = center
         Task { await center.prepare() }
         return center

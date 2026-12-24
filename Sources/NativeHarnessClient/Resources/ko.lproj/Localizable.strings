@@ -3135,6 +3135,8 @@
 "No matching passwords" = "일치하는 비밀번호가 없습니다";
 "No saved passwords" = "저장한 비밀번호가 없습니다";
 "Saved passwords are locked" = "저장한 비밀번호가 잠겨 있습니다";
+"Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over." = "Windows Hello를 다시 설정해서 저장한 주소와 카드를 열 수 없습니다. 모두 지우고 새로 시작하세요.";
+"Saved addresses and cards are locked" = "저장한 주소와 카드가 잠겨 있습니다";
 "Unlock" = "잠금 해제";
 "Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Yardlet을 시작한 뒤 Windows Hello로 한 번 열면 Yardlet을 종료할 때까지 열려 있습니다.";
 "No site" = "사이트 없음";
@@ -3733,6 +3735,7 @@
 "Add Card…" = "카드 추가…";
 "Delete all saved addresses and cards?" = "저장한 주소와 카드를 모두 지울까요?";
 "They are deleted from this Mac's keychain." = "이 Mac의 키체인에서 지웁니다.";
+"They are deleted from this PC." = "이 PC에서 지웁니다.";
 "New address" = "새 주소";
 "Address" = "주소";
 "Organization" = "회사";
@@ -3746,6 +3749,7 @@
 "New card" = "새 카드";
 "Name on card" = "카드 소유자 이름";
 "Card number" = "카드 번호";
+"This isn't a card number." = "카드 번호가 아닙니다.";
 "Expires" = "만료";
 "Month" = "월";
 "Year" = "연도";

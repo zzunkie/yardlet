@@ -51,6 +51,10 @@ final class WindowsVaultSecretStore: VaultSecretStoring, @unchecked Sendable {
     func save(_ secret: VaultSecret, for id: Foundation.UUID) throws { try write(secret, as: id.uuidString) }
     func delete(_ id: Foundation.UUID) throws { try remove(id.uuidString) }
 
+    var holdsWallet: Bool {
+        StateFile.exists(file(Self.walletName + Self.suffix))
+    }
+
     func loadWallet() throws -> VaultWallet? {
         do { return try read(Self.walletName) } catch Failure.otherKey { return nil }
     }

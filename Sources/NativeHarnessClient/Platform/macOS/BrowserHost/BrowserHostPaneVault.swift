@@ -1,18 +1,6 @@
 import AppKit
 import Foundation
 
-struct BrowserWalletFillOffer: Equatable {
-    enum Which: String { case address, card }
-    var which: Which
-    var page: String
-}
-
-struct BrowserWalletSaveOffer: Equatable {
-    var address: VaultAddress?
-    var card: VaultCard?
-    var updates = false
-}
-
 extension BrowserHostPaneController {
     var vault: VaultCenter { preparedVault ?? MacAgentToolService.shared.vault }
 
@@ -78,7 +66,7 @@ extension BrowserHostPaneController {
         switch fields["kind"] {
         case "walletFocus": walletFieldFocused(on: tab, page: fields["page"] ?? "", which: fields["which"] ?? "")
         case "card": cardSent(fields, on: tab)
-        case "address": addressSent(fields["values"] ?? "", on: tab)
+        case "address": addressSent(fields, on: tab)
         default: break
         }
     }
@@ -104,34 +92,22 @@ extension BrowserHostPaneController {
     }
 
     private func cardSent(_ fields: [String: String], on tab: BrowserTab) {
-        guard vault.offersWallet, let number = fields["number"], VaultCard.isCardNumber(number),
-              let month = Int(fields["month"] ?? ""), (1...12).contains(month), let year = Int(fields["year"] ?? "") else { return }
-        let card = VaultCard(name: (fields["name"] ?? "").trimmingCharacters(in: .whitespaces), number: number,
-                             expiryMonth: month, expiryYear: year)
+        guard vault.offersWallet, let card = BrowserWalletSaveOffer.sentCard(fields) else { return }
         MacAgentToolService.shared.broker.noteVaultValues(card.spellings)
         Task {
             let wallet = await vault.loadWallet()
-            guard self.tab === tab, vault.offersWallet else { return }
-            guard var saved = wallet.cards.first(where: { $0.number == card.number }) else {
-                walletSaveOffer = BrowserWalletSaveOffer(card: card)
-                return
-            }
-            guard saved.expiryMonth != card.expiryMonth || saved.expiryYear != card.expiryYear
-                    || !card.name.isEmpty && saved.name != card.name else { return }
-            saved.expiryMonth = card.expiryMonth
-            saved.expiryYear = card.expiryYear
-            if !card.name.isEmpty { saved.name = card.name }
-            walletSaveOffer = BrowserWalletSaveOffer(card: saved, updates: true)
+            guard self.tab === tab, vault.offersWallet, let offer = BrowserWalletSaveOffer(saving: card, in: wallet) else { return }
+            walletSaveOffer = offer
         }
     }
 
-    private func addressSent(_ json: String, on tab: BrowserTab) {
-        guard vault.offersWallet, let values = try? JSONDecoder().decode([String: String].self, from: Data(json.utf8)),
-              let address = VaultAddress(values: values) else { return }
+    private func addressSent(_ fields: [String: String], on tab: BrowserTab) {
+        guard vault.offersWallet, let address = BrowserWalletSaveOffer.sentAddress(fields) else { return }
         Task {
             let wallet = await vault.loadWallet()
-            guard self.tab === tab, vault.offersWallet, !wallet.addresses.contains(where: { $0.isSame(as: address) }) else { return }
-            walletSaveOffer = BrowserWalletSaveOffer(address: address)
+            guard self.tab === tab, vault.offersWallet,
+                  let offer = BrowserWalletSaveOffer(saving: address, in: wallet) else { return }
+            walletSaveOffer = offer
         }
     }
 
@@ -139,34 +115,31 @@ extension BrowserHostPaneController {
         guard let offer = walletSaveOffer, presented == nil || presented == offer else { return }
         walletSaveOffer = nil
         do {
-            if let card = offer.card { try await vault.saveCard(card) }
-            if let address = offer.address { try await vault.saveAddress(address) }
+            try await offer.save(in: vault)
         } catch {
             showVaultNotice(error.localizedDescription)
         }
     }
 
     func fillWallet(address: VaultAddress) {
-        fillWallet(values: address.values, card: nil)
+        fillPage { await $0.fill(address, in: $1) }
     }
 
     func fillWallet(card: VaultCard) {
-        fillWallet(values: card.values, card: card)
+        fillPage { page, vault in
+            await page.fill(card, in: vault) { MacAgentToolService.shared.broker.noteVaultValues($0) }
+        }
     }
 
-    private func fillWallet(values: [String: String], card: VaultCard?) {
+    private func fillPage(_ fill: @escaping @MainActor (BrowserWalletPage, VaultCenter) async -> BrowserWalletPage.Fill) {
         walletFillOffer = nil
         guard let tab, vault.offersWallet else { return }
+        let page = BrowserWalletPage(tab)
         Task { @MainActor [weak self] in
-            guard let self, let frame = try? await VaultPageScripts.mainFrame(tab.devTools, timeout: .seconds(10)) else { return }
-            if let card {
-                guard await self.vault.confirmPerson(L10n.format("fill the card %@", card.label)) else { return }
-                MacAgentToolService.shared.broker.noteVaultValues(card.spellings)
-                tab.send(.guardFilledValues(tab: tab.id, values: card.spellings.filter { $0.count >= 12 }))
+            guard let self else { return }
+            if await fill(page, self.vault) == .nothing {
+                self.showVaultNotice(L10n.string("This page has no field to fill."))
             }
-            let kinds = await VaultPageScripts.fillWallet(tab.devTools, frame: frame, fills: tab.vaultFills, values: values,
-                                                          secret: card != nil)
-            if kinds?.isEmpty != false { self.showVaultNotice(L10n.string("This page has no field to fill.")) }
         }
     }
 

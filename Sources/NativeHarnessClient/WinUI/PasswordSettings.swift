@@ -10,6 +10,7 @@ final class PasswordSettings {
     private let log: QAEventLog
     private let switches: CatalogSettingRows
     private let locked: PasswordLockRow
+    private let wallet: WalletSettings
     private let search = TextBox()
     private let searchRow: WinUI.Grid
     private let codes: PasswordCodeList
@@ -32,8 +33,11 @@ final class PasswordSettings {
         self.log = log
         var source = SettingRowSource.app(context)
         source.isEditable = { _ in vault.isAllowedBuild }
-        switches = CatalogSettingRows(YardletSettingCatalog.rows(in: .vault, context: context()), log: log, source: source)
-        locked = PasswordLockRow(vault: vault)
+        let rows = YardletSettingCatalog.rows(in: .vault, context: context())
+        switches = CatalogSettingRows(rows.filter { $0.id != YardletSetting.addressesAndCards.id }, log: log, source: source)
+        locked = PasswordLockRow(title: L10n.string("Saved passwords are locked"), isClosed: { vault.isClosed },
+                                 open: { try await vault.open() })
+        wallet = WalletSettings(vault: vault, log: log, source: source)
         codes = PasswordCodeList(vault: vault)
         unlinked = PasswordCodeLinks(vault: vault)
         items = PasswordItemList()
@@ -49,8 +53,9 @@ final class PasswordSettings {
         deleteButton.content = L10n.string("Delete all passwords…")
         deleteButton.click.addHandler { [weak self] _, _ in self?.askToDeleteAll() }
         let ending = ConnectorSetupParts.column([deleteButton, problem])
+        wallet.view.margin = Thickness(left: 0, top: 8, right: 0, bottom: 0)
         for part in [switches.view, locked.view, searchRow, codes.view, unlinked.view,
-                     ConnectorSetupParts.column([items.view, addButton]), ending] as [UIElement] {
+                     ConnectorSetupParts.column([items.view, addButton]), ending, wallet.view] as [UIElement] {
             view.children.append(part)
         }
         for name in [VaultCenter.itemsDidChangeNotification, VaultCenter.didChangeNotification] {
@@ -69,8 +74,9 @@ final class PasswordSettings {
     }
 
     var places: [String: FrameworkElement] {
-        switches.places.merging([SettingsSearch.Anchor.importLogins: addButton,
-                                 SettingsSearch.Anchor.twoFactorCodes: codes.view]) { first, _ in first }
+        switches.places.merging(wallet.places) { first, _ in first }
+            .merging([SettingsSearch.Anchor.importLogins: addButton,
+                      SettingsSearch.Anchor.twoFactorCodes: codes.view]) { first, _ in first }
     }
 
     func checkAgain() {
@@ -81,11 +87,13 @@ final class PasswordSettings {
     func refresh() {
         switches.refresh()
         switches.note(vault.isAllowedBuild ? nil : HostWords.passwordsUnavailable, for: .passwordManager)
+        wallet.refresh()
         let now = Drawn(items: vault.items, query: search.text.trimmingCharacters(in: .whitespacesAndNewlines),
                         isAllowed: vault.isAllowedBuild, isClosed: vault.isClosed)
         guard now != drawn else { return }
         let last = drawn
         drawn = now
+        ConnectorSetupParts.show(wallet.view, when: now.query.isEmpty)
         if last?.isAllowed != now.isAllowed { ConnectorSetupParts.enable(addButton, now.isAllowed) }
         ConnectorSetupParts.show(locked.view, when: now.isClosed && !now.items.isEmpty)
         for element in [searchRow, deleteButton] as [UIElement] { ConnectorSetupParts.show(element, when: !now.items.isEmpty) }
@@ -131,20 +139,20 @@ final class PasswordSettings {
 }
 
 @MainActor
-private final class PasswordLockRow {
-    let view: Border
-    private let vault: VaultCenter
+final class PasswordLockRow {
+    let row: Grid
+    private(set) lazy var view = SettingsGroup([row]).view
+    private let isClosed: @MainActor () -> Bool
+    private let unlock: @MainActor () async throws -> Void
     private let button = ConversationStyle.compactButton()
     private let detail: TextBlock
     private static let words = L10n.string("Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits.")
 
-    init(vault: VaultCenter) {
-        self.vault = vault
+    init(title: String, isClosed: @escaping @MainActor () -> Bool, open: @escaping @MainActor () async throws -> Void) {
+        self.isClosed = isClosed
+        unlock = open
         button.content = L10n.string("Unlock")
-        let (row, detail) = SettingsGroup.row(title: L10n.string("Saved passwords are locked"), description: Self.words,
-                                              control: button)
-        self.detail = detail
-        view = SettingsGroup([row]).view
+        (row, detail) = SettingsGroup.row(title: title, description: Self.words, control: button)
         button.click.addHandler { [weak self] _, _ in self?.open() }
     }
 
@@ -153,9 +161,9 @@ private final class PasswordLockRow {
         detail.text = Self.words
         Task {
             do {
-                try await vault.open()
+                try await unlock()
             } catch {
-                if vault.isClosed { detail.text = Self.words + "\n" + error.localizedDescription }
+                if isClosed() { detail.text = Self.words + "\n" + error.localizedDescription }
             }
             ConnectorSetupParts.enable(button, true)
         }
@@ -409,11 +417,6 @@ private final class PasswordItemList {
         }
         let name = [item.name, item.identity, item.sitesAndKinds, item.policy.title, item.lastUsedAt == nil ? "" : lastUsed]
             .filter { !$0.isEmpty }.joined(separator: ", ")
-        let row = ConversationStyle.plainButton(line, name: name) { [weak self] in self?.onOpen(item) }
-        row.horizontalAlignment = .stretch
-        row.horizontalContentAlignment = .stretch
-        row.margin = Thickness(left: -8, top: 2, right: -8, bottom: 2)
-        row.padding = Thickness(left: 8, top: 10, right: 8, bottom: 10)
-        return row
+        return PasswordParts.opening(line, name: name) { [weak self] in self?.onOpen(item) }
     }
 }

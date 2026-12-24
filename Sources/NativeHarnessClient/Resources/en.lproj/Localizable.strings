@@ -3244,6 +3244,8 @@
 "No matching passwords" = "No matching passwords";
 "No saved passwords" = "No saved passwords";
 "Saved passwords are locked" = "Saved passwords are locked";
+"Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over." = "Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over.";
+"Saved addresses and cards are locked" = "Saved addresses and cards are locked";
 "Unlock" = "Unlock";
 "Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits.";
 "No site" = "No site";
@@ -3875,6 +3877,7 @@
 "Add Card…" = "Add Card…";
 "Delete all saved addresses and cards?" = "Delete all saved addresses and cards?";
 "They are deleted from this Mac's keychain." = "They are deleted from this Mac's keychain.";
+"They are deleted from this PC." = "They are deleted from this PC.";
 "New address" = "New address";
 "Address" = "Address";
 "Organization" = "Organization";
@@ -3888,6 +3891,7 @@
 "New card" = "New card";
 "Name on card" = "Name on card";
 "Card number" = "Card number";
+"This isn't a card number." = "This isn't a card number.";
 "Expires" = "Expires";
 "Month" = "Month";
 "Year" = "Year";
