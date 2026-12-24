@@ -113,7 +113,7 @@ final class HomeUsageBand {
         let row = Grid()
         row.columnSpacing = 8
         SidebarStyle.columns(row, [SidebarStyle.pixels(16), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        let title = ComposerParts.label(L10n.string("Usage"), size: 14.5, color: WindowsTheme.text, weight: 600)
+        let title = ComposerParts.label(L10n.string("Usage"), size: 14, color: WindowsTheme.text, weight: 600)
         let chevron = ComposerParts.glyph(HomeRows.Glyph.chevron, size: 10, color: WindowsTheme.tertiaryText)
         for (index, element) in [HomeRows.smallGlyph("\u{E9D9}"), title, summary, chevron].enumerated() {
             try? Grid.setColumn(element, Int32(index))
@@ -238,12 +238,15 @@ final class HomeUsageBand {
                 level.minWidth = 56
                 place(level, 1)
             }
-            var value = window.remainingPercent.map { L10n.format("%.0f%% remaining", $0) } ?? "—"
+            let value = ComposerParts.label("", size: 12, weight: 400)
+            value.inlines.append(AccountEntryView.run(window.remainingPercent.map { L10n.format("%.0f%% remaining", $0) } ?? "—",
+                                                      isSpent ? ComposerParts.orange : WindowsTheme.text))
             if let runsOut = limit.runsOutAt {
-                value += " · " + L10n.format("runs out in %@", TokenUsageFormat.duration(runsOut.timeIntervalSince(now)))
+                let left = TokenUsageFormat.duration(runsOut.timeIntervalSince(now))
+                value.inlines.append(AccountEntryView.run(" · " + L10n.format("runs out in %@", left), ComposerParts.orange))
+                try? ToolTipService.setToolTip(value, AccountLimits.pace(window, runsOutAt: runsOut))
             }
-            place(ComposerParts.label(value, size: 12, color: isSpent || limit.runsOutAt != nil ? ComposerParts.orange
-                                      : WindowsTheme.text, weight: 400), 2)
+            place(value, 2)
         }
         return grid
     }

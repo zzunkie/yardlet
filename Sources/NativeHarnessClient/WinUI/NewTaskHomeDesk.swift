@@ -439,7 +439,7 @@ final class NewTaskHomeDesk {
 
     private func foldRow(_ fold: DeskReading.Fold, _ words: String) -> FrameworkElement {
         let button = button("fold \(fold)")
-        let label = ComposerParts.label(words, size: 12, weight: 400)
+        let label = ComposerParts.label(words, size: fold == .recurring ? 13 : 12, weight: 400)
         switch fold {
         case .finished:
             label.margin = Thickness(left: HomeRows.detailInset, top: 0, right: 0, bottom: 0)

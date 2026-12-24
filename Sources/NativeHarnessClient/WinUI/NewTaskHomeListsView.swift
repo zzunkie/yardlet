@@ -461,7 +461,7 @@ final class NewTaskHomeListsView {
                                        size: 12, color: tint)
         mark.horizontalAlignment = .center
         row.children.append(mark)
-        let name = ComposerParts.label(panel.name, size: 14.5, color: panel.isChosen ? WindowsTheme.accentText : WindowsTheme.text,
+        let name = ComposerParts.label(panel.name, size: 14, color: panel.isChosen ? WindowsTheme.accentText : WindowsTheme.text,
                                        weight: 600)
         HomeRows.shareRoom(of: row, name: name, column: 1)
         try? Grid.setColumn(name, 1)
@@ -658,7 +658,7 @@ final class NewTaskHomeListsView {
         let clock = ComposerParts.glyph(HomeRows.Glyph.recurring, size: 12)
         clock.horizontalAlignment = .center
         title.children.append(clock)
-        let words = ComposerParts.label(L10n.string("Left for a while"), size: 14.5, weight: 600)
+        let words = ComposerParts.label(L10n.string("Left for a while"), size: 14, weight: 600)
         try? AutomationProperties.setHeadingLevel(words, .level2)
         try? Grid.setColumn(words, 1)
         title.children.append(words)
@@ -733,9 +733,10 @@ final class NewTaskHomeListsView {
         let border = Border()
         border.background = colors.fill.brush
         border.cornerRadius = ComposerParts.corners(9)
-        border.padding = Thickness(left: 6, top: 1, right: 6, bottom: 1)
+        border.height = 18
+        border.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
         border.verticalAlignment = .center
-        border.child = ComposerParts.label("#\(pill.number) \(pill.title)", size: 11, color: colors.text)
+        border.child = ComposerParts.label("#\(pill.number) \(pill.title)", size: 12, color: colors.text)
         try? ToolTipService.setToolTip(border, pill.url.absoluteString)
         return border
     }
