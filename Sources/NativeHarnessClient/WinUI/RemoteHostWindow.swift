@@ -29,6 +29,7 @@ final class RemoteHostWindow {
     var onClose: (() -> Void)?
     var onRemove: (() -> Void)?
     var onOpenLocalSettings: (() -> Void)?
+    var onConnectAnother: (() -> Void)?
     private var activityButton: ActivityButton?
 
     init(model: RemoteHostModel, directory: RemoteHostDirectory, drafts: RemoteComposerDrafts, log: QAEventLog) {
@@ -63,6 +64,7 @@ final class RemoteHostWindow {
             remove?()
         }
         footer.onOpen = { [weak self] in self?.open($0) }
+        footer.onConnectAnother = { [weak self] in self?.onConnectAnother?() }
         let sidebar = TaskSidebar(source: .remote(model), actions: actions, footer: footer.view)
         sidebar.onChoose = { [weak self] place in self?.show(place) }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
@@ -145,6 +147,7 @@ final class RemoteHostWindow {
         commands.rail = detail?.railFrame
         if model.newTask != nil { commands.newTask = { [weak self] in self?.show(.home) } }
         if model.offersHostSettings { commands.showSettings = { [weak self] in self?.showSettings($0) } }
+        if model.taskActions { commands.showArchived = { [weak self] in self?.showArchived() } }
         palette.show(.init(commands: commands.items, tasks: commands.tasks), in: root, from: focused)
     }
 
@@ -153,8 +156,11 @@ final class RemoteHostWindow {
         detail?.showSettings(section)
     }
 
+    func showArchived() { detail?.show(.archived) }
+
     private func open(_ destination: SidebarAccountMenu.Destination) {
         switch destination {
+        case .archivedTasks: showArchived()
         case let .settingsSection(section): showSettings(section)
         case .usage, .accountUsage: detail?.showAccounts(of: destination.harness)
         default: showSettings()
@@ -199,7 +205,9 @@ final class RemoteHostWindow {
             detail?.show(.schedules)
         case .settings:
             detail?.showSettings()
-        case .archived, .split, .remoteTask, .personalAgent:
+        case .archived:
+            showArchived()
+        case .split, .remoteTask, .personalAgent:
             break
         }
     }
@@ -214,6 +222,7 @@ final class RemoteHostWindow {
         case (.calendar?, _): .calendar
         case (.schedules?, _): .schedules
         case (.settings?, _): .settings
+        case (.archived?, _): .archived
         case (nil, .newTask): .home
         case let (nil, .task(id)): .task(RemoteSidebarMirror.sessionID(for: id))
         default: nil

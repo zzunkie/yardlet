@@ -38,6 +38,7 @@ final class RemoteHostDetail {
     private var calendar: CalendarPane?
     private var schedules: SchedulesPane?
     private var settings: RemoteHostSettingsPane?
+    private var archive: RemoteHostArchivePane?
     private var over: (place: Place, selection: RemoteHostModel.Selection)?
     private let refusal = Border()
     private let doors: Doors
@@ -53,6 +54,9 @@ final class RemoteHostDetail {
         case calendar
         case schedules
         case settings
+        case archived
+
+        var needsMailAndCalendar: Bool { self == .mail || self == .calendar }
 
         var title: String {
             switch self {
@@ -60,6 +64,7 @@ final class RemoteHostDetail {
             case .calendar: L10n.string("Calendar")
             case .schedules: L10n.string("Scheduled tasks")
             case .settings: L10n.string("Settings")
+            case .archived: L10n.string("Archived tasks")
             }
         }
     }
@@ -203,6 +208,7 @@ final class RemoteHostDetail {
         case .calendar: model.calendar.isEnabled
         case .schedules: model.offersSchedules
         case .settings: model.offersHostSettings
+        case .archived: model.taskActions
         }
     }
 
@@ -306,7 +312,9 @@ final class RemoteHostDetail {
     func openFind() -> Bool {
         if showing == .place(.mail) { mail?.focusSearch() }
         if showing == .place(.settings) { settings?.focusSearch() }
-        return showing == .place(.mail) || showing == .place(.settings) || showing == .task && pane.openFind()
+        if showing == .place(.archived) { archive?.focusSearch() }
+        let searches: [Showing] = [.place(.mail), .place(.settings), .place(.archived)]
+        return showing.map(searches.contains) == true || showing == .task && pane.openFind()
     }
 
     func findNext(backward: Bool) -> Bool {
@@ -359,7 +367,7 @@ final class RemoteHostDetail {
         if let place = shown.place {
             pane.show(nil)
             showPanels(of: nil)
-            show(place, allowed: isAllowed || place == .schedules || place == .settings)
+            show(place, allowed: isAllowed || !place.needsMailAndCalendar)
             return
         }
         over = nil
@@ -410,6 +418,8 @@ final class RemoteHostDetail {
             schedules?.hide()
         case .place(.settings):
             settings?.hide()
+        case .place(.archived):
+            archive?.hide()
         default:
             break
         }
@@ -446,6 +456,11 @@ final class RemoteHostDetail {
             pane.show()
         case .settings:
             let pane = settingsPane
+            body.child = pane.view
+            pane.show()
+        case .archived:
+            let pane = archive ?? RemoteHostArchivePane(model: model, log: log)
+            archive = pane
             body.child = pane.view
             pane.show()
         }

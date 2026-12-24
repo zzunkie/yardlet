@@ -42,6 +42,7 @@ final class SurfaceParityLintTests: XCTestCase {
         "WinUI/RemoteBrowserPane.swift",
         "WinUI/RemoteConnectionBanner.swift",
         "WinUI/RemoteConnectorDialog.swift",
+        "WinUI/RemoteHostArchivePane.swift",
         "WinUI/RemoteHostDetail.swift",
         "WinUI/RemoteHostFooter.swift",
         "WinUI/RemoteHostRail.swift",

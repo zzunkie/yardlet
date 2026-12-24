@@ -170,6 +170,10 @@ final class MainWindow {
                 self?.openHost(hostID)
                 self?.hostWindows[hostID]?.showSettings()
             },
+            openArchived: { [weak self] hostID in
+                self?.openHost(hostID)
+                self?.hostWindows[hostID]?.showArchived()
+            },
             remove: { [weak self] hostID in self?.confirmRemoval(of: hostID) },
             settings: { [weak self] in self?.showSettings() },
             connectAnother: { [weak self] in self?.showSettings(connecting: true) })
@@ -1373,6 +1377,10 @@ final class MainWindow {
         hostWindow.onOpenLocalSettings = { [weak self] in
             self?.model.bringForwardFromMenuBar()
             self?.showSettings()
+        }
+        hostWindow.onConnectAnother = { [weak self] in
+            self?.model.bringForwardFromMenuBar()
+            self?.showSettings(connecting: true)
         }
         hostWindow.onRemove = { [weak self] in
             self?.hostWindows[hostID] = nil

@@ -341,7 +341,10 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   conversation from the harness's own history without starting it (`ArchivedTaskReading`,
   `AppModel.readArchivedConversation`) and draws it read-only in the main window's conversation view, with Load more
   history where the history has more, and the Mac's note that the task is archived with Unarchive under it.
-  Unarchive (`AppModel.unarchive`) puts the task back in the sidebar and shows it.
+  Unarchive (`AppModel.unarchive`) puts the task back in the sidebar and shows it. A host's window lists the host's own archived
+  tasks (`WinUI/RemoteHostArchivePane.swift`, docs/REMOTE_PROTOCOL.md, `archivedTasks`) from the menu at the foot of its
+  sidebar, the paired computer's menu in the main sidebar and the command palette, with the same search, Unarchive on
+  each row and Load more, and, as the Mac's, without reading their conversations.
 - **Scheduled tasks.** Scheduled tasks, under Home at the top of the sidebar as on the Mac, opens the Mac's schedules
   screen in the main window (`WinUI/SchedulesPane.swift`, over the engine's `ScheduledTaskCenter`): New scheduled
   task and Import Schedules from Other Apps… (`WinUI/ScheduleImportPane.swift`, over the Mac's
@@ -1013,7 +1016,7 @@ DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage")
 adds, sets up, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). A Windows layer for the rest of what `Platform/Portable/` stands in for:
 credential storage for the vault; signing in to a saved account other than the one New task uses; answering the questions Codex asks
 in a message while it works (`request_user_input_async`); and a new task's account and attachments. Until the app is installed with a Start menu shortcut, its notifications carry the
-executable's name. A host's window has no tabs or splits, its sidebar none of the host's archived tasks, and its composer no connectors in "+".
+executable's name. A host's window has no tabs or splits, and its composer no connectors in "+".
 
 ## Installing and updating the Windows app
 

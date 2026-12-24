@@ -12,6 +12,7 @@ final class RemoteHostFooter {
     let view = Grid()
     var onRemove: () -> Void = {}
     var onOpen: (SidebarAccountMenu.Destination) -> Void = { _ in }
+    var onConnectAnother: () -> Void = {}
 
     private let model: RemoteHostModel
     private let directory: RemoteHostDirectory
@@ -88,6 +89,15 @@ final class RemoteHostFooter {
             append(usage)
             if !usage.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
         }
+        menu.items.append(ComposerParts.menuItem(L10n.string("Connect another computer…")) { [weak self] in
+            self?.onConnectAnother()
+        })
+        let archived = SidebarAccountMenu.Item(destination: .archivedTasks, title: L10n.string("Archived tasks"),
+                                               systemName: "archivebox")
+        let archive = SidebarAccountFooter.item(archived) { [weak self] in self?.onOpen($0) }
+        archive.isEnabled = model.taskActions
+        menu.items.append(archive)
+        menu.items.append(MenuFlyoutSeparator())
         menu.items.append(ComposerParts.menuItem(L10n.string("Remove…")) { [weak self] in self?.confirmRemoval() })
     }
 

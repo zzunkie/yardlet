@@ -802,6 +802,11 @@ final class TaskSidebar {
                 self?.hostEvents.openSettings(hostID)
             })
         }
+        if state.connection == .connected, directory.liveModel(hostID)?.taskActions == true {
+            menu.items.append(TaskActions.item(L10n.string("Archived tasks")) { [weak self] in
+                self?.hostEvents.openArchived(hostID)
+            })
+        }
         menu.items.append(TaskActions.item(L10n.string("Open in new window")) { [weak self] in
             self?.hostEvents.openWindow(hostID)
         })
