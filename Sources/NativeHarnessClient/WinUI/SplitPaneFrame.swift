@@ -26,6 +26,7 @@ final class SplitPaneFrame {
     private let close = ComposerParts.iconButton("\u{E711}", name: L10n.string("Close pane"), size: 11,
                                                  foreground: WindowsTheme.secondaryText, fill: nil, radius: 7)
     private var drawing: Drawing?
+    private var placed: UIElement?
     private static let washFill = ThemeColor(light: .ink(0.018), dark: .paper(0.015))
     private static let height: Double = 40
 
@@ -80,14 +81,16 @@ final class SplitPaneFrame {
         try? AutomationProperties.setItemStatus(view, next.isFocused ? L10n.string("Selected") : "")
     }
 
-    func holds(_ element: UIElement?) -> Bool { slot.child === element }
+    func holds(_ element: UIElement?) -> Bool { placed === element }
 
     func place(_ element: UIElement?) {
         guard !holds(element) else { return }
+        placed = element
         slot.child = element
     }
 
     func release() {
+        placed = nil
         slot.child = nil
         surface = nil
         header.show(nil)
