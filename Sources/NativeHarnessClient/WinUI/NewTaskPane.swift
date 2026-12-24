@@ -140,7 +140,7 @@ final class NewTaskPane {
         home.onAction = { [weak self] action in self?.perform(action) }
         home.onRedraw = { [weak self] in self?.redrawLists() }
         view.children.append(home.view)
-        view.actualThemeChanged.addHandler { [weak self] _, _ in
+        WindowsTheme.followColors(self) { [weak self] in
             Task { @MainActor in
                 guard let self, self.ticking != nil else { return }
                 self.redrawLists()

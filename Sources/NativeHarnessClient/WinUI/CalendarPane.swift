@@ -146,7 +146,7 @@ final class CalendarPane {
         try? Grid.setRow(columns, 1)
         view.children.append(columns)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fitRail() }
-        view.actualThemeChanged.addHandler { [weak self] _, _ in
+        WindowsTheme.followColors(self) { [weak self] in
             Task { @MainActor in self?.follow() }
         }
     }

@@ -23,6 +23,16 @@ final class WindowsColorThemeTests: XCTestCase {
         }
     }
 
+    func testAContrastThemeIsDarkWhenItsWindowIsDarkerThanItsText() {
+        let black = ThemeTone(red: 0, green: 0, blue: 0), white = ThemeTone(red: 1, green: 1, blue: 1)
+        let desert = ThemeTone(red: 1, green: 0.98, blue: 0.94), brown = ThemeTone(red: 0.24, green: 0.24, blue: 0.24)
+        for (window, text, isDark) in [(black, white, true), (white, black, false), (desert, brown, false)] {
+            let colors = WindowsContrastColors(window: window, text: text, disabledText: text, link: text, highlight: text,
+                                               highlightText: window)
+            XCTAssertEqual(colors.isDark, isDark)
+        }
+    }
+
     func testWithoutAChoiceTheWindowKeepsWindowsAccentAndItsOwnSurfaces() {
         let theme = WindowsColorTheme(ColorTheme(), system: system)
         for mode in ThemeMode.allCases {

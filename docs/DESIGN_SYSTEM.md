@@ -196,7 +196,8 @@ Ember and Tidepool are Yardlet palettes. The third-party palette licenses are in
 Windows has the same presets, columns and Save
 ([`ColorThemeEditor.swift`](../Sources/NativeHarnessClient/WinUI/ColorThemeEditor.swift)). **System** there is
 Windows' own accent color. `WindowsColorTheme` works out every color from the choice and checks its contrast;
-`WindowsTheme` gives the results to the shared brushes, so open windows change in place, and
+`WindowsTheme` gives the results to the shared brushes, so open windows change in place (a view that keeps a copy of a
+color, such as an open file's text, asks for changes with `WindowsTheme.followColors`), and
 `WindowsControlColors` hands the accent to WinUI's own switches, check boxes, sliders and links. A window
 keeps Windows' Mica behind it until a background is chosen; the chosen background then covers it.
 

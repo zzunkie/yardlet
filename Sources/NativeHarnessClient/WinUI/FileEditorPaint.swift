@@ -21,6 +21,7 @@ final class FileEditorPaint {
     private var states: [(text: Int, colors: FileColors.Painted)] = []
     private var stepped: String?
     private var next: Task<Void, Never>?
+    private var inks: Inks?
     private(set) var isPainting = false
 
     init(_ box: RichEditBox, count: Int, read: @escaping @MainActor () -> String) {
@@ -35,7 +36,16 @@ final class FileEditorPaint {
             self?.paint()
         }
         box.actualThemeChanged.addHandler { [weak self] _, _ in
-            Task { @MainActor in self?.repaint() }
+            Task { @MainActor in
+                self?.inks = nil
+                self?.paint()
+            }
+        }
+        WindowsTheme.followColors(self) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.box.isLoaded else { return }
+                self.paint()
+            }
         }
     }
 
@@ -58,8 +68,9 @@ final class FileEditorPaint {
     }
 
     func paint() {
+        takeColors()
         guard isLoaded, isWaiting, let wanted, colors.isRestored || (!isComposing && !keepsRedo && !box.isReadOnly),
-              let document = box.document, read() == wanted.shown else { return }
+              let inks, let document = box.document, read() == wanted.shown else { return }
         next?.cancel()
         let started = Date()
         let change = colors.change(to: wanted.tokens, count: wanted.shown.utf16.count,
@@ -71,9 +82,8 @@ final class FileEditorPaint {
         defer { isPainting = false }
         _ = try? document.batchDisplayUpdates()
         try? document.beginUndoGroup()
-        color(change.range, solid(WindowsTheme.text))
-        let kinds = TranscriptCodeSyntax.Kind.allCases.map { solid(ConversationStyle.codeColor($0)) }
-        for token in change.tokens { color(token.range, kinds[token.kind.rawValue]) }
+        color(change.range, inks.text)
+        for token in change.tokens { color(token.range, inks.kinds[token.kind.rawValue]) }
         try? document.endUndoGroup()
         _ = try? document.applyDisplayUpdates()
         let spent = Int(Date().timeIntervalSince(started) * 1_000)
@@ -115,19 +125,21 @@ final class FileEditorPaint {
     }
 
     private func appeared() {
-        guard !isLoaded else { return }
+        guard !isLoaded else { return paint() }
         isLoaded = true
         paint()
         box.document.undoLimit = Self.undoLimit
     }
 
-    private func repaint() {
+    private func takeColors() {
+        let shown = Self.inks()
+        guard shown != inks else { return }
+        inks = shown
         colors.forget()
         painted = []
         states = []
         isWaiting = true
         keepsRedo = false
-        paint()
     }
 
     private func color(_ range: NSRange, _ color: UWP.Color) {
@@ -135,9 +147,16 @@ final class FileEditorPaint {
         text.characterFormat.foregroundColor = color
     }
 
-    private func solid(_ color: ThemeColor) -> UWP.Color {
+    private struct Inks: Equatable {
+        let text: UWP.Color
+        let kinds: [UWP.Color]
+    }
+
+    private static func inks() -> Inks {
         let base = WindowsThemeSurface.canvas.native(in: WindowsTheme.isDark ? .dark : .light)
         let ground = ThemeTone(WindowsTheme.canvas.color).over(base)
-        return UWP.Color(ThemeTone(color.color).over(ground))
+        func solid(_ color: ThemeColor) -> UWP.Color { UWP.Color(ThemeTone(color.color).over(ground)) }
+        return Inks(text: solid(WindowsTheme.text),
+                    kinds: TranscriptCodeSyntax.Kind.allCases.map { solid(ConversationStyle.codeColor($0)) })
     }
 }

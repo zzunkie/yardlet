@@ -13,7 +13,7 @@ final class TextShimmer {
 
     private let words: TextBlock
     private var band: WinAppSDK.CompositionLinearGradientBrush?
-    private var theme: ElementTheme?
+    private var drawn: UWP.Color?
     private var isSweeping = false
 
     init(_ words: TextBlock) {
@@ -26,7 +26,7 @@ final class TextShimmer {
             return
         }
         guard Self.settings.animationsEnabled, isOnScreen else { return }
-        if band == nil || theme != words.actualTheme { draw() }
+        if band == nil || drawn != WindowsTheme.text.color { draw() }
         guard let band, let compositor = band.compositor else { return }
         isSweeping = true
         Self.move("StartPoint", of: band, by: 0, compositor)
@@ -60,7 +60,7 @@ final class TextShimmer {
         sprite.relativeSizeAdjustment = Vector2(x: 1, y: 1)
         try? ElementCompositionPreview.setElementChildVisual(words, sprite)
         self.band = band
-        theme = words.actualTheme
+        drawn = color
     }
 
     private static func move(_ point: String, of band: WinAppSDK.CompositionLinearGradientBrush, by offset: Float,

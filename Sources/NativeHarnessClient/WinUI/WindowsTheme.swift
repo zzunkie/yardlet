@@ -63,6 +63,17 @@ enum WindowsTheme {
     fileprivate static var colors: [ThemeColor] = []
     private(set) static var isDark = false
     static var onChange: (@MainActor () -> Void)?
+    private static var colorFollowers: [ColorFollower] = []
+
+    static func followColors(_ owner: AnyObject, changed: @escaping @MainActor () -> Void) {
+        colorFollowers.removeAll { $0.owner == nil }
+        colorFollowers.append(ColorFollower(owner: owner, changed: changed))
+    }
+
+    private static func tellFollowers() {
+        colorFollowers.removeAll { $0.owner == nil }
+        for follower in colorFollowers { follower.changed() }
+    }
 
     private static var systemColors: UWP.UISettings?
 
@@ -172,6 +183,7 @@ enum WindowsTheme {
         }
         let accents = "\(light.accent.rgb.hex) \(dark.accent.rgb.hex)"
         QAEventLog.shared.write("colors: \(theme.selectedPreset?.rawValue ?? "custom"), accent \(accents)")
+        tellFollowers()
     }
 
     static func follow(_ root: FrameworkElement) {
@@ -249,6 +261,7 @@ enum WindowsTheme {
         PackagedImage.showTheme(dark: dark)
         onChange?()
         QAEventLog.shared.write("theme: \(dark ? "dark" : "light")")
+        tellFollowers()
     }
 }
 
@@ -258,6 +271,12 @@ extension ContentDialog {
         xamlRoot = root
         requestedTheme = WindowsTheme.requested
     }
+}
+
+@MainActor
+private struct ColorFollower {
+    weak var owner: AnyObject?
+    let changed: @MainActor () -> Void
 }
 
 @MainActor

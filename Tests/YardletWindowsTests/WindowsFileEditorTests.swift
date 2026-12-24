@@ -194,6 +194,23 @@ final class WindowsFileEditorTests: XCTestCase {
         XCTAssertEqual(rest?.tokens.count, 72)
     }
 
+    func testNewColorsAlsoReachThePartsPaintedBefore() {
+        let text = (1...50).map { "let a\($0) = \($0)\r" }.joined(), count = text.utf16.count, all = tokens(text)
+        for painted in 1...4 {
+            var colors = FileColors(count: count)
+            for _ in 0..<painted { _ = colors.change(to: all, count: count, most: 30) }
+            colors.forget()
+            var end = 0, found: [FileColors.Token] = []
+            while let change = colors.change(to: all, count: count, most: 30) {
+                XCTAssertEqual(change.range.location, end)
+                end = NSMaxRange(change.range)
+                found += change.tokens
+            }
+            XCTAssertEqual(end, count)
+            XCTAssertEqual(found, all)
+        }
+    }
+
     func testPlainTextStaysAsItIs() {
         var colors = FileColors(count: 5)
         XCTAssertNil(colors.change(to: [], count: 5))
