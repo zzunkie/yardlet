@@ -1736,7 +1736,7 @@ final class ConnectorCenter: ConnectorToolProviding {
                 $0.toolsUpdatedAt = environment.now()
             }
         } catch let error where Self.isCancellation(error) {
-            return
+            if self.record(id)?.status != .connected { closeLocalServer(id) }
         } catch {
             if Task.isCancelled { return }
             closeLocalServer(id)

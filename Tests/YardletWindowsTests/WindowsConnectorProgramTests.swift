@@ -11,6 +11,28 @@ final class WindowsConnectorProgramTests: XCTestCase {
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) }
     }
 
+    private final class SilentProgram: MCPStdioLaunching, MCPStdioChannel, @unchecked Sendable {
+        let lines: AsyncStream<String>
+        private let end: AsyncStream<String>.Continuation
+        private let lock = NSLock()
+        private var asked = false
+        private var ended = false
+
+        init() { (lines, end) = AsyncStream.makeStream(of: String.self) }
+
+        var wasAsked: Bool { lock.withLock { asked } }
+        var hasEnded: Bool { lock.withLock { ended } }
+
+        func launch() throws -> any MCPStdioChannel { self }
+        func send(_ message: Data) throws { lock.withLock { asked = true } }
+        func errorTail() -> String { "" }
+
+        func terminate() {
+            lock.withLock { ended = true }
+            end.finish()
+        }
+    }
+
     private static let npx = [
         ":: Created by npm, please don't edit manually.", "@ECHO OFF", "", "SETLOCAL", "",
         #"SET "NODE_EXE=%~dp0\node.exe""#, #"IF NOT EXIST "%NODE_EXE%" ("#, #"  SET "NODE_EXE=node""#, ")", "",
@@ -143,6 +165,35 @@ final class WindowsConnectorProgramTests: XCTestCase {
         XCTAssertEqual(ConnectorPrograms.key(program: #"C:\Program Files\nodejs\npx.cmd"#, package: "one-mcp"), "npx|one-mcp")
         XCTAssertEqual(ConnectorPrograms.commandLine("npx", [#"C:\notes\of mine"#, "", "secret-value"], hiding: ["secret-value"]),
                        #"npx "C:\notes\of mine" "" •••"#)
+    }
+
+    func testAProgramThatNeverAnswersIsGivenUpOrCancelled() async throws {
+        let folders = root.appending(path: "programs", directoryHint: .isDirectory)
+        for cancels in [false, true] {
+            let silent = SilentProgram()
+            var environment = ConnectorCenter.Environment(
+                repository: InMemoryConnectorRepository(), credentials: InMemoryConnectorCredentialStore(), http: Unreachable(),
+                userAgent: nil, sha256: WindowsOAuthUserAgent.sha256, clientVersion: "1")
+            environment.programFolders = folders
+            environment.locateProgram = { URL(filePath: #"C:\tools\"# + $0 + ".exe") }
+            environment.programLauncher = { _ in silent }
+            environment.programStartTimeout = cancels ? .seconds(600) : .milliseconds(200)
+            let center = ConnectorCenter(environment: environment)
+            let launch = NativeMCPLaunch(command: "npx", arguments: ["-y", "@example/notes-mcp"], environment: [:])
+            let draft = ConnectorProgramDraft.imported(name: "Notes", place: "Cursor", launch: launch)
+            let (program, spec) = draft.plan(draft.initialValues)
+            let record = try await center.addProgram(name: draft.name, program: program, spec: spec)
+            for _ in 0..<200 where !silent.wasAsked { try await Task.sleep(for: .milliseconds(20)) }
+            XCTAssertTrue(silent.wasAsked)
+            if cancels { center.cancelConnect(record.id) }
+            for _ in 0..<200 where center.isConnecting(record.id) || !silent.hasEnded {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            XCTAssertFalse(center.isConnecting(record.id))
+            XCTAssertTrue(silent.hasEnded)
+            XCTAssertEqual(center.failures[record.id],
+                           cancels ? nil : L10n.string("The program didn't answer within 3 minutes."))
+        }
     }
 
     func testAProgramConnectsAndItsToolsAreCalled() async throws {

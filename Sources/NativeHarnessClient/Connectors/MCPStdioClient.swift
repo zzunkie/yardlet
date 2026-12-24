@@ -77,11 +77,27 @@ actor MCPStdioClient {
 
     private func initializeIfNeeded() async throws {
         guard !initialized else { return }
-        if let initialization { return try await initialization.value }
-        let task = Task { try await self.start() }
-        initialization = task
-        defer { initialization = nil }
-        try await task.value
+        let task: Task<Void, Error>
+        if let initialization {
+            task = initialization
+        } else {
+            task = Task {
+                defer { self.initialization = nil }
+                try await self.start()
+            }
+            initialization = task
+        }
+        let (outcome, report) = AsyncThrowingStream.makeStream(of: Void.self)
+        Task {
+            do {
+                try await task.value
+                report.finish()
+            } catch {
+                report.finish(throwing: error)
+            }
+        }
+        for try await _ in outcome {}
+        try Task.checkCancellation()
     }
 
     private func start() async throws {
