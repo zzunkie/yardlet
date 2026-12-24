@@ -456,6 +456,10 @@ final class ConversationTimeline {
             }
         }
         questionCards = questionCards.filter { activeQuestionKeys.contains($0.key) }
+        if !cards.isEmpty {
+            let asked = Set(presentation.turns.flatMap { turn in turn.allRequests.map { Self.cardKey(for: $0, in: turn) } })
+            cards = cards.filter { asked.contains($0.key) }
+        }
         if ids.starts(with: order) {
             for id in ids.dropFirst(order.count) {
                 if let element = next[id] { turnsPanel.children.append(element.view) }
@@ -536,7 +540,7 @@ final class ConversationTimeline {
 
     private func card(for request: ConversationRequest, in turn: ConversationTurn,
                       composerKeys: SendShortcut? = nil) -> RequestCard {
-        let key = turn.id + "\n" + request.id
+        let key = Self.cardKey(for: request, in: turn)
         if let card = cards[key] {
             card.update(request, respond: respond, note: requestNote, composerKeys: composerKeys)
             card.confirm = confirmAnswer
@@ -547,6 +551,18 @@ final class ConversationTimeline {
         card.confirm = confirmAnswer
         cards[key] = card
         return card
+    }
+
+    private static func cardKey(for request: ConversationRequest, in turn: ConversationTurn) -> String {
+        turn.id + "\n" + request.id
+    }
+}
+
+private extension ConversationTurn {
+    var allRequests: [ConversationRequest] {
+        requests + [prompt, notices, work, answers].joined().compactMap { item in
+            if case let .request(request) = item.kind { request } else { nil }
+        }
     }
 }
 
