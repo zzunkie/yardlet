@@ -73,6 +73,10 @@ final class ConversationTurnElement {
     private var drawnAgents: Set<String> = []
     private var shellRows: [String: ShellCommandRow] = [:]
     private var drawnShellRows: Set<String> = []
+    private var scheduleRows: [String: ScheduleCreatedRow] = [:]
+    private var drawnScheduleRows: Set<String> = []
+    private var planCards: [String: ProposedPlanCard] = [:]
+    private var drawnPlanCards: Set<String> = []
     private var findable: [String: FindableTexts] = [:]
     private var found: (query: String?, active: ConversationFindMatch?) = (nil, nil)
 
@@ -89,6 +93,8 @@ final class ConversationTurnElement {
             liveShown = nil
             agentCards = [:]
             shellRows = [:]
+            scheduleRows = [:]
+            planCards = [:]
         }
         self.turn = turn
         self.context = context
@@ -107,6 +113,8 @@ final class ConversationTurnElement {
         drawnSuggestions = []
         drawnAgents = []
         drawnShellRows = []
+        drawnScheduleRows = []
+        drawnPlanCards = []
         findable = [:]
         liveDetail = nil
         limitReset?.cancel()
@@ -166,6 +174,8 @@ final class ConversationTurnElement {
         suggestionCards = suggestionCards.filter { drawnSuggestions.contains($0.key) }
         agentCards = agentCards.filter { drawnAgents.contains($0.key) }
         shellRows = shellRows.filter { drawnShellRows.contains($0.key) }
+        scheduleRows = scheduleRows.filter { drawnScheduleRows.contains($0.key) }
+        planCards = planCards.filter { drawnPlanCards.contains($0.key) }
         markFound()
         followTime()
     }
@@ -255,9 +265,11 @@ final class ConversationTurnElement {
         case let .outcome(outcome):
             put(outcomeCard(outcome, isTurnOutcome: false))
         case let .userMessage(text, images):
-            let edit = offersEdit ? editMessage : nil, buttons = self.buttons(on: item)
-            put(item, from: SentSource(item: item, offersEdit: edit != nil, buttons: buttons)) { texts in
-                ConversationMessages.sent(item, text: text, images: images, edit: edit, more: views(of: buttons), texts: texts)
+            let edit = offersEdit ? editMessage : nil, buttons = self.buttons(on: item), sender = sender(of: item)
+            let source = SentSource(item: item, offersEdit: edit != nil, buttons: buttons, opensSender: sender != nil)
+            put(item, from: source) { texts in
+                ConversationMessages.sent(item, text: text, images: images, edit: edit, more: views(of: buttons), texts: texts,
+                                          sender: sender)
             }
         case let .compaction(compaction):
             put("item:" + item.id, from: item) { ConversationNotices.compaction(compaction) }
@@ -273,11 +285,17 @@ final class ConversationTurnElement {
             show(subagent, of: item)
         case let .shellCommand(message, entryID):
             show(message, entryID: entryID, of: item)
-        case let .proposedPlan(text, _):
-            put("item:" + item.id, from: item) {
-                MarkdownView.element(text, dialect: TranscriptMarkdownDialect(messagesOf: context.harness),
-                                     links: context.links)
-            }
+        case let .proposedPlan(text, isWriting):
+            show(plan: text, isWriting: isWriting, of: item)
+        case let .scheduleCreated(creation):
+            drawnScheduleRows.insert(item.id)
+            let row = scheduleRows[item.id] ?? ScheduleCreatedRow(creation, doors: context.links.schedules)
+            scheduleRows[item.id] = row
+            put(row.view)
+        case let .settingChanged(change):
+            put("item:" + item.id, from: item) { ConversationResultRow.setting(change, links: context.links) }
+        case let .notice(notice):
+            put("item:" + item.id, from: item) { ConversationNotices.provider(notice) }
         default:
             put("item:" + item.id, from: item) { ConversationWorkLines.line(for: item, context: lineContext) }
         }
@@ -293,6 +311,28 @@ final class ConversationTurnElement {
             agentCards[item.id] = card
             put(card.view)
         }
+    }
+
+    private func show(plan text: String, isWriting: Bool, of item: ConversationItem) {
+        drawnPlanCards.insert(item.id)
+        if let card = planCards[item.id] {
+            card.show(text, isWriting: isWriting)
+            findable[item.id] = card.texts
+            put(card.view)
+        } else {
+            let card = ProposedPlanCard(text, isWriting: isWriting, dialect: TranscriptMarkdownDialect(messagesOf: context.harness),
+                                        links: context.links)
+            planCards[item.id] = card
+            findable[item.id] = card.texts
+            put(card.view)
+        }
+    }
+
+    private func sender(of item: ConversationItem) -> ConversationMessages.Sender? {
+        guard let message = item.taskMessage, let id = UUID(uuidString: message.senderID),
+              context.suggestions?.canOpenTask(id) == true, context.links.openTask != nil else { return nil }
+        let links = context.links
+        return .init(link: TaskLink.url(id), links: links)
     }
 
     private func show(_ message: ClaudeBashMessage, entryID: UUID, of item: ConversationItem) {
@@ -553,6 +593,11 @@ final class ConversationTurnElement {
     private func planCard(_ plan: ConversationPlan) -> UIElement {
         let stack = StackPanel()
         stack.spacing = 6
+        stack.children.append(ConversationStyle.row([
+            ConversationStyle.icon(ConversationStyle.Glyph.list, size: 11),
+            ConversationStyle.text(L10n.string("Plan"), size: ConversationStyle.captionSize, tone: .secondary, semibold: true,
+                                   selectable: false, wraps: false)
+        ]))
         if let explanation = plan.explanation, !explanation.isEmpty {
             stack.children.append(ConversationStyle.text(explanation, size: ConversationStyle.calloutSize, tone: .secondary))
         }
@@ -581,6 +626,7 @@ final class ConversationTurnElement {
         let item: ConversationItem
         let offersEdit: Bool
         let buttons: ConversationMessageButtons
+        let opensSender: Bool
     }
 
     private struct GroupSource: Equatable {

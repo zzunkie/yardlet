@@ -17,6 +17,7 @@ final class TaskConversationPane {
     private let window: TaskSurfacePane.Window
     private let place: TaskComposer.Place
     let backgroundTasks: BackgroundTasksTray
+    private let providerLines = ProviderNoticeLines()
     private var reads = 0
     private let pace = RedrawPace()
     private var drawnSessionID: SessionRecord.ID?
@@ -67,6 +68,8 @@ final class TaskConversationPane {
         let aboveComposer = StackPanel()
         aboveComposer.children.append(composer.editBanner)
         aboveComposer.children.append(composer.noticeView)
+        WindowsTheme.conversationColumn(providerLines.view, inset: 15, top: 8)
+        aboveComposer.children.append(providerLines.view)
         aboveComposer.children.append(composer.accountMoveView)
         aboveComposer.children.append(composer.statusView)
         aboveComposer.children.append(backgroundTasks.view)
@@ -128,6 +131,7 @@ final class TaskConversationPane {
         reads += 1
         drawnSessionID = nil
         composer.show(nil)
+        providerLines.show(nil)
         timeline.show(nil, conversationID: nil, placeholder: nil)
     }
 
@@ -169,6 +173,7 @@ final class TaskConversationPane {
             timeline.fork = forks ? fork : nil
         }
         timeline.notices = notices
+        providerLines.show(notices)
         timeline.startsTurns = startsTurns
         timeline.offersRetry = retries
         timeline.show(presentation, conversationID: session?.id.uuidString, placeholder: placeholder)

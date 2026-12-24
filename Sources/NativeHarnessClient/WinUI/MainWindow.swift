@@ -1333,7 +1333,11 @@ final class MainWindow {
             self?.settings?.revealConnectors(adding: adding)
         },
         askForFolder: { [weak self] in self?.askForTaskFolder() },
-        startSuggestedTask: { [weak self] in self?.startSuggestedTask($0, from: $1) })
+        startSuggestedTask: { [weak self] in self?.startSuggestedTask($0, from: $1) },
+        openSettings: { [weak self] destination in
+            self?.showSettings()
+            self?.settings?.open(destination)
+        })
 
     private func makeSurface() -> TaskSurfacePane {
         let surface = TaskSurfacePane(model: model, conversations: conversations, signIn: signIn, log: log, window: surfaceWindow)

@@ -12,6 +12,8 @@ struct ConversationLinks {
     var openWeb: (@MainActor (URL) -> Void)?
     var openChanges: (@MainActor (String) -> Void)?
     var startSuggestedTask: (@MainActor (String) -> Void)?
+    var openSettings: (@MainActor (SettingsDestination) -> Void)?
+    var schedules: ConversationScheduleDoors?
     var pages = EmbeddedPageActions()
     var webImages: TranscriptWebImages?
     var opensOnlyPages = false
@@ -21,9 +23,14 @@ struct ConversationLinks {
         let tasks: Bool
         let files: Bool
         let changes: Bool
+        let settings: Bool
+        let schedules: Bool
     }
 
-    var doors: Doors { Doors(tasks: openTask != nil, files: openFile != nil, changes: openChanges != nil) }
+    var doors: Doors {
+        Doors(tasks: openTask != nil, files: openFile != nil, changes: openChanges != nil, settings: openSettings != nil,
+              schedules: schedules != nil)
+    }
 
     static func isPage(_ url: URL) -> Bool { ConversationLinkKind(url) == .web }
 

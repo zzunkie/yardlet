@@ -20,6 +20,7 @@ final class RemoteTaskPane {
     private let notices = StackPanel()
     private var accountMove: AccountMoveLine?
     private var missingFolder: FolderMissingLine?
+    private var providerLines: ProviderNoticeLines?
     private let refusal = TextBlock()
     private var taskID: String?
     private var generation = 0
@@ -334,6 +335,13 @@ final class RemoteTaskPane {
             missingFolder = line
             notices.children.append(line.view)
         }
+        let lines = ProviderNoticeLines()
+        lines.show(shown?.providerNotices)
+        if lines.view.visibility == .visible {
+            lines.view.margin = Thickness(left: 15, top: 0, right: 15, bottom: 0)
+            notices.children.append(lines.view)
+        }
+        providerLines = lines
         if let taskID, let move = shown?.accountMoveNotice(cancel: { [model] in
             model.send(.cancelAccountMove(taskID: taskID))
         }) {

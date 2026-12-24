@@ -16,19 +16,9 @@ struct RemoteTaskNoticeLines: View {
                 missing: TaskFolderMissing(path: path, worktreeBranch: notices.worktreeBranch),
                 isRecreating: true, recreateWorktree: {}))
         }
-        if ProviderNoticeLines.showsAnything(providerNotices) { ProviderNoticeLines(notices: providerNotices) }
-        if let move = notices.accountMoveNotice(cancel: cancelAccountMove) { TaskAccountMoveLine(notice: move) }
-    }
-
-    private var providerNotices: TaskProviderNotices {
-        var result = TaskProviderNotices(resumedAfterRestart: notices.resumedAfterRestart == true,
-                                         reconnecting: notices.reconnecting == true)
-        if let warning = notices.warning {
-            result.limitWarning = HarnessRateLimit(status: .warning,
-                window: warning.window.flatMap(HarnessRateLimit.Window.init(rawValue:)), model: warning.model,
-                resetsAt: notices.warningReset.map { Date(timeIntervalSince1970: Double($0) / 1000) },
-                usedFraction: warning.usedFraction, isUsingOverage: warning.overage == true)
+        if case let provider = notices.providerNotices, ProviderNoticeLines.showsAnything(provider) {
+            ProviderNoticeLines(notices: provider)
         }
-        return result
+        if let move = notices.accountMoveNotice(cancel: cancelAccountMove) { TaskAccountMoveLine(notice: move) }
     }
 }

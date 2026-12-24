@@ -15,6 +15,13 @@ final class TaskSurfacePane {
         var manageConnectors: @MainActor (_ adding: Bool) -> Void
         var askForFolder: @MainActor () -> URL?
         var startSuggestedTask: @MainActor (_ prompt: String, _ from: SessionRecord) -> Void
+        var openSettings: @MainActor (SettingsDestination) -> Void
+
+        @MainActor
+        func offerResults(in links: inout ConversationLinks, of model: AppModel) {
+            links.openSettings = openSettings
+            links.schedules = ConversationScheduleDoors(center: model.scheduledTasks, open: openSchedule)
+        }
     }
 
     private let conversation: TaskConversationPane
@@ -148,6 +155,7 @@ final class TaskSurfacePane {
                 if let task = beside?.session { self?.window.startSuggestedTask(prompt, task) }
             },
             pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
+        window.offerResults(in: &beside.timeline.links, of: model)
         besides.append(beside)
         return SidePanelTaskPane(model: model, conversation: beside, openTask: window.openTask)
     }
@@ -203,6 +211,7 @@ final class TaskSurfacePane {
                                                if let self, let task = self.session { self.window.startSuggestedTask(prompt, task) }
                                            },
                                            pages: EmbeddedPageActions(draft: { [weak self] in self?.composer.add($0) }))
+        window.offerResults(in: &timeline.links, of: model)
         terminal.attachSelection = { [weak self] selection, title in self?.composer.attach(selection, from: title) }
     }
 

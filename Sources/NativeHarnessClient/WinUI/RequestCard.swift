@@ -21,6 +21,10 @@ final class RequestCard {
     private var refreshers: [() -> Void] = []
     private var mcpFields: MCPFormFields?
     private var fields: [Control] = []
+    private var behind: TextBlock?
+    var waitingBehind = 0 {
+        didSet { if waitingBehind != oldValue { showBehind() } }
+    }
 
     init(request: ConversationRequest, respond: ((ConversationRequest, ConversationRequestResponse) -> Void)?,
          note: String?, workspaceURL: URL? = nil, links: ConversationLinks = ConversationLinks(),
@@ -148,14 +152,31 @@ final class RequestCard {
         }
     }
 
+    private func showBehind() {
+        behind?.text = L10n.format("%lld more waiting", Int64(waitingBehind))
+        behind?.visibility = waitingBehind > 0 ? .visible : .collapsed
+    }
+
     private func headerBand() -> Border {
         let headerContent: FrameworkElement
+        let behind = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary, selectable: false,
+                                            wraps: false)
+        behind.verticalAlignment = .center
+        self.behind = behind
+        showBehind()
         if let steps = request.form?.questionSteps, !steps.isEmpty {
-            headerContent = Self.questionBand(title: request.title, steps: steps, index: questionIndex) { [weak self] next in
+            headerContent = Self.questionBand(title: request.title, steps: steps, index: questionIndex,
+                                              behind: behind) { [weak self] next in
                 self?.move(to: next)
             }
         } else {
-            headerContent = Self.bandTitle(symbol: waitingSymbol, title: request.title)
+            let title = Self.bandTitle(symbol: waitingSymbol, title: request.title)
+            let column = ColumnDefinition()
+            column.width = GridLength(value: 0, gridUnitType: .auto)
+            title.columnDefinitions.append(column)
+            try? Grid.setColumn(behind, 2)
+            title.children.append(behind)
+            headerContent = title
         }
         return Self.panelHeaderBand(headerContent, tooltip: request.method)
     }
@@ -346,16 +367,21 @@ final class RequestCard {
         return row
     }
 
-    static func questionBand(title: String, steps: [ConversationQuestionStep], index: Int,
+    static func questionBand(title: String, steps: [ConversationQuestionStep], index: Int, behind: TextBlock? = nil,
                              onMove: @escaping @MainActor (Int) -> Void) -> Grid {
         let stepper = ConversationQuestionStepper(steps: steps, index: index)
         let row = Grid()
         row.columnSpacing = 8
         row.minHeight = 20
-        for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
+        for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto),
+                      GridLength(value: 0, gridUnitType: .auto)] {
             let column = ColumnDefinition()
             column.width = width
             row.columnDefinitions.append(column)
+        }
+        if let behind {
+            try? Grid.setColumn(behind, 1)
+            row.children.append(behind)
         }
         let leading = Grid()
         leading.columnSpacing = 6
@@ -403,7 +429,7 @@ final class RequestCard {
                             isEnabled: !stepper.isLast) { onMove(stepper.index + 1) }
             ], spacing: 2)
             pager.verticalAlignment = .center
-            try? Grid.setColumn(pager, 1)
+            try? Grid.setColumn(pager, 2)
             row.children.append(pager)
         }
         return row

@@ -22,7 +22,7 @@ struct RailCards {
 
     enum Glyph {
         static let computer = "\u{E7F8}"
-        static let branch = "\u{F291}"
+        static let branch = "\u{F003}"
         static let folder = "\u{E8B7}"
         static let moreFolders = "\u{E8F4}"
         static let pullRequest = "\u{E71B}"

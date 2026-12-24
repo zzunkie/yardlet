@@ -57,6 +57,7 @@ final class ConversationRequestDock {
             edgeCount = nextCount
             positionEdges()
         }
+        card?.waitingBehind = max(0, count - 1)
         guard front !== card else { return }
         front = card
         slot.children.clear()

@@ -49,6 +49,37 @@ enum ConversationNotices {
         return stack
     }
 
+    static func provider(_ notice: CodexNoticeItem) -> UIElement {
+        let isReroute = notice.kind == .modelRerouted
+        let details = isReroute
+            ? notice.reason == "highRiskCyberActivity"
+                ? L10n.string("Heads up, your request was re-routed to reduce cyber-abuse risk.") : nil
+            : notice.details
+        let words = StackPanel()
+        words.spacing = 2
+        words.children.append(ConversationStyle.text(notice.displayMessage, size: ConversationStyle.captionSize, tone: .secondary))
+        if let details, !details.allSatisfy(\.isWhitespace) {
+            words.children.append(ConversationStyle.text(details, size: ConversationStyle.captionSize, tone: .tertiary))
+        }
+        let mark = isReroute ? ConversationStyle.icon(ConversationStyle.Glyph.branch, size: 11)
+            : ConversationStyle.icon(ConversationStyle.Glyph.warning, size: 11, brush: ConversationStyle.orange.solid.brush)
+        mark.verticalAlignment = .top
+        mark.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
+        let row = Grid()
+        row.columnSpacing = 6
+        for width in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 1, gridUnitType: .star)] {
+            let column = ColumnDefinition()
+            column.width = width
+            row.columnDefinitions.append(column)
+        }
+        try? Grid.setColumn(words, 1)
+        row.children.append(mark)
+        row.children.append(words)
+        if let path = notice.path, !path.isEmpty { try? ToolTipService.setToolTip(row, path) }
+        try? AutomationProperties.setName(row, L10n.string("Notice"))
+        return row
+    }
+
     private static func rule() -> Border {
         let rule = Border()
         rule.height = 1

@@ -33,7 +33,7 @@ final class HomeWorkspace {
         terminal.windowHandle = window.handle
         sidePanel.onLeave = { [weak self] in self?.home.focus() }
         terminal.onLeave = { [weak self] in self?.home.focus() }
-        home.reply?.links = ConversationLinks(
+        var replyLinks = ConversationLinks(
             openTask: { [weak self] link, place in
                 if let self, let task = self.replyTask { self.openTask(link, in: place, from: task) }
             },
@@ -44,6 +44,8 @@ final class HomeWorkspace {
                 self.home.reply?.onClose()
                 self.window.startSuggestedTask(prompt, task)
             })
+        window.offerResults(in: &replyLinks, of: model)
+        home.reply?.links = replyLinks
         terminal.attachSelection = { [weak self] selection, title in
             guard let self else { return }
             TerminalSelectionText.attach(selection, from: title, to: self.model.composerDrafts.home)
@@ -101,6 +103,7 @@ final class HomeWorkspace {
                 if let task = beside?.session { self?.window.startSuggestedTask(prompt, task) }
             },
             pages: EmbeddedPageActions(draft: { [weak beside] in beside?.composer.add($0) }))
+        window.offerResults(in: &beside.timeline.links, of: model)
         beside.setPaused(isPaused)
         besides = beside
         return SidePanelTaskPane(model: model, conversation: beside, openTask: window.openTask)

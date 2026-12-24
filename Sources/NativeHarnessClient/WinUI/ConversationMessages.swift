@@ -4,10 +4,14 @@ import WinUI
 
 @MainActor
 enum ConversationMessages {
+    struct Sender {
+        let link: URL
+        let links: ConversationLinks
+    }
 
     static func sent(_ item: ConversationItem, text: String, images: [TranscriptImageAttachment],
                      edit: (@MainActor () -> Void)? = nil, more: [UIElement] = [],
-                     texts: FindableTexts? = nil) -> UIElement {
+                     texts: FindableTexts? = nil, sender: Sender? = nil) -> UIElement {
         if let notice = item.backgroundTaskNotice {
             let line = ConversationStyle.row([
                 ConversationStyle.icon(ConversationStyle.Glyph.gear, size: 12),
@@ -29,10 +33,14 @@ enum ConversationMessages {
             let label = ConversationStyle.row([
                 ConversationStyle.icon(ConversationStyle.Glyph.message, size: 11),
                 ConversationStyle.text(message.senderLabel, size: ConversationStyle.captionSize, tone: .secondary,
-                                       wraps: false)
+                                       selectable: sender == nil, wraps: false)
             ], spacing: 4)
-            label.margin = Thickness(left: 4, top: 2, right: 4, bottom: 2)
-            stack.children.append(label)
+            if let sender {
+                stack.children.append(senderButton(label, of: message, to: sender))
+            } else {
+                label.margin = Thickness(left: 4, top: 2, right: 4, bottom: 2)
+                stack.children.append(label)
+            }
             stack.children.append(received(text, clip: .sentMessage, texts: texts))
             for quote in message.quotes { stack.children.append(quoted(quote)) }
             try? AutomationProperties.setName(stack, message.senderLabel)
@@ -40,6 +48,16 @@ enum ConversationMessages {
         }
         return bubble(text, images: images, attachments: item.promptAttachments, clip: .sentMessage, label: nil,
                       accessibleName: L10n.string("You"), edit: edit, more: more, texts: texts)
+    }
+
+    private static func senderButton(_ label: UIElement, of message: TaskMessage, to sender: Sender) -> Button {
+        let (link, links) = (sender.link, sender.links)
+        let button = ConversationStyle.plainButton(label, name: message.senderLabel) { links.open(link) }
+        button.padding = Thickness(left: 4, top: 2, right: 4, bottom: 2)
+        try? ToolTipService.setToolTip(button, L10n.string("Open the task that sent this message"))
+        try? AutomationProperties.setHelpText(button, L10n.string("Opens the task that sent this message"))
+        button.contextFlyout = links.menu(for: link, text: message.senderName ?? "")
+        return button
     }
 
     static func scheduled(_ message: ConversationScheduledTaskMessage, texts: FindableTexts? = nil) -> UIElement {
