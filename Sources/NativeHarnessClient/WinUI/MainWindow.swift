@@ -1221,8 +1221,15 @@ final class MainWindow {
         detail.focus()
     }
 
+    private lazy var missingHost = MissingPaneGuest(L10n.string("This computer is no longer paired.")).view
+
     private func showRemoteTask(_ hostID: String, id: UUID) {
-        guard directory.model(for: hostID) != nil else { return }
+        guard directory.model(for: hostID) != nil else {
+            leaveRemote()
+            stopPicker()
+            leaveHome()
+            return showOther(missingHost)
+        }
         follow(.remoteTask(RemoteTaskRef(hostID: hostID, taskID: id)))
         guard splits.activeSplit == nil else { return showSplit() }
         guard let detail = hostDetail(hostID) else { return }
