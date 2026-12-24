@@ -170,7 +170,8 @@ jobs:
           exit $LASTEXITCODE
       # The Windows layer's own tests (Tests/YardletWindowsTests), built against the app (YARDLET_WINDOWS_TESTS in
       # Package.swift). The test program links the Windows App SDK's bootstrapper as the app does, so the bootstrapper
-      # goes beside it.
+      # goes beside it. There is no filter, as they are the only tests of that build: with one, swift test names every
+      # test it found on a command line, and Windows takes no more than 32,767 characters there.
       - name: Test the Windows layer
         shell: pwsh
         env:
@@ -180,7 +181,7 @@ jobs:
             Tee-Object -FilePath test-build.log
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Windows/scripts/place-bootstrapper.ps1 -Binaries (swift build --show-bin-path)
-          swift test --skip-build --force-resolved-versions --filter YardletWindowsTests 2>&1 | Tee-Object -FilePath test.log
+          swift test --skip-build --force-resolved-versions 2>&1 | Tee-Object -FilePath test.log
           exit $LASTEXITCODE
       - name: Report a failure
         if: failure()
