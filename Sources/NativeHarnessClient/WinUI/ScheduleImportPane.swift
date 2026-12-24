@@ -89,7 +89,7 @@ final class ScheduleImportPane {
             show(listing.claude, titled: L10n.string("Claude app"), of: listing)
             show(listing.codex, titled: L10n.string("Codex app"), of: listing)
         } else {
-            list.children.append(ImportListParts.empty(L10n.string("Loading…")))
+            list.children.append(ImportListParts.loading())
         }
         showState()
     }
@@ -135,8 +135,11 @@ final class ScheduleImportPane {
         for item in chosen where model.scheduledTasks.isImported(item.origin) { listing.imported.insert(item.id) }
         self.listing = listing
         selection = []
-        done.child = ImportListParts.text(L10n.format("Imported %lld.", Int64(count)) + " " + L10n.string(
+        let words = ImportListParts.text(L10n.format("Imported %lld.", Int64(count)) + " " + L10n.string(
             "To keep them from running twice, turn the originals off in the Claude app or the Codex app, or keep those apps closed. They run schedules only while they are open."))
+        words.fontSize = 12
+        let mark = ConversationStyle.icon(ConversationStyle.Glyph.error, size: 13, brush: ComposerParts.orange.brush)
+        done.child = ConversationStyle.marked(mark, words, spacing: 8)
         done.visibility = .visible
         log.write("schedule import: \(count) in")
         showList()
