@@ -29,6 +29,13 @@ func acceptsCommandSource() -> Bool {
     return SecCodeCheckValidity(peer, [], requirement) == errSecSuccess
 }
 
+extension FixedWidthInteger {
+    init(saturating value: Double) {
+        let whole = value.rounded(.towardZero)
+        self = Self(exactly: whole) ?? (whole > 0 ? .max : whole < 0 ? .min : 0)
+    }
+}
+
 struct HostArguments {
     var surfacePortName = ""
     var surfaceToken: [UInt8] = []

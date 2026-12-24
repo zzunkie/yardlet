@@ -6,7 +6,9 @@ final class WholeNumberLintTests: XCTestCase {
     private static let trappingConversions = [
         #"doubleValue\??\.(?:flatMap|map)\s*\{\s*U?Int(?:8|16|32|64)?\(\$0"#,
         #"\.number\((?:let )?(\w+)\)\??\s*:\s*(?:return )?U?Int(?:8|16|32|64)?\(\1\b"#,
-        #"<=\s*Double\(U?Int(?:64)?\.max\)"#
+        #"<=\s*Double\(U?Int(?:64)?\.max\)"#,
+        #"\bU?Int(?:8|16|32|64)?\(number\("#,
+        #"\bU?Int(?:8|16|32)\(\w+\??\["\w+"\] as\? Int\b"#
     ].map { try! NSRegularExpression(pattern: $0) }
 
     private static func convertsUnchecked(_ text: String) -> Bool {
@@ -32,6 +34,10 @@ final class WholeNumberLintTests: XCTestCase {
         XCTAssertTrue(Self.convertsUnchecked("case let .number(number)?: Int(number)"))
         XCTAssertTrue(Self.convertsUnchecked("case .number(let number)?: Int(number)"))
         XCTAssertTrue(Self.convertsUnchecked("number <= Double(UInt64.max)"))
+        XCTAssertTrue(Self.convertsUnchecked(#"Int32(number(input["x"]).rounded())"#))
+        XCTAssertTrue(Self.convertsUnchecked(#"UInt32(input["modifiers"] as? Int ?? 0)"#))
+        XCTAssertFalse(Self.convertsUnchecked(#"Int32(saturating: number(input["x"]).rounded())"#))
+        XCTAssertFalse(Self.convertsUnchecked(#"UInt32(clamping: input["modifiers"] as? Int ?? 0)"#))
         XCTAssertFalse(Self.convertsUnchecked("value?.doubleValue.map { Int64(saturating: $0) }"))
         XCTAssertFalse(Self.convertsUnchecked("case let .number(number)?: Int(exactly: number)"))
         XCTAssertFalse(Self.convertsUnchecked("case let .number(number)? where abs(number) < 9.0e15: Int(number)"))

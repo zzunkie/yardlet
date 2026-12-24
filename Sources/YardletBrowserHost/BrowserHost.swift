@@ -71,6 +71,7 @@ final class BrowserHost {
     private func perform(_ command: [String: Any]) {
         guard let (name, value) = command.first, let fields = value as? [String: Any] else { return }
         let tab = fields["tab"] as? Int ?? -1
+        guard Int32(exactly: tab) != nil else { return }
 #if DEBUG
         if !arguments.accessibilityRecordPath.isEmpty, name != "mouse" || (fields["input"] as? [String: Any])?["kind"] as? String != "move" {
             var detail = ""
@@ -182,25 +183,25 @@ final class BrowserHost {
             let buttons = ["left": 0, "middle": 1, "right": 2]
             yardlet_cef_send_mouse(
                 Int32(tab), Int32(kinds[input["kind"] as? String ?? ""] ?? 0),
-                Int32(number(input["x"]).rounded()), Int32(number(input["y"]).rounded()),
-                Int32(buttons[input["button"] as? String ?? ""] ?? 0), Int32(input["clickCount"] as? Int ?? 1),
-                UInt32(input["modifiers"] as? Int ?? 0)
+                Int32(saturating: number(input["x"]).rounded()), Int32(saturating: number(input["y"]).rounded()),
+                Int32(buttons[input["button"] as? String ?? ""] ?? 0), Int32(clamping: input["clickCount"] as? Int ?? 1),
+                UInt32(clamping: input["modifiers"] as? Int ?? 0)
             )
         case "wheel":
             guard let input = fields["input"] as? [String: Any] else { return }
             yardlet_cef_send_wheel(
-                Int32(tab), Int32(number(input["x"]).rounded()), Int32(number(input["y"]).rounded()),
-                Int32(number(input["deltaX"]).rounded()), Int32(number(input["deltaY"]).rounded()),
-                UInt32(input["modifiers"] as? Int ?? 0)
+                Int32(tab), Int32(saturating: number(input["x"]).rounded()), Int32(saturating: number(input["y"]).rounded()),
+                Int32(saturating: number(input["deltaX"]).rounded()), Int32(saturating: number(input["deltaY"]).rounded()),
+                UInt32(clamping: input["modifiers"] as? Int ?? 0)
             )
         case "key":
             guard let input = fields["input"] as? [String: Any] else { return }
             let kinds = ["rawDown": 0, "up": 2, "character": 3]
             yardlet_cef_send_key(
                 Int32(tab), Int32(kinds[input["kind"] as? String ?? ""] ?? 0),
-                UInt32(input["modifiers"] as? Int ?? 0), Int32(input["windowsKeyCode"] as? Int ?? 0),
-                Int32(input["nativeKeyCode"] as? Int ?? 0), (input["isSystemKey"] as? Bool ?? false) ? 1 : 0,
-                UInt16(input["character"] as? Int ?? 0), UInt16(input["unmodifiedCharacter"] as? Int ?? 0)
+                UInt32(clamping: input["modifiers"] as? Int ?? 0), Int32(clamping: input["windowsKeyCode"] as? Int ?? 0),
+                Int32(clamping: input["nativeKeyCode"] as? Int ?? 0), (input["isSystemKey"] as? Bool ?? false) ? 1 : 0,
+                UInt16(clamping: input["character"] as? Int ?? 0), UInt16(clamping: input["unmodifiedCharacter"] as? Int ?? 0)
             )
         case "composition":
             guard let composition = fields["composition"] as? [String: Any] else { return }
@@ -223,25 +224,25 @@ final class BrowserHost {
             let files = (input["files"] as? [String]) ?? []
             withCStringArray(files) { pointers in
                 yardlet_cef_drag(Int32(tab), Int32(phases[input["phase"] as? String ?? ""] ?? 2),
-                                 Int32(number(input["x"]).rounded()), Int32(number(input["y"]).rounded()),
-                                 pointers, Int32(files.count), UInt32(input["operations"] as? Int ?? 1),
-                                 UInt32(input["modifiers"] as? Int ?? 0))
+                                 Int32(saturating: number(input["x"]).rounded()), Int32(saturating: number(input["y"]).rounded()),
+                                 pointers, Int32(files.count), UInt32(clamping: input["operations"] as? Int ?? 1),
+                                 UInt32(clamping: input["modifiers"] as? Int ?? 0))
             }
         case "javaScriptDialogResult":
 #if DEBUG
             HostLog.write("javaScriptDialogResult id=\(fields["dialog"] ?? "") accepted=\(fields["accepted"] ?? "")")
 #endif
-            yardlet_cef_jsdialog_result(Int32(fields["dialog"] as? Int ?? -1), (fields["accepted"] as? Bool ?? false) ? 1 : 0,
+            yardlet_cef_jsdialog_result(identifier(fields["dialog"]), (fields["accepted"] as? Bool ?? false) ? 1 : 0,
                                         fields["text"] as? String ?? "")
         case "fileDialogResult":
-            let dialog = Int32(fields["dialog"] as? Int ?? -1)
+            let dialog = identifier(fields["dialog"])
             if let paths = fields["paths"] as? [String] {
                 withCStringArray(paths) { yardlet_cef_file_dialog_result(dialog, $0, Int32(paths.count)) }
             } else {
                 yardlet_cef_file_dialog_result(dialog, nil, -1)
             }
         case "cancelDownload":
-            yardlet_cef_cancel_download(Int32(fields["download"] as? Int ?? -1))
+            yardlet_cef_cancel_download(identifier(fields["download"]))
         case "refuseDownloads":
             if fields["isRefused"] as? Bool == true { refusedDownloadTabs.insert(tab) } else { refusedDownloadTabs.remove(tab) }
         case "drivenByAgent":
@@ -296,7 +297,7 @@ final class BrowserHost {
             guard let url = fields["url"] as? String else { return }
             yardlet_cef_save_url(Int32(tab), url)
         case "contextMenuResult":
-            yardlet_cef_context_menu_result(Int32(fields["menu"] as? Int ?? -1), Int32(fields["commandID"] as? Int ?? -1))
+            yardlet_cef_context_menu_result(identifier(fields["menu"]), identifier(fields["commandID"]))
         case "devTools":
             guard let message = fields["message"] as? String else { return }
             if waitingTabs[tab] != nil {
@@ -353,8 +354,8 @@ final class BrowserHost {
                 CGRect(x: number($0["x"]), y: number($0["y"]), width: number($0["width"]), height: number($0["height"]))
             }
             guard openTabs.contains(tab), waitingTabs[tab] == nil,
-                  yardlet_cef_show_dev_tools(Int32(tab), inspect == nil ? 0 : 1, Int32(number(inspect?["x"])),
-                                             Int32(number(inspect?["y"]))) == 1 else {
+                  yardlet_cef_show_dev_tools(Int32(tab), inspect == nil ? 0 : 1, Int32(saturating: number(inspect?["x"])),
+                                             Int32(saturating: number(inspect?["y"]))) == 1 else {
                 return send(["devToolsWindow": ["tab": tab, "isOpen": false]])
             }
             HostLog.write("devtools shown tab=\(tab) inspect=\(inspect != nil)")
@@ -371,16 +372,16 @@ final class BrowserHost {
     }
 
     private func frameRate(_ viewport: [String: Any]) -> Int32 {
-        let requested = Int32(number(viewport["framesPerSecond"], default: Double(arguments.frameRate)))
+        let requested = Int32(saturating: number(viewport["framesPerSecond"], default: Double(arguments.frameRate)))
         return min(240, max(1, requested))
     }
 
     private func performComposition(tab: Int32, _ composition: [String: Any]) {
         guard let (kind, value) = composition.first, let fields = value as? [String: Any] else { return }
         func range(_ value: Any?) -> (Int32, Int32) {
-            guard let range = value as? [String: Any] else { return (-1, -1) }
-            let location = range["location"] as? Int ?? 0
-            return (Int32(location), Int32(location + (range["length"] as? Int ?? 0)))
+            guard let range = value as? [String: Any], let location = Int32(exactly: range["location"] as? Int ?? 0),
+                  let length = Int32(exactly: range["length"] as? Int ?? 0) else { return (-1, -1) }
+            return (location, Int32(clamping: Int(location) + Int(length)))
         }
         switch kind {
         case "set":
@@ -397,7 +398,7 @@ final class BrowserHost {
         case "commit":
             let replacement = range(fields["replacement"])
             yardlet_cef_ime_commit_text(tab, fields["text"] as? String ?? "", replacement.0, replacement.1,
-                                        Int32(fields["relativeCursor"] as? Int ?? 0))
+                                        Int32(clamping: fields["relativeCursor"] as? Int ?? 0))
         case "finish":
             yardlet_cef_ime_finish_composing_text(tab, (fields["keepSelection"] as? Bool ?? false) ? 1 : 0)
         case "cancel":
@@ -524,7 +525,8 @@ final class BrowserHost {
             return YardletCEFCookie(name: c(name), value: c(value), domain: c(domain), path: c(cookie["path"] as? String ?? "/"),
                                     secure: cookie["secure"] as? Bool == true ? 1 : 0,
                                     httponly: cookie["httpOnly"] as? Bool == true ? 1 : 0,
-                                    same_site: Int32(cookie["sameSite"] as? Int ?? 0), priority: Int32(cookie["priority"] as? Int ?? 0),
+                                    same_site: Int32(clamping: cookie["sameSite"] as? Int ?? 0),
+                                    priority: Int32(clamping: cookie["priority"] as? Int ?? 0),
                                     has_expires: expires == nil ? 0 : 1, expires: expires ?? 0)
         }
         return siteStrings.withUnsafeBufferPointer { siteList in
@@ -1074,6 +1076,10 @@ final class BrowserHost {
 
     private func number(_ value: Any?, default fallback: Double = 0) -> Double {
         (value as? NSNumber)?.doubleValue ?? fallback
+    }
+
+    private func identifier(_ value: Any?) -> Int32 {
+        (value as? Int).flatMap { Int32(exactly: $0) } ?? -1
     }
 
     static func cursorName(_ type: Int32) -> String {
