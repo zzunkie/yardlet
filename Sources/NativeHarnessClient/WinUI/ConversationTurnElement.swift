@@ -552,8 +552,7 @@ final class ConversationTurnElement {
         case let .error(error):
             let harness = context.harness, canRetry = isTurnOutcome && turn.actions.canRetry
             var row: SignInRow?
-            if isTurnOutcome, let signIn = context.signIn, ProviderSignIn.asksToSignIn(error.message),
-               !ProviderSignIn.needsSubscriptionPayment(error.message, harness: context.harness) {
+            if isTurnOutcome, let signIn = context.signIn, SignInRow.isOffered(for: error.message, harness: harness) {
                 let kept = signInRow ?? SignInRow(signIn: signIn.signIn, taskID: signIn.taskID)
                 signInRow = kept
                 kept.show(context.harness)

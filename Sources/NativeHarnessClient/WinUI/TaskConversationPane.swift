@@ -20,6 +20,7 @@ final class TaskConversationPane {
     private let place: TaskComposer.Place
     let backgroundTasks: BackgroundTasksTray
     private lazy var covered = CoveredColumn(in: view, under: [timeline.view])
+    private let errorCard: TaskErrorCard
     private let providerLines = ProviderNoticeLines()
     private var reads = 0
     private let pace = RedrawPace()
@@ -39,6 +40,7 @@ final class TaskConversationPane {
         self.signIn = signIn
         timeline = ConversationTimeline(answersFromComposer: true, fadesTop: place == .task)
         composer = TaskComposer(model: model, log: log, place: place)
+        errorCard = TaskErrorCard(signIn: signIn, log: log)
         placeParts()
         connectTimeline()
         connectComposer()
@@ -84,6 +86,7 @@ final class TaskConversationPane {
         }
         view.children.append(timeline.view)
         let aboveComposer = StackPanel()
+        aboveComposer.children.append(errorCard.view)
         aboveComposer.children.append(composer.editBanner)
         aboveComposer.children.append(composer.noticeView)
         WindowsTheme.conversationColumn(providerLines.view, inset: 15, top: 8)
@@ -117,10 +120,14 @@ final class TaskConversationPane {
             guard let self, let session = self.session else { return }
             Task { await self.model.loadMoreCodexItems(for: session, turnID: turnID) }
         }
-        timeline.showHarnessSettings = { [weak self] in
-            guard let self, let id = self.session?.id else { return }
-            self.window.actions()?.showHarnessSettings(id)
-        }
+        timeline.showHarnessSettings = { [weak self] in self?.showHarnessSettings() }
+        errorCard.showHarnessSettings = { [weak self] in self?.showHarnessSettings() }
+        errorCard.onLoseKeyboard = { [weak self] in self?.composer.focus() }
+    }
+
+    private func showHarnessSettings() {
+        guard let id = session?.id else { return }
+        window.actions()?.showHarnessSettings(id)
     }
 
     private func connectComposer() {
@@ -148,6 +155,7 @@ final class TaskConversationPane {
         reads += 1
         drawnSessionID = nil
         composer.show(nil)
+        errorCard.show(nil)
         providerLines.show(nil)
         timeline.show(nil, conversationID: nil, placeholder: nil)
     }
@@ -157,10 +165,11 @@ final class TaskConversationPane {
         let read = reads
         let (session, presentation, error, loading, hasTasks, notices, forks, wanted,
              startsTurns, retries) = withObservationTracking {
-            let session = session
-            return (session, session.map(conversations.presentation(of:)), session.flatMap { model.errorBySessionID[$0.id] },
+            let session = session, notices = session.flatMap { model.providerNotices(for: $0) }
+            return (session, session.map(conversations.presentation(of:)),
+                    session.flatMap { TaskErrorCard.Reading(of: $0, in: model, notices: notices) },
                     session.map { model.isReadingSavedConversation($0.id) } ?? false,
-                    !model.store.sessions.isEmpty, session.flatMap { model.providerNotices(for: $0) },
+                    !model.store.sessions.isEmpty, notices,
                     session.map { model.canBranch($0) } ?? false,
                     place == .sideChat ? nil : session.flatMap { model.conversationPlaceRequests[$0.id] },
                     session.map { conversations.startsCodexTurns(in: $0) } ?? false,
@@ -183,7 +192,8 @@ final class TaskConversationPane {
             }
             onDraw(session)
         }
-        let placeholder = session != nil ? (error ?? (loading ? L10n.string("Loading…") : nil)) : hasTasks ? L10n.string("Choose a task") : L10n.string("No tasks")
+        let placeholder = session != nil ? (loading ? L10n.string("Loading…") : nil)
+            : L10n.string(hasTasks ? "Choose a task" : "No tasks")
         timeline.workspaceURL = session?.workspaceURL
         timeline.connectorViews = session.flatMap { model.connectorViewHost(for: $0.id) }
         if forks != (timeline.fork != nil) {
@@ -191,6 +201,7 @@ final class TaskConversationPane {
             timeline.fork = forks ? fork : nil
         }
         timeline.notices = notices
+        errorCard.show(error, notices: notices)
         providerLines.show(notices)
         timeline.startsTurns = startsTurns
         timeline.offersRetry = retries

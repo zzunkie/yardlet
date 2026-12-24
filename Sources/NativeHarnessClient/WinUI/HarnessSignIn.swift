@@ -241,6 +241,10 @@ final class SignInRow {
         view.children.append(ConversationStyle.row([button, other], spacing: 8))
     }
 
+    static func isOffered(for message: String, harness: HarnessKind) -> Bool {
+        ProviderSignIn.asksToSignIn(message) && !ProviderSignIn.needsSubscriptionPayment(message, harness: harness)
+    }
+
     func place(in panel: StackPanel, insteadOf alternative: UIElement? = nil) {
         if let host {
             var index: UInt32 = 0

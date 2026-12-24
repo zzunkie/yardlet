@@ -6,6 +6,13 @@ extension AppModel {
         UsageResetContext(store: connections, runtimeSelections: runtimeSelections)
     }
 
+    func errorNotice(for session: SessionRecord) -> String? {
+        errorBySessionID[session.id].flatMap { error in
+            TaskErrorNotice.message(error, harness: session.harness, entries: transcriptBySessionID[session.id] ?? [],
+                                    codexTaskState: codexPresentationBySessionID[session.id])
+        }
+    }
+
     func providerNotices(for session: SessionRecord) -> TaskProviderNotices? {
         let resumedAfterRestart = restartResumeNoticeSessionIDs.contains(session.id)
         let reconnecting = connectionResumes[session.id]?.isWaiting == true

@@ -19,11 +19,7 @@ extension AppModelRemoteBridge {
             notices.accountName = model.accountChoice(harness: session.harness, connection: TaskAccountSwitch.binding(for: connection)).title
             notices.accountMoveInTurn = AppModel.isWorking(session)
         }
-        if let error = model.errorBySessionID[session.id], let shown = TaskErrorNotice.message(
-            error, harness: session.harness, entries: model.transcriptBySessionID[session.id] ?? [],
-            codexTaskState: model.codexPresentationBySessionID[session.id]) {
-            notices.error = RemoteText.short(shown, RemoteText.errorLimit)
-        }
+        if let error = model.errorNotice(for: session) { notices.error = RemoteText.short(error, RemoteText.errorLimit) }
         return notices == RemoteTaskNotices() ? nil : notices
     }
 }

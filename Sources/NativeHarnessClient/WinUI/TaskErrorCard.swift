@@ -1,0 +1,70 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class TaskErrorCard {
+    struct Reading: Equatable {
+        let taskID: SessionRecord.ID
+        let harness: HarnessKind
+        let message: String
+        var otherAccount: String?
+    }
+
+    let view = Border()
+    var showHarnessSettings: @MainActor () -> Void = {}
+    var onLoseKeyboard: @MainActor () -> Void = {}
+    private let signIn: HarnessSignIn
+    private let log: QAEventLog
+    private var shown: Reading?
+    private var notices: TaskProviderNotices?
+    private var signInRow: SignInRow?
+    private var hasKeyboard = false
+
+    init(signIn: HarnessSignIn, log: QAEventLog) {
+        self.signIn = signIn
+        self.log = log
+        view.visibility = .collapsed
+        WindowsTheme.conversationColumn(view, top: 8)
+        view.gotFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = true }
+        view.lostFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = false }
+    }
+
+    func show(_ reading: Reading?, notices: TaskProviderNotices? = nil) {
+        self.notices = notices
+        guard reading != shown else { return }
+        let hadKeyboard = hasKeyboard
+        if shown?.message != reading?.message { log.write("task error: \(reading == nil ? "gone" : "shown")") }
+        shown = reading
+        signInRow = reading.flatMap(signInRow)
+        view.child = reading.map(card)
+        view.visibility = reading == nil ? .collapsed : .visible
+        if hadKeyboard { onLoseKeyboard() }
+    }
+
+    private func signInRow(for reading: Reading) -> SignInRow? {
+        guard SignInRow.isOffered(for: reading.message, harness: reading.harness) else { return nil }
+        let row = SignInRow(signIn: signIn, taskID: reading.taskID)
+        row.show(reading.harness)
+        return row
+    }
+
+    private func card(_ reading: Reading) -> UIElement {
+        let continueElsewhere: @MainActor () -> Void = { [weak self] in
+            self?.notices?.paymentRecovery(for: reading.message, harness: reading.harness)?.resume()
+        }
+        return ConversationMessages.errorCard(
+            ConversationTurnError(title: nil, message: reading.message, isRecoverable: true), harness: reading.harness,
+            retry: nil, showHarnessSettings: { [weak self] in self?.showHarnessSettings() }, signIn: signInRow,
+            continueElsewhere: reading.otherAccount == nil ? nil : continueElsewhere)
+    }
+}
+
+extension TaskErrorCard.Reading {
+    @MainActor
+    init?(of session: SessionRecord, in model: AppModel, notices: TaskProviderNotices?) {
+        guard let message = model.errorNotice(for: session) else { return nil }
+        self.init(taskID: session.id, harness: session.harness, message: message,
+                  otherAccount: notices?.paymentRecovery(for: message, harness: session.harness)?.name)
+    }
+}
