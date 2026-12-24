@@ -6,7 +6,7 @@ import WinUI
 
 @MainActor
 final class TerminalGridView {
-    private struct Cell: Equatable {
+    struct Cell: Equatable {
         var width: Double
         var height: Double
         var hangulSpacing: Int32
@@ -20,15 +20,18 @@ final class TerminalGridView {
     private static let padding = Thickness(left: 12, top: 6, right: 12, bottom: 8)
     private static let frame: Duration = .milliseconds(16)
     private static let wheelLines = 3.0
+    private static let edgePause: Duration = .milliseconds(50)
 
     let view = Grid()
     let session: NativeTerminalSession
     var windowHandle: @MainActor () -> UInt64 = { 0 }
     var openLink: @MainActor (URL) -> Void = { _ in }
+    var canOpenLink: @MainActor (URL) -> Bool = { _ in true }
     var attachSelection: (@MainActor (String) -> Void)?
     private let screen = Grid()
     private let lines = StackPanel()
     private let marks = Grid()
+    let links = TerminalLinkMarks()
     private let cursor = Border()
     private let cursorText = TextBlock()
     private let composing = Border()
@@ -36,10 +39,10 @@ final class TerminalGridView {
     private let input = TextBox()
     private let thumb = Border()
     private var fontSize: Double { CodeFont.shared.size(12) }
-    private var cell: Cell?
+    private(set) var cell: Cell?
     private var rows: [Row] = []
     private var visibleRows = 24
-    private var top = 0
+    private(set) var top = 0
     private var followsEnd = true
     private var isDrawPending = false
     private var isFocused = false
@@ -48,6 +51,11 @@ final class TerminalGridView {
     private var selection: TerminalSelection?
     private var isSelecting = false
     private var pressedButton: Int?
+    private var clicks = RemotePageClicks()
+    private var dragPoint: WindowsFoundation.Point?
+    private var edgeScroll: Task<Void, Never>?
+    private var pointed: (row: Int, column: Int)?
+    private var findsLinks = false
     private var wheel = 0.0
     private var thumbDrag: (y: Double, top: Int)?
 
@@ -56,7 +64,7 @@ final class TerminalGridView {
         view.background = TerminalColors.background.brush
         screen.margin = Self.padding
         screen.isHitTestVisible = false
-        for layer in [lines, marks] as [FrameworkElement] {
+        for layer in [lines, marks, links.view] as [FrameworkElement] {
             layer.horizontalAlignment = .stretch
             layer.verticalAlignment = .top
             screen.children.append(layer)
@@ -93,10 +101,15 @@ final class TerminalGridView {
                                      copy: { _ = ConversationStyle.copy($0) }))
         fit()
         setNeedsDraw()
+        #if DEBUG
+        QATerminalPointer.start(on: self)
+        #endif
     }
 
     func detach() {
         focusesWhenLoaded = false
+        isSelecting = false
+        pointerLeft()
         session.hide(from: self)
     }
 
@@ -177,8 +190,12 @@ final class TerminalGridView {
         input.gotFocus.addHandler { [weak self] _, _ in self?.focusChanged(true) }
         input.lostFocus.addHandler { [weak self] _, _ in self?.focusChanged(false) }
         input.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, self.press(args.key.rawValue) else { return }
-            args.handled = true
+            guard let self, let args else { return }
+            if args.key == .control { self.followLink(true) }
+            if self.press(args.key.rawValue) { args.handled = true }
+        }
+        input.previewKeyUp.addHandler { [weak self] _, args in
+            if args?.key == .control { self?.followLink(false) }
         }
         input.textCompositionStarted.addHandler { [weak self] _, args in
             guard let args else { return }
@@ -255,7 +272,7 @@ final class TerminalGridView {
         }
     }
 
-    private var selectedText: String? {
+    var selectedText: String? {
         guard let selection, !selection.isEmpty else { return nil }
         let text = selection.text { terminal.getScrollInvariantLine(row: $0) }
         return text.isEmpty ? nil : text
@@ -376,8 +393,9 @@ final class TerminalGridView {
     private func draw() {
         guard let cell else { return }
         let terminal = terminal
-        let last = lastTop, shown = min(terminal.rows, visibleRows)
+        let last = lastTop, shown = min(terminal.rows, visibleRows), before = top
         top = followsEnd ? last : min(max(top, firstRow), last)
+        var hasChanged = top != before
         while rows.count < shown {
             let row = Grid()
             row.height = cell.height
@@ -392,10 +410,12 @@ final class TerminalGridView {
             let content = TerminalRowContent(line: terminal.getScrollInvariantLine(row: top + index), columns: terminal.cols,
                                              character: terminal.getCharacter(for:))
             guard content != rows[index].content else { continue }
+            hasChanged = true
             rows[index].content = content
             fill(rows[index].view, with: content, cell: cell)
         }
         drawSelection(cell)
+        if hasChanged, !links.spans.isEmpty { showLink() }
         drawCursor(cell)
         drawThumb()
     }
@@ -536,11 +556,12 @@ final class TerminalGridView {
             self.pointerPressed(at: point.position, isLeft: properties?.isLeftButtonPressed == true)
         }
         view.pointerMoved.addHandler { [weak self] _, args in
-            guard let self, let args, self.isSelecting || self.pressedButton != nil,
-                  let point = try? args.getCurrentPoint(self.screen) else { return }
+            guard let self, let args, let point = try? args.getCurrentPoint(self.screen) else { return }
+            guard self.isSelecting || self.pressedButton != nil else { return self.pointerMoved(to: point.position) }
             self.pointerDragged(to: point.position)
             args.handled = true
         }
+        view.pointerExited.addHandler { [weak self] _, _ in self?.pointerLeft() }
         view.pointerReleased.addHandler { [weak self] _, args in
             guard let self, let args, let point = try? args.getCurrentPoint(self.screen) else { return }
             _ = try? self.view.releasePointerCapture(args.pointer)
@@ -549,11 +570,6 @@ final class TerminalGridView {
         view.pointerCaptureLost.addHandler { [weak self] _, _ in
             self?.isSelecting = false
             self?.pressedButton = nil
-        }
-        view.doubleTapped.addHandler { [weak self] _, args in
-            guard let self, let args, !self.reportsMouse, let point = try? args.getPosition(self.screen) else { return }
-            self.selectWord(at: point)
-            args.handled = true
         }
         view.pointerWheelChanged.addHandler { [weak self] _, args in
             guard let self, let args, let point = try? args.getCurrentPoint(self.screen), !TaskKeys.isControlDown else { return }
@@ -572,14 +588,15 @@ final class TerminalGridView {
                                  terminal.cols - (roundsColumn ? 0 : 1)))
     }
 
-    private func report(_ button: Int, release: Bool = false, moved: Bool = false, at place: TerminalSelection.Place) {
+    private func report(_ button: Int, release: Bool = false, moved: Bool = false, takesOver: Bool = true,
+                        at place: TerminalSelection.Place) {
         let flags = terminal.encodeButton(button: button, release: release, shift: TaskKeys.isShiftDown, meta: TaskKeys.isAltDown,
                                           control: TaskKeys.isControlDown)
         let row = place.row - endTop
-        session.point { $0.sendEvent(buttonFlags: flags + (moved ? 32 : 0), x: place.column, y: row) }
+        session.point(takesOver: takesOver) { $0.sendEvent(buttonFlags: flags + (moved ? 32 : 0), x: place.column, y: row) }
     }
 
-    private func pointerPressed(at point: WindowsFoundation.Point, isLeft: Bool) {
+    func pointerPressed(at point: WindowsFoundation.Point, isLeft: Bool) {
         guard let place = cell(at: point) else { return }
         if isLeft, TaskKeys.isControlDown, let url = link(at: place) { return openLink(url) }
         if reportsMouse {
@@ -588,39 +605,113 @@ final class TerminalGridView {
         }
         guard isLeft, let edge = cell(at: point, roundsColumn: true) else { return }
         isSelecting = true
-        if TaskKeys.isShiftDown, var selection {
-            selection.extend(to: edge)
-            self.selection = selection
-        } else {
-            selection = TerminalSelection(at: edge)
+        switch clicks.count(x: Double(point.x), y: Double(point.y), within: TerminalPointer.doubleClickTime) {
+        case 1 where TaskKeys.isShiftDown && selection != nil: extendSelection(to: point)
+        case 1: selection = TerminalSelection(at: edge)
+        case 2: selection = word(at: place)
+        default: selection = .line(place.row, width: terminal.cols)
         }
         setNeedsDraw()
     }
 
-    private func pointerDragged(to point: WindowsFoundation.Point) {
+    func pointerDragged(to point: WindowsFoundation.Point) {
         if let pressedButton {
-            guard terminal.mouseMode == .buttonEventTracking || terminal.mouseMode == .anyEvent, let place = cell(at: point)
-            else { return }
+            guard terminal.mouseMode == .buttonEventTracking || terminal.mouseMode == .anyEvent, let place = cell(at: point),
+                  points(at: place) else { return }
             return report(pressedButton, moved: true, at: place)
         }
-        guard let cell, let edge = self.cell(at: point, roundsColumn: true) else { return }
-        if point.y < 0 { scroll(by: -1) } else if Double(point.y) > Double(rows.count) * cell.height { scroll(by: 1) }
-        selection?.extend(to: edge)
+        dragPoint = point
+        extendSelection(to: point)
+        guard edgeScroll == nil, edgeStep != 0 else { return }
+        edgeScroll = Task { [weak self] in
+            while let self, self.scrollPastEdge() { try? await Task.sleep(for: Self.edgePause) }
+            self?.edgeScroll = nil
+        }
+    }
+
+    private var edgeStep: Int {
+        guard isSelecting, let cell, let dragPoint else { return 0 }
+        return TerminalSelection.scrollStep(y: Double(dragPoint.y), height: Double(rows.count) * cell.height,
+                                            cell: cell.height, page: rows.count)
+    }
+
+    private func scrollPastEdge() -> Bool {
+        let step = edgeStep
+        guard step != 0, let dragPoint else { return false }
+        guard step < 0 ? top > firstRow : top < lastTop else { return true }
+        scroll(by: step)
+        extendSelection(to: dragPoint)
+        return true
+    }
+
+    private func extendSelection(to point: WindowsFoundation.Point) {
+        guard var next = selection, let edge = cell(at: point, roundsColumn: true), let place = cell(at: point) else { return }
+        switch next.unit {
+        case .character: next.extend(to: edge)
+        case .word: next.extend(over: word(at: place).range)
+        case .line: next.extend(over: TerminalSelection.line(place.row, width: terminal.cols).range)
+        }
+        guard next != selection else { return }
+        selection = next
         setNeedsDraw()
     }
 
-    private func pointerReleased(at point: WindowsFoundation.Point) {
+    func pointerMoved(to point: WindowsFoundation.Point) {
+        if !links.spans.isEmpty { TerminalPointer.showHand() }
+        guard !rows.isEmpty, let place = cell(at: point) else { return }
+        let isNew = points(at: place), findsLinks = TaskKeys.isControlDown
+        guard isNew || findsLinks != self.findsLinks else { return }
+        self.findsLinks = findsLinks
+        showLink()
+        guard isNew, session.isRunning, reportsMouse, terminal.mouseMode.sendMotionEvent(),
+              (0..<terminal.rows).contains(place.row - endTop) else { return }
+        report(0, release: true, moved: true, takesOver: false, at: place)
+    }
+
+    private func points(at place: TerminalSelection.Place) -> Bool {
+        let next = (row: place.row - top, column: place.column)
+        if let pointed, pointed == next { return false }
+        pointed = next
+        return true
+    }
+
+    private func pointerLeft() {
+        pointed = nil
+        showLink()
+    }
+
+    func followLink(_ isOn: Bool) {
+        guard isOn != findsLinks else { return }
+        findsLinks = isOn
+        showLink()
+    }
+
+    private func showLink() {
+        guard let cell, findsLinks || !links.spans.isEmpty else { return }
+        let had = !links.spans.isEmpty
+        links.show(linkUnderPointer(), top: top, rows: rows.count, cell: (cell.width, cell.height))
+        if pointed != nil, had || !links.spans.isEmpty { TerminalPointer.showHand(!links.spans.isEmpty) }
+    }
+
+    private func linkUnderPointer() -> [TerminalLinkSpan] {
+        guard findsLinks, let pointed else { return [] }
+        let place = TerminalSelection.Place(row: top + pointed.row, column: pointed.column)
+        guard let link = linkText(at: place), let url = URL(string: link), canOpenLink(url) else { return [] }
+        return TerminalLinkSpan.spans(of: link, at: place, columns: terminal.cols, line: terminal.getScrollInvariantLine(row:),
+                                      character: terminal.getCharacter(for:))
+    }
+
+    func pointerReleased(at point: WindowsFoundation.Point) {
         if let pressedButton, let place = cell(at: point) { report(pressedButton, release: true, at: place) }
         pressedButton = nil
         isSelecting = false
+        dragPoint = nil
         if selection?.isEmpty == true { selection = nil }
     }
 
-    private func selectWord(at point: WindowsFoundation.Point) {
-        guard let place = cell(at: point) else { return }
-        selection = TerminalSelection.word(at: place, in: terminal.getScrollInvariantLine(row: place.row),
-                                           character: terminal.getCharacter(for:))
-        setNeedsDraw()
+    private func word(at place: TerminalSelection.Place) -> TerminalSelection {
+        TerminalSelection.word(at: place, in: terminal.getScrollInvariantLine(row: place.row),
+                               character: terminal.getCharacter(for:))
     }
 
     private func wheelTurned(_ delta: Double, at point: WindowsFoundation.Point) {
@@ -640,8 +731,9 @@ final class TerminalGridView {
         }
     }
 
-    private func link(at place: TerminalSelection.Place) -> URL? {
-        let position = Position(col: place.column, row: place.row - firstRow)
-        return terminal.link(at: .buffer(position), mode: .explicitAndImplicit).flatMap(URL.init(string:))
+    private func link(at place: TerminalSelection.Place) -> URL? { linkText(at: place).flatMap(URL.init(string:)) }
+
+    private func linkText(at place: TerminalSelection.Place) -> String? {
+        terminal.link(at: .buffer(Position(col: place.column, row: place.row - firstRow)), mode: .explicitAndImplicit)
     }
 }

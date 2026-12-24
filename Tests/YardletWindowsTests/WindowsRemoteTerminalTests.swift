@@ -140,6 +140,12 @@ final class WindowsRemoteTerminalTests: XCTestCase {
         session.markRemoteOrigin()
         XCTAssertFalse(session.opens(program))
         XCTAssertTrue(session.opens(page))
+        let file = try XCTUnwrap(URL(string: "file:///C:/work/a.txt"))
+        XCTAssertTrue(session.leads(to: page))
+        XCTAssertFalse(session.leads(to: file))
+        session.onOpenLink = { _ in }
+        XCTAssertTrue(session.leads(to: file))
+        XCTAssertFalse(session.leads(to: program))
     }
 
     func testAnExitCodeReadsAsAWaitStatus() {

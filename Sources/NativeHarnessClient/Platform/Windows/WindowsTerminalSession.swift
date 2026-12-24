@@ -122,6 +122,10 @@ final class NativeTerminalSession: NativeSurfaceResource {
         }
     }
 
+    func leads(to link: URL) -> Bool {
+        opens(link) && (onOpenLink != nil || ConversationLinkPolicy.externalURL(link) != nil)
+    }
+
     func open(_ link: URL, elsewhere: @MainActor (URL) -> Void) {
         guard opens(link) else {
             actionError = L10n.string("This link is not supported in a remote terminal.")
@@ -197,8 +201,8 @@ final class NativeTerminalSession: NativeSurfaceResource {
         }
     }
 
-    func point(_ report: (Terminal) -> Void) {
-        use(.panel)
+    func point(takesOver: Bool = true, _ report: (Terminal) -> Void) {
+        if takesOver { use(.panel) }
         isPointing = true
         report(screen.terminal)
         isPointing = false

@@ -74,6 +74,57 @@ final class WindowsTerminalScreenTests: XCTestCase {
         XCTAssertEqual(word(3), "")
     }
 
+    func testADragAfterADoubleOrTripleClickGoesByWordsOrLines() {
+        let screen = Self.screen("one two three\r\nfour five six")
+        let terminal = screen.terminal
+        func word(_ row: Int, _ column: Int) -> TerminalSelection {
+            .word(at: .init(row: row, column: column), in: terminal.getScrollInvariantLine(row: row),
+                  character: terminal.getCharacter(for:))
+        }
+        func text(_ selection: TerminalSelection) -> String { selection.text { terminal.getScrollInvariantLine(row: $0) } }
+        var words = word(0, 5)
+        XCTAssertEqual(words.unit, .word)
+        words.extend(over: word(0, 9).range)
+        XCTAssertEqual(text(words), "two three")
+        words.extend(over: word(0, 1).range)
+        XCTAssertEqual(text(words), "one two")
+        words.extend(over: word(1, 6).range)
+        XCTAssertEqual(text(words), "two three\r\nfour five")
+        XCTAssertEqual(word(0, 3).unit, .word)
+
+        var lines = TerminalSelection.line(1, width: 40)
+        XCTAssertEqual(text(lines), "four five six")
+        lines.extend(over: TerminalSelection.line(0, width: 40).range)
+        XCTAssertEqual(text(lines), "one two three\r\nfour five six")
+        XCTAssertEqual(lines.unit, .line)
+    }
+
+    func testAPointerPastTheEdgeScrollsFasterTheFartherItIs() {
+        func step(_ y: Double) -> Int { TerminalSelection.scrollStep(y: y, height: 160, cell: 16, page: 24) }
+        XCTAssertEqual([0, 80, 160].map(step), [0, 0, 0])
+        XCTAssertEqual([-1, -40, -100, -400].map(step), [-1, -3, -10, -24])
+        XCTAssertEqual([161, 200, 260, 900].map(step), [1, 3, 10, 24])
+    }
+
+    func testALinkIsUnderlinedOverAllItsCells() {
+        func spans(_ text: String, _ row: Int, _ column: Int, columns: Int = 40) -> [TerminalLinkSpan] {
+            let terminal = Self.screen(text, columns: columns).terminal
+            let position = Position(col: column, row: row)
+            guard let link = terminal.link(at: .buffer(position), mode: .explicitAndImplicit) else { return [] }
+            return TerminalLinkSpan.spans(of: link, at: .init(row: row, column: column), columns: columns,
+                                          line: terminal.getScrollInvariantLine(row:), character: terminal.getCharacter(for:))
+        }
+        let plain = "한글 https://a.test/b https://a.test/b"
+        XCTAssertEqual(spans(plain, 0, 7), [.init(row: 0, columns: 5..<21)])
+        XCTAssertEqual(spans(plain, 0, 30), [.init(row: 0, columns: 22..<38)])
+        XCTAssertEqual(spans(plain, 0, 1), [])
+        let wrapped = "see https://a.test/one/two/three."
+        XCTAssertEqual(spans(wrapped, 1, 2, columns: 20), [.init(row: 0, columns: 4..<20), .init(row: 1, columns: 0..<12)])
+        let named = "\u{1B}]8;;https://a.test/\u{1B}\\the page\u{1B}]8;;\u{1B}\\ after"
+        XCTAssertEqual(spans(named, 0, 3), [.init(row: 0, columns: 0..<8)])
+        XCTAssertEqual(spans(named, 0, 10), [])
+    }
+
     func testKeysBecomeWhatAShellReads() {
         func bytes(_ press: TerminalKeys.Press, applicationCursor: Bool = false) -> String? {
             guard case let .send(bytes)? = TerminalKeys.action(for: press, hasSelection: false, applicationCursor: applicationCursor)

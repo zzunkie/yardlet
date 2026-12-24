@@ -11,10 +11,16 @@ struct TerminalSelection: Equatable {
         }
     }
 
+    enum Unit {
+        case character, word, line
+    }
+
+    let unit: Unit
     private(set) var anchor: Range<Place>
     private(set) var range: Range<Place>
 
-    init(_ anchor: Range<Place>) {
+    init(_ anchor: Range<Place>, by unit: Unit = .character) {
+        self.unit = unit
         self.anchor = anchor
         range = anchor
     }
@@ -23,8 +29,10 @@ struct TerminalSelection: Equatable {
 
     var isEmpty: Bool { range.isEmpty }
 
-    mutating func extend(to place: Place) {
-        range = min(anchor.lowerBound, place)..<max(anchor.upperBound, place)
+    mutating func extend(to place: Place) { extend(over: place..<place) }
+
+    mutating func extend(over more: Range<Place>) {
+        range = min(anchor.lowerBound, more.lowerBound)..<max(anchor.upperBound, more.upperBound)
     }
 
     func columns(in row: Int, width: Int) -> Range<Int>? {
@@ -55,11 +63,27 @@ struct TerminalSelection: Equatable {
 
     static func word(at place: Place, in line: BufferLine?, character: (CharData) -> Character) -> TerminalSelection {
         guard let line, place.column < line.count, isWord(character(line[place.column]), isTrailing: isTrailing(line, place.column))
-        else { return TerminalSelection(at: place) }
+        else { return TerminalSelection(place..<place, by: .word) }
         var start = place.column, end = place.column + 1
         while start > 0, isWord(character(line[start - 1]), isTrailing: isTrailing(line, start - 1)) { start -= 1 }
         while end < line.count, isWord(character(line[end]), isTrailing: isTrailing(line, end)) { end += 1 }
-        return TerminalSelection(Place(row: place.row, column: start)..<Place(row: place.row, column: end))
+        return TerminalSelection(Place(row: place.row, column: start)..<Place(row: place.row, column: end), by: .word)
+    }
+
+    static func line(_ row: Int, width: Int) -> TerminalSelection {
+        TerminalSelection(Place(row: row, column: 0)..<Place(row: row, column: width), by: .line)
+    }
+
+    static func scrollStep(y: Double, height: Double, cell: Double, page: Int) -> Int {
+        let past = y < 0 ? -y : y - height
+        guard past > 0, cell > 0 else { return 0 }
+        let lines = switch past / cell {
+        case ..<2: 1
+        case ..<6: 3
+        case ..<10: 10
+        default: max(page, 20)
+        }
+        return y < 0 ? -lines : lines
     }
 
     private static func isTrailing(_ line: BufferLine, _ column: Int) -> Bool {
