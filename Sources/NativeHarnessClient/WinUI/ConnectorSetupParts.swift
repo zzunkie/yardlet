@@ -23,6 +23,14 @@ enum ConnectorSetupParts {
         return line
     }
 
+    static func scrolling(_ content: FrameworkElement) -> ScrollViewer {
+        let scroller = ScrollViewer()
+        scroller.content = content
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.horizontalScrollBarVisibility = .disabled
+        return scroller
+    }
+
     static func pair(_ wide: ConnectorField, _ narrow: ConnectorField) -> Grid {
         let row = Grid()
         row.columnSpacing = 6

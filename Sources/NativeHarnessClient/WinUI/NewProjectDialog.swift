@@ -33,7 +33,7 @@ final class NewProjectDialog {
 
         let dialog = ContentDialog()
         dialog.title = L10n.string("New project")
-        dialog.content = content
+        dialog.content = ConnectorSetupParts.scrolling(content)
         dialog.primaryButtonText = L10n.string("Create")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary

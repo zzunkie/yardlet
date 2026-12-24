@@ -689,8 +689,8 @@ final class TaskActions {
             }
         }
         showFolders(of: id)
-        ask(title: L10n.string("Edit project"), content: content, confirm: L10n.string("Done"), isDefault: true,
-            cancels: false) {
+        ask(title: L10n.string("Edit project"), content: ConnectorSetupParts.scrolling(content), confirm: L10n.string("Done"),
+            isDefault: true, cancels: false) {
             let words = name.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !words.isEmpty else { return }
             model.projects.rename(id, to: words)

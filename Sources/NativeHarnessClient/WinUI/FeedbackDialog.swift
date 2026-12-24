@@ -13,6 +13,7 @@ final class FeedbackDialog {
     private let log = QAEventLog.shared
     private let dialog = ContentDialog()
     private let editor = StackPanel()
+    private lazy var page = ConnectorSetupParts.scrolling(editor)
     private let note = TextBox()
     private let email = TextBox()
     private let summarySwitch = CheckBox()
@@ -80,6 +81,7 @@ final class FeedbackDialog {
         note.height = 130
         try? AutomationProperties.setName(note, question)
         note.textChanged.addHandler { [weak self] _, _ in self?.typed() }
+        note.loaded.addHandler { sender, _ in _ = try? (sender as? TextBox)?.focus(.programmatic) }
         let address = L10n.string("Email for a reply (optional)")
         email.placeholderText = address
         email.margin = Thickness(left: 0, top: 6, right: 0, bottom: 0)
@@ -194,8 +196,7 @@ final class FeedbackDialog {
         guard let words else {
             guard !showsEditor else { return }
             showsEditor = true
-            dialog.content = editor
-            Task { _ = try? note.focus(.programmatic) }
+            dialog.content = page
             return
         }
         showsEditor = false
