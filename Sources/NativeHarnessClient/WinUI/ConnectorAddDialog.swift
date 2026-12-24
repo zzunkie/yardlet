@@ -532,7 +532,7 @@ final class ConnectorAddDialog {
 
     private func toggle(_ row: String) {
         expanded = expanded == row ? nil : row
-        typed = [:]
+        typed = typed.filter { $0.key == "name" || $0.key == "url" }
         showsSignInDetails = false
         if failure?.row != row { failure = nil }
         redraw(row)
