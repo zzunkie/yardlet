@@ -40,6 +40,25 @@ final class WindowsWholeNumberTests: XCTestCase {
         XCTAssertEqual(request.prompt, 1 << 51)
     }
 
+    func testATasksTokenCountsMayBeAnyNumber() throws {
+        let usage = JSONValue.object(["input_tokens": .integer(.max), "cache_read_input_tokens": .number(9e18),
+                                      "cache_creation_input_tokens": .integer(.max), "output_tokens": .integer(.max)])
+        let answer = JSONValue.object(["type": .string("assistant"), "message": .object(["model": .string("a"), "usage": usage])])
+        XCTAssertEqual(ClaudeTranscriptContextUsage.latest(in: [answer])?.usedTokens, 3 << 50)
+        var cache = try XCTUnwrap(ClaudePromptCacheState(responseStart: usage, at: Date(), previous: nil))
+        cache.outputTokens = try XCTUnwrap(ClaudeEventProjector.unsigned(usage["output_tokens"]))
+        XCTAssertEqual(cache.contextTokens, 4 << 50)
+        XCTAssertEqual(ClaudeEventProjector.unsigned(.integer(1_000_000)), 1_000_000)
+
+        let task = UUID()
+        let turns = [Int64.max, .max, -5, 12].map { output in
+            RoutingLedgerEntry(kind: .turn, taskID: task, origin: .person, harness: "codex", workspacePath: "C:/work",
+                               endedAt: Date(timeIntervalSince1970: 0), outcome: .completed,
+                               tokens: RoutingLedgerEntry.Tokens(output: output))
+        }
+        XCTAssertEqual(RoutingTaskSummary.summaries(from: turns, titles: [:], excerpts: [:]).first?.outputTokens, (2 << 50) + 12)
+    }
+
     func testAPatchMayStartAtAnyLine() {
         let start = "@@ -9223372036854775807 +9223372036854775807,2 @@"
         let lines = UnifiedDiffParser().parse(start + "\n a\n-b\n+c\n+d").lines

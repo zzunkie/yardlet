@@ -60,9 +60,9 @@ extension AppModel {
             return Self.routingTokens(last)
         }
         guard let usage = providerUsageBySessionID[session.id] else { return nil }
-        return RoutingLedgerEntry.Tokens(input: usage.inputTokens.map(Int64.init),
-                                         cachedInput: usage.cachedInputTokens.map(Int64.init),
-                                         output: usage.outputTokens.map(Int64.init))
+        return RoutingLedgerEntry.Tokens(input: usage.inputTokens.map(Int64.init(clamping:)),
+                                         cachedInput: usage.cachedInputTokens.map(Int64.init(clamping:)),
+                                         output: usage.outputTokens.map(Int64.init(clamping:)))
     }
 
     private static func routingTokens(_ usage: CodexTokenUsageBreakdown) -> RoutingLedgerEntry.Tokens {

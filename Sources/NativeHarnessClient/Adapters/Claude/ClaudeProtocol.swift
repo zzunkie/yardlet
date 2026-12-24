@@ -964,7 +964,7 @@ struct ClaudeEventProjector: Sendable {
     }
 
     static func unsigned(_ value: JSONValue?) -> UInt64? {
-        value?.unsignedCount
+        value?.unsignedCount.map { min($0, 1 << 50) }
     }
 
     static func rateLimit(from info: JSONValue?) -> HarnessRateLimit? {
