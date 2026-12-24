@@ -140,4 +140,13 @@ final class WindowsTaskShellTests: XCTestCase {
         XCTAssertEqual(ShellCommandRow.Reading(message, run: run).shown, "no shell")
         XCTAssertEqual(ShellCommandRow.Reading(message, run: run).tone, .failure)
     }
+
+    func testARowOffersItsCommandAndTheOutputItHas() {
+        func copies(_ output: String) -> [String] {
+            let message = ClaudeBashMessage(command: "ls", output: output, hasOutput: true)
+            return ShellCommandRow.Reading(message, run: nil).copies.map(\.text)
+        }
+        XCTAssertEqual(copies(""), ["ls"])
+        XCTAssertEqual(copies("one\ntwo"), ["ls", "one\ntwo"])
+    }
 }

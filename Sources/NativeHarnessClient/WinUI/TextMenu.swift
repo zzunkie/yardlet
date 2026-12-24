@@ -53,12 +53,13 @@ enum TextMenu {
         block.tag = ShownText(text.key, in: texts, links: links, actions: text.actions)
     }
 
-    static func offer(on block: TextBlock, links: [ConversationLinks.Placed]) {
+    static func offer(on block: TextBlock, links: [ConversationLinks.Placed] = [],
+                      actions: @escaping @MainActor () -> [Action] = { [] }) {
         let menu = MenuFlyout()
         menu.items.append(MenuFlyoutItem())
         menu.opening.addHandler { sender, _ in
             guard let menu = sender as? MenuFlyout, let block = menu.target as? TextBlock else { return }
-            fill(menu, over: block, links: links)
+            fill(menu, over: block, links: links, actions: actions())
         }
         menu.closed.addHandler { sender, _ in empty(sender as? MenuFlyout) }
         block.contextFlyout = menu

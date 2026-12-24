@@ -16,6 +16,10 @@ final class ShellCommandRow {
 
         static let mostLinesWhileRunning = 200
 
+        var copies: [(title: String, text: String)] {
+            [(L10n.string("Copy command"), command)] + (output.isEmpty ? [] : [(L10n.string("Copy output"), output)])
+        }
+
         @MainActor init(_ message: ClaudeBashMessage, run: ClaudeShellCommandRun?) {
             command = run?.command ?? message.command
             output = run?.output ?? message.output
@@ -87,6 +91,8 @@ final class ShellCommandRow {
         view.children.append(stopped)
         view.loaded.addHandler { [weak self] _, _ in self?.follow() }
         view.onLeavingPage { [weak self] in self?.generation += 1 }
+        TextMenu.offer(on: outputText) { [weak self] in self?.menuActions ?? [] }
+        SidePanelParts.offerMenu(on: view) { [weak self] in self?.menu() }
         show(Reading(message, run: run?(entryID)))
     }
 
@@ -102,6 +108,18 @@ final class ShellCommandRow {
     }
 
     private let copied: Copied
+
+    private var menuActions: [TextMenu.Action] {
+        (shown?.copies ?? []).map { copy in TextMenu.Action(title: copy.title) { _ in ConversationStyle.copy(copy.text) } }
+    }
+
+    private func menu() -> MenuFlyout {
+        let menu = MenuFlyout()
+        for copy in shown?.copies ?? [] {
+            menu.items.append(TaskActions.item(copy.title) { ConversationStyle.copy(copy.text) })
+        }
+        return menu
+    }
 
     private static func copyCommand(_ command: @escaping @MainActor () -> String?) -> HoverCopy {
         HoverCopy(title: L10n.string("Copy command"), glyph: ConversationStyle.Glyph.terminal, payload: command)
@@ -138,6 +156,7 @@ final class ShellCommandRow {
         copied.command = command
         let words = MarkdownView.highlighted(command, language: "bash")
         words.textWrapping = .wrap
+        TextMenu.offer(on: words) { [weak self] in self?.menuActions ?? [] }
         let box = Self.box(words, inset: 9)
         box.background = WindowsTheme.subtleFill.brush
         try? AutomationProperties.setName(box, L10n.format("Shell command: %@", command))
