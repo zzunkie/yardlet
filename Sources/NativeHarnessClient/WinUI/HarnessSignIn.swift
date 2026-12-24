@@ -242,67 +242,78 @@ struct ConversationSignInDoor {
 
 @MainActor
 final class SignInRow {
-    let view = StackPanel()
-    private let words = TextBlock()
-    private let button = Button()
-    private let other = Button()
+    private enum Step { case start, cancel }
+
+    let view: FrameworkElement
+    private let words: TextBlock
+    private let start: Button
+    private let cancel: Button
+    private let other = ConversationStyle.grayButton("") {}
     private let signIn: HarnessSignIn
     private let taskID: UUID?
     private var harness: HarnessKind?
     private var generation = 0
-    private var action: (() -> Void)?
+    private var account: AccountChoice?
     private var otherAccount: AccountChoice?
-    private var host: StackPanel?
+    private var isShown = false
     private var alternative: UIElement?
 
     init(signIn: HarnessSignIn, taskID: UUID? = nil) {
         self.signIn = signIn
         self.taskID = taskID
-        let inline = taskID == nil
-        view.spacing = inline ? 10 : 8
-        view.visibility = .collapsed
-        words.textWrapping = .wrap
-        if inline {
-            view.orientation = .horizontal
-            words.fontSize = 12
-            words.foreground = WindowsTheme.secondaryText.brush
+        let titles = (start: L10n.string("Sign in"), cancel: L10n.string("Cancel"))
+        words = ConversationStyle.text("", size: taskID == nil ? ConversationStyle.captionSize : ConversationStyle.calloutSize,
+                                       tone: .secondary, selectable: false)
+        if taskID == nil {
+            start = Self.button(titles.start)
+            cancel = Self.button(titles.cancel)
             words.verticalAlignment = .center
             words.maxWidth = 560
-            button.verticalAlignment = .center
+            view = ConversationStyle.row([words, start, cancel], shortening: 0, spacing: 10)
         } else {
-            words.opacity = 0.75
+            start = ConversationStyle.prominentButton(titles.start) {}
+            cancel = ConversationStyle.grayButton(titles.cancel) {}
+            view = words
         }
-        view.children.append(words)
-        button.click.addHandler { [weak self] _, _ in self?.action?() }
-        guard let taskID else {
-            view.children.append(button)
-            return
+        start.click.addHandler { [weak self] _, _ in
+            if let self, let account = self.account { self.signIn.start(account) }
+        }
+        cancel.click.addHandler { [weak self] _, _ in
+            if let self, let account = self.account { self.signIn.cancel(account) }
         }
         other.click.addHandler { [weak self] _, _ in
-            guard let self, let choice = self.otherAccount else { return }
-            self.signIn.move(task: taskID, to: choice)
+            if let self, let taskID, let choice = self.otherAccount { self.signIn.move(task: taskID, to: choice) }
         }
-        view.children.append(WrappingRow(spacing: 8, [button, other]).view)
+        draw(isShown: false)
+    }
+
+    private static func button(_ title: String) -> Button {
+        let button = Button()
+        button.content = title
+        button.verticalAlignment = .center
+        try? AutomationProperties.setName(button, title)
+        return button
     }
 
     static func isOffered(for message: String, harness: HarnessKind) -> Bool {
         ProviderSignIn.asksToSignIn(message) && !ProviderSignIn.needsSubscriptionPayment(message, harness: harness)
     }
 
-    func place(in panel: StackPanel, insteadOf alternative: UIElement? = nil) {
-        if let host {
-            var index: UInt32 = 0
-            if host.children.indexOf(view, &index) { host.children.removeAt(index) }
-        }
+    @discardableResult
+    func place(in panel: StackPanel, insteadOf alternative: UIElement? = nil) -> [FrameworkElement] {
+        let buttons: [FrameworkElement] = taskID == nil ? [] : [start, cancel, other]
+        for part in [view] + buttons { Self.free(part) }
+        for button in buttons { button.maxWidth = .infinity }
         panel.children.append(view)
-        host = panel
         self.alternative = alternative
-        show(view.visibility == .visible)
+        alternative?.visibility = isShown ? .collapsed : .visible
+        return buttons
     }
 
-    private func show(_ isShown: Bool) {
-        view.visibility = isShown ? .visible : .collapsed
-        alternative?.visibility = isShown ? .collapsed : .visible
+    private static func free(_ part: FrameworkElement) {
+        guard let panel = part.parent as? StackPanel else { return }
+        var index: UInt32 = 0
+        if panel.children.indexOf(part, &index) { panel.children.removeAt(index) }
     }
 
     func show(_ harness: HarnessKind?) {
@@ -338,7 +349,7 @@ final class SignInRow {
     private func follow() {
         generation += 1
         let current = generation
-        guard let harness else { return show(false) }
+        guard let harness else { return draw(isShown: false) }
         let reading = withObservationTracking {
             read(harness)
         } onChange: { [weak self] in
@@ -347,43 +358,40 @@ final class SignInRow {
                 self.follow()
             }
         }
-        let name = harness.displayName, account = reading.account
+        account = reading.account
         offer(reading.phase == .signedIn ? nil : reading.other)
+        let name = harness.displayName
         switch reading.phase {
         case nil:
-            guard reading.isNeeded else { return show(false) }
-            present(ProviderSignIn.neededHere(harness), button: L10n.string("Sign in")) { [weak self] in
-                self?.signIn.start(account)
-            }
+            guard reading.isNeeded else { return draw(isShown: false) }
+            draw(taskID == nil ? ProviderSignIn.neededHere(harness) : "", .start)
         case .browser?:
-            present(L10n.format("Finish signing in to %@ in your browser.", name), button: L10n.string("Cancel")) {
-                [weak self] in self?.signIn.cancel(account)
-            }
+            draw(L10n.format("Finish signing in to %@ in your browser.", name), .cancel)
         case .console?:
-            present(L10n.format("Finish signing in to %@ in the window that opened.", name), button: nil, action: nil)
+            draw(L10n.format("Finish signing in to %@ in the window that opened.", name))
         case .signedIn?:
-            present(L10n.format("Signed in to %@.", name), button: nil, action: nil)
+            draw(L10n.format("Signed in to %@.", name))
         case let .notSignedIn(reason)?:
-            present(reason ?? L10n.format("%@ is still not signed in.", name), button: L10n.string("Sign in")) {
-                [weak self] in self?.signIn.start(account)
-            }
+            draw(reason ?? L10n.format("%@ is still not signed in.", name), .start)
         }
     }
 
     private func offer(_ choice: AccountChoice?) {
         otherAccount = choice
-        let title = choice.map { L10n.format("Continue with %@", $0.title) }
-        other.content = title ?? ""
-        other.visibility = title == nil ? .collapsed : .visible
-        try? AutomationProperties.setName(other, title ?? "")
+        let title = choice.map { L10n.format("Continue with %@", $0.title) } ?? ""
+        other.content = title
+        try? AutomationProperties.setName(other, title)
     }
 
-    private func present(_ text: String, button title: String?, action: (() -> Void)?) {
+    private func draw(_ text: String = "", _ step: Step? = nil, isShown: Bool = true) {
+        let hadKeyboard = [start, cancel].contains { $0.focusState != .unfocused }
+        self.isShown = isShown
         words.text = text
-        button.content = title ?? ""
-        button.visibility = title == nil ? .collapsed : .visible
-        try? AutomationProperties.setName(button, title ?? "")
-        self.action = action
-        show(true)
+        view.visibility = text.isEmpty ? .collapsed : .visible
+        start.visibility = step == .start ? .visible : .collapsed
+        cancel.visibility = step == .cancel ? .visible : .collapsed
+        other.visibility = isShown && otherAccount != nil ? .visible : .collapsed
+        alternative?.visibility = isShown ? .collapsed : .visible
+        if hadKeyboard, let step { _ = try? (step == .start ? start : cancel).focus(.programmatic) }
     }
 }

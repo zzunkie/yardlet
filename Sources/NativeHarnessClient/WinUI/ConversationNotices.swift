@@ -7,10 +7,9 @@ enum ConversationNotices {
 
     static func compaction(_ compaction: HarnessContextCompaction) -> UIElement {
         let failed = compaction.phase == .failed
-        let tone: ConversationStyle.Tone = .secondary
+        let tone: ConversationStyle.Tone = failed ? .primary : .secondary
         func words(_ text: String, centered: Bool = false) -> TextBlock {
             let block = ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: tone)
-            if failed { block.foreground = ConversationStyle.orange.solid.brush }
             if centered { block.textAlignment = .center }
             return block
         }
@@ -141,14 +140,11 @@ enum ConversationNotices {
                 actions.append(resumeButton { resume(entryID) })
             }
             if !actions.isEmpty {
-                let row = WrappingRow(spacing: 14, actions).view
-                row.margin = Thickness(left: 25, top: 0, right: 0, bottom: 0)
-                stack.children.append(row)
+                stack.children.append(WrappingRow(spacing: 14, actions).view)
             }
             if let error = notices.switchError, !error.isEmpty {
                 let words = ConversationStyle.text(error, size: ConversationStyle.captionSize)
                 words.foreground = ConversationStyle.orange.solid.brush
-                words.margin = Thickness(left: 25, top: 0, right: 0, bottom: 0)
                 stack.children.append(words)
             }
         }
@@ -165,20 +161,21 @@ enum ConversationNotices {
 
     private static func accountButton(_ notices: TaskProviderNotices, choose: @escaping @MainActor () -> Void) -> Button {
         Task { await notices.refreshAccounts() }
-        let title = L10n.string("Continue with another account")
-        return ConversationStyle.plainButton(
-            ConversationStyle.text(title, size: ConversationStyle.calloutSize, selectable: false, wraps: false),
-            name: title, action: choose)
+        return otherAccountButton(action: choose)
     }
 
-    private static func menuButton(_ menu: MenuFlyout) -> Button {
-        let title = ConversationStyle.text(L10n.string("Continue with another account"), size: ConversationStyle.calloutSize,
-                                           selectable: false, wraps: false)
+    private static func otherAccountButton(action: @escaping @MainActor () -> Void) -> Button {
+        let title = L10n.string("Continue with another account")
         let caret = ConversationStyle.icon(ConversationStyle.Glyph.chevronDown, size: 8)
-        let button = ConversationStyle.plainButton(ConversationStyle.row([title, caret], shortening: 0, spacing: 4),
-                                                   name: L10n.string("Continue with another account")) {}
-        button.flyout = menu
-        return button
+        let label = ConversationStyle.row([actionWords(title), caret], shortening: 0, spacing: 4)
+        return ConversationStyle.plainButton(label, name: title, action: action)
+    }
+
+    private static func actionWords(_ title: String, wraps: Bool = false) -> TextBlock {
+        let words = ConversationStyle.text(title, size: ConversationStyle.calloutSize, selectable: false, wraps: wraps)
+        words.fontWeight = UWP.FontWeight(weight: 500)
+        words.verticalAlignment = .center
+        return words
     }
 
     private static func hostAccountMenu(load: @escaping @MainActor () async -> [UsageLimitHostAccount],
@@ -197,7 +194,9 @@ enum ConversationNotices {
             }
             if accounts.isEmpty { menu.items.append(disabledItem(L10n.string("No other account can continue this task."))) }
         }
-        return menuButton(menu)
+        let button = otherAccountButton {}
+        button.flyout = menu
+        return button
     }
 
     private static func disabledItem(_ text: String) -> MenuFlyoutItem {
@@ -220,9 +219,7 @@ enum ConversationNotices {
             set(state.isOn)
         }
         try? AutomationProperties.setName(toggle, L10n.string("Auto-continue when limits reset"))
-        let words = ConversationStyle.text(L10n.string("Auto-continue when limits reset"),
-                                           size: ConversationStyle.calloutSize, selectable: false)
-        words.verticalAlignment = .center
+        let words = actionWords(L10n.string("Auto-continue when limits reset"), wraps: true)
         let row = Grid()
         row.columnSpacing = 8
         SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
@@ -238,8 +235,7 @@ enum ConversationNotices {
     }
 
     private static func resumeButton(_ resume: @escaping @MainActor () -> Void) -> Button {
-        let words = ConversationStyle.text(L10n.string("Resume"), size: ConversationStyle.calloutSize, selectable: false,
-                                           wraps: false)
+        let words = actionWords(L10n.string("Resume"))
         words.foreground = WindowsTheme.accentText.brush
         return ConversationStyle.plainButton(words, name: L10n.string("Resume"), action: resume)
     }

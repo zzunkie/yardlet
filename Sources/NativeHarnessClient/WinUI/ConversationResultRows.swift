@@ -179,7 +179,7 @@ final class ProposedPlanCard {
         view.background = WindowsTheme.elevated.brush
         view.borderBrush = WindowsTheme.separator.brush
         view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        view.cornerRadius = ConversationStyle.corners(ConversationStyle.cardCornerRadius)
         view.padding = Thickness(left: 14, top: 14, right: 14, bottom: 14)
         view.child = stack
         show(text, isWriting: isWriting)

@@ -37,6 +37,7 @@ enum ConversationStyle {
     static let sentMessageLeadingSpace: Double = 96
     static let sentBubbleMaximumWidth: Double = 472
     static let sentBubbleCornerRadius: Double = 10
+    static let cardCornerRadius: Double = 10
     static let sentBubblePadding = Thickness(left: 12, top: 8, right: 12, bottom: 8)
     static let proseLineSpacing: Double = 5
     static let statusLineSize: Double = 14

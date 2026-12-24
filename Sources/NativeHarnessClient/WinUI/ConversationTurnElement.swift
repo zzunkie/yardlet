@@ -194,7 +194,9 @@ final class ConversationTurnElement {
     private func planPrompt(_ plan: String) -> UIElement {
         let stack = StackPanel()
         stack.spacing = 8
-        stack.children.append(ConversationStyle.text(L10n.string("Implement this plan?"), size: 13, semibold: true))
+        let question = ConversationStyle.text(L10n.string("Implement this plan?"), size: 13)
+        question.fontWeight = UWP.FontWeight(weight: 500)
+        stack.children.append(question)
         let button = ConversationStyle.prominentButton(L10n.string("Yes, implement this plan")) { [weak self] in
             guard let self else { return }
             self.context.implementPlan?(self.turn.id, plan)
@@ -667,7 +669,7 @@ final class ConversationTurnElement {
 
     private func planCard(_ plan: ConversationPlan) -> UIElement {
         let stack = StackPanel()
-        stack.spacing = 6
+        stack.spacing = 7
         stack.children.append(ConversationStyle.row([
             ConversationStyle.icon(ConversationStyle.Glyph.list, size: 11),
             ConversationStyle.text(L10n.string("Plan"), size: ConversationStyle.captionSize, tone: .secondary, semibold: true,
@@ -676,25 +678,30 @@ final class ConversationTurnElement {
         if let explanation = plan.explanation, !explanation.isEmpty {
             stack.children.append(ConversationStyle.text(explanation, size: ConversationStyle.calloutSize, tone: .secondary))
         }
-        for step in plan.steps {
-            let (glyph, tone): (String, ConversationStyle.Tone) = switch step.status {
-            case .completed: (ConversationStyle.Glyph.check, .tertiary)
-            case .inProgress: (ConversationStyle.Glyph.circleFill, .primary)
-            case .pending, .unknown: (ConversationStyle.Glyph.circle, .secondary)
-            }
-            let words = ConversationStyle.text(step.text, size: ConversationStyle.calloutSize, tone: tone)
-            if step.status == .completed { words.textDecorations = .strikethrough }
-            stack.children.append(ConversationStyle.line(ConversationStyle.icon(glyph, size: 11), words, spacing: 8))
-        }
+        for step in plan.steps { stack.children.append(Self.planStep(step)) }
         let frame = Border()
         frame.background = WindowsTheme.elevated.brush
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        frame.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
-        frame.padding = Thickness(left: 12, top: 10, right: 12, bottom: 10)
+        frame.cornerRadius = ConversationStyle.corners(ConversationStyle.cardCornerRadius)
+        frame.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
         frame.child = stack
         try? AutomationProperties.setName(frame, L10n.string("Plan"))
         return frame
+    }
+
+    private static func planStep(_ step: ConversationPlan.Step) -> UIElement {
+        let (glyph, color, opacity, state): (String, ThemeColor, Double, String) = switch step.status {
+        case .completed: ("\u{EC61}", ConversationStyle.green.solid, 1, "Completed")
+        case .inProgress: (ConversationStyle.Glyph.circleFill, WindowsTheme.accent, 1, "In progress")
+        case .pending, .unknown: (ConversationStyle.Glyph.circle, WindowsTheme.secondaryText, 0.55, "Pending")
+        }
+        let icon = ConversationStyle.icon(glyph, size: 11, brush: color.brush)
+        icon.width = 14
+        icon.opacity = opacity
+        let words = ConversationStyle.text(step.text, size: ConversationStyle.calloutSize)
+        try? AutomationProperties.setItemStatus(words, L10n.string(state))
+        return ConversationStyle.line(icon, words, spacing: 7)
     }
 
     private struct SentSource: Equatable {

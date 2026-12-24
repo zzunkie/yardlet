@@ -227,11 +227,12 @@ enum ConversationMessages {
         card.spacing = 10
         card.children.append(ConversationStyle.marked(mark, words))
         let settings = showHarnessSettings.map { ConversationStyle.grayButton(L10n.string("Harness settings"), action: $0) }
-        if let signIn { signIn.place(in: card, insteadOf: settings) }
+        let signInButtons = signIn?.place(in: card, insteadOf: settings) ?? []
         var buttons: [FrameworkElement] = []
         if let continueElsewhere {
             buttons.append(ConversationStyle.grayButton(L10n.string("Continue with another account"), action: continueElsewhere))
         }
+        buttons += signInButtons
         if let retry { buttons.append(ConversationStyle.grayButton(L10n.string("Retry"), action: retry)) }
         if let editRequest {
             let edit = ConversationStyle.grayButton(L10n.string("Edit request"), action: editRequest)
@@ -284,7 +285,10 @@ enum ConversationMessages {
                     L10n.string(recoverable ? "Action failed" : "Session failed"),
                     size: ConversationStyle.captionSize, tone: .secondary, semibold: true
                 ))
-                stack.children.append(ConversationWorkLines.outputBox(message))
+                let scroller = ScrollViewer()
+                scroller.maxHeight = 180
+                scroller.content = ConversationWorkLines.outputWords(message)
+                stack.children.append(scroller)
                 var buttons: [FrameworkElement] = [ConversationStyle.copyButton(L10n.string("Copy error details")) { message }]
                 if let harness {
                     buttons.append(ConversationStyle.actionButton(L10n.string("Report a Problem…"),
