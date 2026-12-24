@@ -100,9 +100,6 @@ struct CommandPaletteCommands {
             items.append(CommandPaletteItem(id: id, title: L10n.string(name), subtitle: YardletSetting.interfaceSize.title,
                                             systemName: symbol, keys: shortcut.keys, action: { act(InterfaceScale.shared) }))
         }
-        items.append(CommandPaletteItem(id: "help", title: L10n.string("Yardlet Help"), subtitle: YardletProduct.name,
-                                        systemName: "questionmark.circle", keys: WindowsShortcut.help.keys,
-                                        action: { _ = WindowsBrowser.open(YardletProduct.helpURL) }))
         if let owner { items += helpItems(owner) }
         if let shown { items += taskItems(shown) }
         return items
@@ -124,6 +121,9 @@ struct CommandPaletteCommands {
     private func helpItems(_ owner: FrameworkElement) -> [CommandPaletteItem] {
         let help = L10n.string("Yardlet Help")
         return [
+            CommandPaletteItem(id: "help", title: help, subtitle: YardletProduct.name, systemName: "questionmark.circle",
+                               keys: WindowsShortcut.help.keys,
+                               action: { _ = WindowsBrowser.open(YardletProduct.helpURL) }),
             CommandPaletteItem(id: "send-feedback", title: L10n.string("Send Feedback…"), subtitle: help, systemName: "bubble.left",
                                action: { FeedbackDialog.open(.feedback(surface: .other), from: owner) }),
             CommandPaletteItem(id: "report-problem", title: L10n.string("Report a Problem…"), subtitle: help,

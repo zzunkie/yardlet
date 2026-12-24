@@ -160,7 +160,7 @@ final class MainWindow {
         actions.onNewNestedTask = { [weak self] session in
             guard let self else { return }
             self.model.startNestedDraft(under: session)
-            self.showHome()
+            self.startNewTask()
         }
         actions.onMovedToProject = { [weak sidebar] project in sidebar?.expand(project) }
         actions.hoverCard = SidebarHoverCard { [weak self] in self?.root }
@@ -241,7 +241,7 @@ final class MainWindow {
             }
         }
         keys.newWindow = { [weak self] in self?.windows.openWindow() }
-        keys.newTab = { [weak self] in self?.showHome() }
+        keys.newTab = { [weak self] in self?.startNewTask() }
         keys.closeTab = { [weak self] in self?.closeTab() }
         keys.reopenClosedTab = { [weak self] in self?.reopenClosedTab() }
         keys.selectTab = { [weak self] in self?.selectTab(offset: $0) }
@@ -256,7 +256,7 @@ final class MainWindow {
         keys.focusMessage = { [weak self] in self?.focusShownPane() }
         keys.goBack = { [weak self] in self?.goBack() }
         keys.goForward = { [weak self] in self?.goForward() }
-        keys.newTask = { [weak self] in self?.showHome() }
+        keys.newTask = { [weak self] in self?.startNewTask() }
         keys.openModelMenu = { [weak self] in
             guard let self else { return }
             switch self.shown {
@@ -307,7 +307,7 @@ final class MainWindow {
         SidebarBlink.shared.follow(activity)
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
-        let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.showHome() }
+        let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.startNewTask() }
         chrome.frame(window, title: YardletProduct.name, sidebar: column.view, buttons: buttons, content: root, keys: keys)
         window.activated.addHandler { [weak self] _, args in
             guard let self, !self.isEnded else { return }
@@ -426,7 +426,7 @@ final class MainWindow {
             reopenClosed: { [weak self] in self?.reopenClosedTab() },
             newTab: { [weak self] in
                 self?.comeToFront()
-                self?.showHome()
+                self?.startNewTask()
             },
             splitMenu: { [actions, splits] in actions.splitMenu { splits.activeSplit } })
     }
@@ -785,6 +785,11 @@ final class MainWindow {
         newTask.show()
     }
 
+    private func startNewTask() {
+        showHome()
+        newTask?.focus()
+    }
+
     private func showSchedule(_ id: UUID) {
         sidebar?.choose(.schedules)
         show(.schedules)
@@ -873,7 +878,7 @@ final class MainWindow {
     func showSettings(connecting: Bool = false) {
         sidebar?.choose(.settings)
         show(.settings)
-        if connecting { settings?.revealConnect() }
+        if connecting { settings?.revealConnect() } else { settings?.focusSearch() }
     }
 
     private func showPalette(from focused: Control?) {
@@ -885,7 +890,7 @@ final class MainWindow {
         commands.panel = shownPanel
         commands.rail = shown == .task ? surface.rail : nil
         commands.splits = splitCommands()
-        commands.newTask = { [weak self] in self?.showHome() }
+        commands.newTask = { [weak self] in self?.startNewTask() }
         commands.newWindow = { [weak self] in self?.windows.openWindow() }
         commands.showArchived = { [weak self] in self?.showArchived() }
         commands.showResourceUsage = { [weak self] in
@@ -1133,14 +1138,12 @@ final class MainWindow {
     private func startSuggestedTask(_ prompt: String, from session: SessionRecord) {
         model.composerDrafts.home.takeSuggestedPrompt(prompt, project: model.projects.project(for: session),
                                                       harness: session.harness)
-        showHome()
-        newTask?.focus()
+        startNewTask()
     }
 
     private func startTask(about reference: String) {
         model.composerDrafts.home.takeReference(reference)
-        showHome()
-        newTask?.focus()
+        startNewTask()
     }
 
     private func newTaskTitle(on host: DesktopHostID) -> NewTaskTitle? {
@@ -1177,7 +1180,7 @@ final class MainWindow {
 
     private func showNewTask(on host: DesktopHostID) {
         switch host {
-        case .local: showHome()
+        case .local: startNewTask()
         case let .remote(hostID): showRemoteNewTask(hostID)
         }
     }
@@ -1189,6 +1192,7 @@ final class MainWindow {
         detail.showNewTask(projectID: folder.flatMap { detail.model.sidebar.projectIDs[$0.standardizedFileURL] })
         presentRemote(hostID, detail: detail)
         sidebar?.choose(nil)
+        detail.focus()
     }
 
     private func showRemoteTask(_ hostID: String, id: UUID) {

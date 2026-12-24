@@ -204,7 +204,7 @@ final class RemoteHostDetail {
         over = nil
         if followsModel {
             model.select(selection)
-            if leavesPlace, isShown { follow() }
+            if leavesPlace || selection == .newTask, isShown { follow() }
             return
         }
         guard selection != ownSelection else {
@@ -234,6 +234,7 @@ final class RemoteHostDetail {
 
     func focus() {
         if showing == .task { pane.focus() }
+        if showing == .newTask { newTask.focus() }
     }
 
     func show(_ place: Place) {
@@ -262,6 +263,7 @@ final class RemoteHostDetail {
         guard offers(.settings) else { return }
         if let section { settingsPane.open(section) }
         show(.settings)
+        if showing == .place(.settings) { settings?.focusSearch() }
     }
 
     func showAccounts(of harness: HarnessKind?) {

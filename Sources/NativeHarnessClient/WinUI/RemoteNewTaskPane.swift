@@ -362,7 +362,8 @@ final class RemoteNewTaskPane {
         }
     }
 
-    private func focus() {
+    func focus() {
+        try? view.updateLayout()
         _ = try? card.field.focus(.programmatic)
     }
 

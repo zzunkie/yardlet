@@ -230,6 +230,7 @@ final class NewTaskPane {
     }
 
     func focus() {
+        try? view.updateLayout()
         _ = try? card.field.focus(.programmatic)
     }
 

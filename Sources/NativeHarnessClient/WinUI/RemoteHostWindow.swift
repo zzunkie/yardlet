@@ -120,7 +120,7 @@ final class RemoteHostWindow {
         SidebarBlink.shared.follow(activity)
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
-        let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.show(SidebarPlace.home) }
+        let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.startNewTask() }
         chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: column.view, buttons: buttons,
                      content: root, keys: keys)
         window.activated.addHandler { [weak self, activity] _, args in
@@ -186,6 +186,11 @@ final class RemoteHostWindow {
         }
     }
 
+    private func startNewTask() {
+        show(SidebarPlace.home)
+        detail?.focus()
+    }
+
     func bringForward() {
         QABackground.open(window)
         WindowsForeground.bring(window.appWindow.id.value)
@@ -206,8 +211,11 @@ final class RemoteHostWindow {
             return (.session(session.id), session)
         }
         keys.activate = { [weak self] in self?.show($0) }
-        keys.newTask = { [weak self] in self?.show(SidebarPlace.home) }
-        keys.newTab = { [tabs] in tabs.newTab() }
+        keys.newTask = { [weak self] in self?.startNewTask() }
+        keys.newTab = { [weak self, tabs] in
+            tabs.newTab()
+            self?.detail?.focus()
+        }
         keys.closeTab = { [tabs] in tabs.closeShown() }
         keys.reopenClosedTab = { [tabs] in tabs.reopenClosed() }
         keys.selectTab = { [tabs] in tabs.select(by: $0) }
@@ -234,8 +242,7 @@ final class RemoteHostWindow {
         commands.shown = detail?.shownSession
         commands.panel = detail?.panel
         commands.rail = detail?.railFrame
-        commands.owner = root
-        if model.newTask != nil { commands.newTask = { [weak self] in self?.show(SidebarPlace.home) } }
+        if model.newTask != nil { commands.newTask = { [weak self] in self?.startNewTask() } }
         if model.offersHostSettings { commands.showSettings = { [weak self] in self?.showSettings($0) } }
         if model.taskActions { commands.showArchived = { [weak self] in self?.showArchived() } }
         palette.show(.init(commands: commands.items, tasks: commands.tasks), in: root, from: focused)
