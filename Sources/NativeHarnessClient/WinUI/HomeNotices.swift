@@ -228,7 +228,7 @@ final class HomeUsageBand {
             try? ToolTipService.setToolTip(name, limit.name)
             place(ConversationStyle.row([HarnessIcon.element(for: limit.line.harness, size: 12), name].compactMap { $0 }, spacing: 4), 0)
             if let percent = window.remainingPercent {
-                let level = AccountLimits.bar(percent / 100, tint: isSpent ? ComposerParts.orange : WindowsTheme.text)
+                let level = LimitBar.make(percent / 100, tint: isSpent ? ComposerParts.orange : WindowsTheme.text)
                 level.minWidth = 56
                 place(level, 1)
             }

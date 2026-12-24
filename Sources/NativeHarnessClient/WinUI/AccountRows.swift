@@ -290,8 +290,6 @@ final class AccountEntryView {
 
     private func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
         let button = ConversationStyle.grayButton(title, action: action)
-        button.fontSize = SettingsStyle.detailFontSize
-        button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
         controls.append(button)
         return button
     }
@@ -735,7 +733,7 @@ enum AccountLimits {
         let row = StackPanel()
         row.spacing = 4
         row.children.append(names)
-        if let percent = window.remainingPercent { row.children.append(bar(percent / 100, tint: tint)) }
+        if let percent = window.remainingPercent { row.children.append(LimitBar.make(percent / 100, tint: tint)) }
         var words = [window.name, metric.detail]
         if let date = window.resetsAt {
             let reset = L10n.format("Resets %@", date.formatted(date: .abbreviated, time: .shortened))
@@ -779,7 +777,7 @@ enum AccountLimits {
             name.maxWidth = AccountListStyle.detailSize * 6
             place(name, 0)
             if let percent = window.remainingPercent {
-                let level = bar(percent / 100, tint: window.isNearlySpent ? tint : WindowsTheme.text)
+                let level = LimitBar.make(percent / 100, tint: window.isNearlySpent ? tint : WindowsTheme.text)
                 level.minWidth = 56
                 place(level, 1)
             }
@@ -791,19 +789,5 @@ enum AccountLimits {
             }
         }
         return grid
-    }
-
-    static func bar(_ fraction: Double, tint: ThemeColor) -> Grid {
-        let filled = min(max(fraction, 0), 1)
-        let track = Grid()
-        track.height = 5
-        track.cornerRadius = ConversationStyle.corners(2.5)
-        track.background = WindowsTheme.selectedFill.brush
-        SidebarStyle.columns(track, [GridLength(value: filled, gridUnitType: .star),
-                                     GridLength(value: 1 - filled, gridUnitType: .star)])
-        let fill = Border()
-        fill.background = tint.brush
-        track.children.append(fill)
-        return track
     }
 }

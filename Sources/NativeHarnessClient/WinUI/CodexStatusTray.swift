@@ -112,7 +112,7 @@ final class CodexStatusTray {
                 place(ConversationStyle.row(line, spacing: 6), row: index, column: 1, span: 3)
             case let .rateLimit(label, remaining, text, metadata):
                 place(Self.words(label, isLabel: true), row: index)
-                let level = AccountLimits.bar(remaining / 100, tint: WindowsTheme.text)
+                let level = LimitBar.make(remaining / 100, tint: WindowsTheme.text)
                 level.minWidth = 56
                 level.verticalAlignment = .center
                 place(level, row: index, column: 1)
