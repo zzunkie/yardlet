@@ -21,7 +21,8 @@ final class ScheduleEditorDialog {
     private let question = Border()
     private var timeFields: [ScheduleTimeField] = []
     private var dateField: ScheduleDateField?
-    private var dayRow: WrappingRow?
+    private var days: ScheduleDayChoices?
+    private var times: WrappingRow?
     private var taskPicker: ScheduleTaskPicker?
     private var isSaving = false
     private var failure: String?
@@ -101,10 +102,10 @@ final class ScheduleEditorDialog {
                 try? self.dialog.hide()
                 self.onSaved(id)
             case let .asks(confirmation):
-                self.question.child = ScheduleRunChoices.question(confirmation) { [weak self] accepts in
-                    self?.question.child = nil
+                self.ask(ScheduleRunChoices.question(confirmation) { [weak self] accepts in
+                    self?.ask(nil)
                     if accepts { self?.save(confirmed: true) }
-                }
+                })
             case let .failed(reason):
                 self.failure = reason
             }
@@ -114,8 +115,13 @@ final class ScheduleEditorDialog {
 
     private func changed() {
         failure = nil
-        question.child = nil
+        ask(nil)
         check()
+    }
+
+    private func ask(_ words: UIElement?) {
+        question.child = words
+        question.margin = Thickness(left: 0, top: words == nil ? 0 : 12, right: 0, bottom: 0)
     }
 
     private func makeContent() -> UIElement {
@@ -124,20 +130,18 @@ final class ScheduleEditorDialog {
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.maxHeight = 560
         let stack = StackPanel()
-        stack.spacing = 10
+        stack.spacing = 16
         stack.width = 480
         stack.padding = Thickness(left: 0, top: 0, right: 12, bottom: 0)
 
-        stack.children.append(Self.caption(L10n.string("Name")))
         name.text = draft.name
         try? AutomationProperties.setName(name, L10n.string("Name"))
         name.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
             self.draft.name = self.name.text
         }
-        stack.children.append(name)
+        stack.children.append(Self.group(L10n.string("Name"), [name]))
 
-        stack.children.append(Self.caption(L10n.string("Instructions")))
         prompt.text = draft.prompt
         prompt.acceptsReturn = true
         prompt.textWrapping = .wrap
@@ -149,70 +153,59 @@ final class ScheduleEditorDialog {
             self.draft.prompt = self.prompt.text
             self.changed()
         }
-        stack.children.append(prompt)
+        stack.children.append(Self.group(L10n.string("Instructions"), [prompt]))
 
-        stack.children.append(Self.caption(L10n.string("Schedule")))
         let kinds = ScheduleDraft.Kind.allCases.map { (value: $0.rawValue, title: $0.title) }
-        stack.children.append(SettingsGroup.choice(named: L10n.string("Schedule"), options: kinds,
-                                                   selected: draft.kind.rawValue) { [weak self] value in
+        let kind = ChoiceSegments.make(named: L10n.string("Schedule"), options: kinds,
+                                       selected: draft.kind.rawValue) { [weak self] value in
             guard let self, let kind = ScheduleDraft.Kind(rawValue: value) else { return }
             self.draft.kind = kind
             self.redrawWhen()
-        })
-        whenPanel.spacing = 8
-        stack.children.append(whenPanel)
+        }
+        kind.horizontalAlignment = .left
+        whenPanel.spacing = 10
         nextRun.fontSize = 12
         nextRun.foreground = WindowsTheme.secondaryText.brush
         nextRun.textWrapping = .wrap
-        stack.children.append(nextRun)
+        stack.children.append(Self.group(L10n.string("Schedule"), [kind, whenPanel, nextRun]))
 
-        stack.children.append(Self.caption(L10n.string("Each run")))
-        let newTask = RadioButton()
-        newTask.content = L10n.string("New task each time")
-        newTask.groupName = "schedule-each-run"
-        newTask.isChecked = draft.mode == .newTask
-        newTask.checked.addHandler { [weak self] _, _ in
-            self?.draft.mode = .newTask
+        let modes = [(value: "new", title: L10n.string("New task each time")),
+                     (value: "continue", title: L10n.string("Continue a task"))]
+        let mode = ChoiceSegments.make(named: L10n.string("Each run"), options: modes,
+                                       selected: draft.mode == .continueTask ? "continue" : "new") { [weak self] value in
+            self?.draft.mode = value == "continue" ? .continueTask : .newTask
             self?.redrawEach()
         }
-        let continueTask = RadioButton()
-        continueTask.content = L10n.string("Continue a task")
-        continueTask.groupName = "schedule-each-run"
-        continueTask.isChecked = draft.mode == .continueTask
-        continueTask.checked.addHandler { [weak self] _, _ in
-            self?.draft.mode = .continueTask
-            self?.redrawEach()
-        }
-        let modes = StackPanel()
-        modes.orientation = .horizontal
-        modes.spacing = 16
-        modes.children.append(newTask)
-        modes.children.append(continueTask)
-        stack.children.append(modes)
+        mode.horizontalAlignment = .left
         eachPanel.spacing = 8
-        stack.children.append(eachPanel)
+        stack.children.append(Self.group(L10n.string("Each run"), [mode, eachPanel]))
 
-        let note = SettingsGroup.text(L10n.string("Yardlet runs scheduled tasks only while it is open."))
-        note.margin = Thickness(left: 0, top: 6, right: 0, bottom: 0)
-        stack.children.append(note)
         problem.fontSize = 12
         problem.textWrapping = .wrap
-        problem.foreground = SidebarStyle.orange.brush
-        stack.children.append(question)
-        stack.children.append(problem)
         scroller.content = stack
         scroller.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .enter, ComposerKeys.isControlDown else { return }
             args.handled = true
             self.save(confirmed: false)
         }
-        return scroller
+        let content = Grid()
+        MailParts.rows(content, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        for (row, part) in ([scroller, question, problem] as [FrameworkElement]).enumerated() {
+            try? Grid.setRow(part, Int32(row))
+            content.children.append(part)
+        }
+        return content
     }
 
-    private static func caption(_ words: String) -> TextBlock {
-        let caption = SettingsGroup.text(words, isTitle: true)
-        caption.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
-        return caption
+    private static func group(_ title: String, _ parts: [FrameworkElement]) -> StackPanel {
+        let group = StackPanel()
+        group.spacing = 6
+        group.children.append(SettingsGroup.text(title))
+        let content = StackPanel()
+        content.spacing = 10
+        for part in parts { content.children.append(part) }
+        group.children.append(content)
+        return group
     }
 
     static func row(_ label: String, _ control: FrameworkElement) -> Grid {
@@ -221,6 +214,7 @@ final class ScheduleEditorDialog {
         SidebarStyle.columns(row, [SidebarStyle.pixels(96), SidebarStyle.star])
         let words = SettingsGroup.text(label)
         words.verticalAlignment = .center
+        words.textAlignment = .right
         row.children.append(words)
         control.horizontalAlignment = .left
         try? Grid.setColumn(control, 1)
@@ -233,16 +227,10 @@ final class ScheduleEditorDialog {
         timeFields = []
         switch draft.kind {
         case .daily, .weekly:
-            for timeRow in draft.timeRows { whenPanel.children.append(timeLine(timeRow)) }
-            let add = SettingsGroup.button(L10n.string("Add time")) { [weak self] in
-                self?.draft.addTime()
-                self?.redrawWhen()
-            }
-            add.isEnabled = draft.nextTime != nil
-            whenPanel.children.append(add)
             if draft.kind == .weekly {
                 whenPanel.children.append(dayChoices(draft.days) { [weak self] days in self?.draft.days = days })
             }
+            whenPanel.children.append(timeRow())
         case .interval:
             let hours = ScheduleTrigger.intervalHours.map { hours in
                 (value: "\(hours)", title: hours == 1 ? L10n.string("Every hour") : L10n.format("Every %lld hours", Int64(hours)))
@@ -259,18 +247,55 @@ final class ScheduleEditorDialog {
         check()
     }
 
+    private func timeRow() -> FrameworkElement {
+        let row = Grid()
+        row.columnSpacing = 8
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
+        let label = ConversationStyle.text(L10n.string("Time"), size: 13, selectable: false)
+        label.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
+        row.children.append(label)
+        let times = WrappingRow(spacing: 8)
+        self.times = times
+        fillTimes()
+        try? Grid.setColumn(times.view, 1)
+        row.children.append(times.view)
+        return row
+    }
+
+    private func fillTimes(returnsKeyboard: Bool = false) {
+        timeFields = []
+        let words = ConversationStyle.row([ComposerParts.glyph("\u{E710}", size: 10), SidebarStyle.label(L10n.string("Add time"))])
+        let add = ConversationStyle.plainButton(words, name: L10n.string("Add time")) { [weak self] in
+            self?.draft.addTime()
+            self?.fillTimes(returnsKeyboard: true)
+            self?.check()
+        }
+        add.height = ComposerParts.controlHeight
+        add.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
+        add.isEnabled = draft.nextTime != nil
+        add.opacity = add.isEnabled ? 1 : 0.4
+        times?.fill(draft.timeRows.map(timeLine) + [add])
+        guard returnsKeyboard else { return }
+        try? times?.view.updateLayout()
+        _ = try? add.focus(.programmatic)
+    }
+
     private func timeLine(_ timeRow: ScheduleDraft.TimeRow) -> FrameworkElement {
         let line = StackPanel()
         line.orientation = .horizontal
-        line.spacing = 6
+        line.spacing = 4
         line.children.append(timeField(timeRow.time) { [weak self] in self?.draft.setTime($0, of: timeRow.id) })
-        if draft.timeRows.count > 1 {
-            let remove = SettingsGroup.button(L10n.string("Remove time")) { [weak self] in
-                self?.draft.removeTime(timeRow.id)
-                self?.redrawWhen()
-            }
-            line.children.append(remove)
+        guard draft.timeRows.count > 1 else { return line }
+        let remove = ComposerParts.iconButton("\u{ECC9}", name: L10n.string("Remove time"), size: 13,
+                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+        remove.width = ComposerParts.controlHeight
+        remove.height = ComposerParts.controlHeight
+        remove.click.addHandler { [weak self] _, _ in
+            self?.draft.removeTime(timeRow.id)
+            self?.fillTimes(returnsKeyboard: true)
+            self?.check()
         }
+        line.children.append(remove)
         return line
     }
 
@@ -283,37 +308,14 @@ final class ScheduleEditorDialog {
         return field.view
     }
 
-    private func dayChoices(_ days: Set<ScheduleWeekday>,
+    private func dayChoices(_ chosen: Set<ScheduleWeekday>,
                             change: @escaping @MainActor (Set<ScheduleWeekday>) -> Void) -> FrameworkElement {
-        var chosen = days
-        var boxes: [(day: ScheduleWeekday, box: CheckBox)] = []
-        let symbols = calendar.shortWeekdaySymbols
-        for day in ScheduleWeekday.ordered(ScheduleWeekday.everyDay, calendar: calendar) {
-            let box = CheckBox()
-            box.content = symbols[day.rawValue - 1]
-            box.minWidth = 0
-            box.isChecked = days.contains(day)
-            try? AutomationProperties.setName(box, calendar.weekdaySymbols[day.rawValue - 1])
-            box.click.addHandler { [weak self] sender, _ in
-                guard let box = sender as? CheckBox else { return }
-                if box.isChecked == true { chosen.insert(day) } else { chosen.remove(day) }
-                change(chosen)
-                self?.check()
-            }
-            boxes.append((day, box))
+        let choices = ScheduleDayChoices(chosen, calendar: calendar) { [weak self] days in
+            change(days)
+            self?.check()
         }
-        let sets = [("Weekdays", ScheduleWeekday.weekdays), ("Every day", ScheduleWeekday.everyDay)].map { title, set in
-            SettingsGroup.link(L10n.string(title)) { [weak self] in
-                chosen = set
-                for (day, box) in boxes { box.isChecked = set.contains(day) }
-                change(set)
-                self?.check()
-            }
-        }
-        let row = WrappingRow(spacing: 6)
-        row.fill(boxes.map(\.box) + sets)
-        dayRow = row
-        return row.view
+        days = choices
+        return choices.view
     }
 
     private func showOnce() {
@@ -443,13 +445,12 @@ final class ScheduleEditorDialog {
         let words = SessionTitleProjection.provisionalTitle(from: draft.prompt)
         name.placeholderText = words.isEmpty ? L10n.string("Named after the instructions") : words
         problem.text = issue ?? ""
+        problem.foreground = (problemText() == nil ? SidebarStyle.orange : WindowsTheme.secondaryText).brush
+        problem.margin = Thickness(left: 0, top: issue == nil ? 0 : 12, right: 0, bottom: 0)
         problem.visibility = issue == nil ? .collapsed : .visible
         dialog.isPrimaryButtonEnabled = problemText() == nil && !isSaving && desk.isReady(picks, mode: draft.mode)
-        if timeFields.allSatisfy(\.isComplete), let next = draft.nextRun(now: now, calendar: calendar) {
-            nextRun.text = L10n.format("Next run %@", ScheduleText.moment(next, relativeTo: now, calendar: calendar))
-            nextRun.visibility = .visible
-        } else {
-            nextRun.visibility = .collapsed
-        }
+        let next = problemText() == nil ? draft.nextRun(now: now, calendar: calendar) : nil
+        nextRun.text = next.map { L10n.format("Next run %@", ScheduleText.moment($0, relativeTo: now, calendar: calendar)) }
+            ?? L10n.string("Yardlet runs scheduled tasks only while it is open.")
     }
 }

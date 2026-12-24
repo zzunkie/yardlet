@@ -241,7 +241,7 @@ enum ConversationStyle {
         return button
     }
 
-    private static func paint(_ button: ContentControl, prefix: String, state: String = "", fill: ThemeColor,
+    static func paint(_ button: ContentControl, prefix: String, state: String = "", fill: ThemeColor,
                               over: ThemeColor, pressed: ThemeColor, foreground: ThemeColor? = nil,
                               border: ThemeColor? = nil, disabled: (fill: ThemeColor, foreground: ThemeColor)? = nil) {
         let resources = button.resources!
