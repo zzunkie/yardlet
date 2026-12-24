@@ -452,13 +452,9 @@ struct ConversationTimeline: View {
         var context = ConversationItemContext(harness: presentation.harness, workspaceURL: workspaceURL, actions: actions)
         context.docksRequests = docksRequests
         context.dockedPlanTurnID = dockedPlanTurnID
-        if case let .transcript(transcript, _, _, _, _) = source {
-            context.limitCardEntryID = UsageLimitContinuation.card(in: transcript.entries)?.id
-        } else if let card = presentation.limitCardEntryID {
-            context.limitCardEntryID = card
-        } else if case let .usageLimit(_, entryID)? = presentation.turns.last?.outcome {
-            context.limitCardEntryID = entryID
-        }
+        var entries: [TranscriptEntry]?
+        if case let .transcript(transcript, _, _, _, _) = source { entries = transcript.entries }
+        context.limitCardEntryID = presentation.latestLimitCard(in: entries)
         return context
     }
 

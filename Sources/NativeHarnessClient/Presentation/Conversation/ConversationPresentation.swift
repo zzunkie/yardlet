@@ -13,6 +13,13 @@ struct ConversationPresentation: Equatable, Sendable {
               turn.status == .running || plan.completedCount < plan.steps.count else { return nil }
         return plan
     }
+
+    func latestLimitCard(in entries: [TranscriptEntry]?) -> UUID? {
+        if let entries { return UsageLimitContinuation.card(in: entries)?.id }
+        if let limitCardEntryID { return limitCardEntryID }
+        guard case let .usageLimit(_, entryID)? = turns.last?.outcome else { return nil }
+        return entryID
+    }
 }
 
 enum ConversationEarlierTurns: Equatable, Sendable {

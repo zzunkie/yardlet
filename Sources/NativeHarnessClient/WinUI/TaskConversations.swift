@@ -20,12 +20,16 @@ final class TaskConversations {
     func presentation(of session: SessionRecord) -> ConversationPresentation {
         let cache = caches[session.id] ?? ConversationProjectionCache()
         caches[session.id] = cache
-        var presentation = if let state = AppModelRemoteBridge.codexState(of: session, in: model) {
-            cache.codex(state, workspaceURL: session.workspaceURL, historySelection: nil)
+        var presentation: ConversationPresentation
+        if let state = AppModelRemoteBridge.codexState(of: session, in: model) {
+            presentation = cache.codex(state, workspaceURL: session.workspaceURL, historySelection: nil)
+            presentation.limitCardEntryID = presentation.latestLimitCard(in: nil)
         } else {
-            cache.transcript(model.transcriptBySessionID[session.id] ?? [], harness: session.harness,
-                             status: session.status, latestTurnIsComplete: session.completionState == .completed,
-                             latestTurnWasCutOff: session.completionState == .interrupted)
+            let entries = model.transcriptBySessionID[session.id] ?? []
+            presentation = cache.transcript(entries, harness: session.harness, status: session.status,
+                                            latestTurnIsComplete: session.completionState == .completed,
+                                            latestTurnWasCutOff: session.completionState == .interrupted)
+            presentation.limitCardEntryID = presentation.latestLimitCard(in: entries)
         }
         if model.hasEarlierClaudeHistory(session) { presentation.earlier = .providerFile }
         presentation.appendHeldRequests(model.heldRequests(in: session.id))
