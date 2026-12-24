@@ -33,6 +33,7 @@ final class RailFeed: RailSource {
     private var workKey: String?
     private var work: Task<Void, Never>?
     private var agentCalls = SessionRailAgents.Calls()
+    private let codexChanges = CodexChangeList()
     private var followedPullRequest: URL?
 
     init(model: AppModel, controls: TaskAgentControls) {
@@ -117,7 +118,7 @@ final class RailFeed: RailSource {
             pullRequest: model.pullRequests.pullRequest(for: id),
             pullRequestState: model.pullRequestDetails.state(for: id), autoFix: model.pullRequestDetails.autoFix.record(for: id),
             autoFixPrompt: .current(),
-            codexChanges: codex.map { CodexWorkSurfaceProjection.changes(from: $0, workspaceURL: session.workspaceURL) } ?? [],
+            codexChanges: codex.map { codexChanges.changes(from: $0, workspaceURL: session.workspaceURL) } ?? [],
             codexState: codex, antigravitySubagents: subagents,
             generatedFiles: model.generatedFilesBySessionID[id] ?? [],
             agentRuns: model.railAgentRuns(hostedBy: id), agentCalls: agentCalls,
