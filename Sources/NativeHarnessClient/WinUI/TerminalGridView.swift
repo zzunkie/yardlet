@@ -41,6 +41,8 @@ final class TerminalGridView {
     private let thumb = Border()
     private var fontSize: Double { CodeFont.shared.size(12) }
     private(set) var cell: Cell?
+    private var measuredScale = 1.0
+    private var followsRoot = false
     private var rows: [Row] = []
     private var visibleRows = 24
     private(set) var top = 0
@@ -78,6 +80,7 @@ final class TerminalGridView {
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
         view.loaded.addHandler { [weak self] _, _ in
             guard let self else { return }
+            self.followRoot()
             self.fit()
             if self.focusesWhenLoaded { self.focus() }
         }
@@ -90,11 +93,24 @@ final class TerminalGridView {
         for block in [cursorText, composingText] { CodeFont.shared.apply(to: block, size: 12) }
         input.fontFamily = CodeFont.shared.family()
         input.fontSize = fontSize
+        forgetRows()
+        fit()
+        setNeedsDraw()
+    }
+
+    private func followRoot() {
+        guard !followsRoot, let root = view.xamlRoot else { return }
+        followsRoot = true
+        root.changed.addHandler { [weak self] _, _ in
+            guard let self, let scale = self.view.xamlRoot?.rasterizationScale, scale != self.measuredScale else { return }
+            self.fit()
+        }
+    }
+
+    private func forgetRows() {
         lines.children.clear()
         rows = []
         cell = nil
-        fit()
-        setNeedsDraw()
     }
 
     func attach() {
@@ -356,15 +372,18 @@ final class TerminalGridView {
     }
 
     private func measure() -> Cell? {
-        func width(_ text: String) -> Double {
-            let block = makeText(fontSize)
-            block.text = text
-            try? block.measure(.init(width: .infinity, height: .infinity))
-            return Double(block.desiredSize.width) / Double(text.count)
-        }
-        let width = width(String(repeating: "0", count: 80)), hangul = self.hangulWidth(width)
+        let block = makeText(fontSize), count = 80
+        block.text = String(repeating: "0", count: count)
+        try? block.measure(.init(width: .infinity, height: .infinity))
+        let width = Double(block.desiredSize.width) / Double(count)
         guard width > 0 else { return nil }
-        return Cell(width: width, height: (fontSize * 1.34).rounded(), hangulSpacing: hangul)
+        return Cell(width: width, height: rowHeight(Double(block.desiredSize.height)), hangulSpacing: hangulWidth(width))
+    }
+
+    private func rowHeight(_ textHeight: Double) -> Double {
+        let bundledBlockHeight = 1.32
+        let height = CodeFont.shared.value.name.isEmpty ? fontSize * bundledBlockHeight : textHeight
+        return max(1, (height * measuredScale).rounded(.down) / measuredScale)
     }
 
     private func hangulWidth(_ cellWidth: Double) -> Int32 {
@@ -376,6 +395,10 @@ final class TerminalGridView {
     }
 
     private func fit() {
+        if let scale = view.xamlRoot?.rasterizationScale, scale != measuredScale {
+            measuredScale = scale
+            forgetRows()
+        }
         if cell == nil { cell = measure() }
         guard let cell, view.actualWidth > 0, view.actualHeight > 0 else { return }
         let width = view.actualWidth - Self.padding.left - Self.padding.right
