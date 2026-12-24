@@ -9,7 +9,7 @@ enum ComposerAttachmentIntake {
     static func inputs(
         forFiles urls: [URL],
         policy: HarnessComposerInputPolicy,
-        isDirectory: (URL) -> Bool = { (try? $0.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true }
+        isDirectory: (URL) -> Bool = ComposerAttachmentIntake.isDirectory
     ) -> Result {
         var result = Result()
         for url in urls {
@@ -28,6 +28,16 @@ enum ComposerAttachmentIntake {
             }
         }
         return result
+    }
+
+    static func isDirectory(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+    }
+
+    static func directories(among urls: [URL]) async -> Set<URL> {
+        var found: Set<URL> = []
+        for url in urls where await DiskLook.answer(at: url, { isDirectory(url) }) { found.insert(url) }
+        return found
     }
 
     static func chosenInputs(_ urls: [URL], policy: HarnessComposerInputPolicy) -> [CodexUserInput] {

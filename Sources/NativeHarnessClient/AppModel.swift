@@ -2214,7 +2214,9 @@ final class AppModel {
         case .initialize:
             guard !isRunning, draft.editState == nil else { return }
             let instructions = session.workspaceURL.appending(path: CodexInitPrompt.fileName)
-            guard !FileManager.default.fileExists(atPath: instructions.path(percentEncoded: false)) else {
+            guard await !DiskLook.answer(at: instructions, {
+                FileManager.default.fileExists(atPath: instructions.path(percentEncoded: false))
+            }) else {
                 draft.notice = L10n.string("AGENTS.md already exists here. Skipping /init to avoid overwriting it")
                 return
             }
@@ -7931,10 +7933,16 @@ extension AppModel {
               let handle = handlesBySessionID[session.id] else { throw HarnessAdapterError.capabilityUnavailable("File restore is unavailable") }
         let result = try await adapter.previewFileRewind(userMessageID: point.id, in: handle)
         guard matchingSession(session) != nil else { throw HarnessAdapterError.invalidProviderEvent("Task changed during file preview") }
-        let hashes = try ClaudeSubagentTranscriptReader.fileFingerprints(result.canRewind ? result.filesChanged ?? [] : [], in: session)
+        let hashes = try await Self.fileFingerprints(result.canRewind ? result.filesChanged ?? [] : [], in: session)
         let preview = FileRewindPreview(id: UUID(), session: session, point: point, result: result, fileFingerprints: hashes)
         reviewedFileRewinds[preview.id] = preview
         return preview
+    }
+
+    private static func fileFingerprints(_ paths: [String], in session: SessionRecord) async throws -> [String: String] {
+        try await Task.detached(priority: .userInitiated) {
+            try ClaudeSubagentTranscriptReader.fileFingerprints(paths, in: session)
+        }.value
     }
 
     func restoreClaudeFiles(_ preview: FileRewindPreview, authorizing: HarnessFileRestoreAuthorization? = nil) async throws -> HarnessFileRewindResult {
@@ -7945,7 +7953,7 @@ extension AppModel {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("Review the file changes before restoring them."))
         }
         defer { endConversationChange(of: session.id); reviewedFileRewinds.removeValue(forKey: preview.id) }
-        guard try ClaudeSubagentTranscriptReader.fileFingerprints(files, in: session) == preview.fileFingerprints else {
+        guard try await Self.fileFingerprints(files, in: session) == preview.fileFingerprints else {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("The file changes have changed. Review them again."))
         }
         let points = try await loadClaudeFilePoints(in: session)

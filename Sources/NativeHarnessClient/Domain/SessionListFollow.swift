@@ -103,7 +103,8 @@ enum SessionListFollow {
     }
 
     static func isTemporaryFolder(_ folder: URL) -> Bool {
-        let path = folder.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
+        let named = folder.standardizedFileURL
+        let path = (DiskLook.isQuick(named) ? named.resolvingSymlinksInPath() : named).path(percentEncoded: false)
         let temporary = URL(filePath: NSTemporaryDirectory(), directoryHint: .isDirectory)
             .standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
         let roots = [temporary, "/private/var/folders/", "/var/folders/", "/private/tmp/", "/tmp/"]

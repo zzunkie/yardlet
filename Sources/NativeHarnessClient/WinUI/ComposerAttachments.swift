@@ -197,8 +197,11 @@ final class ComposerAttachments {
         guard let (draft, policy) = target(), policy.showsMentionControl else { return nil }
         return { [log] input in
             if case let .files(urls) = input {
-                draft.attachFiles(urls, policy: policy)
-                log.write("\(how) files: \(urls.map(\.lastPathComponent).joined(separator: ", "))")
+                Task {
+                    let folders = await ComposerAttachmentIntake.directories(among: urls)
+                    draft.attachFiles(urls, policy: policy, isDirectory: folders.contains)
+                    log.write("\(how) files: \(urls.map(\.lastPathComponent).joined(separator: ", "))")
+                }
             } else if let png = input.png {
                 let attaching = draft.attachPastedImage(policy: policy, png: png)
                 Task {

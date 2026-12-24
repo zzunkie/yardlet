@@ -56,8 +56,9 @@ extension ComposerDraftEditing {
         return ComposerMentionEdit(caret: edited?.caret)
     }
 
-    func attachFiles(_ urls: [URL], policy: HarnessComposerInputPolicy) {
-        let result = ComposerAttachmentIntake.inputs(forFiles: urls, policy: policy)
+    func attachFiles(_ urls: [URL], policy: HarnessComposerInputPolicy,
+                     isDirectory: (URL) -> Bool = ComposerAttachmentIntake.isDirectory) {
+        let result = ComposerAttachmentIntake.inputs(forFiles: urls, policy: policy, isDirectory: isDirectory)
         let added = result.inputs.filter { !attachments.contains($0) }
         attachments += added
         if let notice = result.notice { self.notice = notice }

@@ -14,6 +14,7 @@ enum ChatWorkspaces {
         let key = home.path(percentEncoded: false) + "\u{0}" + workspace.path(percentEncoded: false)
         if let known = answers.value(for: key) { return known }
         let folder = workspace.standardizedFileURL
+        guard DiskLook.isQuick(folder) else { return roots(home: home).contains { contains($0.standardizedFileURL, folder) } }
         let resolved = folder.resolvingSymlinksInPath()
         let isChat = roots(home: home).contains { root in
             let root = root.standardizedFileURL
