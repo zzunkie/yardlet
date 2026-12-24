@@ -95,7 +95,7 @@ struct FileRows: Sendable {
         }
     }
 
-    fileprivate static func first(in range: Range<Int>, where isPast: (Int) -> Bool) -> Int {
+    static func first(in range: Range<Int>, where isPast: (Int) -> Bool) -> Int {
         var low = range.lowerBound, high = range.upperBound
         while low < high {
             let middle = (low + high) / 2

@@ -1,6 +1,7 @@
 import Foundation
 import UWP
 import WinAppSDK
+@preconcurrency import WindowsFoundation
 import WinSDK
 import WinUI
 
@@ -11,7 +12,8 @@ final class FileEditor {
     var onSave: @MainActor () -> Void = {}
     var onLines: @MainActor (Int) -> Void = { _ in }
     private let text: EditableFileText
-    private var current: String
+    private(set) var current: String { didSet { knownStarts = nil } }
+    private var knownStarts: [Int]?
     private var colored: Foundation.UUID?
     private var paint: FileEditorPaint?
     private var hasNewWords = false
@@ -85,9 +87,31 @@ final class FileEditor {
     func focus(line: Int?) {
         _ = try? box.focus(.programmatic)
         guard let line else { return }
-        let starts = [0] + current.utf16.enumerated().lazy.filter { $0.element == 13 }.map { $0.offset + 1 }
-        let start = Int32(starts[min(max(1, line), starts.count) - 1])
+        let starts = lineStarts, start = Int32(starts[min(max(1, line), starts.count) - 1])
         try? box.document.selection.setRange(start, start)
+    }
+
+    var lineStarts: [Int] {
+        if let knownStarts { return knownStarts }
+        let starts = [0] + current.utf16.enumerated().lazy.filter { $0.element == 13 }.map { $0.offset + 1 }
+        knownStarts = starts
+        return starts
+    }
+
+    var selected: Range<Int> {
+        get {
+            guard let selection = box.document.selection else { return 0..<0 }
+            let ends = [Int(selection.startPosition), Int(selection.endPosition)].sorted()
+            return ends[0]..<ends[1]
+        }
+        set { try? box.document.selection.setRange(Int32(newValue.lowerBound), Int32(newValue.upperBound)) }
+    }
+
+    func frame(of range: Range<Int>) -> WindowsFoundation.Rect? {
+        var frame = WindowsFoundation.Rect(x: 0, y: 0, width: 0, height: 0), hit: Int32 = 0
+        guard let place = try? box.document.getRange(Int32(range.lowerBound), Int32(range.upperBound)),
+              (try? place.getRect(.none, &frame, &hit)) != nil, frame.width > 0 else { return nil }
+        return frame
     }
 
     private func read() -> String {

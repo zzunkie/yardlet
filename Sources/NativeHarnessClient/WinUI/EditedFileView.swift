@@ -5,12 +5,17 @@ import WinUI
 @MainActor
 final class EditedFileView: FileTextView {
     private static let top = 4.0
+    private static let mostMarks = 300
 
     let view = ScrollViewer()
     let editor: FileEditor
     var line: Int? { didSet { mark.visibility = .collapsed } }
     private let numbers: TextBlock
     private let mark = Border()
+    private let marks = Grid()
+    private var matches: FileMatches?
+    private var currentMatch: Int?
+    private var marked = 0..<0
     private var lines: Int
     private var wantsLine = false
     private var bookmark: FileReadingBookmark?
@@ -26,7 +31,11 @@ final class EditedFileView: FileTextView {
         numbers.textAlignment = .right
         numbers.verticalAlignment = .top
         numbers.minWidth = 28
-        let columns = ConversationStyle.row([numbers, editor.box], spacing: 12)
+        marks.isHitTestVisible = false
+        let text = Grid()
+        text.children.append(marks)
+        text.children.append(editor.box)
+        let columns = ConversationStyle.row([numbers, text], spacing: 12)
         columns.padding = Thickness(left: 10, top: Self.top, right: 16, bottom: 12)
         mark.background = WindowsTheme.accent.brush
         mark.opacity = 0.18
@@ -47,9 +56,11 @@ final class EditedFileView: FileTextView {
         editor.box.sizeChanged.addHandler { [weak self] _, _ in
             self?.alignNumbers()
             self?.place()
+            self?.drawMarks()
         }
         view.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
         view.viewChanged.addHandler { [weak self] _, args in
+            self?.followMarks()
             if args?.isIntermediate == false { self?.keepPlace() }
         }
         CodeFont.shared.follow(self) { [weak self] in self?.followFont() }
@@ -88,7 +99,55 @@ final class EditedFileView: FileTextView {
                                  horizontalOffset: view.horizontalOffset))
     }
 
-    func focus() { editor.focus(line: line) }
+    func focus(line: Int?) { editor.focus(line: line) }
+
+    var words: String { editor.current }
+    var selected: Range<Int> { editor.selected }
+
+    func select(_ range: Range<Int>) {
+        editor.selected = range
+        guard lineHeight > 0 else { return }
+        let starts = editor.lineStarts, row = FileRows.first(in: starts.indices) { starts[$0] > range.lowerBound } - 1
+        let x = 10 + numbers.actualWidth + 12 + (editor.frame(of: range).map { Double($0.x) } ?? 0)
+        bringIntoView(x: x, y: Self.top + Double(row) * lineHeight, rowHeight: lineHeight, atThird: true)
+    }
+
+    func mark(_ matches: FileMatches?, current: Int?) {
+        self.matches = matches
+        currentMatch = current
+        drawMarks()
+    }
+
+    private var linesInView: Range<Int> {
+        let first = Int(max(0, view.verticalOffset - Self.top) / lineHeight)
+        return min(first, lines - 1)..<min(lines, first + Int(max(600, view.viewportHeight) / lineHeight) + 2)
+    }
+
+    private func followMarks() {
+        guard matches != nil, lineHeight > 0 else { return }
+        let shown = linesInView
+        if shown.lowerBound < marked.lowerBound || shown.upperBound > marked.upperBound { drawMarks() }
+    }
+
+    private func drawMarks() {
+        if marks.children.size > 0 { marks.children.clear() }
+        guard let matches, lineHeight > 0, editor.lineStarts.count == lines else { return }
+        let starts = editor.lineStarts, shown = linesInView
+        marked = max(0, shown.lowerBound - 20)..<min(lines, shown.upperBound + 20)
+        let end = marked.upperBound < lines ? starts[marked.upperBound] : editor.current.utf16.count
+        for index in matches.indices(in: starts[marked.lowerBound]..<end).prefix(Self.mostMarks) {
+            let range = matches.range(index)
+            guard let frame = editor.frame(of: range) else { continue }
+            let row = FileRows.first(in: marked) { starts[$0] > range.lowerBound } - 1, match = Border()
+            match.background = (index == currentMatch ? FindableTexts.activeMatch : FindableTexts.match).brush
+            match.horizontalAlignment = .left
+            match.verticalAlignment = .top
+            match.width = Double(frame.width)
+            match.height = lineHeight
+            match.margin = Thickness(left: Double(frame.x), top: Double(row) * lineHeight, right: 0, bottom: 0)
+            marks.children.append(match)
+        }
+    }
 
     func showLine() {
         wantsLine = line != nil

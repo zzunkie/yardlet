@@ -365,6 +365,14 @@ final class TaskSidePanel {
         pane.takeKeyboard()
     }
 
+    private var filesPane: WorkspaceFilesPane? {
+        if case let .files(pane) = content { pane } else { nil }
+    }
+
+    func openFind() -> Bool { filesPane?.openFind() ?? false }
+
+    func findNext(backward: Bool) -> Bool { filesPane?.findNext(backward: backward) ?? false }
+
     func openHostChanges(_ path: String) {
         guard case let .remote(taskID) = target, let host, state.offered.contains(.review) else { return WindowsBeep.refuse() }
         show(.review)

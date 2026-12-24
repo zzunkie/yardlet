@@ -268,7 +268,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   for the model menu of the task's composer or New task's, and F2 renames the shown task as Windows renames what is
   chosen, unless the focus is in a text field. Ctrl+, opens Settings. Ctrl+F opens find in the shown task's
   conversation, moves to the settings search while Settings is shown, and otherwise shows the sidebar and moves to its
-  search, as Ctrl+Shift+F does everywhere. F3 and Shift+F3 go to the next and previous match, and Ctrl+K opens the command palette. Ctrl+B or Ctrl+\ hides
+  search, as Ctrl+Shift+F does everywhere. F3 and Shift+F3 go to the next and previous match. With the keyboard in an
+  open file's text, all three search that file (`WinUI/FileFind.swift`). Ctrl+K opens the command palette. Ctrl+B or Ctrl+\ hides
   or shows the sidebar. Ctrl+1 returns to the conversation alone, Ctrl+2 opens or closes Review, Ctrl+3 the terminal, Ctrl+4 the browser and Ctrl+Alt+B the side
   panel, Alt+1 to Alt+9 open the pinned rows, the Mac's Control+1 to 9, and F1 opens Yardlet Help. A host's window takes
   the same keys, except Ctrl+, and the model

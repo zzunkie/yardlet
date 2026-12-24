@@ -108,4 +108,34 @@ final class WindowsFileLinesTests: XCTestCase {
         let wide = String(repeating: "a", count: EditableFileText.characterLimit + 1)
         XCTAssertTrue(EditableFileText.isTooLong(WorkspaceFileDocument(path: "a.txt", text: wide)))
     }
+
+    func testWordsAreFoundInAFile() {
+        let text = "One one\r\nONEone 가나 Éé 가나"
+        XCTAssertEqual(FileMatches(of: "one", in: text).starts, [0, 4, 9, 12])
+        XCTAssertEqual(FileMatches(of: "one", in: text, matchCase: true).starts, [4, 12])
+        XCTAssertEqual(FileMatches(of: "가나", in: text).starts, [16, 22])
+        XCTAssertEqual(FileMatches(of: "éÉ", in: text).starts, [19])
+        XCTAssertEqual(FileMatches(of: "aa", in: "aaaaa").starts, [0, 2])
+        for nothing in ["", "none", String(repeating: "one", count: 20)] {
+            XCTAssertEqual(FileMatches(of: nothing, in: text).starts, [])
+        }
+        XCTAssertNil(FileMatches(of: "none", in: text).index(from: 0))
+        XCTAssertNil(FileMatches(of: "none", in: text).index(beside: 0..<0, backward: true))
+    }
+
+    func testTheNextMatchGoesAroundTheEnds() {
+        let matches = FileMatches(of: "a", in: "a--a--a--")
+        XCTAssertEqual(matches.starts, [0, 3, 6])
+        XCTAssertEqual(matches.index(from: 0), 0)
+        XCTAssertEqual(matches.index(from: 1), 1)
+        XCTAssertEqual(matches.index(from: 7), 0)
+        XCTAssertEqual(matches.index(beside: 0..<1, backward: false), 1)
+        XCTAssertEqual(matches.index(beside: 3..<3, backward: false), 1)
+        XCTAssertEqual(matches.index(beside: 6..<7, backward: false), 0)
+        XCTAssertEqual(matches.index(beside: 6..<7, backward: true), 1)
+        XCTAssertEqual(matches.index(beside: 0..<1, backward: true), 2)
+        XCTAssertEqual(matches.indices(in: 3..<7), 1..<3)
+        XCTAssertEqual(matches.indices(in: 1..<3), 1..<1)
+        XCTAssertEqual(matches.range(2), 6..<7)
+    }
 }

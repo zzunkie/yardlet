@@ -203,7 +203,7 @@ final class BrowserFindRow {
     private let matchCase = Button()
     private(set) var matchesCase = false
 
-    init() {
+    init(name: String = L10n.string("Find in page")) {
         view.height = 36
         view.columnSpacing = 6
         view.padding = Thickness(left: 10, top: 0, right: 8, bottom: 0)
@@ -219,9 +219,9 @@ final class BrowserFindRow {
         }
         field.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         field.fontSize = ConversationStyle.calloutSize
-        field.placeholderText = L10n.string("Find in page")
+        field.placeholderText = name
         field.verticalAlignment = .center
-        try? AutomationProperties.setName(field, L10n.string("Find in page"))
+        try? AutomationProperties.setName(field, name)
         field.textChanged.addHandler { [weak self] _, _ in
             guard let self, self.view.visibility == .visible else { return }
             self.search(self.field.text, self.matchesCase)

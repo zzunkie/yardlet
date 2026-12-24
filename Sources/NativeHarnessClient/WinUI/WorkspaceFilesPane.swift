@@ -39,6 +39,8 @@ final class WorkspaceFilesPane {
     private var indexTask: Task<Void, Never>?
     private var isStopped = false
     private var shown: (any FileTextView)?
+    private var find: FileFind?
+    private var fileHasKeyboard = false
     private let fileTasks: FileTasksRow
     private var fileTasksPlace: Border?
 
@@ -202,6 +204,8 @@ final class WorkspaceFilesPane {
         try? Grid.setRow(listScroller, 2)
         view.children.append(listScroller)
         try? Grid.setRow(fileSlot, 2)
+        fileSlot.gotFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = true }
+        fileSlot.lostFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = false }
         view.children.append(fileSlot)
         try? Grid.setRow(message, 2)
         view.children.append(message)
@@ -291,6 +295,11 @@ final class WorkspaceFilesPane {
     private func draw(_ next: Drawn) {
         let changed = next != drawn
         drawn = next
+        if changed {
+            shown = nil
+            find = nil
+            editor = nil
+        }
         switch next.place {
         case let .media(path): fileTasks.show(localFile(path))
         case .file: fileTasks.show(state.document.flatMap { localFile($0.path) })
@@ -327,8 +336,6 @@ final class WorkspaceFilesPane {
         case let .file(_, view):
             guard changed, let document = state.document else { return }
             showOnly(fileSlot)
-            shown = nil
-            editor = nil
             log.write("files \(view.rawValue): \(document.path)")
             if view == .preview, let kind = state.previewKind { return showPreview(document, as: kind) }
             fileSlot.child = source(document)
@@ -525,7 +532,7 @@ final class WorkspaceFilesPane {
     private func giveKeyboard() {
         guard wantsKeyboard, let shown, shown.isLoaded else { return }
         wantsKeyboard = false
-        shown.focus()
+        shown.focus(line: shown.line)
     }
 
     private func showRequestedLine() {
@@ -557,19 +564,47 @@ final class WorkspaceFilesPane {
         }
         if reason == nil, let editor = FileEditor(document) {
             self.editor = editor
-            editor.onEdit = { [weak self] in self?.state.edit($0) }
+            editor.onEdit = { [weak self] in
+                self?.state.edit($0)
+                self?.find?.textChanged()
+            }
             editor.onSave = { [weak self] in self?.save() }
             editor.box.isReadOnly = edits?.isSaving == true
             editor.box.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
             let text = EditedFileView(editor, path: document.path, bookmark: bookmark, keep: keep)
-            shown = text
-            return fileFrame(path: document.path, notice: nil, body: text.view)
+            return fileFrame(path: document.path, notice: nil, body: page(text))
         }
         let started = Date(), text = FileLinesView(document, bookmark: bookmark, keep: keep)
         text.view.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
-        shown = text
         let spent = Int(Date().timeIntervalSince(started) * 1_000)
         log.write("files: \(document.lineStarts.count) lines to read, laid out in \(spent) ms")
-        return fileFrame(path: document.path, notice: reason ?? heldBack(document), body: text.view)
+        return fileFrame(path: document.path, notice: reason ?? heldBack(document), body: page(text))
+    }
+
+    private func page(_ text: any FileTextView) -> Grid {
+        let find = FileFind(in: text, log: log), page = Grid()
+        shown = text
+        self.find = find
+        for height in [SidebarStyle.auto, SidebarStyle.star] {
+            let row = RowDefinition()
+            row.height = height
+            page.rowDefinitions.append(row)
+        }
+        page.children.append(find.row.view)
+        try? Grid.setRow(text.view, 1)
+        page.children.append(text.view)
+        return page
+    }
+
+    func openFind() -> Bool {
+        guard fileHasKeyboard, let find else { return false }
+        find.open()
+        return true
+    }
+
+    func findNext(backward: Bool) -> Bool {
+        guard fileHasKeyboard, let find else { return false }
+        find.step(backward: backward)
+        return true
     }
 }

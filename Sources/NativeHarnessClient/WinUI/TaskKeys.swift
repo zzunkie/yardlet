@@ -107,10 +107,10 @@ final class TaskKeys {
         case .toggleSidebar: { [weak self] in self?.splitter.toggle() }
         case .searchTasks: { [weak self] in self?.searchTasks() }
         case .conversationFind: { [weak self] in
-            if let self, !self.findOnPage() { self.searchTasks() }
+            if let self, self.panel()?.openFind() != true, !self.findOnPage() { self.searchTasks() }
         }
-        case .nextResult: { [weak self] in _ = self?.findNext(false) }
-        case .previousResult: { [weak self] in _ = self?.findNext(true) }
+        case .nextResult: { [weak self] in self?.goToResult(backward: false) }
+        case .previousResult: { [weak self] in self?.goToResult(backward: true) }
         case .previousTask: { [weak self] in self?.go(\.previousRow) }
         case .nextTask: { [weak self] in self?.go(\.nextRow) }
         case .toggleActivityView: { [weak self] in
@@ -142,6 +142,10 @@ final class TaskKeys {
     private func searchTasks() {
         splitter.show()
         sidebar.focusSearch()
+    }
+
+    private func goToResult(backward: Bool) {
+        if panel()?.findNext(backward: backward) != true { _ = findNext(backward) }
     }
 
     private func tabAction(_ offset: Int) -> (@MainActor () -> Void)? {

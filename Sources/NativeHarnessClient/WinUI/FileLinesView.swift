@@ -10,8 +10,24 @@ protocol FileTextView: AnyObject {
     var view: ScrollViewer { get }
     var line: Int? { get set }
     var isLoaded: Bool { get }
+    var words: String { get }
+    var selected: Range<Int> { get }
     func showLine()
-    func focus()
+    func focus(line: Int?)
+    func select(_ range: Range<Int>)
+    func mark(_ matches: FileMatches?, current: Int?)
+}
+
+extension FileTextView {
+    func bringIntoView(x: Double, y: Double, rowHeight: Double, atThird: Bool) {
+        let left = Double(view.horizontalOffset), width = Double(view.viewportWidth)
+        let top = Double(view.verticalOffset), height = Double(view.viewportHeight)
+        let isAcross = x >= left && x <= left + width - 24, isBelow = y + rowHeight > top + height
+        guard !isAcross || isBelow || y < top else { return }
+        let nextLeft = isAcross ? left : x <= width - 24 ? 0 : x - width / 2
+        let nextTop = isBelow ? y - (atThird ? height / 3 : height - rowHeight) : y < top ? y - (atThird ? height / 3 : 0) : top
+        _ = try? view.changeView(nextLeft, max(0, nextTop), nil, true)
+    }
 }
 
 @MainActor
@@ -50,6 +66,7 @@ final class FileLinesView: FileTextView {
     private static let left = 10.0
     private static let near = 400.0
     private static let mostColors = 1_500
+    private static let mostMarks = 500
 
     let view = ScrollViewer()
     var line: Int? { didSet { mark.visibility = .collapsed } }
@@ -67,6 +84,8 @@ final class FileLinesView: FileTextView {
     private let keep: @MainActor (FileReadingBookmark) -> Void
     private var wantsLine = false
     private var selection: FileSelection? { didSet { if selection != oldValue { drawHighlights() } } }
+    private var matches: FileMatches?
+    private var current: Int?
     private var grain: Grain?
     private var clicks = RemotePageClicks()
     private var dragged = WindowsFoundation.Point(x: 0, y: 0)
@@ -184,6 +203,15 @@ final class FileLinesView: FileTextView {
     private func drawHighlights(in block: Block) {
         guard let piece = block.piece, let highlighters = block.text.textHighlighters else { return }
         if highlighters.size > 0 { highlighters.clear() }
+        if let matches {
+            let here = matches.indices(in: piece.range).prefix(Self.mostMarks)
+            let others = here.filter { $0 != current }.compactMap { piece.place(matches.range($0)) }
+            if !others.isEmpty { highlighters.append(FindableTexts.highlighter(others.map { NSRange($0) }, color: FindableTexts.match)) }
+            if let place = current.flatMap({ piece.place(matches.range($0)) }) {
+                highlighters.append(FindableTexts.highlighter([NSRange(place)], color: FindableTexts.activeMatch))
+                if current.map(matches.range) == selection?.range { return }
+            }
+        }
         if let place = selection.flatMap({ piece.place($0.range) }) {
             highlighters.append(FindableTexts.highlighter([NSRange(place)], color: WindowsTheme.composerFocusBorder))
         }
@@ -223,7 +251,25 @@ final class FileLinesView: FileTextView {
         place()
     }
 
-    func focus() { _ = try? view.focus(.programmatic) }
+    func focus(line: Int?) { _ = try? view.focus(.programmatic) }
+
+    var words: String { document.text }
+
+    var selected: Range<Int> {
+        let top = rows.range(ofRow: firstRow).lowerBound
+        return selection?.range ?? top..<top
+    }
+
+    func select(_ range: Range<Int>) {
+        selection = FileSelection(range)
+        bringIntoView(range.lowerBound, atThird: true)
+    }
+
+    func mark(_ matches: FileMatches?, current: Int?) {
+        self.matches = matches
+        self.current = current
+        drawHighlights()
+    }
 
     private func followPointer() {
         page.pointerPressed.addHandler { [weak self] _, args in
@@ -365,8 +411,7 @@ final class FileLinesView: FileTextView {
     private var firstRow: Int { min(rows.count - 1, Int(max(0, Double(view.verticalOffset) - Self.top) / rowHeight)) }
 
     private func extend(by step: FileRows.Step) {
-        let start = rows.range(ofRow: firstRow).lowerBound
-        var next = selection ?? FileSelection(start..<start)
+        var next = selection ?? FileSelection(selected)
         let end = rows.moved(next.end, by: step)
         next.extend(to: end..<end)
         selection = next
@@ -376,13 +421,6 @@ final class FileLinesView: FileTextView {
     private func bringIntoView(_ offset: Int, atThird: Bool) {
         let row = rows.row(at: offset), before = offset - rows.range(ofRow: row).lowerBound
         let x = textLeft + width(of: String(rows.shown(row: row).utf16.prefix(before)) ?? "")
-        let y = Self.top + Double(row) * rowHeight
-        let left = Double(view.horizontalOffset), width = Double(view.viewportWidth)
-        let top = Double(view.verticalOffset), height = Double(view.viewportHeight)
-        let isAcross = x >= left && x <= left + width - 24, isBelow = y + rowHeight > top + height
-        guard !isAcross || isBelow || y < top else { return }
-        let nextLeft = isAcross ? left : x <= width - 24 ? 0 : x - width / 2
-        let nextTop = isBelow ? y - (atThird ? height / 3 : height - rowHeight) : y < top ? y - (atThird ? height / 3 : 0) : top
-        _ = try? view.changeView(nextLeft, max(0, nextTop), nil, true)
+        bringIntoView(x: x, y: Self.top + Double(row) * rowHeight, rowHeight: rowHeight, atThird: atThird)
     }
 }
