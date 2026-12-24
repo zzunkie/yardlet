@@ -63,6 +63,13 @@ enum WebPageRules {
         }
     }
 
+    static func cacheFolders(_ names: [String], openProfiles: Set<String>?) -> [String] {
+        let kept = keptProfileFolders(names)
+        guard let openProfiles else { return kept }
+        let open = Set(openProfiles.map { (folderPrefix + $0).lowercased() })
+        return kept.filter { $0 != BrowserTaskProfiles.defaultFolderName && !open.contains($0.lowercased()) }
+    }
+
     static func loadError(_ status: CoreWebView2WebErrorStatus, httpStatus: Int) -> (code: Int, name: String) {
         if httpStatus >= 400 { return (-379, "ERR_HTTP_RESPONSE_CODE_FAILURE") }
         switch status {

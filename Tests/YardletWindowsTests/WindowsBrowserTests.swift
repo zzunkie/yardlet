@@ -385,6 +385,9 @@ final class WindowsBrowserTests: XCTestCase {
 
         let names = WebPageRules.keptProfileFolders(["ShaderCache", "Default", idle, "WV2Profile_temporary-3ee4"])
         XCTAssertEqual(names, ["Default", idle])
+        XCTAssertEqual(WebPageRules.cacheFolders(names, openProfiles: nil), names)
+        XCTAssertEqual(WebPageRules.cacheFolders(names, openProfiles: ["Default"]), [idle], "the browser runs")
+        XCTAssertEqual(WebPageRules.cacheFolders(names, openProfiles: [String(idle.dropFirst("WV2Profile_".count))]), [])
         let chosen = BrowserTaskProfiles.cachesToPrune(BrowserTaskProfiles.cacheUse(in: root, folders: names), now: now)
         XCTAssertEqual(chosen, [idle])
         XCTAssertEqual(BrowserTaskProfiles.pruneCaches(of: chosen, in: root), 1)

@@ -1239,7 +1239,7 @@ Other macOS-specific values that the check does not catch:
 - `Domain/HarnessKind.swift`: `symbolName` holds SF Symbols names. The screen layer should pick the icon by harness ID;
   Windows uses the logo assets.
 - `Account/HarnessAccountBroker.swift`: the user-facing text names macOS Keychain as the Antigravity CLI credential
-  location, which on Windows is Credential Manager. The Windows app does not show that text yet.
+  location, which on Windows is Credential Manager. `Domain/HostWords.swift` holds both wordings.
 
 ## Paths and executable lookup
 

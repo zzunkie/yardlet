@@ -125,7 +125,9 @@ These are the rules of the shared default profile. Why sign-ins are not copied b
   the default profile, every profile a tab is open in or that a tab's new profile starts from, and any profile one of
   the host's processes has a file open in (`BrowserProfileFolderUse`) keep their caches, and the first two do not count
   toward the 2 GiB. A look during which the host starts or ends, or is sent a tab's opening or a cookie import
-  (`BrowserHostClient.profileOpenings`), deletes nothing and leaves it to the next one.
+  (`BrowserHostClient.profileOpenings`), deletes nothing and leaves it to the next one. On Windows `AppBrowser` does the
+  same with WebView2's profile folders, except that the default profile and those with a tab are the only ones it leaves
+  out while the browser runs: Windows lets no folder with an open file be moved.
 - **Limits:** the bridge's browser and context tables ([BROWSER_HOST](BROWSER_HOST.md) section 3, "Number of tabs").
   One browser process handles them.
 - When the person puts a task in a named or temporary profile, its tabs reload once: a form the agent had filled in on

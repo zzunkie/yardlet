@@ -15,11 +15,18 @@ extension AppModel {
                 databaseURL: storageRootURL.appending(path: "session-index.sqlite3")
             )
             let runtimeVersions = RuntimeVersionCache(defaults: defaults)
+            let runtimeSelections = RuntimeSelectionStore(defaults: defaults, versions: runtimeVersions)
+            let antigravitySchemaCopies: AntigravitySchemaCopies? = QABackground.isOn ? nil : .live.counting(
+                runtimeSelections.installsOnDisk(for: .antigravityCLI).flatMap {
+                    [$0, CLIRuntimeOverrides.shared.executable(for: .antigravityCLI, requested: $0)]
+                })
+            antigravitySchemaCopies?.sweep()
             let model = AppModel(
                 store: SessionStore(repository: repository),
-                runtimeSelections: RuntimeSelectionStore(defaults: defaults, versions: runtimeVersions),
+                runtimeSelections: runtimeSelections,
                 registry: HarnessRegistry(codexEnvironmentManager: codexEnvironmentManager,
-                                          runtimeOverrides: .shared, versions: runtimeVersions),
+                                          runtimeOverrides: .shared, versions: runtimeVersions,
+                                          antigravitySchemaCopies: antigravitySchemaCopies),
                 connections: ProviderConnectionStore(fileURL: storageRootURL.appending(path: "provider-connections.json"),
                     snapshotCacheURL: storageRootURL.appending(path: ProviderConnectionStore.snapshotCacheFileName),
                     defaults: defaults),

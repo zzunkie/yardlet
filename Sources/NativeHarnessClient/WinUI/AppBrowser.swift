@@ -15,6 +15,8 @@ final class AppBrowser {
     let searchSuggest = BrowserSearchSuggestService()
     private var started: BrowserHostClient?
     private var preferences: (any NSObjectProtocol)?
+    private var tidying: Task<Void, Never>?
+    private static let tidyInterval: Duration = .seconds(6 * 3600)
 
     private init() {
         let data = (try? WindowsDataFolder.url()) ?? FileManager.default.temporaryDirectory
@@ -46,6 +48,7 @@ final class AppBrowser {
             Task { @MainActor in client.map(Self.follow) }
         }
         started = client
+        keepTidying()
         return client
     }
 
@@ -72,15 +75,31 @@ final class AppBrowser {
         choices.forget(profile: name)
     }
 
+    private func keepTidying() {
+        guard tidying == nil else { return }
+        tidying = Task { [weak self] in
+            while true {
+                do { try await Task.sleep(for: Self.tidyInterval) } catch { return }
+                guard let self else { return }
+                self.tidy(atStart: false)
+            }
+        }
+    }
+
+    private var openProfiles: Set<String>? {
+        guard let started, started.isHostRunning else { return nil }
+        return Set(started.sessionsWithTabs.map { WebPageRules.profileName(of: profiles.profile(for: $0)) })
+    }
+
     private func tidy(atStart: Bool) {
         let kept = Set(profiles.namedProfiles.map { BrowserTaskProfiles.namedFolderPrefix + $0.id.uuidString })
         let removes = atStart && !profiles.cannotReadList
-        let folder = WebPageRules.dataFolder(in: root)
+        let folder = WebPageRules.dataFolder(in: root), open = openProfiles
         Task.detached(priority: .utility) {
             let names = BrowserTaskProfiles.contents(of: folder)
             let left = Set(WebPageRules.leftProfileFolders(names, keeping: kept))
             if removes { for name in left { try? FileManager.default.removeItem(at: folder.appending(path: name)) } }
-            let uses = BrowserTaskProfiles.cacheUse(in: folder, folders: WebPageRules.keptProfileFolders(names)
+            let uses = BrowserTaskProfiles.cacheUse(in: folder, folders: WebPageRules.cacheFolders(names, openProfiles: open)
                 .filter { !left.contains($0) })
             BrowserTaskProfiles.pruneCaches(of: BrowserTaskProfiles.cachesToPrune(uses, now: Date()), in: folder)
         }
