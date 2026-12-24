@@ -117,6 +117,7 @@ final class RemoteHostWindow {
         self.splitter = splitter
         column.onShow = { [weak splitter] in splitter?.show() }
         installKeys(sidebar: sidebar, splitter: splitter, actions: actions)
+        SidebarBlink.shared.follow(activity)
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
         let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.show(SidebarPlace.home) }
@@ -124,7 +125,6 @@ final class RemoteHostWindow {
                      content: root, keys: keys)
         window.activated.addHandler { [weak self, activity] _, args in
             activity.note(isActive: args?.windowActivationState != .deactivated)
-            SidebarBlink.shared.refresh()
             if args?.windowActivationState == .deactivated { self?.drag.stop() }
         }
         window.visibilityChanged.addHandler { [activity, log] _, args in

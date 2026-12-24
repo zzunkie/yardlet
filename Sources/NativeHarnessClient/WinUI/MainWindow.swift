@@ -309,6 +309,7 @@ final class MainWindow {
             }
         }
         self.keys = keys
+        SidebarBlink.shared.follow(activity)
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
         let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.showHome() }
@@ -320,7 +321,6 @@ final class MainWindow {
             self.activity.note(isActive: args?.windowActivationState != .deactivated)
             if args?.windowActivationState == .deactivated { self.drag.stop() }
             if args?.windowActivationState == .deactivated { self.actions.hoverCard?.dismiss() }
-            SidebarBlink.shared.refresh()
             if args?.windowActivationState != .deactivated { self.settings?.windowBecameActive() }
         }
         QABackground.open(window)
