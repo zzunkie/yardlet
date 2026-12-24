@@ -39,6 +39,31 @@ final class WindowsConversationLinkTests: XCTestCase {
         XCTAssertEqual(links("`Sources/missing.swift` and `word`"), [])
     }
 
+    func testAMissingFileBelongsToItsFolderHoweverTheFolderIsNamed() throws {
+        var buffer = [WCHAR](repeating: 0, count: 1_024)
+        let count = workspace.nativePath.withCString(encodedAs: UTF16.self) { GetShortPathNameW($0, &buffer, 1_024) }
+        let name = String(decoding: buffer.prefix(Int(min(count, 1_024))), as: UTF16.self)
+        guard name.contains("~") else { throw XCTSkip("This drive keeps no short names.") }
+        let short = URL(filePath: name, directoryHint: .isDirectory)
+        for (folder, other) in [(short, short), (short, workspace), (workspace, short)] {
+            for path in ["Sources/a.swift", "Sources/gone.swift", "Gone/deeper/b.swift"] {
+                let place = try WorkspaceFileLocation.opening(folder.appending(path: path), in: other)
+                XCTAssertEqual(place.relativePath, path)
+            }
+            let beside = folder.deletingLastPathComponent().appending(path: "gone.swift")
+            XCTAssertTrue(try WorkspaceFileLocation.opening(beside, in: other).isOutsideWorkspace)
+        }
+    }
+
+    func testAMissingFileWhoseFolderIsMissingTooKeepsItsPath() throws {
+        let drive = try XCTUnwrap(DiskLook.root(of: workspace.nativePath))
+        let gone = "\(drive)\\yardlet-gone-\(Foundation.UUID())"
+        for path in [gone + "\\deeper\\a.txt", gone + "\\a.txt", gone + ".txt"] {
+            let place = try WorkspaceFileLocation.opening(URL(filePath: path), in: workspace)
+            XCTAssertEqual(place.relativePath, path)
+        }
+    }
+
     func testAFileOnAnotherComputerOrADeviceIsNotLookedAt() {
         for written in ["`\\\\server\\share\\a.txt`", "`//server/share/a.txt`", "`\\\\.\\pipe\\a.b`", "`Sources/NUL.txt`", "`CON.`"] {
             XCTAssertEqual(links(written), [], written)

@@ -29,7 +29,11 @@ struct WorkspaceFileLocation: Equatable, Sendable {
     }
 
     static func normalizedPath(of url: URL) -> String {
+        #if os(Windows)
+        let file = resolvedWhereItExists(url.standardizedFileURL)
+        #else
         let file = url.standardizedFileURL.resolvingSymlinksInPath()
+        #endif
         #if os(macOS)
         if let path = try? file.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath {
             return PathRules.current.nativePath(of: URL(filePath: path).standardizedFileURL)
@@ -37,6 +41,19 @@ struct WorkspaceFileLocation: Equatable, Sendable {
         #endif
         return PathRules.current.nativePath(of: file)
     }
+
+    #if os(Windows)
+    private static func resolvedWhereItExists(_ file: URL) -> URL {
+        guard !PathRules.current.isNetworkOrDevice(PathRules.current.path(of: file)) else { return file.resolvingSymlinksInPath() }
+        var found = file, missing: [String] = []
+        while !FileManager.default.fileExists(atPath: found.path(percentEncoded: false)) {
+            guard found.pathComponents.count > 3 else { return file }
+            missing.insert(found.lastPathComponent, at: 0)
+            found.deleteLastPathComponent()
+        }
+        return missing.reduce(found.resolvingSymlinksInPath()) { $0.appending(path: $1) }
+    }
+    #endif
 
     static func folder(_ url: URL, in workspace: URL) -> URL? {
         guard let path = try? target(of: url, in: workspace).path else { return nil }
