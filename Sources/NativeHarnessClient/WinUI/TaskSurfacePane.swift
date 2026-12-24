@@ -58,7 +58,7 @@ final class TaskSurfacePane {
     private lazy var railPane = RailPane(
         preferences: model.sessionRailPreferences, workspaces: model.taskWorkspaces, log: log
     ) { [weak self, railChips] reading in self?.railActions(reading) ?? RailActions(chips: railChips) }
-    private var isPaused = false
+    private(set) var isPaused = false
     private(set) var isResting = false
     var emphasis = ComposerCard.Emphasis.alone {
         didSet { for conversation in [conversation] + besides.map(\.conversation) { conversation.composer.emphasis = emphasis } }
@@ -84,9 +84,9 @@ final class TaskSurfacePane {
 
     func show(_ id: SessionRecord.ID) {
         isResting = false
-        rail.setPaused(isPaused)
         conversation.show(id)
         pauseConversations()
+        rail.setPaused(isPaused)
     }
 
     func rest() {
@@ -106,9 +106,9 @@ final class TaskSurfacePane {
 
     func setPaused(_ paused: Bool) {
         isPaused = paused
+        pauseConversations()
         terminal.isPaused = paused
         rail.setPaused(paused || isResting)
-        pauseConversations()
     }
 
     private func pauseConversations() {

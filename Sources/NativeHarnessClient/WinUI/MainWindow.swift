@@ -1397,10 +1397,12 @@ final class MainWindow {
         header?.show(nil)
         let surface = panes.showTask(id)
         setBody(surface.view)
+        let waits = surface.isPaused
+        if waits { surface.show(id) }
         shown = .task
         shownItem = splits.selection
         sidebar?.choose(.task(id))
-        surface.show(id)
+        if !waits { surface.show(id) }
     }
 
     private var selectedSession: SessionRecord? {
