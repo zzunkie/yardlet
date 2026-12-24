@@ -39,7 +39,7 @@ final class TaskHeader {
     var isBelowTabs = false {
         didSet { view.height = isBelowTabs ? Self.heightBelowTabs : WindowChrome.titleBarHeight }
     }
-    private static let heightBelowTabs: Double = 40
+    private static let heightBelowTabs: Double = 36
     private static let foldedWidth: Double = 362
 
     struct Host: Equatable {

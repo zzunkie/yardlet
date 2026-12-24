@@ -44,11 +44,10 @@ final class RemoteHostArchivePane {
         title.margin = Thickness(left: 0, top: 0, right: 0, bottom: 12)
         try? AutomationProperties.setHeadingLevel(title, .level1)
         column.children.append(title)
-        search.placeholderText = L10n.string("Search archived tasks")
-        try? AutomationProperties.setName(search, L10n.string("Search archived tasks"))
-        search.margin = Thickness(left: 0, top: 0, right: 0, bottom: 12)
+        let searchRow = SearchRow.style(search, words: L10n.string("Search archived tasks"), fill: WindowsTheme.searchFill)
+        searchRow.margin = Thickness(left: 0, top: 0, right: 0, bottom: 12)
         search.textChanged.addHandler { [weak self] _, _ in self?.searchChanged() }
-        column.children.append(search)
+        column.children.append(searchRow)
         problem.foreground = ComposerParts.orange.brush
         for words in [problem, status] {
             words.margin = Thickness(left: 0, top: 0, right: 0, bottom: 8)

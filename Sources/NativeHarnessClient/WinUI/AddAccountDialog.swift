@@ -226,8 +226,6 @@ enum FoundAccountRows {
         try? Grid.setColumn(words, 1)
         row.children.append(words)
         let button = ConversationStyle.grayButton(L10n.string("Add"), action: add)
-        button.fontSize = SettingsStyle.detailFontSize
-        button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
         button.verticalAlignment = .center
         try? AutomationProperties.setName(button, L10n.format("Add %@", home.title))
         try? Grid.setColumn(button, 2)

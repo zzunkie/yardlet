@@ -97,13 +97,11 @@ final class KeyboardShortcutSettings {
         let top = Grid()
         top.columnSpacing = 8
         SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto])
-        search.placeholderText = L10n.string("Search commands")
-        try? AutomationProperties.setName(search, L10n.string("Search commands"))
         search.textChanged.addHandler { [weak self] _, _ in
             self?.editor.cancel()
             self?.list()
         }
-        top.children.append(search)
+        top.children.append(SearchRow.style(search, words: L10n.string("Search commands")))
         restoreAll.content = L10n.string("Restore all")
         restoreAll.click.addHandler { [weak self] _, _ in
             self?.editor.cancel()

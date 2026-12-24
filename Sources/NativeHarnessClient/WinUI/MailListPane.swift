@@ -89,7 +89,7 @@ final class MailListPane {
     }
 
     private func layOut() {
-        view.background = WindowsTheme.subtleFill.brush
+        view.background = WindowsTheme.innerRail.brush
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         view.children.append(makeSearch())
         threads.children.append(makeHeading())

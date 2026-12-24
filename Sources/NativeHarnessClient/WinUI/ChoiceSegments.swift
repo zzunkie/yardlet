@@ -1,0 +1,69 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+enum ChoiceSegments {
+    static let mostChoices = 3
+
+    private final class Chosen {
+        var value: String
+        init(_ value: String) { self.value = value }
+    }
+
+    static func make(named name: String, options: [(value: String, title: String)], selected: String,
+                     pick: @escaping @MainActor (String) -> Void) -> FrameworkElement {
+        let row = StackPanel(), chosen = Chosen(selected)
+        row.orientation = .horizontal
+        row.spacing = 2
+        for (index, option) in options.enumerated() {
+            row.children.append(part(option.title, of: name) { sender in
+                guard chosen.value != option.value else { return }
+                chosen.value = option.value
+                if let row = (sender.parent as? Grid)?.parent as? StackPanel { show(index, in: row) }
+                pick(option.value)
+            })
+        }
+        show(options.firstIndex { $0.value == selected }, in: row)
+        let track = Border()
+        track.background = WindowsTheme.subtleFill.brush
+        track.cornerRadius = ConversationStyle.corners(7)
+        track.padding = Thickness(left: 2, top: 2, right: 2, bottom: 2)
+        track.child = row
+        return track
+    }
+
+    private static func part(_ title: String, of name: String, press: @escaping @MainActor (Button) -> Void) -> Grid {
+        let raised = Border(), button = Button()
+        raised.background = WindowsTheme.elevated.brush
+        raised.borderBrush = WindowsTheme.separator.brush
+        raised.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        raised.cornerRadius = ConversationStyle.corners(6)
+        raised.isHitTestVisible = false
+        ComposerParts.styleFlat(button)
+        button.height = 22
+        button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
+        button.content = ComposerParts.label(title, size: 12, color: WindowsTheme.secondaryText)
+        try? AutomationProperties.setName(button, title)
+        try? AutomationProperties.setHelpText(button, name)
+        button.click.addHandler { sender, _ in
+            guard let button = sender as? Button else { return }
+            press(button)
+        }
+        let part = Grid()
+        part.children.append(raised)
+        part.children.append(button)
+        return part
+    }
+
+    private static func show(_ chosen: Int?, in row: StackPanel) {
+        for index in 0..<Int(row.children.size) {
+            guard let part = row.children.getAt(UInt32(index)) as? Grid, let button = part.children.getAt(1) as? Button
+            else { continue }
+            let isOn = index == chosen
+            part.children.getAt(0)?.visibility = isOn ? .visible : .collapsed
+            (button.content as? TextBlock)?.foreground = (isOn ? WindowsTheme.text : WindowsTheme.secondaryText).brush
+            try? AutomationProperties.setItemStatus(button, isOn ? L10n.string("Selected") : "")
+        }
+    }
+}

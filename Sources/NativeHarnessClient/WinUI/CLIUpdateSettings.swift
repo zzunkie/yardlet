@@ -213,9 +213,6 @@ final class CLIUpdateEntry {
     }
 
     private static func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
-        let button = ConversationStyle.grayButton(title, action: action)
-        button.fontSize = SettingsStyle.detailFontSize
-        button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
-        return button
+        ConversationStyle.grayButton(title, action: action)
     }
 }

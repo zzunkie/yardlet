@@ -562,11 +562,20 @@ final class SettingsGroup {
         toggle.onContent = ""
         toggle.offContent = ""
         toggle.minWidth = 0
+        toggle.margin = Thickness(left: 0, top: -10, right: -12, bottom: -10)
         try? AutomationProperties.setName(toggle, name)
         return toggle
     }
 
     static func choice(named name: String, options: [(value: String, title: String)], selected: String,
+                       pick: @escaping @MainActor (String) -> Void) -> FrameworkElement {
+        if options.count <= ChoiceSegments.mostChoices {
+            return ChoiceSegments.make(named: name, options: options, selected: selected, pick: pick)
+        }
+        return picker(named: name, options: options, selected: selected, pick: pick)
+    }
+
+    static func picker(named name: String, options: [(value: String, title: String)], selected: String,
                        pick: @escaping @MainActor (String) -> Void) -> Button {
         var captured: ComposerParts.ControlLabel?
         let current = options.first { $0.value == selected }?.title ?? ""
@@ -595,8 +604,7 @@ final class SettingsGroup {
     }
 
     static func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
-        let button = Button()
-        button.content = title
+        let button = ConversationStyle.compactButton(title)
         button.click.addHandler { _, _ in action() }
         return button
     }

@@ -152,7 +152,7 @@ final class OtherAppImportPane {
         for (harness, name) in zip(Self.withAccounts, names) {
             let choices = model.connections.importChoices(for: harness)
             guard choices.count > 1 else { continue }
-            let control = SettingsGroup.choice(named: name, options: choices.map { ($0.id, $0.title) },
+            let control = SettingsGroup.picker(named: name, options: choices.map { ($0.id, $0.title) },
                                                selected: accounts[harness] ?? "") {
                 [weak self] id in self?.choose(account: id, for: harness)
             }

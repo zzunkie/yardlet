@@ -152,8 +152,6 @@ struct ContextUsageDetails {
             onRun()
             compact.run()
         }
-        button.fontSize = Self.captionSize
-        button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
         button.isEnabled = compact.isAvailable
         let row = Self.ends(hint, button)
         if !compact.isAvailable { try? ToolTipService.setToolTip(row, compact.reason) }

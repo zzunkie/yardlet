@@ -364,7 +364,7 @@ final class ScheduleEditorDialog {
             }
             if draft.targetTaskID == nil { options.insert((value: "", title: L10n.string("Choose a task")), at: 0) }
             let note = SettingsGroup.text(continueNote())
-            let task = SettingsGroup.choice(named: L10n.string("Task"), options: options,
+            let task = SettingsGroup.picker(named: L10n.string("Task"), options: options,
                                             selected: draft.targetTaskID?.uuidString ?? "") { [weak self] value in
                 guard let self else { return }
                 self.draft.targetTaskID = UUID(uuidString: value)
@@ -381,7 +381,7 @@ final class ScheduleEditorDialog {
                 places.append((value: "folder:" + path, title: desk.folderTitle(path)))
             }
             places.append((value: "chat", title: L10n.string("Chat (no project)")))
-            eachPanel.children.append(Self.row(L10n.string("Project"), SettingsGroup.choice(
+            eachPanel.children.append(Self.row(L10n.string("Project"), SettingsGroup.picker(
                 named: L10n.string("Project"), options: places, selected: Self.placeKey(draft.place)) { [weak self] value in
                 guard let self else { return }
                 self.draft.place = Self.place(from: value)
@@ -403,7 +403,7 @@ final class ScheduleEditorDialog {
                 harnesses.append((value: current, title: chosen.displayName))
             }
             if current.isEmpty { harnesses.insert((value: "", title: L10n.string("Choose harness")), at: 0) }
-            eachPanel.children.append(Self.row(L10n.string("Harness"), SettingsGroup.choice(
+            eachPanel.children.append(Self.row(L10n.string("Harness"), SettingsGroup.picker(
                 named: L10n.string("Harness"), options: harnesses, selected: current) { [weak self] value in
                 guard let self else { return }
                 let previous = self.draft.harness?.rawValue ?? ""

@@ -160,7 +160,7 @@ final class RemoteScheduleChoices: ScheduleRunRows {
                 shown.insert((value: chosen, title: options.response?.scheduleAccountName ?? accountName
                     ?? L10n.string("Account")), at: 0)
             }
-            return SettingsGroup.choice(named: L10n.string("Account"), options: shown, selected: chosen) { [weak self] in
+            return SettingsGroup.picker(named: L10n.string("Account"), options: shown, selected: chosen) { [weak self] in
                 self?.chooseAccount($0)
             }
         }

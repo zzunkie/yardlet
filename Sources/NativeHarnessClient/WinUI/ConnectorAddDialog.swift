@@ -50,8 +50,6 @@ final class ConnectorAddDialog {
         directory.spacing = 10
         directory.children.append(SettingsGroup.text(
             L10n.string("Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account.")))
-        search.placeholderText = L10n.string("Search services")
-        try? AutomationProperties.setName(search, L10n.string("Search services"))
         let registry = ConnectorRegistryList(center: center, onProgram: { [weak self] in self?.open($0) },
                                              onAdded: { [weak self] in self?.hide() })
         self.registry = registry
@@ -63,7 +61,7 @@ final class ConnectorAddDialog {
             self?.registry?.showMore()
         }
         search.textChanged.addHandler { [weak self] _, _ in self?.draw() }
-        directory.children.append(search)
+        directory.children.append(SearchRow.style(search, words: L10n.string("Search services")))
         directory.children.append(scroller)
         list.spacing = 4
         stage.width = Self.width

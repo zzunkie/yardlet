@@ -65,9 +65,8 @@ final class ArchivedTasksPane {
         title.foreground = WindowsTheme.text.brush
         title.margin = Thickness(left: 16, top: 20, right: 16, bottom: 10)
         column.children.append(title)
-        search.placeholderText = L10n.string("Search archived tasks")
-        try? AutomationProperties.setName(search, L10n.string("Search archived tasks"))
-        search.margin = Thickness(left: 12, top: 0, right: 12, bottom: 8)
+        let searchRow = SearchRow.style(search, words: L10n.string("Search archived tasks"), fill: WindowsTheme.searchFill)
+        searchRow.margin = Thickness(left: 12, top: 0, right: 12, bottom: 8)
         search.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
             let words = self.search.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -75,8 +74,8 @@ final class ArchivedTasksPane {
             self.query = words
             self.follow()
         }
-        try? Grid.setRow(search, 1)
-        column.children.append(search)
+        try? Grid.setRow(searchRow, 1)
+        column.children.append(searchRow)
         let scroller = ScrollViewer()
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled

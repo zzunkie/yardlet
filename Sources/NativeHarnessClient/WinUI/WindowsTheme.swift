@@ -29,6 +29,7 @@ enum WindowsTheme {
     static let searchFill = ThemeColor(.elevated, alpha: 0.65)
     static let input = ThemeColor(.input)
     static let requestPanelFill = ThemeColor(.panel)
+    static let innerRail = ThemeColor(.innerRail)
     static let userBubbleFill = ThemeColor(.bubble)
     static let primaryActionFill = ThemeColor(light: .gray(0.20), dark: .gray(0.88))
     static let primaryActionForeground = ThemeColor(light: .gray(1), dark: .gray(0.12))
@@ -112,6 +113,7 @@ enum WindowsTheme {
                                      (elevated, light[.elevated], dark[.elevated]), (input, light[.input], dark[.input]),
                                      (searchFill, light[.elevated].with(alpha: 0.65), dark[.elevated].with(alpha: 0.65)),
                                      (requestPanelFill, light[.panel], dark[.panel]),
+                                     (innerRail, light[.innerRail], dark[.innerRail]),
                                      (userBubbleFill, light[.bubble], dark[.bubble])] {
             color.change(light: UWP.Color(light), dark: UWP.Color(dark))
         }

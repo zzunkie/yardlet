@@ -95,19 +95,18 @@ final class BrowserLoginImportDialog {
             content.children.append(others)
             return
         }
-        search.placeholderText = L10n.string("Search sites")
-        try? AutomationProperties.setName(search, L10n.string("Search sites"))
+        let searchRow = SearchRow.style(search, words: L10n.string("Search sites"))
         search.textChanged.addHandler { [weak self] _, _ in self?.drawSites() }
         list.borderBrush = WindowsTheme.separator.brush
         list.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         list.cornerRadius = ConversationStyle.corners(6)
         list.height = Self.listHeight
-        let browser = SettingsGroup.choice(
+        let browser = SettingsGroup.picker(
             named: L10n.string("Browser"), options: choices.enumerated().map { (String($0.offset), $0.element.title) },
             selected: "0") { [weak self] in self?.choose(Int($0) ?? 0) }
         browser.horizontalAlignment = .left
         picker.child = browser
-        for part in [picker, SettingsGroup.text(request.scope.explanation), search, list, history, others] as [UIElement] {
+        for part in [picker, SettingsGroup.text(request.scope.explanation), searchRow, list, history, others] as [UIElement] {
             content.children.append(part)
         }
         drawHistory()

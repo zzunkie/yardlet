@@ -266,7 +266,7 @@ extension RemoteConnectorDialog {
 
     private func authentication(isKept: Bool) -> UIElement {
         let title = L10n.string("Authentication")
-        let choice = SettingsGroup.choice(named: title, options: [
+        let choice = SettingsGroup.picker(named: title, options: [
             (RemoteConnectorForm.Authentication.automatic.rawValue,
              L10n.string(isKept ? "Use saved sign-in" : "Automatic sign-in")),
             (RemoteConnectorForm.Authentication.token.rawValue, L10n.string("Access token")),

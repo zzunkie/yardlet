@@ -175,7 +175,7 @@ final class ScheduleRunChoices: ScheduleRunRows {
                        pick: @escaping @MainActor (String) -> Void) {
         guard choices != drawn[name] else { return }
         drawn[name] = choices
-        place.child = choices.options.isEmpty ? nil : SettingsGroup.choice(
+        place.child = choices.options.isEmpty ? nil : SettingsGroup.picker(
             named: name, options: choices.options.map { (value: $0.value, title: $0.title) },
             selected: choices.selected) { [weak self] value in
             self?.drawn[name]?.selected = value

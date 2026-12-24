@@ -183,10 +183,18 @@ enum ConversationStyle {
         return button
     }
 
-    static func grayButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
+    static func compactButton(_ title: String = "") -> Button {
         let button = Button()
         button.content = title
+        button.fontSize = captionSize
+        button.minHeight = 24
+        button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
         button.cornerRadius = corners(6)
+        return button
+    }
+
+    static func grayButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
+        let button = compactButton(title)
         paint(button, prefix: "Button", fill: buttonFill, over: buttonFillOver, pressed: buttonFillPressed,
               border: WindowsTheme.separator)
         try? AutomationProperties.setName(button, title)
@@ -195,9 +203,7 @@ enum ConversationStyle {
     }
 
     static func prominentButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
-        let button = Button()
-        button.content = title
-        button.cornerRadius = corners(6)
+        let button = compactButton(title)
         paint(button, prefix: "Button", fill: WindowsTheme.accent, over: WindowsTheme.accent, pressed: WindowsTheme.accent,
               foreground: prominentForeground)
         try? AutomationProperties.setName(button, title)

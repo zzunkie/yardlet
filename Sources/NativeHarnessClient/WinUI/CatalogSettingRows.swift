@@ -96,7 +96,7 @@ final class CatalogSettingRows {
         return row
     }
 
-    private func control(for setting: YardletSetting, selected: String) -> Button {
+    private func control(for setting: YardletSetting, selected: String) -> FrameworkElement {
         SettingsGroup.choice(named: setting.title, options: setting.choices.map { ($0.value, $0.title) },
                              selected: selected) { [weak self] value in
             self?.choices[setting.id]?.shown = value

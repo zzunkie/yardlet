@@ -32,6 +32,7 @@ final class CalendarEventPane {
     init(doors: Doors) {
         self.doors = doors
         view.width = CalendarParts.sideWidth
+        view.background = WindowsTheme.innerRail.brush
         view.borderBrush = WindowsTheme.separator.brush
         view.borderThickness = Thickness(left: 1, top: 0, right: 0, bottom: 0)
         stripe.height = 3

@@ -65,8 +65,10 @@ enum MailParts {
 
     static func iconButton(_ glyph: String, name: String, size: Double = 13,
                            action: @escaping @MainActor () -> Void) -> Button {
-        let button = ComposerParts.iconButton(glyph, name: name, size: size, foreground: WindowsTheme.secondaryText,
-                                              fill: nil, radius: 6)
+        let button = ComposerParts.iconButton(glyph, name: name, size: size, foreground: WindowsTheme.text,
+                                              fill: nil, radius: 15)
+        button.width = 30
+        button.height = 30
         button.click.addHandler { _, _ in action() }
         return button
     }

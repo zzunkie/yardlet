@@ -40,10 +40,8 @@ final class SidePanelLauncherPane {
             part.spacing = 1
             stack.children.append(part)
         }
-        search.placeholderText = L10n.string("Search tasks")
-        search.fontSize = 13
-        search.margin = Thickness(left: 0, top: 2, right: 0, bottom: 6)
-        try? AutomationProperties.setName(search, L10n.string("Search tasks"))
+        let searchRow = SearchRow.style(search, words: L10n.string("Search tasks"), fill: WindowsTheme.subtleFill)
+        searchRow.margin = Thickness(left: 0, top: 2, right: 0, bottom: 6)
         search.textChanged.addHandler { [weak self] _, _ in self?.list() }
         search.keyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .enter else { return }
@@ -53,7 +51,7 @@ final class SidePanelLauncherPane {
             self.open(first.id)
         }
         found.spacing = 1
-        for part in [Self.heading(L10n.string("Tasks")), search, found] as [FrameworkElement] { tasks.children.append(part) }
+        for part in [Self.heading(L10n.string("Tasks")), searchRow, found] as [FrameworkElement] { tasks.children.append(part) }
         view.content = stack
         view.verticalScrollBarVisibility = .auto
         view.horizontalScrollBarVisibility = .disabled

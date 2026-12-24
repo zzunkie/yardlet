@@ -129,15 +129,11 @@ final class SettingsNavigation {
     }
 
     private func makeSearch() -> Grid {
-        let row = Grid()
+        let row = SearchRow.style(search, words: L10n.string("Search"), height: SettingsStyle.searchHeight,
+                                  cornerRadius: SettingsStyle.searchCornerRadius)
         row.margin = Thickness(left: SettingsStyle.listInset, top: SettingsStyle.listInset,
                                right: SettingsStyle.listInset, bottom: 0)
-        search.placeholderText = L10n.string("Search")
         try? AutomationProperties.setName(search, L10n.string("Search settings"))
-        search.fontSize = SettingsStyle.controlFontSize
-        search.minHeight = SettingsStyle.searchHeight
-        search.padding = Thickness(left: SettingsStyle.listRowInset + SettingsStyle.iconWidth, top: 4, right: 6, bottom: 4)
-        SidebarStyle.styleSearch(search, cornerRadius: SettingsStyle.searchCornerRadius, fill: WindowsTheme.input)
         search.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         search.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
@@ -155,13 +151,6 @@ final class SettingsNavigation {
             }
             args.handled = true
         }
-        row.children.append(search)
-        let magnifier = SidebarStyle.glyph("\u{E721}", size: 12, color: WindowsTheme.secondaryText)
-        magnifier.width = SettingsStyle.listRowInset + SettingsStyle.iconWidth
-        magnifier.horizontalAlignment = .left
-        magnifier.verticalAlignment = .center
-        magnifier.isHitTestVisible = false
-        row.children.append(magnifier)
         return row
     }
 

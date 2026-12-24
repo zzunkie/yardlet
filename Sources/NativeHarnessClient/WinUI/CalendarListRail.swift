@@ -36,6 +36,7 @@ final class CalendarListRail {
         self.center = center
         self.doors = doors
         view.width = Self.width
+        view.background = WindowsTheme.innerRail.brush
         view.verticalScrollBarVisibility = .auto
         view.horizontalScrollBarVisibility = .disabled
         rows.view.margin = Thickness(left: 6, top: 10, right: 6, bottom: 12)

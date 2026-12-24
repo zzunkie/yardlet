@@ -33,7 +33,7 @@ final class SplitPaneFrame {
     private var placed: UIElement?
     private var shownHeading: FrameworkElement?
     private static let washFill = ThemeColor(light: .ink(0.018), dark: .paper(0.015))
-    private static let height: Double = 40
+    private static let height: Double = 36
 
     init(id: UUID, header: TaskHeader) {
         self.id = id

@@ -48,7 +48,7 @@ struct ThemeTone: Equatable, Sendable {
 }
 
 enum WindowsThemeSurface: CaseIterable {
-    case canvas, sidebar, elevated, input, panel, bubble
+    case canvas, sidebar, innerRail, elevated, input, panel, bubble
 
     func native(in mode: ThemeMode) -> ThemeTone {
         switch (self, mode) {
@@ -56,6 +56,8 @@ enum WindowsThemeSurface: CaseIterable {
         case (.canvas, .dark): ThemeTone(red: 0.098, green: 0.100, blue: 0.108)
         case (.sidebar, .light): ThemeTone(red: 0.957, green: 0.961, blue: 0.969)
         case (.sidebar, .dark): ThemeTone(red: 0.125, green: 0.129, blue: 0.141)
+        case (.innerRail, .light): ThemeTone(red: 0.973, green: 0.973, blue: 0.976)
+        case (.innerRail, .dark): ThemeTone(red: 0.078, green: 0.082, blue: 0.094)
         case (.elevated, .light), (.input, .light): .white
         case (.elevated, .dark): ThemeTone(red: 0.153, green: 0.157, blue: 0.173)
         case (.input, .dark): ThemeTone(red: 0.173, green: 0.176, blue: 0.192)
