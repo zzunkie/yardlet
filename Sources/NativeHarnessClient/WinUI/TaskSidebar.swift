@@ -650,7 +650,8 @@ final class TaskSidebar {
                 drawing.remoteHosts.append(RemoteHostDrawing(
                     id: id, header: header,
                     body: SidebarTaskBody.drawing(section.layout, details: details[id] ?? [:], shellBusy: [],
-                                                  folds: hostDisclosure(id))))
+                                                  folds: hostDisclosure(id),
+                                                  hostGroups: remotes.first { $0.id == id }?.sidebar.groups ?? [])))
             }
         }
         let mirrors = Dictionary(remotes.map { ($0.id, $0.sidebar) }, uniquingKeysWith: { first, _ in first })
@@ -965,6 +966,7 @@ final class SidebarTaskBody {
     private let projectsTitle = Grid()
     private let projectsPanel = StackPanel()
     private var projects: [String: SidebarProjectSection] = [:]
+    private var projectGroups: [String: WorkspaceGroup] = [:]
     private var shownProjectKeys: [String] = []
     private let groupsPanel = StackPanel()
     private var groups: [String: SidebarStateGroup] = [:]
@@ -1124,7 +1126,7 @@ final class SidebarTaskBody {
 
     static func drawing(_ layout: SidebarProjection.Layout, details: [UUID: TaskAttentionDetail],
                         shellBusy: Set<UUID>, folds: SidebarDisclosureStore? = nil,
-                        groups: [WorkspaceGroup] = []) -> Drawing {
+                        groups: [WorkspaceGroup] = [], hostGroups: [WorkspaceGroup] = []) -> Drawing {
         var drawing = Drawing(layout: layout)
         if !layout.states.isEmpty {
             drawing.groups = layout.states.map { section in
@@ -1145,12 +1147,14 @@ final class SidebarTaskBody {
             drawing.chatsHidden = chats.hiddenRowCount
         }
         let complete = Dictionary(groups.map { ($0.workspaceURL, $0) }, uniquingKeysWith: { first, _ in first })
+        let onHost = Dictionary(hostGroups.map { ($0.workspaceURL, $0) }, uniquingKeysWith: { first, _ in first })
         drawing.projects = layout.sections.map { section in
             let complete = complete[section.group.workspaceURL]
+            let group = complete ?? onHost[section.group.workspaceURL] ?? section.group
             return Project(
-                key: section.disclosureKey, group: section.group, isCollapsed: section.isCollapsed,
+                key: section.disclosureKey, group: group, isCollapsed: section.isCollapsed,
                 rows: entries(section.rows, details: details, shellBusy: shellBusy, folds: folds) { row in
-                    SidebarProjection.rowTitle(for: row, under: section.group)
+                    SidebarProjection.rowTitle(for: row, under: group)
                 },
                 hiddenRowCount: section.hiddenRowCount, showsEmptyState: section.showsEmptyState,
                 status: section.isCollapsed ? SidebarTaskIndicatorProjection.summary(
@@ -1164,6 +1168,7 @@ final class SidebarTaskBody {
 
     func draw(_ drawing: Drawing, filtering: Bool = false) {
         layout = drawing.layout
+        projectGroups = Dictionary(drawing.projects.map { ($0.key, $0.group) }) { first, _ in first }
         var listed = Set<UUID>()
         var summarized = Set<UUID>()
         func items(_ entries: [Entry]) -> [(key: String, item: SidebarItem)] {
@@ -1261,9 +1266,7 @@ final class SidebarTaskBody {
         section.onToggle = { [weak self] in self?.disclosure.toggle(key) }
         section.onShowMore = { [weak self] in self?.disclosure.showMore(key) }
         section.list.onPick = { [weak self] picked in self?.pickRow(picked) }
-        let group: @MainActor () -> WorkspaceGroup? = { [weak self] in
-            self?.layout.sections.first { $0.disclosureKey == key }?.group
-        }
+        let group: @MainActor () -> WorkspaceGroup? = { [weak self] in self?.projectGroups[key] }
         section.newTask.visibility = offersNewTask ? .visible : .collapsed
         let newTask: @MainActor () -> Void = { [weak self] in
             guard let self, self.offersNewTask, let folder = group()?.workspaceURL else { return }

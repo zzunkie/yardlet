@@ -102,6 +102,21 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(rows("nothing"), [])
     }
 
+    func testASearchedProjectKeepsItsNameAndAllItsTasks() throws {
+        let sessions = [session("Fix login", minutesAgo: 1), session("Release notes", minutesAgo: 2)]
+        let website = Project(name: "Website", primaryRoot: folder)
+        let all = [WorkspaceGroup(workspaceURL: folder, sessions: sessions, project: website)]
+        let layout = SidebarProjection.layout(visibleGroups: TaskNavigationProjection.filteredGroups(in: all, query: "login"),
+                                              allGroups: all, splits: [], isFiltering: true)
+        for drawn in [SidebarTaskBody.drawing(layout, details: [:], shellBusy: [], groups: all),
+                      SidebarTaskBody.drawing(layout, details: [:], shellBusy: [], hostGroups: all)] {
+            let project = try XCTUnwrap(drawn.projects.first)
+            XCTAssertEqual(project.rows.count, 1)
+            XCTAssertEqual(project.group.displayName, "Website")
+            XCTAssertEqual(project.group.sessions.map(\.id), sessions.map(\.id))
+        }
+    }
+
     func testTheActivityListNamesTheTaskAndItsPlace() throws {
         let unread = session("Read me", minutesAgo: 5, unread: true), seen = session("Seen", minutesAgo: 6)
         let kept = TaskAttentionProjection.places(of: [seen, unread], details: [:], shellBusy: [], kept: [:])
