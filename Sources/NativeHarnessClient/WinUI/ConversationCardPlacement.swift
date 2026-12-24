@@ -52,6 +52,42 @@ struct HeldFocus {
     }
 }
 
+@MainActor
+struct MovedFocus {
+    private let element: UIElement
+    private let state: FocusState
+    private let typed: (start: Int32, length: Int32)?
+    private let selected: (start: TextPointer, end: TextPointer)?
+
+    init?(_ element: UIElement?) {
+        guard let element, element.focusState != .unfocused else { return nil }
+        self.element = element
+        state = element.focusState
+        typed = (element as? TextBox).map { ($0.selectionStart, $0.selectionLength) }
+        selected = (element as? TextBlock).flatMap { block in
+            guard !block.selectedText.isEmpty, let start = block.selectionStart, let end = block.selectionEnd else { return nil }
+            return (start, end)
+        }
+    }
+
+    func restore() {
+        guard element.focusState == .unfocused else { return }
+        let still = element.bringIntoViewRequested.addHandler { _, args in args?.handled = true }
+        _ = try? element.focus(state)
+        if let box = element as? TextBox, let typed {
+            box.selectionStart = typed.start
+            box.selectionLength = typed.length
+        }
+        if let block = element as? TextBlock, let selected, block.selectedText.isEmpty {
+            try? block.select(selected.start, selected.end)
+        }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(200))
+            still.dispose()
+        }
+    }
+}
+
 extension StackPanel {
     func keepChildren(_ next: [UIElement], shown: [UIElement]) {
         var wanted = Set<ObjectIdentifier>()

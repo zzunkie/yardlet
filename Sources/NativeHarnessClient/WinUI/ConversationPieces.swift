@@ -4,7 +4,7 @@ import WinUI
 
 @MainActor
 final class ConversationPieces {
-    private struct Piece {
+    struct Piece {
         let source: any Equatable
         let element: UIElement
         let texts: FindableTexts
@@ -47,6 +47,14 @@ final class ConversationPieces {
     func finishDrawing() {
         kept = used
         used = [:]
+    }
+
+    func left() -> [String: Piece] {
+        kept.filter { used[$0.key] == nil && ($0.key.hasPrefix("item:") || $0.key.hasPrefix("message:")) }
+    }
+
+    func take(_ pieces: [String: Piece]) {
+        kept.merge(pieces) { own, _ in own }
     }
 
     func forget() {

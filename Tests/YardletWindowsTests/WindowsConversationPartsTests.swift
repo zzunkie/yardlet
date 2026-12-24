@@ -1,0 +1,131 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+@MainActor
+final class WindowsConversationPartsTests: XCTestCase {
+    private func turn(_ id: String, messages: Int, status: ConversationTurnStatus = .running) -> ConversationTurn {
+        func item(_ name: String, _ kind: ConversationItemKind) -> ConversationItem {
+            ConversationItem(id: "\(id)-\(name)", kind: kind, phase: .completed,
+                             source: .transcript(TranscriptEntry(content: .plan(name))))
+        }
+        return ConversationTurn(id: id, status: status, timing: ConversationTurnTiming(),
+                                prompt: [item("prompt", .userMessage(text: "Go", images: []))],
+                                work: (0..<messages).map { item("\($0)", .commentary(text: "Step \($0)", isStreaming: false)) })
+    }
+
+    private func rows(_ turns: ConversationTurn...) -> ConversationTurnRows {
+        ConversationTurnRowCache().rows(of: ConversationPresentation(harness: .codex, turns: turns))
+    }
+
+    func testAVeryLongTurnOpensWithItsLastRowsOnly() {
+        let rows = rows(turn("one", messages: 1), turn("two", messages: 300))
+        let shown = ConversationTurnWindow().apply(to: rows.presentation)
+        XCTAssertEqual(rows.presentation.turns.count, 101)
+        XCTAssertEqual(shown.turns.count, ConversationTurnWindow.initialTurnCount)
+        XCTAssertEqual(shown.turns.flatMap(\.work).last?.id, "two-299")
+        XCTAssertEqual(rows.turns(drawnIn: shown.turns).map(\.id), ["two"])
+        XCTAssertEqual(rows.recentTurns(with: shown.turns).map(\.id), ["one", "two"])
+    }
+
+    func testTheTurnsBeforeAVeryLongOneStayWithinReach() {
+        let many = (0..<14).map { turn("short-\($0)", messages: 1) } + [turn("long", messages: 300)]
+        let rows = ConversationTurnRowCache().rows(of: ConversationPresentation(harness: .codex, turns: many))
+        let shown = ConversationTurnWindow().apply(to: rows.presentation)
+        XCTAssertEqual(rows.recentTurns(with: shown.turns).map(\.id), many.suffix(10).map(\.id))
+        XCTAssertEqual(rows.recentTurns(with: rows.presentation.turns).map(\.id), many.map(\.id))
+    }
+
+    func testMoreRowsComeAboveTheOnesAReaderHolds() throws {
+        let short = rows(turn("two", messages: 60)), long = rows(turn("two", messages: 120))
+        var window = ConversationTurnWindow()
+        let first = try XCTUnwrap(window.apply(to: short.presentation).turns.first?.id)
+        window.earliestTurnID = first
+        let held = window.apply(to: long.presentation).turns
+        XCTAssertEqual(held.first?.id, first)
+        XCTAssertGreaterThan(held.count, ConversationTurnWindow.initialTurnCount + ConversationTurnWindow.step)
+        let wider = window.widened(in: long.presentation).apply(to: long.presentation).turns
+        XCTAssertEqual(wider.count, held.count + ConversationTurnWindow.step)
+        XCTAssertEqual(wider.suffix(held.count).map(\.id), held.map(\.id))
+    }
+
+    func testAPlaceInARowIsFoundInItsTurnOnceTheTurnIsWhole() {
+        let part = ConversationTurnRows.partID(turnID: "two", index: 4)
+        let place = ConversationPlaces.Place(turnID: part, offset: 120)
+        XCTAssertEqual(place.found(in: rows(turn("two", messages: 60)).presentation), place)
+        XCTAssertEqual(place.found(in: rows(turn("two", messages: 2)).presentation), .init(turnID: "two", offset: 0))
+        XCTAssertNil(place.found(in: rows(turn("one", messages: 2)).presentation))
+        XCTAssertNil(ConversationPlaces.Place(turnID: "two", offset: 120).found(in: rows(turn("one", messages: 60)).presentation))
+    }
+
+    private func answeredTurn(_ messages: Int, status: ConversationTurnStatus, endsOnCall: Bool = false) -> ConversationTurn {
+        func item(_ name: String, _ kind: ConversationItemKind, _ phase: ConversationItemPhase = .completed) -> ConversationItem {
+            ConversationItem(id: name, kind: kind, phase: phase, source: .transcript(TranscriptEntry(content: .plan(name))))
+        }
+        func call(_ name: String, _ phase: ConversationItemPhase = .completed) -> ConversationItem {
+            item(name, .command(ConversationCommand(command: "ls", workingDirectory: nil, status: "completed", output: nil,
+                                                    exitCode: nil, durationMilliseconds: nil)), phase)
+        }
+        var work = [call("first")]
+        for index in 0..<messages {
+            if index % 7 == 3 { work.append(item("ask-\(index)", .userMessage(text: "And this?", images: []))) }
+            work.append(item("answer-\(index)", .answer(text: "Part \(index)", isStreaming: false)))
+            work += [call("read-\(index)"), item("note-\(index)", .commentary(text: "Hm", isStreaming: false)), call("write-\(index)")]
+        }
+        if endsOnCall { work += [item("late", .answer(text: "Now", isStreaming: true), .running), call("last", .running)] }
+        return ConversationTurn(id: "turn", status: status, timing: ConversationTurnTiming(),
+                                prompt: [item("prompt", .userMessage(text: "Go", images: []))], work: work,
+                                answers: endsOnCall ? [] : [item("end", .answer(text: "Done", isStreaming: false))])
+    }
+
+    private func read(_ stretches: [ConversationWorkStretch]) -> [String] {
+        stretches.filter { $0.message != nil || !$0.work.isEmpty }.map { stretch in
+            "\(stretch.message?.id ?? "-") hides \(stretch.hidden.map(\.id)) keeps \(stretch.kept.map(\.id))"
+        }
+    }
+
+    func testTheRowsOfAFoldedTurnShowWhatTheWholeTurnShows() throws {
+        for whole in [answeredTurn(41, status: .completed), answeredTurn(41, status: .running, endsOnCall: true),
+                      answeredTurn(13, status: .running), answeredTurn(16, status: .failed, endsOnCall: false)] {
+            XCTAssertTrue(whole.foldsWork)
+            let split = try XCTUnwrap(ConversationTurnRows.splitFolded(whole))
+            let folded = try XCTUnwrap(split.folded)
+            XCTAssertGreaterThan(split.parts.count, 3)
+            XCTAssertEqual(split.parts.count, folded.count)
+            XCTAssertEqual(split.parts.flatMap(\.work), whole.work)
+            XCTAssertEqual(split.parts.map(\.answers).last, whole.answers)
+            let live = ConversationLiveWork.make(whole, harness: .claudeCode, workspaceURL: nil)
+            let tail = ConversationLiveWork.make(try XCTUnwrap(split.parts.last), harness: .claudeCode, workspaceURL: nil,
+                                                 stepsBefore: split.stepsBeforeTail)
+            XCTAssertEqual(live, tail)
+            let rows = zip(split.parts, folded).enumerated().flatMap { index, part in
+                ConversationWorkGrouping.stretchesWhenFolded(part.0, in: part.1, live: index == folded.count - 1 ? tail : nil)
+            }
+            XCTAssertEqual(read(rows), read(ConversationWorkGrouping.stretchesWhenFolded(whole, live: live)))
+        }
+    }
+
+    func testRowsOfAFoldedTurnStayAsTheyAreWhileItGoesOn() throws {
+        let before = try XCTUnwrap(ConversationTurnRows.splitFolded(answeredTurn(30, status: .running)))
+        let after = try XCTUnwrap(ConversationTurnRows.splitFolded(answeredTurn(31, status: .running)))
+        for index in 1..<(before.parts.count - 1) {
+            XCTAssertEqual(before.parts[index].id, after.parts[index].id)
+            XCTAssertEqual(before.parts[index].work.map(\.id), after.parts[index].work.map(\.id))
+            XCTAssertEqual(before.folded?[index], after.folded?[index])
+        }
+        XCTAssertNil(ConversationTurnRows.splitFolded(answeredTurn(5, status: .running)))
+    }
+
+    func testAnOpenedTurnIsDrawnWhole() {
+        let presentation = ConversationPresentation(harness: .claudeCode, turns: [answeredTurn(40, status: .completed)])
+        let cache = ConversationTurnRowCache()
+        XCTAssertEqual(cache.rows(of: presentation).presentation.turns.count, 1)
+        var isOpened = false
+        cache.splitsFolded = { _ in !isOpened }
+        cache.forget("turn")
+        XCTAssertGreaterThan(cache.rows(of: presentation).presentation.turns.count, 3)
+        isOpened = true
+        cache.forget("turn")
+        XCTAssertEqual(cache.rows(of: presentation).presentation, presentation)
+    }
+}

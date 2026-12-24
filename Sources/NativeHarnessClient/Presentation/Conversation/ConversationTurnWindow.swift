@@ -26,6 +26,10 @@ struct ConversationTurnWindow: Equatable, Sendable {
         return window
     }
 
+    func widened(in presentation: ConversationPresentation) -> ConversationTurnWindow {
+        ConversationTurnWindow(turnCount: apply(to: presentation).turns.count + Self.step)
+    }
+
     func hides(_ turnID: String, in presentation: ConversationPresentation) -> Bool {
         presentation.turns.contains { $0.id == turnID }
             && !apply(to: presentation).turns.contains { $0.id == turnID }

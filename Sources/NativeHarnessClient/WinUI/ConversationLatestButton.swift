@@ -41,6 +41,13 @@ final class ConversationPlaces {
     struct Place: Equatable {
         var turnID: String
         var offset: Double
+
+        func found(in presentation: ConversationPresentation) -> Place? {
+            if presentation.turns.contains(where: { $0.id == turnID }) { return self }
+            guard let whole = ConversationTurnRows.turnID(ofPart: turnID),
+                  presentation.turns.contains(where: { $0.id == whole }) else { return nil }
+            return Place(turnID: whole, offset: 0)
+        }
     }
 
     static let shared = ConversationPlaces()

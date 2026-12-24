@@ -104,7 +104,8 @@ final class AnswerMediaPlayer {
         }
         try? AutomationProperties.setName(element, name)
         element.unloaded.addHandler { [weak self] sender, _ in
-            (sender as? MediaPlayerElement)?.source = nil
+            guard let player = sender as? MediaPlayerElement, !player.isLoaded else { return }
+            player.source = nil
             self?.end(hasFailed: false)
         }
         Task { await start(url) }
