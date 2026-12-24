@@ -19,7 +19,7 @@ final class CommandPalettePane {
     private let card = Grid()
     private let field = TextBox()
     private let nothing = StackPanel()
-    private let rows = ComposerListRows(name: L10n.string("Command palette"), height: nil)
+    private let rows = ComposerListRows(name: L10n.string("Command palette"), height: nil, look: .palette)
     private weak var root: Grid?
     private var offer = Offer(commands: [], tasks: [])
     private var shown: [CommandPaletteItem] = []
@@ -59,11 +59,8 @@ final class CommandPalettePane {
         field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         try? Grid.setColumn(field, 1)
         search.children.append(field)
-        let cancel = Button()
-        cancel.content = L10n.string("Cancel")
-        cancel.fontSize = 12
+        let cancel = ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.close() }
         cancel.verticalAlignment = .center
-        cancel.click.addHandler { [weak self] _, _ in self?.close() }
         try? Grid.setColumn(cancel, 2)
         search.children.append(cancel)
 

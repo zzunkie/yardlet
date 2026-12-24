@@ -33,14 +33,25 @@ enum ComposerListKey {
 
 @MainActor
 final class ComposerListRows {
+    struct Look {
+        var inset: Double
+        var headingWeight: UInt16
+        var headingGap: Double
+
+        static let composer = Look(inset: 9, headingWeight: 600, headingGap: 8)
+        static let palette = Look(inset: 12, headingWeight: 500, headingGap: 10)
+    }
+
     private static let wordsMargin = Thickness(left: 8, top: 8, right: 8, bottom: 8)
     let view = Border()
     private let scroller = ScrollViewer()
     private let rows = StackPanel()
     private var choices: [(button: Button, fill: Border)] = []
     private var highlighted: Int?
+    private let look: Look
 
-    init(name: String, height: Double? = 240) {
+    init(name: String, height: Double? = 240, look: Look = .composer) {
+        self.look = look
         rows.spacing = 2
         if let height { scroller.maxHeight = height }
         scroller.verticalScrollBarVisibility = .auto
@@ -78,8 +89,8 @@ final class ComposerListRows {
 
     func addHeading(_ value: String) {
         let heading = SettingsGroup.text(value)
-        heading.fontWeight = UWP.FontWeight(weight: 600)
-        heading.margin = Thickness(left: 9, top: choices.isEmpty ? 2 : 8, right: 9, bottom: 2)
+        heading.fontWeight = UWP.FontWeight(weight: look.headingWeight)
+        heading.margin = Thickness(left: look.inset, top: choices.isEmpty ? 2 : look.headingGap, right: look.inset, bottom: 2)
         try? AutomationProperties.setHeadingLevel(heading, .level3)
         rows.children.append(heading)
     }
@@ -88,7 +99,7 @@ final class ComposerListRows {
              choose: @escaping @MainActor () -> Void) {
         let fill = Border()
         fill.cornerRadius = ComposerParts.corners(7)
-        fill.padding = Thickness(left: 9, top: inset, right: 9, bottom: inset)
+        fill.padding = Thickness(left: look.inset, top: inset, right: look.inset, bottom: inset)
         fill.background = ComposerParts.clear
         fill.child = content
         let button = Button()
