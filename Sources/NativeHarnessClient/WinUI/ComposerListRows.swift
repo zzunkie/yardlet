@@ -43,10 +43,13 @@ final class ComposerListRows {
     }
 
     private static let wordsMargin = Thickness(left: 8, top: 8, right: 8, bottom: 8)
+    private static let step = 24
+    private static let near = 300.0
     let view = Border()
     private let scroller = ScrollViewer()
     private let rows = StackPanel()
     private var choices: [(button: Button, fill: Border)] = []
+    private var waiting: [@MainActor () -> Void] = []
     private var highlighted: Int?
     private let look: Look
 
@@ -62,11 +65,16 @@ final class ComposerListRows {
         view.margin = Thickness(left: 10, top: 8, right: 10, bottom: 0)
         view.visibility = .collapsed
         try? AutomationProperties.setName(view, name)
+        scroller.viewChanged.addHandler { [weak self] _, _ in
+            guard let self, self.scroller.verticalOffset > self.scroller.scrollableHeight - Self.near else { return }
+            _ = self.build(upTo: self.choices.count + Self.step)
+        }
     }
 
     func clear(isShown: Bool) {
         rows.children.clear()
         choices = []
+        waiting = []
         highlighted = nil
         view.visibility = isShown ? .visible : .collapsed
     }
@@ -88,6 +96,34 @@ final class ComposerListRows {
     }
 
     func addHeading(_ value: String) {
+        guard isBuilding else { return waiting.append { [weak self] in self?.appendHeading(value) } }
+        appendHeading(value)
+    }
+
+    func add(_ content: @autoclosure @escaping @MainActor () -> UIElement, name: String, detail: String, inset: Double = 7,
+             choose: @escaping @MainActor () -> Void) {
+        guard isBuilding else {
+            return waiting.append { [weak self] in
+                self?.append(content(), name: name, detail: detail, inset: inset, choose: choose)
+            }
+        }
+        append(content(), name: name, detail: detail, inset: inset, choose: choose)
+    }
+
+    private var isBuilding: Bool { waiting.isEmpty && choices.count < Self.step }
+
+    private func build(upTo count: Int) -> Bool {
+        guard choices.count < count, !waiting.isEmpty else { return false }
+        var built = 0
+        while choices.count < count, built < waiting.count {
+            waiting[built]()
+            built += 1
+        }
+        waiting.removeFirst(built)
+        return true
+    }
+
+    private func appendHeading(_ value: String) {
         let heading = SettingsGroup.text(value)
         heading.fontWeight = UWP.FontWeight(weight: look.headingWeight)
         heading.margin = Thickness(left: look.inset, top: choices.isEmpty ? 2 : look.headingGap, right: look.inset, bottom: 2)
@@ -95,8 +131,8 @@ final class ComposerListRows {
         rows.children.append(heading)
     }
 
-    func add(_ content: UIElement, name: String, detail: String, inset: Double = 7,
-             choose: @escaping @MainActor () -> Void) {
+    private func append(_ content: UIElement, name: String, detail: String, inset: Double,
+                        choose: @escaping @MainActor () -> Void) {
         let fill = Border()
         fill.cornerRadius = ComposerParts.corners(7)
         fill.padding = Thickness(left: look.inset, top: inset, right: look.inset, bottom: inset)
@@ -122,6 +158,7 @@ final class ComposerListRows {
             choices[highlighted].fill.background = ComposerParts.clear
         }
         highlighted = index
+        if index >= choices.count, build(upTo: index + Self.step) { try? rows.updateLayout() }
         guard choices.indices.contains(index) else { return }
         choices[index].fill.background = WindowsTheme.selectedFill.brush
         if bringsIntoView { try? choices[index].button.startBringIntoView() }

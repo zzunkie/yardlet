@@ -123,7 +123,8 @@ final class ComposerMentionList {
             rows.say(L10n.string("No matching files"))
         } else {
             for match in state.matches {
-                rows.add(line(match), name: match.name, detail: match.relativePath, inset: 6) { [weak self] in
+                let line = line(match)
+                rows.add(line, name: match.name, detail: match.relativePath, inset: 6) { [weak self] in
                     self?.choose(match)
                 }
             }
