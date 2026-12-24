@@ -167,29 +167,30 @@ private extension Strikethrough {
 }
 
 enum TranscriptFileReference {
-    nonisolated(unsafe) private static let pathAndLine = /^(.+?)(?::([0-9]+)(?::[0-9]+)?|#L([0-9]+)(?:-L?[0-9]+)?)?$/
-    static func path(in code: String) -> (path: String, line: Substring?)? {
+    nonisolated(unsafe) private static let pathAndLine =
+        /^(.+?)(?::([0-9]+)(?::([0-9]+))?|#L([0-9]+)(?:C([0-9]+))?(?:-L?[0-9]+)?)?$/
+    static func path(in code: String) -> (path: String, line: Substring?, column: Substring?)? {
         let text = code.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty, text.count <= 1_024, !text.contains("\n"), !text.contains("://"),
               let match = text.wholeMatch(of: pathAndLine)
         else { return nil }
         let path = String(match.1)
         guard path.contains("/") || path.contains(".") else { return nil }
-        return (path, match.2 ?? match.3)
+        return (path, match.2 ?? match.4, match.3 ?? match.5)
     }
 
     static func waiting(in text: AttributedString, workspace: URL) -> [String] {
         text.runs.compactMap { run in
             guard run.link == nil, run.inlinePresentationIntent?.contains(.code) == true else { return nil }
             let code = String(text[run.range].characters)
-            guard let (path, _) = path(in: code), WorkspaceFileLocation.mayLook(at: path, from: workspace),
+            guard let (path, _, _) = path(in: code), WorkspaceFileLocation.mayLook(at: path, from: workspace),
                   !WorkspaceFileLocation.canLookQuickly(at: path, from: workspace) else { return nil }
             return code
         }
     }
 
     static func url(for code: String, in workspace: URL, waiting: Bool = false) -> URL? {
-        guard let (path, line) = path(in: code),
+        guard let (path, line, column) = path(in: code),
               waiting ? WorkspaceFileLocation.mayLook(at: path, from: workspace)
                   : WorkspaceFileLocation.canLookQuickly(at: path, from: workspace) else { return nil }
         let file = path.hasPrefix("~/")
@@ -202,9 +203,9 @@ enum TranscriptFileReference {
         if isDirectory.boolValue {
             return path.count > 1 && line == nil ? standardized : nil
         }
-        guard let line = line.map(String.init) else { return standardized }
+        guard let line else { return standardized }
         var components = URLComponents(url: standardized, resolvingAgainstBaseURL: false)
-        components?.fragment = "L" + line
+        components?.fragment = "L\(line)" + (column.map { "C\($0)" } ?? "")
         return components?.url ?? standardized
     }
 }

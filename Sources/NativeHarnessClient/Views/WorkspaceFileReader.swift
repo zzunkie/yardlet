@@ -100,7 +100,7 @@ struct WorkspaceFileReader: NSViewRepresentable {
         }
         if changed || coordinator.navigationID != navigationID {
             coordinator.navigationID = navigationID
-            let range = document.range(line: location?.line ?? bookmark.line, column: location?.column)
+            let range = document.range(line: location?.line ?? bookmark.line, column: onEdit == nil ? nil : location?.column)
             if location?.line != nil { text.select(documentRange: range) }
             if let top = text.lineTop(atUTF16Offset: range.location) {
                 let point = NSPoint(x: location?.line == nil ? max(0, bookmark.horizontalOffset) : 0,

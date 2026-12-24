@@ -9,6 +9,7 @@ import WinUI
 protocol FileTextView: AnyObject {
     var view: ScrollViewer { get }
     var line: Int? { get set }
+    var column: Int? { get set }
     var isLoaded: Bool { get }
     var words: String { get }
     var selected: Range<Int> { get }
@@ -70,6 +71,7 @@ final class FileLinesView: FileTextView {
 
     let view = ScrollViewer()
     var line: Int? { didSet { mark.visibility = .collapsed } }
+    var column: Int?
     private let document: WorkspaceFileDocument
     private let rows: FileRows
     private let rowsAtOnce: Int
@@ -248,7 +250,7 @@ final class FileLinesView: FileTextView {
     func showLine() {
         guard let line else { return }
         wantsLine = true
-        let start = rows.range(ofRow: rows.rows(ofLine: line).lowerBound).lowerBound
+        let start = document.range(line: line, column: column ?? 1).location
         selection = FileSelection(start..<start)
         place()
     }

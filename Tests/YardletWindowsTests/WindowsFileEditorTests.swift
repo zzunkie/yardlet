@@ -46,6 +46,29 @@ final class WindowsFileEditorTests: XCTestCase {
         XCTAssertNil(EditableFileText(String(repeating: "a\n", count: 2_000) + String(repeating: "\(line)\n", count: 20)))
     }
 
+    func testALinksColumnIsAPlaceInItsLine() {
+        let starts = [0, 4, 5], places = [(1, 1, 0), (1, 3, 2), (1, 90, 3), (2, 2, 4), (3, 3, 7), (3, 90, 8), (9, 0, 5), (0, -1, 0)]
+        for (line, column, place) in places {
+            XCTAssertEqual(EditableFileText.place(line: line, column: column, in: starts, length: 8), place, "\(line):\(column)")
+        }
+    }
+
+    func testAFileNamedInCodeKeepsItsColumn() throws {
+        let folder = URL.temporaryDirectory.appending(path: "yardlet-column-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try "one\ntwo\n".write(to: folder.appending(path: "a.swift"), atomically: true, encoding: .utf8)
+        let named: [(String, Int?, Int?)] = [("a.swift", nil, nil), ("a.swift:2", 2, nil), ("a.swift:2:3", 2, 3), ("a.swift#L2", 2, nil),
+                                            ("a.swift#L2C3", 2, 3), ("a.swift#L1-L2", 1, nil)]
+        for (code, line, column) in named {
+            let url = try XCTUnwrap(TranscriptFileReference.url(for: code, in: folder), code)
+            let place = try WorkspaceFileLocation.opening(url, in: folder)
+            XCTAssertEqual(place.relativePath, "a.swift", code)
+            XCTAssertEqual(place.line, line, code)
+            XCTAssertEqual(place.column, column, code)
+        }
+    }
+
     func testWordsTypedInTwoWindowsAtOnceAreBothKept() {
         let base = "one\rtwo\rthree"
         func joined(_ own: String, _ other: String) -> String { EditableFileText.joined(own, other, from: base) }

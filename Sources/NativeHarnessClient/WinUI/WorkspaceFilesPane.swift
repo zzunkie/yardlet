@@ -499,7 +499,7 @@ final class WorkspaceFilesPane {
         defer { giveKeyboard() }
         guard let shown, let wanted = state.requestedLocation else { return }
         Task { [state, asked = state.navigationID] in state.didNavigate(asked) }
-        shown.line = wanted.line
+        (shown.line, shown.column) = (wanted.line, wanted.column)
         giveKeyboard()
         guard let line = wanted.line else { return }
         shown.showLine()

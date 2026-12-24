@@ -10,6 +10,7 @@ final class EditedFileView: FileTextView {
     let view = ScrollViewer()
     let editor: FileEditor
     var line: Int? { didSet { mark.visibility = .collapsed } }
+    var column: Int?
     private let numbers: TextBlock
     private let mark = Border()
     private let marks = Grid()
@@ -99,7 +100,7 @@ final class EditedFileView: FileTextView {
                                  horizontalOffset: view.horizontalOffset))
     }
 
-    func focus(line: Int?) { editor.focus(line: line) }
+    func focus(line: Int?) { editor.focus(line: line, column: column) }
 
     var words: String { editor.current }
     var selected: Range<Int> { editor.selected }

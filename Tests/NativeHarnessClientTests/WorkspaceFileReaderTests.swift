@@ -113,6 +113,16 @@ final class WorkspaceFileReaderTests: XCTestCase {
         pasteboard.releaseGlobally()
     }
 
+    func testALinkWithAColumnPutsTheCaretThereAndSelectsTheLineOfAReadOnlyFile() throws {
+        let text = "one\ntwo\nthree\nfour\n", place = WorkspaceFileLocation(relativePath: "notes.txt", line: 3, column: 2)
+        let editable = reader(WorkspaceFileDocument(path: "notes.txt", text: text), location: place, onEdit: { _ in })
+        defer { editable.close() }
+        XCTAssertEqual(try textView(in: editable).selectedRange(), NSRange(location: 9, length: 0))
+        let readOnly = reader(WorkspaceFileDocument(path: "notes.txt", text: text, isEditable: false), location: place)
+        defer { readOnly.close() }
+        XCTAssertEqual(try textView(in: readOnly).selectedRange(), NSRange(location: 8, length: 6))
+    }
+
     func testScrollingKeepsTheLineAtTheTop() throws {
         let text = (1...5_000).map { "line \($0)" }.joined(separator: "\n")
         let document = WorkspaceFileDocument(path: "notes.txt", text: text)

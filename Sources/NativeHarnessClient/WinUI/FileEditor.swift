@@ -104,10 +104,11 @@ final class FileEditor {
         }
     }
 
-    func focus(line: Int?) {
+    func focus(line: Int?, column: Int?) {
         _ = try? box.focus(.programmatic)
         guard let line else { return }
-        let starts = lineStarts, start = Int32(starts[min(max(1, line), starts.count) - 1])
+        let place = EditableFileText.place(line: line, column: column ?? 1, in: lineStarts, length: current.utf16.count)
+        let start = Int32(place)
         try? box.document.selection.setRange(start, start)
     }
 

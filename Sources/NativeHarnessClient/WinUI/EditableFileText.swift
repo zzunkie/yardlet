@@ -62,6 +62,12 @@ struct EditableFileText: Equatable, Sendable {
         String(decoding: source.utf8.filter { $0 != 13 }.map { $0 == 10 ? 13 : $0 }, as: UTF8.self)
     }
 
+    static func place(line: Int, column: Int, in starts: [Int], length: Int) -> Int {
+        let index = min(max(1, line), starts.count) - 1
+        let end = index + 1 < starts.count ? starts[index + 1] - 1 : length
+        return starts[index] + min(max(1, column) - 1, end - starts[index])
+    }
+
     static func change(from old: String, to new: String) -> (range: Range<Int>, words: String) {
         let old = Array(old.utf16), new = Array(new.utf16), shorter = min(old.count, new.count)
         var before = 0, after = 0
