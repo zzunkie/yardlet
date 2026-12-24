@@ -127,7 +127,11 @@ final class SurfaceParityLintTests: XCTestCase {
 
     private static let windowsCapabilityReads: [DesktopSurface: String] = [
         .sidePanelFiles: "offersFilesPanel",
-        .sidePanelReview: "offersReviewPanel"
+        .sidePanelReview: "offersReviewPanel",
+        .sidePanelTerminal: "offersTerminals",
+        .sidePanelBrowser: "offersBrowserPanel",
+        .schedules: "offersSchedules",
+        .settings: "offersHostSettings"
     ]
 
     func testWindowsRemoteSurfacesReadTheirCapability() throws {
