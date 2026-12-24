@@ -249,8 +249,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   changes a Codex task reported stand folded above the diff (`WinUI/CodexChangesRow.swift`).
   Files (`WinUI/WorkspaceFilesPane.swift`) is the Mac's file panel state (`WorkspaceFilesState`,
   with `LocalWorkspaceFiles` or `RemoteWorkspaceFiles`): a search over the task's folder, at most 400 matches listed,
-  and the chosen file's text, its first 3,000 lines or 400,000 bytes, read-only, with the Mac's notes for a large or
-  not UTF-8 file. A picture is drawn, and Markdown and tables (`WorkspaceFilePreview`, `WinUI/FilePreviews.swift`) as
+  and the chosen file's text, with the Mac's notes for a large or not UTF-8 file. Up to 3,000 lines and 400,000 bytes
+  it can be edited (`WinUI/FileEditor.swift`); longer files, up to the Mac's 20 MB, are read whole, their lines drawn as
+  they come into view (`WinUI/FileLinesView.swift`), but not edited, as typing would grow slow. A picture is drawn, and Markdown and tables (`WorkspaceFilePreview`, `WinUI/FilePreviews.swift`) as
   the Mac reads them, a part at a time, with their source one press away; a PDF's pages are drawn by Windows' own reader
   as they come into view (`WinUI/PDFPages.swift`), and film and sound play in Windows' player. What has no preview offers
   the app the file belongs to and File Explorer. In both panels a line names the tasks that edited or read the file

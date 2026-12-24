@@ -1074,6 +1074,7 @@
 "Preview unavailable for this file" = "无法预览此文件";
 "File list is limited" = "文件列表显示数量有限";
 "Large file: shown without syntax highlighting or editing" = "大文件：不显示语法高亮且不可编辑";
+"Large file: not editable here" = "大文件：此处不可编辑";
 "Large file: only its beginning is shown" = "大文件：仅显示开头部分";
 "Outside the task's folder: not editable here" = "位于任务文件夹外：此处不可编辑";
 "Mixed line endings or unusual characters: not editable here" = "换行符混用或含有特殊字符：此处不可编辑";

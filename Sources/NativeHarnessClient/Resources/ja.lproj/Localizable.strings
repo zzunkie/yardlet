@@ -1074,6 +1074,7 @@
 "Preview unavailable for this file" = "このファイルはプレビューできません";
 "File list is limited" = "ファイル一覧の表示件数に制限があります";
 "Large file: shown without syntax highlighting or editing" = "大きなファイル: 構文ハイライトおよび編集は無効です";
+"Large file: not editable here" = "大きなファイル: ここでは編集できません";
 "Large file: only its beginning is shown" = "大きなファイル: 先頭部分のみ表示しています";
 "Outside the task's folder: not editable here" = "タスクフォルダ外: ここでは編集できません";
 "Mixed line endings or unusual characters: not editable here" = "改行コードの混在または特殊な文字があるため、ここでは編集できません";

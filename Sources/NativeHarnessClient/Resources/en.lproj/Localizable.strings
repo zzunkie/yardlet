@@ -1099,6 +1099,7 @@
 "Preview unavailable for this file" = "Preview unavailable for this file";
 "File list is limited" = "File list is limited";
 "Large file: shown without syntax highlighting or editing" = "Large file: shown without syntax highlighting or editing";
+"Large file: not editable here" = "Large file: not editable here";
 "Large file: only its beginning is shown" = "Large file: only its beginning is shown";
 "Outside the task's folder: not editable here" = "Outside the task's folder: not editable here";
 "Mixed line endings or unusual characters: not editable here" = "Mixed line endings or unusual characters: not editable here";

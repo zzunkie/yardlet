@@ -13,8 +13,6 @@ final class WorkspaceFilesPane {
     }
 
     static let listedLimit = 400
-    static let previewLineLimit = 3_000
-    static let previewCharacterLimit = 400_000
 
     let view = Grid()
     private let source: Source
@@ -40,7 +38,7 @@ final class WorkspaceFilesPane {
     private var connected: Bool?
     private var indexTask: Task<Void, Never>?
     private var isStopped = false
-    private var shown: ShownFile?
+    private var shown: (any FileTextView)?
     private let fileTasks: FileTasksRow
     private var fileTasksPlace: Border?
 
@@ -524,27 +522,21 @@ final class WorkspaceFilesPane {
         showRequestedLine()
     }
 
-    private func giveKeyboard(line: Int?) {
-        guard wantsKeyboard, let editor, editor.box.isLoaded else { return }
+    private func giveKeyboard() {
+        guard wantsKeyboard, let shown, shown.isLoaded else { return }
         wantsKeyboard = false
-        editor.focus(line: line)
+        shown.focus()
     }
 
     private func showRequestedLine() {
-        defer { giveKeyboard(line: nil) }
+        defer { giveKeyboard() }
         guard let shown, let wanted = state.requestedLocation else { return }
         state.didNavigate(state.navigationID)
-        giveKeyboard(line: wanted.line)
-        shown.mark.visibility = .collapsed
-        guard let line = wanted.line, line <= shown.lines else { return }
-        shown.wanted = line
-        shown.line = line
-        shown.place()
+        shown.line = wanted.line
+        giveKeyboard()
+        guard let line = wanted.line else { return }
+        shown.showLine()
         log.write("files: at line \(line)")
-    }
-
-    private func isLarge(_ document: WorkspaceFileDocument) -> Bool {
-        document.lineStarts.count > EditableFileText.lineLimit || document.text.utf8.count > EditableFileText.characterLimit
     }
 
     private func heldBack(_ document: WorkspaceFileDocument) -> String? {
@@ -553,193 +545,31 @@ final class WorkspaceFilesPane {
         if WorkspaceFileLocation(relativePath: document.path).isOutsideWorkspace {
             return L10n.string("Outside the task's folder: not editable here")
         }
-        if !document.isEditable || isLarge(document) {
-            return L10n.string("Large file: shown without syntax highlighting or editing")
-        }
+        if !document.isEditable { return L10n.string("Large file: shown without syntax highlighting or editing") }
+        if EditableFileText.isTooLong(document) { return L10n.string("Large file: not editable here") }
         return L10n.string("Mixed line endings or unusual characters: not editable here")
     }
 
-    private func edit(_ document: WorkspaceFileDocument, in editor: FileEditor) -> Grid {
-        self.editor = editor
-        editor.onEdit = { [weak self] in self?.state.edit($0) }
-        editor.onSave = { [weak self] in self?.save() }
-        editor.box.isReadOnly = edits?.isSaving == true
-        editor.box.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard(line: self?.shown?.line) }
-        let grid = lines(of: document, count: editor.lineCount, element: editor.box, notice: nil, hidden: 0)
-        editor.onLines = { [weak self] in self?.shown?.count($0) }
-        return grid
-    }
-
     private func source(_ document: WorkspaceFileDocument, notice reason: String? = nil) -> Grid {
-        if reason == nil, let editor = FileEditor(document) { return edit(document, in: editor) }
-        let excerpt = WorkspaceFilePreviewExcerpt(document.text, lineLimit: Self.previewLineLimit,
-                                                  characterLimit: Self.previewCharacterLimit)
-        let text = SidePanelParts.code(excerpt.text.isEmpty ? " " : excerpt.text, tone: .primary)
-        if !document.tokens.isEmpty, !isLarge(document) {
-            text.inlines.clear()
-            MarkdownView.color(text, excerpt.text, document.tokens)
-        }
-        text.isTextSelectionEnabled = true
-        text.verticalAlignment = .top
-        return lines(of: document, count: excerpt.lineCount, element: text, notice: reason ?? heldBack(document),
-                     hidden: excerpt.hiddenLineCount)
-    }
-
-    private func lines(of document: WorkspaceFileDocument, count: Int, element: FrameworkElement, notice: String?,
-                       hidden: Int) -> Grid {
-        let numbers = SidePanelParts.code(ShownFile.numbers(count), tone: .tertiary)
-        numbers.textAlignment = .right
-        numbers.verticalAlignment = .top
-        numbers.minWidth = 28
-        let columns = ConversationStyle.row([numbers, element], spacing: 12)
-        columns.padding = Thickness(left: 10, top: ShownFile.top, right: 16, bottom: 12)
-        let stack = StackPanel(), lines = Grid(), mark = Border()
-        mark.background = WindowsTheme.accent.brush
-        mark.opacity = 0.18
-        mark.verticalAlignment = .top
-        mark.visibility = .collapsed
-        lines.children.append(mark)
-        lines.children.append(columns)
-        stack.children.append(lines)
-        if hidden > 0 { stack.children.append(SidePanelParts.notice(L10n.format("%lld more lines", Int64(hidden)))) }
-        let scroller = ScrollViewer()
-        scroller.horizontalScrollBarVisibility = .auto
-        scroller.horizontalScrollMode = .enabled
-        scroller.verticalScrollBarVisibility = .auto
-        scroller.bringIntoViewOnFocusChange = false
-        scroller.content = stack
-        try? AutomationProperties.setName(scroller, document.path)
-        shown = ShownFile(scroller: scroller, text: element, editor: editor, numbers: numbers, mark: mark, lines: count,
-                          bookmark: state.preferences.bookmarks[document.path]) { [weak self] in
+        let bookmark = state.preferences.bookmarks[document.path]
+        let keep: @MainActor (FileReadingBookmark) -> Void = { [weak self] in
             self?.state.preferences.bookmarks[document.path] = $0
         }
-        return fileFrame(path: document.path, notice: notice, body: scroller)
-    }
-}
-
-@MainActor
-private final class ShownFile {
-    static let top = 4.0
-    let scroller: ScrollViewer
-    let text: FrameworkElement
-    let editor: FileEditor?
-    let numbers: TextBlock
-    let mark: Border
-    private(set) var lines: Int
-    var wanted: Int?
-    var line: Int?
-    private var bookmark: FileReadingBookmark?
-    private let keep: @MainActor (FileReadingBookmark) -> Void
-
-    static func numbers(_ count: Int) -> String {
-        (1...max(1, count)).map(String.init).joined(separator: "\n")
-    }
-
-    init(scroller: ScrollViewer, text: FrameworkElement, editor: FileEditor?, numbers: TextBlock, mark: Border, lines: Int,
-         bookmark: FileReadingBookmark?, keep: @escaping @MainActor (FileReadingBookmark) -> Void) {
-        self.editor = editor
-        self.bookmark = bookmark
-        self.keep = keep
-        self.scroller = scroller
-        self.text = text
-        self.numbers = numbers
-        self.mark = mark
-        self.lines = lines
-        text.sizeChanged.addHandler { [weak self] _, _ in
-            self?.alignNumbers()
-            self?.place()
+        if reason == nil, let editor = FileEditor(document) {
+            self.editor = editor
+            editor.onEdit = { [weak self] in self?.state.edit($0) }
+            editor.onSave = { [weak self] in self?.save() }
+            editor.box.isReadOnly = edits?.isSaving == true
+            editor.box.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
+            let text = EditedFileView(editor, path: document.path, bookmark: bookmark, keep: keep)
+            shown = text
+            return fileFrame(path: document.path, notice: nil, body: text.view)
         }
-        scroller.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
-        scroller.viewChanged.addHandler { [weak self] _, args in
-            if args?.isIntermediate == false { self?.keepPlace() }
-        }
-        spaceLines()
-        CodeFont.shared.follow(self) { [weak self] in self?.followFont() }
-    }
-
-    private func followFont() {
-        mark.visibility = .collapsed
-        for block in blocks { CodeFont.shared.apply(to: block, size: 12) }
-        editor?.applyFont()
-        spaceLines()
-    }
-
-    private var blocks: [TextBlock] { [numbers] + ((text as? TextBlock).map { [$0] } ?? []) }
-
-    private func spaceLines() {
-        for block in blocks { FileLines.space(block) }
-    }
-
-    private func alignNumbers() {
-        guard editor != nil, lineHeight > 0, abs(numbers.lineHeight - lineHeight) > 0.005 else { return }
-        numbers.lineHeight = lineHeight
-    }
-
-    func count(_ lines: Int) {
-        self.lines = lines
-        mark.visibility = .collapsed
-        numbers.text = Self.numbers(lines)
-    }
-
-    private var lineHeight: Double { text.actualHeight / Double(max(1, lines)) }
-
-    private func keepPlace() {
-        guard bookmark == nil, wanted == nil, lineHeight > 0 else { return }
-        let offset = max(0, scroller.verticalOffset - Self.top), line = Int(offset / lineHeight)
-        keep(FileReadingBookmark(line: line + 1, lineOffset: offset - Double(line) * lineHeight,
-                                 horizontalOffset: scroller.horizontalOffset))
-    }
-
-    func place() {
-        guard text.actualHeight > 0, scroller.actualHeight > 0 else { return }
-        let height = lineHeight, bookmark = bookmark
-        self.bookmark = nil
-        guard let wanted else {
-            guard let bookmark else { return }
-            let top = Self.top + Double(min(bookmark.line, lines) - 1) * height + bookmark.lineOffset
-            _ = try? scroller.changeView(bookmark.horizontalOffset, top, nil, true)
-            return
-        }
-        self.wanted = nil
-        let top = Self.top + Double(wanted - 1) * height
-        mark.height = height
-        mark.margin = Thickness(left: 0, top: top, right: 0, bottom: 0)
-        mark.visibility = .visible
-        _ = try? scroller.changeView(nil, max(0, top - scroller.actualHeight / 3), nil, true)
-    }
-}
-
-private struct WorkspaceFilePreviewExcerpt {
-    let text: String
-    let lineCount: Int
-    let hiddenLineCount: Int
-
-    init(_ source: String, lineLimit: Int, characterLimit: Int) {
-        let bytes = source.utf8
-        var newlines = 0
-        var lastNewline: String.Index?
-        var index = bytes.startIndex
-        var read = 0
-        while index < bytes.endIndex, newlines < lineLimit, read < characterLimit {
-            if bytes[index] == 10 {
-                newlines += 1
-                lastNewline = index
-            }
-            read += 1
-            index = bytes.index(after: index)
-        }
-        guard index < bytes.endIndex else {
-            let whole = source.hasSuffix("\n") ? String(source.dropLast()) : source
-            text = whole
-            lineCount = whole.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
-            hiddenLineCount = 0
-            return
-        }
-        let cut = lastNewline ?? index
-        text = String(decoding: bytes[..<cut], as: UTF8.self)
-        lineCount = max(1, newlines)
-        let rest = lastNewline.map { bytes[bytes.index(after: $0)...] } ?? bytes[index...]
-        let breaks = rest.reduce(0) { $1 == 10 ? $0 + 1 : $0 }
-        hiddenLineCount = max(1, breaks + (rest.last == 10 ? 0 : 1))
+        let started = Date(), text = FileLinesView(document, bookmark: bookmark, keep: keep)
+        text.view.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
+        shown = text
+        let spent = Int(Date().timeIntervalSince(started) * 1_000)
+        log.write("files: \(document.lineStarts.count) lines to read, laid out in \(spent) ms")
+        return fileFrame(path: document.path, notice: reason ?? heldBack(document), body: text.view)
     }
 }

@@ -40,7 +40,10 @@ final class WindowsFileEditorTests: XCTestCase {
         let most = String(repeating: "\n", count: EditableFileText.lineLimit - 1)
         XCTAssertEqual(EditableFileText(most)?.lineCount, EditableFileText.lineLimit)
         XCTAssertNil(EditableFileText(most + "\n"))
-        XCTAssertNil(EditableFileText(String(repeating: "a", count: EditableFileText.characterLimit + 1)))
+        let line = String(repeating: "a", count: EditableFileText.lineLengthLimit)
+        XCTAssertNotNil(EditableFileText("\(line)\n\(line)"))
+        XCTAssertNil(EditableFileText("one\n\(line)a\ntwo"))
+        XCTAssertNil(EditableFileText(String(repeating: "a\n", count: 2_000) + String(repeating: "\(line)\n", count: 20)))
     }
 
     func testLinesAreCountedAsTheBoxHasThem() {

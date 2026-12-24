@@ -3,6 +3,7 @@ import Foundation
 struct EditableFileText: Equatable, Sendable {
     static let characterLimit = 400_000
     static let lineLimit = 3_000
+    static let lineLengthLimit = 20_000
     private static let breaksOfTheBox: [Unicode.Scalar] = ["\u{0B}", "\u{0C}", "\u{2028}", "\u{2029}"]
 
     let shown: String
@@ -28,9 +29,8 @@ struct EditableFileText: Equatable, Sendable {
             }
             last = byte
         }
-        guard last != 13, pairs == 0 || single == 0, pairs + single < Self.lineLimit, bytes.count <= Self.characterLimit else {
-            return nil
-        }
+        guard last != 13, pairs == 0 || single == 0, pairs + single < Self.lineLimit, bytes.count <= Self.characterLimit,
+              !Self.hasLongLine(source) else { return nil }
         shown = String(decoding: bytes, as: UTF8.self)
         lineCount = pairs + single + 1
         lineEnd = pairs > 0 ? "\r\n" : "\n"
@@ -56,6 +56,19 @@ struct EditableFileText: Equatable, Sendable {
             last = byte
         }
         return String(decoding: bytes, as: UTF8.self)
+    }
+
+    static func isTooLong(_ document: WorkspaceFileDocument) -> Bool {
+        document.lineStarts.count > lineLimit || document.text.utf8.count > characterLimit || hasLongLine(document.text)
+    }
+
+    private static func hasLongLine(_ text: String) -> Bool {
+        var length = 0
+        for byte in text.utf8 {
+            length = byte == 10 ? 0 : length + 1
+            if length > lineLengthLimit { return true }
+        }
+        return false
     }
 
     static func lineCount(of edited: String) -> Int {

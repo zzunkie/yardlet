@@ -81,13 +81,16 @@ final class FindableTexts {
     }
 
     private static func highlight(_ ranges: [NSRange], in block: TextBlock, color: ThemeColor) {
-        guard !ranges.isEmpty else { return }
+        if !ranges.isEmpty { block.textHighlighters?.append(highlighter(ranges, color: color)) }
+    }
+
+    static func highlighter(_ ranges: [NSRange], color: ThemeColor) -> TextHighlighter {
         let highlighter = TextHighlighter()
         highlighter.background = color.brush
         highlighter.foreground = WindowsTheme.text.brush
         for range in ranges {
             highlighter.ranges.append(TextRange(startIndex: Int32(range.location), length: Int32(range.length)))
         }
-        block.textHighlighters?.append(highlighter)
+        return highlighter
     }
 }

@@ -47,7 +47,10 @@ struct DiffLineRows {
 
     static func shown(_ text: String) -> String {
         let whole = text.hasSuffix("\r") ? String(text.dropLast()) : text
-        let line = whole.utf16.count > shownLength ? String(whole.prefix(shownLength)) + "…" : whole
+        return onOneLine(whole.utf16.count > shownLength ? String(whole.prefix(shownLength)) + "…" : whole)
+    }
+
+    static func onOneLine(_ line: String) -> String {
         guard line.unicodeScalars.contains(where: lineBreaks.contains) else { return line }
         return String(String.UnicodeScalarView(line.unicodeScalars.map { lineBreaks.contains($0) ? "↵" : $0 }))
     }

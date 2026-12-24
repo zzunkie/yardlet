@@ -1074,6 +1074,7 @@
 "Preview unavailable for this file" = "이 파일은 미리 볼 수 없습니다";
 "File list is limited" = "파일 목록의 일부만 표시됩니다";
 "Large file: shown without syntax highlighting or editing" = "파일이 커서 문법 강조와 편집 없이 표시합니다";
+"Large file: not editable here" = "파일이 커서 여기서는 편집할 수 없습니다";
 "Large file: only its beginning is shown" = "파일이 커서 앞부분만 표시합니다";
 "Outside the task's folder: not editable here" = "작업 폴더 밖의 파일이라 여기서는 편집할 수 없습니다";
 "Mixed line endings or unusual characters: not editable here" = "줄바꿈이 섞였거나 특수한 문자가 있어 여기서는 편집할 수 없습니다";
