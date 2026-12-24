@@ -13,6 +13,7 @@ final class ImageMarkupDialog {
     private static var isOpen = false
 
     private let model: ImageMarkupModel
+    private let data: Data
     private let root: XamlRoot
     private let log = QAEventLog.shared
     private let dialog = ContentDialog()
@@ -26,6 +27,8 @@ final class ImageMarkupDialog {
     private var stroke: (line: Polyline, count: Int)?
     private var start: CGPoint?
     private var scale = 1.0
+    private var copy: URL?
+    private var isSaving = false
 
     static func open(_ file: URL, over root: XamlRoot, done: @escaping @MainActor (URL?) -> Void) {
         guard !isOpen else { return }
@@ -36,19 +39,20 @@ final class ImageMarkupDialog {
             let shown = BitmapImage()
             guard let picture = await PersonalAgentImagePreparation.redraw(data, as: .png, side: shownSide),
                   await PackagedImage.read(picture, into: shown) else { return done(nil) }
-            let editor = ImageMarkupDialog(ImageMarkupModel(size: CGSize(width: size.width, height: size.height)), root: root)
+            let model = ImageMarkupModel(size: CGSize(width: size.width, height: size.height))
+            let editor = ImageMarkupDialog(model, of: data, root: root)
             editor.picture.source = shown
             guard let marks = await editor.show(), !marks.isEmpty else { return }
-            let copy = await ImageMarkPainter.saveCopy(of: data, marks: marks)
-            QAEventLog.shared.write("markup: \(marks.count) marks, \(copy == nil ? "not saved" : "saved")")
-            done(copy)
+            QAEventLog.shared.write("markup: \(marks.count) marks, \(editor.copy == nil ? "not saved" : "saved")")
+            done(editor.copy)
         }
     }
 
     @concurrent private nonisolated static func read(_ file: URL) async -> Data? { try? Data(contentsOf: file) }
 
-    private init(_ model: ImageMarkupModel, root: XamlRoot) {
+    private init(_ model: ImageMarkupModel, of data: Data, root: XamlRoot) {
         self.model = model
+        self.data = data
         self.root = root
         build()
     }
@@ -60,6 +64,19 @@ final class ImageMarkupDialog {
         changed.dispose()
         picture.source = nil
         return result == .primary ? model.marks : nil
+    }
+
+    private func save(_ args: ContentDialogButtonClickEventArgs?) {
+        let marks = model.marks
+        guard !marks.isEmpty, let waiting = try? args?.getDeferral() else { return }
+        isSaving = true
+        dialog.isPrimaryButtonEnabled = false
+        content.isHitTestVisible = false
+        Task {
+            copy = await ImageMarkPainter.saveCopy(of: data, marks: marks)
+            isSaving = false
+            try? waiting.complete()
+        }
     }
 
     private func build() {
@@ -83,6 +100,10 @@ final class ImageMarkupDialog {
             guard let self, let args, TaskKeys.command(args.key, in: .images) == .markupUndo else { return }
             self.undoLast()
             args.handled = true
+        }
+        dialog.primaryButtonClick.addHandler { [weak self] _, args in self?.save(args) }
+        dialog.closing.addHandler { [weak self] _, args in
+            if self?.isSaving == true { args?.cancel = true }
         }
         dialog.title = L10n.string("Mark Up")
         dialog.content = content
@@ -172,6 +193,7 @@ final class ImageMarkupDialog {
     }
 
     private func undoLast() {
+        guard !isSaving else { return }
         model.undo()
         redraw()
     }

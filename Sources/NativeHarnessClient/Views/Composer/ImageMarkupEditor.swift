@@ -88,12 +88,14 @@ enum ImageMarkupPresenter {
         let sheet = NSWindow(contentRect: NSRect(origin: .zero, size: ImageMarkupEditor.windowSize(for: image)),
                              styleMask: [.titled, .resizable], backing: .buffered, defer: true)
         let model = ImageMarkupModel(image: image)
+        var isSaving = false
         sheet.contentViewController = NSHostingController(rootView: ImageMarkupEditor(image: image, model: model) { result in
-            guard sheet.sheetParent != nil else { return }
-            window.endSheet(sheet)
-            guard let marks = result, !marks.isEmpty else { return }
+            guard sheet.sheetParent != nil, !isSaving else { return }
+            guard let marks = result, !marks.isEmpty else { return window.endSheet(sheet) }
+            isSaving = true
             Task {
                 let copy = await Task.detached(priority: .userInitiated) { ImageMarkupRenderer.saveCopy(image, marks: marks) }.value
+                window.endSheet(sheet)
                 if let copy { saved(copy) } else { NSSound.beep() }
             }
         })
