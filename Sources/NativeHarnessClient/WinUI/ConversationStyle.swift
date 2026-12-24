@@ -259,6 +259,32 @@ enum ConversationStyle {
         var shown = 0
     }
 
+    static func fitLabels(of row: StackPanel, in area: FrameworkElement, beside space: Double = 0) {
+        let state = LabelState()
+        area.sizeChanged.addHandler { _, change in
+            guard let width = change.map({ Double($0.newSize.width) }), width > space else { return }
+            if state.needed == nil {
+                try? row.measure(.init(width: .infinity, height: .infinity))
+                state.needed = Double(row.desiredSize.width)
+            }
+            let fits = (state.needed ?? 0) <= width - space
+            guard fits != state.areShown else { return }
+            state.areShown = fits
+            for index in 0..<row.children.size {
+                guard let button = row.children.getAt(index) as? Button, let parts = button.content as? StackPanel,
+                      parts.children.size > 1 else { continue }
+                parts.children.getAt(parts.children.size - 1)?.visibility = fits ? .visible : .collapsed
+                let name = (try? AutomationProperties.getName(button)) ?? ""
+                try? ToolTipService.setToolTip(button, fits ? nil : name)
+            }
+        }
+    }
+
+    private final class LabelState {
+        var needed: Double?
+        var areShown = true
+    }
+
     static func revealOnHover(_ actions: UIElement, in area: UIElement) {
         actions.opacity = 0
         let state = HoverState()

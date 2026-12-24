@@ -121,6 +121,7 @@ enum ConversationMessages {
             let row = ConversationStyle.row(actions, spacing: 12)
             row.horizontalAlignment = .right
             column.children.append(row)
+            ConversationStyle.fitLabels(of: row, in: area, beside: ConversationStyle.sentMessageLeadingSpace)
             ConversationStyle.revealOnHover(row, in: area)
         }
         try? AutomationProperties.setName(area, accessibleName)
