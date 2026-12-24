@@ -55,10 +55,11 @@ final class BrowserPanel {
     private let bubble = Border()
     private let bubbleText = ComposerParts.label("", size: 11.5)
     private let dialogCard = BrowserDialogCard()
-    private let downloadStack = StackPanel()
+    private let downloads = BrowserDownloadList()
     private var key: UUID?
     private var tab: BrowserTab?
     private var tabsObserver: UUID?
+    private var downloadsObserver: UUID?
     private var reads = 0
     private var scaleReads = 0
     private var isStopped = false
@@ -73,10 +74,8 @@ final class BrowserPanel {
     private var alwaysAllowsApp = false
     private var statusText: String?
     private var findResult: BrowserFindResult?
-    private var downloads: [BrowserDownload] = []
     private var drawnBars = Bars()
     private var drawnCover: Cover?
-    private var drawnDownloads: [BrowserDownload] = []
     private var drawnDialog: BrowserJavaScriptDialog?
     private var presentedChooser: Int?
     private let profile = Border()
@@ -105,6 +104,9 @@ final class BrowserPanel {
         layOut()
         connect()
         tabsObserver = client.addTabsObserver(forSession: session) { [weak self] in self?.tabsChanged() }
+        downloadsObserver = client.addDownloadObserver(forSession: session) { [weak self] tab, download in
+            self?.record(download, of: tab)
+        }
         followScale()
         Self.all = Self.all.filter { $0.panel != nil } + [Reference(panel: self)]
     }
@@ -123,6 +125,8 @@ final class BrowserPanel {
         isStopped = true
         if let tabsObserver { client.removeTabsObserver(tabsObserver, forSession: session) }
         tabsObserver = nil
+        if let downloadsObserver { client.removeDownloadObserver(downloadsObserver, forSession: session) }
+        downloadsObserver = nil
         noticeTask?.cancel()
         if let tab { release(tab) }
         if WebPageKeys.panel === self { WebPageKeys.panel = nil }
@@ -228,7 +232,9 @@ final class BrowserPanel {
     }
 
     private func tabsChanged() {
-        guard !isStopped, let key else { return }
+        guard !isStopped else { return }
+        downloads.endRunning(outside: Set(client.tabs(forSession: session).map(\.id)))
+        guard let key else { return }
         let current = client.tab(key: key, forSession: session)
         if current !== tab {
             if let tab { release(tab) }
@@ -309,7 +315,6 @@ final class BrowserPanel {
         pointer.hide()
         hasPageKeyboard = false
         statusText = nil
-        downloads = []
         if tab.panel == nil { Self.all.lazy.compactMap(\.panel).first { $0.tab === tab }?.takePage() }
     }
 
@@ -419,8 +424,6 @@ final class BrowserPanel {
             clearError()
         case .externalAppHandled, .newDocument:
             alwaysAllowsApp = false
-        case .download(_, let download):
-            record(download)
         case .remoteDownloadStopped(_, let name):
             showNotice(L10n.format("%@ was not downloaded: it started after this tab was used from another device. Download it here to keep it.", name))
         case .findResult(_, let result):
@@ -437,14 +440,14 @@ final class BrowserPanel {
         }
     }
 
-    private func record(_ download: BrowserDownload) {
-        if let index = downloads.firstIndex(where: { $0.id == download.id }) {
-            downloads[index] = download
-        } else {
-            downloads.append(download)
-            if downloads.count > 3 { downloads.removeFirst(downloads.count - 3) }
-        }
-        if download.state == .completed { AppBrowser.shared.downloadFinished(download) }
+    private func record(_ download: BrowserDownload, of tab: BrowserTab) {
+        guard downloads.note(download, of: tab.id, isShown: showsDownloads(of: tab)), download.state == .completed else { return }
+        AppBrowser.shared.downloadFinished(download)
+    }
+
+    private func showsDownloads(of tab: BrowserTab) -> Bool {
+        guard let shown = self.tab, shown.panel === self else { return false }
+        return shown === tab || shown.openedTabs.contains(tab.id) || tab.openedTabs.contains(shown.id)
     }
 }
 
@@ -683,10 +686,7 @@ extension BrowserPanel {
         page.children.append(dialogCard.view)
         address.list.margin = Thickness(left: 100, top: 0, right: 10, bottom: 0)
         page.children.append(address.list)
-        downloadStack.borderBrush = WindowsTheme.separator.brush
-        downloadStack.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
-        downloadStack.visibility = .collapsed
-        let rows: [FrameworkElement] = [strip?.view ?? Border(), toolbar, findRow.view, barStack, page, downloadStack]
+        let rows: [FrameworkElement] = [strip?.view ?? Border(), toolbar, findRow.view, barStack, page, downloads.view]
         for (index, element) in rows.enumerated() {
             try? Grid.setRow(element, Int32(index))
             view.children.append(element)
@@ -770,6 +770,8 @@ extension BrowserPanel {
         findRow.search = { [weak self] text, matchCase in self?.find(text, matchCase: matchCase) }
         findRow.step = { [weak self] backward in self?.findAgain(backward: backward) }
         findRow.close = { [weak self] in self?.closeFind() }
+        downloads.cancel = { [client] in client.send(.cancelDownload(tab: $1, download: $0)) }
+        downloads.onLeave = { [weak self] in self?.focusPage() }
         hold.takeControl = { [weak self] in
             guard let self, let tab = self.tab, tab.isAgentHolding else { return }
             tab.takeControl()
@@ -943,7 +945,6 @@ extension BrowserPanel {
         let status = drawnCover == nil ? statusText : nil
         bubble.visibility = status == nil ? .collapsed : .visible
         if let status { bubbleText.text = status }
-        drawDownloads()
         drawDialog()
         if tab?.fileDialog != nil, tab?.fileDialogByAgent == false { chooseFile() }
     }
@@ -1216,27 +1217,6 @@ extension BrowserPanel {
         cover.visibility = next == nil ? .collapsed : .visible
         stage.opacity = next == nil ? 1 : 0
         stage.isHitTestVisible = next == nil
-    }
-
-    private func drawDownloads() {
-        guard downloads != drawnDownloads else { return }
-        drawnDownloads = downloads
-        downloadStack.children.clear()
-        for download in downloads {
-            let id = download.id, file = URL(filePath: download.path)
-            downloadStack.children.append(BrowserPanelParts.download(
-                download,
-                cancel: { [weak self] in
-                    guard let tab = self?.tab else { return }
-                    tab.send(.cancelDownload(tab: tab.id, download: id))
-                },
-                reveal: { WindowsFileExplorer.reveal(file) },
-                dismiss: { [weak self] in
-                    self?.downloads.removeAll { $0.id == id }
-                    self?.draw()
-                }))
-        }
-        downloadStack.visibility = downloads.isEmpty ? .collapsed : .visible
     }
 
     private func drawDialog() {

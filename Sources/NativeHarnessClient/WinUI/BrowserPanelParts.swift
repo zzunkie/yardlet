@@ -104,43 +104,6 @@ enum BrowserPanelParts {
         border.child = content
         return border
     }
-
-    static func download(_ download: BrowserDownload, cancel: @escaping @MainActor () -> Void,
-                         reveal: @escaping @MainActor () -> Void, dismiss: @escaping @MainActor () -> Void) -> UIElement {
-        let row = Grid()
-        row.height = 40
-        row.columnSpacing = 8
-        row.padding = Thickness(left: 10, top: 0, right: 8, bottom: 0)
-        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        let isDone = download.state == .completed
-        row.children.append(ComposerParts.glyph("\u{E896}", size: 13, color: isDone ? WindowsTheme.accent : WindowsTheme.secondaryText))
-        let words = StackPanel()
-        words.verticalAlignment = .center
-        words.children.append(ComposerParts.label(download.fileName, size: ConversationStyle.calloutSize, color: WindowsTheme.text))
-        words.children.append(ComposerParts.label(BrowserPanelText.download(download), size: ConversationStyle.captionSize))
-        try? Grid.setColumn(words, 1)
-        row.children.append(words)
-        let buttons = StackPanel()
-        buttons.orientation = .horizontal
-        buttons.verticalAlignment = .center
-        func add(_ glyph: String, _ name: String, _ action: @escaping @MainActor () -> Void) {
-            let button = ComposerParts.iconButton(glyph, name: name, size: 11, foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-            button.click.addHandler { _, _ in action() }
-            buttons.children.append(button)
-        }
-        switch download.state {
-        case .started, .inProgress:
-            add("\u{E711}", L10n.string("Cancel"), cancel)
-        case .completed:
-            add(ComposerParts.Glyph.folder, L10n.string("Show in File Explorer"), reveal)
-            add("\u{E711}", L10n.string("Close"), dismiss)
-        case .cancelled, .interrupted:
-            add("\u{E711}", L10n.string("Close"), dismiss)
-        }
-        try? Grid.setColumn(buttons, 2)
-        row.children.append(buttons)
-        return row
-    }
 }
 
 @MainActor

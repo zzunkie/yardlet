@@ -14,6 +14,7 @@ protocol WebPageOwner: AnyObject {
     func nextID() -> Int
     func nextPopupTab() -> BrowserTabID
     func openWindow(for request: CoreWebView2NewWindowRequestedEventArgs, from page: WebPage, background: Bool)
+    func page(for download: String, startedIn page: WebPage) -> WebPage
     func zoomPercent(of address: String, profile: BrowserTabProfile?) -> Int
     func setZoom(_ percent: Int, of address: String, profile: BrowserTabProfile?)
     func browserEnded(_ reason: String)
@@ -60,6 +61,9 @@ final class WebPage {
     private var downloadsTold: [Int: ContinuousClock.Instant] = [:]
     private var blockedPopups: [BrowserTabID: String] = [:]
     private var refusesDownloads = false
+    private var closesAfterDownloads = false
+    private var isCloseAsked = false
+    var openedFor: (opener: BrowserTabID, address: String)?
     private var favicon = 0
 
     private var findOptions: (text: String, matchCase: Bool)?
@@ -326,10 +330,7 @@ final class WebPage {
         core.processFailed.addHandler { [weak self] _, args in
             if let args { self?.processFailed(args) }
         }
-        core.windowCloseRequested.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.tell(.closed(tab: self.tab))
-        }
+        core.windowCloseRequested.addHandler { [weak self] _, _ in self?.closeRequested() }
     }
 }
 
@@ -354,7 +355,13 @@ extension WebPage {
         }
     }
 
+    private func closeRequested() {
+        closesAfterDownloads = !downloads.isEmpty && !isCloseAsked
+        if !closesAfterDownloads { tell(.closed(tab: tab)) }
+    }
+
     private func requestClose(_ core: CoreWebView2) {
+        isCloseAsked = true
         Task { _ = try? await core.callDevToolsProtocolMethodAsync("Page.close", "{}")?.get() }
     }
 
@@ -394,6 +401,7 @@ extension WebPage {
 
     private func contentLoading(_ args: CoreWebView2ContentLoadingEventArgs) {
         isErrorPage = args.isErrorPage
+        if !BrowserTabAddress.isBlank(address) { openedFor = nil }
         if !isErrorPage { showDocument() }
     }
 
@@ -564,6 +572,15 @@ extension WebPage {
     private func downloadStarting(_ args: CoreWebView2DownloadStartingEventArgs) {
         guard let owner, let operation = args.downloadOperation else { return }
         args.handled = true
+        let page = owner.page(for: operation.uri, startedIn: self)
+        let place = page !== self ? "its opener" : openedFor == nil ? "its page" : "its new window"
+        QAEventLog.shared.write("browser: download reported on \(place)")
+        page.take(args, operation, owner)
+    }
+
+    private func take(_ args: CoreWebView2DownloadStartingEventArgs, _ operation: CoreWebView2DownloadOperation,
+                      _ owner: any WebPageOwner) {
+        openedFor = nil
         let path = args.resultFilePath
         if refusesDownloads {
             args.cancel = true
@@ -589,6 +606,7 @@ extension WebPage {
         downloads[id] = nil
         tellDownload(id, operation, state)
         downloadsTold[id] = nil
+        if closesAfterDownloads { closeRequested() }
     }
 
     private static func fileName(of path: String) -> String { PathRules.windows.names(path).last ?? path }

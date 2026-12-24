@@ -250,9 +250,14 @@ extension WebPageHost: WebPageOwner {
             guard await make(page) else { return }
             received(.popupOpened(tab: popup, opener: opener.tab, url: address, background: background))
             guard pages[popup] === page, let core = page.core else { return }
+            page.openedFor = (opener.tab, address)
             request.newWindow = core
             page.start()
         }
+    }
+
+    func page(for download: String, startedIn page: WebPage) -> WebPage {
+        pages.values.first { $0.openedFor.map { $0 == (page.tab, download) } ?? false } ?? page
     }
 
     func zoomPercent(of address: String, profile: BrowserTabProfile?) -> Int {
