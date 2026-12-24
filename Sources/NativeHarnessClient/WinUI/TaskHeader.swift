@@ -175,6 +175,8 @@ final class TaskHeader {
         servers?.fit(view.actualWidth - (panelButtons.visibility == .visible ? panelButtons.actualWidth : 0))
     }
 
+    var dragHandle: UIElement { title }
+
     var interactive: [FrameworkElement] {
         guard view.visibility == .visible else { return [] }
         let buttons = [railButton, terminalButton, reviewButton, browserButton, filesButton, sideChatButton]

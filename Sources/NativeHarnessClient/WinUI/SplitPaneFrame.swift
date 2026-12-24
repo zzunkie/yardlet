@@ -65,6 +65,10 @@ final class SplitPaneFrame {
         try? ToolTipService.setToolTip(close, WindowsShortcut.closePane.named(L10n.string("Close pane")))
     }
 
+    func offer(_ drag: TaskDrag, start: @escaping @MainActor () -> TaskDrag.Start?) {
+        drag.offer(on: bar, handle: .init(button: header.dragHandle) { [weak self] in self?.bar }, start: start)
+    }
+
     func show(_ next: Drawing) {
         guard next != drawing else { return }
         let before = drawing

@@ -13,6 +13,8 @@ final class SplitTaskPanes {
     var onFocus: @MainActor (UUID) -> Void = { _ in }
     var onClose: @MainActor (UUID) -> Void = { _ in }
     var onToggleMaximized: @MainActor (UUID) -> Void = { _ in }
+    var drag: TaskDrag?
+    var dragPreview: @MainActor (UUID) -> WindowDragPreview? = { _ in nil }
     private(set) var drawing: Drawing?
     private(set) lazy var current = addSurface()
     private var surfaces: [TaskSurfacePane] = []
@@ -36,6 +38,12 @@ final class SplitTaskPanes {
                 .init(paneID: id, sessionID: drawing.split.panes.first { $0.id == id }?.sessionID, frame: $0)
             }
         }
+    }
+
+    private func dragStart(of paneID: UUID) -> TaskDrag.Start? {
+        guard let task = drawing?.split.panes.first(where: { $0.id == paneID })?.sessionID,
+              let preview = dragPreview(task) else { return nil }
+        return .init(subject: .pane(sessionID: task), preview: preview)
     }
 
     func setPaused(_ paused: Bool) {
@@ -123,6 +131,7 @@ final class SplitTaskPanes {
         frame.onFocus = { [weak self] in self?.onFocus(id) }
         frame.onClose = { [weak self] in self?.onClose(id) }
         frame.onToggleMaximized = { [weak self] in self?.onToggleMaximized(id) }
+        if let drag { frame.offer(drag) { [weak self] in self?.dragStart(of: id) } }
         frames[id] = frame
         return frame
     }

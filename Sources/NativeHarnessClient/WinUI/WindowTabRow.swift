@@ -31,9 +31,11 @@ final class WindowTabRow {
     private static let addWidth: Double = 32
     private static let dragRoom: Double = 56
     private static let dragSlop: Double = 6
+    private static let liftRoom: Double = 12
 
     let view = Grid()
     var actions = Actions()
+    var taskDrag: TaskDrag?
     private let line = StackPanel()
     private let scroller = ScrollViewer()
     private let row = StackPanel()
@@ -85,7 +87,10 @@ final class WindowTabRow {
         guard next != drawing else { return }
         let before = drawing.selection
         drawing = next
-        if let drag, !next.tabs.contains(where: { $0.id == drag.item }) { self.drag = nil }
+        if let drag, !next.tabs.contains(where: { $0.id == drag.item }) {
+            self.drag = nil
+            taskDrag?.cancel()
+        }
         for tab in next.tabs where elements[tab.id] == nil { elements[tab.id] = make(tab.id) }
         place(next.tabs.map(\.id))
         fit()
@@ -145,19 +150,19 @@ final class WindowTabRow {
                 args.handled = true
                 self.drag = Drag(item: item, start: Double(point.position.x))
                 _ = try? element.view.capturePointer(args.pointer)
-                self.actions.select(item)
             }
         }
         view.pointerMoved.addHandler { [weak self] _, args in
             guard let self, let args, self.drag?.item == item, let point = try? args.getCurrentPoint(self.row) else { return }
-            self.moveDragged(to: Double(point.position.x))
+            if !self.lifts(item, args) { self.moveDragged(to: Double(point.position.x)) }
             args.handled = true
         }
         view.pointerReleased.addHandler { [weak self] _, args in
             guard let self, let element = self.elements[item], let args else { return }
             if self.drag?.item == item {
-                _ = try? element.view.releasePointerCapture(args.pointer)
                 self.drag = nil
+                self.drop(item)
+                _ = try? element.view.releasePointerCapture(args.pointer)
                 args.handled = true
             } else if element.isMiddlePressed {
                 element.isMiddlePressed = false
@@ -166,10 +171,39 @@ final class WindowTabRow {
             }
         }
         view.pointerCaptureLost.addHandler { [weak self] _, _ in
-            if self?.drag?.item == item { self?.drag = nil }
+            guard let self, self.drag?.item == item else { return }
+            self.drag = nil
+            self.taskDrag?.cancel()
         }
         view.pointerExited.addHandler { [weak self] _, _ in self?.elements[item]?.isMiddlePressed = false }
+        taskDrag?.record(view) { [weak self] in self?.lift(of: item) }
         return element
+    }
+
+    private func lift(of item: WindowItem) -> TaskDrag.Start? {
+        let subject = WindowDragSubject.windowTab(item)
+        guard subject.task != nil, let tab = drawing.tabs.first(where: { $0.id == item }) else { return nil }
+        let harness: HarnessKind? = if case let .task(kind) = tab.kind { kind } else { nil }
+        return .init(subject: subject, preview: .init(title: tab.title, harness: harness))
+    }
+
+    private func lifts(_ item: WindowItem, _ args: PointerRoutedEventArgs) -> Bool {
+        guard let taskDrag, let start = lift(of: item), let point = taskDrag.place(of: args),
+              let strip = TaskDrag.frame(of: view, in: taskDrag.root) else { return false }
+        if strip.insetBy(dx: 0, dy: -Self.liftRoom).contains(point) {
+            if taskDrag.isDragging { taskDrag.cancel() }
+            return false
+        }
+        if taskDrag.isDragging {
+            taskDrag.move(start.subject, preview: start.preview, to: point)
+        } else {
+            taskDrag.begin(start, at: point) { [weak self] in self?.drag = nil }
+        }
+        return true
+    }
+
+    private func drop(_ item: WindowItem) {
+        if let taskDrag, taskDrag.isDragging { taskDrag.end(.windowTab(item)) } else { actions.select(item) }
     }
 
     private func close(_ item: WindowItem) {

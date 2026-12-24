@@ -617,6 +617,11 @@ final class MainWindow {
     }
 
     private func connectDrag() {
+        tabRow.taskDrag = drag
+        panes.drag = drag
+        panes.dragPreview = { [model] id in
+            model.store.sessions.first { $0.id == id }.map { .init(title: $0.title, harness: $0.harness) }
+        }
         drag.onStart = { [weak self] in self?.actions.hoverCard?.dismiss() }
         drag.targets.geometry = { [weak self] in self?.dropGeometry() ?? WindowDropGeometry() }
         drag.targets.drop = { [weak self] in self?.drop($0, on: $1, in: $2) }

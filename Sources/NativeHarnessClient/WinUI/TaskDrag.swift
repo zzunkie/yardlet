@@ -30,6 +30,11 @@ final class TaskDrag {
         let preview: WindowDragPreview
     }
 
+    struct Handle {
+        let button: UIElement
+        let holder: @MainActor () -> UIElement?
+    }
+
     struct Targets {
         var geometry: @MainActor () -> WindowDropGeometry = { WindowDropGeometry() }
         var sidebar: @MainActor (_ task: UUID, _ point: CGPoint) -> Spot? = { _, _ in nil }
@@ -44,6 +49,7 @@ final class TaskDrag {
     private let layer: TaskDragLayer
     private var press: (start: Start, at: CGPoint, source: UIElement)?
     private var spot: Spot?
+    private var onStopped: @MainActor () -> Void = {}
     private static let slop: Double = 6
 #if DEBUG
     private var offers: [(view: FrameworkElement, start: @MainActor () -> Start?)] = []
@@ -57,27 +63,46 @@ final class TaskDrag {
         root.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, self.isDragging, let args, args.key == .escape else { return }
             args.handled = true
+            let stopped = self.onStopped
             self.cancel()
+            stopped()
         }
 #if DEBUG
         followCheck()
 #endif
     }
 
-    func offer(on element: FrameworkElement, within item: UIElement? = nil, start: @escaping @MainActor () -> Start?) {
+    func offer(on element: FrameworkElement, within item: UIElement? = nil, handle: Handle? = nil,
+               start: @escaping @MainActor () -> Start?) {
+        if let handle {
+            let holder = handle.holder
+            handle.button.pointerMoved.addHandler { [weak self] _, args in
+                guard let self, self.press == nil else { return }
+                self.pressed(holder(), args, start)
+            }
+        }
         element.pointerPressed.addHandler { [weak self] sender, args in self?.pressed(sender as? UIElement, args, start) }
         element.pointerReleased.addHandler { [weak self] _, args in self?.released(args) }
         element.pointerCaptureLost.addHandler { [weak self] _, _ in self?.cancel() }
         for part in [element, item].compactMap(\.self) {
             part.pointerMoved.addHandler { [weak self] _, args in self?.moved(args) }
         }
+        record(element, start)
+    }
+
+    func record(_ view: FrameworkElement, _ start: @escaping @MainActor () -> Start?) {
 #if DEBUG
-        if checkFile != nil { offers.append((element, start)) }
+        if checkFile != nil { offers.append((view, start)) }
 #endif
     }
 
-    func begin(_ start: Start, at point: CGPoint) {
+    func place(of args: PointerRoutedEventArgs) -> CGPoint? {
+        (try? args.getCurrentPoint(root)).map { Self.place($0.position) }
+    }
+
+    func begin(_ start: Start, at point: CGPoint, stopped: @escaping @MainActor () -> Void = {}) {
         isDragging = true
+        onStopped = stopped
         log.write("task drag: \(start.preview.title)")
         onStart()
         move(start.subject, preview: start.preview, to: point)
@@ -104,6 +129,7 @@ final class TaskDrag {
         let source = press?.source, wasDragging = isDragging
         press = nil
         isDragging = false
+        onStopped = {}
         spot = nil
         layer.hide()
         if wasDragging { try? source?.releasePointerCaptures() }

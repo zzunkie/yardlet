@@ -477,8 +477,9 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`SplitPaneSizes`). The split view's name in the title bar renames, pins or ends it, or archives its tasks. A paired
   computer's task opens in its own tab instead. The sidebar lists a split view as one row in place of its tasks' rows,
   with their state and the Mac's menu (`SidebarProjection`). A task's row can be dragged onto a split view's row, between the
-  window's tabs or onto a half of the task or pane on screen, which opens it there (`WinUI/TaskDrag.swift`). Dragging a
-  tab into a pane, or a pane by its header, is missing.
+  window's tabs or onto a half of the task or pane on screen, which opens it there (`WinUI/TaskDrag.swift`). A tab
+  pulled down out of the row goes there too, and so does a pane by its header, which changes places with the pane it is
+  dropped in the middle of.
 - **Back and forward.** The buttons at the start of the title bar (`WinUI/HistoryButtons.swift`), Alt+Left and
   Alt+Right, and a mouse's back and forward buttons go through the tasks shown in the current tab, from
   `SplitStore`'s history. On a page such as Settings, back returns to the task.
