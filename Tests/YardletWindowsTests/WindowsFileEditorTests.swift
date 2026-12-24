@@ -46,6 +46,45 @@ final class WindowsFileEditorTests: XCTestCase {
         XCTAssertNil(EditableFileText(String(repeating: "a\n", count: 2_000) + String(repeating: "\(line)\n", count: 20)))
     }
 
+    func testWordsTypedInTwoWindowsAtOnceAreBothKept() {
+        let base = "one\rtwo\rthree"
+        func joined(_ own: String, _ other: String) -> String { EditableFileText.joined(own, other, from: base) }
+        XCTAssertEqual(joined("one\rtwo\rthree!", "zero\rone\rtwo\rthree"), "zero\rone\rtwo\rthree!")
+        XCTAssertEqual(joined("zero\rone\rtwo\rthree", "one\rtwo\rthree!"), "zero\rone\rtwo\rthree!")
+        XCTAssertEqual(joined("one\rtwo A\rthree", "one\rtwo B\rthree"), "one\rtwo B A\rthree")
+        XCTAssertEqual(joined("one\rtXo\rthree", "one\rtYo\rthree"), "one\rtYXo\rthree")
+        XCTAssertEqual(joined("one\rthree", "one\rtwo\rthree four"), "one\rthree four")
+        XCTAssertEqual(joined(base, "one"), "one")
+        XCTAssertEqual(joined("one", base), "one")
+    }
+
+    func testAnotherWindowsEditIsTakenWhereItWasMade() {
+        let edits: [(old: String, new: String, range: Range<Int>, words: String)] = [
+            ("one\rtwo\r", "one\rtoo\r", 5..<6, "o"), ("aa", "aaa", 2..<2, "a"), ("one\rtwo", "one", 3..<7, ""),
+            ("", "\r가", 0..<0, "\r가"), ("a😀b", "a😁b", 1..<3, "😁"), ("😀", "\u{1FA00}", 0..<2, "\u{1FA00}"),
+            ("a😀", "a😀😀", 3..<3, "😀"), ("same", "same", 4..<4, "")
+        ]
+        for (old, new, range, words) in edits {
+            let change = EditableFileText.change(from: old, to: new)
+            XCTAssertEqual(change.range, range, new)
+            XCTAssertEqual(change.words, words, new)
+            var units = Array(old.utf16)
+            units.replaceSubrange(change.range, with: Array(change.words.utf16))
+            XCTAssertEqual(units, Array(new.utf16), new)
+        }
+        for source in ["one\r\ntwo\r\n", "one\n\ntwo", "가"] {
+            XCTAssertEqual(EditableFileText.shown(source), EditableFileText(source)?.shown)
+        }
+    }
+
+    func testAMarkdownFileWithoutAPreviewCanStillBeEdited() {
+        let inner = (1...140).map { "  - \($0)\n" }.joined()
+        let items = (1...12).map { "- \($0)\n\(inner)" }.joined()
+        let document = WorkspaceFileDocument(path: "notes.md", text: items)
+        guard case .sourceOnly = WorkspaceFilePreview.read(document, as: .markdown) else { return XCTFail("a preview was made") }
+        XCTAssertNotNil(EditableFileText(document.text))
+    }
+
     func testLinesAreCountedAsTheBoxHasThem() {
         XCTAssertEqual(EditableFileText.lineCount(of: ""), 1)
         XCTAssertEqual(EditableFileText.lineCount(of: "a\rb\r"), 3)

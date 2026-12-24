@@ -152,6 +152,10 @@ final class TaskTerminalPanel {
         focus()
     }
 
+    func takeSize() {
+        for id in placed { grids[id]?.fit() }
+    }
+
     func willLeaveSidePanel() {
         if let workspace { endFinished(workspace) }
     }

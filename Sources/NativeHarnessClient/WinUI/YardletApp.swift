@@ -107,6 +107,7 @@ final class YardletApp: XamlApplication {
             let tray = WindowsTrayIcon.live(model: model, update: { [weak updater] in updater?.line },
                                             installUpdate: { [weak quit] in quit?.offerUpdate() },
                                             quit: { [weak quit] in quit?.start() })
+            quit.bringForward = { [weak windows] in windows?.bringForward($0) }
             windows.onOfferUpdate = { [weak quit] in quit?.offerUpdate() }
             windows.onRestart = { [weak quit] in quit?.restart() }
             quit.onLeave = { [weak windows, weak tray, weak links] in

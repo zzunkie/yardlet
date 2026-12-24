@@ -70,6 +70,8 @@ final class FileFind {
     private let log: QAEventLog
     private var matches: FileMatches?
     private var search: Task<Void, Never>?
+    private var isLooking = false
+    private var waitingStep: Bool?
 
     init(in text: any FileTextView, log: QAEventLog) {
         self.text = text
@@ -89,6 +91,7 @@ final class FileFind {
 
     func step(backward: Bool) {
         guard isOpen else { return open() }
+        guard !isLooking else { return waitingStep = backward }
         guard let matches, let index = matches.index(beside: text.selected, backward: backward) else { return }
         show(index)
     }
@@ -99,6 +102,7 @@ final class FileFind {
 
     private func close() {
         search?.cancel()
+        isLooking = false
         matches = nil
         text.mark(nil, current: nil)
         text.focus(line: nil)
@@ -107,7 +111,9 @@ final class FileFind {
 
     private func look(after pause: Duration = .zero, moves: Bool = true) {
         search?.cancel()
+        waitingStep = nil
         let query = row.text, matchCase = row.matchesCase
+        isLooking = !query.isEmpty
         guard !query.isEmpty else {
             matches = nil
             text.mark(nil, current: nil)
@@ -119,8 +125,10 @@ final class FileFind {
             let found = await FileMatches.find(query, in: words, matchCase: matchCase)
             guard !Task.isCancelled, let self else { return }
             self.matches = found
+            self.isLooking = false
             self.log.write("files: found \(found.starts.count) matches")
             self.show(found.index(from: self.text.selected.lowerBound), moves: moves)
+            if !moves, let backward = self.waitingStep { self.step(backward: backward) }
         }
     }
 

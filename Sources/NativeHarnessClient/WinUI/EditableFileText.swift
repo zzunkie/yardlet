@@ -58,6 +58,35 @@ struct EditableFileText: Equatable, Sendable {
         return String(decoding: bytes, as: UTF8.self)
     }
 
+    static func shown(_ source: String) -> String {
+        String(decoding: source.utf8.filter { $0 != 13 }.map { $0 == 10 ? 13 : $0 }, as: UTF8.self)
+    }
+
+    static func change(from old: String, to new: String) -> (range: Range<Int>, words: String) {
+        let old = Array(old.utf16), new = Array(new.utf16), shorter = min(old.count, new.count)
+        var before = 0, after = 0
+        while before < shorter, old[before] == new[before] { before += 1 }
+        if before > 0, UTF16.isLeadSurrogate(new[before - 1]) { before -= 1 }
+        while after < shorter - before, old[old.count - 1 - after] == new[new.count - 1 - after] { after += 1 }
+        if after > 0, UTF16.isTrailSurrogate(new[new.count - after]) { after -= 1 }
+        return (before..<(old.count - after), String(decoding: new[before..<(new.count - after)], as: UTF16.self))
+    }
+
+    static func joined(_ own: String, _ other: String, from base: String) -> String {
+        let mine = change(from: base, to: own), theirs = change(from: base, to: other)
+        let isLater = mine.range.lowerBound >= theirs.range.upperBound, isEarlier = mine.range.upperBound <= theirs.range.lowerBound
+        var units = Array(base.utf16)
+        if isLater || isEarlier {
+            let (first, second) = isLater ? (theirs, mine) : (mine, theirs)
+            units.replaceSubrange(second.range, with: second.words.utf16)
+            units.replaceSubrange(first.range, with: first.words.utf16)
+        } else {
+            let start = min(mine.range.lowerBound, theirs.range.lowerBound), end = max(mine.range.upperBound, theirs.range.upperBound)
+            units.replaceSubrange(start..<end, with: (theirs.words + mine.words).utf16)
+        }
+        return String(decoding: units, as: UTF16.self)
+    }
+
     static func isTooLong(_ document: WorkspaceFileDocument) -> Bool {
         document.lineStarts.count > lineLimit || document.text.utf8.count > characterLimit || hasLongLine(document.text)
     }

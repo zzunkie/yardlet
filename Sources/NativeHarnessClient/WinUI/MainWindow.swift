@@ -1460,7 +1460,7 @@ final class MainWindow {
 
     func takePages() {
         panes.takePages()
-        homeWorkspace?.sidePanel.takePage()
+        homeWorkspace?.takePages()
     }
 
     func savePlacement(as key: String? = nil) {

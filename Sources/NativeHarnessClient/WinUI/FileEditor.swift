@@ -9,11 +9,14 @@ import WinUI
 final class FileEditor {
     let box = RichEditBox()
     var onEdit: @MainActor (String) -> Void = { _ in }
+    var onTake: @MainActor () -> Void = {}
+    var latest: @MainActor () -> String? = { nil }
     var onSave: @MainActor () -> Void = {}
     var onLines: @MainActor (Int) -> Void = { _ in }
     private let text: EditableFileText
     private(set) var current: String { didSet { knownStarts = nil } }
     private var knownStarts: [Int]?
+    private var agreed: String
     private var colored: Foundation.UUID?
     private var paint: FileEditorPaint?
     private var hasNewWords = false
@@ -23,6 +26,7 @@ final class FileEditor {
         guard document.isEditable, document.sourceDigest != nil, let text = EditableFileText(document.text) else { return nil }
         self.text = text
         current = text.shown
+        agreed = document.text
         ComposerParts.styleBare(box)
         box.minHeight = 0
         box.textWrapping = .noWrap
@@ -57,14 +61,30 @@ final class FileEditor {
 
     var lineCount: Int { EditableFileText.lineCount(of: current) }
 
-    func color(_ document: WorkspaceFileDocument) {
+    @discardableResult
+    func color(_ document: WorkspaceFileDocument) -> Bool {
         guard document.highlightID != colored else {
             paint?.paint()
-            return
+            return true
         }
-        guard document.text == text.source(from: current) else { return }
+        guard document.text == text.source(from: current) || take(document.text) else { return false }
         colored = document.highlightID
+        agreed = document.text
         paint?.show(FileColors.shown(document), in: current)
+        return true
+    }
+
+    private func take(_ source: String) -> Bool {
+        let next = EditableFileText.shown(source), change = EditableFileText.change(from: current, to: next)
+        guard !box.isReadOnly, read() == current,
+              let place = try? box.document.getRange(Int32(change.range.lowerBound), Int32(change.range.upperBound)),
+              (try? place.setText(.none, change.words)) != nil, read() == next else { return false }
+        let lines = lineCount
+        paint?.edited(from: current, to: next)
+        current = next
+        if lineCount != lines { onLines(lineCount) }
+        onTake()
+        return true
     }
 
     func applyFont() {
@@ -136,11 +156,14 @@ final class FileEditor {
     func edited() {
         let next = read()
         guard next != current else { return }
-        let lines = lineCount
+        let lines = lineCount, last = current, others = latest() ?? agreed
         paint?.edited(from: current, to: next)
         current = next
         if lineCount != lines { onLines(lineCount) }
-        onEdit(text.source(from: next))
+        let joined = others == agreed ? next : EditableFileText.joined(next, EditableFileText.shown(others), from: last)
+        agreed = text.source(from: joined)
+        onEdit(agreed)
+        if joined != next { _ = take(agreed) }
     }
 
     private func pressed(_ args: KeyRoutedEventArgs?) {

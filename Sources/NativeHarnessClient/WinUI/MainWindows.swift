@@ -105,6 +105,11 @@ final class MainWindows {
         if changes { window.takePages() }
     }
 
+    func bringForward(_ owner: FrameworkElement?) {
+        if let window = all.first(where: { $0.dialogOwner === owner }) { use(window) }
+        model.bringForwardFromMenuBar()
+    }
+
     func activityChanged(of window: MainWindow, isActive: Bool) {
         let comesForward = isActive && !active.contains(window.splits.id)
         if isActive { active.insert(window.splits.id) } else { active.remove(window.splits.id) }
@@ -130,14 +135,14 @@ final class MainWindows {
     }
 
     private func leave(_ window: MainWindow, quit: AppQuit?) async {
-        guard quit?.isAsking != true else { return }
-        if externalAgentApprovals?.isShown != true, await !window.closeDialogs() { return }
+        if let quit, quit.isAsking { return quit.start() }
+        if externalAgentApprovals?.isShown(over: window.dialogOwner) != true, await !window.closeDialogs() { return }
         guard !window.isEnded, !hasSavedForQuit, quit?.isAsking != true else { return }
         if all.count > 1 { end(window) } else { WindowsCloseToTray.askToClose(window.windowHandle) }
     }
 
     private func end(_ window: MainWindow) {
-        externalAgentApprovals?.moveOn()
+        externalAgentApprovals?.moveOn(from: window.dialogOwner)
         all.removeAll { $0 === window }
         active.remove(window.splits.id)
         DraftTyping.keepAll()

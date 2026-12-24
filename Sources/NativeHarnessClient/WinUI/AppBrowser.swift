@@ -16,6 +16,7 @@ final class AppBrowser {
     private var started: BrowserHostClient?
     private var preferences: (any NSObjectProtocol)?
     private var tidying: Task<Void, Never>?
+    private var toldDownload: String?
     private static let tidyInterval: Duration = .seconds(6 * 3600)
 
     private init() {
@@ -106,11 +107,12 @@ final class AppBrowser {
     }
 
     func downloadFinished(_ download: BrowserDownload) {
-        guard let notifications else { return }
+        let identifier = "yardlet-download-\(download.id)-\(download.path.hashValue)"
+        guard let notifications, identifier != toldDownload else { return }
+        toldDownload = identifier
         Task {
             guard await notifications.authorization().isDeliverable else { return }
-            await notifications.post(title: L10n.string("Download finished"), body: download.fileName,
-                                     identifier: "yardlet-download-\(download.id)-\(download.path.hashValue)")
+            await notifications.post(title: L10n.string("Download finished"), body: download.fileName, identifier: identifier)
         }
     }
 

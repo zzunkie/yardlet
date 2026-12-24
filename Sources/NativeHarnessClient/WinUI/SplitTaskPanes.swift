@@ -70,7 +70,10 @@ final class SplitTaskPanes {
     }
 
     func takePages() {
-        for surface in surfaces where !surface.isResting { surface.sidePanel.takePage() }
+        for surface in surfaces where !surface.isResting {
+            surface.sidePanel.takePage()
+            surface.terminal.takeSize()
+        }
     }
 
     func end() {

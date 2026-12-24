@@ -80,6 +80,11 @@ final class HomeWorkspace {
         beside?.conversation.end()
     }
 
+    func takePages() {
+        sidePanel.takePage()
+        terminal.takeSize()
+    }
+
     func setPaused(_ paused: Bool) {
         isPaused = paused
         terminal.isPaused = paused

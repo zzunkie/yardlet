@@ -402,7 +402,7 @@ final class TerminalGridView {
         return Int32(((cellWidth * 2 - advance) / fontSize * 1_000).rounded())
     }
 
-    private func fit() {
+    func fit() {
         if let scale = view.xamlRoot?.rasterizationScale, scale != measuredScale {
             measuredScale = scale
             forgetRows()

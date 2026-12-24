@@ -9,7 +9,7 @@ final class ExternalAgentApprovals {
     private let bridge: ExternalAgentBridge
     private let root: @MainActor () -> FrameworkElement?
     private let log = QAEventLog.shared
-    private var shown: (id: UUID, dialog: ContentDialog)?
+    private var shown: (id: UUID, dialog: ContentDialog, owner: FrameworkElement)?
     private var asking: Task<Void, Never>?
     private var isMoving = false
     private static let pause: Duration = .milliseconds(600)
@@ -39,10 +39,10 @@ final class ExternalAgentApprovals {
         }
     }
 
-    var isShown: Bool { shown != nil }
+    func isShown(over owner: FrameworkElement) -> Bool { shown?.owner === owner }
 
-    func moveOn() {
-        guard let shown else { return }
+    func moveOn(from owner: FrameworkElement) {
+        guard let shown, shown.owner === owner else { return }
         isMoving = true
         try? shown.dialog.hide()
     }
@@ -53,7 +53,7 @@ final class ExternalAgentApprovals {
     }
 
     private func ask(_ approval: ExternalAgentApproval) async {
-        guard let root = root()?.xamlRoot else { return }
+        guard let owner = root(), let root = owner.xamlRoot else { return }
         let message = TextBlock()
         message.text = approval.message
         message.textWrapping = .wrap
@@ -70,7 +70,7 @@ final class ExternalAgentApprovals {
         dialog.defaultButton = .close
         dialog.place(over: root)
         guard let operation = try? dialog.showAsync() else { return }
-        shown = (approval.id, dialog)
+        shown = (approval.id, dialog, owner)
         log.write("external agent request shown: \(approval.tool)")
         let result = try? await operation.get()
         shown = nil

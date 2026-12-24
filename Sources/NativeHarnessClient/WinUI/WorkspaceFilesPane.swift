@@ -291,7 +291,7 @@ final class WorkspaceFilesPane {
         if reconnected { load(force: true) }
         draw(Drawn(place: place))
         show(edits)
-        if let document = state.document { editor?.color(document) }
+        if let document = state.document, editor?.color(document) == false { fileSlot.child = source(document) }
     }
 
     private func currentEdits() -> Edits {
@@ -532,6 +532,8 @@ final class WorkspaceFilesPane {
                 self?.state.edit($0)
                 self?.find?.textChanged()
             }
+            editor.latest = { [weak self] in self?.state.document.flatMap { $0.id == document.id ? $0.text : nil } }
+            editor.onTake = { [weak self] in self?.find?.textChanged() }
             editor.onSave = { [weak self] in self?.save() }
             editor.box.isReadOnly = edits?.isSaving == true
             editor.box.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }

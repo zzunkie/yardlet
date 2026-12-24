@@ -16,6 +16,8 @@ final class AppQuit {
     private let log = QAEventLog.shared
     private var stage = Stage.running
     private var ending: CheckedContinuation<Bool, Never>?
+    private var asked: FrameworkElement?
+    var bringForward: @MainActor (FrameworkElement?) -> Void = { _ in }
     var onLeave: @MainActor () -> Void = {}
     var onEnd: @MainActor () -> Void = {}
     private(set) var reopens = false
@@ -51,7 +53,7 @@ final class AppQuit {
     private func ask(_ question: @escaping @MainActor (AppQuit) async -> Void, else leave: @MainActor (AppQuit) -> Void) {
         switch stage {
         case .leaving, .ended: return
-        case .asking: model.bringForwardFromMenuBar()
+        case .asking: bringForward(asked)
         case .running:
             guard !model.activeLocalSessions.isEmpty else { return leave(self) }
             stage = .asking
@@ -112,11 +114,13 @@ final class AppQuit {
 
     private func answer(naming name: String,
                         _ make: @MainActor ([SessionRecord]) -> ContentDialog) async -> ContentDialogResult? {
-        while case let active = model.activeLocalSessions, !active.isEmpty, let root = owner()?.xamlRoot {
+        defer { asked = nil }
+        while case let active = model.activeLocalSessions, !active.isEmpty, let owner = owner(), let root = owner.xamlRoot {
             let dialog = make(active)
             dialog.closeButtonText = L10n.string("Cancel")
             dialog.place(over: root)
             if let operation = try? dialog.showAsync() {
+                asked = owner
                 log.write("quit: asked, \(name)")
                 return (try? await operation.get()) ?? ContentDialogResult.none
             }
