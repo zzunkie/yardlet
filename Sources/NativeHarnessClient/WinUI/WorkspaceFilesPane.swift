@@ -12,8 +12,6 @@ final class WorkspaceFilesPane {
         case remote(RemoteHostModel, taskID: String)
     }
 
-    static let listedLimit = 400
-
     let view = Grid()
     private let source: Source
     private let log: QAEventLog
@@ -28,8 +26,7 @@ final class WorkspaceFilesPane {
     private var wantsKeyboard = false
     private var wanted: WorkspaceFileLocation?
     private var hasIndexed = false
-    private let list = StackPanel()
-    private let listScroller = ScrollViewer()
+    private lazy var list = FileListView(open: { [weak self] in self?.open($0) }, menu: { [weak self] in self?.fileMenu($0) })
     private let fileSlot = Border()
     private let message = Border()
     private var generation = 0
@@ -210,12 +207,8 @@ final class WorkspaceFilesPane {
         search.visibility = showsList ? .visible : .collapsed
         view.children.append(search)
 
-        list.padding = Thickness(left: 6, top: 0, right: 6, bottom: 8)
-        listScroller.content = list
-        listScroller.verticalScrollBarVisibility = .auto
-        listScroller.horizontalScrollBarVisibility = .disabled
-        try? Grid.setRow(listScroller, 2)
-        view.children.append(listScroller)
+        try? Grid.setRow(list.view, 2)
+        view.children.append(list.view)
         try? Grid.setRow(fileSlot, 2)
         fileSlot.gotFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = true }
         fileSlot.lostFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = false }
@@ -334,7 +327,7 @@ final class WorkspaceFilesPane {
             showOnly(message)
             message.child = SidePanelParts.loading(L10n.string("Loading…"))
         case .list:
-            showOnly(listScroller)
+            showOnly(list.view)
             drawList()
         case .loading:
             guard changed else { return }
@@ -427,7 +420,7 @@ final class WorkspaceFilesPane {
     }
 
     private func showOnly(_ element: UIElement) {
-        listScroller.visibility = element === listScroller ? .visible : .collapsed
+        list.view.visibility = element === list.view ? .visible : .collapsed
         fileSlot.visibility = element === fileSlot ? .visible : .collapsed
         message.visibility = element === message ? .visible : .collapsed
         if element !== fileSlot { fileSlot.child = nil }
@@ -436,23 +429,8 @@ final class WorkspaceFilesPane {
     private func drawList() {
         let key = ListedKey(paths: state.index.paths, isLimited: state.index.isLimited, query: state.preferences.query)
         guard key != listedKey else { return }
+        list.show(state.matches, isLimited: key.isLimited, fromTop: key.query != listedKey?.query)
         listedKey = key
-        list.children.clear()
-        let matches = state.matches
-        guard !matches.isEmpty else {
-            let empty = SidePanelParts.notice(L10n.string("No files found"))
-            empty.horizontalAlignment = .center
-            list.children.append(empty)
-            return
-        }
-        for path in matches.prefix(Self.listedLimit) {
-            let row = SidePanelParts.row(SidePanelParts.path(path), name: path, isSelected: false) { [weak self] in self?.open(path) }
-            offerMenu(on: row, of: path)
-            list.children.append(row)
-        }
-        if state.index.isLimited || matches.count > Self.listedLimit {
-            list.children.append(SidePanelParts.notice(L10n.string("File list is limited")))
-        }
     }
 
     private func webPage(_ path: String) -> URL? {

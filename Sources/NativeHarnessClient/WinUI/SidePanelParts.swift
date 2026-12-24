@@ -47,15 +47,19 @@ enum SidePanelParts {
     static func row(_ content: UIElement, name: String, isSelected: Bool,
                     action: @escaping @MainActor () -> Void) -> Button {
         let button = Button()
-        ComposerParts.styleFlat(button, rest: isSelected ? WindowsTheme.selectedFill.brush : nil)
+        styleRow(button, isSelected: isSelected)
         button.content = content
+        try? AutomationProperties.setName(button, name)
+        button.click.addHandler { _, _ in action() }
+        return button
+    }
+
+    static func styleRow(_ button: Button, isSelected: Bool) {
+        ComposerParts.styleFlat(button, rest: isSelected ? WindowsTheme.selectedFill.brush : nil)
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
         button.padding = Thickness(left: 8, top: 4, right: 8, bottom: 4)
         button.minHeight = 28
-        try? AutomationProperties.setName(button, name)
-        button.click.addHandler { _, _ in action() }
-        return button
     }
 
     static func offerMenu(on element: UIElement, _ menu: @escaping @MainActor () -> MenuFlyout?) {

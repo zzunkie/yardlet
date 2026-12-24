@@ -206,7 +206,9 @@ final class FileLinesView: FileTextView {
         if let matches {
             let here = matches.indices(in: piece.range).prefix(Self.mostMarks)
             let others = here.filter { $0 != current }.compactMap { piece.place(matches.range($0)) }
-            if !others.isEmpty { highlighters.append(FindableTexts.highlighter(others.map { NSRange($0) }, color: FindableTexts.match)) }
+            if !others.isEmpty {
+                highlighters.append(FindableTexts.highlighter(others.map { NSRange($0) }, color: FindableTexts.match))
+            }
             if let place = current.flatMap({ piece.place(matches.range($0)) }) {
                 highlighters.append(FindableTexts.highlighter([NSRange(place)], color: FindableTexts.activeMatch))
                 if current.map(matches.range) == selection?.range { return }
