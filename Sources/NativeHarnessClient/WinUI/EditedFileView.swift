@@ -59,6 +59,7 @@ final class EditedFileView: FileTextView {
             self?.place()
             self?.drawMarks()
         }
+        editor.box.loaded.addHandler { [weak self] _, _ in self?.place() }
         view.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
         view.viewChanged.addHandler { [weak self] _, args in
             self?.followMarks()
@@ -68,6 +69,8 @@ final class EditedFileView: FileTextView {
     }
 
     var isLoaded: Bool { editor.box.isLoaded }
+
+    func comeBack(to bookmark: FileReadingBookmark?) { self.bookmark = bookmark }
 
     private static func numbers(_ count: Int) -> String {
         (1...max(1, count)).map(String.init).joined(separator: "\n")
@@ -156,7 +159,7 @@ final class EditedFileView: FileTextView {
     }
 
     private func place() {
-        guard editor.box.actualHeight > 0, view.actualHeight > 0 else { return }
+        guard isLoaded, editor.box.actualHeight > 0, view.actualHeight > 0 else { return }
         let height = lineHeight, bookmark = bookmark
         self.bookmark = nil
         guard wantsLine, let line else {

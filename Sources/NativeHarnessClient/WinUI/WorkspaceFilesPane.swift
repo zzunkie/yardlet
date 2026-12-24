@@ -39,6 +39,7 @@ final class WorkspaceFilesPane {
     private var shown: (any FileTextView)?
     private var find: FileFind?
     private var preview: WinUI.Control?
+    private var kept: KeptEditor?
     private var fileHasKeyboard = false
     let fileTasks: FileTasksRow
     var fileTasksPlace: Border?
@@ -48,6 +49,14 @@ final class WorkspaceFilesPane {
         var canSave = false
         var isSaving = false
         var error: String?
+    }
+
+    private struct KeptEditor {
+        let id: Foundation.UUID
+        let page: UIElement
+        let text: EditedFileView
+        let find: FileFind
+        let tasks: Border?
     }
 
     private struct ListedKey: Equatable {
@@ -334,6 +343,7 @@ final class WorkspaceFilesPane {
 
     private func draw(_ next: Drawn) {
         let changed = next != drawn
+        if changed { keepEditor(for: next.place) }
         drawn = next
         if changed {
             shown = nil
@@ -379,9 +389,33 @@ final class WorkspaceFilesPane {
             showOnly(fileSlot)
             log.write("files \(view.rawValue): \(QAEventLog.masked(document.path))")
             if view == .preview, let kind = state.previewKind { return showPreview(document, as: kind) }
-            fileSlot.child = source(document)
+            fileSlot.child = keptPage(document) ?? source(document)
             showRequestedLine()
         }
+    }
+
+    private func keepEditor(for next: Drawn.Place) {
+        guard case let .file(id, view) = next else { return kept = nil }
+        if view == .preview, drawn?.place == .file(id, .source), let text = shown as? EditedFileView, let find,
+           let page = fileSlot.child {
+            text.editor.edited()
+            kept = KeptEditor(id: id, page: page, text: text, find: find, tasks: fileTasksPlace)
+        } else if kept?.id != id {
+            kept = nil
+        }
+    }
+
+    private func keptPage(_ document: WorkspaceFileDocument) -> UIElement? {
+        guard let kept, kept.id == document.id else { return nil }
+        self.kept = nil
+        kept.text.editor.box.isReadOnly = edits?.isSaving == true
+        guard kept.text.editor.color(document) else { return nil }
+        kept.text.comeBack(to: state.preferences.bookmarks[document.path])
+        (editor, shown, find) = (kept.text.editor, kept.text, kept.find)
+        fileTasksPlace?.child = nil
+        kept.tasks?.child = fileTasks.view
+        fileTasksPlace = kept.tasks
+        return kept.page
     }
 
     private func media(_ path: String) -> UIElement {
