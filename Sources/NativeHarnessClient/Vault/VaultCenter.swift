@@ -833,7 +833,7 @@ final class VaultCenter: ObservableObject {
     func unnamedUpdate(_ password: String, origin: String, fields: [VaultFormField], excluding: UUID?) async -> VaultUnnamedUpdate {
         let here = items(for: origin).filter { $0.id != excluding && $0.admits(fields) }
             .sorted { ($0.lastUsedAt ?? $0.createdAt) > ($1.lastUsedAt ?? $1.createdAt) }
-        for holding in here where await secret(of: holding.id)?.password == password {
+        for holding in isClosed ? [] : here where await secret(of: holding.id)?.password == password {
             return VaultUnnamedUpdate(item: holding, holdsIt: true, choices: here)
         }
         return VaultUnnamedUpdate(item: here.first { $0.username.isEmpty } ?? here.first(where: \.hasPassword) ?? here.first,

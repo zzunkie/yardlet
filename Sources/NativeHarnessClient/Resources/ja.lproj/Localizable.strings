@@ -3063,6 +3063,7 @@
 "The next passkey this site makes is saved in the password manager." = "このサイトで次に作成されるパスキーはパスワードマネージャに保存されます。";
 "Saved the passkey in “%@”." = "パスキーを「%@」に保存しました。";
 "No passkey was made, so none was saved." = "パスキーが作成されなかったため、保存されませんでした。";
+"Yardlet can't sign in with saved passkeys on Windows yet." = "Windows では、保存したパスキーでのサインインにまだ対応していません。";
 "Passkeys can be made only on https sites." = "パスキーは https サイトでのみ作成できます。";
 "The browser did not make an authenticator for the passkey." = "ブラウザがパスキー用の認証器を作成できませんでした。";
 "The browser did not hand over the new passkey." = "ブラウザが新しいパスキーを引き渡せませんでした。";

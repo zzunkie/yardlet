@@ -2726,8 +2726,7 @@ final class BrowserAgentToolsTests: XCTestCase {
         XCTAssertFalse(agentSource.contains("try? await frames(cdp, sessions: [], timeout: timeout)"),
                        "showing no longer limits itself to the tab's own process")
 
-        let vaultPane = try String(contentsOf: Self.sourceURL(for: "Platform/macOS/BrowserHost/BrowserHostPaneVault.swift"),
-                                   encoding: .utf8)
+        let vaultPane = try String(contentsOf: Self.sourceURL(for: "Vault/BrowserVaultPanel.swift"), encoding: .utf8)
         XCTAssertTrue(vaultPane.contains("isSameSiteOOPIF(session:"),
                       "pageSaid routes OOPIF events through the cross-site guard")
         XCTAssertTrue(vaultPane.contains("VaultSite.matches([site], origins: [sessionFrame.origin] + around)"),

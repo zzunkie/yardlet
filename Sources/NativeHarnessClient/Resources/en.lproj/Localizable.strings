@@ -3166,6 +3166,7 @@
 "The next passkey this site makes is saved in the password manager." = "The next passkey this site makes is saved in the password manager.";
 "Saved the passkey in “%@”." = "Saved the passkey in “%@”.";
 "No passkey was made, so none was saved." = "No passkey was made, so none was saved.";
+"Yardlet can't sign in with saved passkeys on Windows yet." = "Yardlet can't sign in with saved passkeys on Windows yet.";
 "Passkeys can be made only on https sites." = "Passkeys can be made only on https sites.";
 "The browser did not make an authenticator for the passkey." = "The browser did not make an authenticator for the passkey.";
 "The browser did not hand over the new passkey." = "The browser did not hand over the new passkey.";

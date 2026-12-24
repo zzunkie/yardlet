@@ -54,6 +54,7 @@ final class BrowserPanel {
     private let findRow = BrowserFindRow()
     private let barStack = StackPanel()
     private let barScroller = ScrollViewer()
+    private let passwords: BrowserPanelVault?
     private let page = Grid()
     private let stage = Grid()
     private let cover = Border()
@@ -109,6 +110,9 @@ final class BrowserPanel {
         self.workspace = workspace
         self.client = client
         self.log = log
+        passwords = WindowsAgentToolService.shared.vault.map { [view] in
+            BrowserPanelVault(session: session, vault: $0, owner: view, log: log)
+        }
         strip = onClose.map { _ in SidePanelStrip(.browserWindow) }
         if let onClose { strip?.closePanel = onClose }
         layOut()
@@ -140,6 +144,7 @@ final class BrowserPanel {
         noticeTask?.cancel()
         leaveRoot()
         if let tab { release(tab) }
+        passwords?.stop()
         if WebPageKeys.panel === self { WebPageKeys.panel = nil }
         Self.all.removeAll { $0.panel === self }
     }
@@ -147,6 +152,7 @@ final class BrowserPanel {
     func takePage() {
         guard !isStopped, let tab, tab.panel !== self else { return }
         take(tab)
+        passwords?.adopt(tab)
         showPage(of: tab)
         if let url = tab.currentURL {
             address.show(url)
@@ -159,6 +165,7 @@ final class BrowserPanel {
         guard !isStopped, self.tab === tab else { return }
         isPageElsewhere = true
         stopPicking()
+        passwords?.leave(tab, owns: false)
         hold.show(false)
         pointer.hide()
         if hasPageKeyboard { client.setPanelKeyboard(false, on: tab) }
@@ -279,7 +286,10 @@ final class BrowserPanel {
         if takes { take(tab) } else { isPageElsewhere = true }
         client.attachPanel(to: tab, occluded: isCovered)
         head.agent.follow(tab)
-        if takes { showPage(of: tab) }
+        if takes {
+            passwords?.adopt(tab)
+            showPage(of: tab)
+        }
         let shown = tab.currentURL ?? key.flatMap { workspace.browserTabs.tab($0)?.address } ?? ""
         address.show(shown)
         isBlankPage = BrowserTabAddress.isBlank(shown)
@@ -318,12 +328,15 @@ final class BrowserPanel {
         }
         AppBrowser.shared.host?.menu(of: tab.id)?.offers = { [weak self, weak tab] menu in
             guard let self, let tab, self.tab === tab else { return [] }
-            return self.pageOffers.offers(on: menu, of: tab)
+            let passwords = self.passwords?.menuOffers(isEditable: menu.isEditable == true) ?? []
+            self.log.write("browser page menu: \(passwords.count) password entries")
+            return passwords + self.pageOffers.offers(on: menu, of: tab)
         }
     }
 
     private func release(_ tab: BrowserTab) {
         stopPicking()
+        passwords?.leave(tab, owns: tab.panel === self)
         if tab.panel === self {
             client.setPanelKeyboard(false, on: tab)
             tab.panel = nil
@@ -395,11 +408,11 @@ final class BrowserPanel {
         errorAddress = address
     }
 
-    private func showNotice(_ text: String) {
+    private func showNotice(_ text: String, for duration: Duration = .seconds(6)) {
         notice = text
         noticeTask?.cancel()
         noticeTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(6))
+            try? await Task.sleep(for: duration)
             guard !Task.isCancelled else { return }
             self?.closeNotice()
         }
@@ -422,6 +435,7 @@ final class BrowserPanel {
             statusText = nil
             address.show(url)
             isBlankPage = BrowserTabAddress.isBlank(url)
+            passwords?.pageMoved(to: url)
             if let pending = pendingError, BrowserURLPolicy.sameAddress(url, pending.address) {
                 pendingError = nil
                 showError(pending.message, at: url)
@@ -449,6 +463,8 @@ final class BrowserPanel {
             showNotice(WebPageRules.share(of: url) == nil
                 ? L10n.format("Blocked %@: only http, https, file, about and data addresses open here.", url)
                 : L10n.format("Blocked %@: a page can't open another computer's files by itself. Enter the address to open it.", url))
+        case .filledValueBlocked:
+            showNotice(BrowserPanelText.filledValueBlocked)
         case .pageCrashed:
             statusText = nil
             clearError()
@@ -713,7 +729,10 @@ extension BrowserPanel {
         page.children.append(dialogCard.view)
         address.list.margin = Thickness(left: 110, top: 0, right: 10, bottom: 0)
         page.children.append(address.list)
-        barScroller.content = barStack
+        let bars = StackPanel()
+        bars.children.append(barStack)
+        if let passwords { bars.children.append(passwords.bars) }
+        barScroller.content = bars
         barScroller.horizontalScrollBarVisibility = .disabled
         barScroller.verticalScrollBarVisibility = .auto
         let rows: [FrameworkElement] = [strip?.view ?? Border(), toolbar, findRow.view, barScroller, page, downloads.view]
@@ -765,9 +784,11 @@ extension BrowserPanel {
         trailing.verticalAlignment = .center
         toolbar.sizeChanged.addHandler { [weak self] _, args in self?.head.fit(Double(args?.newSize.width ?? 0)) }
         popups.visibility = .collapsed
+        if let passwords { trailing.children.append(passwords.indicator) }
         trailing.children.append(popups)
         submit.allowFocusOnInteraction = false
         trailing.children.append(submit)
+        if let passwords { trailing.children.append(passwords.key) }
         pickFill.child = pick
         pickFill.cornerRadius = ComposerParts.corners(BrowserPanelParts.toolSize / 2)
         pickFill.visibility = attach == nil ? .collapsed : .visible
@@ -815,6 +836,8 @@ extension BrowserPanel {
             self.focusPage()
         }
         dialogCard.answer = { [weak self] accept, text in self?.answerDialog(accept, text) }
+        passwords?.showNotice = { [weak self] in self?.showNotice($0, for: $1) }
+        passwords?.focusPage = { [weak self] in self?.focusPage() }
         for part in [view as FrameworkElement] + headerActions {
             part.gotFocus.addHandler { [weak self] _, _ in
                 guard let self else { return }
@@ -859,6 +882,7 @@ extension BrowserPanel {
         if let openSettings = AppBrowser.shared.openSettings {
             menu.items.append(MenuFlyoutSeparator())
             add("All Browser Settings…") { openSettings(SettingsDestination(.browser)) }
+            if passwords != nil { add("Passwords…") { openSettings(SettingsDestination(.vault)) } }
         }
         return menu
     }
@@ -975,6 +999,7 @@ extension BrowserPanel {
         try? ToolTipService.setToolTip(reload, word)
         drawPopups()
         drawState(isLoading: isLoading)
+        drawPasswordKey()
         head.show(profile: profile, opensOutside: opensOutside)
         drawZoom()
         drawBars()
@@ -1098,6 +1123,11 @@ extension BrowserPanel {
         let name = L10n.string(isAllowed ? "Pop-ups are allowed on this site." : "Pop-ups were blocked on this page.")
         try? AutomationProperties.setName(popups, name)
         try? ToolTipService.setToolTip(popups, name)
+    }
+
+    private func drawPasswordKey() {
+        passwords?.showsStartPage = isBlankPage && errorMessage == nil && tab?.crash == nil && tab?.unresponsive == nil
+        passwords?.drawKey()
     }
 
     private func drawZoom() {

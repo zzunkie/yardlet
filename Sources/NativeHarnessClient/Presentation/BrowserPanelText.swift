@@ -65,6 +65,10 @@ enum BrowserPanelText {
         return String(text.prefix(statusTextLength))
     }
 
+    static var filledValueBlocked: String {
+        L10n.string("The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move.")
+    }
+
     static func message(for failure: BrowserTabOpenFailure) -> String {
         failure.limit != nil
             ? L10n.string("The browser has too many tabs open. Close a tab in this or another task, then try again.")

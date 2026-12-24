@@ -149,6 +149,10 @@ only the person can bring back.
   password that is saved starts over with a new key.
 - A copied password is left out of the clipboard's history and of its sync, and is cleared after 90 seconds. Agents' keys
   that paste are refused while the clipboard holds one.
+- **In the browser panel:** the key button, the picker and the bars follow section 8.3 on both systems; their rules live in
+  `BrowserVaultPanel`, and each app draws them. While the vault is closed, nothing a page does asks for Windows Hello: the
+  save bar comes without a comparison with the saved password, and the question comes when the person presses a button. A
+  bar whose question was refused stays. Saved passkeys don't sign in on Windows yet.
 - What this does not stop: a program of the same user that reads the memory of the running app, or that takes Yardlet's
   place and asks for Windows Hello itself.
 
@@ -555,7 +559,7 @@ one, shows only as "Passkey · made <date>", and it is not created here (section
   `signInFocus` from an iframe in another process also reaches the panel; the chain is still refused for cross-site
   OOPIFs. A new-password field (strong-password bar) and a one-time code field (code bar) never send `signInFocus`,
   so the bars do not compete at the same field. See `BrowserVaultSignInOffer` and
-  `BrowserHostPaneController.signInFieldFocused` in `BrowserHostPaneVault.swift`, and the watch's `signInFocus`
+  `BrowserVaultPanel.signInFieldFocused` in `BrowserVaultPanelFill.swift`, and the watch's `signInFocus`
   event in `BrowserAgentVault.swift` (`VaultPageScripts.watchScript`'s `focusin` handler).
 
 ### 8.4 When it is used

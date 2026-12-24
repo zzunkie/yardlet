@@ -3063,6 +3063,7 @@
 "The next passkey this site makes is saved in the password manager." = "此网站接下来创建的通行密钥将保存在密码管理器中。";
 "Saved the passkey in “%@”." = "已将通行密钥保存在“%@”中。";
 "No passkey was made, so none was saved." = "未创建通行密钥，因此未保存。";
+"Yardlet can't sign in with saved passkeys on Windows yet." = "Windows 上暂不支持使用已保存的通行密钥登录。";
 "Passkeys can be made only on https sites." = "只能在 https 网站上创建通行密钥。";
 "The browser did not make an authenticator for the passkey." = "浏览器未为通行密钥创建认证器。";
 "The browser did not hand over the new passkey." = "浏览器未移交新的通行密钥。";

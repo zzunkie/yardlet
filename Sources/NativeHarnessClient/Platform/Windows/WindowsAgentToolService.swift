@@ -37,6 +37,7 @@ final class WindowsAgentToolService {
         let tools = BrowserAgentTools(usesMacEditingCommands: false, tabs: tabs)
         tools.marksPicture = WindowsScreenshotMarks.marked
         tools.clipboardIsConcealed = { WindowsClipboard.holdsConcealed }
+        tools.setupsPictured = { OneTimeCodeSetup.setups(in: await VaultQRCodeReader.messages(in: $0)).setups }
         broker = AgentToolBroker(environment: environment, tools: tools)
         broker.codeModeSetting = { .off }
         broker.showsWidgets = AppBrowser.isAvailable

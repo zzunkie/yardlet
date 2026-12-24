@@ -72,36 +72,20 @@ struct VaultPickerView: View {
     private func list(_ found: (here: [VaultItem], elsewhere: [VaultItem]), searching: Bool) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             if let origin, !searching || !found.here.isEmpty {
-                header(siteTitle(VaultSite.host(of: origin)))
-                if found.here.isEmpty { note(emptySiteNote) }
+                header(VaultPickerWords.siteTitle(VaultSite.host(of: origin), kind))
+                if found.here.isEmpty { note(VaultPickerWords.nothingHere(kind)) }
                 ForEach(found.here) { row($0, here: true) }
             }
             if !found.elsewhere.isEmpty {
-                header(kind == .code ? L10n.string("Other two-factor codes") : L10n.string("Other passwords"))
+                header(VaultPickerWords.others(kind))
                 ForEach(found.elsewhere) { row($0, here: false) }
             }
             if searching, found.here.isEmpty, found.elsewhere.isEmpty {
-                note(kind == .code ? L10n.string("No matching two-factor codes") : L10n.string("No matching passwords"))
+                note(VaultPickerWords.nothingFound(kind))
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func siteTitle(_ host: String) -> String {
-        switch kind {
-        case .signIn: L10n.format("Passwords for %@", host)
-        case .code: L10n.format("Two-factor codes for %@", host)
-        case nil: L10n.format("Saved for %@", host)
-        }
-    }
-
-    private var emptySiteNote: String {
-        switch kind {
-        case .signIn: L10n.string("No password is saved for this site. Search for one saved elsewhere.")
-        case .code: L10n.string("No two-factor code is saved for this site. Search for one saved elsewhere.")
-        case nil: L10n.string("Nothing is saved for this site. Search for a sign-in or code saved elsewhere.")
-        }
     }
 
     private func header(_ text: String) -> some View {
@@ -135,10 +119,7 @@ struct VaultPickerView: View {
     }
 
     private func fillButton(_ item: VaultItem, here: Bool) -> some View {
-        let place = item.sites.first.map { site in
-            item.sites.count == 1 ? site : L10n.format("%@ and %lld more", site, Int64(item.sites.count - 1))
-        } ?? L10n.string("No site")
-        let detail = [item.accountDetail, here ? "" : place].filter { !$0.isEmpty }.joined(separator: " · ")
+        let detail = VaultPickerWords.detail(of: item, isHere: here)
         let fills = item.kindTitle(for: kind)
         return Button { onPick(item) } label: {
             HStack(spacing: 10) {
@@ -184,22 +165,6 @@ struct VaultPickerView: View {
 }
 
 extension VaultItem {
-    var accountDetail: String {
-        let named = username.isEmpty ? L10n.string("No username")
-            : name.caseInsensitiveCompare(username) == .orderedSame ? "" : name
-        return ((fields ?? []).map(\.value) + [named]).filter { !$0.isEmpty }.joined(separator: " · ")
-    }
-
-    func kindTitle(for kind: VaultPickerKind?) -> String {
-        switch kind {
-        case .code: L10n.string("Verification code")
-        case .signIn: hasPassword ? L10n.string("Password") : L10n.string("Passkey")
-        case nil:
-            [hasPassword ? L10n.string("Password") : nil, hasPasskey ? L10n.string("Passkey") : nil,
-             hasOneTimeCode ? L10n.string("Verification code") : nil].compactMap { $0 }.joined(separator: " · ")
-        }
-    }
-
     func symbolName(for kind: VaultPickerKind?) -> String {
         if kind == .code || !hasPassword && !hasPasskey { return "number" }
         return hasPassword ? "key.horizontal" : "person.badge.key"

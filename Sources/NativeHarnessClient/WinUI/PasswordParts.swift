@@ -42,8 +42,8 @@ enum PasswordParts {
         return heading
     }
 
-    static func mark(_ sign: String, size: Double = 14) -> FontIcon {
-        let mark = ComposerParts.glyph(sign, size: sign == code ? size + 2 : size)
+    static func mark(_ sign: String, size: Double = 14, color: ThemeColor = WindowsTheme.secondaryText) -> FontIcon {
+        let mark = ComposerParts.glyph(sign, size: sign == code ? size + 2 : size, color: color)
         if sign == code { mark.fontFamily = FontFamily("Segoe UI") }
         return mark
     }

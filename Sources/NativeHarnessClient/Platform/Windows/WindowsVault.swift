@@ -14,12 +14,19 @@ enum WindowsVault {
         let environment = ProcessInfo.processInfo.environment
         if environment["YARDLET_VAULT_QA"] == "1" {
             let confirms = environment["YARDLET_VAULT_QA_CONFIRM"] == "1"
-            return VaultCenter(environment: VaultCenter.Environment(
+            let center = VaultCenter(environment: VaultCenter.Environment(
                 secrets: InMemoryVaultSecretStore(), repository: InMemoryVaultRepository(), hmac: hmac, isAllowedBuild: true,
                 confirm: { reason in
                     QAEventLog.shared.write("password confirmation: \(reason)")
                     return qaConfirm?(reason) ?? confirms
                 }))
+            if let file = environment[WindowsVaultQAItems.variable], !file.isEmpty {
+                Task { @MainActor in
+                    let saved = await (try? WindowsVaultQAItems(file: URL(filePath: file)))?.save(in: center)
+                    QAEventLog.shared.write("password test items: \(saved.map(String.init) ?? "not read")")
+                }
+            }
+            return center
         }
 #endif
         guard !QABackground.isOn else { return nil }

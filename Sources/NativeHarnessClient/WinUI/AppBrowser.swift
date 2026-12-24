@@ -42,6 +42,7 @@ final class AppBrowser {
         client.onHostEnded = { [unowned self] in self.tidy(atStart: false) }
         client.externalApps = WindowsExternalApps()
         client.addressHistory = addressHistory
+        client.carriesFilledValue = { WindowsAgentToolService.shared.broker.carriesVaultValue($0) }
         client.isMemoryCritical = { MacConditionReader.memoryPressure() == .critical }
         Self.follow(client)
         preferences = NotificationCenter.default.addObserver(
