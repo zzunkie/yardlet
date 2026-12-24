@@ -8,12 +8,15 @@ final class RemoteRailFeed: RailSource {
     var suggestions: @MainActor () -> TaskSuggestionActions? = { nil }
 
     private static let pause = Duration.milliseconds(500)
+    private static let connectorPauses: [Duration] = [.seconds(1), .seconds(2)]
     private let model: RemoteHostModel
     private let preferences: SessionRailPreferenceStore
     private(set) var taskID: String?
     private var generation = 0
     private var waiting: Task<Void, Never>?
     private var outputsReadFor: String?
+    private var connectors: ComposerConnectorList?
+    private var connectorReads: Task<Void, Never>?
 
     init(model: RemoteHostModel, preferences: SessionRailPreferenceStore) {
         self.model = model
@@ -30,6 +33,7 @@ final class RemoteRailFeed: RailSource {
         generation += 1
         waiting?.cancel()
         waiting = nil
+        follow(connectors: nil)
         read()
     }
 
@@ -49,7 +53,24 @@ final class RemoteRailFeed: RailSource {
             outputsReadFor = outputsOf
             model.files.loadOutputs(taskID)
         }
-        if let reading { onRead(reading) }
+        guard let reading else { return }
+        onRead(reading)
+        follow(connectors: reading.content.connectors)
+    }
+
+    private func follow(connectors list: ComposerConnectorList?) {
+        guard list != connectors else { return }
+        connectors = list
+        connectorReads?.cancel()
+        connectorReads = nil
+        guard let list, let taskID, list.rows.contains(where: { $0.state == .pending }) else { return }
+        connectorReads = Task { [weak self] in
+            for pause in Self.connectorPauses {
+                try? await Task.sleep(for: pause)
+                guard !Task.isCancelled, let self else { return }
+                _ = await self.model.readComposerState(taskID)
+            }
+        }
     }
 
     private func readSoon() {

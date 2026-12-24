@@ -7,6 +7,9 @@ extension AppModelRemoteBridge {
         guard let session = session(taskID), let state = watchComposer(of: session.id) else {
             return .failure(RemoteError(.notFound))
         }
+        if let model, state.connectors?.contains(where: { $0.state == "pending" }) == true {
+            Task { await model.refreshMCPServers(for: session) }
+        }
         return .success(state)
     }
 
