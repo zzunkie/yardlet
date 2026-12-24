@@ -229,6 +229,36 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(staged.snapshot.fileCount, paths.count + 1)
     }
 
+    func testAFolderInTheFilesPlaceIsNotDiscarded() async throws {
+        try write("*.log\n", to: ".gitignore")
+        try git("add", "--all")
+        try git("commit", "-q", "-m", "둘째 커밋")
+        let place = root.appending(path: "Sources/one.txt")
+        let outside = FileManager.default.temporaryDirectory.appending(path: "yardlet-밖-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: outside) }
+        try FileManager.default.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("mine\n".utf8).write(to: outside.appending(path: "kept.log"))
+        for isLink in [false, true] {
+            try FileManager.default.removeItem(at: place)
+            if isLink {
+                try FileLinks.make(at: place.nativePath, to: outside.nativePath)
+            } else {
+                try write("mine\n", to: "Sources/one.txt/kept.log")
+            }
+            let seen = try await read(.unstaged)
+            XCTAssertEqual(seen.snapshot.files.map(\.path), ["Sources/one.txt"])
+            do {
+                try await service.mutate(.discard, workspaceURL: root, expected: seen.snapshot)
+                XCTFail("a folder nobody chose was discarded")
+            } catch {
+                XCTAssertEqual(error as? GitDiffServiceError, .commandFailed(code: 1, message: "Sources/one.txt is a directory"))
+            }
+            XCTAssertEqual(try text(of: "Sources/one.txt/kept.log"), "mine\n")
+        }
+        XCTAssertTrue(FileLinks.remove(at: place.nativePath))
+        XCTAssertEqual(try Data(contentsOf: outside.appending(path: "kept.log")), Data("mine\n".utf8))
+    }
+
     func testMoreThanFitsIsCutAtAWholeLine() async throws {
         let line = String(repeating: "x", count: 99) + "\n"
         try write(String(repeating: line, count: 30_000), to: "large.txt")

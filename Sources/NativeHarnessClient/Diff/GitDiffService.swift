@@ -280,7 +280,8 @@ actor GitDiffService {
             var parent = root
             for part in parts.dropLast() {
                 parent.append(path: String(part))
-                if (try? parent.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+                if (try? parent.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+                    || action == .discard && FileLinks.destination(at: parent.nativePath) != nil {
                     throw GitDiffServiceError.changedSinceReview
                 }
             }
@@ -298,6 +299,9 @@ actor GitDiffService {
                                  deadline: deadline, authorizing: authorize)
             }
         case .discard:
+            if let path = expected.changeableFiles.lazy.compactMap({ Self.pathNowAFolder($0, in: root) }).first {
+                throw GitDiffServiceError.commandFailed(code: 1, message: "\(path) is a directory")
+            }
             var tracked: Set<String> = []
             for portion in portions(of: paths) {
                 let indexed = try await read(workspaceURL: root, arguments: ["ls-files", "--cached", "-z", "--"] + portion,
@@ -327,6 +331,15 @@ actor GitDiffService {
                 try FileManager.default.removeItem(at: file)
             }
         }
+    }
+
+    private static func pathNowAFolder(_ file: DiffFile, in root: URL) -> String? {
+        guard let path = file.oldPath, path != file.newPath else { return nil }
+        let place = root.appending(path: path).nativePath
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: place, isDirectory: &isFolder), isFolder.boolValue,
+              PathRules.current.isWindows || FileLinks.destination(at: place) == nil else { return nil }
+        return path
     }
 
     private func portions(of paths: [String]) -> [[String]] {
