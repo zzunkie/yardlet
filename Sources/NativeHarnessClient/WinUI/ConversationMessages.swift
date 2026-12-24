@@ -11,7 +11,8 @@ enum ConversationMessages {
 
     static func sent(_ item: ConversationItem, text: String, images: [TranscriptImageAttachment],
                      edit: (@MainActor () -> Void)? = nil, more: [UIElement] = [],
-                     texts: FindableTexts? = nil, sender: Sender? = nil) -> UIElement {
+                     texts: FindableTexts? = nil, sender: Sender? = nil,
+                     links: ConversationLinks = ConversationLinks()) -> UIElement {
         if let notice = item.backgroundTaskNotice {
             let line = ConversationStyle.line(
                 ConversationStyle.icon(ConversationStyle.Glyph.gear, size: 12),
@@ -47,7 +48,8 @@ enum ConversationMessages {
             return stack
         }
         return bubble(text, images: images, attachments: item.promptAttachments, clip: .sentMessage, label: nil,
-                      accessibleName: L10n.string("You"), sentAt: item.recordedAt, edit: edit, more: more, texts: texts)
+                      accessibleName: L10n.string("You"), sentAt: item.recordedAt, edit: edit, more: more, texts: texts,
+                      links: links)
     }
 
     private static func senderButton(_ label: UIElement, of message: TaskMessage, to sender: Sender) -> Button {
@@ -81,7 +83,7 @@ enum ConversationMessages {
                                attachments: CodexPromptAttachments? = nil, clip: ConversationMessageClip,
                                label: UIElement?, accessibleName: String, sentAt: Date?,
                                edit: (@MainActor () -> Void)? = nil, more: [UIElement] = [],
-                               texts: FindableTexts? = nil) -> UIElement {
+                               texts: FindableTexts? = nil, links: ConversationLinks = ConversationLinks()) -> UIElement {
         let column = StackPanel()
         column.spacing = 6
         column.margin = Thickness(left: ConversationStyle.sentMessageLeadingSpace, top: 0, right: 0, bottom: 0)
@@ -93,7 +95,7 @@ enum ConversationMessages {
         let chips = attachments?.chips(imagePaths: images.compactMap { image in
             image.url.flatMap { $0.isFileURL ? $0.path(percentEncoded: false) : nil }
         }) ?? []
-        if !chips.isEmpty { column.children.append(SentAttachmentChips.view(chips)) }
+        if !chips.isEmpty { column.children.append(SentAttachmentChips.view(chips, links: links)) }
         if !text.isEmpty || images.isEmpty && chips.isEmpty {
             let bubble = Border()
             bubble.background = WindowsTheme.userBubbleFill.brush

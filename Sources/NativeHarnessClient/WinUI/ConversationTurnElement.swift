@@ -301,9 +301,10 @@ final class ConversationTurnElement {
         case let .userMessage(text, images):
             let edit = offersEdit ? editMessage : nil, buttons = self.buttons(on: item), sender = sender(of: item)
             let source = SentSource(item: item, offersEdit: edit != nil, buttons: buttons, opensSender: sender != nil)
+            let links = context.links
             put(item, message: text, from: source) { texts in
                 ConversationMessages.sent(item, text: text, images: images, edit: edit, more: views(of: buttons), texts: texts,
-                                          sender: sender)
+                                          sender: sender, links: links)
             }
         case let .compaction(compaction):
             put("item:" + item.id, from: item) { ConversationNotices.compaction(compaction) }

@@ -168,6 +168,26 @@ final class WindowsConversationLinkTests: XCTestCase {
         }
     }
 
+    func testAFileChipOfASentMessageOpensItsFileAtTheLine() throws {
+        let file = workspace.appending(path: "Sources/a.swift").nativePath
+        let gone = workspace.appending(path: "Sources/b c.png").nativePath
+        var carried = CodexPromptAttachments()
+        carried.files = [.init(label: "a.swift 2-3", path: file, startLine: 2, endLine: 3),
+                         .init(label: "b c.png", path: gone, isImage: true)]
+        carried.comments = [.init(path: "a.swift", lines: "7", body: "Rename this")]
+        carried.uploads = ["notes.txt"]
+        let chips = carried.chips(imagePaths: [])
+        XCTAssertEqual(chips.map(\.kind), [.file, .image, .file, .comments])
+
+        let links = ConversationLinks(workspace: workspace, openFile: { _ in })
+        let targets = chips.map { $0.link.flatMap(links.target) }
+        XCTAssertEqual(targets.map { $0 != nil }, [true, true, false, false])
+        let places = try targets.compactMap { $0 }.map { try WorkspaceFileLocation.opening($0, in: workspace) }
+        XCTAssertEqual(places.map(\.relativePath), ["Sources/a.swift", "Sources/b c.png"])
+        XCTAssertEqual(places.map(\.line), [2, nil])
+        XCTAssertEqual(chips.compactMap { $0.link.flatMap(ConversationLinks(workspace: workspace).target) }, [])
+    }
+
     func testWhatALinksMenuOffers() {
         var links = ConversationLinks(workspace: workspace)
         let file = workspace.appending(path: "Sources/a.swift"), task = TaskLink.url(UUID())
