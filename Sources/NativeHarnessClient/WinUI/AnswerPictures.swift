@@ -70,7 +70,7 @@ final class AnswerPictureReading {
         }
     }
 
-    @concurrent private nonisolated static func size(ofFile url: URL) async -> ImagePixelSize? {
+    @concurrent nonisolated static func size(ofFile url: URL) async -> ImagePixelSize? {
         guard let file = try? FileHandle(forReadingFrom: url) else { return nil }
         defer { try? file.close() }
         return (try? file.read(upToCount: ImagePixelSize.headLength)).flatMap { ImagePixelSize(head: $0) }

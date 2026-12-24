@@ -63,11 +63,12 @@ enum ConversationImages {
 
     static func tile(at index: Int, of pictures: [ConversationPicture]) -> FrameworkElement {
         let picture = pictures[index]
-        guard let bitmap = bitmap(for: picture, decodeHeight: nil) else { return nameChip(picture.name) }
+        let height: Int32 = pictures.count > 1 ? 240 : 320
+        guard let bitmap = bitmap(for: picture, upTo: height * 2) else { return nameChip(picture.name) }
         let image = Image()
         image.source = bitmap
         image.stretch = .uniform
-        image.maxHeight = pictures.count > 1 ? 240 : 320
+        image.maxHeight = Double(height)
         image.imageOpened.addHandler { sender, _ in
             guard let shown = sender as? Image, bitmap.pixelWidth > 0 else { return }
             shown.maxWidth = Double(bitmap.pixelWidth)
@@ -138,23 +139,31 @@ enum ConversationImages {
         return chip
     }
 
-    static func bitmap(for picture: ConversationPicture, decodeHeight: Int32?) -> BitmapImage? {
-        if let file = picture.file {
-            guard picture.canShow else { return nil }
-            if let decodeHeight { return PackagedImage.thumbnail(of: file, height: decodeHeight) }
-            let bitmap = BitmapImage()
-            bitmap.autoPlay = false
-            Task { await PackagedImage.read(file, into: bitmap) }
-            return bitmap
-        }
+    static func bitmap(for picture: ConversationPicture, decodeHeight: Int32) -> BitmapImage? {
+        if let file = picture.file { return picture.canShow ? PackagedImage.thumbnail(of: file, height: decodeHeight) : nil }
         guard let data = picture.inlineData, !data.isEmpty else { return nil }
         let bitmap = BitmapImage()
         bitmap.autoPlay = false
-        if let decodeHeight { bitmap.decodePixelHeight = decodeHeight }
+        bitmap.decodePixelHeight = decodeHeight
         Task { await PackagedImage.read(data, into: bitmap) }
         return bitmap
     }
 
+    static func bitmap(for picture: ConversationPicture, upTo height: Int32) -> BitmapImage? {
+        guard picture.canShow else { return nil }
+        let bitmap = BitmapImage()
+        Task {
+            if let file = picture.file {
+                let size = await AnswerPictureReading.size(ofFile: file)
+                if let size, size.height > Int(height) { bitmap.decodePixelHeight = height }
+                await PackagedImage.read(file, into: bitmap)
+            } else if let data = picture.inlineData {
+                if let size = ImagePixelSize(head: data), size.height > Int(height) { bitmap.decodePixelHeight = height }
+                await PackagedImage.read(data, into: bitmap)
+            }
+        }
+        return bitmap
+    }
 }
 
 private extension ConversationPicture {
