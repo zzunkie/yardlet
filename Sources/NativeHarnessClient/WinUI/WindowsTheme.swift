@@ -79,7 +79,33 @@ enum WindowsTheme {
         }
     }
 
+    private static var contrast: WindowsContrastColors?
+
+    private static func applyContrast() {
+        let colors = WindowsContrastColors.current
+        guard colors != contrast else { return }
+        contrast = colors
+        func show(_ tone: ThemeTone?, in shown: [ThemeColor]) {
+            for color in shown { color.contrast = tone.map { UWP.Color($0) } }
+        }
+        show(colors?.window, in: [canvas, ground, canvasShade, blockShade, elevated, raisedTab, searchFill, input,
+                                  requestPanelFill, innerRail, raisedCardFill, TerminalColors.background])
+        show(colors?.text, in: [text, secondaryText, separator, strongSeparator, WindowChrome.layerStroke,
+                                TerminalColors.text, TerminalColors.dimText])
+        show(colors?.text.with(alpha: 0.15), in: [subtleFill, userBubbleFill])
+        show(colors?.disabledText, in: [tertiaryText])
+        show(colors?.link, in: [accentText])
+        show(colors?.highlight, in: [accent, accentPointerOver, accentPressed, primaryActionFill, dropBorder,
+                                     composerFocusBorder, accentSoftBorder])
+        show(colors?.highlight.with(alpha: 0.25), in: [hoverFill, dropFill, historyMatchFill, composerFocusHalo, accentSoftFill])
+        show(colors?.highlight.with(alpha: 0.45), in: [selectedFill, TerminalColors.selection])
+        show(colors?.highlightText, in: [onAccent, primaryActionForeground])
+        requestPreference()
+        QAEventLog.shared.write("contrast theme: \(colors.map { $0.isDark ? "dark" : "light" } ?? "off")")
+    }
+
     private static func applySystemAccent(_ settings: UWP.UISettings) {
+        applyContrast()
         guard let light = try? settings.getColorValue(.accentDark1),
               let dark = try? settings.getColorValue(.accentLight2) else { return }
         PlatformAppearanceSettings.systemAccent = WindowsThemeAccent(light: ThemeTone(light), dark: ThemeTone(dark))
@@ -196,7 +222,8 @@ enum WindowsTheme {
     }
 
     static var requested: ElementTheme {
-        switch preference {
+        if let contrast { return contrast.isDark ? .dark : .light }
+        return switch preference {
         case .system: .default
         case .light: .light
         case .dark: .dark
@@ -246,6 +273,9 @@ final class ThemeColor {
     private var light: UWP.Color
     private var dark: UWP.Color
     var onApply: (@MainActor () -> Void)?
+    fileprivate var contrast: UWP.Color? {
+        didSet { apply(dark: WindowsTheme.isDark) }
+    }
 
     init(light: UWP.Color, dark: UWP.Color) {
         ownLight = light
@@ -261,7 +291,7 @@ final class ThemeColor {
                   dark: UWP.Color(surface.native(in: .dark).with(alpha: alpha)))
     }
 
-    var color: UWP.Color { WindowsTheme.isDark ? dark : light }
+    var color: UWP.Color { contrast ?? (WindowsTheme.isDark ? dark : light) }
 
     fileprivate func change(light: UWP.Color?, dark: UWP.Color?) {
         self.light = light ?? ownLight
@@ -270,7 +300,7 @@ final class ThemeColor {
     }
 
     fileprivate func apply(dark isDark: Bool) {
-        brush.color = isDark ? dark : light
+        brush.color = contrast ?? (isDark ? dark : light)
         onApply?()
     }
 }
