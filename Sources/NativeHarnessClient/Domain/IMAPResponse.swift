@@ -318,7 +318,7 @@ enum IMAPResponse: Sendable {
                 guard item != "UID" else { continue }
                 parser.skipSpaces()
                 let value = try parser.value()
-                if item == "ALL", let set = value.text { numbers += sequenceNumbers(set) }
+                if item == "ALL", let set = value.text { numbers += sequenceNumbers(set, atMost: mostNumbers - numbers.count) }
             }
             return .search(numbers)
         case "FLAGS":
@@ -329,12 +329,18 @@ enum IMAPResponse: Sendable {
         }
     }
 
-    private static func sequenceNumbers(_ set: String) -> [UInt32] {
-        set.split(separator: ",").flatMap { run -> [UInt32] in
+    private static let mostNumbers = 1_000_000
+
+    private static func sequenceNumbers(_ set: String, atMost most: Int) -> [UInt32] {
+        var numbers: [UInt32] = []
+        for run in set.split(separator: ",") {
             let ends = run.split(separator: ":").compactMap { UInt32($0) }
-            guard let first = ends.first, let last = ends.last, ends.count <= 2 else { return [] }
-            return Array(min(first, last)...max(first, last))
+            guard let first = ends.first, let last = ends.last, ends.count <= 2 else { continue }
+            let lowest = min(first, last), highest = max(first, last), room = UInt32(most - numbers.count)
+            guard room > 0 else { break }
+            numbers += (highest - lowest >= room ? highest - room + 1 : lowest)...highest
         }
+        return numbers
     }
 
     private static func fetch(_ parser: inout IMAPParser, sequence: UInt32) throws -> IMAPFetch {
@@ -491,8 +497,11 @@ enum IMAPDate {
 }
 
 struct IMAPParser {
+    private static let deepest = 100
+
     private let bytes: [UInt8]
     private var index = 0
+    private var depth = 0
 
     init(_ bytes: [UInt8]) {
         self.bytes = bytes
@@ -568,6 +577,9 @@ struct IMAPParser {
     mutating func value() throws -> IMAPValue {
         switch peek() {
         case .openParen:
+            guard depth < Self.deepest else { return try emptiedList() }
+            depth += 1
+            defer { depth -= 1 }
             index += 1
             var items: [IMAPValue] = []
             while true {
@@ -590,6 +602,15 @@ struct IMAPParser {
             guard !atom.isEmpty else { throw failure() }
             return atom.uppercased() == "NIL" ? .null : .atom(atom)
         }
+    }
+
+    private mutating func emptiedList() throws -> IMAPValue {
+        var open = 0
+        repeat {
+            skipSpaces()
+            if consume(.openParen) { open += 1 } else if consume(.closeParen) { open -= 1 } else { _ = try value() }
+        } while open > 0
+        return .list([])
     }
 
     mutating func condition(_ kind: IMAPCondition.Kind) -> IMAPCondition {

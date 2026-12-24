@@ -129,6 +129,31 @@ final class WindowsMailSocketTests: XCTestCase {
         }
     }
 
+    func testAServersAnswerCannotTakeAllMemoryOrTheStack() throws {
+        let answer = #"* ESEARCH (TAG "A1") ALL 7,1:4294967295,1:4294967295"#
+        guard case let .untagged(.search(numbers)) = try IMAPResponse.parse(Array(answer.utf8)) else { return XCTFail(answer) }
+        XCTAssertEqual(numbers.count, 1_000_000)
+        XCTAssertEqual(numbers.first, 7)
+        XCTAssertEqual(numbers.last, .max)
+        XCTAssertThrowsError(try IMAPResponse.parse(Array(("* LIST " + String(repeating: "(", count: 100_000)).utf8)))
+        let nested = String(repeating: "(", count: 50) + String(repeating: ")", count: 50)
+        XCTAssertNoThrow(try IMAPResponse.parse(Array("* LIST \(nested) \"/\" INBOX".utf8)))
+        let twice = "* ESEARCH ALL 1:4294967295 ALL 1:4294967295"
+        guard case let .untagged(.search(most)) = try IMAPResponse.parse(Array(twice.utf8)) else { return XCTFail(twice) }
+        XCTAssertEqual(most.count, 1_000_000)
+    }
+
+    func testAMessageOfManyPartsInsideEachOtherLeavesTheOthersReadable() throws {
+        let deep = String(repeating: "(", count: 400) + #""TEXT" {2}"# + "\r\n)( NIL" + String(repeating: #" "MIXED")"#, count: 400)
+        for structure in [deep, #"("TEXT" "PLAIN" NIL NIL NIL "7BIT" 5 1)"#] {
+            let answer = "* 3 FETCH (UID 9 BODYSTRUCTURE \(structure) FLAGS (\\Seen))"
+            guard case let .untagged(.fetch(fetch)) = try IMAPResponse.parse(Array(answer.utf8)) else { return XCTFail(answer) }
+            XCTAssertEqual(fetch.uid, 9)
+            XCTAssertEqual(fetch.flags, ["\\Seen"])
+            XCTAssertNotNil(fetch.bodyStructure)
+        }
+    }
+
     func testTheMailPageReadsTheServiceFromTheAddress() throws {
         var draft = MailAccountDraft()
         XCTAssertNil(draft.presetID)
