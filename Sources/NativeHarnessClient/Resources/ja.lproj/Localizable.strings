@@ -2080,6 +2080,7 @@
 "Can't reach the Yardlet server" = "Yardlet サーバーに到達できません";
 "The network's proxy wants a sign-in, which Yardlet can't give." = "ネットワークのプロキシがサインインを求めています。Yardlet はプロキシにサインインできません。";
 "Scan this code with Yardlet on your phone." = "スマートフォンの Yardlet でこのコードをスキャンしてください。";
+"If the device can't connect, Windows Firewall may be blocking Yardlet. Allow it in Windows Security under “Allow an app through firewall”." = "デバイスが接続できない場合は、Windows ファイアウォールが Yardlet をブロックしている可能性があります。Windows セキュリティの「ファイアウォールによるアプリケーションの許可」で Yardlet を許可してください。";
 "Get the Android app" = "Android アプリを入手";
 "Works once for 5 minutes · %@ left" = "5分間・1回限り有効 · 残り %@";
 "A code to scan with your phone, or a link for Yardlet on another computer." = "スマートフォンでスキャンするコード、または別のコンピュータの Yardlet 用リンクです。";

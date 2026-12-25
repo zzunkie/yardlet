@@ -224,6 +224,10 @@ final class RemoteSettingsPane {
         phone.children.append(SettingsGroup.link(L10n.string("Get the Android app")) { WindowsBrowser.open(YardletProduct.phoneAppURL) })
         words.children.append(phone)
         words.children.append(SettingsGroup.text(L10n.string("On another computer, copy the link and open it in Yardlet there.")))
+        if service.reach.relay != .connected {
+            words.children.append(SettingsGroup.text(L10n.string(
+                "If the device can't connect, Windows Firewall may be blocking Yardlet. Allow it in Windows Security under “Allow an app through firewall”.")))
+        }
         let countdown = SettingsGroup.text("")
         words.children.append(countdown)
         self.countdown = countdown

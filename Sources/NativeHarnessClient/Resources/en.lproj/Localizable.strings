@@ -2163,6 +2163,7 @@
 "Can't reach the Yardlet server" = "Can't reach the Yardlet server";
 "The network's proxy wants a sign-in, which Yardlet can't give." = "The network's proxy wants a sign-in, which Yardlet can't give.";
 "Scan this code with Yardlet on your phone." = "Scan this code with Yardlet on your phone.";
+"If the device can't connect, Windows Firewall may be blocking Yardlet. Allow it in Windows Security under “Allow an app through firewall”." = "If the device can't connect, Windows Firewall may be blocking Yardlet. Allow it in Windows Security under “Allow an app through firewall”.";
 "Get the Android app" = "Get the Android app";
 "Works once for 5 minutes · %@ left" = "Works once for 5 minutes · %@ left";
 "A code to scan with your phone, or a link for Yardlet on another computer." = "A code to scan with your phone, or a link for Yardlet on another computer.";

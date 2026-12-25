@@ -2080,6 +2080,7 @@
 "Can't reach the Yardlet server" = "Yardlet 서버에 연결할 수 없음";
 "The network's proxy wants a sign-in, which Yardlet can't give." = "네트워크의 프록시가 로그인을 요구합니다. Yardlet은 프록시에 로그인할 수 없습니다.";
 "Scan this code with Yardlet on your phone." = "휴대폰의 Yardlet으로 이 QR 코드를 찍으세요.";
+"If the device can't connect, Windows Firewall may be blocking Yardlet. Allow it in Windows Security under “Allow an app through firewall”." = "기기가 연결되지 않으면 Windows 방화벽이 Yardlet을 막고 있을 수 있습니다. Windows 보안의 ‘방화벽에서 앱 허용’에서 Yardlet을 허용하세요.";
 "Get the Android app" = "Android 앱 받기";
 "Works once for 5 minutes · %@ left" = "5분 동안 한 번 쓸 수 있습니다 · %@ 남음";
 "A code to scan with your phone, or a link for Yardlet on another computer." = "휴대폰으로 찍을 코드나, 다른 컴퓨터의 Yardlet에서 열 링크를 만듭니다.";

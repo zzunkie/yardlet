@@ -2080,6 +2080,7 @@
 "Can't reach the Yardlet server" = "无法连接到 Yardlet 服务器";
 "The network's proxy wants a sign-in, which Yardlet can't give." = "网络代理要求登录，而 Yardlet 无法登录代理。";
 "Scan this code with Yardlet on your phone." = "请使用手机上的 Yardlet 扫描此二维码。";
+"If the device can't connect, Windows Firewall may be blocking Yardlet. Allow it in Windows Security under “Allow an app through firewall”." = "如果设备无法连接，可能是 Windows 防火墙阻止了 Yardlet。请在 Windows 安全中心的“允许应用通过防火墙”中允许 Yardlet。";
 "Get the Android app" = "获取 Android 应用";
 "Works once for 5 minutes · %@ left" = "单次有效，有效期 5 分钟 · 剩余 %@";
 "A code to scan with your phone, or a link for Yardlet on another computer." = "供手机扫描的二维码，或供另一台电脑上的 Yardlet 使用的链接。";
