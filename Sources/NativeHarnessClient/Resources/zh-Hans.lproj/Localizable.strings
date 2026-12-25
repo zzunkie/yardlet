@@ -1309,6 +1309,7 @@
 "Download finished" = "下载已完成";
 "Chromium could not start: %@" = "无法启动 Chromium：%@";
 "The Microsoft Edge WebView2 Runtime is missing or too old" = "缺少 Microsoft Edge WebView2 运行时，或其版本过旧";
+"Getting Windows ready for Yardlet. This happens once and can take a few minutes." = "正在为 Yardlet 做准备。只需进行一次，可能需要几分钟。";
 "WebView2 gave no page" = "WebView2 未能创建页面";
 "Windows error %lld" = "Windows 错误 %lld";
 "Blocked %@: only http, https, file, about and data addresses open here." = "已拦截 %@：此处仅支持打开 http、https、file、about 和 data 地址。";

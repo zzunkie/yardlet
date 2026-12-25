@@ -1309,6 +1309,7 @@
 "Download finished" = "ダウンロード完了";
 "Chromium could not start: %@" = "Chromium を起動できませんでした: %@";
 "The Microsoft Edge WebView2 Runtime is missing or too old" = "Microsoft Edge WebView2 ランタイムがないか、バージョンが古すぎます";
+"Getting Windows ready for Yardlet. This happens once and can take a few minutes." = "Yardlet を使うための準備をしています。初回のみで、数分かかることがあります。";
 "WebView2 gave no page" = "WebView2 がページを作成できませんでした";
 "Windows error %lld" = "Windows エラー %lld";
 "Blocked %@: only http, https, file, about and data addresses open here." = "%@ をブロックしました: ここでは http、https、file、about、data のアドレスのみ開けます。";

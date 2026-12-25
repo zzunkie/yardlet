@@ -37,7 +37,7 @@ final class YardletApp: XamlApplication {
             if left > 0 { QAEventLog.shared.write("start: left \(left) variables of an outer session") }
             if let note = start.note { QAEventLog.shared.write(note) }
         }
-        let note = WindowsAppRuntimeDeployment.ensure(within: WindowsAppRuntimeDeployment.startLimit)
+        let note = WindowsAppRuntimeDeployment.ensure(within: WindowsAppRuntimeDeployment.startLimit, showsWait: true)
         MainActor.assumeIsolated { QAEventLog.shared.write(note) }
     }
 
@@ -95,6 +95,7 @@ final class YardletApp: XamlApplication {
             let windows = MainWindows(model: model, directory: directory, updater: updater)
             windows.onRestored = { Task { await remote.start() } }
             windows.start()
+            WindowsAppRuntimeDeployment.closeWaitWindow()
             let executable = Bundle.main.executableURL
             QAEventLog.shared.write(WindowsLinkProtocol.register(
                 executable: executable, replacing: WindowsUpdater.feed(besides: executable) != nil))

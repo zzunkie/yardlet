@@ -5,6 +5,8 @@ enum WindowsAppRuntimeDeployment {
     static let folderName = "WindowsAppRuntime"
     static let inventoryName = "MSIX.identities"
     static let startLimit = 180
+    private static let quietSeconds = 3
+    nonisolated(unsafe) private static var waitWindow: WindowsWaitWindow?
 
     struct Package: Equatable, Sendable {
         let file: String
@@ -54,7 +56,7 @@ enum WindowsAppRuntimeDeployment {
         }.enumerated().sorted { ($0.element.order, $0.offset) < ($1.element.order, $1.offset) }.map(\.element)
     }
 
-    static func ensure(within seconds: Int) -> String {
+    static func ensure(within seconds: Int, showsWait: Bool = false) -> String {
         guard let folder = executableFolder.map({ $0 + "\\" + folderName }),
               let inventory = try? String(contentsOfFile: folder + "\\" + inventoryName, encoding: .utf8) else {
             return "runtime: no packages beside the app"
@@ -74,11 +76,31 @@ enum WindowsAppRuntimeDeployment {
         }
         worker.start()
         let names = missing.map(\.name).joined(separator: ", ")
-        guard finished.wait(timeout: .now() + .seconds(seconds)) == .success else {
+        guard wait(for: finished, within: seconds, shows: showsWait) else {
             return "runtime: still adding \(names) after \(seconds) s"
         }
         let failures = outcome.failures
         return failures.isEmpty ? "runtime: added \(names)" : "runtime: not added: \(failures.joined(separator: "; "))"
+    }
+
+    private static func wait(for finished: DispatchSemaphore, within seconds: Int, shows: Bool) -> Bool {
+        let end = DispatchTime.now() + .seconds(seconds)
+        if finished.wait(timeout: min(.now() + .seconds(quietSeconds), end)) == .success { return true }
+        waitWindow = !shows || QABackground.isOn ? nil : WindowsWaitWindow(
+            L10n.string("Getting Windows ready for Yardlet. This happens once and can take a few minutes."))
+        while finished.wait(timeout: .now() + .milliseconds(50)) != .success {
+            guard DispatchTime.now() < end else {
+                closeWaitWindow()
+                return false
+            }
+            waitWindow?.answerMessages()
+        }
+        return true
+    }
+
+    static func closeWaitWindow() {
+        waitWindow?.close()
+        waitWindow = nil
     }
 
     private static func add(_ packages: [Package], from folder: String) -> [String] {
