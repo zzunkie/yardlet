@@ -73,6 +73,10 @@ Yardlet reads and stores beside it.
   `Presentation/` or `Domain/` as a projection; change the projection there, not only the view, so the Windows
   app and the remote get the same result.
 - User-visible strings go in `Sources/NativeHarnessClient/Resources/en.lproj/Localizable.strings` only.
+- A preference a view reads with `@AppStorage` has a key without dots: SwiftUI reads a dot as a key path and would
+  evaluate the view again on every write to the store. At launch `PreferenceKeyCarryOver` moves a value saved under an
+  earlier, dotted key to its key now, unless that key already holds one, and removes the earlier key and the keys of
+  settings that are gone. A renamed key goes in `earlierKeys`, a removed setting's key in `retiredKeys`.
 - Render the view in light and dark with `WindowlessRender` (see `Tests/NativeHarnessClientTests/WindowlessRenderTests.swift`;
   images go to `.build/windowless-render-qa`) or check it in the running app, and attach both screenshots.
 

@@ -195,10 +195,17 @@ final class SettingsStructureTests: XCTestCase {
         XCTAssertFalse(NextMessageSuggestionPreference.isOn(in: defaults))
         XCTAssertEqual(defaults.string(forKey: TerminalLocation.key), "right")
         XCTAssertEqual(defaults.string(forKey: YardletPreferenceKeys.interfaceSize), "large", "Saved under its name now")
-        XCTAssertEqual(defaults.object(forKey: "Yardlet.nextMessageSuggestions") as? Bool, false)
 
-        defaults.set(true, forKey: NextMessageSuggestionPreference.key)
+        for (earlier, _) in PreferenceKeyCarryOver.earlierKeys { defaults.set("left", forKey: earlier) }
+        for key in PreferenceKeyCarryOver.retiredKeys { defaults.set("left", forKey: key) }
         PreferenceKeyCarryOver.run(in: defaults)
-        XCTAssertTrue(NextMessageSuggestionPreference.isOn(in: defaults), "Copied once")
+        XCTAssertFalse(NextMessageSuggestionPreference.isOn(in: defaults), "A value under the key's name now is kept")
+        for key in PreferenceKeyCarryOver.earlierKeys.map(\.key) + PreferenceKeyCarryOver.retiredKeys {
+            XCTAssertNil(defaults.object(forKey: key), key)
+        }
+
+        defaults.removeObject(forKey: TerminalLocation.key)
+        PreferenceKeyCarryOver.run(in: defaults)
+        XCTAssertNil(defaults.object(forKey: TerminalLocation.key), "A setting put back to its default stays there")
     }
 }
