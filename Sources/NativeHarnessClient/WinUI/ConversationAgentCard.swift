@@ -48,6 +48,8 @@ final class ConversationAgentCard {
 
     private static let pause = Duration.milliseconds(500)
     private static let progressWidth: Double = 360
+    private static let leastTitle: Double = 84
+    private static let wordSpacing: Double = 7
     private let id: String
     private let choices: ConversationDisclosureChoices
     private let stack = StackPanel()
@@ -55,6 +57,8 @@ final class ConversationAgentCard {
     private let details = StackPanel()
     private let progress: TextBlock
     private var model = TextBlock()
+    private var headRoom = Grid()
+    private var headExtras: [UIElement] = []
     private var toggle: ToggleButton?
     private let foot = WrappingRow(spacing: 12)
     private let errors = StackPanel()
@@ -178,15 +182,18 @@ final class ConversationAgentCard {
         title.fontWeight = UWP.FontWeight(weight: 500)
         title.verticalAlignment = .center
         try? ToolTipService.setToolTip(title, subagent.title)
-        var pieces: [(element: UIElement, shrinks: Bool)] = [(title, true)]
+        headExtras = []
         let kind = subagent.kind ?? L10n.string("Subagent")
-        if kind != subagent.title { pieces.append((Self.capsule(small(kind, .tertiary)), false)) }
-        if subagent.isApproved { pieces.append((ConversationWorkLines.allowedMark(), false)) }
+        if kind != subagent.title { headExtras.append(Self.capsule(small(kind, .tertiary))) }
+        if subagent.isApproved { headExtras.append(ConversationWorkLines.allowedMark()) }
         model = small(modelLabel ?? "", .tertiary)
-        pieces.append((model, false))
+        headExtras.append(model)
 
-        let words = ConversationWorkLines.wordsRow(pieces, spacing: 7)
+        let words = ConversationWorkLines.wordsRow([(title, true)] + headExtras.map { ($0, false) }, spacing: Self.wordSpacing)
         words.verticalAlignment = .center
+        headRoom = Grid()
+        headRoom.children.append(words)
+        headRoom.sizeChanged.addHandler { [weak self] _, _ in self?.fitHead() }
         let state = small(status, .secondary)
         if item.phase == .failed { state.foreground = ConversationStyle.red.solid.brush }
         let end = ConversationStyle.row((isRunning ? [ConversationStyle.spinner(size: 16)] : []) + [state], spacing: 10)
@@ -195,11 +202,22 @@ final class ConversationAgentCard {
         line.columnSpacing = 10
         SidebarStyle.columns(line, (caret == nil ? [] : [SidebarStyle.auto])
             + [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        for (column, part) in ([caret, mark, words, end] as [FrameworkElement?]).compactMap({ $0 }).enumerated() {
+        for (column, part) in ([caret, mark, headRoom, end] as [FrameworkElement?]).compactMap({ $0 }).enumerated() {
             try? Grid.setColumn(part, Int32(column))
             line.children.append(part)
         }
         return line
+    }
+
+    private func fitHead() {
+        guard headRoom.actualWidth > 0 else { return }
+        var room = headRoom.actualWidth - Self.leastTitle
+        for extra in headExtras {
+            extra.visibility = .visible
+            try? extra.measure(.init(width: .infinity, height: .infinity))
+            room -= Double(extra.desiredSize.width) + Self.wordSpacing
+            extra.visibility = room >= 0 ? .visible : .collapsed
+        }
     }
 
     private static func capsule(_ words: TextBlock) -> Border {
@@ -299,8 +317,10 @@ final class ConversationAgentCard {
 
     private func show(_ next: Controls) {
         let label = next.model ?? ""
-        if model.text != label { model.text = label }
-        model.visibility = label.isEmpty ? .collapsed : .visible
+        if model.text != label {
+            model.text = label
+            fitHead()
+        }
         progress.text = next.progress ?? ""
         progress.foreground = next.needsApproval ? ConversationStyle.orange.solid.brush : WindowsTheme.secondaryText.brush
         let hasProgress = next.progress != nil
