@@ -15,7 +15,7 @@ actor OAuthAPISession {
     private let now: @Sendable () -> Date
     private var credential: ConnectorCredential?
     private var loaded = false
-    private var refreshing: Task<Result<ConnectorCredential, Error>, Never>?
+    private var refreshing: Task<Void, Error>?
 
     init(id: UUID, credentials: any ConnectorCredentialStoring, http: any ConnectorHTTPTransport,
          now: @escaping @Sendable () -> Date, onInvalidGrant: (@Sendable () async -> Void)? = nil) {
@@ -73,44 +73,47 @@ actor OAuthAPISession {
 
     private func refresh(from staleToken: String?) async throws {
         if let current = credential?.accessToken, current != staleToken { return }
-        guard let original = credential else { throw Failure.signInRequired }
-        let task: Task<Result<ConnectorCredential, Error>, Never>
+        let task: Task<Void, Error>
         if let refreshing {
             task = refreshing
         } else {
             guard let current = credential, current.refreshToken != nil else { throw Failure.signInRequired }
-            let http = http
-            let now = now
             task = Task {
-                do { return .success(try await ConnectorOAuth.refresh(current, http: http, now: now())) }
-                catch { return .failure(error) }
+                defer { refreshing = nil }
+                try await renew(current)
             }
             refreshing = task
         }
-        let outcome = await task.value
-        if refreshing == task { refreshing = nil }
-        switch outcome {
-        case .success(let refreshed):
-            if credential?.accessToken != refreshed.accessToken {
-                if let store = credentials as? GoogleGrantStore {
-                    guard try store.replace(original, with: refreshed, for: id) else {
-                        credential = nil
-                        throw Failure.signInRequired
-                    }
-                } else { try? credentials.save(refreshed, for: id) }
-                credential = refreshed
+        try await task.valueUnlessCancelled()
+    }
+
+    private func renew(_ original: ConnectorCredential) async throws {
+        do {
+            let refreshed = try await ConnectorOAuth.refresh(original, http: http, now: now())
+            guard holds(original) else { return }
+            if let store = credentials as? GoogleGrantStore {
+                guard try store.replace(original, with: refreshed, for: id) else {
+                    credential = nil
+                    throw Failure.signInRequired
+                }
+            } else {
+                try? credentials.save(refreshed, for: id)
             }
-        case .failure(ConnectorOAuthError.invalidGrant):
+            credential = refreshed
+        } catch ConnectorOAuthError.invalidGrant {
+            guard holds(original) else { return }
             if let store = credentials as? GoogleGrantStore, store.purpose != .agent,
                try store.replace(original, with: nil, for: id) {
                 credential = nil
                 await onInvalidGrant?()
             }
             throw Failure.signInRequired
-        case .failure(ConnectorOAuthError.tokenRequestFailed("no refresh token")):
+        } catch ConnectorOAuthError.tokenRequestFailed("no refresh token") {
             throw Failure.signInRequired
-        case .failure(let error):
-            throw error
         }
+    }
+
+    private func holds(_ original: ConnectorCredential) -> Bool {
+        credential?.accessToken == original.accessToken && credential?.refreshToken == original.refreshToken
     }
 }
