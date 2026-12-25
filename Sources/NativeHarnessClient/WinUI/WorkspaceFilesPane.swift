@@ -39,6 +39,7 @@ final class WorkspaceFilesPane {
     private var shown: (any FileTextView)?
     private var find: FileFind?
     private var preview: WinUI.Control?
+    private var heldPage: HeldPage?
     private var kept: KeptEditor?
     private var fileHasKeyboard = false
     let fileTasks: FileTasksRow
@@ -350,6 +351,7 @@ final class WorkspaceFilesPane {
             find = nil
             editor = nil
             preview = nil
+            heldPage = nil
             showBar(for: next.place)
         }
         switch next.place {
@@ -451,6 +453,7 @@ final class WorkspaceFilesPane {
             case let .markdown(file):
                 let page = FilePreviews.markdown(file, name: document.path, links: self.links(from: document.path))
                 self.fileSlot.child = self.fileFrame(page)
+                self.heldPage = (page.content as? FrameworkElement).map { HeldPage(page, holding: $0) }
                 self.offerKeyboard(to: page)
             case let .table(table):
                 let openSource: @MainActor () -> Void = { [weak self] in self?.state.selectFileView(.source) }

@@ -68,6 +68,7 @@ final class DiffReviewPane {
     var lines: DiffLinesView?
     var markdownTask: Task<Void, Never>?
     var shownMarkdown: String?
+    var heldPage: HeldPage?
     var showsLines = false
     var asked: String?
     var review: DiffReviewPreferences { didSet { if review != oldValue { context.keep(review) } } }

@@ -92,7 +92,9 @@ extension DiffReviewPane {
             switch outcome {
             case let .rows(rows):
                 self.log.write("review markdown: \(rows.count) rows")
-                self.diffSlot.child = MarkdownReviewPage.view(rows, name: file.path, links: links)
+                let page = MarkdownReviewPage.view(rows, name: file.path, links: links)
+                self.diffSlot.child = page
+                self.heldPage = (page.content as? FrameworkElement).map { HeldPage(page, holding: $0) }
             case let .unavailable(words):
                 self.log.write("review markdown: unavailable")
                 self.fileNote.child = PanelBand.make(words, glyph: "\u{F000}")
@@ -118,6 +120,7 @@ extension DiffReviewPane {
     func leaveMarkdown() {
         markdownTask?.cancel()
         shownMarkdown = nil
+        heldPage = nil
         fileNote.visibility = .collapsed
     }
 

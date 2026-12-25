@@ -40,6 +40,7 @@ final class MailThreadPane {
     private var order: [String] = []
     private var expanded: Set<String> = []
     private var shown: State?
+    private var page: HeldPage?
 
     init(center: MailboxCenter, window: MailWindowState, doors: MailPane.Doors) {
         self.center = center
@@ -90,6 +91,7 @@ final class MailThreadPane {
         scroller.content = ground
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
+        page = HeldPage(scroller, holding: ground)
         failure.margin = Thickness(left: 16, top: 6, right: 16, bottom: 6)
         try? Grid.setRow(failure, 2)
         view.children.append(failure)
