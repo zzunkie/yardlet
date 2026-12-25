@@ -82,7 +82,8 @@ enum AccountCheckLog {
             let manager = FileManager.default
             try? manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700])
-            var kept = (try? Data(contentsOf: file)) ?? Data()
+            var kept: Data
+            do { kept = try StateFile.data(file) ?? Data() } catch { return }
             if kept.count + data.count > limit {
                 kept = Data(kept.suffix(limit / 2))
                 if let line = kept.firstIndex(of: 0x0A) { kept = Data(kept[kept.index(after: line)...]) }
