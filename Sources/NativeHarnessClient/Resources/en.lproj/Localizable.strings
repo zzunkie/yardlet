@@ -3687,9 +3687,9 @@
 "Sign in with ChatGPT in Accounts to use your dots." = "Sign in with ChatGPT in Accounts to use your dots.";
 "The ChatGPT account changed. Reconnect to load its dots." = "The ChatGPT account changed. Reconnect to load its dots.";
 "Dots are not available for this ChatGPT account." = "Dots are not available for this ChatGPT account.";
-"Dots could not be reached. Try again." = "Dots could not be reached. Try again.";
-"This Dots response cannot be displayed yet." = "This Dots response cannot be displayed yet.";
-"Could not connect to Dots. Check your connection and try again." = "Could not connect to Dots. Check your connection and try again.";
+"The agent could not be reached. Try again." = "The agent could not be reached. Try again.";
+"This response from the agent cannot be displayed yet." = "This response from the agent cannot be displayed yet.";
+"Could not connect to the agent. Check your connection and try again." = "Could not connect to the agent. Check your connection and try again.";
 
 "Delivery could not be confirmed. Refresh the conversation or retry the same message." = "Delivery could not be confirmed. Refresh the conversation or retry the same message.";
 

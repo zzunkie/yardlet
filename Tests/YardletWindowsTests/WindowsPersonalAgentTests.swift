@@ -389,6 +389,12 @@ final class WindowsPersonalAgentTests: XCTestCase {
         }
     }
 
+    func testAFailureNamesNoOtherKindOfAgent() {
+        for failure in [PersonalAgentFailure.unavailable, .invalidResponse, .network] {
+            XCTAssertFalse(failure.message.contains("Dots"), failure.message)
+        }
+    }
+
     func testACitedWindowsPathKeepsItsBackslashes() throws {
         let text = #"{path="C:\work\new.md" title="The \"new\" plan" folder="C:\\work"}"#
         let directive = try XCTUnwrap(CodexDirectiveSyntax.read("codex" + text, from: "codex".startIndex))

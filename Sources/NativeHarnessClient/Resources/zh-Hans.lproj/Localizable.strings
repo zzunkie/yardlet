@@ -3564,9 +3564,9 @@
 "Sign in with ChatGPT in Accounts to use your dots." = "请在“账户”中使用 ChatGPT 登录以使用你的 Dot。";
 "The ChatGPT account changed. Reconnect to load its dots." = "ChatGPT 账户已更改。请重新连接以加载其 Dot。";
 "Dots are not available for this ChatGPT account." = "此 ChatGPT 账户无法使用 Dots。";
-"Dots could not be reached. Try again." = "无法连接 Dots。请重试。";
-"This Dots response cannot be displayed yet." = "暂无法显示此 Dots 回复。";
-"Could not connect to Dots. Check your connection and try again." = "无法连接到 Dots。请检查网络连接并重试。";
+"The agent could not be reached. Try again." = "无法连接智能体。请重试。";
+"This response from the agent cannot be displayed yet." = "暂无法显示此智能体的回复。";
+"Could not connect to the agent. Check your connection and try again." = "无法连接到智能体。请检查网络连接并重试。";
 "Delivery could not be confirmed. Refresh the conversation or retry the same message." = "无法确认消息是否送达。请刷新对话或重试发送同一消息。";
 "The message was not accepted. Your draft is still here." = "消息未被接收。你的草稿仍保留在此。";
 "ChatGPT requires verification before this message can be sent. Your draft is still here." = "ChatGPT 需要验证后才能发送此消息。你的草稿仍保留在此。";

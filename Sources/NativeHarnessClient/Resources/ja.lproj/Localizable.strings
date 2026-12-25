@@ -3564,9 +3564,9 @@
 "Sign in with ChatGPT in Accounts to use your dots." = "Dots を使用するには、「アカウント」で ChatGPT にサインインしてください。";
 "The ChatGPT account changed. Reconnect to load its dots." = "ChatGPT アカウントが変更されました。Dots を読み込むには再接続してください。";
 "Dots are not available for this ChatGPT account." = "この ChatGPT アカウントでは Dots を利用できません。";
-"Dots could not be reached. Try again." = "Dots に接続できませんでした。もう一度お試しください。";
-"This Dots response cannot be displayed yet." = "この Dots の応答はまだ表示できません。";
-"Could not connect to Dots. Check your connection and try again." = "Dots に接続できませんでした。ネットワーク接続を確認してもう一度お試しください。";
+"The agent could not be reached. Try again." = "エージェントに接続できませんでした。もう一度お試しください。";
+"This response from the agent cannot be displayed yet." = "このエージェントの応答はまだ表示できません。";
+"Could not connect to the agent. Check your connection and try again." = "エージェントに接続できませんでした。ネットワーク接続を確認してもう一度お試しください。";
 "Delivery could not be confirmed. Refresh the conversation or retry the same message." = "配信を確認できませんでした。会話を更新するか、同じメッセージを再送信してください。";
 "The message was not accepted. Your draft is still here." = "メッセージは受け付けられませんでした。下書きは残っています。";
 "ChatGPT requires verification before this message can be sent. Your draft is still here." = "このメッセージを送信するには ChatGPT での認証が必要です。下書きは残っています。";
