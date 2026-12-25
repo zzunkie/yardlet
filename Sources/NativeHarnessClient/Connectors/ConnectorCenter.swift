@@ -2968,14 +2968,14 @@ actor ConnectorSession {
         }
         var early: Refresh?
         if let current = credential, current.kind == .oauth, current.needsRefresh(at: now()) {
-            early = await refresh(from: current.accessToken)
+            early = try await refresh(from: current.accessToken)
         }
         let tokenUsed = credential?.accessToken
         do {
             return try await operation(client)
         } catch MCPHTTPError.unauthorized(let challenge) {
             let outcome: Refresh
-            if let early, !early.isRefreshed { outcome = early } else { outcome = await refresh(from: tokenUsed) }
+            if let early, !early.isRefreshed { outcome = early } else { outcome = try await refresh(from: tokenUsed) }
             switch outcome {
             case .refreshed: break
             case .refused: throw Failure.signInRequired(challenge)
@@ -2989,14 +2989,14 @@ actor ConnectorSession {
         }
     }
 
-    private func refresh(from staleToken: String?) async -> Refresh {
+    private func refresh(from staleToken: String?) async throws -> Refresh {
         if let current = credential?.accessToken, current != staleToken { return .refreshed }
-        if let refreshing { return await refreshing.value }
-        let task = Task { await renew() }
+        let task = refreshing ?? Task {
+            defer { refreshing = nil }
+            return await renew()
+        }
         refreshing = task
-        let outcome = await task.value
-        refreshing = nil
-        return outcome
+        return try await task.valueUnlessCancelled()
     }
 
     private func renew() async -> Refresh {

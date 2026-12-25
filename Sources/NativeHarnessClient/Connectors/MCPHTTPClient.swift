@@ -152,6 +152,18 @@ enum MCPHTTPError: Error, Equatable, LocalizedError {
     }
 }
 
+extension Task where Success: Sendable {
+    func valueUnlessCancelled() async throws -> Success {
+        let (results, continuation) = AsyncStream<Result<Success, Failure>>.makeStream()
+        Task<Void, Never> {
+            continuation.yield(await self.result)
+            continuation.finish()
+        }
+        for await result in results { return try result.get() }
+        throw _Concurrency.CancellationError()
+    }
+}
+
 actor MCPHTTPClient {
     static let protocolVersion = "2025-11-25"
 
@@ -164,6 +176,7 @@ actor MCPHTTPClient {
     private var initialized = false
     private(set) var serverIcons: [MCPServerIcon] = []
     private var initialization: Task<Void, Error>?
+    private var initializingCalls: Set<UUID> = []
     private var nextID: Int64 = 1
     private let requestTimeout: TimeInterval
 
@@ -241,11 +254,15 @@ actor MCPHTTPClient {
 
     private func initializeIfNeeded() async throws {
         guard !initialized else { return }
-        if let initialization { return try await initialization.value }
-        let task = Task { try await self.performInitialize() }
+        let call = UUID(), task = initialization ?? Task { try await self.performInitialize() }
         initialization = task
-        defer { initialization = nil }
-        try await task.value
+        initializingCalls.insert(call)
+        defer {
+            initializingCalls.remove(call)
+            if initialization == task, initializingCalls.isEmpty || !Task.isCancelled { initialization = nil }
+            if initializingCalls.isEmpty, !initialized { task.cancel() }
+        }
+        try await task.valueUnlessCancelled()
     }
 
     private func performInitialize() async throws {
@@ -261,10 +278,12 @@ actor MCPHTTPClient {
         negotiatedVersion = result["protocolVersion"]?.stringValue
         serverIcons = MCPServerIcon.list(in: result["serverInfo"])
         initialized = true
-        _ = try? await post(.object([
-            "jsonrpc": .string("2.0"),
-            "method": .string("notifications/initialized")
-        ]))
+        await Task {
+            _ = try? await post(.object([
+                "jsonrpc": .string("2.0"),
+                "method": .string("notifications/initialized")
+            ]))
+        }.value
     }
 
     private func send(_ method: String, _ params: ToolJSON) async throws -> ToolJSON {
