@@ -163,7 +163,7 @@ final class WorkspaceFilesState {
             requestedLocation = nil
             document = nil
             media = nil
-            fileError = error.localizedDescription
+            fileError = WorkspaceFileError.words(for: error)
             isLoading = false
         }
     }
@@ -209,7 +209,7 @@ final class WorkspaceFilesState {
                 self.isLoading = false
             } catch {
                 guard let self, !Task.isCancelled, self.loadID == id else { return }
-                self.fileError = error.localizedDescription
+                self.fileError = WorkspaceFileError.words(for: error)
                 self.isLoading = false
             }
         }

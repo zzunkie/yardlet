@@ -1075,6 +1075,7 @@
 "Files unavailable" = "文件不可用";
 "No files found" = "未找到文件";
 "File is too large to preview" = "文件过大，无法预览";
+"This file doesn't exist." = "此文件不存在。";
 "Preview unavailable for this file" = "无法预览此文件";
 "File list is limited" = "文件列表显示数量有限";
 "Large file: shown without syntax highlighting or editing" = "大文件：不显示语法高亮且不可编辑";

@@ -123,6 +123,18 @@ enum WorkspaceFileError: LocalizedError {
         case .notWritable: L10n.string("This file cannot be saved.")
         }
     }
+
+    static func words(for error: any Error) -> String {
+        #if os(Windows)
+        let failure = error as NSError
+        if failure.domain == NSCocoaErrorDomain {
+            let isMissing = [CocoaError.fileReadNoSuchFile, .fileNoSuchFile].contains { $0.rawValue == failure.code }
+            return isMissing ? L10n.string("This file doesn't exist.")
+                : L10n.string("This file can't be read now. Another program may have it open.")
+        }
+        #endif
+        return error.localizedDescription
+    }
 }
 
 struct WorkspaceFileDocument: Sendable {

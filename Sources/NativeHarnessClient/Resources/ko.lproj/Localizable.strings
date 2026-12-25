@@ -1075,6 +1075,7 @@
 "Files unavailable" = "파일 목록을 불러올 수 없습니다";
 "No files found" = "파일이 없습니다";
 "File is too large to preview" = "파일이 너무 커서 미리 볼 수 없습니다";
+"This file doesn't exist." = "존재하지 않는 파일입니다.";
 "Preview unavailable for this file" = "이 파일은 미리 볼 수 없습니다";
 "File list is limited" = "파일 목록의 일부만 표시됩니다";
 "Large file: shown without syntax highlighting or editing" = "파일이 커서 문법 강조와 편집 없이 표시합니다";

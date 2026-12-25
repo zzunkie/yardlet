@@ -1100,6 +1100,7 @@
 "Files unavailable" = "Files unavailable";
 "No files found" = "No files found";
 "File is too large to preview" = "File is too large to preview";
+"This file doesn't exist." = "This file doesn't exist.";
 "Preview unavailable for this file" = "Preview unavailable for this file";
 "File list is limited" = "File list is limited";
 "Large file: shown without syntax highlighting or editing" = "Large file: shown without syntax highlighting or editing";
