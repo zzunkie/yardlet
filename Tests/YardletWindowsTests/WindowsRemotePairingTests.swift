@@ -43,6 +43,21 @@ final class WindowsRemotePairingTests: XCTestCase {
         XCTAssertEqual(layout.module * 69, 184, accuracy: 1e-9)
     }
 
+    @MainActor
+    func testAPhonesRequestIsAnnouncedWithItsNumberAndOpensTheRemotePage() throws {
+        let request = RemoteLinkRequest(id: "r", name: "Pixel", platform: "android", code: "482913", expiresAt: Date())
+        let notice = LinkRequestNotices.notice(for: request)
+        XCTAssertEqual(notice.title, L10n.format("%@ wants to connect to this computer", "Pixel"))
+        XCTAssertTrue(notice.body.hasPrefix("482 913\n"))
+        XCTAssertTrue(notice.showsWhileActive)
+        let clicked = try XCTUnwrap(SystemNotificationResponse(
+            argument: SystemNotificationResponse(target: notice.target, action: .open).argument))
+        XCTAssertTrue(clicked.target.opensRemoteSettings)
+        XCTAssertNil(clicked.target.sessionID)
+        let task = SystemNotificationTarget(sessionID: UUID())
+        XCTAssertEqual(SystemNotificationTarget(userInfo: task.userInfo)?.opensRemoteSettings, false)
+    }
+
     func testTheLinkCodeIsShownInTwoGroupsOfThree() {
         let request = RemoteLinkRequest(id: "r", name: "Pixel", platform: "android", code: "482913",
                                         expiresAt: Date())

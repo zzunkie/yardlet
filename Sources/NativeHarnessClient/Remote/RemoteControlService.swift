@@ -74,6 +74,7 @@ final class RemoteControlService {
     @ObservationIgnored private var missedAccount = false
     @ObservationIgnored private let accountToken: any RemoteSecretStoring
     @ObservationIgnored private let openInBrowser: @MainActor (URL) -> Bool
+    @ObservationIgnored var openSettings: (() -> Void)?
     @ObservationIgnored private var browserSignIn: BrowserSignIn?
     @ObservationIgnored private var stopWatchingNetwork: (() -> Void)?
     @ObservationIgnored private var started = false

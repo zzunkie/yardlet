@@ -21,6 +21,10 @@ extension AppModel {
             applicationAttention?.bringForward()
             return openRemoteTask?(remote.hostID, remote.taskID) ?? ()
         }
+        if response.target.opensRemoteSettings {
+            applicationAttention?.bringForward()
+            return remoteControl?.openSettings?() ?? ()
+        }
         guard !isRestoringIndex else {
             pendingNotificationResponses.append(response)
             return

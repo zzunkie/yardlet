@@ -24,6 +24,7 @@ final class MainWindows {
     private var hostDrafts: [String: RemoteComposerDrafts] = [:]
     private var hostsGeneration = 0
     private var externalAgentApprovals: ExternalAgentApprovals?
+    private var linkNotices: LinkRequestNotices?
     private var isFollowing = false
     private var hasSavedForQuit = false
     var onRestored: @MainActor () -> Void = {}
@@ -50,6 +51,8 @@ final class MainWindows {
             self?.model.bringForwardFromMenuBar()
             self?.front?.openSettings(destination)
         }
+        model.remoteControl?.openSettings = { [weak self] in self?.front?.openSettings(SettingsDestination(.remote)) }
+        linkNotices = model.remoteControl.map { LinkRequestNotices(service: $0, center: model.systemNotificationCenter) }
         WebPageKeys.window = { [weak self] press, window in self?.take(press, in: window) ?? false }
         WindowsAgentToolService.shared.confirmsSignIn = { [weak self] in
             await self?.confirmConnectorSignIn($0) ?? false
