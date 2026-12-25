@@ -95,6 +95,18 @@ enum WebViewCalls {
         return options
     }
 
+    static func state(of download: CoreWebView2DownloadOperation) throws
+        -> (state: CoreWebView2DownloadState, reason: CoreWebView2DownloadInterruptReason) {
+        let abi: WebViewABI.ICoreWebView2DownloadOperation = try interface(of: download)
+        return (try abi.get_State(), try abi.get_InterruptReason())
+    }
+
+    static func progress(of download: CoreWebView2DownloadOperation) throws
+        -> (path: String, received: Int64, total: Int64, address: String) {
+        let abi: WebViewABI.ICoreWebView2DownloadOperation = try interface(of: download)
+        return (try abi.get_ResultFilePath(), try abi.get_BytesReceived(), try abi.get_TotalBytesToReceive(), try abi.get_Uri())
+    }
+
     static func accept(_ args: CoreWebView2ScriptDialogOpeningEventArgs, text: String?) throws {
         let abi: WebViewABI.ICoreWebView2ScriptDialogOpeningEventArgs = try interface(of: args)
         if let text, try abi.get_Kind() == .prompt { try abi.put_ResultText(text) }

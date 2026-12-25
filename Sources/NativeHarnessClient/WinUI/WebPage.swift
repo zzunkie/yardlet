@@ -602,14 +602,15 @@ extension WebPage {
     }
 
     private func downloadMoved(_ id: Int) {
-        guard let operation = downloads[id], operation.state == .inProgress else { return }
+        guard let operation = downloads[id],
+              (try? WebViewCalls.state(of: operation))?.state == .inProgress else { return }
         if let told = downloadsTold[id], ContinuousClock.now - told < .milliseconds(500) { return }
         tellDownload(id, operation, .inProgress)
     }
 
     private func downloadChanged(_ id: Int) {
-        guard let operation = downloads[id] else { return }
-        let state = WebPageRules.downloadState(operation.state, operation.interruptReason)
+        guard let operation = downloads[id], let now = try? WebViewCalls.state(of: operation) else { return }
+        let state = WebPageRules.downloadState(now.state, now.reason)
         guard state != .inProgress else { return }
         downloads[id] = nil
         tellDownload(id, operation, state)
@@ -620,11 +621,11 @@ extension WebPage {
     private static func fileName(of path: String) -> String { PathRules.windows.names(path).last ?? path }
 
     private func tellDownload(_ id: Int, _ operation: CoreWebView2DownloadOperation, _ state: BrowserDownload.State) {
+        guard let now = try? WebViewCalls.progress(of: operation) else { return }
         downloadsTold[id] = .now
-        let path = operation.resultFilePath
         tell(.download(tab: tab, download: BrowserDownload(
-            id: id, state: state, fileName: Self.fileName(of: path), path: path,
-            receivedBytes: operation.bytesReceived, totalBytes: max(0, operation.totalBytesToReceive), url: operation.uri)))
+            id: id, state: state, fileName: Self.fileName(of: now.path), path: now.path,
+            receivedBytes: now.received, totalBytes: max(0, now.total), url: now.address)))
     }
 
     private func processFailed(_ args: CoreWebView2ProcessFailedEventArgs) {
