@@ -2910,6 +2910,8 @@
 "This subagent's conversation was not kept." = "未保留此子代理的对话记录。";
 "Background terminal" = "后台终端";
 "Changes need a Git repository" = "查看更改需要 Git 仓库";
+"Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "这台电脑上没有安装 Git。请从 git-scm.com 安装 Git for Windows，然后重试。";
+"Git isn't installed on this computer. Install it, then try again." = "这台电脑上没有安装 Git。请安装后重试。";
 "Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@" = "此文件夹属于其他用户，因此 Git 不会打开这个仓库。若要允许，请运行：\n%@";
 "Git won’t open this repository because its folder belongs to another user. Review on that computer shows the command that allows it." = "此文件夹属于其他用户，因此 Git 不会打开这个仓库。允许它的命令显示在那台电脑的“审查”中。";
 "None was found for this task, or its folder couldn’t be reached." = "未找到此任务的 Git 仓库，或无法访问其文件夹。";

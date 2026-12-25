@@ -3,7 +3,7 @@ import Foundation
 actor GitDiffService {
     private let outputLimit = 2 * 1024 * 1024
     private let processTimeout: Duration
-    private let executableURL: URL
+    private var executableURL: URL
     private let arguments: [String]?
     private let argumentLimit: Int
     private let parser = UnifiedDiffParser()
@@ -537,6 +537,7 @@ actor GitDiffService {
         defer { try? errorHandle.close() }
         let reader = try FileHandle(forReadingFrom: temporaryURL)
         defer { try? reader.close() }
+        executableURL = GitExecutableLocator.current(executableURL)
         let process = Process()
         process.executableURL = executableURL
         process.currentDirectoryURL = workspaceURL.standardizedFileURL
@@ -556,7 +557,9 @@ actor GitDiffService {
         process.standardOutput = fileHandle
         process.standardError = errorHandle
         do { try NativeProcessTree.run(process) } catch {
-            throw DiskLook.holdsFolder(workspaceURL) ? error : UnreachableFolder(folder: workspaceURL)
+            guard DiskLook.holdsFolder(workspaceURL) else { throw UnreachableFolder(folder: workspaceURL) }
+            guard GitExecutableLocator.isMissing(executableURL) else { throw error }
+            throw Self.withoutGit(in: workspaceURL)
         }
 
         var isCut = false
@@ -596,6 +599,10 @@ actor GitDiffService {
             isTruncated: isTruncated,
             status: isCut ? 0 : process.terminationStatus
         )
+    }
+
+    static func withoutGit(in folder: URL) -> GitDiffServiceError {
+        GitWorktreeOriginResolver.isInRepository(folder) ? .gitMissing : .notARepository
     }
 
     private func terminate(_ process: Process) {
@@ -664,6 +671,7 @@ enum GitDiffServiceError: LocalizedError, Equatable, Sendable {
     case timedOut
     case changedSinceReview
     case notARepository
+    case gitMissing
     case anotherOwner(allowing: String)
     case commandFailed(code: Int32, message: String)
 
@@ -675,6 +683,8 @@ enum GitDiffServiceError: LocalizedError, Equatable, Sendable {
             return L10n.string("Changes have changed. Refresh and review them again.")
         case .notARepository:
             return L10n.string("Changes need a Git repository")
+        case .gitMissing:
+            return HostWords.gitMissing
         case let .anotherOwner(command):
             return L10n.format("Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@",
                                command)

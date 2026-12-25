@@ -3007,6 +3007,8 @@
 "This subagent's conversation was not kept." = "This subagent's conversation was not kept.";
 "Background terminal" = "Background terminal";
 "Changes need a Git repository" = "Changes need a Git repository";
+"Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again.";
+"Git isn't installed on this computer. Install it, then try again." = "Git isn't installed on this computer. Install it, then try again.";
 "Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@" = "Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@";
 "Git won’t open this repository because its folder belongs to another user. Review on that computer shows the command that allows it." = "Git won’t open this repository because its folder belongs to another user. Review on that computer shows the command that allows it.";
 "None was found for this task, or its folder couldn’t be reached." = "None was found for this task, or its folder couldn’t be reached.";

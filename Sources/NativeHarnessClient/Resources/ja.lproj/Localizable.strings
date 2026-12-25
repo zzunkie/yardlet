@@ -2910,6 +2910,8 @@
 "This subagent's conversation was not kept." = "このサブエージェントの会話は保存されませんでした。";
 "Background terminal" = "バックグラウンドターミナル";
 "Changes need a Git repository" = "変更の表示には Git リポジトリが必要です";
+"Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again." = "この PC に Git がインストールされていません。git-scm.com から Git for Windows をインストールして、もう一度お試しください。";
+"Git isn't installed on this computer. Install it, then try again." = "このコンピュータに Git がインストールされていません。インストールして、もう一度お試しください。";
 "Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@" = "フォルダの所有者が別のユーザーのため、Git はこのリポジトリを開きません。許可するには次を実行してください。\n%@";
 "Git won’t open this repository because its folder belongs to another user. Review on that computer shows the command that allows it." = "フォルダの所有者が別のユーザーのため、Git はこのリポジトリを開きません。許可するコマンドは、そのコンピュータのレビューに表示されます。";
 "None was found for this task, or its folder couldn’t be reached." = "このタスクには見つからないか、フォルダにアクセスできませんでした。";

@@ -673,7 +673,9 @@ final class TaskSidePanel {
             guard let found = try? await git.repositories(containing: [folder] + roots) else { return }
             var offersReview = !found.isEmpty
             if !offersReview {
-                do { _ = try await git.repositoryRoot(workspaceURL: folder) } catch GitDiffServiceError.anotherOwner {
+                do {
+                    _ = try await git.repositoryRoot(workspaceURL: folder)
+                } catch GitDiffServiceError.anotherOwner, GitDiffServiceError.gitMissing {
                     offersReview = true
                 } catch {}
             }

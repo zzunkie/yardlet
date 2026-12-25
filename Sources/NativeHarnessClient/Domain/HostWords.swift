@@ -4,6 +4,10 @@ enum HostWords {
 #if os(Windows)
     static let kind = "PC"
 
+    static var gitMissing: String {
+        L10n.string("Git isn't installed on this PC. Install Git for Windows from git-scm.com, then try again.")
+    }
+
     static func largeFilesLeftAsPointers(_ count: Int, in title: String) -> String {
         L10n.format("In the worktree of “%@”, %lld Git LFS files stay pointers: their content isn't on this PC.", title, count)
     }
@@ -53,6 +57,10 @@ enum HostWords {
     static var antigravitySignInOwner: String { L10n.string("Windows Credential Manager (Antigravity CLI)") }
 #else
     static let kind = "Mac"
+
+    static var gitMissing: String {
+        L10n.string("Git isn't installed on this computer. Install it, then try again.")
+    }
 
     static func largeFilesLeftAsPointers(_ count: Int, in title: String) -> String {
         L10n.format("In the worktree of “%@”, %lld Git LFS files stay pointers: their content isn't on this Mac.", title, count)

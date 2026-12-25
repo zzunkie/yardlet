@@ -2,7 +2,7 @@ import Foundation
 
 actor TaskWorktreeService {
     nonisolated let layout: TaskWorktreeLayout
-    private let executableURL: URL
+    private var executableURL: URL
     private let timeout: Duration
     private let checkoutTimeout: Duration
     private let environment: [String: String]
@@ -425,6 +425,7 @@ actor TaskWorktreeService {
         let errorHandle = try FileHandle(forWritingTo: errorURL)
         defer { try? errorHandle.close() }
 
+        executableURL = GitExecutableLocator.current(executableURL)
         let process = Process()
         process.executableURL = executableURL
         process.currentDirectoryURL = directory
@@ -439,7 +440,8 @@ actor TaskWorktreeService {
         do {
             try NativeProcessTree.run(process)
         } catch {
-            throw TaskWorktreeError.gitFailed(error.localizedDescription)
+            let isMissing = GitExecutableLocator.isMissing(executableURL)
+            throw TaskWorktreeError.gitFailed(isMissing ? HostWords.gitMissing : error.localizedDescription)
         }
         do {
             while process.isRunning {

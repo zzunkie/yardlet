@@ -21,9 +21,17 @@ enum GitExecutableLocator {
         URL(filePath: candidates.first(where: isExecutableFile) ?? fallbackPath)
     }
 
+    static func current(_ url: URL, preferred: () -> URL = { preferredURL() }) -> URL {
+        isMissing(url) ? preferred() : url
+    }
+
+    static func isMissing(_ url: URL) -> Bool {
+        !isExecutableFile(ExecutableLookup.current.nativePath(url))
+    }
+
     static func defaultCandidates() -> [String] {
         #if os(Windows)
-        return windowsCandidates(environment: ProcessInfo.processInfo.environment)
+        return windowsCandidates(environment: RuntimeProcessEnvironment.app)
         #else
         return standardPaths
         #endif
