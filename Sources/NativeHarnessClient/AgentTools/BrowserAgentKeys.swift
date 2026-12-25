@@ -40,6 +40,11 @@ struct BrowserAgentKeyPress: Equatable {
         key.text.map { $0 != "\r" } ?? false || macEditingCommands.contains { $0.hasPrefix("paste") }
     }
 
+    func pastes(usesMacEditingCommands: Bool) -> Bool {
+        guard !usesMacEditingCommands else { return macEditingCommands.contains { $0.hasPrefix("paste") } }
+        return modifiers.contains(.control) && key.code == "KeyV" || modifiers.contains(.shift) && key.code == "Insert"
+    }
+
     private static let aliases: [String: String] = [
         "Esc": "Escape", "Return": "Enter", "Up": "ArrowUp", "Down": "ArrowDown", "Left": "ArrowLeft",
         "Right": "ArrowRight", "Del": "Delete", "Spacebar": "Space"

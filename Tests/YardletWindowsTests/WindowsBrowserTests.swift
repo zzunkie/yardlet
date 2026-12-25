@@ -65,6 +65,18 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertNil(WebPageRules.navigatedAddress("Runtime.evaluate", params: #"{"url":"file://server/docs/a.html"}"#))
     }
 
+    func testAnAgentsKeysThatPasteAreKnown() throws {
+        for name in ["Control+v", "Control+Shift+v", "Shift+Insert"] {
+            XCTAssertTrue(try XCTUnwrap(BrowserAgentKeyPress.parse(name)).pastes(usesMacEditingCommands: false), name)
+        }
+        for name in ["v", "Control+c", "Insert"] {
+            XCTAssertFalse(try XCTUnwrap(BrowserAgentKeyPress.parse(name)).pastes(usesMacEditingCommands: false), name)
+        }
+        XCTAssertTrue(WindowsClipboard.refusesHistory(Data([0, 0, 0, 0])))
+        XCTAssertFalse(WindowsClipboard.refusesHistory(Data([1, 0, 0, 0])))
+        XCTAssertFalse(WindowsClipboard.refusesHistory(nil))
+    }
+
     func testProfileNamesAreOnesWebViewTakes() {
         let id = UUID().uuidString
         let names = [nil, BrowserTabProfile(key: id, kind: .named), BrowserTabProfile(key: id, kind: .ephemeral), BrowserTabProfile(key: id)]

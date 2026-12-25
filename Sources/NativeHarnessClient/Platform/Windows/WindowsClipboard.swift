@@ -54,6 +54,23 @@ enum WindowsClipboard {
         return String(decoding: units.prefix { $0 != 0 }, as: UTF16.self)
     }
 
+    static let concealedName = "ExcludeClipboardContentFromMonitorProcessing"
+    static let historyName = "CanIncludeInClipboardHistory"
+
+    @MainActor
+    static var holdsConcealed: Bool {
+        if IsClipboardFormatAvailable(format(concealedName)) { return true }
+        guard IsClipboardFormatAvailable(format(historyName)), OpenClipboard(nil) else { return false }
+        defer { CloseClipboard() }
+        return refusesHistory(bytes(of: GetClipboardData(format(historyName))))
+    }
+
+    static func refusesHistory(_ value: Data?) -> Bool { value.map { $0.prefix(4).allSatisfy { $0 == 0 } } ?? false }
+
+    static func format(_ name: String) -> UINT {
+        name.withCString(encodedAs: UTF16.self) { RegisterClipboardFormatW($0) }
+    }
+
     private static func bytes(of handle: HANDLE?) -> Data? {
         guard let handle, let locked = GlobalLock(handle) else { return nil }
         defer { GlobalUnlock(handle) }

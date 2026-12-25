@@ -35,6 +35,7 @@ final class WindowsAgentToolService {
         environment.isEnabled = { AgentToolPreference.isEnabled() }
         let tools = BrowserAgentTools(usesMacEditingCommands: false, tabs: tabs)
         tools.marksPicture = WindowsScreenshotMarks.marked
+        tools.clipboardIsConcealed = { WindowsClipboard.holdsConcealed }
         broker = AgentToolBroker(environment: environment, tools: tools)
         broker.codeModeSetting = { .off }
         broker.showsWidgets = AppBrowser.isAvailable

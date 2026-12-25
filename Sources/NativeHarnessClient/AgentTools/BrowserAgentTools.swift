@@ -1188,7 +1188,7 @@ final class BrowserAgentTools {
             throw BrowserAgentToolError("Unknown key \(name). Use names like Enter, Tab, Escape, ArrowDown, "
                 + "Backspace, or one character, with modifiers joined by + (Shift+Tab, Meta+a).")
         }
-        if press.macEditingCommands.contains(where: { $0.hasPrefix("paste") }), clipboardIsConcealed() {
+        if press.pastes(usesMacEditingCommands: usesMacEditingCommands), clipboardIsConcealed() {
             throw BrowserAgentToolError("The clipboard holds what a password manager copied for the person, so Yardlet does not "
                 + "paste it for you. Fill a saved sign-in with browser_fill_credential, or type the text.")
         }
