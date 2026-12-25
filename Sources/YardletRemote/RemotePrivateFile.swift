@@ -116,6 +116,10 @@ package enum KeptFile {
         unread.remove(file)
     }
 
+    package static func setAside(_ file: URL) {
+        if !keepAside(file) { unread.insert(file) }
+    }
+
     @discardableResult
     package static func keepAside(_ file: URL) -> Bool {
         let manager = FileManager.default

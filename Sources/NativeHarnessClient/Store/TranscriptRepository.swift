@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 protocol TranscriptRepository {
     func load(for sessionID: UUID) -> [TranscriptEntry]
@@ -50,6 +51,7 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
     private var stored: [UUID: Stored] = [:]
     private var unread: Set<UUID> = []
     private var readLate: [UUID: [TranscriptEntry]] = [:]
+    private var unsaved: Set<UUID> = []
 
     private struct Stored {
         var entries: [TranscriptEntry]
@@ -85,9 +87,14 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
             return nil
         }
         unread.remove(sessionID)
-        guard let snapshot = saved.snapshot,
-              var entries = try? JSONDecoder().decode([TranscriptEntry].self, from: snapshot) else {
+        guard let snapshot = saved.snapshot else {
             removeChanges(for: sessionID)
+            return []
+        }
+        guard var entries = try? JSONDecoder().decode([TranscriptEntry].self, from: snapshot) else {
+            StateFile.setAside(snapshotURL(for: sessionID))
+            if saved.changes != nil { KeptFile.setAside(changesURL(for: sessionID)) }
+            try? StateFile.remove(changesURL(for: sessionID))
             return []
         }
         guard let changes = saved.changes else {
@@ -105,8 +112,13 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
         }
         var index = Dictionary(entries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         var readAll = isComplete
-        for line in lines.dropFirst() {
-            guard let change = try? decoder.decode(Change.self, from: line) else { readAll = false; break }
+        var isDamaged = false
+        for (position, line) in lines.enumerated().dropFirst() {
+            guard let change = try? decoder.decode(Change.self, from: line) else {
+                readAll = false
+                if isComplete || position < lines.count - 1 { isDamaged = true }
+                continue
+            }
             if let from = change.from, let start = index[from] {
                 entries.removeFirst(start)
                 index = Dictionary(entries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -118,6 +130,7 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
                 }
             }
         }
+        if isDamaged { KeptFile.setAside(changesURL(for: sessionID)) }
         let result = Array(entries.suffix(Self.limit))
         if readAll {
             stored[sessionID] = Stored(entries: result, snapshotBytes: snapshot.count, changesBytes: changes.count)
@@ -128,7 +141,7 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
     func save(_ entries: [TranscriptEntry], for sessionID: UUID) {
         var bounded = Array(entries.suffix(Self.limit))
         guard !bounded.isEmpty else {
-            remove(for: sessionID)
+            if !lock.withLock({ unread.contains(sessionID) }) { remove(for: sessionID) }
             return
         }
         lock.lock()
@@ -175,6 +188,13 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
         StateFile.settle(snapshotURL(for: sessionID))
         removeChanges(for: sessionID)
         try? StateFile.remove(snapshotURL(for: sessionID))
+        note(sessionID, saved: true)
+    }
+
+    private func note(_ sessionID: UUID, saved: Bool) {
+        guard unsaved.contains(sessionID) == saved else { return }
+        if saved { unsaved.remove(sessionID) } else { unsaved.insert(sessionID) }
+        StateFile.report(snapshotURL(for: sessionID), saved: saved)
     }
 
     private static func changes(from old: [TranscriptEntry], to new: [TranscriptEntry]) -> [Change]? {
@@ -199,7 +219,9 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
             try StateFile.write(data, to: snapshotURL(for: sessionID))
             removeChanges(for: sessionID)
             stored[sessionID] = Stored(entries: entries, snapshotBytes: data.count, changesBytes: 0)
+            note(sessionID, saved: true)
         } catch {
+            note(sessionID, saved: false)
         }
     }
 

@@ -16,10 +16,22 @@ enum StateFile {
         do {
             return try decode(data)
         } catch {
-            KeptFile.keepAside(file)
-            reportUnreadable(file)
+            setAside(file)
             throw error
         }
+    }
+
+    static func readOrSetAside<Value>(_ file: URL, _ decode: (Data) throws -> Value) throws -> Value? {
+        guard let data = try data(file) else { return nil }
+        do { return try decode(data) } catch {
+            setAside(file)
+            return nil
+        }
+    }
+
+    static func setAside(_ file: URL) {
+        KeptFile.setAside(file)
+        reportUnreadable(file)
     }
 
     static func data(_ file: URL) throws -> Data? { try KeptFile.read(file) }
