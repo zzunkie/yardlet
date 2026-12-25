@@ -154,7 +154,20 @@ Yardlet reads and stores beside it.
 - Work done on the main thread for every provider event, publication or timer tick must scale with what changed,
   not with the whole history. `AppModelPublicationCounts.swift` counts publications; check a change with a long
   history and count publications and redraws, not only the result.
-- Tests to extend: `StreamingPublicationTests` and the in-process benchmarks the bench document lists.
+- TextKit lays out a paragraph whole, however little of it is in view. The Files pane's text reader therefore folds a
+  line longer than `FoldedLines.rowUnits` UTF-16 units into rows, each a paragraph of its own
+  (`FoldedLineContentStorage`), and lays out and colors only the rows in view. The file's text, selection, copy and find
+  are unchanged, a row never starts inside a composed character, and the line's number is on its first row. The storage
+  returns the same paragraph for a row until an edit reaches it, since a new one makes TextKit lay the row out again
+  and TextKit holds paragraphs only weakly. Rows moved by an edit above them have their layout invalidated; without
+  that, scrolling to them can show nothing.
+  The read-only window for large files counts rows from `WorkspaceFileDocument.paragraphStarts`, which follows TextKit's
+  paragraph breaks (a lone carriage return and U+2029 as well as a line feed) and is found as the file is read, off the
+  main thread. The text view reaches its content storage through its layout manager and never holds it: on macOS 27
+  AppKit can keep a closed text view, and the file's text would stay with it. Closing the reader also clears the text
+  its window reads from.
+- Tests to extend: `StreamingPublicationTests`, `WorkspaceFileReaderTests` and the in-process benchmarks the bench
+  document lists.
 
 ## Checks
 

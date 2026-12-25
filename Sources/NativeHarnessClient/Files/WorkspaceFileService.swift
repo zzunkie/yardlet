@@ -120,6 +120,7 @@ struct WorkspaceFileDocument: Sendable {
     let text: String
     let utf16Length: Int
     let lineStarts: [Int]
+    let paragraphStarts: [Int]
     private(set) var tokens: [TranscriptCodeSyntax.Token]
     private(set) var highlightID: UUID
     let sourceDigest: String?
@@ -139,7 +140,7 @@ struct WorkspaceFileDocument: Sendable {
         self.isPartial = isPartial
         self.isLossy = isLossy
         self.isEditable = isEditable && !isPartial && !isLossy
-        (utf16Length, lineStarts) = Self.lines(in: text)
+        (utf16Length, lineStarts, paragraphStarts) = Self.lines(in: text)
         switch highlight {
         case .now:
             tokens = Self.tokens(in: text, path: path, utf16Length: utf16Length, isPartial: isPartial)
@@ -163,10 +164,12 @@ struct WorkspaceFileDocument: Sendable {
         return TranscriptCodeSyntax.tokens(in: text, language: URL(filePath: path).pathExtension)
     }
 
-    private static func lines(in text: String) -> (length: Int, starts: [Int]) {
+    private static func lines(in text: String) -> (length: Int, starts: [Int], paragraphs: [Int]) {
         let string = text as NSString
         let length = string.length
         var starts = [0]
+        var paragraphs: [Int]?
+        var previous: unichar = 0
         let block = 1 << 16
         var buffer = [unichar](repeating: 0, count: block)
         var location = 0
@@ -174,11 +177,26 @@ struct WorkspaceFileDocument: Sendable {
             let count = min(block, length - location)
             buffer.withUnsafeMutableBufferPointer { units in
                 string.getCharacters(units.baseAddress!, range: NSRange(location: location, length: count))
-                for index in 0..<count where units[index] == 10 { starts.append(location + index + 1) }
+                for index in 0..<count {
+                    let unit = units[index]
+                    if previous == 13, unit != 10 {
+                        if paragraphs == nil { paragraphs = starts }
+                        paragraphs?.append(location + index)
+                    }
+                    if unit == 10 {
+                        starts.append(location + index + 1)
+                        paragraphs?.append(location + index + 1)
+                    } else if unit == 0x2029 {
+                        if paragraphs == nil { paragraphs = starts }
+                        paragraphs?.append(location + index + 1)
+                    }
+                    previous = unit
+                }
             }
             location += count
         }
-        return (length, starts)
+        if previous == 13 { paragraphs = (paragraphs ?? starts) + [length] }
+        return (length, starts, paragraphs ?? starts)
     }
 
     func range(line: Int, column: Int? = nil) -> NSRange {

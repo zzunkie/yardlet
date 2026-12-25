@@ -21,7 +21,7 @@ struct WorkspaceFileReader: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.drawsBackground = false
-        let text = WorkspaceFileTextView(usingTextLayoutManager: true)
+        let text = WorkspaceFileTextView.make()
         text.isEditable = false
         text.delegate = context.coordinator
         text.isSelectable = true
@@ -174,14 +174,26 @@ struct WorkspaceFileReader: NSViewRepresentable {
 }
 
 final class WorkspaceFileTextView: NSTextView {
+    private var contentStorage: FoldedLineContentStorage? { textContentStorage as? FoldedLineContentStorage }
+
+    static func make() -> WorkspaceFileTextView {
+        let storage = FoldedLineContentStorage(), layout = NSTextLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude))
+        layout.textContainer = container
+        storage.addTextLayoutManager(layout)
+        storage.primaryTextLayoutManager = layout
+        return WorkspaceFileTextView(frame: .zero, textContainer: container)
+    }
+
     private typealias Edit = (location: Int, removed: Int, inserted: Int)
 
     private struct LineWindow {
         let text: NSString
         let lineStarts: [Int]
+        let rowStarts: [Int]
         var first = 0
         var count = 0
-        func start(_ line: Int) -> Int { line < lineStarts.count ? lineStarts[line] : text.length }
+        func start(_ row: Int) -> Int { row < rowStarts.count ? rowStarts[row] : text.length }
         var startOffset: Int { start(first) }
         var endOffset: Int { start(first + count) }
     }
@@ -243,15 +255,24 @@ final class WorkspaceFileTextView: NSTextView {
             textStorage?.setAttributedString(shownText(text, range: NSRange(location: 0, length: text.length)))
             colored = tokens.isEmpty ? IndexSet(integersIn: 0..<(textStorage?.length ?? 0)) : IndexSet()
         } else {
-            lineWindow = LineWindow(text: document.text as NSString, lineStarts: document.lineStarts)
+            let text = document.text as NSString
+            let rowStarts = FoldedLines.rowStarts(in: text, paragraphStarts: document.paragraphStarts)
+            lineWindow = LineWindow(text: text, lineStarts: document.lineStarts, rowStarts: rowStarts)
             isVerticallyResizable = false
-            let height = 2 * textContainerInset.height + CGFloat(document.lineStarts.count) * lineHeight
+            let height = 2 * textContainerInset.height + CGFloat(rowStarts.count) * lineHeight
             minSize = NSSize(width: 0, height: height)
             setFrameSize(NSSize(width: frame.width, height: height))
             place(around: 0)
         }
         edits = []
         needsLayout = true
+    }
+
+    func releaseDocument() {
+        lineWindow = nil
+        tokens = []
+        edits = []
+        colored = IndexSet()
     }
 
     private func shownText(_ text: NSString, range: NSRange) -> NSAttributedString {
@@ -266,13 +287,13 @@ final class WorkspaceFileTextView: NSTextView {
             && ![10, 13].contains(text.character(at: text.length - 1))
     }
 
-    private func place(around line: Int) {
+    private func place(around row: Int) {
         guard var lineWindow, let storage = textStorage else { return }
         let selection = documentSelection
-        let first = max(0, min(line, lineWindow.lineStarts.count - 1) - Self.windowLead)
+        let first = max(0, min(row, lineWindow.rowStarts.count - 1) - Self.windowLead)
         var last = first
         let limit = lineWindow.start(first) + Self.windowUnits
-        while last < lineWindow.lineStarts.count, last - first < Self.windowLines,
+        while last < lineWindow.rowStarts.count, last - first < Self.windowLines,
               last - first < Self.windowMinimum || lineWindow.start(last) < limit { last += 1 }
         lineWindow.first = first
         lineWindow.count = last - first
@@ -288,26 +309,21 @@ final class WorkspaceFileTextView: NSTextView {
 
     @objc private func followViewport() {
         guard let lineWindow, let clip = enclosingScrollView?.contentView else { return }
-        let top = lineIndex(atY: clip.bounds.minY), bottom = lineIndex(atY: clip.bounds.maxY)
+        let top = rowIndex(atY: clip.bounds.minY), bottom = rowIndex(atY: clip.bounds.maxY)
         let end = lineWindow.first + lineWindow.count
-        if lineWindow.first > 0 && top < lineWindow.first + 50 || end < lineWindow.lineStarts.count && bottom >= end - 50 {
+        if lineWindow.first > 0 && top < lineWindow.first + 50 || end < lineWindow.rowStarts.count && bottom >= end - 50 {
             place(around: top)
         }
     }
 
-    private func lineIndex(atY y: CGFloat) -> Int {
+    private func rowIndex(atY y: CGFloat) -> Int {
         guard let lineWindow else { return 0 }
-        return min(lineWindow.lineStarts.count - 1, max(0, Int(((y - textContainerInset.height) / lineHeight).rounded(.down))))
+        return min(lineWindow.rowStarts.count - 1, max(0, Int(((y - textContainerInset.height) / lineHeight).rounded(.down))))
     }
 
-    private func lineIndex(atUTF16Offset offset: Int) -> Int {
+    private func rowIndex(atUTF16Offset offset: Int) -> Int {
         guard let lineWindow else { return 0 }
-        var low = 0, high = lineWindow.lineStarts.count
-        while low < high {
-            let middle = (low + high) / 2
-            if lineWindow.lineStarts[middle] <= offset { low = middle + 1 } else { high = middle }
-        }
-        return max(0, low - 1)
+        return FoldedLines.index(of: offset, in: lineWindow.rowStarts)
     }
 
     private var documentSelection: NSRange {
@@ -319,7 +335,7 @@ final class WorkspaceFileTextView: NSTextView {
     func select(documentRange range: NSRange, placing: Bool = true) {
         guard let lineWindow else { return setSelectedRange(range) }
         if placing, range.location < lineWindow.startOffset || range.location > lineWindow.endOffset {
-            place(around: lineIndex(atUTF16Offset: range.location))
+            place(around: rowIndex(atUTF16Offset: range.location))
         }
         guard let current = self.lineWindow else { return }
         let start = min(max(range.location, current.startOffset), current.endOffset)
@@ -472,7 +488,7 @@ final class WorkspaceFileTextView: NSTextView {
 
     func lineTop(atUTF16Offset offset: Int) -> CGFloat? {
         let origin = textContainerOrigin
-        if lineWindow != nil { return textContainerInset.height + CGFloat(lineIndex(atUTF16Offset: offset)) * lineHeight }
+        if lineWindow != nil { return textContainerInset.height + CGFloat(rowIndex(atUTF16Offset: offset)) * lineHeight }
         guard documentLength > 0 else { return origin.y }
         guard let layout = textLayoutManager, let content = layout.textContentManager else { return nil }
         let atEnd = offset >= documentLength
@@ -490,21 +506,26 @@ final class WorkspaceFileTextView: NSTextView {
 
     func line(atY y: CGFloat) -> (offset: Int, top: CGFloat)? {
         if let lineWindow {
-            let line = lineIndex(atY: y)
-            return (lineWindow.lineStarts[line], textContainerInset.height + CGFloat(line) * lineHeight)
+            let offset = lineWindow.rowStarts[rowIndex(atY: y)]
+            let line = lineWindow.lineStarts[FoldedLines.index(of: offset, in: lineWindow.lineStarts)]
+            return (line, textContainerInset.height + CGFloat(rowIndex(atUTF16Offset: line)) * lineHeight)
         }
         let origin = textContainerOrigin
         guard let layout = textLayoutManager, let content = layout.textContentManager,
               let fragment = layout.textLayoutFragment(for: CGPoint(x: 0, y: max(0, y - origin.y))) else { return nil }
         let offset = content.offset(from: content.documentRange.location, to: fragment.rangeInElement.location)
         guard offset < max(1, documentLength) else { return nil }
-        return (offset, fragment.layoutFragmentFrame.minY + origin.y)
+        let top = fragment.layoutFragmentFrame.minY + origin.y
+        guard let row = contentStorage?.row(at: offset) else { return (offset, top) }
+        return (row.line.location, top - CGFloat(row.index) * lineHeight)
     }
 
     func enumerateLines(in rect: NSRect, _ body: (_ offset: Int, _ top: CGFloat) -> Void) {
         if let lineWindow {
-            for line in lineIndex(atY: rect.minY)...lineIndex(atY: rect.maxY) {
-                body(lineWindow.lineStarts[line], textContainerInset.height + CGFloat(line) * lineHeight)
+            for row in rowIndex(atY: rect.minY)...rowIndex(atY: rect.maxY) {
+                let offset = lineWindow.rowStarts[row]
+                guard offset == 0 || lineWindow.text.character(at: offset - 1) == 10 else { continue }
+                body(offset, textContainerInset.height + CGFloat(row) * lineHeight)
             }
             return
         }
@@ -520,7 +541,7 @@ final class WorkspaceFileTextView: NSTextView {
             let frame = fragment.layoutFragmentFrame
             let offset = content.offset(from: start, to: fragment.rangeInElement.location)
             guard frame.minY <= bottom, offset < documentLength else { return false }
-            body(offset, frame.minY + origin.y)
+            if (contentStorage?.row(at: offset)?.index ?? 0) == 0 { body(offset, frame.minY + origin.y) }
             let end = content.offset(from: start, to: fragment.rangeInElement.endLocation)
             if endsWithLineBreak, end >= documentLength, fragment.textLineFragments.count > 1,
                let extra = fragment.textLineFragments.last, extra.characterRange.length == 0 {
@@ -549,7 +570,11 @@ final class WorkspaceFileContainer: NSView {
     deinit {
         let scroll = scroll
         guard Thread.isMainThread else { return }
-        MainActor.assumeIsolated { (scroll.documentView as? NSTextView)?.releaseTextKitLayout() }
+        MainActor.assumeIsolated {
+            guard let text = scroll.documentView as? WorkspaceFileTextView else { return }
+            text.releaseDocument()
+            text.releaseTextKitLayout()
+        }
     }
 
     override func layout() {
