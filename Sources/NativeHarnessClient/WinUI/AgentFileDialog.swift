@@ -6,13 +6,12 @@ import YardletRemote
 
 @MainActor
 final class AgentFileDialog {
-    private static let textLimit = 200_000
-
     private let file: PersonalAgentPreviewFile
     private let windowHandle: @MainActor () -> UInt64
     private let dialog = ContentDialog()
     private let slot = Border()
     private let problem = ConnectorSetupParts.problem()
+    private var lines: FileLinesView?
 
     static func open(_ file: PersonalAgentPreviewFile, over owner: FrameworkElement,
                      windowHandle: @escaping @MainActor () -> UInt64) async {
@@ -45,11 +44,12 @@ final class AgentFileDialog {
         slot.child = SidePanelParts.loading(L10n.string("Loading…"))
         let reading = Task { [weak self] in
             guard let self else { return }
-            self.slot.child = await Self.preview(of: self.file.url)
+            self.slot.child = await self.preview(of: self.file.url)
         }
         _ = try? await dialog.showAsync()?.get()
         reading.cancel()
         slot.child = nil
+        lines = nil
     }
 
     private func save() {
@@ -64,7 +64,7 @@ final class AgentFileDialog {
         }
     }
 
-    private static func preview(of file: URL) async -> UIElement {
+    private func preview(of file: URL) async -> UIElement {
         let name = file.lastPathComponent
         let unavailable: @MainActor () -> UIElement = {
             SidePanelParts.emptyState(title: L10n.string("Preview unavailable for this file"), detail: nil,
@@ -80,17 +80,24 @@ final class AgentFileDialog {
         }
         let folder = file.deletingLastPathComponent()
         let kind = WorkspaceFilePreviewKind(path: name)
-        let read = await Task.detached(priority: .userInitiated) { () -> (WorkspaceFilePreview, String)? in
+        let read = await Task.detached(priority: .userInitiated) { () -> (WorkspaceFilePreview, WorkspaceFileDocument)? in
             let location = WorkspaceFileLocation(relativePath: name)
             guard let document = try? WorkspaceFileService.read(location, in: folder) else { return nil }
-            return (kind.map { WorkspaceFilePreview.read(document, as: $0) } ?? .sourceOnly, document.text)
+            return (kind.map { WorkspaceFilePreview.read(document, as: $0) } ?? .sourceOnly, document)
         }.value
         switch read {
         case let (.markdown(markdown), _)?: return FilePreviews.markdown(markdown, name: name, links: ConversationLinks())
         case let (.table(table), _)?: return FileTable.make(table, name: name).view
-        case let (.sourceOnly, text)?:
-            let lines = SidePanelParts.code(String(text.prefix(textLimit)), tone: .primary)
-            return FilePreviews.scroller(lines, name: name, sideways: true)
+        case let (.sourceOnly, document)?:
+            let lines = FileLinesView(document, bookmark: nil) { _ in }
+            self.lines = lines
+            guard document.isPartial else { return lines.view }
+            let page = Grid()
+            MailParts.rows(page, [SidebarStyle.auto, SidebarStyle.star])
+            page.children.append(PanelBand.make(L10n.string("Large file: only its beginning is shown")))
+            try? Grid.setRow(lines.view, 1)
+            page.children.append(lines.view)
+            return page
         case nil: return unavailable()
         }
     }
