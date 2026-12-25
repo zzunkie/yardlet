@@ -8,6 +8,7 @@ extension AppModel {
         )
         do {
             let storageRootURL = try windowsStorageRootURL()
+            if !QABackground.isOn { WindowsUnfinishedSaves.removeOld(in: storageRootURL) }
             let logs = storageRootURL.appending(path: WindowsProblemReport.logFolderName, directoryHint: .isDirectory)
             AccountCheckLog.fileURL = logs.appending(path: "account-checks.log")
             let defaults = UserDefaults.yardlet
