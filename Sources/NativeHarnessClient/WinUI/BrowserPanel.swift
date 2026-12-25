@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UWP
+import WindowsFoundation
 import WinUI
 
 @MainActor
@@ -70,6 +71,7 @@ final class BrowserPanel {
     private var scaleReads = 0
     private var isStopped = false
     private var isCovered = false
+    private var rootWatch: (root: XamlRoot, watch: EventCleanup)?
     private var isPageElsewhere = false
     private var errorMessage: String?
     private var errorAddress: String?
@@ -136,6 +138,7 @@ final class BrowserPanel {
         if let downloadsObserver { client.removeDownloadObserver(downloadsObserver, forSession: session) }
         downloadsObserver = nil
         noticeTask?.cancel()
+        leaveRoot()
         if let tab { release(tab) }
         if WebPageKeys.panel === self { WebPageKeys.panel = nil }
         Self.all.removeAll { $0.panel === self }
@@ -161,6 +164,20 @@ final class BrowserPanel {
         if hasPageKeyboard { client.setPanelKeyboard(false, on: tab) }
         hasPageKeyboard = false
         draw()
+    }
+
+    private func followRoot() {
+        leaveRoot()
+        guard !isStopped, let root = view.xamlRoot else { return }
+        let watch = root.changed.addHandler { [weak self] root, _ in
+            if let root { self?.setCovered(!root.isHostVisible) }
+        }
+        rootWatch = (root, watch)
+    }
+
+    private func leaveRoot() {
+        rootWatch?.watch.dispose()
+        rootWatch = nil
     }
 
     private func setCovered(_ covered: Bool) {
@@ -804,11 +821,7 @@ extension BrowserPanel {
             }
             part.lostFocus.addHandler { [weak self] _, _ in self?.hasControlKeyboard = false }
         }
-        view.loaded.addHandler { [weak self] _, _ in
-            self?.view.xamlRoot?.changed.addHandler { [weak self] root, _ in
-                if let root { self?.setCovered(!root.isHostVisible) }
-            }
-        }
+        view.loaded.addHandler { [weak self] _, _ in self?.followRoot() }
     }
 
     private func menu() -> MenuFlyout {
