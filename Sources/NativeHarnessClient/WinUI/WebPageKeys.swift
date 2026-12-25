@@ -54,7 +54,7 @@ enum WebPageKeys {
         let isRepeated = isHeld && TaskKeys.actsOnce(press)
         if let hostPane, hostPane.hasKeyboard { return isRepeated || hostPane.take(press) }
         guard let panel, panel.hasControlKeyboard else { return false }
-        return isRepeated || panel.take(press, inPage: false)
+        return isRepeated || panel.take(press, inPage: panel.place == .window)
     }
 
     static func isPage(_ window: HWND?) -> Bool {
