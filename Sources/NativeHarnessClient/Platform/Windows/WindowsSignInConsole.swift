@@ -4,7 +4,7 @@ import WinSDK
 final class WindowsSignInConsole {
     struct Failure: LocalizedError {
         let code: DWORD
-        var errorDescription: String? { L10n.format("Windows error %lld", Int64(code)) }
+        var errorDescription: String? { WindowsErrorWords.of(code) ?? L10n.format("Windows error %lld", Int64(code)) }
     }
 
     private let process: HANDLE

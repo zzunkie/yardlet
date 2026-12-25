@@ -19,7 +19,13 @@ final class WindowsTerminalSessionTests: XCTestCase {
 
     func testAMissingProgramSaysWhy() {
         XCTAssertThrowsError(try WindowsPseudoConsole(program: #"C:\nothing\here.exe"#, arguments: [], environment: [:],
-                                                      folder: #"C:\"#, size: TerminalGrid(columns: 80, rows: 24)))
+                                                      folder: #"C:\"#, size: TerminalGrid(columns: 80, rows: 24))) { error in
+            let missing = WindowsErrorWords.of(DWORD(ERROR_PATH_NOT_FOUND))
+            XCTAssertNotNil(missing)
+            XCTAssertEqual((error as? WindowsPseudoConsole.Failure)?.errorDescription, missing)
+        }
+        XCTAssertNil(WindowsErrorWords.of(DWORD(ERROR_BAD_EXE_FORMAT)), "Its words have a gap for the program's name")
+        XCTAssertNil(WindowsErrorWords.of(0x2FFF_FFFF))
     }
 
     @MainActor

@@ -158,10 +158,7 @@ final class WindowsMailSocket: MailSocket, @unchecked Sendable {
     }
 
     private static func words(_ code: HRESULT) -> String {
-        var text = [UInt16](repeating: 0, count: 512)
-        let flags = DWORD(FORMAT_MESSAGE_FROM_SYSTEM) | DWORD(FORMAT_MESSAGE_IGNORE_INSERTS) | DWORD(FORMAT_MESSAGE_MAX_WIDTH_MASK)
-        let count = FormatMessageW(flags, nil, DWORD(bitPattern: code), 0, &text, DWORD(text.count), nil)
-        let words = String(decoding: text.prefix(Int(count)), as: UTF16.self).trimmingCharacters(in: .whitespacesAndNewlines)
-        return words.isEmpty ? "0x" + String(DWORD(bitPattern: code), radix: 16) : words
+        let code = DWORD(bitPattern: code)
+        return WindowsErrorWords.of(code) ?? "0x" + String(code, radix: 16)
     }
 }
