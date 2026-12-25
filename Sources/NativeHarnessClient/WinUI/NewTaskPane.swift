@@ -371,11 +371,24 @@ final class NewTaskPane {
         }
     }
 
+    private func takeInstalledHarnesses() {
+        let installed = model.runtimeSelections.newTaskDescriptors.map(\.id)
+        let missing = [chosenHarness].compactMap(\.self).filter { !installed.contains($0) }
+        guard installed + missing != harnesses else { return }
+        harnesses = installed + missing
+        log.write("new task harnesses now: \(harnesses.map(\.displayName).joined(separator: ", "))")
+        guard chosenHarness == nil else { return }
+        draft.harness = harnesses.first
+        refreshSettings()
+    }
+
     private func drawFollowed() {
+        takeInstalledHarnesses()
         followGeneration += 1
         let current = followGeneration
         let (recent, heading, controls, carried, (reading, sessions, day)) = withObservationTracking {
-            (recentShown(), titleShown(), controlsShown(), draft.attachments, homeShown())
+            _ = model.runtimeSelections.newTaskDescriptors
+            return (recentShown(), titleShown(), controlsShown(), draft.attachments, homeShown())
         } onChange: { [weak self] in
             Task { @MainActor in self?.followSoon(current) }
         }
