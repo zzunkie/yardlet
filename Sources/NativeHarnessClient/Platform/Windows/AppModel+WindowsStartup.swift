@@ -60,6 +60,10 @@ extension AppModel {
         StateFileWriter.shared.finish()
         sessionTools.keptRunWriter.finish()
         connectorCenter?.finishSaving()
-        preferences.synchronize()
+        if let preferences = preferences as? WindowsPreferences {
+            preferences.writeNow()
+        } else {
+            preferences.synchronize()
+        }
     }
 }

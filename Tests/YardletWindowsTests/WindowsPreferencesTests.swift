@@ -1,4 +1,5 @@
 import Foundation
+import WinSDK
 import XCTest
 @testable import NativeHarnessClient
 
@@ -67,6 +68,33 @@ final class WindowsPreferencesTests: XCTestCase {
             XCTAssertEqual(preferences.string(forKey: "theme"), "dark")
             XCTAssertEqual(preferences.integer(forKey: "size"), 240)
         }
+    }
+
+    func testSettingsInAFolderBeyondASCIICountAsWrittenOnlyWhenTheyAre() throws {
+        let opened = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])) as? WindowsPreferences)
+        opened.set("light", forKey: "theme")
+        XCTAssertTrue(opened.writeNow())
+        opened.set("dark", forKey: "theme")
+        let plist = folder.appending(path: "\(WindowsPreferences.fileName).plist")
+        let holder = plist.nativePath.withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, GENERIC_READ, DWORD(FILE_SHARE_READ), nil, DWORD(OPEN_EXISTING), 0, nil)
+        }
+        XCTAssertNotEqual(holder, INVALID_HANDLE_VALUE)
+        XCTAssertFalse(opened.writeNow())
+        CloseHandle(holder)
+        XCTAssertTrue(opened.writeNow())
+        XCTAssertEqual(try written { !$0.isEmpty } as NSDictionary, ["theme": "dark"])
+    }
+
+    func testDamagedSettingsAreKeptNextToTheNewOnes() throws {
+        let damaged = Data("<plist><dict><key>theme".utf8)
+        try damaged.write(to: folder.appending(path: "\(WindowsPreferences.fileName).plist"))
+        let preferences = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: Self.earlier([:])))
+        preferences.set("dark", forKey: "theme")
+        XCTAssertEqual(try written { !$0.isEmpty } as NSDictionary, ["theme": "dark"])
+        let kept = try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("\(WindowsPreferences.fileName)-unreadable-") }
+        XCTAssertEqual(try kept.map { try Data(contentsOf: $0) }, [damaged])
     }
 
     func testTheCopyFollowsTheFileAndGoesWithIt() throws {

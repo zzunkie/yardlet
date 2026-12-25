@@ -1,5 +1,6 @@
 #if os(Windows)
 import Foundation
+import YardletRemote
 
 enum WindowsDataFolder {
     static func url() throws -> URL {
@@ -74,18 +75,28 @@ final class WindowsPreferences: UserDefaults {
         nonisolated(unsafe) let preferences = self
         Self.writes.asyncAfter(deadline: .now() + delay) {
             preferences.lock.withLock { preferences.willWrite = false }
-            let isWritten = (try? StateFile.patiently { () throws -> Void in
-                guard preferences.synchronize() else { throw CocoaError(.fileWriteNoPermission) }
-            }) != nil
-            preferences.copy?.keep()
-            if !isWritten { preferences.writeSoon(after: Self.retryDelay) }
+            if !preferences.writeNow() { preferences.writeSoon(after: Self.retryDelay) }
         }
+    }
+
+    @discardableResult
+    func writeNow() -> Bool {
+        let isWritten = (try? StateFile.patiently { () throws -> Void in
+            let earlier = copy?.saved
+            guard synchronize() || copy?.saved != earlier else { throw CocoaError(.fileWriteNoPermission) }
+        }) != nil
+        copy?.keep()
+        return isWritten
     }
 }
 
 struct PreferencesCopy {
     let file: URL
     let copy: URL
+
+    var saved: Date? {
+        (try? FileManager.default.attributesOfItem(atPath: file.nativePath))?[.modificationDate] as? Date
+    }
 
     func keep() {
         guard let saved = try? StateFile.data(file) else {
@@ -97,8 +108,9 @@ struct PreferencesCopy {
     }
 
     func restore() {
-        guard let saved = try? StateFile.data(file), !Self.isWhole(saved),
-              let kept = try? StateFile.data(copy), Self.isWhole(kept) else { return }
+        guard let saved = try? StateFile.data(file), !Self.isWhole(saved) else { return }
+        if !saved.isEmpty { KeptFile.keepAside(file) }
+        guard let kept = try? StateFile.data(copy), Self.isWhole(kept) else { return }
         try? StateFile.write(kept, to: file)
     }
 

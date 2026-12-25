@@ -219,6 +219,19 @@ final class WindowsLockedFileTests: XCTestCase {
         XCTAssertTrue(waits { repository.load().map(\.name) == ["second"] })
     }
 
+    func testTheLastSettingsAreWrittenWhenTheirFileIsFreeAgain() throws {
+        let earlier = try XCTUnwrap(UserDefaults(suiteName: folder.appending(path: "earlier").nativePath))
+        let opened = try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: earlier) as? WindowsPreferences)
+        opened.set("light", forKey: "theme")
+        XCTAssertTrue(opened.writeNow())
+        let plist = folder.appending(path: "\(WindowsPreferences.fileName).plist")
+        opened.set("dark", forKey: "theme")
+        try hold(plist, sharing: FILE_SHARE_READ).letGo(after: 0.1)
+        XCTAssertTrue(opened.writeNow())
+        let saved = try PropertyListSerialization.propertyList(from: Data(contentsOf: plist), format: nil) as? [String: Any]
+        XCTAssertEqual(saved?["theme"] as? String, "dark")
+    }
+
     func testALogThatIsBeingReadIsNotStartedAnew() throws {
         let log = try file("tasks.log", "하나\n")
         try hold(log).letGo(after: 0.1)
