@@ -1107,6 +1107,32 @@ final class AppModelTests: XCTestCase {
         XCTAssertFalse(fixtureModel.isRestoringIndex)
     }
 
+    func testATaskListThatCouldNotBeReadIsRestoredLater() async throws {
+        let defaults = try XCTUnwrap(
+            UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests"))
+        )
+        let session = SessionRecord(
+            harness: .grokBuild,
+            workspaceURL: URL(filePath: "/tmp/locked-list"),
+            runtimeExecutableURL: URL(filePath: "/tmp/grok"),
+            title: "Still there"
+        )
+        let model = AppModel(
+            store: SessionStore(repository: OnceLockedRepository(sessions: [session])),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults)
+        )
+
+        await model.restoreIndex()
+        XCTAssertFalse(model.hasRestoredIndex)
+        XCTAssertNotNil(model.bootstrapError)
+
+        await model.restoreIndex(again: true)
+        XCTAssertTrue(model.hasRestoredIndex)
+        XCTAssertNil(model.bootstrapError)
+        XCTAssertEqual(model.store.sessions.map(\.title), ["Still there"])
+        await model.shutdown()
+    }
+
     func testBackgroundCompletionPostsOneNotificationForNonSelectedTask() async throws {
         let adapter = FakeHarnessAdapter(kind: .codex)
         let notifications = RecordingSystemNotificationCenter()
@@ -4977,6 +5003,22 @@ extension FakeHarnessAdapter: HarnessSessionLifecycleProviding {
     func renameProviderSession(_ session: HarnessSessionHandle, to title: String) async throws {
         try await setThreadName(title, for: session)
     }
+}
+
+private actor OnceLockedRepository: SessionRepository {
+    private let sessions: [SessionRecord]
+    private var isLocked = true
+
+    init(sessions: [SessionRecord]) { self.sessions = sessions }
+
+    func loadSessions() async throws -> [SessionRecord] {
+        defer { isLocked = false }
+        if isLocked { throw CocoaError(.fileReadNoPermission) }
+        return sessions
+    }
+
+    func upsert(_ session: SessionRecord) async throws {}
+    func archive(id: UUID) async throws {}
 }
 
 private final class CountingTranscriptCache: TranscriptRepository {

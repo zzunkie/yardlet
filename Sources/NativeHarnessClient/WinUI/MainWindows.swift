@@ -67,6 +67,16 @@ final class MainWindows {
             isFollowing = true
             followPairedHosts()
             for window in all { window.follow() }
+            await restoreLater()
+        }
+    }
+
+    private func restoreLater() async {
+        for seconds in [5, 5, 10, 20, 40, 80, 160] where model.storageFailure == nil && !model.hasRestoredIndex {
+            try? await Task.sleep(for: .seconds(seconds))
+            guard model.store.sessions.isEmpty else { return }
+            await model.restoreIndex(again: true)
+            log.write("tasks later: \(model.store.sessions.count)")
         }
     }
 

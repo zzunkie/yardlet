@@ -493,11 +493,12 @@ final class AppModel {
 
     private(set) var hasRestoredIndex = false
 
-    func restoreIndex() async {
+    func restoreIndex(again: Bool = false) async {
         guard restoresIndexOnLaunch, !hasRestoredIndex else { return }
         isRestoringIndex = true
         do {
             try await store.restore()
+            if again { bootstrapError = nil }
             importFolderPreferencesIfNeeded(legacyFolderPreferences)
             taskWorkspaces.restoreSelection(in: store)
             splitWindows.restore(
