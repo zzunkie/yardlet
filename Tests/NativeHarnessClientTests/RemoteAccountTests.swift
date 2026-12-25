@@ -165,6 +165,30 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertEqual(host.name, "Mac Studio")
     }
 
+    func testAnAccountMissedWithoutANetworkIsReadWhenTheRelayOpens() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteAccountTests")))
+        defaults.set("wss://relay.example.test", forKey: RemoteControlService.relayURLKey)
+        let identity = RemoteIdentity.generate()
+        let service = RemoteControlService(
+            bridge: FakeBridge(), deviceStore: RemoteDeviceStore(fileURL: nil), audit: nil,
+            identityStore: RemoteMemoryIdentityStore(identity), accountToken: RemoteMemorySecret("ACC.secret"),
+            defaults: defaults, environment: [:], interfaces: { [] }, resolveName: { _ in nil }, listens: false)
+        await service.start()
+        StubRelay.isDown = true
+        service.setEnabled(true)
+        try await waitUntil { service.accountError != nil }
+        XCTAssertNil(StubRelay.registered)
+
+        StubRelay.isDown = false
+        service.relayChanged(.connected)
+        try await waitUntil { service.account != nil }
+        XCTAssertNil(service.accountError)
+        XCTAssertEqual(StubRelay.registered?.room, identity.room)
+        let asking = try await PipePhone.link(server: service.server, macStatic: identity.noise, name: "Pixel 10")
+        XCTAssertEqual(asking.reveal?.ok, true)
+        await service.answerLink(approve: false)
+    }
+
     func testTheMacSignsInPutsItselfOnTheAccountAndTakesLinkRequests() async throws {
         let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("RemoteAccountTests")))
         defaults.set("wss://relay.example.test", forKey: RemoteControlService.relayURLKey)
@@ -411,6 +435,7 @@ final class StubRelay: URLProtocol {
     nonisolated(unsafe) static var macs: [[String: String]] = []
     nonisolated(unsafe) static var providers = ["github"]
     nonisolated(unsafe) static var deviceName: String?
+    nonisolated(unsafe) static var isDown = false
 
     static func status(posting body: [String: String], to address: String) async throws -> Int {
         var request = URLRequest(url: URL(string: address)!)
@@ -430,6 +455,7 @@ final class StubRelay: URLProtocol {
         calls = []
         providers = ["github"]
         deviceName = nil
+        isDown = false
     }
 
     override class func canInit(with request: URLRequest) -> Bool {
@@ -443,6 +469,10 @@ final class StubRelay: URLProtocol {
         let url = request.url!
         let method = request.httpMethod ?? "GET"
         Self.calls.append("\(method) \(url.path())")
+        if Self.isDown {
+            client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+            return
+        }
         let body = request.httpBody ?? request.httpBodyStream.map(Self.read) ?? Data()
         let json = (try? JSONSerialization.jsonObject(with: body) as? [String: String]) ?? [:]
         let authorized = request.value(forHTTPHeaderField: "Authorization") == "Bearer ACC.secret"
