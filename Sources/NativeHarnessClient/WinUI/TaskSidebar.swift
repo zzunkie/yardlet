@@ -464,6 +464,7 @@ final class TaskSidebar {
         magnifier.verticalAlignment = .center
         magnifier.isHitTestVisible = false
         row.children.append(magnifier)
+        SearchRow.offerClear(of: search, in: row)
         try? Grid.setColumn(groupingButton.view, 1)
         row.children.append(groupingButton.view)
         return row
