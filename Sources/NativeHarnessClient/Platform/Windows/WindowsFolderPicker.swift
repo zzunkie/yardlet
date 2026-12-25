@@ -8,9 +8,10 @@ enum WindowsFolderPicker {
     }
 
     @MainActor
-    static func chooseFile(window: UInt64, title: String, kinds: [String] = [], offersAll: Bool = false) -> URL? {
+    static func chooseFile(window: UInt64, title: String, kinds: [String] = [], offersAll: Bool = false,
+                           inDownloads: Bool = false) -> URL? {
         choose(window: window, title: title, folders: false, multiple: false,
-               filters: filters(for: kinds, offersAll: offersAll))?.first
+               filters: filters(for: kinds, offersAll: offersAll), inDownloads: inDownloads)?.first
     }
 
     @MainActor
@@ -71,6 +72,16 @@ enum WindowsFolderPicker {
         if !specs.isEmpty { specs.withUnsafeBufferPointer(body) }
     }
 
+    private static func downloads() -> UnsafeMutablePointer<IShellItem>? {
+        var folderID = GUID(Data1: 0x374D_E290, Data2: 0x123F, Data3: 0x4565,
+                            Data4: (0x91, 0x64, 0x39, 0xC4, 0x92, 0x5E, 0x46, 0x7B))
+        var interfaceID = GUID(Data1: 0x4382_6D1E, Data2: 0xE718, Data3: 0x42EE,
+                               Data4: (0xBC, 0x55, 0xA1, 0xE2, 0x61, 0xC3, 0x7B, 0xFE))
+        var found: UnsafeMutableRawPointer?
+        guard SHGetKnownFolderItem(&folderID, KF_FLAG_DEFAULT, nil, &interfaceID, &found) >= 0 else { return nil }
+        return found?.assumingMemoryBound(to: IShellItem.self)
+    }
+
     private static func path(of item: UnsafeMutablePointer<IShellItem>) -> String? {
         var path: PWSTR?
         guard item.pointee.lpVtbl.pointee.GetDisplayName(item, SIGDN_FILESYSPATH, &path) >= 0, let path else { return nil }
@@ -79,7 +90,8 @@ enum WindowsFolderPicker {
     }
 
     @MainActor
-    private static func choose(window: UInt64, title: String, folders: Bool, multiple: Bool, filters: [Filter] = []) -> [URL]? {
+    private static func choose(window: UInt64, title: String, folders: Bool, multiple: Bool, filters: [Filter] = [],
+                               inDownloads: Bool = false) -> [URL]? {
         var classID = GUID(Data1: 0xDC1C_5A9C, Data2: 0xE88A, Data3: 0x4DDE,
                            Data4: (0xA5, 0xA1, 0x60, 0xF8, 0x2A, 0x20, 0xAE, 0xF7))
         var interfaceID = GUID(Data1: 0xD57C_7288, Data2: 0xD4AD, Data3: 0x4768,
@@ -98,6 +110,10 @@ enum WindowsFolderPicker {
         _ = calls.SetOptions(dialog, options)
         title.withCString(encodedAs: UTF16.self) { _ = calls.SetTitle(dialog, $0) }
         withSpecs(of: filters) { _ = calls.SetFileTypes(dialog, UINT($0.count), $0.baseAddress) }
+        if inDownloads, let folder = downloads() {
+            _ = calls.SetFolder(dialog, folder)
+            _ = folder.pointee.lpVtbl.pointee.Release(folder)
+        }
         guard calls.Show(dialog, HWND(bitPattern: UInt(window))) >= 0 else { return nil }
 
         var results: UnsafeMutablePointer<IShellItemArray>?
