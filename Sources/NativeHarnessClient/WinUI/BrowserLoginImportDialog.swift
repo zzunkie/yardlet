@@ -97,6 +97,11 @@ final class BrowserLoginImportDialog {
         }
         let searchRow = SearchRow.style(search, words: L10n.string("Search sites"))
         search.textChanged.addHandler { [weak self] _, _ in self?.drawSites() }
+        search.keyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .escape, !self.search.text.isEmpty else { return }
+            args.handled = true
+            self.search.text = ""
+        }
         list.borderBrush = WindowsTheme.separator.brush
         list.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         list.cornerRadius = ConversationStyle.corners(6)
