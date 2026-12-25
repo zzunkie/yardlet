@@ -14,8 +14,7 @@ extension AppModelRemoteBridge {
             self.projectID = projectID
             self.root = root
             definition = AppModelRemoteBridge.scheduleDefinition(schedule, projectID: projectID, root: root)
-            name = AppModelRemoteBridge.scheduleText(RemoteText.capped(schedule.name, RemoteText.titleLimit).text, root: root,
-                                                     isEditable: true)
+            name = AppModelRemoteBridge.scheduleText(RemoteText.capped(schedule.name, RemoteText.titleLimit).text, root: root)
         }
 
         func masks(_ schedule: ScheduledTask, projectID: UUID?, root: URL?) -> Bool {
@@ -72,10 +71,9 @@ extension AppModelRemoteBridge {
         sharedProjectID(destination, model: model).flatMap { model.projects.project(id: $0)?.primaryRoot }
     }
 
-    nonisolated static func scheduleText(_ text: String, root: URL?, isEditable: Bool = false) -> String {
+    nonisolated static func scheduleText(_ text: String, root: URL?) -> String {
         var result = RemoteSummary.masked(text)
-        let hidden = isEditable ? absolutePath : absolutePathHere
-        for match in hidden.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
+        for match in absolutePath.matches(in: result, range: NSRange(result.startIndex..., in: result)).reversed() {
             guard let range = Range(match.range, in: result) else { continue }
             let path = String(result[range])
             if let root, PathRules.current.isInside(URL(filePath: path).standardizedFileURL, folder: root.standardizedFileURL) {
@@ -86,8 +84,7 @@ extension AppModelRemoteBridge {
         return result
     }
 
-    nonisolated private static let absolutePath = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9:/])(?:/|~/)[^\s\"'<>]+"#)
-    nonisolated private static let absolutePathHere = paths(startingWith: #"(?<![A-Za-z0-9:/])(?:/|~/)"#, without: #"\s"'<>"#)
+    nonisolated private static let absolutePath = paths(startingWith: #"(?<![A-Za-z0-9:/])(?:/|~/)"#, without: #"\s"'<>"#)
 
     nonisolated static func paths(startingWith start: String, without end: String) -> NSRegularExpression {
         let onAPC = #"|(?<![A-Za-z0-9])[A-Za-z]:[\\/]|(?<![A-Za-z0-9\\])\\\\"#
@@ -95,14 +92,14 @@ extension AppModelRemoteBridge {
     }
 
     nonisolated static func editableText(_ text: String, root: URL?) -> RemoteHiddenText {
-        RemoteHiddenText(text, masked: scheduleText(text, root: root, isEditable: true))
+        RemoteHiddenText(text, masked: scheduleText(text, root: root))
     }
 
     nonisolated private static func kept(_ text: String?, for supplied: String, root: URL?) -> String? {
         guard let text else { return supplied }
         let hidden = editableText(text, root: root)
         guard let restored = hidden.restored(supplied),
-              !hidden.isShown(in: scheduleText(restored, root: root, isEditable: true), beyond: supplied) else { return nil }
+              !hidden.isShown(in: scheduleText(restored, root: root), beyond: supplied) else { return nil }
         return restored
     }
 

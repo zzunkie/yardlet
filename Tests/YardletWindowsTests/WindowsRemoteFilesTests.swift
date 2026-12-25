@@ -459,9 +459,6 @@ final class WindowsRemoteFilesTests: XCTestCase {
         XCTAssertEqual(text(#"No C:\Users\dana\a.txt here"#), "No ••• here")
         XCTAssertEqual(text(#"C:/Users/dana/a.txt \\nas\team\a.txt /c/Users/dana ~/a.txt"#), "••• ••• ••• •••")
         XCTAssertEqual(text(#"C:\work\shop\out\a.txt and https://example.com/a"#), #"C:\work\shop\out\a.txt and https://example.com/a"#)
-        let written = #"Read C:\reports\sales.xlsx"#
-        XCTAssertEqual(AppModelRemoteBridge.scheduleText(written, root: root, isEditable: true), written,
-                       "A device sends the instructions back when it saves them")
     }
 
     @MainActor

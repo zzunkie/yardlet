@@ -16,6 +16,14 @@ final class WindowsHiddenTextTests: XCTestCase {
         XCTAssertNil(one.restored("Read •••2"))
     }
 
+    func testAPathOfThisPCIsHiddenAndKept() {
+        let written = #"Read C:\Users\dana\notes.md and C:\work\shop\a.txt, then write D:/out/b.txt"#
+        let text = hidden(written)
+        XCTAssertEqual(text.shown, #"Read •••1 and C:\work\shop\a.txt, then write •••2"#)
+        XCTAssertEqual(text.restored(text.shown), written)
+        XCTAssertEqual(text.restored("Write •••2 only"), "Write D:/out/b.txt only")
+    }
+
     func testMovedAndDeletedPartsKeepTheirMeaning() {
         let written = #"1. copy ~/in.csv to ~/out.csv 2. delete ~/in.csv with password="a b""#
         let several = hidden(written)
@@ -41,7 +49,7 @@ final class WindowsHiddenTextTests: XCTestCase {
         let several = hidden(#"copy /srv/in.csv with password="a b""#)
         XCTAssertEqual(several.shown, "copy •••1 with password=•••2")
         func isShown(_ supplied: String) throws -> Bool {
-            let masked = AppModelRemoteBridge.scheduleText(try XCTUnwrap(several.restored(supplied)), root: nil, isEditable: true)
+            let masked = AppModelRemoteBridge.scheduleText(try XCTUnwrap(several.restored(supplied)), root: nil)
             return several.isShown(in: masked, beyond: supplied)
         }
         XCTAssertFalse(try isShown(several.shown))
