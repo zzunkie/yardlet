@@ -53,9 +53,9 @@ final class RemoteRailFeed: RailSource {
                 self.readSoon()
             }
         }
-        if let outputsOf, outputsOf != outputsReadFor {
+        if outputsOf != outputsReadFor {
             outputsReadFor = outputsOf
-            model.files.loadOutputs(taskID)
+            if outputsOf != nil { model.files.loadOutputs(taskID) }
         }
         guard let reading else { return }
         onRead(reading)

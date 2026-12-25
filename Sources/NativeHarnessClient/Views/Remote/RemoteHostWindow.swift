@@ -1211,7 +1211,7 @@ struct RemoteTaskView: View {
         .environment(\.openURL, OpenURLAction(handler: openLink))
         .quickLookPreview($preview)
         .task(id: outputsMoment) {
-            if model.offersTaskFiles { model.files.loadOutputs(conversation.taskID) }
+            if !outputsMoment.isEmpty { model.files.loadOutputs(conversation.taskID) }
         }
     }
 
@@ -1638,7 +1638,7 @@ struct RemoteTaskView: View {
     }
 
     private var outputsMoment: String {
-        guard let task else { return "" }
+        guard model.offersTaskFiles, model.isConnected, let task else { return "" }
         return "\(task.attention.rawValue)-\(task.running)-\(task.running ? 0 : task.lastActivityAt)"
     }
 
