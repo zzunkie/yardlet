@@ -8,7 +8,7 @@ final class CommandOutputBox {
     private var showsAll = false
 
     private struct Parts {
-        let words: TextBlock
+        let words: OutputPieces
         let scroller: ScrollViewer
         let more: HyperlinkButton
         let title: TextBlock
@@ -29,9 +29,7 @@ final class CommandOutputBox {
     }
 
     func makeView(copying command: String?) -> UIElement {
-        let words = ConversationWorkLines.outputWords("")
-        let scroller = ScrollViewer()
-        scroller.content = words
+        let words = OutputPieces(), scroller = words.makeView()
         let title = ConversationStyle.text("", size: ConversationStyle.captionSize, selectable: false, wraps: false)
         title.foreground = WindowsTheme.accentText.brush
         let more = HyperlinkButton()
@@ -60,7 +58,7 @@ final class CommandOutputBox {
         let offersMore = window.isTruncated && item.phase != .running
         let showsAll = showsAll && offersMore
         let text = showsAll ? output : window.text
-        if parts.words.text != text { parts.words.text = text }
+        parts.words.show(text)
         parts.scroller.maxHeight = showsAll ? ConversationWorkLines.outputHeight : .infinity
         parts.more.visibility = offersMore ? .visible : .collapsed
         guard offersMore else { return }

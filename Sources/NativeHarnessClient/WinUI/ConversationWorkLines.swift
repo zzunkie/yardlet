@@ -424,9 +424,10 @@ enum ConversationWorkLines {
     static let outputHeight: Double = 280
 
     static func outputBox(_ text: String) -> UIElement {
-        let scroller = ScrollViewer()
+        let pieces = OutputPieces()
+        pieces.show(text)
+        let scroller = pieces.makeView()
         scroller.maxHeight = outputHeight
-        scroller.content = outputWords(text)
         return outputFrame(scroller)
     }
 
