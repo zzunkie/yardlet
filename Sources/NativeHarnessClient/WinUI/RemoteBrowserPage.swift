@@ -384,7 +384,12 @@ extension RemoteBrowserPage {
         let words = typing.composing(in: input.text)
         composingText.text = words
         composing.visibility = words.isEmpty ? .collapsed : .visible
-        composing.margin = Thickness(left: spot.x, top: spot.y + 12, right: 0, bottom: 0)
+        var left = spot.x
+        if !words.isEmpty {
+            try? composing.measure(Size(width: .infinity, height: .infinity))
+            left = min(left, max(0, view.actualWidth - Double(composing.desiredSize.width) + composing.margin.left))
+        }
+        composing.margin = Thickness(left: left, top: spot.y + 12, right: 0, bottom: 0)
         guard typing.composition == nil, !input.text.isEmpty else { return }
         Task { [weak self] in
             guard let self, self.typing.composition == nil, !self.input.text.isEmpty else { return }
