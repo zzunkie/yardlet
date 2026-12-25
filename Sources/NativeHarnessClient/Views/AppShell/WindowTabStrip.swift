@@ -56,8 +56,7 @@ struct WindowTabStrip<SelectedTitle: View>: View {
     @ViewBuilder let selectedTitle: () -> SelectedTitle
 
     @Environment(\.windowDrag) private var drag
-    @State private var tabFrames: [WindowItem: CGRect] = [:]
-    @State private var stripFrame: CGRect = .zero
+    @State private var frames = WindowStripFrames<WindowItem>()
     @State private var systemDropIndex: Int?
     @State private var token = UUID()
 
@@ -83,11 +82,11 @@ struct WindowTabStrip<SelectedTitle: View>: View {
                                 selectedTitle: selectedTitle
                             )
                             .frame(width: width)
-                            .offset(x: slide(index, width: (tabFrames[draggedItem ?? tab.id]?.width ?? width)
+                            .offset(x: slide(index, width: (frames.frame(of: draggedItem ?? tab.id)?.width ?? width)
                                                 + WindowTabMetrics.spacing))
                             .zIndex(draggedIndex == index ? 2 : (isSelected ? 1 : 0))
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                                if tabFrames[tab.id] != frame { tabFrames[tab.id] = frame }
+                                if frames.place(tab.id, at: frame) { register() }
                             }
                             .overlay(alignment: .leading) {
                                 if insertionIndex == index { TabInsertionMark().offset(x: -WindowTabMetrics.spacing - 1) }
@@ -108,24 +107,22 @@ struct WindowTabStrip<SelectedTitle: View>: View {
             .frame(maxWidth: WindowTabMetrics.idealWidth(count: tabs.count - tabs.filter(\.isPinned).count)
                        + CGFloat(tabs.filter(\.isPinned).count) * WindowTabMetrics.pinnedWidth)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                if stripFrame != frame { stripFrame = frame }
+                if frames.placeStrip(at: frame) { register() }
             }
             .onDrop(of: [.yardletTaskReference], delegate: TaskDropOnStrip(
-                strip: { stripFrame }, tabs: { orderedFrames }, index: $systemDropIndex,
+                strip: { frames.strip }, tabs: { orderedFrames }, index: $systemDropIndex,
                 onDrop: { id, index in onOpenTask(id, tabs.indices.contains(index) ? tabs[index].id : nil) }))
             ParityHeaderButton(systemName: "plus", help: L10n.string("New Tab"), shortcut: MacShortcut.newTab.binding,
                                action: onNewTab)
                 .padding(.top, WindowTabMetrics.barHeight - WindowTabMetrics.tabHeight)
         }
-        .onChange(of: stripFrame, initial: true) { register() }
-        .onChange(of: tabFrames, initial: true) { register() }
-        .onChange(of: tabs.map(\.id)) { register() }
+        .onChange(of: tabs.map(\.id), initial: true) { register() }
         .onDisappear { drag?.removeWindowTabs(token: token) }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L10n.string("Tabs"))
     }
 
-    private var orderedFrames: [CGRect] { tabs.compactMap { tabFrames[$0.id] } }
+    private var orderedFrames: [CGRect] { frames.frames(of: tabs.map(\.id)) }
 
     private func menu(for index: Int) -> WindowTabMenu {
         let tab = tabs[index]
@@ -144,10 +141,8 @@ struct WindowTabStrip<SelectedTitle: View>: View {
     }
 
     private func register() {
-        let frames = orderedFrames
-        guard frames.count == tabs.count else { return }
-        drag?.setWindowTabs(WindowDropGeometry.Strip(frame: stripFrame, tabs: frames, ids: tabs.map { AnyHashable($0.id) }),
-                            token: token)
+        guard let strip = frames.dropStrip(listing: tabs.map(\.id)) else { return }
+        drag?.setWindowTabs(strip, token: token)
     }
 
     private var draggedItem: WindowItem? {

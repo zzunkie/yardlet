@@ -91,6 +91,34 @@ struct WindowDropGeometry {
 }
 
 @MainActor
+final class WindowStripFrames<Tab: Hashable> {
+    private(set) var strip: CGRect = .zero
+    private var tabs: [Tab: CGRect] = [:]
+
+    func placeStrip(at frame: CGRect) -> Bool {
+        guard strip != frame else { return false }
+        strip = frame
+        return true
+    }
+
+    func place(_ tab: Tab, at frame: CGRect) -> Bool {
+        guard tabs[tab] != frame else { return false }
+        tabs[tab] = frame
+        return true
+    }
+
+    func frame(of tab: Tab) -> CGRect? { tabs[tab] }
+
+    func frames(of listed: [Tab]) -> [CGRect] { listed.compactMap { tabs[$0] } }
+
+    func dropStrip(listing listed: [Tab]) -> WindowDropGeometry.Strip? {
+        let placed = frames(of: listed)
+        guard placed.count == listed.count else { return nil }
+        return WindowDropGeometry.Strip(frame: strip, tabs: placed, ids: listed.map { AnyHashable($0) })
+    }
+}
+
+@MainActor
 @Observable
 final class WindowDragState {
     private(set) var subject: WindowDragSubject?

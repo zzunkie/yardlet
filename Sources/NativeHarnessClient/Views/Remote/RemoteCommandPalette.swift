@@ -38,13 +38,13 @@ struct RemoteCommandPalette {
                 subtitle: L10n.string("Review, browser, files and side chat beside the conversation."),
                 systemName: TaskPanelSymbol.sidePanel, shortcut: MacShortcut.toggleSidePanel.binding,
                 action: commands.toggleSidePanel))
-            if model.offersTerminals {
+            if let toggleTerminal = commands.toggleTerminal {
                 items.append(CommandPaletteItem(
                     id: "toggle-terminal", title: TaskCommandTitle.terminal(isShown: panels.showsTerminal),
                     subtitle: L10n.string(TerminalLocation.current() == .right ? "A shell in the task's folder in the side panel."
                                                                                : "A shell in the task's folder below the conversation."),
                     systemName: TaskPanelSymbol.terminal, shortcut: MacShortcut.toggleTerminal.binding,
-                    action: commands.toggleTerminal))
+                    action: toggleTerminal))
             }
         }
         if let showArchivedTasks = commands.showArchivedTasks {

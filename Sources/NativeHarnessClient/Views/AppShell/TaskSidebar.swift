@@ -367,10 +367,7 @@ struct TaskSidebar: View {
                     let target = ids.contains(navigationSelection) ? navigationSelection : ids.first
                     if let target { proxy.scrollTo(target) }
                 }
-                .onChange(of: layout, initial: true) { _, layout in
-                    nesting.layout = layout
-                    nesting.nest = onNest ?? { _, _ in }
-                }
+                .background(SidebarNestingFeed(nesting: nesting, layout: layout, nest: onNest ?? { _, _ in }))
             }
 
             Rectangle().fill(ParityTheme.separator).frame(height: 1)
@@ -1791,7 +1788,6 @@ private struct TaskRow<Options: View>: View {
     @Environment(\.sidebarHoverCard) private var hoverCard
     @Environment(\.sidebarListOrigin) private var listOrigin
     @Environment(\.scrollHoverRest) private var listScroll
-    @State private var place = SidebarRowPlace()
 
     private static var ignoresHover: Bool {
 #if DEBUG
@@ -1948,25 +1944,14 @@ private struct TaskRow<Options: View>: View {
                     .allowsHitTesting(false)
             }
         }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(SidebarListOrigin.contentSpace)) } action: { frame in
-#if DEBUG
-            ViewBodyCensus.note(.sidebarRowPlaced)
-#endif
-            place.frame = frame
-            if isHovering { hoverCard?.rowMoved(session.id, to: frameInWindow) }
-        }
-        .onContinuousHover(coordinateSpace: .local) { phase in
-            guard let hoverCard, !Self.ignoresHover else { return }
-            switch phase {
-            case let .active(location):
-                guard listScroll?.isScrolling != true else { return }
-                let frame = frameInWindow
-                hoverCard.rowHovered(hoverContent, frame: frame,
-                                     atEnd: location.x >= frame.width - SidebarHoverCardMetrics.immediateWidth)
-            case .ended:
-                hoverCard.rowLeft(session.id)
-            }
-        }
+        .modifier(SidebarPointedRow(
+            takesPointer: { hoverCard != nil && !Self.ignoresHover && listScroll?.isScrolling != true },
+            onPoint: { location, frame in
+                hoverCard?.rowHovered(hoverContent, frame: inWindow(frame),
+                                      atEnd: location.x >= frame.width - SidebarHoverCardMetrics.immediateWidth)
+            },
+            onMove: { hoverCard?.rowMoved(session.id, to: inWindow($0)) },
+            onLeave: { hoverCard?.rowLeft(session.id) }))
         .onChange(of: hoverContent) { _, content in hoverCard?.rowChanged(content) }
         .onDisappear { hoverCard?.rowLeft(session.id) }
         .onRestingHover { hovering in
@@ -2006,13 +1991,72 @@ private struct TaskRow<Options: View>: View {
         .accessibilityHidden(true)
     }
 
-    private var frameInWindow: CGRect {
-        listOrigin?.inWindow(place.frame) ?? place.frame
+    private func inWindow(_ frame: CGRect) -> CGRect {
+        listOrigin?.inWindow(frame) ?? frame
     }
 }
 
-private final class SidebarRowPlace {
-    var frame: CGRect = .zero
+struct SidebarPointedRow: ViewModifier {
+    let takesPointer: () -> Bool
+    let onPoint: (_ location: CGPoint, _ frame: CGRect) -> Void
+    let onMove: (CGRect) -> Void
+    let onLeave: () -> Void
+    @State private var isPointed = false
+    @State private var place = Place()
+
+    private final class Place {
+        var frame: CGRect?
+        var unplacedPointer: CGPoint?
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect?.self) { [isPointed] geometry in
+                isPointed ? geometry.frame(in: .named(SidebarListOrigin.contentSpace)) : nil
+            } action: { frame in
+                placed(at: frame)
+            }
+            .onContinuousHover(coordinateSpace: .local) { phase in
+                switch phase {
+                case let .active(location): point(at: location)
+                case .ended: leave()
+                }
+            }
+            .onDisappear {
+                place.unplacedPointer = nil
+                if isPointed { isPointed = false }
+            }
+    }
+
+    private func placed(at frame: CGRect?) {
+#if DEBUG
+        ViewBodyCensus.note(.sidebarRowPlaced)
+#endif
+        place.frame = frame
+        guard let frame else { return }
+        if let location = place.unplacedPointer {
+            place.unplacedPointer = nil
+            onPoint(location, frame)
+        } else {
+            onMove(frame)
+        }
+    }
+
+    private func point(at location: CGPoint) {
+        guard takesPointer() else { return }
+        if !isPointed { isPointed = true }
+        if let frame = place.frame {
+            onPoint(location, frame)
+        } else {
+            place.unplacedPointer = location
+        }
+    }
+
+    private func leave() {
+        place.unplacedPointer = nil
+        if isPointed { isPointed = false }
+        onLeave()
+    }
 }
 
 @MainActor
