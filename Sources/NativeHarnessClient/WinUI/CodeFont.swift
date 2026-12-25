@@ -12,12 +12,18 @@ final class CodeFont {
         let changed: @MainActor () -> Void
     }
 
+    private static let settling: Swift.Duration = .milliseconds(500)
     private(set) var value = WindowsCodeFont.current()
     private var characterShare: Double?
     private var followers: [Follower] = []
     private var changes: (any NSObjectProtocol)?
+    private let settings = UWP.UISettings()
+    private var measuring: Task<Void, Never>?
 
     private init() {
+        settings.textScaleFactorChanged.addHandler { @Sendable _, _ in
+            Task { @MainActor in CodeFont.shared.textSizeChanged() }
+        }
         changes = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: UserDefaults.yardlet, queue: nil
         ) { _ in
@@ -69,8 +75,22 @@ final class CodeFont {
         let next = WindowsCodeFont.current()
         guard next != value else { return }
         value = next
-        characterShare = nil
         QAEventLog.shared.write("code font: \(next.name.isEmpty ? "system" : next.name) \(next.points)")
+        tellFollowers()
+    }
+
+    private func textSizeChanged() {
+        measuring?.cancel()
+        measuring = Task {
+            try? await Task.sleep(for: Self.settling)
+            guard !Task.isCancelled else { return }
+            QAEventLog.shared.write("code font: measured again for a text size of \(Int((settings.textScaleFactor * 100).rounded()))%")
+            tellFollowers()
+        }
+    }
+
+    private func tellFollowers() {
+        characterShare = nil
         followers.removeAll { $0.owner == nil }
         for follower in followers { follower.changed() }
     }
