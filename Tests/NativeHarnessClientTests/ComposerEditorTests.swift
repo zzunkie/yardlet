@@ -277,12 +277,12 @@ final class ComposerEditorTests: XCTestCase {
     }
 
     private func press(_ characters: String, keyCode: UInt16, modifiers: NSEvent.ModifierFlags = [],
-                       in mounted: Mounted, until isDone: () -> Bool = { true },
+                       isRepeat: Bool = false, in mounted: Mounted, until isDone: () -> Bool = { true },
                        file: StaticString = #filePath, line: UInt = #line) throws {
         let event = try XCTUnwrap(NSEvent.keyEvent(
             with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
             windowNumber: mounted.window.windowNumber, context: nil, characters: characters,
-            charactersIgnoringModifiers: characters, isARepeat: false, keyCode: keyCode))
+            charactersIgnoringModifiers: characters, isARepeat: isRepeat, keyCode: keyCode))
         mounted.window.sendEvent(event)
         mounted.host.settle(until: { mounted.fieldShowsDraft && isDone() }, file: file, line: line)
     }
@@ -668,6 +668,27 @@ final class ComposerEditorTests: XCTestCase {
             XCTAssertEqual(probe.followUps, ["queue: Then update the README"], "⇧⌘Return sends the other way (\(keys))")
             mounted.host.close()
         }
+    }
+
+    func testAHeldReturnOrEscapeActsOnce() throws {
+        let probe = FollowUpProbe()
+        let mounted = try mount(followUpComposer(.claudeCode, probe, preferred: .steer), editing: probe.draft)
+        try type("Use Python", into: mounted)
+        try press("\r", keyCode: 36, in: mounted, until: { probe.sent.count == 1 })
+        probe.waitsForApproval = true
+        for _ in 0..<3 { try press("\r", keyCode: 36, isRepeat: true, in: mounted) }
+        XCTAssertEqual(probe.approvals, [], "The press that sent a message doesn't allow what comes after it")
+        try press("\r", keyCode: 36, in: mounted, until: { probe.approvals == [true] })
+        for _ in 0..<3 { try press("\r", keyCode: 36, isRepeat: true, in: mounted) }
+        XCTAssertEqual(probe.approvals, [true])
+        try press("\u{1b}", keyCode: 53, in: mounted, until: { probe.approvals == [true, false] })
+        for _ in 0..<3 { try press("\u{1b}", keyCode: 53, isRepeat: true, in: mounted) }
+        XCTAssertEqual(probe.approvals, [true, false])
+        XCTAssertEqual(probe.sent + probe.followUps, ["Use Python"])
+
+        try press("\r", keyCode: 36, modifiers: .shift, in: mounted, until: { probe.draft.text == "\n" })
+        try press("\r", keyCode: 36, modifiers: .shift, isRepeat: true, in: mounted, until: { probe.draft.text == "\n\n" })
+        XCTAssertEqual(probe.draft.text, "\n\n", "A held Shift-Return still adds lines")
     }
 
     func testWithQueueingSetCommandReturnSendsNowAndWithoutATurnItIsReturn() throws {
