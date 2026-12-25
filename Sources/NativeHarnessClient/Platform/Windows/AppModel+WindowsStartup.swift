@@ -59,6 +59,7 @@ extension AppModel {
     func finishSavesBeforeQuit() {
         StateFileWriter.shared.finish()
         sessionTools.keptRunWriter.finish()
+        connectorCenter?.finishSaving()
         preferences.synchronize()
     }
 }

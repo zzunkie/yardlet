@@ -97,9 +97,9 @@ struct FileConnectorRepository: ConnectorRepository {
     let fileURL: URL
     private let writer: Writer
 
-    nonisolated init(fileURL: URL) {
+    nonisolated init(fileURL: URL, retryDelay: TimeInterval? = StateFileWriter.usualRetryDelay) {
         self.fileURL = fileURL
-        writer = Writer(fileURL: fileURL)
+        writer = Writer(fileURL: fileURL, retryDelay: retryDelay)
     }
 
     static func live(homeURL: URL = FileManager.default.homeDirectoryForCurrentUser) -> FileConnectorRepository {
@@ -194,7 +194,11 @@ struct FileConnectorRepository: ConnectorRepository {
         private let fileURL: URL
         private let queue = DispatchQueue(label: "yardlet.connectors.file", qos: .utility)
         private let lock = NSLock()
+        private let retryDelay: TimeInterval?
         private var changes: [Change] = []
+        private var willWrite = false
+        private var failures = 0
+        private var willRetry = false
         private var hook: (@MainActor (Bool) -> Void)?
         private var known: (data: Data, snapshot: Snapshot)?
         private let encoder: JSONEncoder = {
@@ -204,8 +208,9 @@ struct FileConnectorRepository: ConnectorRepository {
             return encoder
         }()
 
-        init(fileURL: URL) {
+        init(fileURL: URL, retryDelay: TimeInterval?) {
             self.fileURL = fileURL
+            self.retryDelay = retryDelay
         }
 
         var onKept: (@MainActor (Bool) -> Void)? {
@@ -216,29 +221,51 @@ struct FileConnectorRepository: ConnectorRepository {
         func update(_ change: @escaping Change) {
             let starts = lock.withLock {
                 changes.append(change)
-                return changes.count == 1
+                defer { willWrite = true }
+                return !willWrite
             }
             if starts { queue.async { self.write() } }
         }
 
         func finish() {
-            queue.sync {}
+            queue.sync { write() }
         }
+
+        private enum Outcome { case written, unwritten, unread, damaged }
 
         private func write() {
-            let (changes, report) = lock.withLock {
-                defer { changes = [] }
+            let (waiting, report) = lock.withLock {
+                willWrite = false
                 return (changes, hook)
             }
-            let saved = write(changes)
-            if let report { Task { @MainActor in report(saved) } }
+            guard !waiting.isEmpty else { return }
+            let outcome = write(waiting)
+            if outcome == .written || outcome == .damaged {
+                lock.withLock { changes.removeFirst(waiting.count) }
+                failures = 0
+            } else {
+                writeLater()
+            }
+            let isRead = outcome == .written || outcome == .unwritten
+            if let report { Task { @MainActor in report(isRead) } }
         }
 
-        private func write(_ changes: [Change]) -> Bool {
+        private func writeLater() {
+            guard let retryDelay, !willRetry else { return }
+            willRetry = true
+            let delay = min(retryDelay * pow(2, Double(failures)), StateFileWriter.longestRetryDelay)
+            failures += 1
+            queue.asyncAfter(deadline: .now() + delay) {
+                self.willRetry = false
+                self.write()
+            }
+        }
+
+        private func write(_ changes: [Change]) -> Outcome {
             let data: Data?
             var next: Snapshot
+            do { data = try FileConnectorRepository.contents(of: fileURL) } catch { return .unread }
             do {
-                data = try FileConnectorRepository.contents(of: fileURL)
                 next = if let data, let known, known.data == data {
                     known.snapshot
                 } else if let data {
@@ -247,15 +274,15 @@ struct FileConnectorRepository: ConnectorRepository {
                     Snapshot(connectors: [])
                 }
             } catch {
-                return false
+                return .damaged
             }
             for change in changes { change(&next) }
-            guard let encoded = try? encoder.encode(next) else { return true }
+            guard let encoded = try? encoder.encode(next) else { return .written }
             var saved = true
             if encoded != data { saved = (try? StateFile.write(encoded, to: fileURL, isPrivate: true)) != nil }
             StateFile.report(fileURL, saved: saved)
-            if saved { known = (encoded, next) } else if let data { known = (data, next) }
-            return true
+            if saved { known = (encoded, next) }
+            return saved ? .written : .unwritten
         }
     }
 }

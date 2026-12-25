@@ -189,6 +189,36 @@ final class WindowsLockedFileTests: XCTestCase {
         XCTAssertEqual(names, [])
     }
 
+    @MainActor
+    func testAConnectorChangeWaitsUntilItsFileIsFree() throws {
+        let file = folder.appending(path: "connectors.json")
+        func record(_ name: String) throws -> ConnectorRecord {
+            ConnectorRecord(name: name, slug: name, serverURL: try XCTUnwrap(URL(string: "https://example.test/\(name)")),
+                            authorization: .oauth, status: .connected)
+        }
+        let first = try record("first"), second = try record("second")
+        for sharing in [Int32(0), FILE_SHARE_READ] {
+            try? FileManager.default.removeItem(at: file)
+            let repository = FileConnectorRepository(fileURL: file, retryDelay: 60)
+            repository.save([first])
+            repository.saveGoogleAppClientID("client")
+            repository.finishSaving()
+            let holder = try hold(file, sharing: sharing)
+            repository.save([first, second])
+            repository.finishSaving()
+            CloseHandle(holder.handle)
+            repository.finishSaving()
+            XCTAssertEqual(repository.load().map(\.name), ["first", "second"])
+            XCTAssertEqual(repository.loadGoogleAppClientID(), "client")
+        }
+        let repository = FileConnectorRepository(fileURL: file, retryDelay: 0.1)
+        let holder = try hold(file, sharing: FILE_SHARE_READ)
+        repository.save([second])
+        repository.finishSaving()
+        CloseHandle(holder.handle)
+        XCTAssertTrue(waits { repository.load().map(\.name) == ["second"] })
+    }
+
     func testALogThatIsBeingReadIsNotStartedAnew() throws {
         let log = try file("tasks.log", "하나\n")
         try hold(log).letGo(after: 0.1)
