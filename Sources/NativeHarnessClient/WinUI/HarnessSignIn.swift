@@ -11,6 +11,7 @@ final class HarnessSignIn {
         case console
         case signedIn
         case notSignedIn(String?)
+        case notSignedOut
 
         var isRunning: Bool { self == .browser || self == .console }
 
@@ -20,6 +21,7 @@ final class HarnessSignIn {
             case .browser: L10n.format("Finish signing in to %@ in your browser.", name)
             case .console: L10n.format("Finish signing in to %@ in the window that opened.", name)
             case let .notSignedIn(reason): reason ?? L10n.format("%@ is still not signed in.", name)
+            case .notSignedOut: L10n.string("Sign-out could not be completed")
             case .signedIn: nil
             }
         }
@@ -91,7 +93,11 @@ final class HarnessSignIn {
 
     func signOut(_ choice: AccountChoice, signsInAfter: Bool = false) {
         perform(for: choice) {
-            guard await $0.runSignOut(choice), signsInAfter else { return }
+            guard await $0.runSignOut(choice) else {
+                if ![.openCode, .pi].contains(choice.harness) { $0.phases[choice.id] = .notSignedOut }
+                return
+            }
+            guard signsInAfter else { return }
             await $0.run(choice, as: choice.connection, email: nil)
         }
     }
@@ -363,7 +369,7 @@ final class SignInRow {
         offer(reading.phase == .signedIn ? nil : reading.other)
         let name = harness.displayName
         switch reading.phase {
-        case nil:
+        case nil, .notSignedOut?:
             guard reading.isNeeded else { return draw(isShown: false) }
             draw(taskID == nil ? ProviderSignIn.neededHere(harness) : "", .start)
         case .browser?:

@@ -35,6 +35,8 @@ final class WindowsHarnessPageTests: XCTestCase {
                        L10n.format("Finish signing in to %@ in the window that opened.", name))
         XCTAssertEqual(HarnessSignIn.Phase.notSignedIn("Reason").note(for: .codex), "Reason")
         XCTAssertNil(HarnessSignIn.Phase.signedIn.note(for: .codex))
+        XCTAssertEqual(HarnessSignIn.Phase.notSignedOut.note(for: .codex), L10n.string("Sign-out could not be completed"))
+        XCTAssertFalse(HarnessSignIn.Phase.notSignedOut.isRunning)
     }
 
     func testARunOutLimitSaysWhenItRunsOutAndResets() {
