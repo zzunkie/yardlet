@@ -151,10 +151,10 @@ public enum RemoteAddressSelection {
         let handler = Unmanaged.passRetained(RemoteInterfaceChanges(changed))
         var interfaces: HANDLE?
         var addresses: HANDLE?
-        _ = NotifyIpInterfaceChange(ADDRESS_FAMILY(AF_UNSPEC), { context, _, _ in
+        _ = NotifyIpInterfaceChange(ADDRESS_FAMILY(AF_UNSPEC), { @Sendable context, _, _ in
             if let context { Unmanaged<RemoteInterfaceChanges>.fromOpaque(context).takeUnretainedValue().changed() }
         }, handler.toOpaque(), 0, &interfaces)
-        _ = NotifyUnicastIpAddressChange(ADDRESS_FAMILY(AF_UNSPEC), { context, _, _ in
+        _ = NotifyUnicastIpAddressChange(ADDRESS_FAMILY(AF_UNSPEC), { @Sendable context, _, _ in
             if let context { Unmanaged<RemoteInterfaceChanges>.fromOpaque(context).takeUnretainedValue().changed() }
         }, handler.toOpaque(), 0, &addresses)
         return {
