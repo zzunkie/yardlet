@@ -104,6 +104,21 @@ enum BrowserPanelParts {
         return covering(stack)
     }
 
+    static func missingRuntime(_ retry: @escaping @MainActor () -> Void) -> StackPanel {
+        let stack = SidePanelParts.emptyState(title: WebPageHostError.noRuntime.localizedDescription, detail: nil, glyph: "\u{E774}")
+        let buttons = ConversationStyle.row([
+            ConversationStyle.grayButton(L10n.string("Get WebView2 Runtime"), action: openRuntimePage),
+            ConversationStyle.grayButton(L10n.string("Try again"), action: retry)
+        ])
+        buttons.horizontalAlignment = .center
+        stack.children.append(buttons)
+        return stack
+    }
+
+    static func openRuntimePage() {
+        if let page = WebPageHost.runtimePage { WindowsBrowser.open(page) }
+    }
+
     static func elsewhere(_ show: @escaping @MainActor () -> Void) -> UIElement {
         let words = ConversationStyle.text(L10n.string("This page is open in another window."),
                                            size: ConversationStyle.calloutSize, tone: .secondary)

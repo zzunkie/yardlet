@@ -9,7 +9,7 @@ enum WebPageHostError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noRuntime: L10n.string("The Microsoft Edge WebView2 Runtime is missing or too old")
+        case .noRuntime: L10n.string("Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC.")
         case .noPage: L10n.string("WebView2 gave no page")
         }
     }
@@ -17,11 +17,11 @@ enum WebPageHostError: LocalizedError {
 
 @MainActor
 final class WebPageHost: BrowserHostConnection {
-    nonisolated static let installedRuntime: String? = {
-        guard let version = try? CoreWebView2Environment.getAvailableBrowserVersionString(),
-              WebPageRules.isRecentEnough(runtime: version) else { return nil }
-        return version
-    }()
+    static let runtimePage = URL(string: "https://developer.microsoft.com/microsoft-edge/webview2/")
+    nonisolated private static let runtime = InstalledRuntime {
+        try? CoreWebView2Environment.getAvailableBrowserVersionString()
+    }
+    nonisolated static var installedRuntime: String? { runtime.version }
 
     var eventHandler: ((BrowserHostEvent) -> Void)?
     let choices: WebPageSiteChoices

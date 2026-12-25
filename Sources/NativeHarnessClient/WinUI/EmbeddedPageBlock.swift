@@ -188,7 +188,7 @@ final class EmbeddedPageBlock {
     }
 
     private func showFailure(_ hasFailed: Bool) {
-        if hasFailed, failurePlace.child == nil { failurePlace.child = makeFailure?() }
+        if hasFailed, failurePlace.visibility != .visible { failurePlace.child = makeFailure?() }
         failurePlace.visibility = hasFailed ? .visible : .collapsed
     }
 
@@ -222,6 +222,7 @@ final class EmbeddedPageBlock {
 
     private static func failureCard(title: String, retry: @escaping @MainActor () -> Void,
                                     openFile: (@MainActor () -> Void)?) -> UIElement {
+        let lacksRuntime = !AppBrowser.isAvailable
         let mark = Border()
         mark.width = 28
         mark.height = 28
@@ -235,11 +236,13 @@ final class EmbeddedPageBlock {
         heading.maxLines = 2
         heading.textTrimming = .characterEllipsis
         words.children.append(heading)
-        words.children.append(ConversationStyle.text(L10n.string("Visualization unavailable on this device."),
+        words.children.append(ConversationStyle.text(lacksRuntime ? WebPageHostError.noRuntime.localizedDescription
+                                                         : L10n.string("Visualization unavailable on this device."),
                                                      size: ConversationStyle.captionSize, tone: .secondary))
         let row = Grid()
         row.columnSpacing = 10
         var columns: [UIElement] = [mark, words, link(L10n.string("Show view again"), action: retry)]
+        if lacksRuntime { columns.append(link(L10n.string("Get WebView2 Runtime"), action: BrowserPanelParts.openRuntimePage)) }
         if let openFile { columns.append(link(L10n.string("Open file"), action: openFile)) }
         for (index, element) in columns.enumerated() {
             let column = ColumnDefinition()

@@ -482,6 +482,7 @@ final class TaskSidePanel {
     }
 
     private func showPage(_ url: URL, in open: (TaskWorkspaceState) -> Bool) {
+        if !AppBrowser.isAvailable, WindowsBrowser.openLink(url) { return }
         guard let workspace = browserWorkspace, open(workspace) else {
             WindowsBrowser.openLink(url)
             return

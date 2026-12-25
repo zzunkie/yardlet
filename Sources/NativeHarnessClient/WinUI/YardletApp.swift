@@ -78,7 +78,7 @@ final class YardletApp: XamlApplication {
             PrivateFeedbackContext.installedVersion = updater?.currentVersion
             let attention = WindowsApplicationAttention()
             let model = AppModel.live(applicationAttention: attention,
-                                      browserClient: { AppBrowser.isAvailable ? AppBrowser.shared.client : nil })
+                                      browserClient: { AppBrowser.shared.client })
             XamlApplication.keyDown = { HeldKeys.ignores($0) || WebPageKeys.take($0) }
             WindowsAgentToolService.shared.attach(to: model)
             WindowsProblemReport.runtimeSelections = model.runtimeSelections

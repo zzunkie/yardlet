@@ -177,8 +177,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
 `Platform/Portable/`'s parts, the Windows app leaves that portable file out.
 
 - **Assembly.** `Platform/Windows/AppModel+Live.swift` makes the model with its stores in `%LOCALAPPDATA%\Yardlet`
-  and the browser host on WebView2 (`AppBrowser.shared`, [WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md)), or
-  none where the WebView2 Runtime is missing (`AppBrowser.isAvailable`). `WinUI/YardletApp.swift` makes it once WinUI
+  and the browser host on WebView2 (`AppBrowser.shared`, [WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md)). Where the
+  WebView2 Runtime is missing (`AppBrowser.isAvailable`), the browser's tab and settings say so and links open outside. `WinUI/YardletApp.swift` makes it once WinUI
   has started and opens `WinUI/MainWindow.swift`,
   framed as Windows 11's own apps frame their windows (`WinUI/WindowChrome.swift`): Mica behind it and a tall title
   bar of Yardlet's own that is one band with the window, as on the Mac. The sidebar and the content run to the

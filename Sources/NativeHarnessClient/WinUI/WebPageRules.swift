@@ -1,6 +1,21 @@
 import Foundation
 @preconcurrency import WebView2Core
 
+final class InstalledRuntime: @unchecked Sendable {
+    private let lock = NSLock()
+    private let look: @Sendable () -> String?
+    private var found: String?
+
+    init(look: @escaping @Sendable () -> String?) { self.look = look }
+
+    var version: String? {
+        lock.withLock {
+            if found == nil, let version = look(), WebPageRules.isRecentEnough(runtime: version) { found = version }
+            return found
+        }
+    }
+}
+
 enum WebPageRules {
     private static let refusedSchemes: Set<String> = [
         "blob", "filesystem", "ws", "wss", "chrome", "chrome-extension", "chrome-untrusted", "chrome-error",

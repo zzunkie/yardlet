@@ -13,6 +13,7 @@ final class BrowserPanel {
         case elsewhere
         case start(pages: [WorkSurfaceTab], sites: [BrowserStartPageView.Site])
         case failure(title: String, message: String, action: String)
+        case noRuntime
     }
 
     private struct Bars: Equatable {
@@ -1196,6 +1197,7 @@ extension BrowserPanel {
                                                  BrowserTabAddress.short(tab?.currentURL ?? ""), crash.errorCode),
                             action: L10n.string("Reload"))
         }
+        if errorMessage != nil, !AppBrowser.isAvailable { return .noRuntime }
         if let errorMessage {
             return .failure(title: L10n.string("Page unavailable"), message: errorMessage, action: L10n.string("Try again"))
         }
@@ -1232,6 +1234,9 @@ extension BrowserPanel {
         case let .failure(title, message, action)?:
             cover.child = BrowserPanelParts.error(title: title, message: message, action: action) { [weak self] in self?.retry() }
             log.write("browser cover: \(title)")
+        case .noRuntime?:
+            cover.child = BrowserPanelParts.covering(BrowserPanelParts.missingRuntime { [weak self] in self?.retry() })
+            log.write("browser cover: no WebView2 Runtime")
         case nil:
             cover.child = nil
             log.write("browser cover: none")

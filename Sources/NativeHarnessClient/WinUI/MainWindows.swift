@@ -191,6 +191,7 @@ final class MainWindows {
     }
 
     func receive(_ link: URL) {
+        if WindowsOutsideLink.accepts(link), !AppBrowser.isAvailable, WindowsBrowser.openElsewhere(link) { return }
         model.bringForwardFromMenuBar()
         guard WindowsOutsideLink.accepts(link) else {
             front?.receive(link)

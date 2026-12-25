@@ -1359,8 +1359,9 @@
 "Web content" = "Web content";
 "Download finished" = "Download finished";
 "Chromium could not start: %@" = "Chromium could not start: %@";
-"The Microsoft Edge WebView2 Runtime is missing or too old" = "The Microsoft Edge WebView2 Runtime is missing or too old";
 "Getting Windows ready for Yardlet. This happens once and can take a few minutes." = "Getting Windows ready for Yardlet. This happens once and can take a few minutes.";
+"Get WebView2 Runtime" = "Get WebView2 Runtime";
+"Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC." = "Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC.";
 "WebView2 gave no page" = "WebView2 gave no page";
 "Windows error %lld" = "Windows error %lld";
 "Blocked %@: only http, https, file, about and data addresses open here." = "Blocked %@: only http, https, file, about and data addresses open here.";

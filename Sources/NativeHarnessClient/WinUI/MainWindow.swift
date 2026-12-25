@@ -1013,7 +1013,10 @@ final class MainWindow {
                 guard let self, let account = center.account(thread.summary.id.accountID) else { return }
                 self.startTask(about: MailText.handoff(thread, account: account, accounts: center.accounts))
             },
-            openLink: { [model] in model.openMailLink($0, elsewhere: { WindowsBrowser.openLink($0) }) },
+            openLink: { [model] in
+                if !AppBrowser.isAvailable, WindowsBrowser.openLink($0) { return }
+                model.openMailLink($0, elsewhere: { WindowsBrowser.openLink($0) })
+            },
             openConnectors: { [weak self] in
                 self?.showSettings()
                 self?.settings?.revealConnectors(adding: false)

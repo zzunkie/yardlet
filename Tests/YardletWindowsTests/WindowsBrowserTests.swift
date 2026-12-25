@@ -22,6 +22,25 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertTrue(text.contains("\"version\": \"1.0.\(WebPageRules.oldestRuntimeBuild)."), "the WebView2 package's build")
     }
 
+    func testARuntimeInstalledLaterIsFoundWithoutARestart() {
+        final class Installed: @unchecked Sendable {
+            var version: String?
+            var looks = 0
+        }
+        let installed = Installed()
+        let runtime = InstalledRuntime {
+            installed.looks += 1
+            return installed.version
+        }
+        XCTAssertNil(runtime.version)
+        installed.version = "120.0.2210.91"
+        XCTAssertNil(runtime.version)
+        installed.version = "159.0.4402.72"
+        XCTAssertEqual(runtime.version, "159.0.4402.72")
+        XCTAssertEqual(runtime.version, "159.0.4402.72")
+        XCTAssertEqual(installed.looks, 3)
+    }
+
     func testAddressesGoToThePageAnAppOrNowhere() {
         for address in ["https://example.com", "http://localhost:3000/a", "file:///C:/a.html", "about:blank", "data:text/html,a", ""] {
             XCTAssertEqual(WebPageRules.destination(of: address), .page, address)

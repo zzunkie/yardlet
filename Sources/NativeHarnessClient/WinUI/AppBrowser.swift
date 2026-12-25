@@ -30,6 +30,7 @@ final class AppBrowser {
         let client = BrowserHostClient { [unowned self] in
             let host = try WebPageHost(folder: self.root, choices: self.choices, downloads: QABrowserCheck.folder)
             self.host = host
+            WindowsAgentToolService.shared.browserStarted()
             return host
         }
         client.onAgentActivity = { BrowserAgentUse.shared.noteUse(session: $0, tab: $1) }

@@ -1308,8 +1308,9 @@
 "Web content" = "웹 콘텐츠";
 "Download finished" = "다운로드 완료";
 "Chromium could not start: %@" = "Chromium을 시작하지 못했습니다: %@";
-"The Microsoft Edge WebView2 Runtime is missing or too old" = "Microsoft Edge WebView2 런타임이 없거나 버전이 너무 오래되었습니다";
 "Getting Windows ready for Yardlet. This happens once and can take a few minutes." = "Yardlet을 실행할 준비를 하고 있습니다. 처음 한 번만 하며 몇 분 걸릴 수 있습니다.";
+"Get WebView2 Runtime" = "WebView2 런타임 받기";
+"Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC." = "Yardlet 브라우저에는 Microsoft의 WebView2 런타임이 필요한데, 이 PC에 없거나 버전이 너무 오래되었습니다.";
 "WebView2 gave no page" = "WebView2가 페이지를 만들지 못했습니다";
 "Windows error %lld" = "Windows 오류 %lld";
 "Blocked %@: only http, https, file, about and data addresses open here." = "%@ 주소는 열지 않았습니다. http, https, file, about, data 주소만 열 수 있습니다.";

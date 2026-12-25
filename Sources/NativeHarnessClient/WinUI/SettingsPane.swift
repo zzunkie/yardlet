@@ -23,8 +23,9 @@ final class SettingsPane {
     private let cliUpdates: CLIUpdateSettings
     private let usage: TokenUsageSettings
     private let connectors: ConnectorSettings?
-    private let browser: CatalogSettingRows?
-    private let browserProfiles: BrowserProfileSettings?
+    private let browser: CatalogSettingRows
+    private let browserProfiles: BrowserProfileSettings
+    private let browserMissing = Border()
     private let instructions: YardletInstructionsSettings?
     private let remote: RemoteSettingsPane?
     private let yardletAccount: YardletAccountSettings?
@@ -66,10 +67,9 @@ final class SettingsPane {
                               windowHandle: windowHandle)
         }
         let vault = model.settingsVault
-        browser = AppBrowser.isAvailable
-            ? CatalogSettingRows(YardletSettingCatalog.rowsWithChoices(in: .browser, context: context()), log: log,
-                                 context: context) : nil
-        browserProfiles = AppBrowser.isAvailable ? BrowserProfileSettings(browser: .shared, log: log) : nil
+        browser = CatalogSettingRows(YardletSettingCatalog.rowsWithChoices(in: .browser, context: context()), log: log,
+                                     context: context)
+        browserProfiles = BrowserProfileSettings(browser: .shared, log: log)
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
         remote = service.map { RemoteSettingsPane(service: $0) }
@@ -110,7 +110,8 @@ final class SettingsPane {
     private func refresh() {
         general.refresh()
         notifications.refreshRows()
-        browser?.refresh()
+        browser.refresh()
+        if browserMissing.visibility == .visible, AppBrowser.isAvailable { showMissingBrowser() }
         accounts.refreshSwitches()
         usage.refresh()
         connectors?.refreshSwitch()
@@ -119,7 +120,7 @@ final class SettingsPane {
     static func sections(model: AppModel) -> [SettingsSection] {
         (model.remoteControl?.relayURL == nil ? [] : [.yardletAccount])
             + [.general, .appearance, .keyboardShortcuts, .notifications] + (model.yardletInstructions == nil ? [] : [.instructions])
-            + (model.connectorCenter == nil ? [] : [.connectors]) + (AppBrowser.isAvailable ? [.browser] : [])
+            + (model.connectorCenter == nil ? [] : [.connectors]) + [.browser]
             + (model.remoteControl == nil ? [] : [.remote])
             + [.accounts, .usage, .harnesses, .cliUpdates]
     }
@@ -127,7 +128,7 @@ final class SettingsPane {
     private var places: [String: FrameworkElement] {
         var places: [String: FrameworkElement] = [WindowsSettingsSearch.connectToMac: connect.view]
         for more in [general.places, appearance.places, notifications.places, instructions?.places, connectors?.places,
-                     browser?.places, browserProfiles?.places, remote?.places,
+                     browser.places, browserProfiles.places, remote?.places,
                      accounts.places, usage.places, cliUpdates.places] {
             places.merge(more ?? [:]) { first, _ in first }
         }
@@ -233,6 +234,13 @@ final class SettingsPane {
         return page
     }
 
+    private func showMissingBrowser() {
+        let isMissing = !AppBrowser.isAvailable
+        browserMissing.padding = Thickness(left: 0, top: 0, right: 0, bottom: 18)
+        browserMissing.visibility = isMissing ? .visible : .collapsed
+        browserMissing.child = isMissing ? BrowserPanelParts.missingRuntime { [weak self] in self?.showMissingBrowser() } : nil
+    }
+
     private func panel(for section: SettingsSection) -> UIElement {
         let panel = StackPanel()
         switch section {
@@ -249,8 +257,10 @@ final class SettingsPane {
         case .connectors:
             if let connectors { panel.children.append(connectors.view) }
         case .browser:
-            if let browser { panel.children.append(browser.view) }
-            if let browserProfiles { panel.children.append(browserProfiles.view) }
+            showMissingBrowser()
+            panel.children.append(browserMissing)
+            panel.children.append(browser.view)
+            panel.children.append(browserProfiles.view)
         case .instructions:
             if let instructions { panel.children.append(instructions.view) }
         case .remote:
