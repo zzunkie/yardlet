@@ -14,12 +14,16 @@ struct ClaudeSubagentTranscriptReader: Sendable {
 
     static func fileFingerprints(_ paths: [String], in session: SessionRecord) throws -> [String: String] {
         guard paths.count <= 256 else { throw HarnessAdapterError.capabilityUnavailable("Too many files to review") }
-        let roots = ([session.workspaceURL] + session.additionalRootURLs).map { $0.resolvingSymlinksInPath().standardizedFileURL }
+        let rules = PathRules.current
+        let roots = ([session.workspaceURL] + session.additionalRootURLs).map {
+            (written: $0.standardizedFileURL, real: $0.resolvingSymlinksInPath().standardizedFileURL)
+        }
         var result: [String: String] = [:]
         for path in paths {
-            let url = PathRules.current.url(for: path, in: session.workspaceURL).standardizedFileURL
-            guard let (root, relative) = roots.lazy.compactMap({ root in
-                PathRules.current.relativePath(of: url, in: root).flatMap { $0.isEmpty ? nil : (root, $0) }
+            let url = rules.url(for: path, in: session.workspaceURL).standardizedFileURL
+            guard let (root, relative) = roots.lazy.compactMap({ written, real in
+                (rules.relativePath(of: url, in: real) ?? rules.relativePath(of: url, in: written))
+                    .flatMap { $0.isEmpty ? nil : (real, $0) }
             }).first else {
                 throw HarnessAdapterError.capabilityUnavailable(L10n.string("A restore file is outside this project's folders."))
             }

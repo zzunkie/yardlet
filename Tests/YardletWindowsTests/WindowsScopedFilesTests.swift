@@ -73,6 +73,24 @@ final class WindowsScopedFilesTests: XCTestCase {
                        file.identity)
     }
 
+    func testAFileToRestoreIsFoundThroughTheFolderAsItWasChosen() throws {
+        let place = folder.appending(path: "place", directoryHint: .isDirectory)
+        let chosen = folder.appending(path: "chosen", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        try Data("a".utf8).write(to: place.appending(path: "App.swift"))
+        try Data("secret".utf8).write(to: folder.appending(path: "outside.swift"))
+        try makeLink(chosen, to: place, "/J")
+        let session = SessionRecord(harness: .claudeCode, workspaceURL: chosen,
+                                    runtimeExecutableURL: URL(filePath: #"C:\claude.exe"#), title: "")
+        let paths = [chosen, place.resolvingSymlinksInPath()].map { $0.appending(path: "App.swift").nativePath } + ["App.swift"]
+        let found = try ClaudeSubagentTranscriptReader.fileFingerprints(paths + ["gone.swift"], in: session)
+        XCTAssertEqual(paths.map { found[$0] }, Array(repeating: WorkspaceFileReplacement.digest(Data("a".utf8)), count: 3))
+        XCTAssertEqual(found["gone.swift"], "missing")
+        for path in ["../outside.swift", chosen.nativePath + #"\..\outside.swift"#, folder.nativePath + #"\outside.swift"#] {
+            XCTAssertThrowsError(try ClaudeSubagentTranscriptReader.fileFingerprints([path], in: session), path)
+        }
+    }
+
     func testAnOpenFileLetsClaudeAppendAndRemove() throws {
         let root = folder.appending(path: "projects", directoryHint: .isDirectory)
         let project = root.appending(path: "C--work-app", directoryHint: .isDirectory)
