@@ -456,9 +456,15 @@ struct RailCards {
         case "csv", "tsv", "xls", "xlsx", "numbers": "\u{E80A}"
         case "zip": "\u{F012}"
         case "html", "htm": "\u{E774}"
+        case let kind where codeKinds.contains(kind): "\u{E943}"
         default: "\u{E8A5}"
         }
     }
+
+    private static let codeKinds: Set<String> = [
+        "bash", "bat", "c", "cc", "cmd", "cpp", "cs", "css", "cxx", "go", "h", "hpp", "java", "js", "jsx", "kt", "lua", "m",
+        "mjs", "mm", "php", "pl", "ps1", "py", "rb", "rs", "scss", "sh", "sql", "swift", "ts", "tsx", "vue", "zsh"
+    ]
 
     private func changes(_ changes: SessionRailContent.Changes) -> UIElement {
         let list = Self.stack(spacing: 8)

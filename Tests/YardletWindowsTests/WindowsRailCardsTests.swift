@@ -16,6 +16,14 @@ final class WindowsRailCardsTests: XCTestCase {
         XCTAssertEqual(RailValueLimits(title: 80, detail: nil, in: -5).title, 0)
     }
 
+    @MainActor
+    func testACodeFileHasItsOwnMark() {
+        let glyph = { (name: String) in RailCards.glyph(URL(filePath: "C:/work/shop/\(name)")) }
+        XCTAssertEqual(glyph("main.swift"), glyph("Tool.PY"))
+        XCTAssertNotEqual(glyph("main.swift"), glyph("notes.txt"))
+        XCTAssertNotEqual(glyph("main.swift"), glyph("index.html"))
+    }
+
     private func reading(attached: Bool = true, status: SessionStatus = .running, stopping: Set<String> = [],
                          model: String? = nil, _ change: (inout SessionRailContent) -> Void = { _ in }) -> RailFeed.Reading {
         let folder = URL(filePath: "C:/work/shop", directoryHint: .isDirectory)
