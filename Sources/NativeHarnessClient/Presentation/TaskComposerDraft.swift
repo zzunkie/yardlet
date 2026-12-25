@@ -8,12 +8,19 @@ final class TaskComposerDraft {
         didSet {
             if !text.utf16.elementsEqual(oldValue.utf16) { savedSelection = nil }
             guard text != oldValue else { return }
+            unansweredMessageID = nil
             if !text.isEmpty { nextMessageSuggestion = nil }
             onChange?()
         }
     }
-    var hostMentions: [WorkspaceFileMatch] = []
-    var attachments: [CodexUserInput] = [] { didSet { if attachments != oldValue { onChange?() } } }
+    var hostMentions: [WorkspaceFileMatch] = [] { didSet { if hostMentions != oldValue { unansweredMessageID = nil } } }
+    var attachments: [CodexUserInput] = [] {
+        didSet {
+            guard attachments != oldValue else { return }
+            unansweredMessageID = nil
+            onChange?()
+        }
+    }
     var notice: String?
     var blockedAction: CodexComposerAction?
     var editState: ConversationEditState? { didSet { if editState != oldValue { onChange?() } } }
@@ -23,6 +30,13 @@ final class TaskComposerDraft {
     var nextMessageSuggestion: String?
     @ObservationIgnored var onChange: (() -> Void)?
     @ObservationIgnored private var savedSelection: NSRange?
+    @ObservationIgnored private var unansweredMessageID: String?
+
+    func messageID() -> String {
+        let id = unansweredMessageID ?? UUID().uuidString
+        unansweredMessageID = id
+        return id
+    }
 
     var selection: Range<String.Index>? {
         savedSelection.flatMap { Range($0, in: text) }

@@ -564,6 +564,7 @@ final class RemoteComposer {
         }
         let attachments = draft.attachments
         let hostMentions = draft.hostMentions
+        let messageID = draft.messageID()
         let message = RemoteComposerMentionIndex.message(text, mentions: hostMentions)
         let followUp = mode.flatMap { RemoteFollowUpMode(rawValue: $0.rawValue) }
         let acceptsImages = shown.acceptsImages, acceptsFiles = shown.acceptsFiles
@@ -576,7 +577,7 @@ final class RemoteComposer {
                 return
             }
             let sent = await model.perform(.sendMessage(taskID: taskID, text: message, images: parts.images,
-                                                        followUp: followUp, files: parts.files))
+                                                        followUp: followUp, files: parts.files, clientMessageID: messageID))
             self?.isSending = false
             guard sent else {
                 draft.notice = model.commandError
