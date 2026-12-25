@@ -124,6 +124,30 @@ final class WindowsMoreWindowsTests: XCTestCase {
         XCTAssertNil(DesktopWindowPlacement.saved(key, in: defaults))
     }
 
+    func testAPlaceKeptInPointsIsTurnedIntoPixelsOnce() throws {
+        let suite = "WindowsMoreWindowsTests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(Data(#"{"frame":{"x":100,"y":-20,"width":1200,"height":801},"isMaximized":true}"#.utf8), forKey: "Older")
+        let older = try XCTUnwrap(DesktopWindowPlacement.saved("Older", in: defaults))
+        let turned = older.inPixels(scale: 1.5)
+        XCTAssertEqual(turned.frame, .init(x: 150, y: -30, width: 1800, height: 1202))
+        XCTAssertTrue(turned.isMaximized)
+        turned.save("Newer", in: defaults)
+        XCTAssertEqual(DesktopWindowPlacement.saved("Newer", in: defaults)?.inPixels(scale: 1.5), turned)
+        XCTAssertEqual(turned.beside(48).inPixels(scale: 1.5).frame, .init(x: 198, y: 18, width: 1800, height: 1202))
+        XCTAssertEqual(older.inPixels(scale: 1).frame, older.frame)
+    }
+
+    func testAPairedComputersWindowKeepsItsSizeOnAScreenOfAnotherScale() {
+        let left = DesktopWindowPlacement(frame: .init(x: 150, y: -30, width: 1500, height: 1020), isMaximized: true,
+                                          countsPixels: true)
+        let kept = left.inPoints(scale: 1.5)
+        XCTAssertEqual(kept.inPixels(scale: 1).frame, .init(x: 100, y: -20, width: 1000, height: 680))
+        XCTAssertEqual(kept.inPixels(scale: 1.5), left)
+        XCTAssertEqual(kept.inPoints(scale: 2), kept)
+    }
+
     func testNewWindowHasItsOwnKey() {
         XCTAssertTrue(WindowsShortcut.all.contains(.newWindow))
         XCTAssertEqual(WindowsShortcutTable.standard.displayText(for: .newWindow), "Ctrl+Shift+N")

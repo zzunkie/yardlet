@@ -216,7 +216,8 @@ final class BrowserPanel {
         guard page.actualWidth > 0, page.actualHeight > 0 else { return .offscreenDefault }
         let scale = InterfaceScale.shared.value
         return BrowserViewport(width: (page.actualWidth * scale).rounded(.up),
-                               height: (page.actualHeight * scale).rounded(.up), scale: 1)
+                               height: (page.actualHeight * scale).rounded(.up),
+                               scale: DisplayScale.atLeastOne(Double(page.xamlRoot?.rasterizationScale ?? 1)))
     }
 
     private func open() {

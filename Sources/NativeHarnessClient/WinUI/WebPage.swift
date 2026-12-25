@@ -110,10 +110,11 @@ final class WebPage {
     var address: String { core.flatMap { try? WebViewCalls.source(of: $0) } ?? "" }
 
     var viewport: BrowserViewport {
+        let scale = DisplayScale.atLeastOne(Double(view.xamlRoot?.rasterizationScale ?? 1))
         guard !isParked, view.actualWidth > 0, view.actualHeight > 0 else {
-            return BrowserViewport(width: parkedSize.width, height: parkedSize.height, scale: 1)
+            return BrowserViewport(width: parkedSize.width, height: parkedSize.height, scale: scale)
         }
-        return BrowserViewport(width: view.actualWidth, height: view.actualHeight, scale: 1)
+        return BrowserViewport(width: view.actualWidth, height: view.actualHeight, scale: scale)
     }
 
     func park(in grid: Grid) {
