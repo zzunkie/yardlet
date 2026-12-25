@@ -3,17 +3,22 @@ import WinUI
 @MainActor
 final class EndFollowingScroll {
     let view = ScrollViewer()
-    var isFollowing = true {
-        didSet { if isFollowing != oldValue { followingChanged() } }
+    var isFollowing: Bool {
+        get { hold.isResting }
+        set {
+            if newValue { hold.rest() } else { hold.leaveEnd() }
+            tellFollowing()
+        }
     }
     var followingChanged: @MainActor () -> Void = {}
     var earliest: @MainActor () -> String? = { nil }
     var loadEarlier: @MainActor () -> Void = {}
     private let content: FrameworkElement
     private let widest: Double?
-    private var scrollsItself = false
-    private var lastSeen: (offset: Double, height: Double, viewport: Double)?
     private var topLoading = TranscriptTopLoading()
+    private var wasFollowing = true
+    private lazy var page = HeldPage(view, holding: content, followsEnd: true) { [weak self] in self?.scrolled(byReader: $0) }
+    private var hold: PageHold<[HeldSpot]> { page.hold }
 
     init(_ content: FrameworkElement, widest: Double? = nil) {
         self.content = content
@@ -21,29 +26,32 @@ final class EndFollowingScroll {
         view.horizontalScrollBarVisibility = .disabled
         view.content = content
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
-        content.sizeChanged.addHandler { [weak self] _, _ in
-            if self?.isFollowing == true { self?.scrollToEnd() }
+        content.pointerWheelChanged.addHandler { [weak self] _, _ in
+            self?.topLoading.readerBeganScrolling()
+            self?.hold.readerActs()
         }
-        view.viewChanged.addHandler { [weak self] _, args in self?.scrolled(isMoving: args?.isIntermediate == true) }
-        content.pointerWheelChanged.addHandler { [weak self] _, _ in self?.topLoading.readerBeganScrolling() }
+        _ = page
     }
 
     func reset() {
+        hold.begin()
         isFollowing = true
         topLoading = TranscriptTopLoading()
-        lastSeen = nil
     }
 
     func change(from old: [String], to new: [String], _ draw: () -> Void) {
         let belowTop = view.scrollableHeight - view.verticalOffset
+        if !isFollowing { hold.take() }
+        let line = hold.line
         draw()
         if isFollowing {
             try? view.updateLayout()
-            scrollToEnd()
+            hold.scrollToEnd()
         } else if Self.earlierRowsArrived(from: old, to: new) {
             try? view.updateLayout()
-            scroll(to: max(0, view.scrollableHeight - belowTop))
+            if !hold.keep(line) { hold.scroll(to: max(0, view.scrollableHeight - belowTop)) }
         }
+        tellFollowing()
     }
 
     nonisolated static func earlierRowsArrived(from old: [String], to new: [String]) -> Bool {
@@ -53,36 +61,25 @@ final class EndFollowingScroll {
 
     func showEnd() {
         isFollowing = true
-        scrollToEnd()
+        hold.scrollToEnd()
     }
 
     private func fit() {
-        if let widest { content.width = min(widest, max(0, view.actualWidth)) }
-        if isFollowing { scrollToEnd() }
+        guard let widest, view.actualWidth > 0, min(widest, view.actualWidth) != content.width else { return }
+        hold.columnChanges()
+        content.width = min(widest, view.actualWidth)
     }
 
-    private var isAtEnd: Bool { view.verticalOffset >= view.scrollableHeight - 48 }
-
-    private func scrollToEnd() { scroll(to: view.scrollableHeight) }
-
-    private func scroll(to offset: Double) {
-        let target = min(offset, view.scrollableHeight)
-        guard abs(target - view.verticalOffset) > 0.5 else { return }
-        scrollsItself = true
-        if (try? view.changeView(nil, target, nil, true)) != true { scrollsItself = false }
+    private func tellFollowing() {
+        guard isFollowing != wasFollowing else { return }
+        wasFollowing = isFollowing
+        followingChanged()
     }
 
-    private func scrolled(isMoving: Bool) {
-        let now = (offset: view.verticalOffset, height: view.extentHeight, viewport: view.viewportHeight)
-        let moved = lastSeen.map {
-            $0.height == now.height && $0.viewport == now.viewport && abs($0.offset - now.offset) > 1
-        } ?? false
-        lastSeen = now
-        let byReader = moved && !scrollsItself
-        if !isMoving { scrollsItself = false }
-        if byReader { isFollowing = isAtEnd }
-        guard now.viewport >= 60, let first = earliest(),
-              topLoading.shouldLoad(offset: now.offset, userDriven: byReader, key: first) else { return }
+    private func scrolled(byReader: Bool) {
+        tellFollowing()
+        guard view.viewportHeight >= 60, let first = earliest(),
+              topLoading.shouldLoad(offset: view.verticalOffset, userDriven: byReader, key: first) else { return }
         Task { @MainActor [weak self] in self?.loadEarlier() }
     }
 }
