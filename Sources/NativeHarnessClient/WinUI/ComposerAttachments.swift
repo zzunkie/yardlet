@@ -315,7 +315,7 @@ final class ComposerAttachments {
                           remove: @escaping @MainActor () -> Void) -> Grid {
         let side = thumbnailSide
         let image = Image()
-        image.source = PackagedImage.thumbnail(of: url, height: Int32(side * 2))
+        image.source = PackagedImage.thumbnail(of: url, width: Int32(side * 2), height: Int32(side * 2))
         image.stretch = .uniformToFill
         let frame = Border()
         frame.width = side

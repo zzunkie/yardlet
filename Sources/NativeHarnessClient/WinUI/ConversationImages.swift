@@ -12,7 +12,7 @@ enum ConversationImages {
         }
         let side = 80.0
         let tiles: [FrameworkElement] = pictures.enumerated().map { index, picture in
-            guard let bitmap = bitmap(for: picture, decodeHeight: Int32(side * 2)) else { return nameChip(picture.name) }
+            guard let bitmap = bitmap(for: picture, width: Int32(side * 2), height: Int32(side * 2)) else { return nameChip(picture.name) }
             let image = Image()
             image.source = bitmap
             image.stretch = .uniformToFill
@@ -39,7 +39,7 @@ enum ConversationImages {
             pieces.append(more)
         }
         for (index, picture) in zip(shown.indices, shown).suffix(kept.count) {
-            guard let bitmap = bitmap(for: picture, decodeHeight: 48) else { continue }
+            guard let bitmap = bitmap(for: picture, width: 88, height: 48) else { continue }
             let image = Image()
             image.source = bitmap
             image.stretch = .uniformToFill
@@ -139,12 +139,14 @@ enum ConversationImages {
         return chip
     }
 
-    static func bitmap(for picture: ConversationPicture, decodeHeight: Int32) -> BitmapImage? {
-        if let file = picture.file { return picture.canShow ? PackagedImage.thumbnail(of: file, height: decodeHeight) : nil }
+    static func bitmap(for picture: ConversationPicture, width: Int32, height: Int32) -> BitmapImage? {
+        if let file = picture.file {
+            return picture.canShow ? PackagedImage.thumbnail(of: file, width: width, height: height) : nil
+        }
         guard let data = picture.inlineData, !data.isEmpty else { return nil }
         let bitmap = BitmapImage()
         bitmap.autoPlay = false
-        bitmap.decodePixelHeight = decodeHeight
+        PackagedImage.decode(bitmap, ImagePixelSize(head: data), toCover: width, by: height)
         Task { await PackagedImage.read(data, into: bitmap) }
         return bitmap
     }

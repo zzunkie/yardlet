@@ -37,12 +37,22 @@ enum PackagedImage {
         }
     }
 
-    static func thumbnail(of file: URL, height: Int32) -> BitmapImage {
+    static func thumbnail(of file: URL, width: Int32, height: Int32) -> BitmapImage {
         let bitmap = BitmapImage()
         bitmap.autoPlay = false
-        bitmap.decodePixelHeight = height
-        Task { await read(file, into: bitmap) }
+        Task {
+            decode(bitmap, await AnswerPictureReading.size(ofFile: file), toCover: width, by: height)
+            await read(file, into: bitmap)
+        }
         return bitmap
+    }
+
+    static func decode(_ bitmap: BitmapImage, _ size: ImagePixelSize?, toCover width: Int32, by height: Int32) {
+        if let size, size.width * Int(height) < size.height * Int(width) {
+            bitmap.decodePixelWidth = Int32(min(size.width, Int(width)))
+        } else {
+            bitmap.decodePixelHeight = height
+        }
     }
 
     static func element(_ png: Data, size: Double) -> Image {
