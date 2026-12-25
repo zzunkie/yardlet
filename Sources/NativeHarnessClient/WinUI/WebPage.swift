@@ -73,6 +73,10 @@ final class WebPage {
     private var isUnresponsive = false
     private var isMiddlePress = false
     private let frames = WebPageFrames()
+    private lazy var messages = WebPageMessages { [weak self] message in
+        guard let self else { return }
+        self.tell(.devTools(tab: self.tab, message: message))
+    }
     private var signals = WebPageSignals()
     private var startsWithPost = false
     private var openedDevTools = false
@@ -249,6 +253,7 @@ final class WebPage {
         isClosed = true
         forgetQuestions()
         waiting = []
+        messages.forget()
         receivers = []
         watch = nil
         frames.forget()
@@ -726,8 +731,8 @@ extension WebPage {
                 guard let self, let args else { return }
                 if name == WebPageWatch.paintEvent { return self.watch?.painted(args.parameterObjectAsJson) ?? () }
                 if name == "Runtime.bindingCalled", self.watch?.takesField(args.parameterObjectAsJson) == true { return }
-                self.tell(.devTools(tab: self.tab, message: .text(WebPageRules.devToolsEvent(
-                    name, params: args.parameterObjectAsJson, session: args.sessionId))))
+                self.messages.add(WebPageRules.devToolsEvent(
+                    name, params: args.parameterObjectAsJson, session: args.sessionId))
                 if name == "Page.fileChooserOpened" {
                     self.fileChooserOpened(args.parameterObjectAsJson, session: args.sessionId)
                 }
@@ -800,7 +805,7 @@ extension WebPage {
     }
 
     private func answered(_ message: String) {
-        tell(.devTools(tab: tab, message: .text(message)))
+        messages.add(message)
     }
 
     private func find(_ core: CoreWebView2, _ text: String, forward: Bool, matchCase: Bool, next: Bool) {
