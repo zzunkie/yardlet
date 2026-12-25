@@ -84,6 +84,18 @@ final class WindowsLocaleTests: XCTestCase {
         }
     }
 
+    func testSizesNumbersAndListsAreInThatLanguage() {
+        let korean = Locale(identifier: "ko-KR"), english = Locale(identifier: "en-US")
+        XCTAssertEqual(WindowsLocale.size(512, .file, locale: korean), "512바이트")
+        XCTAssertEqual(WindowsLocale.size(1_234_567, .file, locale: korean), "1.2MB")
+        XCTAssertEqual(WindowsLocale.size(2_000, .file, locale: english), "2 KB")
+        XCTAssertEqual(NewTaskHomeNotice.lowDisk(availableBytes: 2_000_000_000).text,
+                       L10n.format("%@ free on disk", WindowsLocale.size(2_000_000_000, .file)))
+        XCTAssertEqual(TokenUsageFormat.tokens(1_234_567),
+                       FloatingPointFormatStyle<Double>(locale: WindowsLocale.current).notation(.compactName)
+                           .precision(.significantDigits(1...3)).format(1_234_567))
+    }
+
     func testAKoreanAgeReadsAsKorean() {
         let ago = RelativeTime.ago(date.addingTimeInterval(-46_800), relativeTo: date, locale: Locale(identifier: "ko-KR"))
         XCTAssertEqual(ago, "13시간 전")

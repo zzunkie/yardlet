@@ -72,6 +72,10 @@ enum WindowsLocale {
         let count = GetUserDefaultLocaleName(&buffer, Int32(buffer.count))
         return count > 1 ? String(decoding: buffer.prefix(Int(count) - 1), as: UTF16.self) : "en-001"
     }
+
+    static func size(_ bytes: Int64, _ style: ByteCountFormatStyle.Style, locale: Locale = current) -> String {
+        ByteCountFormatStyle(style: style, locale: locale).format(bytes).replacingOccurrences(of: "kB", with: "KB")
+    }
 }
 
 extension Locale {
@@ -106,5 +110,35 @@ extension FormatStyle where Self == Duration.UnitsFormatStyle {
                       maximumUnitCount: Int? = nil) -> Duration.UnitsFormatStyle {
         Duration.UnitsFormatStyle(allowedUnits: allowed, width: width, maximumUnitCount: maximumUnitCount)
             .locale(WindowsLocale.current)
+    }
+}
+
+extension FormatStyle where Self == FloatingPointFormatStyle<Double> {
+    static var number: FloatingPointFormatStyle<Double> { FloatingPointFormatStyle<Double>(locale: WindowsLocale.current) }
+}
+
+extension FormatStyle where Self == FloatingPointFormatStyle<Double>.Percent {
+    static var percent: FloatingPointFormatStyle<Double>.Percent { .init(locale: WindowsLocale.current) }
+}
+
+extension FormatStyle where Self == IntegerFormatStyle<Int> {
+    static var number: IntegerFormatStyle<Int> { IntegerFormatStyle<Int>(locale: WindowsLocale.current) }
+}
+
+extension Sequence where Element == String {
+    func formatted(_ style: ListFormatStyle<StringStyle, Self>) -> String {
+        style.locale(WindowsLocale.current).format(self)
+    }
+}
+
+extension ByteCountFormatter {
+    static func string(fromByteCount count: Int64, countStyle: CountStyle) -> String {
+        let style: ByteCountFormatStyle.Style = switch countStyle {
+        case .memory: .memory
+        case .decimal: .decimal
+        case .binary: .binary
+        default: .file
+        }
+        return WindowsLocale.size(count, style)
     }
 }
