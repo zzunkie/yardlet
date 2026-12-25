@@ -41,6 +41,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
     @ObservationIgnored private var output: TerminalOutputBuffer?
     @ObservationIgnored private var consumedOutput: TerminalOutputBuffer?
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var shellOpenedAt: ContinuousClock.Instant?
     @ObservationIgnored private var lastOutputAt: ContinuousClock.Instant?
     @ObservationIgnored private var commandSentAt: ContinuousClock.Instant?
     @ObservationIgnored private var typing: Task<Bool, Never>?
@@ -49,6 +50,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
     @ObservationIgnored private let isQuick: (URL) -> Bool
 
     private static let keyRecordRequest = Array("\u{1B}[?9001h".utf8)
+    private static let firstPromptLimit = Duration.seconds(45)
 
     struct Display {
         let changed: @MainActor () -> Void
@@ -212,6 +214,7 @@ final class NativeTerminalSession: NativeSurfaceResource {
             let output = TerminalOutputBuffer()
             self.console = console
             self.output = output
+            shellOpenedAt = .now
             isRunning = true
             registerShell()
             console.follow { [weak self] bytes in
@@ -308,7 +311,9 @@ final class NativeTerminalSession: NativeSurfaceResource {
 
     private func typeWhenReady(_ command: String) async -> Bool {
         guard await waitUntilReady() else {
-            actionError = L10n.string("The command was not sent because the shell prompt could not be confirmed.")
+            if isRunning || actionError == nil {
+                actionError = L10n.string("The command was not sent because the shell prompt could not be confirmed.")
+            }
             return false
         }
         let isBracketed = screen.terminal.bracketedPasteMode
@@ -424,14 +429,16 @@ final class NativeTerminalSession: NativeSurfaceResource {
 
     private func waitUntilReady(quietPeriod: Duration = .milliseconds(300), limit: Duration = .seconds(10)) async -> Bool {
         var deadline = ContinuousClock.now + limit
-        while ContinuousClock.now < deadline, !Task.isCancelled {
-            if isStarting { deadline = .now + limit }
+        while true {
+            if let shellOpenedAt, commandSentAt == nil { deadline = max(deadline, shellOpenedAt + Self.firstPromptLimit) }
+            guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
+            if isStarting { deadline = .now + Self.firstPromptLimit }
+            if hasEnded || (hosting == nil && started && !isRunning && !isStarting) { return false }
             if let hosting, await hosting.refreshPromptState() == nil { return false }
             if let lastOutputAt, commandSentAt.map({ $0 < lastOutputAt }) ?? true,
                ContinuousClock.now - lastOutputAt >= quietPeriod, isAtPrompt { return true }
             try? await Task.sleep(for: .milliseconds(hosting == nil ? 50 : 250))
         }
-        return false
     }
 
     private func registerShell() {

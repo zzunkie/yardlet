@@ -105,7 +105,6 @@ final class WindowsTerminalSessionTests: XCTestCase {
         launch.arguments.append("-NoProfile")
         let session = Self.session(launch: launch)
         session.start()
-        await Self.wait { session.bufferText.contains("PS ") }
         let ran = await session.runWhenReady("\"$($env:TERM)|$($env:GIT_PAGER)|$(6 * 7)\"")
         XCTAssertTrue(ran, session.bufferText)
         await Self.wait { session.bufferText.contains("xterm-256color|cat|42") }
