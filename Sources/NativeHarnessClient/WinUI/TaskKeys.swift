@@ -3,6 +3,18 @@ import UWP
 import WinSDK
 import WinUI
 
+struct RecordedPress {
+    private var key: Int32?
+
+    mutating func took(_ key: Int32) { self.key = key }
+
+    mutating func ignores(_ key: Int32, isHeld: Bool) -> Bool {
+        if isHeld, key == self.key { return true }
+        self.key = nil
+        return false
+    }
+}
+
 @MainActor
 final class TaskKeys {
     var shown: () -> (selection: WindowItem, session: SessionRecord?) = { (.home, nil) }
@@ -50,14 +62,20 @@ final class TaskKeys {
     }
 
     static var recorder: (@MainActor (WindowsKeyChord) -> Void)?
+    private static var recorded = RecordedPress()
 
     func install(on element: UIElement) {
         element.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
+            if Self.recorded.ignores(args.key.rawValue, isHeld: args.keyStatus.wasKeyDown) {
+                args.handled = true
+                return
+            }
             let press = Self.terminalPress(args.key.rawValue)
             if let recorder = Self.recorder {
                 guard let press, !BrowserPanelCommand.isModifier(press), Self.isRecorded(press) else { return }
                 args.handled = true
+                Self.recorded.took(press.key)
                 recorder(WindowsKeyChord(press))
                 return
             }

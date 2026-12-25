@@ -74,6 +74,16 @@ final class WindowsHeldKeysTests: XCTestCase {
         XCTAssertTrue(goes(VK_RETURN, held: false, at: 700))
     }
 
+    func testAKeyHeldAfterItsShortcutWasRecordedDoesNothing() {
+        var recorded = RecordedPress()
+        XCTAssertFalse(recorded.ignores(0x4B, isHeld: true))
+        recorded.took(0x4B)
+        XCTAssertTrue(recorded.ignores(0x4B, isHeld: true))
+        XCTAssertTrue(recorded.ignores(0x4B, isHeld: true))
+        XCTAssertFalse(recorded.ignores(0x4B, isHeld: false), "The next press is a new one")
+        XCTAssertFalse(recorded.ignores(0x4B, isHeld: true))
+    }
+
     func testTheSecondPressOfADoubleClickIsNotTaken() {
         var second = SecondPress()
         let start = ContinuousClock.now, pause = Duration.milliseconds(500)
