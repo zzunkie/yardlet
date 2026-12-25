@@ -21,6 +21,7 @@ final class BrowserAgentHold {
     private static let pillHeight: Double = 34
     private static let breath: Int64 = 44_000_000
     private var answering: Task<Void, Never>?
+    private var take: Button?
 
     init() {
         view.background = SidebarStyle.clear
@@ -36,6 +37,7 @@ final class BrowserAgentHold {
         mark.background = WindowsTheme.selectedFill.brush
         mark.child = ComposerParts.glyph("\u{E945}", size: 12, color: WindowsTheme.accent)
         let take = ConversationStyle.prominentButton(L10n.string("Take control")) { [weak self] in self?.takeControl() }
+        self.take = take
         take.cornerRadius = ComposerParts.corners(12)
         take.verticalAlignment = .center
         try? ToolTipService.setToolTip(take, L10n.string("Use this page yourself. The agent is told you are using it."))
@@ -102,6 +104,10 @@ final class BrowserAgentHold {
         view.visibility = isHeld ? .visible : .collapsed
         if !isHeld { settle() }
         breathe()
+    }
+
+    func allowTaking(_ isAllowed: Bool) {
+        if let take { ConnectorSetupParts.enable(take, isAllowed) }
     }
 
     func answer() {

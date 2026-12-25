@@ -175,6 +175,7 @@ final class RemoteBrowserPane {
         page.isSecret = next.tab?.passwordField == true
         page.isHeld = next.isHolding
         hold.show(next.isHolding)
+        if before?.isConnected != next.isConnected { hold.allowTaking(next.isConnected) }
         if next.isHolding, let before, before.heldPresses != next.heldPresses { hold.answer() }
         if let words = next.note?.words { noteText.text = words }
         note.visibility = next.note == nil ? .collapsed : .visible
