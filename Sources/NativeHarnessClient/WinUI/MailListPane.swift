@@ -287,6 +287,7 @@ final class MailListPane {
 
     private func draw(_ next: Drawing) {
         guard next != drawn else { return }
+        let held = heldRow(in: next)
         drawn = next
         if next.search != typed {
             typed = next.search
@@ -314,6 +315,33 @@ final class MailListPane {
             try? ToolTipService.setToolTip(googleWords, next.google.joined(separator: ", "))
         }
         if next.folders == nil { drawRows(next) }
+        if let held { hold(held) }
+        guard next.hasMore else { return }
+        try? scroller.updateLayout()
+        loadMoreAtEnd()
+    }
+
+    private func heldRow(in next: Drawing) -> (row: MailThreadRow, top: Double)? {
+        guard let drawn, drawn.folders == nil, next.folders == nil, drawn.title == next.title, drawn.account == next.account,
+              drawn.search == next.search, let first = drawn.rows.first.flatMap({ rows[$0.thread.id] }),
+              let start = top(of: first), start < 0 else { return nil }
+        let stays = Set(next.rows.map(\.thread.id))
+        for state in drawn.rows where stays.contains(state.thread.id) {
+            guard let row = rows[state.thread.id], let top = top(of: row), top + row.entry.view.actualHeight > 0 else { continue }
+            return top < scroller.viewportHeight ? (row, top) : nil
+        }
+        return nil
+    }
+
+    private func top(of row: MailThreadRow) -> Double? {
+        guard row.entry.view.actualHeight > 0 else { return nil }
+        return (try? row.entry.view.transformToVisual(scroller)?.transformPoint(Point(x: 0, y: 0)).y).map(Double.init)
+    }
+
+    private func hold(_ held: (row: MailThreadRow, top: Double)) {
+        try? scroller.updateLayout()
+        guard let top = top(of: held.row), abs(top - held.top) > 1 else { return }
+        _ = try? scroller.changeView(nil, max(0, scroller.verticalOffset + top - held.top), nil, true)
     }
 
     private func drawRows(_ next: Drawing) {
@@ -333,9 +361,6 @@ final class MailListPane {
             list.fill(filled)
         }
         list.choose(next.selection.map(Self.key))
-        guard next.hasMore else { return }
-        try? scroller.updateLayout()
-        loadMoreAtEnd()
     }
 
     private static func key(_ id: MailThreadKey) -> String { "\(id.accountID.uuidString)/\(id.threadID)" }
