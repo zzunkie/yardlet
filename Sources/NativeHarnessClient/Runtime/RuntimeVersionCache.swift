@@ -59,7 +59,8 @@ final class RuntimeVersionCache: @unchecked Sendable {
     }
 
     static func readVersion(_ url: URL) async -> String? {
-        let result = await CLIProcess.run(CLICommand(executable: url, arguments: ["--version"],
+        let quiet = ["AGY_CLI_DISABLE_AUTO_UPDATE": "true", "DISABLE_AUTOUPDATER": "1", "MUSE_NO_AUTO_UPDATE": "1"]
+        let result = await CLIProcess.run(CLICommand(executable: url, arguments: ["--version"], environment: quiet,
                                                      timeout: CLIUpdatePlan.versionTimeout, asAgent: true))
         return result.succeeded ? CLIVersion.parse(result.stdout + "\n" + result.stderr) : nil
     }
