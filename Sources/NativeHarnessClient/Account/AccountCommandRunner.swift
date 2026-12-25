@@ -46,7 +46,7 @@ enum AccountCommandRunner {
                 NativeProcessTree.terminate(process: process)
                 return true
             }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let data = await PipeOutput(reading: pipe.fileHandleForReading, until: exit).whole()
             let ended = await exit.wait(timeout: timeout)
             timeoutTask.cancel()
             if await timeoutTask.value || !ended {

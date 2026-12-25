@@ -76,4 +76,68 @@ final class WindowsChildPipeTests: XCTestCase {
         XCTAssertEqual(String(decoding: data, as: UTF8.self), "whole")
         XCTAssertLessThan(ContinuousClock.now - start, .seconds(30))
     }
+
+    private static let shell = URL(filePath: #"C:\Windows\System32\cmd.exe"#)
+    private static let leavesAnother = ["/d", "/c", "echo first& start /b ping -n 12 127.0.0.1"]
+
+    private func assertQuick(_ start: ContinuousClock.Instant, file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(8), file: file, line: line)
+    }
+
+    func testAnAccountCheckEndsWithItsProgram() async throws {
+        let start = ContinuousClock.now
+        let result = try await AccountCommandRunner.run(executableURL: Self.shell, arguments: Self.leavesAnother)
+        XCTAssertTrue(result.output.hasPrefix("first"))
+        XCTAssertEqual(result.exitCode, 0)
+        assertQuick(start)
+    }
+
+    func testACommandEndsWithItsProgram() async {
+        let start = ContinuousClock.now
+        let result = await CLIProcess.run(CLICommand(executable: Self.shell, arguments: Self.leavesAnother, timeout: .seconds(60)))
+        XCTAssertTrue(result.stdout.hasPrefix("first"))
+        XCTAssertEqual(result.exitCode, 0)
+        assertQuick(start)
+    }
+
+    func testAModelListEndsWithItsProgram() async throws {
+        let start = ContinuousClock.now
+        let output = try await StructuredHeadlessAdapter.runCatalogCommand(
+            Self.shell, Self.leavesAnother, workspaceURL: FileManager.default.temporaryDirectory).get()
+        XCTAssertTrue(output.stdout.hasPrefix("first"))
+        assertQuick(start)
+    }
+
+    func testChunksEndWithTheirProgram() async throws {
+        let process = command("echo first& start /b ping -n 12 127.0.0.1"), pipe = Pipe.childOutput()
+        process.standardOutput = pipe
+        let start = ContinuousClock.now
+        let exit = try ProcessExit(running: process)
+        var data = Data()
+        for await chunk in pipe.fileHandleForReading.chunks(until: exit) { data.append(chunk) }
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).hasPrefix("first"))
+        assertQuick(start)
+    }
+
+    func testAProgramThatWritesOnAfterTheReadingStoppedIsRefusedInsteadOfHanging() async throws {
+        let pipe = Pipe()
+        try pipe.fileHandleForWriting.write(contentsOf: Data("kept".utf8))
+        _ = await PipeOutput(reading: pipe.fileHandleForReading).finish(within: .milliseconds(300))
+        let refused = expectation(description: "the writing ended")
+        Thread.detachNewThread {
+            do {
+                for _ in 0..<64 { try pipe.fileHandleForWriting.write(contentsOf: Data(repeating: 65, count: 4096)) }
+            } catch { refused.fulfill() }
+        }
+        await fulfillment(of: [refused], timeout: 10)
+    }
+
+    func testALimitEndsTheReading() async throws {
+        let pipe = Pipe()
+        defer { try? pipe.fileHandleForWriting.close() }
+        let output = PipeOutput(reading: pipe.fileHandleForReading, limit: 3)
+        try pipe.fileHandleForWriting.write(contentsOf: Data("enough".utf8))
+        let data = await output.whole()
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "enough")
+    }
 }

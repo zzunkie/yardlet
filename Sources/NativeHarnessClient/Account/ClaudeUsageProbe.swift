@@ -1,8 +1,7 @@
 import Foundation
 
 enum ClaudeUsageProbe {
-    private static func endWhenDone(_ process: Process, output: Pipe, grace: Duration) {
-        output.fileHandleForReading.readChunks { _ in }
+    private static func endWhenDone(_ process: Process, grace: Duration) {
         Task.detached(priority: .utility) {
             let deadline = ContinuousClock.now + grace
             while process.isRunning, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(100)) }
@@ -44,7 +43,7 @@ enum ClaudeUsageProbe {
                 overrides: ["NO_COLOR": "1"].merging(environment) { _, new in new })
             values.removeValue(forKey: "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")
             process.environment = values
-            try NativeProcessTree.run(process, asAgent: true)
+            let exit = try ProcessExit(running: process, asAgent: true)
 
             let timeoutTask = Task {
                 do { try await Task.sleep(for: timeout) } catch { return }
@@ -55,7 +54,7 @@ enum ClaudeUsageProbe {
             defer {
                 timeoutTask.cancel()
                 try? input.fileHandleForWriting.close()
-                endWhenDone(process, output: output, grace: exitGrace)
+                endWhenDone(process, grace: exitGrace)
             }
             for (id, request) in [("init", #"{"subtype":"initialize"}"#),
                                   ("usage", #"{"subtype":"get_usage","skip_behaviors":true}"#)] {
@@ -64,9 +63,7 @@ enum ClaudeUsageProbe {
             }
 
             var buffer = Data()
-            while true {
-                let chunk = output.fileHandleForReading.availableData
-                guard !chunk.isEmpty else { break }
+            for await chunk in output.fileHandleForReading.chunks(until: exit) {
                 buffer.append(chunk)
                 guard buffer.count <= 4 * 1_048_576 else { break }
                 while let newline = buffer.firstIndex(of: 10) {

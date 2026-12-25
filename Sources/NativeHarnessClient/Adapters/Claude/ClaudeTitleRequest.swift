@@ -42,8 +42,8 @@ enum ClaudeTitleRequest {
             return try await withTaskCancellationHandler {
                 try? input.fileHandleForWriting.write(contentsOf: Data(prompt.utf8))
                 try? input.fileHandleForWriting.close()
-                let stderr = Task.detached { errors.fileHandleForReading.readDataToEndOfFile() }
-                let stdout = output.fileHandleForReading.readDataToEndOfFile()
+                let standardError = PipeOutput(reading: errors.fileHandleForReading, until: exit)
+                let stdout = await PipeOutput(reading: output.fileHandleForReading, until: exit).whole()
                 let ended = await exit.wait(timeout: timeout)
                 timeoutTask.cancel()
                 let timedOut = await timeoutTask.value
@@ -53,7 +53,7 @@ enum ClaudeTitleRequest {
                         L10n.format("%@ did not answer in time.", HarnessKind.claudeCode.displayName))
                 }
                 return try title(fromOutput: stdout, exitCode: process.terminationStatus,
-                                 errorOutput: await stderr.value)
+                                 errorOutput: await standardError.whole())
             } onCancel: {
                 timeoutTask.cancel()
             }

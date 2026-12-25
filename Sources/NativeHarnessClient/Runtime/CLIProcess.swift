@@ -39,9 +39,10 @@ enum CLIProcess {
                 NativeProcessTree.terminate(process: process)
                 return true
             }
-            let errorData = Task.detached { error.fileHandleForReading.readDataToEndOfFile() }
-            let outputData = output.fileHandleForReading.readDataToEndOfFile()
-            let stderr = await errorData.value
+            let standardOutput = PipeOutput(reading: output.fileHandleForReading, until: exit)
+            let standardError = PipeOutput(reading: error.fileHandleForReading, until: exit)
+            let outputData = await standardOutput.whole()
+            let stderr = await standardError.whole()
             let ended = await exit.wait(timeout: .seconds(10))
             timer.cancel()
             if await timer.value { return (-1, outputData, L10n.string("Timed out")) }
@@ -95,6 +96,7 @@ enum CLIProcess {
                 _ = exit.waitBlockingThread(timeout: .seconds(5))
             }
 
+            var chunks = output.fileHandleForReading.chunks(until: exit).makeAsyncIterator()
             var buffer = Data()
             for step in steps {
                 do { try input.fileHandleForWriting.write(contentsOf: step.line) } catch {
@@ -108,8 +110,7 @@ enum CLIProcess {
                         guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { continue }
                         if let answer = step.answer(value) { verdict = answer; break reading }
                     }
-                    let chunk = output.fileHandleForReading.availableData
-                    guard !chunk.isEmpty, buffer.count + chunk.count <= 8 * 1_048_576 else { break }
+                    guard let chunk = await chunks.next(), buffer.count + chunk.count <= 8 * 1_048_576 else { break }
                     buffer.append(chunk)
                 }
                 guard let verdict else {

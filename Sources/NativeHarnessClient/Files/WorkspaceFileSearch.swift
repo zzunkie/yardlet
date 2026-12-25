@@ -54,11 +54,7 @@ enum WorkspaceFileListing {
         let watchdog = DispatchWorkItem { if process.isRunning { NativeProcessTree.terminate(process: process) } }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: watchdog)
         defer { watchdog.cancel() }
-        var data = Data()
-        let reader = output.fileHandleForReading
-        while data.count < gitOutputLimit, let chunk = try? reader.read(upToCount: 65_536), !chunk.isEmpty {
-            data.append(chunk)
-        }
+        let data = PipeOutput(reading: output.fileHandleForReading, until: exit, limit: gitOutputLimit).wholeBlockingThread()
         let isTruncated = data.count >= gitOutputLimit
         if isTruncated, process.isRunning { process.terminate() }
         let ended = exit.waitBlockingThread(timeout: .seconds(timeout + 2))
