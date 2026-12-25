@@ -15,6 +15,8 @@ struct WindowsHTTP: @unchecked Sendable {
     private typealias ReceiveResponse = @convention(c) (Handle?, UnsafeMutableRawPointer?) -> Int32
     private typealias QueryHeaders = @convention(c) (Handle?, DWORD, Text?, UnsafeMutableRawPointer?, Count?, Count?) -> Int32
     private typealias ReadData = @convention(c) (Handle?, UnsafeMutableRawPointer?, DWORD, Count?) -> Int32
+    private typealias Callback = @convention(c) (Handle?, UInt, DWORD, UnsafeMutableRawPointer?, DWORD) -> Void
+    private typealias SetCallback = @convention(c) (Handle?, Callback?, DWORD, UInt) -> Callback?
     private typealias QueryAvailable = @convention(c) (Handle?, Count?) -> Int32
     private typealias Close = @convention(c) (Handle?) -> Int32
 
@@ -41,6 +43,8 @@ struct WindowsHTTP: @unchecked Sendable {
     private static let cookiesRedirectsAndSignIn: DWORD = 0x7
     private static let clientCertificate: DWORD = 47
     private static let connectionInfo: DWORD = 93
+    private static let secureFailure: DWORD = 0x0001_0000
+    static let wrongDate: DWORD = 0x20
     private static let statusNumber: DWORD = 19 | 0x2000_0000
     private static let connectionInfoSize = 264
     private static let peerOffset = 136
@@ -56,6 +60,7 @@ struct WindowsHTTP: @unchecked Sendable {
     private let queryHeaders: QueryHeaders
     private let readData: ReadData
     private let queryAvailable: QueryAvailable
+    private let setCallback: SetCallback
     private let closeHandle: Close
 
     static let shared = WindowsHTTP()
@@ -79,11 +84,12 @@ struct WindowsHTTP: @unchecked Sendable {
               let queryHeaders = symbol("WinHttpQueryHeaders", as: QueryHeaders.self),
               let readData = symbol("WinHttpReadData", as: ReadData.self),
               let queryAvailable = symbol("WinHttpQueryDataAvailable", as: QueryAvailable.self),
+              let setCallback = symbol("WinHttpSetStatusCallback", as: SetCallback.self),
               let closeHandle = symbol("WinHttpCloseHandle", as: Close.self) else { return nil }
         (self.open, self.connect, self.openRequest, self.setOption) = (open, connect, openRequest, setOption)
         (self.queryOption, self.setTimeouts, self.sendRequest) = (queryOption, setTimeouts, sendRequest)
         (self.receiveResponse, self.queryHeaders, self.readData) = (receiveResponse, queryHeaders, readData)
-        (self.queryAvailable, self.closeHandle) = (queryAvailable, closeHandle)
+        (self.queryAvailable, self.setCallback, self.closeHandle) = (queryAvailable, setCallback, closeHandle)
     }
 
     func session(through proxy: Proxy = .none) -> Handle? {
@@ -146,11 +152,19 @@ struct WindowsHTTP: @unchecked Sendable {
         send(request, headers: "Accept: \(TranscriptWebImageLoader.accepted)", body: Data()) && receive(request)
     }
 
-    func send(_ request: Handle, headers: String, body: Data) -> Bool {
-        headers.withCString(encodedAs: UTF16.self) { text in
+    func send(_ request: Handle, headers: String, body: Data, certificateFaults: UnsafeMutablePointer<DWORD>? = nil) -> Bool {
+        if certificateFaults != nil {
+            _ = setCallback(request, { _, context, status, details, _ in
+                guard status == WindowsHTTP.secureFailure, let faults = UnsafeMutablePointer<DWORD>(bitPattern: context),
+                      let details else { return }
+                faults.pointee |= details.load(as: DWORD.self)
+            }, Self.secureFailure, 0)
+        }
+        let context = UInt(bitPattern: certificateFaults)
+        return headers.withCString(encodedAs: UTF16.self) { text in
             body.withUnsafeBytes { bytes in
                 sendRequest(request, headers.isEmpty ? nil : text, DWORD(headers.utf16.count),
-                            UnsafeMutableRawPointer(mutating: bytes.baseAddress), DWORD(bytes.count), DWORD(bytes.count), 0) != 0
+                            UnsafeMutableRawPointer(mutating: bytes.baseAddress), DWORD(bytes.count), DWORD(bytes.count), context) != 0
             }
         }
     }

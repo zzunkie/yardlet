@@ -53,8 +53,9 @@ enum WindowsSystemErrorWords {
         case .cannotConnectToHost: L10n.string("Couldn't connect to the server.")
         case .timedOut: L10n.string("The server took too long to answer.")
         case .networkConnectionLost: L10n.string("The connection to the server was lost.")
-        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateNotYetValid,
-             .serverCertificateHasUnknownRoot:
+        case .serverCertificateHasBadDate, .serverCertificateNotYetValid:
+            L10n.string("The server's certificate has expired, or the date and time of this PC are wrong.")
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasUnknownRoot:
             L10n.string("A secure connection to the server couldn't be made.")
         case .badServerResponse: L10n.string("The server's answer couldn't be read.")
         case .badURL, .unsupportedURL: L10n.string("This address can't be opened.")

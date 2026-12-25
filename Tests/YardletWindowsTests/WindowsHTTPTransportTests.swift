@@ -98,6 +98,10 @@ final class WindowsHTTPTransportTests: XCTestCase {
     func testAnUnreachableServerSaysSo() {
         XCTAssertEqual(WindowsHTTPTransport.failure(12029).code, .cannotConnectToHost)
         XCTAssertEqual(WindowsSystemErrorWords.of(WindowsHTTPTransport.failure(12029) as NSError), L10n.string("Couldn't connect to the server."))
+        let expired = WindowsHTTPTransport.failure(12175, certificateFaults: 0x28)
+        XCTAssertEqual(WindowsSystemErrorWords.of(expired as NSError),
+                       L10n.string("The server's certificate has expired, or the date and time of this PC are wrong."))
+        XCTAssertEqual(WindowsHTTPTransport.failure(12175, certificateFaults: 0x8).code, .secureConnectionFailed)
         XCTAssertEqual(WindowsHTTPTransport.failure(12030).code, .networkConnectionLost)
         XCTAssertEqual(WindowsHTTPTransport.failure(12002).code, .timedOut)
         XCTAssertEqual(WindowsHTTPTransport.failure(12017).code, .cancelled)

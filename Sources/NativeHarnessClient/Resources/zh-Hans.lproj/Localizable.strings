@@ -4502,6 +4502,7 @@
 "This address can't be opened." = "无法打开此地址。";
 "The server's answer couldn't be read." = "无法读取服务器的响应。";
 "A secure connection to the server couldn't be made." = "无法与服务器建立安全连接。";
+"The server's certificate has expired, or the date and time of this PC are wrong." = "服务器证书已过期，或这台电脑的日期和时间不正确。";
 "The connection to the server was lost." = "与服务器的连接已断开。";
 "The server took too long to answer." = "服务器响应超时。";
 "Couldn't connect to the server." = "无法连接到服务器。";

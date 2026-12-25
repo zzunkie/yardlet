@@ -4690,6 +4690,7 @@
 "This address can't be opened." = "This address can't be opened.";
 "The server's answer couldn't be read." = "The server's answer couldn't be read.";
 "A secure connection to the server couldn't be made." = "A secure connection to the server couldn't be made.";
+"The server's certificate has expired, or the date and time of this PC are wrong." = "The server's certificate has expired, or the date and time of this PC are wrong.";
 "The connection to the server was lost." = "The connection to the server was lost.";
 "The server took too long to answer." = "The server took too long to answer.";
 "Couldn't connect to the server." = "Couldn't connect to the server.";

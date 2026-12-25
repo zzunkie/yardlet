@@ -4502,6 +4502,7 @@
 "This address can't be opened." = "このアドレスは開けません。";
 "The server's answer couldn't be read." = "サーバーの応答を読み取れませんでした。";
 "A secure connection to the server couldn't be made." = "サーバーに安全に接続できませんでした。";
+"The server's certificate has expired, or the date and time of this PC are wrong." = "サーバーの証明書の有効期限が切れているか、この PC の日付と時刻が正しくありません。";
 "The connection to the server was lost." = "サーバーとの接続が切れました。";
 "The server took too long to answer." = "サーバーの応答に時間がかかりすぎました。";
 "Couldn't connect to the server." = "サーバーに接続できませんでした。";

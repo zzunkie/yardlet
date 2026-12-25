@@ -85,7 +85,7 @@ struct WindowsHTTPTransport: ConnectorHTTPTransport {
         }
     }
 
-    static func failure(_ code: DWORD) -> URLError {
+    static func failure(_ code: DWORD, certificateFaults: DWORD = 0) -> URLError {
         let kind: URLError.Code = switch code {
         case 12002: .timedOut
         case 12005: .badURL
@@ -95,6 +95,7 @@ struct WindowsHTTPTransport: ConnectorHTTPTransport {
         case 12029: .cannotConnectToHost
         case 12030: .networkConnectionLost
         case 12152: .badServerResponse
+        case 12175 where certificateFaults & WindowsHTTP.wrongDate != 0: .serverCertificateHasBadDate
         case 12044, 12157, 12175: .secureConnectionFailed
         default: .unknown
         }
@@ -161,7 +162,12 @@ private final class WindowsHTTPCall: @unchecked Sendable {
         }
         guard http.prepare(handle, timeout: request.timeoutInterval) else { throw WindowsHTTPTransport.failure(GetLastError()) }
         let body = request.httpBody ?? Data()
-        try wait { http.send(handle, headers: WindowsHTTPTransport.headers(of: request), body: body) }
+        let faults = UnsafeMutablePointer<DWORD>.allocate(capacity: 1)
+        faults.initialize(to: 0)
+        defer { faults.deallocate() }
+        try wait(certificateFaults: faults) {
+            http.send(handle, headers: WindowsHTTPTransport.headers(of: request), body: body, certificateFaults: faults)
+        }
         try wait { http.receive(handle) }
         guard let status = http.status(of: handle), let raw = http.header(.all, of: handle),
               let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: "HTTP/1.1",
@@ -190,7 +196,7 @@ private final class WindowsHTTPCall: @unchecked Sendable {
         return (data, response)
     }
 
-    private func wait(for work: () -> Bool) throws {
+    private func wait(certificateFaults: UnsafeMutablePointer<DWORD>? = nil, for work: () -> Bool) throws {
         try lock.withLock {
             guard !isCancelled else { throw URLError(.cancelled) }
             isWaiting = true
@@ -201,6 +207,6 @@ private final class WindowsHTTPCall: @unchecked Sendable {
             return isCancelled
         }
         guard !wasCancelled else { throw URLError(.cancelled) }
-        guard isDone else { throw WindowsHTTPTransport.failure(code) }
+        guard isDone else { throw WindowsHTTPTransport.failure(code, certificateFaults: certificateFaults?.pointee ?? 0) }
     }
 }
