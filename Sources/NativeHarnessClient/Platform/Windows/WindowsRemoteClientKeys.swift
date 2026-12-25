@@ -27,10 +27,15 @@ struct WindowsRemoteClientKeys: RemoteClientKeyStoring {
 }
 
 enum WindowsCredential {
-    static func read(_ target: String) -> Data? {
-        target.withCString(encodedAs: UTF16.self) { target in
+    static func read(_ target: String) -> Data? { try? readOrThrow(target) }
+
+    static func readOrThrow(_ target: String) throws -> Data? {
+        try target.withCString(encodedAs: UTF16.self) { target in
             var credential: PCREDENTIALW?
-            guard CredReadW(target, DWORD(CRED_TYPE_GENERIC), 0, &credential), let credential else { return nil }
+            guard CredReadW(target, DWORD(CRED_TYPE_GENERIC), 0, &credential), let credential else {
+                guard GetLastError() == DWORD(ERROR_NOT_FOUND) else { throw CocoaError(.fileReadUnknown) }
+                return nil
+            }
             defer { CredFree(credential) }
             guard let blob = credential.pointee.CredentialBlob, credential.pointee.CredentialBlobSize > 0 else { return nil }
             return Data(bytes: blob, count: Int(credential.pointee.CredentialBlobSize))

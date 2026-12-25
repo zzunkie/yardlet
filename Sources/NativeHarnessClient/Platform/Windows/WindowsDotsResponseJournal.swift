@@ -43,8 +43,7 @@ final class DotsResponseJournalFiles: DotsResponseJournal, @unchecked Sendable {
     }
 
     private func read(_ key: DotsResponseKey) throws -> DotsResponseRecord? {
-        let data: Data
-        do { data = try Data(contentsOf: file(key)) } catch CocoaError.fileReadNoSuchFile { return nil }
+        guard let data = try StateFile.data(file(key)) else { return nil }
         guard let stored = try? JSONDecoder().decode(DotsResponseRecord.Stored.self, from: data),
               let record = DotsResponseRecord(stored) else { throw DotsResponseJournalFailure.unreadable }
         return record
@@ -58,11 +57,14 @@ final class DotsResponseJournalFiles: DotsResponseJournal, @unchecked Sendable {
         let isWritten = data.withUnsafeBytes { WriteFile(handle, $0.baseAddress, DWORD(data.count), &written, nil) }
             && written == DWORD(data.count) && FlushFileBuffers(handle)
         CloseHandle(handle)
-        let isMoved = isWritten && temporary.withCString(encodedAs: UTF16.self) { from in
-            file(key).nativePath.withCString(encodedAs: UTF16.self) { to in
-                MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING) | DWORD(MOVEFILE_WRITE_THROUGH))
+        let isMoved = isWritten && (try? StateFile.patiently { () throws -> Void in
+            let moved = temporary.withCString(encodedAs: UTF16.self) { from in
+                file(key).nativePath.withCString(encodedAs: UTF16.self) { to in
+                    MoveFileExW(from, to, DWORD(MOVEFILE_REPLACE_EXISTING) | DWORD(MOVEFILE_WRITE_THROUGH))
+                }
             }
-        }
+            guard moved else { throw DotsResponseJournalFailure.unreadable }
+        }) != nil
         guard isMoved else {
             _ = temporary.withCString(encodedAs: UTF16.self) { DeleteFileW($0) }
             throw DotsResponseJournalFailure.unreadable

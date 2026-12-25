@@ -9,7 +9,7 @@ struct WindowsRemoteIdentityStore: RemoteIdentityStoring {
     }
 
     func load() throws -> RemoteIdentity? {
-        try WindowsCredential.read(target).map(RemoteIdentity.init(stored:))
+        try WindowsCredential.readOrThrow(target).map(RemoteIdentity.init(stored:))
     }
 
     func save(_ identity: RemoteIdentity) throws {
