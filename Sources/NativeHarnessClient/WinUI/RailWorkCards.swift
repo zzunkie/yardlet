@@ -23,6 +23,7 @@ extension RailCards {
         } else if let offered = actions.suggestions {
             let start = ConversationStyle.grayButton(L10n.string("Start")) { offered.start(suggestion) }
             Self.shrink(start)
+            KeptKeyboard.name(start, "start \(suggestion.id)")
             start.isEnabled = progress != .sending
             try? AutomationProperties.setHelpText(start, title)
             try? Grid.setColumn(start, 1)
@@ -30,6 +31,7 @@ extension RailCards {
             let dismiss = Self.iconButton(ComposerParts.Glyph.remove, name: L10n.format("Dismiss suggestion %@", title)) {
                 offered.dismiss(suggestion.id)
             }
+            KeptKeyboard.name(dismiss, "dismiss \(suggestion.id)")
             try? Grid.setColumn(dismiss, 2)
             line.children.append(dismiss)
         }
@@ -69,6 +71,7 @@ extension RailCards {
         SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         if let open = opening(agent) {
             let button = Self.button(title, name: agent.title, help: agent.title, action: open)
+            KeptKeyboard.name(button, "open \(agent.id)")
             try? AutomationProperties.setHelpText(button, L10n.string(childID == nil ? "Open conversation" : "Open task"))
             line.children.append(button)
         } else {
@@ -83,6 +86,7 @@ extension RailCards {
             let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop agent")) {
                 PressOnce.act { stop(agent) }
             }
+            KeptKeyboard.name(button, "stop \(agent.id)")
             button.isEnabled = !isStopping
             try? Grid.setColumn(button, 2)
             line.children.append(button)
@@ -211,6 +215,7 @@ extension RailCards {
             let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) {
                 PressOnce.act { stop(row.activity) }
             }
+            KeptKeyboard.name(button, "stop \(row.id)")
             button.isEnabled = !isStopping
             stopButton = button
         }
@@ -259,6 +264,7 @@ extension RailCards {
             let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) {
                 PressOnce.act { stop(terminal) }
             }
+            KeptKeyboard.name(button, "stop \(terminal.id)")
             button.isEnabled = !isStopping
             stopButton = button
         }

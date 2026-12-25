@@ -367,6 +367,7 @@ struct RailCards {
         if row.canReconnect, let id = row.connectorID {
             let signIn = actions.signInConnector
             let button = ConversationStyle.grayButton(row.reconnectTitle) { signIn(id) }
+            KeptKeyboard.name(button, "sign in \(id)")
             Self.shrink(button)
             trailing.append(button)
         } else if row.isSwitchable, let id = row.connectorID {

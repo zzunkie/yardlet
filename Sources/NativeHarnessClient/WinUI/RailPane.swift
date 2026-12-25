@@ -102,15 +102,18 @@ final class RailPane {
             body.pullRequestParts = pullRequestParts
             let held = kind == .agents ? requestCards.heldFocus : []
             let place = kind == .changes ? pullRequestParts.leave() : nil
+            let kept = kind == .changes || !held.isEmpty ? nil : card.heldKeyboard()
             card.put(body.element(kind), drawing: reading)
             for focus in held { focus.restore() }
+            card.restore(kept)
             if kind == .changes { pullRequestParts.restore(place) }
         }
         if !kinds.contains(.preview) || folds.isFolded(.preview) { browserPicture.hide() }
         if kinds != order {
+            let shown = order.compactMap { cards[$0]?.view }, held = KeptKeyboard(in: stack)
             order = kinds
-            stack.children.clear()
-            for kind in kinds { if let card = cards[kind] { stack.children.append(card.view) } }
+            stack.keepChildren(kinds.compactMap { cards[$0]?.view }, shown: shown)
+            held?.restore(in: stack)
         }
         runClock()
         followConnectors()

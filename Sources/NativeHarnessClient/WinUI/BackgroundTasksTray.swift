@@ -179,10 +179,12 @@ final class BackgroundTasksTray {
         count.text = next.countText
         try? AutomationProperties.setName(toggle, next.countText)
         stopEverything.visibility = lines.contains { $0.canStop && !$0.isStopping } ? .visible : .collapsed
+        let held = KeptKeyboard(in: list)
         list.children.clear()
         clocks = []
         for line in lines { list.children.append(row(line)) }
         fold()
+        held?.restore(in: list, or: toggle)
     }
 
     private var modelNames: HarnessModelNames? {
@@ -209,6 +211,7 @@ final class BackgroundTasksTray {
             let detail: TaskSideDetail = line.opensConversation ? .subtask(activityID: line.id, title: line.title)
                 : .panel(.claudeTaskOutput(activityID: line.id, title: line.title))
             let button = RailCards.button(title, name: line.title, help: line.title) { open(detail) }
+            KeptKeyboard.name(button, "open \(line.id)")
             try? AutomationProperties.setHelpText(button, line.opensConversation ? L10n.string("Open child task")
                 : L10n.string("View output"))
             placed.children.append(button)
@@ -220,6 +223,7 @@ final class BackgroundTasksTray {
             let button = RailCards.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop this task")) { [weak self] in
                 PressOnce.act { self?.stopTask(id) }
             }
+            KeptKeyboard.name(button, "stop \(id)")
             button.isEnabled = !line.isStopping
             try? Grid.setColumn(button, 1)
             placed.children.append(button)

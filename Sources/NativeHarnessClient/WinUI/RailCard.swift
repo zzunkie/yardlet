@@ -99,6 +99,10 @@ final class RailCard {
     }
 
     func forget() { drawn = nil }
+
+    func heldKeyboard() -> KeptKeyboard? { KeptKeyboard(in: body) }
+
+    func restore(_ held: KeptKeyboard?) { held?.restore(in: body, or: header) }
 }
 
 @MainActor
