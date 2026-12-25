@@ -160,6 +160,7 @@ final class FeedbackDialog {
 
     private func draw() {
         let state = form.state, asks = form.confirmsDiscard, canSend = form.canSend
+        let wasSending = sending.visibility == .visible
         tooLong.text = L10n.format("Use %@ characters or fewer for your note.", form.messageLimit.formatted())
         tooLong.visibility = form.isTooLong ? .visible : .collapsed
         badEmail.visibility = form.emailIsValid ? .collapsed : .visible
@@ -167,7 +168,11 @@ final class FeedbackDialog {
         for field in [note, email, summarySwitch] as [Control] { field.isEnabled = state != .sending }
         switch state {
         case .sending: showStatus(L10n.string("Sending…"), failed: false)
-        case let .failed(reason): showStatus(reason, failed: true)
+        case let .failed(reason):
+            showStatus(reason, failed: true)
+            guard wasSending else { break }
+            _ = try? note.focus(.programmatic)
+            try? statusRow.startBringIntoView()
         case .editing, .sent: showStatus("", failed: false)
         }
         if state == .sent {
