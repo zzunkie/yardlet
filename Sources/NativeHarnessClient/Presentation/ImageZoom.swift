@@ -36,9 +36,16 @@ struct ImageZoom: Equatable, Sendable {
         }
     }
 
-    func offset(from old: CGPoint, zoom: Double, to new: Double) -> CGPoint {
+    func offset(from old: CGPoint, zoom: Double, to new: Double, around point: CGPoint? = nil) -> CGPoint {
         guard zoom > 0 else { return .zero }
-        func moved(_ old: CGFloat, _ length: CGFloat) -> CGFloat { max(0, (old + length / 2) * new / zoom - length / 2) }
-        return CGPoint(x: moved(old.x, viewport.width), y: moved(old.y, viewport.height))
+        func moved(_ old: CGFloat, _ length: CGFloat, _ side: CGFloat, _ place: CGFloat?) -> CGFloat {
+            let place = place ?? length / 2, beside = max(0, (length - side * zoom) / 2)
+            let spot = min(max(0, (old + place - beside) / zoom), side)
+            return min(max(0, spot * new - place), max(0, side * new - length))
+        }
+        return CGPoint(x: moved(old.x, viewport.width, picture.width, point?.x),
+                       y: moved(old.y, viewport.height, picture.height, point?.y))
     }
+
+    func stepOfDoubleClick(fitsWindow: Bool) -> Step { fitsWindow ? fit < 1 ? .actualSize : .in : .fit }
 }

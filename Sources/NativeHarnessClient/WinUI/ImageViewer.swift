@@ -49,6 +49,7 @@ final class ImageViewer {
     private let count = ConversationStyle.text("", size: 12, selectable: false, wraps: false)
     private var copyButton = Button()
     private var saveButton = Button()
+    private var markUpButton: Button?
     private var previousButton: Button?
     private var nextButton: Button?
     private var percentButton = Button()
@@ -144,7 +145,9 @@ final class ImageViewer {
         try? AutomationProperties.setAutomationId(close, "CloseButton")
         var buttons = [copyButton, saveButton, close]
         if markUp != nil {
-            buttons.insert(Self.button("\u{E76D}", L10n.string("Mark Up")) { [weak self] in self?.startMarkup() }, at: 0)
+            let pencil = Self.button("\u{E76D}", L10n.string("Mark Up")) { [weak self] in self?.startMarkup() }
+            markUpButton = pencil
+            buttons.insert(pencil, at: 0)
         }
         let actions = ConversationStyle.row(buttons, spacing: 6)
         actions.horizontalAlignment = .right
@@ -159,9 +162,10 @@ final class ImageViewer {
     private func canvas() -> Grid {
         image.stretch = .fill
         image.contextFlyout = menu()
-        image.doubleTapped.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.step(self.fitsWindow ? .actualSize : .fit)
+        image.doubleTapped.addHandler { [weak self] _, args in
+            guard let self, let zoom = self.zoom else { return }
+            let point = (try? args?.getPosition(self.scroller)).map { CGPoint(x: Double($0.x), y: Double($0.y)) }
+            self.step(zoom.stepOfDoubleClick(fitsWindow: self.fitsWindow), around: point)
         }
         image.tapped.addHandler { _, args in args?.handled = true }
         followDrag()
@@ -389,10 +393,11 @@ final class ImageViewer {
         update()
     }
 
-    private func step(_ step: ImageZoom.Step) {
+    private func step(_ step: ImageZoom.Step, around point: CGPoint? = nil) {
         guard let zoom else { return }
         let old = shownZoom, new = zoom.next(step, from: old)
-        let place = zoom.offset(from: CGPoint(x: scroller.horizontalOffset, y: scroller.verticalOffset), zoom: old, to: new)
+        let place = zoom.offset(from: CGPoint(x: scroller.horizontalOffset, y: scroller.verticalOffset), zoom: old, to: new,
+                                around: point)
         fitsWindow = zoom.isFit(new)
         _ = try? scroller.changeView(Double(place.x), Double(place.y), Float(new / zoom.fit), true)
         update()
@@ -408,6 +413,7 @@ final class ImageViewer {
         let has = data != nil
         Self.enable(copyButton, has)
         Self.enable(saveButton, has)
+        Self.enable(markUpButton, has)
         zoomBar.opacity = has ? 1 : 0.35
         zoomBar.isHitTestVisible = has
         percent.text = shownZoom.formatted(.percent.precision(.fractionLength(0)))
@@ -427,8 +433,8 @@ final class ImageViewer {
     }
 
     private func save() {
-        guard let data, let error = ImageActions.save(data, name: items[index].name, over: root) else { return }
-        note.text = error.localizedDescription
+        guard let data else { return }
+        note.text = ImageActions.save(data, name: items[index].name, over: root)?.localizedDescription ?? ""
     }
 
     private func take(_ command: WindowsShortcut?) -> Bool {

@@ -37,6 +37,23 @@ final class WindowsImageViewerTests: XCTestCase {
         XCTAssertEqual(zoom.offset(from: CGPoint(x: 5, y: 5), zoom: 0, to: 1), .zero)
     }
 
+    func testAPictureNarrowerThanTheViewGrowsFromItsMiddle() {
+        let zoom = ImageZoom(picture: CGSize(width: 2_000, height: 4_000), viewport: CGSize(width: 1_000, height: 1_000))
+        XCTAssertEqual(zoom.offset(from: .zero, zoom: 0.25, to: 1), CGPoint(x: 500, y: 1_500))
+        XCTAssertEqual(zoom.offset(from: .zero, zoom: 0.25, to: 0.5), CGPoint(x: 0, y: 500))
+    }
+
+    func testADoubleClickKeepsItsPlace() {
+        let zoom = ImageZoom(picture: CGSize(width: 2_000, height: 4_000), viewport: CGSize(width: 1_000, height: 1_000))
+        XCTAssertEqual(zoom.offset(from: .zero, zoom: 0.25, to: 1, around: CGPoint(x: 500, y: 250)), CGPoint(x: 500, y: 750))
+        XCTAssertEqual(zoom.offset(from: .zero, zoom: 0.25, to: 1, around: CGPoint(x: 250, y: 0)), .zero)
+        XCTAssertEqual(zoom.offset(from: .zero, zoom: 0.25, to: 1, around: CGPoint(x: 750, y: 1_000)), CGPoint(x: 1_000, y: 3_000))
+        XCTAssertEqual(zoom.stepOfDoubleClick(fitsWindow: true), .actualSize)
+        XCTAssertEqual(zoom.stepOfDoubleClick(fitsWindow: false), .fit)
+        let small = ImageZoom(picture: CGSize(width: 100, height: 100), viewport: CGSize(width: 1_000, height: 800))
+        XCTAssertEqual(small.stepOfDoubleClick(fitsWindow: true), .in)
+    }
+
     func testAnEnormousPictureIsReadSmaller() {
         XCTAssertEqual(ImageZoom.decodedWidth(of: ImagePixelSize(width: 3_000, height: 2_000)), 3_000)
         XCTAssertEqual(ImageZoom.decodedWidth(of: ImagePixelSize(width: 16_384, height: 4_096)), 8_192)
