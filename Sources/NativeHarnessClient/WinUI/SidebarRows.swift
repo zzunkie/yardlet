@@ -12,6 +12,7 @@ enum SidebarStyle {
     static let rowCornerRadius: Double = 10
     static let sectionGap: Double = 16
     static let rowInset: Double = 4
+    static let rowSpacing: Double = 1
     static let gutterWidth: Double = 32
     static let familyIndent: Double = 20
     static let familyGuideLength: Double = 10
@@ -245,7 +246,8 @@ final class SidebarList {
         plate.follow(item)
         item.minHeight = 0
         item.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
-        item.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 1)
+        item.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset,
+                                bottom: SidebarStyle.rowSpacing)
         item.horizontalContentAlignment = .stretch
         item.cornerRadius = ConversationStyle.corners(cornerRadius)
         return plate
@@ -499,7 +501,6 @@ final class SidebarTaskRow {
         if before?.mark != state.mark { mark.child = Self.icon(state.mark) }
         let height = state.subtitle == nil ? SidebarStyle.rowHeight : SidebarStyle.twoLineRowHeight
         if before?.subtitle != state.subtitle {
-            SidebarStyle.least(height, of: grid)
             subtitle.text = state.subtitle ?? ""
             subtitle.visibility = state.subtitle == nil ? .collapsed : .visible
         }
@@ -507,6 +508,7 @@ final class SidebarTaskRow {
             let depth = Double(state.place?.depth ?? 0)
             mark.margin = Thickness(left: depth * SidebarStyle.familyIndent, top: 0, right: 0, bottom: 0)
             SidebarFamilyGuide.draw(state.place, in: guides, height: height)
+            reachNextRow(state.place?.continuingLevels.isEmpty == false, height: height)
         }
         if before?.isFamilyFolded != state.isFamilyFolded { showFamily(state.isFamilyFolded) }
         if before?.title != state.title || before?.members != state.members || before?.mark != state.mark {
@@ -522,6 +524,14 @@ final class SidebarTaskRow {
         if let before, before.members.map(\.id) != state.members.map(\.id) { end.follow() }
         if before?.isOffline != state.isOffline { grid.opacity = state.isOffline ? 0.55 : 1 }
         describe()
+    }
+
+    private func reachNextRow(_ reaches: Bool, height: Double) {
+        let gap = SidebarStyle.rowSpacing, inside = reaches ? gap : 0
+        SidebarStyle.least(height + inside, of: grid)
+        grid.padding = Thickness(left: 0, top: 0, right: 0, bottom: inside)
+        guides.margin = Thickness(left: 0, top: 0, right: 0, bottom: -inside)
+        entry.view.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: gap - inside)
     }
 
     private func describe() {
