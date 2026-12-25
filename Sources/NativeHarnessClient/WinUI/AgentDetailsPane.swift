@@ -266,6 +266,7 @@ final class AgentDetailsPane {
                                 retry: @escaping @MainActor () -> Void) -> FrameworkElement {
         let text = RailCards.words(words, color: WindowsTheme.secondaryText)
         text.textWrapping = .wrap
+        text.maxLines = 0
         try? ToolTipService.setToolTip(text, detail)
         let again = RailCards.textButton(L10n.string("Try again"), action: retry)
         if isStacked { return RailCards.stack([text, again]) }

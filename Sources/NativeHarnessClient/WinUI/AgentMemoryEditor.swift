@@ -118,6 +118,7 @@ private final class AgentMemoryRow {
         editor.children.append(bar)
         for words in [length, problem] {
             words.textWrapping = .wrap
+            words.maxLines = 0
             editor.children.append(words)
         }
         let buttons = ConnectorSetupParts.line(spacing: 6, [ring, revert, save])

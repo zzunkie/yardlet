@@ -104,6 +104,7 @@ final class MailListPane {
         try? AutomationProperties.setName(list.view, L10n.string("Mail"))
         threads.children.append(list.view)
         empty.textWrapping = .wrap
+        empty.maxLines = 0
         empty.margin = Thickness(left: 10, top: 10, right: 10, bottom: 10)
         threads.children.append(empty)
         more.height = 32

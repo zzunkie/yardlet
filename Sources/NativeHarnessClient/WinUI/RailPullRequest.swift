@@ -344,6 +344,7 @@ struct RailPullRequest {
     private func wrapped(_ words: String, color: ThemeColor = WindowsTheme.secondaryText) -> TextBlock {
         let label = RailCards.words(words, color: color)
         label.textWrapping = .wrap
+        label.maxLines = 0
         return label
     }
 
