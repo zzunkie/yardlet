@@ -147,6 +147,16 @@ function Find-InApp([string] $text, $type) {
     return $null
 }
 
+# A button whose name is `$text` alone or `$text` and more words after a comma.
+function Find-ButtonStarting([string] $text) {
+    foreach ($window in $UIA::RootElement.FindAll($Scope::Children, (Property $UIA::ProcessIdProperty $process.Id))) {
+        $found = @($window.FindAll($Scope::Descendants, (Property $UIA::ControlTypeProperty $Types::Button))) |
+            Where-Object { $_.Current.Name -eq $text -or $_.Current.Name.StartsWith("$text, ") } | Select-Object -First 1
+        if ($found) { return $found }
+    }
+    return $null
+}
+
 function Find-InAppById([string] $id) {
     foreach ($window in $UIA::RootElement.FindAll($Scope::Children, (Property $UIA::ProcessIdProperty $process.Id))) {
         $found = $window.FindFirst($Scope::Descendants, (Property $UIA::AutomationIdProperty $id))
@@ -225,19 +235,19 @@ $main = $UIA::FromHandle($process.MainWindowHandle)
 $homeItem = Wait-For { Find-Named $main 'Home' $Types::ListItem } 15
 if (-not $homeItem) { Finish 'no Home item' }
 $homeItem.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-# Home opens on what waits for the person; the import link stands above the tasks in its list of projects.
-$views = Wait-For { Find-Named $main 'Home view' $Types::Group } 10
-if (-not $views) { Finish 'no choice of Home views' }
-Invoke-Element (Find-Named $views 'Projects' $Types::Button)
+# Home offers the import only while there are no tasks; the menu at the sidebar's foot always does.
+$importName = 'Import conversation' + [char]0x2026
 $chooseName = 'Choose folder' + [char]0x2026
 $summary.importTries = 0
 $opened = $false
 $deadline = (Get-Date).AddSeconds(30)
 while (-not $opened -and (Get-Date) -lt $deadline) {
     $summary.importTries += 1
-    $link = Wait-For { Find-Named $main 'Import conversation' $Types::Button } 10
-    if (-not $link) { Finish 'no Import conversation link' }
-    Invoke-Element $link
+    $account = Wait-For { Find-ButtonStarting 'Account menu' } 10
+    if (-not $account) { Finish 'no account menu' }
+    Invoke-Element $account
+    $chosen = Wait-For { $entry = Find-InApp $importName $Types::MenuItem; if ($entry) { Invoke-Element $entry; $true } } 5
+    if (-not $chosen) { Finish 'no Import conversation in the account menu' }
     $opened = [bool](Wait-For { (Read-Events) -contains 'import opened' } 4)
 }
 if (-not $opened) { Finish 'the import dialog did not open' }
@@ -304,7 +314,7 @@ if (-not $conversations) { Finish 'the conversation was not listed' }
 $summary.listedFolderIsChosen = $summary.listedFolder -eq $folder
 if ($summary.listedFolder -notmatch '^[A-Za-z]:\\[^/]*$') { Finish 'the folder did not go to the harness as Windows writes it' }
 
-$row = Wait-For { Find-InApp $Title $Types::Button } 10
+$row = Wait-For { Find-ButtonStarting $Title } 10
 if (-not $row) { Finish 'no row for the conversation' }
 Invoke-Element $row
 $imported = Wait-For { Read-Events | Where-Object { $_ -eq "imported: $Title" -or $_ -like 'import failed: *' } | Select-Object -Last 1 } 30

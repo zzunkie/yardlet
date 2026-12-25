@@ -188,8 +188,9 @@ function Open-Installed([string] $label, [switch] $Medium) {
 }
 
 function Close-Installed([string] $label) {
+    # The app tries again for a minute when the notification area did not take its icon: the last line tells.
     $tray = Get-Content (Join-Path $OutDirectory "$Name-$label-events.log") -ErrorAction SilentlyContinue |
-        Where-Object { $_ -like 'tray: *' } | Select-Object -First 1
+        Where-Object { $_ -in 'tray: added', 'tray: not added' } | Select-Object -Last 1
     $summary["$label-tray"] = "$tray"
     $expected = if ($tray -eq 'tray: not added') { 'quit when its window closed' } else { 'quit from the tray' }
     $summary["$label-close"] = Close-Yardlet $script:process
@@ -238,6 +239,8 @@ $summary.runtimeBefore = Runtime-Listing
 $hookLog = Join-Path $OutDirectory "$Name-hooks-events.log"
 New-Item -ItemType File -Force $hookLog | Out-Null
 $env:YARDLET_QA_EVENT_LOG = $hookLog
+# Failures are written with their reason, for the hooks and every start below.
+$env:YARDLET_QA_LOG_CONTENTS = '1'
 $setup = Join-Path $Feed 'YardletApp-win-Setup.exe'
 $started = Get-Date
 $installer = Start-Process -FilePath $setup -ArgumentList '--silent', '--log', (Join-Path $OutDirectory "$Name-setup.log") -Wait -PassThru
