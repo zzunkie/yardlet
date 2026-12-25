@@ -265,7 +265,7 @@ final class MicrosoftConnectorPage: ConnectorServicePage {
             : L10n.string("Add another Microsoft account")
         signIn.content = words
         try? AutomationProperties.setName(signIn, words)
-        ConnectorSetupParts.enable(signIn, canSignIn && !services.isEmpty)
+        ConnectorSetupParts.enable(signIn, canSignIn && !services.isDisjoint(with: center.signInServices(.microsoft)))
         ConnectorSetupParts.show(needsApp, when: !canSignIn)
         ConnectorSetupParts.show(ownApp, when: builtIn)
     }
