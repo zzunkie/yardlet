@@ -640,7 +640,7 @@ final class SettingsGroup {
         return (row, detail)
     }
 
-    static func wrapControl(of row: Grid) {
+    static func wrapControl(of row: Grid, leastWords: Double = leastWords) {
         let spacing = row.columnSpacing
         for _ in 0..<2 {
             let line = RowDefinition()
@@ -649,15 +649,15 @@ final class SettingsGroup {
         }
         row.sizeChanged.addHandler { sender, change in
             guard let row = sender as? Grid, let change, change.newSize.width != change.previousSize.width else { return }
-            placeControl(of: row, spacing: spacing)
+            placeControl(of: row, spacing: spacing, leastWords: leastWords)
         }
         (row.children.getAt(1) as? FrameworkElement)?.sizeChanged.addHandler { sender, _ in
             guard let row = (sender as? FrameworkElement)?.parent as? Grid else { return }
-            placeControl(of: row, spacing: spacing)
+            placeControl(of: row, spacing: spacing, leastWords: leastWords)
         }
     }
 
-    private static func placeControl(of row: Grid, spacing: Double) {
+    private static func placeControl(of row: Grid, spacing: Double, leastWords: Double) {
         guard row.children.size > 1, let control = row.children.getAt(1) as? FrameworkElement, row.actualWidth > 0 else { return }
         let isBelow = Double(control.desiredSize.width) + spacing + leastWords > row.actualWidth
         ChoiceSegments.fit(control, in: row.actualWidth)
