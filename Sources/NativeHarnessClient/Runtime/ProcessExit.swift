@@ -43,6 +43,13 @@ final class ProcessExit: @unchecked Sendable {
         return true
     }
 
+    func whenEnded(after delay: Duration, _ action: @escaping @Sendable () -> Void) {
+        let schedule: @Sendable () -> Void = {
+            Self.deadlines.asyncAfter(deadline: .now() + Self.seconds(delay), execute: action)
+        }
+        if addWaiter(schedule) == nil { schedule() }
+    }
+
     private func addWaiter(_ waiter: @escaping @Sendable () -> Void) -> Int? {
         lock.lock()
         defer { lock.unlock() }
