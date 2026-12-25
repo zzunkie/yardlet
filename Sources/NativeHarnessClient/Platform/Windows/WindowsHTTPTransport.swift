@@ -17,6 +17,11 @@ struct WindowsHTTPTransport: ConnectorHTTPTransport {
         try await answer(WindowsHTTPCall(request, redirects: 0, maximumBytes: maximumBytes))
     }
 
+    func send(_ request: URLRequest,
+              until isAnswered: @escaping @Sendable (HTTPURLResponse, Data) -> Bool) async throws -> (Data, HTTPURLResponse) {
+        try await answer(WindowsHTTPCall(request, redirects: followsRedirects ? 20 : 0, maximumBytes: nil, isAnswered: isAnswered))
+    }
+
     private func answer(_ call: WindowsHTTPCall) async throws -> (Data, HTTPURLResponse) {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -105,15 +110,18 @@ private final class WindowsHTTPCall: @unchecked Sendable {
     private let first: URLRequest
     private let redirects: Int
     private let maximumBytes: Int?
+    private let isAnswered: (@Sendable (HTTPURLResponse, Data) -> Bool)?
     private let lock = NSLock()
     private var held: WindowsHTTP.Handle?
     private var isWaiting = false
     private var isCancelled = false
 
-    init(_ request: URLRequest, redirects: Int, maximumBytes: Int?) {
+    init(_ request: URLRequest, redirects: Int, maximumBytes: Int?,
+         isAnswered: (@Sendable (HTTPURLResponse, Data) -> Bool)? = nil) {
         first = request
         self.redirects = redirects
         self.maximumBytes = maximumBytes
+        self.isAnswered = isAnswered
     }
 
     func cancel() {
@@ -168,8 +176,9 @@ private final class WindowsHTTPCall: @unchecked Sendable {
         }
         var data = Data(), piece = [UInt8](repeating: 0, count: 64 * 1_024), count = 0
         repeat {
+            if let isAnswered, isAnswered(response, data) { return (data, response) }
             try wait {
-                count = http.read(handle, into: &piece) ?? -1
+                count = (isAnswered == nil ? http.read(handle, into: &piece) : http.readWhatCame(handle, into: &piece)) ?? -1
                 return count >= 0
             }
             data.append(contentsOf: piece.prefix(count))

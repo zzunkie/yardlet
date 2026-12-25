@@ -55,6 +55,34 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(reply["result"]?["ok"], .bool(true))
     }
 
+    func testACallIsAnsweredAtItsReplyWhileTheStreamStaysOpen() throws {
+        let url = try XCTUnwrap(URL(string: "https://tools.example/mcp"))
+        func answer(_ status: Int, _ type: String) throws -> HTTPURLResponse {
+            try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": type]))
+        }
+        let stream = try answer(200, "text/event-stream; charset=utf-8")
+        for end in ["\n", "\r\n"] {
+            let watch = MCPReplyWatch(id: 3)
+            var data = Data()
+            func isAnswered(after text: String) -> Bool {
+                data.append(Data(text.utf8))
+                return watch.isAnswered(stream, data)
+            }
+            XCTAssertFalse(isAnswered(after: ""))
+            XCTAssertFalse(isAnswered(after: "data: {\"method\":\"notifications/progress\"}\(end)\(end)"))
+            XCTAssertFalse(isAnswered(after: "data: {\"id\":2,\"result\":{}}\(end)\(end)"))
+            XCTAssertFalse(isAnswered(after: "data: {\"id\":3,\"res"))
+            XCTAssertFalse(isAnswered(after: "ult\":{\"ok\":true}}\(end)"))
+            XCTAssertTrue(isAnswered(after: end))
+            XCTAssertEqual(try MCPHTTPClient.reply(to: 3, in: data, contentType: "text/event-stream")["result"]?["ok"], .bool(true))
+        }
+        let reply = Data("data: {\"id\":3,\"result\":{}}\n\n".utf8)
+        XCTAssertFalse(MCPReplyWatch(id: 3).isAnswered(try answer(200, "application/json"), reply))
+        XCTAssertFalse(MCPReplyWatch(id: 3).isAnswered(try answer(500, "text/event-stream"), reply))
+        XCTAssertTrue(MCPReplyWatch(id: nil).isAnswered(stream, Data()), "A notification has no reply to wait for")
+        XCTAssertFalse(MCPReplyWatch(id: nil).isAnswered(try answer(202, "application/json"), Data()))
+    }
+
     func testDiscoveryAddressesFollowTheMCPSpecificationOrder() {
         let named = URL(string: "https://mcp.linear.app/.well-known/oauth-protected-resource/mcp")!
         XCTAssertEqual(

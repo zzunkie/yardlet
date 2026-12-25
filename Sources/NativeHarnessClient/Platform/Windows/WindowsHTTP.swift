@@ -15,6 +15,7 @@ struct WindowsHTTP: @unchecked Sendable {
     private typealias ReceiveResponse = @convention(c) (Handle?, UnsafeMutableRawPointer?) -> Int32
     private typealias QueryHeaders = @convention(c) (Handle?, DWORD, Text?, UnsafeMutableRawPointer?, Count?, Count?) -> Int32
     private typealias ReadData = @convention(c) (Handle?, UnsafeMutableRawPointer?, DWORD, Count?) -> Int32
+    private typealias QueryAvailable = @convention(c) (Handle?, Count?) -> Int32
     private typealias Close = @convention(c) (Handle?) -> Int32
 
     enum Header: DWORD {
@@ -54,6 +55,7 @@ struct WindowsHTTP: @unchecked Sendable {
     private let receiveResponse: ReceiveResponse
     private let queryHeaders: QueryHeaders
     private let readData: ReadData
+    private let queryAvailable: QueryAvailable
     private let closeHandle: Close
 
     static let shared = WindowsHTTP()
@@ -76,11 +78,12 @@ struct WindowsHTTP: @unchecked Sendable {
               let receiveResponse = symbol("WinHttpReceiveResponse", as: ReceiveResponse.self),
               let queryHeaders = symbol("WinHttpQueryHeaders", as: QueryHeaders.self),
               let readData = symbol("WinHttpReadData", as: ReadData.self),
+              let queryAvailable = symbol("WinHttpQueryDataAvailable", as: QueryAvailable.self),
               let closeHandle = symbol("WinHttpCloseHandle", as: Close.self) else { return nil }
         (self.open, self.connect, self.openRequest, self.setOption) = (open, connect, openRequest, setOption)
         (self.queryOption, self.setTimeouts, self.sendRequest) = (queryOption, setTimeouts, sendRequest)
         (self.receiveResponse, self.queryHeaders, self.readData) = (receiveResponse, queryHeaders, readData)
-        self.closeHandle = closeHandle
+        (self.queryAvailable, self.closeHandle) = (queryAvailable, closeHandle)
     }
 
     func session(through proxy: Proxy = .none) -> Handle? {
@@ -157,6 +160,13 @@ struct WindowsHTTP: @unchecked Sendable {
     func read(_ request: Handle, into piece: inout [UInt8]) -> Int? {
         var count: DWORD = 0
         return readData(request, &piece, DWORD(piece.count), &count) != 0 ? Int(count) : nil
+    }
+
+    func readWhatCame(_ request: Handle, into piece: inout [UInt8]) -> Int? {
+        var ready: DWORD = 0, count: DWORD = 0
+        guard queryAvailable(request, &ready) != 0 else { return nil }
+        guard ready > 0 else { return 0 }
+        return readData(request, &piece, min(ready, DWORD(piece.count)), &count) != 0 ? Int(count) : nil
     }
 
     func peer(of request: Handle) -> String? {
