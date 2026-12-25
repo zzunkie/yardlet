@@ -12,6 +12,37 @@ final class WindowsLocaleTests: XCTestCase {
         XCTAssertEqual(WindowsLocale.identifier(computer: "de-DE", shown: nil), "de-DE")
     }
 
+    func testAClockChosenInWindowsIsKept() {
+        func identifier(_ computer: String, _ shortTime: String, shown: String? = nil) -> String {
+            WindowsLocale.identifier(computer: computer, shown: shown, shortTime: shortTime)
+        }
+        XCTAssertEqual(identifier("ko-KR", "tt h:mm"), "ko-KR")
+        XCTAssertEqual(identifier("ko-KR", "HH:mm"), "ko-KR-u-hc-h23")
+        XCTAssertEqual(identifier("ko-KR", "HH:mm", shown: "en"), "en-KR-u-hc-h23")
+        XCTAssertEqual(identifier("de-DE", "HH:mm"), "de-DE")
+        XCTAssertEqual(identifier("fr-FR", "HH 'h' mm"), "fr-FR")
+        XCTAssertEqual(identifier("ja-JP", "tt h:mm"), "ja-JP-u-hc-h12")
+        XCTAssertEqual(identifier("es-ES_tradnl", "h:mm tt"), "es-ES-u-hc-h12")
+        XCTAssertEqual(identifier("ko-KR", ""), "ko-KR")
+    }
+
+    func testTimesFollowAnotherClockWhileTheAppRuns() {
+        let before = WindowsLocale.current.identifier
+        defer { _ = WindowsLocale.use(before) }
+        func words() -> [String] {
+            [MailText.listTime(date, now: date),
+             ScheduleDateFormatters.shared.formatter(.time, calendar: WindowsLocale.calendar).string(from: date)]
+        }
+        _ = WindowsLocale.use("en-US")
+        XCTAssertFalse(WindowsLocale.use("en-US"))
+        let told = expectation(forNotification: NSLocale.currentLocaleDidChangeNotification, object: nil)
+        for time in words() { XCTAssertTrue(time.hasSuffix("M"), time) }
+        XCTAssertTrue(WindowsLocale.use("en-US-u-hc-h23"))
+        wait(for: [told], timeout: 30)
+        for time in words() { XCTAssertFalse(time.hasSuffix("M"), time) }
+        XCTAssertEqual(WindowsLocale.calendar.locale, WindowsLocale.current)
+    }
+
     func testTheAppWritesDatesInThatLanguage() {
         let locale = WindowsLocale.current
         XCTAssertEqual(WindowsLocale.calendar.locale, locale)
