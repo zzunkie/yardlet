@@ -134,8 +134,12 @@ final class WindowsTrayIcon {
     private var commands: [UINT: WindowsTrayMenu.Command] = [:]
     private var openUsage: (menu: HMENU, first: Int, rows: [String])?
     private(set) var isShown = false
+    private var wasShown = false
     private var triesLeft = WindowsTrayIcon.mostTries
     private var retry: Task<Void, Never>?
+    private var preferenceChanges: (any NSObjectProtocol)?
+    private var followedPreference: Bool
+    var isOnlyWayBack: @MainActor () -> Bool = { false }
 
     init(content: @escaping @MainActor () -> MenuBarMenu, actions: Actions,
          checkUsage: @escaping @MainActor () async -> Void = {}, defaults: UserDefaults = .yardlet) {
@@ -143,7 +147,13 @@ final class WindowsTrayIcon {
         self.actions = actions
         self.checkUsage = checkUsage
         self.defaults = defaults
+        followedPreference = MenuBarPreference.isShown(in: defaults)
         Self.current = self
+        preferenceChanges = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: defaults, queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor in self?.followPreference() }
+        }
     }
 
     static func live(model: AppModel, update: @escaping @MainActor () -> MenuBarMenu.UpdateLine? = { nil },
@@ -158,11 +168,27 @@ final class WindowsTrayIcon {
                         checkUsage: { [weak model] in await model?.checkUsageAccounts() })
     }
 
+    private func followPreference() {
+        let isWanted = MenuBarPreference.isShown(in: defaults)
+        guard isWanted != followedPreference else { return }
+        followedPreference = isWanted
+        update()
+    }
+
     func update() {
-        if MenuBarPreference.isShown(in: defaults) { show() } else { hide() }
+        guard Self.current === self else { return }
+        let isWanted = MenuBarPreference.isShown(in: defaults)
+        let isKept = Self.belongs(isWanted: isWanted, isShown: isShown || wasShown, isOnlyWayBack: isOnlyWayBack())
+        if isKept { show() } else { hide() }
+    }
+
+    nonisolated static func belongs(isWanted: Bool, isShown: Bool, isOnlyWayBack: Bool) -> Bool {
+        isWanted || isShown && isOnlyWayBack
     }
 
     func remove() {
+        preferenceChanges.map(NotificationCenter.default.removeObserver)
+        preferenceChanges = nil
         retry?.cancel()
         hide()
         if let window { DestroyWindow(window) }
@@ -192,6 +218,7 @@ final class WindowsTrayIcon {
         data.uVersion = Self.versionFour
         _ = Shell_NotifyIconW(Self.setVersion, &data)
         isShown = true
+        wasShown = false
         triesLeft = Self.mostTries
         log.write("tray: added")
     }
@@ -207,6 +234,7 @@ final class WindowsTrayIcon {
     }
 
     private func hide() {
+        wasShown = false
         guard isShown, let window else { return }
         var data = Self.notifyData(window)
         _ = Shell_NotifyIconW(Self.deleteIcon, &data)
@@ -255,6 +283,7 @@ final class WindowsTrayIcon {
             return 0
         }
         if taskbarCreated != 0, message == taskbarCreated {
+            wasShown = isShown || wasShown
             isShown = false
             triesLeft = Self.mostTries
             redrawIcon()

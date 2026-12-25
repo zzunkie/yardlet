@@ -29,7 +29,6 @@ final class MainWindows {
     var onRestored: @MainActor () -> Void = {}
     var onOpen: @MainActor (MainWindow) -> Void = { _ in }
     var onChange: @MainActor () -> Void = {}
-    var onTrayPreferenceChange: @MainActor () -> Void = {}
     var onOfferUpdate: @MainActor () -> Void = {}
     var onRestart: @MainActor () -> Void = {}
 

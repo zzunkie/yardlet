@@ -739,6 +739,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   the window through the engine's shared selection (`SplitStore`, `AppModel.taskSurfaceRevealRequest`), as on the
   Mac. The icon follows the Mac's
   Show in menu bar preference (`MenuBarPreference`), on by default, as Settings › General › Show in notification area.
+  It does so wherever the preference changes, from an agent or a paired device too, and stays while every window is
+  hidden, as it is then the only way back.
 - **Language.** The app's words follow Windows' display language, as WinUI's own controls do. Foundation outside
   Apple's platforms looks for the preferred languages only in `AppleLanguages`, which nothing writes on Windows, so
   it answered in English on a Korean Windows while WinUI drew Settings and its switches in Korean (seen on a PC).

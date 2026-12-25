@@ -120,8 +120,8 @@ final class YardletApp: XamlApplication {
                 windows?.close()
                 PostQuitMessage(0)
             }
+            tray.isOnlyWayBack = { [weak windows] in windows?.all.allSatisfy(\.isInTray) == true }
             tray.update()
-            windows.onTrayPreferenceChange = { [weak tray] in tray?.update() }
             QAEventLog.shared.write(console)
             QAEventLog.shared.write("language: \(L10n.windowsLanguageNote)")
             QAHarnessCheck.runIfAsked(model: model)
@@ -140,7 +140,10 @@ final class YardletApp: XamlApplication {
                         return windows.answer(closing: window, quit: quit, tray: tray)
                     },
                     onHide: { [weak window] in window?.hiddenToTray() },
-                    onSeen: { [weak window] in window?.setSeen($0) },
+                    onSeen: { [weak window, weak tray] in
+                        window?.setSeen($0)
+                        tray?.update()
+                    },
                     onSessionEnd: { [weak windows, weak tray, weak updater] in
                         windows?.saveBeforeQuit()
                         AppBrowser.shared.saveAddresses()

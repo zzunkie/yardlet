@@ -40,11 +40,6 @@ final class SettingsPane {
     nonisolated(unsafe) private var changes: [any NSObjectProtocol] = []
     private var willRefresh = false
 
-    var onTrayPreferenceChange: () -> Void {
-        get { general.onTrayPreferenceChange }
-        set { general.onTrayPreferenceChange = newValue }
-    }
-
     var onOfferUpdate: () -> Void {
         get { general.onOfferUpdate }
         set { general.onOfferUpdate = newValue }
@@ -272,7 +267,6 @@ final class SettingsPane {
 @MainActor
 final class GeneralSettings {
     let view = StackPanel()
-    var onTrayPreferenceChange: () -> Void = {}
     var onOfferUpdate: () -> Void = {}
     var onRestart: () -> Void = {}
     private let trayToggle = SettingsGroup.toggle(named: YardletSetting.showInMenuBar.title)
@@ -309,7 +303,6 @@ final class GeneralSettings {
         trayToggle.toggled.addHandler { [weak self] _, _ in
             guard let self, self.trayToggle.isOn != MenuBarPreference.isShown() else { return }
             UserDefaults.yardlet.set(self.trayToggle.isOn, forKey: MenuBarPreference.key)
-            self.onTrayPreferenceChange()
         }
         let tray = SettingsGroup.row(title: YardletSetting.showInMenuBar.title,
                                      description: YardletSetting.showInMenuBar.detail, control: trayToggle).row

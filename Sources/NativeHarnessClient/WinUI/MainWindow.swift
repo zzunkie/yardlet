@@ -90,7 +90,7 @@ final class MainWindow {
     private var windowID: UUID { splits.id }
     private let activity = WindowActivity()
     private var isSeen = true
-    private var isInTray = false
+    private(set) var isInTray = false
     private(set) var isEnded = false
     private var isFront: Bool { splits === model.splits }
 
@@ -1685,7 +1685,6 @@ final class MainWindow {
         }
         pane.onOpenHost = { [weak self] hostID in self?.windows.openHost(hostID) }
         pane.onRemoveHost = { [weak self] hostID in self?.windows.forgetHost(hostID) }
-        pane.onTrayPreferenceChange = { [weak self] in self?.windows.onTrayPreferenceChange() }
         pane.onOfferUpdate = { [weak self] in self?.windows.onOfferUpdate() }
         pane.onRestart = { [weak self] in self?.windows.onRestart() }
         settings = pane

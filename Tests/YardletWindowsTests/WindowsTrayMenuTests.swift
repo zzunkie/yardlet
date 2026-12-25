@@ -37,6 +37,16 @@ final class WindowsTrayMenuTests: XCTestCase {
         XCTAssertEqual(WindowsTrayMenu.entries(for: .empty).first, .command(L10n.string("New task"), .newTask))
     }
 
+    func testTheIconGoesWithItsSettingUnlessNoWindowIsLeftToReturnTo() {
+        func belongs(_ isWanted: Bool, _ isShown: Bool, _ isOnlyWayBack: Bool) -> Bool {
+            WindowsTrayIcon.belongs(isWanted: isWanted, isShown: isShown, isOnlyWayBack: isOnlyWayBack)
+        }
+        XCTAssertTrue(belongs(true, false, false))
+        XCTAssertFalse(belongs(false, true, false))
+        XCTAssertTrue(belongs(false, true, true))
+        XCTAssertFalse(belongs(false, false, true))
+    }
+
     func testARowSaysATasksStateUnlessItsSectionDoes() {
         func titles(_ kind: MenuBarMenu.SectionKind, _ status: SidebarTaskStatus?) -> String? {
             let row = MenuBarMenu.TaskRow(sessionID: UUID(), title: "Fix the build", subtitle: "app", status: status)
