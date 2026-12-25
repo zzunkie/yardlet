@@ -100,7 +100,7 @@ enum ConversationMessages {
             image.url.flatMap { $0.isFileURL ? $0.path(percentEncoded: false) : nil }
         }) ?? []
         if !chips.isEmpty { column.children.append(SentAttachmentChips.view(chips, links: links)) }
-        if !text.isEmpty || images.isEmpty && chips.isEmpty {
+        if !text.isEmpty || images.isEmpty && chips.isEmpty && clip != .scheduledTaskMessage {
             let bubble = Border()
             bubble.background = WindowsTheme.userBubbleFill.brush
             bubble.borderBrush = WindowsTheme.separator.brush
