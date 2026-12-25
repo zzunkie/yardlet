@@ -75,7 +75,7 @@ final class FoldedLineContentStorage: NSTextContentStorage {
         if changesText { folded = nil }
         let dropped = elements.filter { start, element in
             let row = NSRange(location: start, length: element.attributedString.length)
-            return changesText ? NSMaxRange(row) >= invalidatedCharRange.location
+            return changesText ? max(NSMaxRange(row), start + FoldedLines.rowUnits) >= invalidatedCharRange.location
                 : NSIntersectionRange(row, invalidatedCharRange).length > 0
         }
         for start in dropped.keys { elements[start] = nil }

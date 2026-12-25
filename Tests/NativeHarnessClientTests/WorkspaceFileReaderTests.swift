@@ -458,7 +458,14 @@ final class WorkspaceFileReaderTests: XCTestCase {
         let unit = FoldedLines.rowUnits
         let text = String(repeating: "x", count: 3 * unit + 500) + "\nnext\nlast\n"
         let nextLine = 3 * unit + 501
-        for (offset, replacement) in [(unit, "z"), (2 * unit, "z"), (nextLine, "z"), (nextLine, "\n"), (unit + 500, "z")] {
+        let accent = String(repeating: "x", count: unit - 1) + "e\u{0301}" + String(repeating: "y", count: 500) + "\n"
+        let family = String(repeating: "x", count: unit - 2) + "👩\u{200D}💻" + String(repeating: "y", count: 500) + "\n"
+        for (name, text, offset, removed, replacement) in [
+            ("row's edge", text, unit, 0, "z"), ("second row's edge", text, 2 * unit, 0, "z"), ("next line", text, nextLine, 0, "z"),
+            ("line break before the next line", text, nextLine, 0, "\n"), ("next line removed", text, nextLine, 5, ""),
+            ("inside a row", text, unit + 500, 0, "z"), ("accent across the edge", accent, unit, 1, ""),
+            ("joined emoji across the edge", family, unit, 1, "")
+        ] {
             let storage = FoldedLineContentStorage(), layout = NSTextLayoutManager()
             let container = NSTextContainer(size: NSSize(width: 1e7, height: 1e7))
             layout.textContainer = container
@@ -476,14 +483,24 @@ final class WorkspaceFileReaderTests: XCTestCase {
             XCTAssertEqual(held.first?.state, .layoutAvailable)
             autoreleasepool {
                 storage.performEditingTransaction {
-                    storage.textStorage?.replaceCharacters(in: NSRange(location: offset, length: 0), with: replacement)
+                    storage.textStorage?.replaceCharacters(in: NSRange(location: offset, length: removed), with: replacement)
                 }
             }
-            XCTAssertEqual(held.filter { $0.textElement == nil && $0.state == .layoutAvailable }.count, 0, "\(offset)")
+            XCTAssertEqual(held.filter { $0.textElement == nil && $0.state == .layoutAvailable }.count, 0, name)
+            for fragment in held where fragment.state == .layoutAvailable {
+                let lower = storage.offset(from: start, to: fragment.rangeInElement.location)
+                let upper = storage.offset(from: start, to: fragment.rangeInElement.endLocation)
+                guard lower < upper else { continue }
+                XCTAssertEqual(storage.row(at: lower)?.range, NSRange(location: lower, length: upper - lower), name)
+            }
+            var end = 0
             _ = layout.enumerateTextLayoutFragments(from: start, options: [.ensuresLayout]) { fragment in
-                XCTAssertNotNil(fragment.textElement, "\(offset)")
+                XCTAssertNotNil(fragment.textElement, name)
+                XCTAssertEqual(storage.offset(from: start, to: fragment.rangeInElement.location), end, name)
+                end = storage.offset(from: start, to: fragment.rangeInElement.endLocation)
                 return true
             }
+            XCTAssertEqual(end, storage.textStorage?.length, name)
         }
     }
 
