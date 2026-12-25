@@ -34,7 +34,7 @@ private final class DiagramRenderer: MermaidRendering {
         } catch {
             QAEventLog.shared.write("diagram: no page: \(QAEventLog.masked(error))")
             page.close()
-            return .failed
+            return page.wasOpened ? .unfinished : .unavailable
         }
     }
 
@@ -59,6 +59,7 @@ private final class DiagramPage {
     private var isOpaque = false
     private var loaded: CheckedContinuation<Bool, Never>?
     private(set) var isClosed = false
+    private(set) var wasOpened = false
 
     init(isForDrawings: Bool) { self.isForDrawings = isForDrawings }
 
@@ -69,7 +70,9 @@ private final class DiagramPage {
         try await setSize(layout, scale: MermaidPage.pictureScale, of: core)
         let script = isForDrawings ? DrawingPictures.script : MermaidPage.renderScript
         let reply = try await call(core, "Runtime.callFunctionOn", await Self.rendering(key, by: script, in: world))
-        let result = (Self.fields(reply)["result"] as? [String: Any])?["value"] as? [String: Any]
+        guard let result = (Self.fields(reply)["result"] as? [String: Any])?["value"] as? [String: Any] else {
+            throw WebPageHostError.noPage
+        }
         guard let measured = MermaidPage.Measured(result),
               let scale = measured.pictureScale(longestSide: Self.longestSide) else { return nil }
         let margin = key.isOpaque ? MermaidPage.opaqueMargin : 0
@@ -80,9 +83,10 @@ private final class DiagramPage {
             "format": "png", "captureBeyondViewport": true,
             "clip": ["x": 0, "y": 0, "width": Double(size.width), "height": Double(size.height), "scale": 1]
         ])
-        let enlarged = (result?["enlarged"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 1
+        let enlarged = (result["enlarged"] as? NSNumber).map { CGFloat($0.doubleValue) } ?? 1
         let shown = isForDrawings ? DrawingPictures.size(of: size, enlarged: enlarged) : size
-        return await Self.picture(in: shot).map { MermaidDiagram(png: $0, size: shown) }
+        guard let png = await Self.picture(in: shot) else { throw WebPageHostError.noPage }
+        return MermaidDiagram(png: png, size: shown)
     }
 
     private func setBackground(_ key: MermaidDiagrams.Key, of core: CoreWebView2, in world: Int) async throws {
@@ -144,6 +148,7 @@ private final class DiagramPage {
         _ = try await call(core, "Emulation.setDefaultBackgroundColorOverride", ["color": ["r": 0, "g": 0, "b": 0, "a": 0]])
         guard !isClosed else { throw WebPageHostError.noPage }
         self.world = world
+        wasOpened = true
     }
 
     private func restrict(_ core: CoreWebView2) {

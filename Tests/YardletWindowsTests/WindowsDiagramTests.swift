@@ -9,6 +9,7 @@ final class WindowsDiagramTests: XCTestCase {
         var tornDown = 0
         var isBusy = false
         var delay: Duration = .milliseconds(20)
+        var failure: MermaidDiagrams.Result?
 
         func draw(_ key: MermaidDiagrams.Key) async -> MermaidDiagrams.Result {
             XCTAssertFalse(isBusy, "one diagram at a time")
@@ -16,6 +17,7 @@ final class WindowsDiagramTests: XCTestCase {
             drawn.append(key.source)
             try? await Task.sleep(for: delay)
             isBusy = false
+            if let failure { return failure }
             guard key.source != "broken" else { return .failed }
             return .diagram(MermaidDiagram(png: Data(count: 100), size: CGSize(width: 10, height: 5)))
         }
@@ -75,6 +77,42 @@ final class WindowsDiagramTests: XCTestCase {
         let long = await diagrams.result(for: key(String(repeating: "a", count: 50_001)))
         XCTAssertFalse(isDiagram(long))
         XCTAssertEqual(renderer.drawn, ["stuck"])
+    }
+
+    func testADrawingThatDidNotEndIsTriedOnceMore() async {
+        let renderer = Renderer()
+        renderer.delay = .seconds(30)
+        let diagrams = MermaidDiagrams(limits: MermaidDiagrams.Limits(render: .milliseconds(50))) { renderer }
+        let (stuck, slow) = (key("stuck"), key("slow"))
+        for _ in 1...2 {
+            XCTAssertNil(diagrams.cached(stuck))
+            let result = await diagrams.result(for: stuck)
+            XCTAssertFalse(isDiagram(result))
+            renderer.isBusy = false
+        }
+        XCTAssertNotNil(diagrams.cached(stuck))
+        _ = await diagrams.result(for: stuck)
+        _ = await diagrams.result(for: slow)
+        XCTAssertEqual(renderer.drawn, ["stuck", "stuck", "slow"])
+        renderer.isBusy = false
+        renderer.delay = .zero
+        let drawn = await diagrams.result(for: slow)
+        XCTAssertTrue(isDiagram(drawn))
+        XCTAssertTrue(isDiagram(diagrams.cached(slow)))
+    }
+
+    func testADiagramIsAskedForAgainWhenThereWasNoPage() async {
+        let renderer = Renderer()
+        let diagrams = MermaidDiagrams { renderer }
+        renderer.failure = .unavailable
+        for _ in 1...3 { _ = await diagrams.result(for: key("a")) }
+        XCTAssertEqual(renderer.drawn, ["a", "a", "a"])
+        XCTAssertNil(diagrams.cached(key("a")))
+        renderer.failure = nil
+        let drawn = await diagrams.result(for: key("a"))
+        XCTAssertTrue(isDiagram(drawn))
+        _ = await diagrams.result(for: key("a"))
+        XCTAssertEqual(diagrams.renderCount, 4)
     }
 
     func testAPictureIsTwiceItsSizeUntilItWouldHoldTooManyPixels() throws {

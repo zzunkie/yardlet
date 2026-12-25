@@ -27,6 +27,8 @@ final class MermaidDiagrams {
     enum Result: Sendable {
         case diagram(MermaidDiagram)
         case failed
+        case unfinished
+        case unavailable
     }
 
     struct Limits {
@@ -63,11 +65,11 @@ final class MermaidDiagrams {
     private(set) var renderCount = 0
 
     func cached(_ key: Key) -> Result? {
-        results[key]
+        if case .unfinished? = results[key] { nil } else { results[key] }
     }
 
     func result(for key: Key) async -> Result? {
-        if let cached = results[key] { return cached }
+        if let cached = cached(key) { return cached }
         let id = UUID()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -102,7 +104,7 @@ final class MermaidDiagrams {
         while !queue.isEmpty {
             let key = queue.removeFirst()
             guard waiters[key]?.isEmpty == false else { continue }
-            if let cached = results[key] {
+            if let cached = cached(key) {
                 finish(key, cached)
                 continue
             }
@@ -137,8 +139,14 @@ final class MermaidDiagrams {
     }
 
     private func keep(_ result: Result, for key: Key) {
-        if results.updateValue(result, forKey: key) == nil { order.append(key) }
-        keptPNGBytes += Self.bytes(of: result)
+        var kept = result
+        switch result {
+        case .unavailable: return
+        case .unfinished: if case .unfinished? = results[key] { kept = .failed }
+        case .diagram, .failed: break
+        }
+        if results.updateValue(kept, forKey: key) == nil { order.append(key) }
+        keptPNGBytes += Self.bytes(of: kept)
         while keptPNGBytes > limits.keptBytes || order.count > limits.keptCount, order.count > 1 {
             let oldest = order.removeFirst()
             if let gone = results.removeValue(forKey: oldest) { keptPNGBytes -= Self.bytes(of: gone) }
@@ -175,7 +183,7 @@ extension MermaidDiagrams {
                 guard !Task.isCancelled else { return }
                 drawing.cancel()
                 renderer.tearDown()
-                outcome.finish(.failed)
+                outcome.finish(.unfinished)
             }
         }
     }
