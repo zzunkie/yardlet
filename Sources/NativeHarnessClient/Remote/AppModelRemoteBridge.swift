@@ -1173,8 +1173,13 @@ final class AppModelRemoteBridge: RemoteBridge {
             return .failure(RemoteError(.notAllowed, signIn.localizedDescription, reason: .signIn))
         } catch {
             Self.discard(stored)
-            return .failure(RemoteError(.internal, error.localizedDescription, reason: .failed))
+            return .failure(Self.startFailure(error))
         }
+    }
+
+    nonisolated static func startFailure(_ error: any Error) -> RemoteError {
+        if let refusal = error as? GitDiffServiceError, case .anotherOwner = refusal { return RemoteReviewReader.failure(refusal) }
+        return RemoteError(.internal, error.localizedDescription, reason: .failed)
     }
 
     func scheduledTasks() async -> Result<[RemoteSchedule], RemoteError> {

@@ -2911,6 +2911,7 @@
 "Background terminal" = "后台终端";
 "Changes need a Git repository" = "查看更改需要 Git 仓库";
 "Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@" = "此文件夹属于其他用户，因此 Git 不会打开这个仓库。若要允许，请运行：\n%@";
+"Git won’t open this repository because its folder belongs to another user. Review on that computer shows the command that allows it." = "此文件夹属于其他用户，因此 Git 不会打开这个仓库。允许它的命令显示在那台电脑的“审查”中。";
 "None was found for this task, or its folder couldn’t be reached." = "未找到此任务的 Git 仓库，或无法访问其文件夹。";
 "All Tasks…" = "所有任务…";
 "No matching tasks" = "没有匹配的任务";

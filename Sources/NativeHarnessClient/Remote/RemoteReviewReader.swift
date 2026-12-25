@@ -82,10 +82,14 @@ enum RemoteReviewReader {
         catch { return .failure(RemoteError(.unavailable)) }
     }
 
+    static var anotherOwner: String {
+        L10n.string("Git won’t open this repository because its folder belongs to another user. Review on that computer shows the command that allows it.")
+    }
+
     static func failure(_ error: GitDiffServiceError) -> RemoteError {
         switch error {
         case .notARepository: RemoteError(.notFound)
-        case .anotherOwner: RemoteError(.unavailable, error.localizedDescription, reason: .failed)
+        case .anotherOwner: RemoteError(.unavailable, anotherOwner, reason: .failed)
         default: RemoteError(.unavailable)
         }
     }

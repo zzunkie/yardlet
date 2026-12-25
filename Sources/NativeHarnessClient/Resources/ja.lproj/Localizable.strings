@@ -2911,6 +2911,7 @@
 "Background terminal" = "バックグラウンドターミナル";
 "Changes need a Git repository" = "変更の表示には Git リポジトリが必要です";
 "Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@" = "フォルダの所有者が別のユーザーのため、Git はこのリポジトリを開きません。許可するには次を実行してください。\n%@";
+"Git won’t open this repository because its folder belongs to another user. Review on that computer shows the command that allows it." = "フォルダの所有者が別のユーザーのため、Git はこのリポジトリを開きません。許可するコマンドは、そのコンピュータのレビューに表示されます。";
 "None was found for this task, or its folder couldn’t be reached." = "このタスクには見つからないか、フォルダにアクセスできませんでした。";
 "All Tasks…" = "すべてのタスク…";
 "No matching tasks" = "一致するタスクがありません";

@@ -75,7 +75,9 @@ final class WindowsRemoteFilesTests: XCTestCase {
     func testAPairedDeviceIsToldThatARepositoryBelongsToAnotherUser() {
         let refusal = GitDiffServiceError.anotherOwner(allowing: "git config --global --add safe.directory C:/work")
         let told = RemoteReviewReader.failure(refusal)
-        XCTAssertEqual(RemoteHostModel.message(for: told, host: "PC"), refusal.localizedDescription)
+        XCTAssertEqual(RemoteHostModel.message(for: told, host: "PC"), RemoteReviewReader.anotherOwner)
+        XCTAssertFalse(RemoteReviewReader.anotherOwner.contains("C:/work"))
+        XCTAssertEqual(AppModelRemoteBridge.startFailure(refusal), told)
         XCTAssertEqual(RemoteReviewReader.failure(.notARepository), RemoteError(.notFound))
         XCTAssertEqual(RemoteReviewReader.failure(.timedOut), RemoteError(.unavailable))
     }
