@@ -520,11 +520,18 @@ final class ConnectorAddDialog {
         }
         let problem = told(failure?.row == Self.customID ? failure?.message ?? "" : "")
         problem.verticalAlignment = .center
+        let add = ConversationStyle.prominentButton(L10n.string("Add and connect")) { [weak self] in self?.addCustom() }
+        let offer: @MainActor () -> Void = { [weak self] in
+            ConnectorSetupParts.enable(add, ConnectorSettings.trimmed(self?.typed["url"]) != nil)
+        }
+        url.onChange = { [weak self, weak url] in
+            self?.typed["url"] = url?.text ?? ""
+            offer()
+        }
+        offer()
         return ConnectorSetupParts.column([
             name.view, url.view, details,
-            ConnectorSetupParts.ending(problem, [ConversationStyle.prominentButton(L10n.string("Add and connect")) { [weak self] in
-                self?.addCustom()
-            }])
+            ConnectorSetupParts.ending(problem, [add])
         ])
     }
 
