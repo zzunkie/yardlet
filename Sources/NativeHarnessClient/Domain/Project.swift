@@ -110,6 +110,16 @@ struct Project: Identifiable, Codable, Hashable, Sendable {
         return true
     }
 
+    @discardableResult
+    mutating func replaceRoot(_ old: URL, with new: URL) -> Bool {
+        let normalized = Project.canonical(new)
+        guard contains(root: old), !contains(root: normalized) else { return false }
+        let wasPrimary = Project.isSamePath(old, primaryRoot)
+        roots = roots.map { Project.isSamePath($0, old) ? normalized : $0 }
+        if wasPrimary { primaryRoot = normalized }
+        return true
+    }
+
     static func canonical(_ url: URL) -> URL {
         URL(filePath: ProjectSidebarPresentation.normalizedPath(for: url))
     }

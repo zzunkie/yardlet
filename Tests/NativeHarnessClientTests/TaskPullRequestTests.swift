@@ -249,6 +249,10 @@ final class TaskPullRequestTests: XCTestCase {
 
         XCTAssertEqual(LocalGitHubCLI.environment["GH_PROMPT_DISABLED"], "1")
         XCTAssertEqual(LocalGitHubCLI.environment["GIT_TERMINAL_PROMPT"], "0")
+        let gone = FileManager.default.temporaryDirectory.appending(path: "gone-\(UUID().uuidString)")
+        let started = try await LocalGitHubCLI(executableURL: URL(filePath: "/bin/pwd"))
+            .run([], in: gone, timeout: .seconds(10))
+        XCTAssertEqual(started.status, 0, "A pull request's link is read without the task's folder")
         XCTAssertNil(LocalGitHubCLI.locate(candidates: [], homeURL: URL(filePath: "/nonexistent"), isExecutableFile: { _ in false }))
         XCTAssertEqual(LocalGitHubCLI.locate(candidates: ["/a/gh", "/b/gh"], isExecutableFile: { $0 == "/b/gh" })?.path, "/b/gh")
     }

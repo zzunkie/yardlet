@@ -627,6 +627,11 @@ final class TaskWorkspaceStore {
         return files?.selectedPath != nil || files?.drafts?.isEmpty == false || files?.bookmarks.isEmpty == false
     }
 
+    func hasUnsavedFiles(for id: UUID) -> Bool {
+        if let state = states[id] { return state.files.isSaving || state.files.preferences.drafts?.isEmpty == false }
+        return repository.load(for: id)?.files?.drafts?.isEmpty == false
+    }
+
     func savedSessionRailSwitch(for id: UUID) -> Bool? {
         if let state = states[id] { return state.showsSessionRail }
         return repository.load(for: id)?.showsSessionRail
