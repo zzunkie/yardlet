@@ -61,7 +61,12 @@ final class TaskKeys {
         splitter.onLeave = { [weak self] in self?.focusMessage?() }
     }
 
-    static var recorder: (@MainActor (WindowsKeyChord) -> Void)?
+    struct Recorder {
+        let window: UInt64?
+        let record: @MainActor (WindowsKeyChord) -> Void
+    }
+
+    static var recorders: [ObjectIdentifier: Recorder] = [:]
     private static var recorded = RecordedPress()
 
     func install(on element: UIElement) {
@@ -72,11 +77,11 @@ final class TaskKeys {
                 return
             }
             let press = Self.terminalPress(args.key.rawValue)
-            if let recorder = Self.recorder {
+            if let recorder = Self.recorder(for: args.originalSource as? UIElement) {
                 guard let press, !BrowserPanelCommand.isModifier(press), Self.isRecorded(press) else { return }
                 args.handled = true
                 Self.recorded.took(press.key)
-                recorder(WindowsKeyChord(press))
+                recorder.record(WindowsKeyChord(press))
                 return
             }
             guard let press, !self.isCovered() else { return }
@@ -94,6 +99,16 @@ final class TaskKeys {
             if !args.keyStatus.wasKeyDown || !Self.actsOnce(press) { action() }
         }
         followStrayKeyboard(in: element)
+    }
+
+    private static func recorder(for element: UIElement?) -> Recorder? {
+        guard !recorders.isEmpty else { return nil }
+        let window = window(of: element)
+        return recorders.values.first { $0.window == window }
+    }
+
+    static func window(of element: UIElement?) -> UInt64? {
+        element?.xamlRoot?.contentIslandEnvironment?.appWindowId.value
     }
 
     static func actsOnce(_ press: TerminalKeys.Press) -> Bool {

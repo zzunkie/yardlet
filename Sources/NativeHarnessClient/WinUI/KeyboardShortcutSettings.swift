@@ -126,8 +126,9 @@ final class KeyboardShortcutSettings {
         view.children.append(nothing)
         view.children.append(groups)
         view.unloaded.addHandler { [weak self] _, _ in
-            self?.editor.cancel()
-            TaskKeys.recorder = nil
+            guard let self else { return }
+            editor.cancel()
+            TaskKeys.recorders[ObjectIdentifier(self)] = nil
         }
         for command in WindowsShortcut.all { rows[command] = ShortcutSettingRow(command, editor: editor) }
         list()
@@ -195,7 +196,8 @@ final class KeyboardShortcutSettings {
             self?.log.write("shortcut recorded: \(chord.displayText)")
             self?.editor.record(chord)
         }
-        TaskKeys.recorder = editor.isRecording ? record : nil
+        TaskKeys.recorders[ObjectIdentifier(self)] = editor.isRecording
+            ? .init(window: TaskKeys.window(of: view), record: record) : nil
     }
 }
 
