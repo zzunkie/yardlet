@@ -309,12 +309,15 @@ final class AnswerPictures {
         let image = Image()
         image.source = bitmap
         image.stretch = .uniform
-        let frame = Border()
+        let outline = Border()
+        outline.borderBrush = WindowsTheme.separator.brush
+        outline.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        outline.cornerRadius = ConversationStyle.corners(8)
+        let frame = Grid()
         frame.background = WindowsTheme.subtleFill.brush
-        frame.borderBrush = WindowsTheme.separator.brush
-        frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.cornerRadius = ConversationStyle.corners(8)
-        frame.child = image
+        frame.children.append(image)
+        frame.children.append(outline)
         let button = Button()
         button.content = frame
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
