@@ -83,7 +83,6 @@ final class YardletApp: XamlApplication {
             AppBrowser.shared.notifications = model.systemNotificationCenter
             let remote = RemoteControlService.live(model: model)
             model.remoteControl = remote
-            Task { await remote.start() }
             let directory = RemoteHostDirectory.live()
             model.followRemoteHosts(directory)
             model.launchAtLogin = .live()
@@ -92,6 +91,7 @@ final class YardletApp: XamlApplication {
                                                                   set: { [weak updater] in updater?.checksAutomatically = $0 })
             }
             let windows = MainWindows(model: model, directory: directory, updater: updater)
+            windows.onRestored = { Task { await remote.start() } }
             windows.start()
             let executable = Bundle.main.executableURL
             QAEventLog.shared.write(WindowsLinkProtocol.register(

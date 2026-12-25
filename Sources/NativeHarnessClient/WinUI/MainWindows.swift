@@ -26,6 +26,7 @@ final class MainWindows {
     private var externalAgentApprovals: ExternalAgentApprovals?
     private var isFollowing = false
     private var hasSavedForQuit = false
+    var onRestored: @MainActor () -> Void = {}
     var onOpen: @MainActor (MainWindow) -> Void = { _ in }
     var onChange: @MainActor () -> Void = {}
     var onTrayPreferenceChange: @MainActor () -> Void = {}
@@ -61,6 +62,7 @@ final class MainWindows {
             let newestRuntimes = Task { await model.runtimeSelections.findNewest() }
             await model.restoreIndex()
             log.write("tasks: \(model.store.sessions.count)")
+            onRestored()
             model.startPullRequestLookups()
             model.startBackgroundWork(afterFinding: newestRuntimes)
             isFollowing = true
