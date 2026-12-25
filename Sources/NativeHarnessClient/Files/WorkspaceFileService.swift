@@ -276,32 +276,33 @@ enum WorkspaceFileService {
 
     static func index(in workspace: URL, limit: Int = 20_000) throws -> WorkspaceFileIndex {
         let root = workspace.standardizedFileURL.resolvingSymlinksInPath()
-        guard (try? root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { throw WorkspaceFileError.notAFile }
         let bound = min(max(1, limit), 20_000)
-        guard let enumerator = FileManager.default.enumerator(at: root,
-            includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey],
-            options: [.skipsPackageDescendants], errorHandler: { _, _ in true }) else { throw WorkspaceFileError.notAFile }
+        guard (try? root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+              let walk = FolderWalk(root, reading: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey],
+                                    options: [.skipsPackageDescendants]) else { throw UnreachableFolder(folder: workspace) }
         var paths: [String] = []
         var visited = 0
         var limited = false
-        while let url = enumerator.nextObject() as? URL {
+        while let item = walk.next() {
             try Task.checkCancellation()
             visited += 1
             guard visited <= bound * 5 else { limited = true; break }
-            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey])
-            if values?.isDirectory == true {
-                if skippedDirectories.contains(url.lastPathComponent) || values?.isSymbolicLink == true {
-                    enumerator.skipDescendants()
-                }
-            } else if values?.isRegularFile == true || values?.isSymbolicLink == true {
-                guard let location = try? WorkspaceFileLocation.resolve(url, in: root),
-                      (try? root.appending(path: location.relativePath).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
-                paths.append(location.relativePath)
+            if item.isFolder {
+                if skippedDirectories.contains(item.url.lastPathComponent) || item.isLink { walk.skipDescendants() }
+            } else if item.isFile || item.isLink {
+                guard let path = walk.path(of: item, in: root) ?? fileInside(root, at: item.url) else { continue }
+                paths.append(path)
                 if paths.count >= bound { limited = true; break }
             }
         }
         return WorkspaceFileIndex(paths: Array(Set(paths)).sorted { $0.localizedStandardCompare($1) == .orderedAscending },
                                   isLimited: limited)
+    }
+
+    private static func fileInside(_ root: URL, at url: URL) -> String? {
+        guard let path = try? WorkspaceFileLocation.resolve(url, in: root).relativePath,
+              (try? root.appending(path: path).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+        return path
     }
 
     static func read(_ location: WorkspaceFileLocation, in workspace: URL) throws -> WorkspaceFileDocument {

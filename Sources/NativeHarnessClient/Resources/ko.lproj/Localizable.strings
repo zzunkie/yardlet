@@ -2606,6 +2606,7 @@
 "%@ is not available in Yardlet." = "Yardlet에서 %@을(를) 쓸 수 없습니다.";
 "The schedule's account is no longer in Yardlet." = "예약의 계정이 Yardlet에 없습니다.";
 "The folder %@ is no longer there." = "%@ 폴더가 없습니다.";
+"The folder %@ can't be reached now." = "%@ 폴더에 지금 연결할 수 없습니다.";
 "Scheduled task “%@” missed at %@. Running now." = "예약된 작업 “%@”을(를) %@에 놓쳐서 지금 실행합니다.";
 "%lld scheduled tasks do not run while Yardlet is closed." = "예약된 작업 %lld개는 Yardlet이 꺼져 있는 동안 실행되지 않습니다.";
 "Weekly schedule" = "매주";

@@ -25,7 +25,7 @@ enum UndeletableFiles {
         }
     }
 
-    private static func extended(_ path: String) -> String {
+    static func extended(_ path: String) -> String {
         if path.hasPrefix("\\\\?\\") { return path }
         return path.hasPrefix("\\\\") ? "\\\\?\\UNC\\" + path.dropFirst(2) : "\\\\?\\" + path
     }

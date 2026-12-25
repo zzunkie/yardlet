@@ -114,15 +114,14 @@ enum BrowserAgentWorkspaceFile {
     static func checkFolder(_ path: String, roots: [URL]) throws {
         let canonicalRoots = roots.compactMap { canonicalPath($0.path(percentEncoded: false)) }.map { URL(filePath: $0) }
         let folder = URL(filePath: path, directoryHint: .isDirectory)
-        guard let entries = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey]) else {
+        guard let walk = FolderWalk(folder, reading: [.isSymbolicLinkKey]) else {
             throw BrowserAgentToolError("\(path) could not be read.")
         }
-        for case let entry as URL in entries {
-            guard (try? entry.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true,
-                  let target = canonicalPath(entry.path(percentEncoded: false)),
+        while let entry = walk.next() {
+            guard entry.isLink, let target = canonicalPath(entry.url.path(percentEncoded: false)),
                   !canonicalRoots.contains(where: { contains($0, URL(filePath: target)) }) else { continue }
             throw BrowserAgentToolError("\(path) holds a link that leads outside this task's project folders "
-                + "(\(entry.lastPathComponent)), which an upload of the folder would follow. Remove the link, or "
+                + "(\(entry.url.lastPathComponent)), which an upload of the folder would follow. Remove the link, or "
                 + "upload the folder's files themselves.", outsideFolders(retry: .withChanges))
         }
     }

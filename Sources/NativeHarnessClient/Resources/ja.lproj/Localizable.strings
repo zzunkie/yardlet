@@ -2606,6 +2606,7 @@
 "%@ is not available in Yardlet." = "%@ は Yardlet で利用できません。";
 "The schedule's account is no longer in Yardlet." = "このスケジュールのアカウントは Yardlet に存在しません。";
 "The folder %@ is no longer there." = "フォルダ「%@」が存在しません。";
+"The folder %@ can't be reached now." = "フォルダ「%@」に今は接続できません。";
 "Scheduled task “%@” missed at %@. Running now." = "スケジュールタスク「%@」は %@ の予定時刻に実行されませんでした。今すぐ実行します。";
 "%lld scheduled tasks do not run while Yardlet is closed." = "Yardlet の終了中は %lld 件のスケジュールタスクが実行されません。";
 "Weekly schedule" = "毎週";

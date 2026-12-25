@@ -10,6 +10,16 @@ final class WindowsDrivesAndSharesTests: XCTestCase {
 
     private func folder(_ path: String) -> URL { URL(filePath: path, directoryHint: .isDirectory) }
 
+    private func shareOfThisPC(_ local: URL) throws -> URL {
+        guard ProcessInfo.processInfo.environment["YARDLET_SHARE_QA"] == "1" else {
+            throw XCTSkip("Set YARDLET_SHARE_QA=1 to open this PC's own drive as a share")
+        }
+        let path = local.nativePath
+        let share = folder("\\\\localhost\\\(path.prefix(1))$\(path.dropFirst(2))")
+        guard DiskLook.holdsFolder(share) else { throw XCTSkip("This account can't open this PC's own drive as a share") }
+        return share
+    }
+
     func testAProjectAndATaskStayInTheChosenDriveOrShare() {
         for path in Self.folders {
             let project = Project(name: "", primaryRoot: folder(path))
@@ -97,5 +107,49 @@ final class WindowsDrivesAndSharesTests: XCTestCase {
         }
         XCTAssertEqual(try WorkspaceFileService.index(in: root).paths, ["work/a.txt"])
         XCTAssertEqual(WorkspaceFileListing.walkedFiles(in: root), ["work/a.txt"])
+    }
+
+    func testTheFilesOfAFolderOnAShareAreListed() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-share-\(UUID())", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        for name in ["one.txt", "안쪽/둘째 %20#.txt", "안쪽/deep/third.md", "node_modules/left/out.js", ".git/config"] {
+            let file = root.appending(path: name)
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data("a".utf8).write(to: file)
+        }
+        let share = try shareOfThisPC(root)
+        let files = ["one.txt", "안쪽/deep/third.md", "안쪽/둘째 %20#.txt"]
+        XCTAssertEqual(try WorkspaceFileService.index(in: share).paths.sorted(), files)
+        XCTAssertEqual(WorkspaceFileListing.walkedFiles(in: share)?.sorted(), files)
+        XCTAssertEqual(try WorkspaceFileService.index(in: root).paths.sorted(), files)
+
+        let gone = share.appending(path: "gone", directoryHint: .isDirectory)
+        let words = L10n.format("The folder %@ can't be reached now.", gone.nativePath)
+        XCTAssertThrowsError(try WorkspaceFileService.index(in: gone)) { XCTAssertEqual($0.localizedDescription, words) }
+        do {
+            _ = try await GitDiffService().repositoryRoot(workspaceURL: gone)
+            XCTFail("There is no folder to look in")
+        } catch { XCTAssertEqual(error.localizedDescription, words) }
+    }
+
+    func testALinkInAFolderOnAShareIsFoundBeforeAnUpload() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: "yardlet-upload-\(UUID())", directoryHint: .isDirectory)
+        let elsewhere = FileManager.default.temporaryDirectory.appending(path: "yardlet-elsewhere-\(UUID())", directoryHint: .isDirectory)
+        defer { [root, elsewhere].forEach { try? FileManager.default.removeItem(at: $0) } }
+        for folder in [root, elsewhere] { try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true) }
+        try Data("a".utf8).write(to: elsewhere.appending(path: "private.txt"))
+        let made = Process()
+        made.executableURL = URL(filePath: "C:\\Windows\\System32\\cmd.exe")
+        made.arguments = ["/c", "mklink", "/J", root.appending(path: "link").nativePath, elsewhere.nativePath]
+        made.standardOutput = FileHandle.nullDevice
+        try made.run()
+        made.waitUntilExit()
+        try XCTSkipUnless(made.terminationStatus == 0, "No junction could be made")
+        let walk = try XCTUnwrap(FolderWalk(root, reading: [.isSymbolicLinkKey]))
+        XCTAssertEqual(walk.next()?.isLink, true)
+        XCTAssertThrowsError(try BrowserAgentWorkspaceFile.checkFolder(root.nativePath, roots: [root]))
+        let share = try shareOfThisPC(root)
+        XCTAssertEqual(FolderWalk(share, reading: [.isSymbolicLinkKey])?.next()?.isLink, true)
+        XCTAssertThrowsError(try BrowserAgentWorkspaceFile.checkFolder(share.nativePath, roots: [share]))
     }
 }

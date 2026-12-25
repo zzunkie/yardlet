@@ -2606,6 +2606,7 @@
 "%@ is not available in Yardlet." = "%@ 在 Yardlet 中不可用。";
 "The schedule's account is no longer in Yardlet." = "该定时任务的账号已不在 Yardlet 中。";
 "The folder %@ is no longer there." = "文件夹 %@ 已不存在。";
+"The folder %@ can't be reached now." = "现在无法访问文件夹 %@。";
 "Scheduled task “%@” missed at %@. Running now." = "定时任务“%@”错过了 %@ 的运行，现正立即运行。";
 "%lld scheduled tasks do not run while Yardlet is closed." = "Yardlet 关闭期间，有 %lld 个定时任务不会运行。";
 "Weekly schedule" = "每周";

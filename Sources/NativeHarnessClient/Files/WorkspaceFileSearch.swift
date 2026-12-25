@@ -72,20 +72,18 @@ enum WorkspaceFileListing {
         let root = root.standardizedFileURL
         let keys: Set<URLResourceKey> = [.isDirectoryKey]
         guard (try? root.resourceValues(forKeys: keys))?.isDirectory == true,
-              let enumerator = FileManager.default.enumerator(
-                at: root, includingPropertiesForKeys: Array(keys),
-                options: [.skipsPackageDescendants], errorHandler: { _, _ in true }
-              ) else { return nil }
+              let walk = FolderWalk(root, reading: keys, options: [.skipsPackageDescendants]) else { return nil }
         var files: [String] = []
         var visited = 0
-        while let url = enumerator.nextObject() as? URL, files.count < limit {
+        while let item = walk.next(), files.count < limit {
             visited += 1
             guard visited <= walkVisitLimit else { break }
-            if (try? url.resourceValues(forKeys: keys))?.isDirectory == true {
-                if skippedDirectories.contains(url.lastPathComponent) { enumerator.skipDescendants() }
+            if item.isFolder {
+                if skippedDirectories.contains(item.url.lastPathComponent) { walk.skipDescendants() }
                 continue
             }
-            guard let path = PathRules.current.relativePath(of: url.standardizedFileURL, in: root), !path.isEmpty else { continue }
+            guard let path = walk.path(of: item, in: root) ?? PathRules.current.relativePath(of: item.url.standardizedFileURL, in: root),
+                  !path.isEmpty else { continue }
             files.append(path)
         }
         return files

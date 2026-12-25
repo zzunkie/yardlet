@@ -2692,6 +2692,7 @@
 "%@ is not available in Yardlet." = "%@ is not available in Yardlet.";
 "The schedule's account is no longer in Yardlet." = "The schedule's account is no longer in Yardlet.";
 "The folder %@ is no longer there." = "The folder %@ is no longer there.";
+"The folder %@ can't be reached now." = "The folder %@ can't be reached now.";
 "Scheduled task “%@” missed at %@. Running now." = "Scheduled task “%@” missed at %@. Running now.";
 "%lld scheduled tasks do not run while Yardlet is closed." = "%lld scheduled tasks do not run while Yardlet is closed.";
 "Weekly schedule" = "Weekly";

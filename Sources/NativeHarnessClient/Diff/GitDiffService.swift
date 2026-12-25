@@ -555,7 +555,9 @@ actor GitDiffService {
         }
         process.standardOutput = fileHandle
         process.standardError = errorHandle
-        try NativeProcessTree.run(process)
+        do { try NativeProcessTree.run(process) } catch {
+            throw DiskLook.holdsFolder(workspaceURL) ? error : UnreachableFolder(folder: workspaceURL)
+        }
 
         var isCut = false
         do {
