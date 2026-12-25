@@ -240,7 +240,7 @@ final class ConversationTurnElement {
         let isDocked = turn.status == .running && turn.id == context.dockedPlanTurnID
         let plan = isDocked ? nil : turn.plan
 
-        for item in turn.prompt { add(item, offersEdit: true) }
+        for item in turn.prompt { add(item, offersEdit: wholeTurn.place(of: item).isRequest) }
         for item in turn.notices { add(item) }
         if turn.showsHeader, turn.showsWorkTime || (foldsWork && opensWork) { putHeader(canExpand: foldsWork && opensWork) }
         if workShows {
