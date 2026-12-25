@@ -75,7 +75,7 @@ final class CalendarDaysGrid {
             try? Grid.setRow(part, Int32(index))
             view.children.append(part)
         }
-        view.xyFocusKeyboardNavigation = .enabled
+        ListKeys.moveToNearest(in: view)
         scroller.sizeChanged.addHandler { [weak self] _, _ in self?.placeFirstHour() }
         makeNowLine()
     }

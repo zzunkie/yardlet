@@ -11,6 +11,14 @@ enum ListKeys {
         }
     }
 
+    static func moveToNearest(in view: UIElement) {
+        view.xyFocusKeyboardNavigation = .enabled
+        view.xyFocusUpNavigationStrategy = .rectilinearDistance
+        view.xyFocusDownNavigationStrategy = .rectilinearDistance
+        view.xyFocusLeftNavigationStrategy = .rectilinearDistance
+        view.xyFocusRightNavigationStrategy = .rectilinearDistance
+    }
+
     static func firstControl(in element: UIElement?) -> WinUI.Control? {
         guard let element, element.visibility == .visible, !(element is ProgressRing) else { return nil }
         if let control = element as? WinUI.Control { return control.isEnabled && control.isTabStop ? control : nil }
