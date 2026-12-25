@@ -14,6 +14,7 @@ final class ConversationRequestDock {
     private var front: RequestCard?
     private var previousScrollEnd: Double?
     private var layoutCheckPending = false
+    private(set) var hasKeyboard = false
 
     init() {
         view.visibility = .collapsed
@@ -48,6 +49,8 @@ final class ConversationRequestDock {
         view.sizeChanged.addHandler { [weak self] _, _ in self?.positionEdges() }
         scroll.sizeChanged.addHandler { [weak self] _, _ in self?.scheduleLayoutCheck() }
         slot.sizeChanged.addHandler { [weak self] _, _ in self?.scheduleLayoutCheck() }
+        slot.gotFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = true }
+        slot.lostFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = false }
     }
 
     func fit(height: Double) {

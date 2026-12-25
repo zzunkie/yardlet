@@ -283,6 +283,7 @@ final class TaskConversationPane {
     private func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse) {
         guard let session = session else { return }
         let waitsOn = onReplied != nil && (model.railChildWait(session)?.requests ?? []).contains { $0.id != request.id }
+        if timeline.requestHasKeyboard { composer.focus() }
         conversations.answer(request, response, in: session)
         if !waitsOn { onReplied?() }
     }

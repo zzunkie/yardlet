@@ -382,6 +382,7 @@ final class RemoteTaskPane {
     private func answer(_ request: ConversationRequest, _ response: ConversationRequestResponse) {
         guard let taskID else { return }
         log.write("remote answered: \(QAEventLog.masked(response.title))")
+        if timeline.requestHasKeyboard { composer.focus() }
         model.respond(taskID: taskID, requestID: request.id, route: response.route)
     }
 

@@ -75,6 +75,21 @@ final class ComposerSendKeys {
     }
 }
 
+struct CarriedKeyPress {
+    private var isOn = false
+
+    mutating func fieldTookKeyboard(whileDown isDown: Bool) { isOn = isDown }
+
+    mutating func didAct() { isOn = true }
+
+    mutating func wasReleased() { isOn = false }
+
+    mutating func ignores(isHeld: Bool, answers: Bool) -> Bool {
+        if !isHeld { isOn = false }
+        return isOn && answers
+    }
+}
+
 @MainActor
 enum ComposerKeys {
     static let maximumHeight: Double = 200
@@ -88,15 +103,26 @@ enum ComposerKeys {
         if field.maxHeight == .infinity { field.maxHeight = maximumHeight }
         let markdown = ComposerMarkdownKeys(isOn: isMarkdown)
         markdown.follow(field)
+        var carried = CarriedKeyPress()
+        field.gotFocus.addHandler { _, _ in carried.fieldTookKeyboard(whileDown: isDown(VK_RETURN) || isDown(VK_ESCAPE)) }
+        field.previewKeyUp.addHandler { _, args in
+            if args?.key == .enter || args?.key == .escape { carried.wasReleased() }
+        }
         field.previewKeyDown.addHandler { sender, args in
             guard let args, let field = sender as? TextBox else { return }
+            if carried.ignores(isHeld: args.keyStatus.wasKeyDown, answers: args.key == .enter || args.key == .escape) {
+                args.handled = true
+                return
+            }
             markdown.keyPressed()
             if let list, let key = ComposerListKey.pressed(args.key, in: .composer), list(key) {
                 args.handled = true
+                carried.didAct()
                 return
             }
             if args.key == .escape {
                 if let escape, escape() { args.handled = true }
+                carried.didAct()
                 return
             }
             guard let press = TaskKeys.terminalPress(args.key.rawValue) else { return }
@@ -106,9 +132,11 @@ enum ComposerKeys {
             case .send:
                 args.handled = true
                 send()
+                carried.didAct()
             case .alternate:
                 args.handled = true
                 if alternate?() != true { send() }
+                carried.didAct()
             case .newline:
                 if markdown.takeNewline(in: field) {
                     args.handled = true

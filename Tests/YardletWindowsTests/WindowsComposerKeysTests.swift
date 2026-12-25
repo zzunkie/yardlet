@@ -63,6 +63,25 @@ final class WindowsComposerKeysTests: XCTestCase {
         XCTAssertFalse(ComposerKeys.answersRequest(text: "", draft: CodexComposerDraft(inputs: [picture])))
     }
 
+    func testAKeyStillHeldFromAnAnswerAnswersNothingElse() {
+        var carried = CarriedKeyPress()
+        XCTAssertFalse(carried.ignores(isHeld: true, answers: true))
+        carried.fieldTookKeyboard(whileDown: true)
+        XCTAssertTrue(carried.ignores(isHeld: true, answers: true))
+        XCTAssertFalse(carried.ignores(isHeld: true, answers: false))
+        XCTAssertTrue(carried.ignores(isHeld: true, answers: true))
+        XCTAssertFalse(carried.ignores(isHeld: false, answers: true))
+        XCTAssertFalse(carried.ignores(isHeld: true, answers: true))
+        carried.fieldTookKeyboard(whileDown: false)
+        XCTAssertFalse(carried.ignores(isHeld: true, answers: true))
+        carried.didAct()
+        XCTAssertTrue(carried.ignores(isHeld: true, answers: true))
+        XCTAssertFalse(carried.ignores(isHeld: false, answers: true))
+        carried.didAct()
+        carried.wasReleased()
+        XCTAssertFalse(carried.ignores(isHeld: true, answers: true))
+    }
+
     @MainActor
     func testTheSettingIsShownWithWindowsKeys() throws {
         let suite = "yardlet-keys-\(UUID().uuidString)"

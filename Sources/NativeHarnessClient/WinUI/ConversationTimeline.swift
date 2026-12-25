@@ -96,6 +96,7 @@ final class ConversationTimeline {
     private var lastPress: ContinuousClock.Instant?
     private var held: HeldLine?
     private var focused: UIElement?
+    var requestHasKeyboard: Bool { dock.hasKeyboard }
     private var wrapWidth: Double = 0
     var historySelection: CodexHistorySearchSelection?
     var threadID: String?
