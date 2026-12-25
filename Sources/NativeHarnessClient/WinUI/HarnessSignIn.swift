@@ -85,6 +85,7 @@ final class HarnessSignIn {
 
     func start(_ choice: AccountChoice, email: String? = nil, provider: String? = nil) {
         let connection = AccountAddition.connection(signingInTo: provider, for: choice.harness, choice.connection)
+        PressOnce.takes()
         perform(for: choice) { await $0.run(choice, as: connection, email: email) }
     }
 
@@ -96,7 +97,7 @@ final class HarnessSignIn {
     }
 
     func cancel(_ choice: AccountChoice) {
-        guard let browser = browsers[choice.id] else { return }
+        guard PressOnce.takes(), let browser = browsers[choice.id] else { return }
         Task { await browser.cancel() }
     }
 

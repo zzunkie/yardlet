@@ -24,6 +24,8 @@ final class RequestCard {
     private var fields: [Control] = []
     private let keys = QuestionKeys()
     private var behind: TextBlock?
+    private var answering: Task<Void, Never>?
+    private static let longestAnswer = Duration.seconds(4)
     var waitingBehind = 0 {
         didSet { if waitingBehind != oldValue { showBehind() } }
     }
@@ -79,8 +81,7 @@ final class RequestCard {
         keys.reset()
         mcpFields?.takeTyped()
         mcpFields = nil
-        view.isHitTestVisible = true
-        content.opacity = 1
+        takesAnswers()
         let pending = request.state == .pending
         guard pending else {
             drawAnswered()
@@ -684,7 +685,7 @@ final class RequestCard {
         button.content = title
         ConversationStyle.paintGray(button, prefix: "SplitButton")
         RequestParts.size(button)
-        button.click.addHandler { [weak self] _, _ in self?.send(first) }
+        button.click.addHandler { [weak self] _, _ in PressOnce.act { self?.send(first) } }
         try? AutomationProperties.setName(button, title)
         try? AutomationProperties.setHelpText(button, L10n.string("More allow options"))
         try? ToolTipService.setToolTip(button, first.title)
@@ -744,6 +745,18 @@ final class RequestCard {
         view.isHitTestVisible = false
         content.opacity = 0.6
         respond(request, answer)
+        answering?.cancel()
+        answering = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: Self.longestAnswer)
+            if !Task.isCancelled { self?.takesAnswers() }
+        }
+    }
+
+    private func takesAnswers() {
+        answering?.cancel()
+        answering = nil
+        view.isHitTestVisible = true
+        content.opacity = 1
     }
 
     static func suppressFocusVisual(_ control: Control) {

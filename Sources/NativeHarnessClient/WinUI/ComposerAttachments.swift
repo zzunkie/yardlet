@@ -356,7 +356,7 @@ final class ComposerAttachments {
                                               radius: size / 2)
         button.width = size
         button.height = size
-        button.click.addHandler { _, _ in action() }
+        button.click.addHandler { _, _ in PressOnce.act(action) }
         return button
     }
 

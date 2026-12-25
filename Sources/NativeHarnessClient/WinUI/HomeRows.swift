@@ -87,7 +87,7 @@ enum HomeRows {
         dismiss.isHitTestVisible = false
         try? AutomationProperties.setName(dismiss, label)
         try? ToolTipService.setToolTip(dismiss, label)
-        dismiss.click.addHandler { _, _ in action() }
+        dismiss.click.addHandler { _, _ in PressOnce.act(action) }
         container.children.append(dismiss)
         let show: @MainActor () -> Void = {
             let isShown = dismiss.isHitTestVisible || dismiss.focusState != .unfocused

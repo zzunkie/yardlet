@@ -262,7 +262,7 @@ final class AgentRequestCard {
     }
 
     private func send(_ id: String) {
-        guard item.phase == .answerable else { return }
+        guard item.phase == .answerable, PressOnce.takes() else { return }
         form?.takeTyped()
         guard let result = words.answers.first(where: { $0.id == id })?.result else { return }
         answered = id

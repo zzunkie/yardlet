@@ -155,8 +155,8 @@ final class RemoteComposer {
                              send: { [weak self] in self?.enter() },
                              alternate: { [weak self] in self?.alternate() ?? false },
                              escape: { [weak self] in self?.escape() ?? false })
-        sendButton.click.addHandler { [weak self] _, _ in self?.send(nil) }
-        stopButton.click.addHandler { [weak self] _, _ in self?.stop() }
+        sendButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.send(nil) } }
+        stopButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.stop() } }
         try? ToolTipService.setToolTip(stopButton, "\(L10n.string("Stop")) (Esc)")
         stopButton.visibility = .collapsed
         sending.margin = Thickness(left: 4, top: 0, right: 4, bottom: 0)

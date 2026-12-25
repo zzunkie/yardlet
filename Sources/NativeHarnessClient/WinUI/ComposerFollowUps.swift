@@ -67,13 +67,13 @@ enum ComposerFollowUps {
         } else if let send = chip.send, let sendNow = actions.sendNow {
             let control = rowChip(send.label, glyph: ComposerParts.Glyph.steer)
             try? ToolTipService.setToolTip(control, send.help)
-            control.click.addHandler { _, _ in sendNow() }
+            control.click.addHandler { _, _ in PressOnce.act(sendNow) }
             buttons.children.append(control)
             menuItem(send.label, sendNow)
         } else if chip.showsStopAndSendInline, let stop = chip.stopAndSend, let stopAndSend = actions.stopAndSend {
             let control = rowChip(stop, glyph: ComposerParts.Glyph.stop)
             try? ToolTipService.setToolTip(control, stop)
-            control.click.addHandler { _, _ in stopAndSend() }
+            control.click.addHandler { _, _ in PressOnce.act(stopAndSend) }
             buttons.children.append(control)
         }
         if let stop = chip.stopAndSend, let stopAndSend = actions.stopAndSend {
@@ -84,7 +84,7 @@ enum ComposerFollowUps {
             menuItem(L10n.string("Edit message"), edit)
         }
         if let remove = actions.remove {
-            button(ComposerParts.Glyph.remove, chip.removeLabel, remove)
+            button(ComposerParts.Glyph.remove, chip.removeLabel) { PressOnce.act(remove) }
             menuItem(chip.removeLabel, remove)
         }
         try? Grid.setColumn(buttons, 3)

@@ -206,10 +206,10 @@ final class TaskSuggestionCard {
             self?.showOptions(for: suggestion, at: control)
         }
         ends.children.append(choices)
-        let here = ConversationStyle.grayButton(L10n.string("Do it here")) { actions.doHere(suggestion) }
+        let here = ConversationStyle.grayButton(L10n.string("Do it here")) { PressOnce.act { actions.doHere(suggestion) } }
         try? Grid.setColumn(here, 2)
         ends.children.append(here)
-        let start = ConversationStyle.prominentButton(L10n.string("Start")) { actions.start(suggestion) }
+        let start = ConversationStyle.prominentButton(L10n.string("Start")) { PressOnce.act { actions.start(suggestion) } }
         try? Grid.setColumn(start, 3)
         ends.children.append(start)
         for button in [here, start] {
@@ -251,7 +251,7 @@ final class TaskSuggestionCard {
             dismiss.width = 22
             dismiss.height = 22
             dismiss.verticalAlignment = .top
-            dismiss.click.addHandler { _, _ in actions.dismiss(suggestion.id) }
+            dismiss.click.addHandler { _, _ in PressOnce.act { actions.dismiss(suggestion.id) } }
             try? Grid.setColumn(dismiss, 1)
             heading.children.append(dismiss)
         }

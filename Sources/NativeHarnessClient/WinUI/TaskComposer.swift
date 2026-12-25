@@ -187,8 +187,8 @@ final class TaskComposer {
                              alternate: { [weak self] in self?.alternate() ?? false },
                              escape: { [weak self] in self?.escape() ?? false })
 
-        sendButton.click.addHandler { [weak self] _, _ in self?.submit(.automatic) }
-        stopButton.click.addHandler { [weak self] _, _ in self?.stop() }
+        sendButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.submit(.automatic) } }
+        stopButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.stop() } }
         stopButton.visibility = .collapsed
 
         chips.redraw = { [weak self] in self?.redrawControls() }
@@ -714,6 +714,7 @@ final class TaskComposer {
     private func enter() {
         if allowsWaitingApproval() { return }
         submit(.automatic)
+        PressOnce.takes()
     }
 
     private func alternate() -> Bool {
@@ -750,7 +751,7 @@ final class TaskComposer {
         guard let sessionID, let shown, shown.isRunning, !shown.isShellMode,
               ComposerKeys.answersRequest(text: card.field.text, draft: model.composerDrafts.tasks.draft(for: sessionID).submission)
         else { return false }
-        return model.answerOldestApproval(in: sessionID, allowing: true)
+        return !PressOnce.takes() || model.answerOldestApproval(in: sessionID, allowing: true)
     }
 
     private func submit(_ action: CodexComposerAction, allowing approval: PlanLimit? = nil) {

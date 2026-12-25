@@ -110,7 +110,7 @@ final class MailThreadPane {
         }
         notSpam.click.addHandler { [weak self] _, _ in self?.apply(.notSpam) }
         restore.click.addHandler { [weak self] _, _ in self?.apply(.untrash) }
-        archive.click.addHandler { [weak self] _, _ in self?.apply(.archived) }
+        archive.click.addHandler { [weak self] _, _ in PressOnce.act { self?.apply(.archived) } }
         read.click.addHandler { [weak self] _, _ in
             guard let self, let summary = self.shown?.thread.summary else { return }
             self.apply(.read(summary.isUnread))

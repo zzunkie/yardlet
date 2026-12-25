@@ -218,7 +218,7 @@ final class BackgroundTasksTray {
         if line.canStop {
             let id = line.id
             let button = RailCards.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop this task")) { [weak self] in
-                self?.stopTask(id)
+                PressOnce.act { self?.stopTask(id) }
             }
             button.isEnabled = !line.isStopping
             try? Grid.setColumn(button, 1)

@@ -53,8 +53,9 @@ enum RequestParts {
     }
 
     static func button(_ title: String, key: String? = nil, isPrimary: Bool, action: @escaping @MainActor () -> Void) -> Button {
-        let button = isPrimary ? ConversationStyle.primaryButton(title, action: action)
-            : ConversationStyle.grayButton(title, action: action)
+        let once: @MainActor () -> Void = { PressOnce.act(action) }
+        let button = isPrimary ? ConversationStyle.primaryButton(title, action: once)
+            : ConversationStyle.grayButton(title, action: once)
         if !isPrimary { size(button) }
         button.content = label(title, key: key, isPrimary: isPrimary)
         try? ToolTipService.setToolTip(button, key.map { "\(title) (\($0))" } ?? title)

@@ -80,7 +80,9 @@ extension RailCards {
             line.children.append(status)
         }
         if agent.canStop, isUnderWay, let stop = actions.stopAgent {
-            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop agent")) { stop(agent) }
+            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop agent")) {
+                PressOnce.act { stop(agent) }
+            }
             button.isEnabled = !isStopping
             try? Grid.setColumn(button, 2)
             line.children.append(button)
@@ -206,7 +208,9 @@ extension RailCards {
         let state = isStopping ? Self.words(L10n.string("Stopping…"), color: WindowsTheme.secondaryText) : elapsed(since: row.startedAt)
         var stopButton: Button?
         if row.canStop, let stop = actions.stopTask {
-            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) { stop(row.activity) }
+            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) {
+                PressOnce.act { stop(row.activity) }
+            }
             button.isEnabled = !isStopping
             stopButton = button
         }
@@ -252,7 +256,9 @@ extension RailCards {
         if isStopping { trailing.append(Self.words(L10n.string("Stopping…"), color: WindowsTheme.secondaryText)) }
         var stopButton: Button?
         if let stop = actions.stopTerminal {
-            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) { stop(terminal) }
+            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) {
+                PressOnce.act { stop(terminal) }
+            }
             button.isEnabled = !isStopping
             stopButton = button
         }

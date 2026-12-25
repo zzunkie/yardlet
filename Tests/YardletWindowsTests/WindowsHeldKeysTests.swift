@@ -73,4 +73,14 @@ final class WindowsHeldKeysTests: XCTestCase {
         XCTAssertFalse(goes(VK_RETURN, at: 600))
         XCTAssertTrue(goes(VK_RETURN, held: false, at: 700))
     }
+
+    func testTheSecondPressOfADoubleClickIsNotTaken() {
+        var second = SecondPress()
+        let start = ContinuousClock.now, pause = Duration.milliseconds(500)
+        XCTAssertTrue(second.takes(x: 100, y: 100, at: start, within: pause))
+        XCTAssertFalse(second.takes(x: 102, y: 99, at: start + .milliseconds(150), within: pause))
+        XCTAssertFalse(second.takes(x: 100, y: 100, at: start + .milliseconds(300), within: pause))
+        XCTAssertTrue(second.takes(x: 100, y: 130, at: start + .milliseconds(320), within: pause))
+        XCTAssertTrue(second.takes(x: 100, y: 130, at: start + .milliseconds(820), within: pause))
+    }
 }

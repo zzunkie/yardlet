@@ -217,7 +217,7 @@ final class NewTaskPane {
         starting.verticalAlignment = .center
         starting.visibility = .collapsed
         try? ToolTipService.setToolTip(sendButton, L10n.string("Start task"))
-        sendButton.click.addHandler { [weak self] _, _ in self?.startTask() }
+        sendButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.startTask() } }
 
         chips.redraw = { [weak self] in self?.showControls() }
         chips.host = { [weak self] in self?.card.view }
