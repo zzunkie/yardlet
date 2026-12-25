@@ -24,7 +24,7 @@ final class WebPageSiteChoices {
     init(file: URL) {
         self.file = file
         StateFileWriter.shared.flush()
-        saved = (try? StateFile.data(file)).flatMap { try? JSONDecoder().decode([String: Choices].self, from: $0) } ?? [:]
+        saved = (try? StateFile.readOrSetAside(file) { try JSONDecoder().decode([String: Choices].self, from: $0) }) ?? [:]
     }
 
     static func origin(of address: String) -> String? {

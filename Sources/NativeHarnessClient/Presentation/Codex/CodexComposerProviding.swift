@@ -527,8 +527,9 @@ struct FileCodexTimelineItemRepository: CodexTimelineItemRepository {
     }
 
     func load(for sessionID: UUID) -> [CodexPersistedTimelineItem] {
-        guard let data = try? StateFile.data(fileURL(for: sessionID)) else { return [] }
-        return (try? JSONDecoder().decode([CodexPersistedTimelineItem].self, from: data)) ?? []
+        (try? StateFile.readOrSetAside(fileURL(for: sessionID)) {
+            try JSONDecoder().decode([CodexPersistedTimelineItem].self, from: $0)
+        }) ?? []
     }
 
     func save(_ items: [CodexPersistedTimelineItem], for sessionID: UUID) {

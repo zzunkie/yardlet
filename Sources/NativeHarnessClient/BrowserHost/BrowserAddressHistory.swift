@@ -48,8 +48,7 @@ final class BrowserAddressHistory {
         self.now = now
         guard let file else { return }
         StateFileWriter.shared.flush()
-        guard let data = try? StateFile.data(file),
-              let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
+        guard let saved = try? StateFile.readOrSetAside(file, { try JSONDecoder().decode(Saved.self, from: $0) }) else { return }
         let oldest = now().addingTimeInterval(-Double(Self.keptDays) * 86_400)
         for page in saved.pages where page.lastVisit >= oldest { pages[page.url] = page }
         for search in saved.searches where search.lastVisit >= oldest { searches[search.terms.lowercased()] = search }

@@ -278,6 +278,7 @@ public actor RemoteDeviceStore {
     }
 
     private struct StoredFile: Decodable {
+        var version: Int?
         var devices: [StoredDevice]
     }
 
@@ -303,11 +304,19 @@ public actor RemoteDeviceStore {
         self.beforePermissionWrite = beforePermissionWrite
         self.beforePermissionCommit = beforePermissionCommit
         self.recoveryFileURL = recoveryFileURL ?? fileURL?.deletingLastPathComponent().appendingPathComponent("permission-denials.json")
-        if let fileURL, let data = try? KeptFile.read(fileURL),
-           let file = try? JSONDecoder.remoteDates.decode(StoredFile.self, from: data) {
-            let kept = file.devices.compactMap(\.device)
-            devices = kept
-            if kept.count != file.devices.count { Self.write(kept, to: fileURL) }
+        if let fileURL, let data = try? KeptFile.read(fileURL) {
+            if let file = try? JSONDecoder.remoteDates.decode(StoredFile.self, from: data) {
+                let kept = file.devices.compactMap(\.device)
+                devices = kept
+                if kept.count != file.devices.count {
+                    if (file.version ?? 1) > 1 { KeptFile.setAside(fileURL) }
+                    Self.write(kept, to: fileURL)
+                }
+            } else {
+                KeptFile.setAside(fileURL)
+                RemoteLog.notice("Remote: the list of paired devices could not be read; a copy is kept next to it")
+                devices = seeded
+            }
         } else {
             devices = seeded
         }

@@ -2,6 +2,7 @@ import Foundation
 import WinSDK
 import XCTest
 @testable import NativeHarnessClient
+@testable import YardletRemote
 
 final class WindowsStateFileTests: XCTestCase {
     private var folder: URL!
@@ -47,6 +48,69 @@ final class WindowsStateFileTests: XCTestCase {
         XCTAssertEqual(old.filter { FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }, [])
         XCTAssertEqual(kept.filter { !FileManager.default.fileExists(atPath: $0.path(percentEncoded: false)) }, [])
         XCTAssertTrue(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+    }
+
+    func testADamagedFileIsKeptNextToTheNewOne() throws {
+        XCTAssertNil(try StateFile.readOrSetAside(folder.appending(path: "none.json")) { $0 })
+        XCTAssertNil(try StateFile.readOrSetAside(file) { try JSONDecoder().decode([String].self, from: $0) })
+        try StateFile.write(Data("[]".utf8), to: file)
+        XCTAssertEqual(try StateFile.readOrSetAside(file) { try JSONDecoder().decode([String].self, from: $0) }, [])
+        XCTAssertEqual(try setAside("state"), [Data("old".utf8)])
+    }
+
+    @MainActor
+    func testDraftsAreSavedAgainAfterTheirFileWasDamaged() throws {
+        let repository = FileComposerDraftRepository(directoryURL: folder)
+        try Data("{broken".utf8).write(to: repository.fileURL)
+        let drafts = ComposerDrafts(repository: repository)
+        XCTAssertNil(drafts.storageFailure)
+        drafts.home.text = "새 초안"
+        drafts.persistNow()
+        StateFileWriter.shared.flush()
+        XCTAssertEqual(try repository.load().home.text, "새 초안")
+        XCTAssertEqual(try setAside("drafts"), [Data("{broken".utf8)])
+    }
+
+    func testADamagedConversationIsKeptNextToTheNewOne() throws {
+        let id = Foundation.UUID()
+        let entries = ["하나", "둘", "셋"].map { TranscriptEntry(content: .plan($0)) }
+        let first = FileTranscriptRepository(directoryURL: folder)
+        first.save(Array(entries.prefix(1)), for: id)
+        first.save(Array(entries.prefix(2)), for: id)
+        try Data("[{".utf8).write(to: folder.appending(path: "\(id.uuidString).json"))
+        let second = FileTranscriptRepository(directoryURL: folder)
+        XCTAssertEqual(second.load(for: id), [])
+        second.save([entries[2]], for: id)
+        XCTAssertEqual(FileTranscriptRepository(directoryURL: folder).load(for: id).map(\.id), [entries[2].id])
+        XCTAssertEqual(try setAside(id.uuidString).count, 2)
+    }
+
+    @MainActor
+    func testDamagedSiteChoicesAndAddressesAreKept() throws {
+        let sites = folder.appending(path: "sites.json"), addresses = folder.appending(path: "addresses.json")
+        for file in [sites, addresses] { try Data("{".utf8).write(to: file) }
+        WebPageSiteChoices(file: sites).setPopups(allowed: true, from: "https://example.test", profile: nil)
+        let history = BrowserAddressHistory(file: addresses)
+        history.noteVisit("https://example.test/", typed: true)
+        history.save(waiting: true)
+        XCTAssertTrue(WebPageSiteChoices(file: sites).allowsPopups(from: "https://example.test", profile: nil))
+        for name in ["sites", "addresses"] { XCTAssertEqual(try setAside(name), [Data("{".utf8)]) }
+    }
+
+    func testADamagedListOfPairedPhonesIsKept() async throws {
+        let devices = folder.appending(path: "devices.json")
+        try Data("{".utf8).write(to: devices)
+        let store = RemoteDeviceStore(fileURL: devices)
+        _ = await store.addSecure(name: "전화", publicKey: Data(count: 32), platform: nil)
+        let known = await RemoteDeviceStore(fileURL: devices).all()
+        XCTAssertEqual(known.map(\.name), ["전화"])
+        XCTAssertEqual(try setAside("devices"), [Data("{".utf8)])
+    }
+
+    private func setAside(_ name: String) throws -> [Data] {
+        try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
+            .filter { $0.lastPathComponent.hasPrefix("\(name)-unreadable-") }
+            .map { try Data(contentsOf: $0) }
     }
 
     private struct Reader: @unchecked Sendable {
