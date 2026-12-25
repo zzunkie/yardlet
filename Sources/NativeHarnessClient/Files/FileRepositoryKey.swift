@@ -58,7 +58,7 @@ struct FileRepositoryResolver {
         if let origin = origins[PathRules.current.key(folder)] { return Checkout(folder: folder, repository: origin) }
         let parts = folder.split(separator: "/")
         if parts.count >= 3, parts[parts.count - 2] == "worktrees", parts[parts.count - 3] == ".claude" {
-            return Checkout(folder: folder, repository: "/" + parts.dropLast(3).joined(separator: "/"))
+            return Checkout(folder: folder, repository: parent(of: parent(of: parent(of: folder))))
         }
         let marker = folder == "/" ? "/.git" : folder + "/.git"
         var isDirectory: ObjCBool = false

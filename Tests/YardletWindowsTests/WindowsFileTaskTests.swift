@@ -61,6 +61,13 @@ final class WindowsFileTaskTests: XCTestCase {
         XCTAssertEqual(matches.last?.marks.read?.callID, "call-read")
     }
 
+    func testAClaudeWorktreeBelongsToItsRepositoryOnADriveAndOnAShare() {
+        for app in ["/D:/app", "//server/share/app", "//server/share"] {
+            var resolver = FileRepositoryResolver()
+            XCTAssertEqual(resolver.repository(of: app + "/.claude/worktrees/fix"), PathRules.current.key(app), app)
+        }
+    }
+
     func testAClaudeTranscriptsWindowsPathsAreRead() throws {
         let call = #"{"type":"assistant","timestamp":"2026-10-26T09:00:00.000Z","message":{"content":[{"type":"tool_use","#
             + #""id":"e-1","name":"Edit","input":{"file_path":"C:\\work\\앱\\plan.md"}}]}}"#
