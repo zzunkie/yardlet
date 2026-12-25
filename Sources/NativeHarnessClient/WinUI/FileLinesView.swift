@@ -151,6 +151,7 @@ final class FileLinesView: FileTextView {
     }
 
     private func followFont() {
+        if bookmark == nil, !wantsLine { bookmark = here }
         mark.visibility = .collapsed
         CodeFont.shared.apply(to: ruler, size: 12)
         page.children.clear()
@@ -158,6 +159,8 @@ final class FileLinesView: FileTextView {
         blocks = []
         fit()
         drawVisible()
+        try? view.updateLayout()
+        place()
     }
 
     private func drawVisible() {
@@ -223,10 +226,13 @@ final class FileLinesView: FileTextView {
 
     private func keepPlace() {
         guard bookmark == nil, !wantsLine else { return }
-        let offset = max(0, Double(view.verticalOffset) - Self.top)
-        let line = rows.line(ofRow: firstRow)
-        keep(FileReadingBookmark(line: line, lineOffset: offset - Double(rows.rows(ofLine: line).lowerBound) * rowHeight,
-                                 horizontalOffset: Double(view.horizontalOffset)))
+        keep(here)
+    }
+
+    private var here: FileReadingBookmark {
+        let offset = max(0, Double(view.verticalOffset) - Self.top), line = rows.line(ofRow: firstRow)
+        return FileReadingBookmark(line: line, lineOffset: offset - Double(rows.rows(ofLine: line).lowerBound) * rowHeight,
+                                   horizontalOffset: Double(view.horizontalOffset))
     }
 
     private func place() {

@@ -77,10 +77,13 @@ final class EditedFileView: FileTextView {
     }
 
     private func followFont() {
+        if bookmark == nil, !wantsLine { bookmark = here }
         mark.visibility = .collapsed
         CodeFont.shared.apply(to: numbers, size: 12)
         editor.applyFont()
         FileLines.space(numbers)
+        try? view.updateLayout()
+        place()
     }
 
     private func alignNumbers() {
@@ -97,10 +100,15 @@ final class EditedFileView: FileTextView {
     private var lineHeight: Double { editor.box.actualHeight / Double(max(1, lines)) }
 
     private func keepPlace() {
-        guard bookmark == nil, !wantsLine, lineHeight > 0 else { return }
+        guard bookmark == nil, !wantsLine, let here else { return }
+        keep(here)
+    }
+
+    private var here: FileReadingBookmark? {
+        guard lineHeight > 0 else { return nil }
         let offset = max(0, view.verticalOffset - Self.top), line = Int(offset / lineHeight)
-        keep(FileReadingBookmark(line: line + 1, lineOffset: offset - Double(line) * lineHeight,
-                                 horizontalOffset: view.horizontalOffset))
+        return FileReadingBookmark(line: line + 1, lineOffset: offset - Double(line) * lineHeight,
+                                   horizontalOffset: view.horizontalOffset)
     }
 
     func focus(line: Int?) { editor.focus(line: line, column: column) }
