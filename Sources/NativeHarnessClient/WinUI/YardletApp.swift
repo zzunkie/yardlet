@@ -146,8 +146,10 @@ final class YardletApp: XamlApplication {
                         window?.setSeen($0)
                         tray?.update()
                     },
-                    onSessionEnd: { [weak windows, weak tray] in
+                    onSessionEnd: { [weak model, weak windows, weak tray] in
                         windows?.saveBeforeQuit()
+                        model?.interruptAgentRunsForQuit()
+                        model?.finishSavesBeforeQuit()
                         AppBrowser.shared.saveAddresses()
                         tray?.remove()
                     },

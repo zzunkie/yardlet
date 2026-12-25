@@ -52,6 +52,10 @@ extension AppModel {
         taskWorkspaces.persistNow()
         splitWindows.persistNow()
         transcriptSnapshots.flush()
+        finishSavesBeforeQuit()
+    }
+
+    func finishSavesBeforeQuit() {
         StateFileWriter.shared.finish()
         sessionTools.keptRunWriter.finish()
         preferences.synchronize()

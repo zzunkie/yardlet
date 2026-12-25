@@ -90,9 +90,7 @@ final class WindowsAgentToolService {
             guard let process else { return false }
             return WindowsProcessAncestry.process(process, descendsFromAnyOf: roots)
         }
-        model.sessionTools.runDirectory = FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)
-            .appending(path: "agent-runs", directoryHint: .isDirectory)
+        model.sessionTools.runDirectory = Self.runDirectory()
         if model.yardletInstructions == nil { model.yardletInstructions = Self.instructions() }
         model.connectorCenter = connectors
         connectors.googleWorkspaceResponder = { [weak model] in model?.googleWorkspaceResponder(for: $0) }
@@ -143,6 +141,17 @@ final class WindowsAgentToolService {
             environment.programFolders = root.appending(path: "ConnectorPrograms", directoryHint: .isDirectory)
         }
         return environment
+    }
+
+    private static func runDirectory() -> URL {
+#if DEBUG
+        if let folder = ProcessInfo.processInfo.environment["YARDLET_AGENT_RUNS_QA_FOLDER"], !folder.isEmpty {
+            return URL(filePath: folder, directoryHint: .isDirectory)
+        }
+#endif
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)
+            .appending(path: "agent-runs", directoryHint: .isDirectory)
     }
 
     private static func instructions() -> YardletInstructionsStore {
