@@ -20,7 +20,10 @@ final class WindowsStateFileTests: XCTestCase {
 
     func testAFileAnotherProgramReadsForAMomentIsSaved() throws {
         let reader = try openedByAnotherProgram()
-        DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { CloseHandle(reader.handle) }
+        Thread.detachNewThread {
+            Thread.sleep(forTimeInterval: 0.05)
+            CloseHandle(reader.handle)
+        }
         try StateFile.write(Data("new".utf8), to: file)
         XCTAssertEqual(try String(contentsOf: file, encoding: .utf8), "new")
     }

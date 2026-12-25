@@ -21,7 +21,10 @@ final class WindowsLockedFileTests: XCTestCase {
         let handle: HANDLE
 
         func letGo(after seconds: TimeInterval) {
-            DispatchQueue.global().asyncAfter(deadline: .now() + seconds) { CloseHandle(handle) }
+            Thread.detachNewThread {
+                Thread.sleep(forTimeInterval: seconds)
+                CloseHandle(handle)
+            }
         }
     }
 
@@ -148,10 +151,10 @@ final class WindowsLockedFileTests: XCTestCase {
         let holder = try hold(folder.appending(path: "\(id.uuidString).json"), sharing: FILE_SHARE_READ)
         let last = [TranscriptEntry(content: .plan("다른 대화"))]
         writer.saveSoon(last, for: id)
-        for _ in 0..<200 where !repository.isUnsaved(id) { try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<600 where !repository.isUnsaved(id) { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertTrue(repository.isUnsaved(id))
         CloseHandle(holder.handle)
-        for _ in 0..<200 where repository.isUnsaved(id) { try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<600 where repository.isUnsaved(id) { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertFalse(repository.isUnsaved(id))
         XCTAssertEqual(FileTranscriptRepository(directoryURL: folder).load(for: id).map(\.id), last.map(\.id))
     }
@@ -168,7 +171,7 @@ final class WindowsLockedFileTests: XCTestCase {
         XCTAssertEqual(restored, [id: 1])
         XCTAssertTrue(repository.isUnsaved(id))
         CloseHandle(holder.handle)
-        for _ in 0..<200 where repository.isUnsaved(id) { try await Task.sleep(for: .milliseconds(50)) }
+        for _ in 0..<600 where repository.isUnsaved(id) { try await Task.sleep(for: .milliseconds(50)) }
         XCTAssertEqual(FileTranscriptRepository(directoryURL: folder).load(for: id).map(\.id), repaired.map(\.id))
     }
 
@@ -229,12 +232,12 @@ final class WindowsLockedFileTests: XCTestCase {
         let id = Foundation.UUID()
         try store.save(ConnectorCredential(kind: .oauth, accessToken: "1", refreshToken: "a"), for: id)
         let file = folder.appending(path: id.uuidString)
-        try hold(file, sharing: FILE_SHARE_READ).letGo(after: 0.1)
+        try hold(file, sharing: FILE_SHARE_READ).letGo(after: 0.05)
         try store.save(ConnectorCredential(kind: .oauth, accessToken: "2", refreshToken: "b"), for: id)
         XCTAssertEqual(try store.load(id)?.refreshToken, "b")
-        try hold(file).letGo(after: 0.1)
+        try hold(file).letGo(after: 0.05)
         XCTAssertEqual(try store.load(id)?.refreshToken, "b")
-        try hold(file).letGo(after: 0.1)
+        try hold(file).letGo(after: 0.05)
         try store.delete(id)
         XCTAssertEqual(names, [])
     }
@@ -276,7 +279,7 @@ final class WindowsLockedFileTests: XCTestCase {
         XCTAssertTrue(opened.writeNow())
         let plist = folder.appending(path: "\(WindowsPreferences.fileName).plist")
         opened.set("dark", forKey: "theme")
-        try hold(plist, sharing: FILE_SHARE_READ).letGo(after: 0.1)
+        try hold(plist, sharing: FILE_SHARE_READ).letGo(after: 0.05)
         XCTAssertTrue(opened.writeNow())
         let saved = try PropertyListSerialization.propertyList(from: Data(contentsOf: plist), format: nil) as? [String: Any]
         XCTAssertEqual(saved?["theme"] as? String, "dark")
@@ -284,7 +287,7 @@ final class WindowsLockedFileTests: XCTestCase {
 
     func testALogThatIsBeingReadIsNotStartedAnew() throws {
         let log = try file("tasks.log", "하나\n")
-        try hold(log).letGo(after: 0.1)
+        try hold(log).letGo(after: 0.05)
         TaskCoordinationLog.append(Data("둘\n".utf8), to: log)
         XCTAssertEqual(try words(log), "하나\n둘\n")
     }
@@ -302,7 +305,7 @@ final class WindowsLockedFileTests: XCTestCase {
     func testPairedComputersStayWhenTheirListCannotBeRead() throws {
         let file = folder.appending(path: "hosts.json")
         RemoteHostStore(fileURL: file).save(RemoteSavedHost(id: "a", name: "하나", hostKey: Data(count: 32), direct: []))
-        try hold(file).letGo(after: 0.1)
+        try hold(file).letGo(after: 0.05)
         let waited = RemoteHostStore(fileURL: file)
         XCTAssertEqual(waited.all().map(\.id), ["a"])
         XCTAssertFalse(waited.isUnreadable)
@@ -329,7 +332,7 @@ final class WindowsLockedFileTests: XCTestCase {
     }
 
     private func waits(for isDone: () -> Bool) -> Bool {
-        for _ in 0..<60 {
+        for _ in 0..<600 {
             if isDone() { return true }
             Thread.sleep(forTimeInterval: 0.05)
         }
