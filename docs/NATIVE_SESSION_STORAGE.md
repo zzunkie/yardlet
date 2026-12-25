@@ -932,11 +932,13 @@ below it, `ClaudeSubagentTranscriptReader.pullRequestLinkScan`).
   Claude app keeps the whole list in its session file, as `prs` (`prNumber`, `url`, `repo`). Yardlet adds the web links
   from there, for the conversation with the same ID, after the ones in the history.
 - The first one is the task's current pull request, which the sidebar mark follows. The others show beside it in the
-  title bar and below it in the Changes card. Yardlet asks `gh` about the others only while the task is open in front.
+  title bar and below it in the Changes card. Yardlet asks `gh` about the others only while the task is open in front,
+  starting when it is opened, also when its sidebar row was already showing.
 - In the Changes card each open pull request has its own checks, reviews, merge menu and auto-fix choice
-  (`PullRequestDetailCenter.key(taskID:other:)`). A merged or closed one that is not the current one shows its badge and
-  title only. Auto-fix for any of them writes to the task, and the choice stays with its pull request when another one
-  becomes current. The question about auto-fix is asked for the current one only.
+  (`PullRequestDetailCenter.key(taskID:other:)`), read once `gh` has said that it is open. A merged or closed one that is
+  not the current one shows its badge and title only. Auto-fix for any of them writes to the task, and the choice stays
+  with its pull request when another one becomes current: a new pull request starts with no choice. The question about
+  auto-fix is asked for the current one only.
 
 ## A task's parent link
 

@@ -63,7 +63,7 @@ final class TaskPullRequestMonitor {
 
     @discardableResult
     func show(_ shown: [TaskPullRequestTarget]) -> Task<Void, Never> {
-        let looks = changes(from: shownTarget, to: shown)
+        let looks = changes(from: { focused[$0] }, to: shown)
         focused = Dictionary(shown.map { ($0.taskID, $0) }) { first, _ in first }
         updateLoop()
         return look(at: looks)

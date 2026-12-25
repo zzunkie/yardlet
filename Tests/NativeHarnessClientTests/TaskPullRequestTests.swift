@@ -425,9 +425,8 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertNil(monitor.otherPullRequests(for: target.taskID).first?.state)
         XCTAssertEqual(monitor.questionCount, 1, "a sidebar row asks about its current one only")
 
-        clock.now += 1_000
         await monitor.show([target]).value
-        await monitor.lookAtShownTasks()
+        XCTAssertEqual(monitor.questionCount, 2, "opening a task its row already shows asks about the others at once")
         XCTAssertEqual(monitor.otherPullRequests(for: target.taskID).first?.state, .merged)
         XCTAssertEqual(monitor.otherPullRequests(for: target.taskID).first?.title, "Change 78")
         XCTAssertEqual(monitor.pullRequest(for: target.taskID)?.number, 77)

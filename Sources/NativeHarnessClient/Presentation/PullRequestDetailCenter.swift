@@ -76,7 +76,7 @@ final class PullRequestDetailCenter {
     }
 
     func showOthers(_ pullRequests: [TaskPullRequest], of taskID: UUID, folder: URL) {
-        let listed = Dictionary(pullRequests.filter { $0.state != .merged && $0.state != .closed }
+        let listed = Dictionary(pullRequests.filter { $0.state == .open || $0.state == .draft }
             .map { (Self.key(taskID: taskID, other: $0.url), $0) }) { first, _ in first }
         for key in others[taskID] ?? [] where listed[key] == nil { shown.remove(key) }
         others[taskID] = (others[taskID] ?? []).union(listed.keys)
@@ -85,12 +85,11 @@ final class PullRequestDetailCenter {
     }
 
     private func handOverAutoFix(to url: URL, of taskID: UUID) {
-        let incoming = Self.key(taskID: taskID, other: url)
-        guard autoFix.record(for: incoming) != nil else { return }
         if let previous = autoFix.record(for: taskID)?.pullRequestURL {
+            guard TaskPullRequest.canonical(previous) != TaskPullRequest.canonical(url) else { return }
             autoFix.move(taskID, to: Self.key(taskID: taskID, other: previous), owner: taskID)
         }
-        autoFix.move(incoming, to: taskID, owner: nil)
+        autoFix.move(Self.key(taskID: taskID, other: url), to: taskID, owner: nil)
     }
 
     func show(taskID: UUID, pullRequest: TaskPullRequest, folder: URL) {

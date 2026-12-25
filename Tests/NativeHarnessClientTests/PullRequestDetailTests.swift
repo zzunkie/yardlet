@@ -323,10 +323,13 @@ final class PullRequestDetailTests: XCTestCase {
         let (first, second) = (pullRequest(1), pullRequest(2))
         let key = PullRequestDetailCenter.key(taskID: task, other: second.url)
         center.show(taskID: task, pullRequest: first, folder: Self.folder)
-        center.showOthers([second, pullRequest(3, state: .merged)], of: task, folder: Self.folder)
+        center.showOthers([second, pullRequest(3, state: .merged), pullRequest(4, state: nil)], of: task, folder: Self.folder)
         XCTAssertEqual(center.state(for: task)?.url, first.url)
         XCTAssertEqual(center.state(for: key)?.url, second.url)
-        XCTAssertNil(center.state(for: PullRequestDetailCenter.key(taskID: task, other: pullRequest(3).url)))
+        for unasked in [3, 4] {
+            XCTAssertNil(center.state(for: PullRequestDetailCenter.key(taskID: task, other: pullRequest(unasked).url)),
+                         "details are read only for one known to be open")
+        }
         try await waitUntil { center.state(for: key)?.detail != nil && center.state(for: task)?.detail != nil }
 
         center.requestMerge(taskID: key, .merge(.squash))
@@ -348,6 +351,38 @@ final class PullRequestDetailTests: XCTestCase {
         center.forget(task)
         XCTAssertTrue(center.autoFix.records.isEmpty)
         XCTAssertNil(center.state(for: key))
+    }
+
+    func testANewCurrentPullRequestStartsWithoutThePreviousOnesAutoFix() async throws {
+        let first = URL(string: "https://github.com/o/r/pull/1")!, second = URL(string: "https://github.com/o/r/pull/2")!
+        for on in [true, false] {
+            let answers = AnswerBox(Self.output(Self.viewJSON(lintStatus: "COMPLETED", lintConclusion: "SUCCESS")))
+            var fake: FakeGitHubCLI?
+            let center = center(answers, cli: &fake)
+            center.isTaskIdle = { _ in false }
+            let task = UUID()
+            func show(_ number: Int, _ url: URL) {
+                center.show(taskID: task, pullRequest: TaskPullRequest(number: number, url: url, repository: "o/r", state: .open),
+                            folder: Self.folder)
+            }
+            show(1, first)
+            center.setAutoFix(on, taskID: task)
+            center.autoFix.recordSent("sent", at: Date(), for: task)
+            show(2, second)
+            XCTAssertNil(center.autoFix.record(for: task), "nobody chose for the new one")
+            let key = PullRequestDetailCenter.key(taskID: task, other: first)
+            let kept = try XCTUnwrap(center.autoFix.record(for: key))
+            XCTAssertEqual(kept.isOn, on)
+            XCTAssertEqual(kept.pullRequestURL, first)
+            XCTAssertEqual(kept.sentEvents, ["sent"])
+            XCTAssertEqual(center.owner(of: key), task)
+
+            show(1, first)
+            XCTAssertEqual(center.autoFix.record(for: task)?.isOn, on)
+            XCTAssertEqual(center.autoFix.record(for: task)?.sentEvents, ["sent"])
+            XCTAssertNil(center.autoFix.record(for: key))
+            center.forget(task)
+        }
     }
 
     func testAnAutoFixTaskOffScreenIsLookedAtFromItsRecord() async throws {
