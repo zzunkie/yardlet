@@ -19,6 +19,7 @@ final class YardletApp: XamlApplication {
     }
 
     override class func willStart() {
+        WindowsRelaunch.leaveStartFolder()
         let displayScale = WindowsDisplayScale.followScreens()
         let timeZone = WindowsTimeZone.adopt()
         let left = HostSessionEnvironment.detachFromHostSession(keeping: QABackground.isOn ? ["CLAUDE_CONFIG_DIR"] : [])

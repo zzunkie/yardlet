@@ -7,6 +7,13 @@ enum WindowsRelaunch {
         return start(program, line: WindowsCommandLine.joined([program]))
     }
 
+    @discardableResult
+    static func leaveStartFolder() -> Bool {
+        var folder = [WCHAR](repeating: 0, count: Int(MAX_PATH) + 1)
+        let length = GetSystemDirectoryW(&folder, UINT(folder.count))
+        return length > 0 && Int(length) < folder.count && SetCurrentDirectoryW(folder)
+    }
+
     static func start(_ program: String, line: String) -> Bool {
         var startup = STARTUPINFOW()
         startup.cb = DWORD(MemoryLayout<STARTUPINFOW>.size)

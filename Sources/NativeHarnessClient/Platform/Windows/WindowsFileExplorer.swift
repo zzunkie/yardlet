@@ -19,12 +19,19 @@ enum WindowsFileExplorer {
         if runs(url) { reveal(url) } else { open(url) }
     }
 
+    static var program: String {
+        var folder = [WCHAR](repeating: 0, count: Int(MAX_PATH) + 1)
+        let length = GetWindowsDirectoryW(&folder, UINT(folder.count))
+        guard length > 0, Int(length) < folder.count else { return "C:\\Windows\\explorer.exe" }
+        return String(decoding: folder.prefix(Int(length)), as: UTF16.self) + "\\explorer.exe"
+    }
+
     @discardableResult
     static func reveal(_ url: URL) -> Bool {
         guard !QABackground.holds("showing \(url.lastPathComponent) in File Explorer") else { return true }
         let selection = "/select,\"\(url.nativePath)\""
         let result = "open".withCString(encodedAs: UTF16.self) { verb in
-            "explorer.exe".withCString(encodedAs: UTF16.self) { program in
+            program.withCString(encodedAs: UTF16.self) { program in
                 selection.withCString(encodedAs: UTF16.self) { parameters in
                     ShellExecuteW(nil, verb, program, parameters, nil, SW_SHOWNORMAL)
                 }

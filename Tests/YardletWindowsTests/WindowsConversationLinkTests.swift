@@ -141,6 +141,8 @@ final class WindowsConversationLinkTests: XCTestCase {
             XCTAssertFalse(WindowsFileExplorer.runs(workspace.appending(path: name)), name)
         }
         XCTAssertFalse(WindowsFileExplorer.runs(workspace), "A folder is shown, whatever its name")
+        XCTAssertTrue(PathRules.windows.isAbsolute(WindowsFileExplorer.program), WindowsFileExplorer.program)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: WindowsFileExplorer.program), WindowsFileExplorer.program)
     }
 
     func testOpeningANameNeverMeansTheProgramBesideIt() throws {
