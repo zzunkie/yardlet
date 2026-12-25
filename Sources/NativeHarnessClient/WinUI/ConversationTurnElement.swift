@@ -32,6 +32,7 @@ struct ConversationTurnContext {
         element.draw()
         return element
     }
+    var holdKeyboard: @MainActor () -> Void = {}
     var loadMoreItems: (@MainActor (String) -> Void)? = nil
     var loadLineDetail: (@MainActor (String) -> Void)? = nil
     var links = ConversationLinks()
@@ -630,10 +631,11 @@ final class ConversationTurnElement {
 
     private func redraw(_ foldID: String, change: (ConversationTurnElement) -> ConversationTurnElement) {
         let focus = foldToggles[foldID]?.focusState ?? .unfocused
+        if focus != .unfocused { context.holdKeyboard() }
         let element = change(self)
         guard focus != .unfocused, let fold = element.foldToggles[foldID] else { return }
         try? element.view.updateLayout()
-        _ = try? fold.focus(focus)
+        fold.focusInPlace(focus)
     }
 
     private func put(_ live: ConversationLiveWork) {

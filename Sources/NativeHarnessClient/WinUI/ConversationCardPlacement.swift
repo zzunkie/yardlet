@@ -72,8 +72,7 @@ struct MovedFocus {
 
     func restore() {
         guard element.focusState == .unfocused else { return }
-        let still = element.bringIntoViewRequested.addHandler { _, args in args?.handled = true }
-        _ = try? element.focus(state)
+        element.focusInPlace(state)
         if let box = element as? TextBox, let typed {
             box.selectionStart = typed.start
             box.selectionLength = typed.length
@@ -81,6 +80,14 @@ struct MovedFocus {
         if let block = element as? TextBlock, let selected, block.selectedText.isEmpty {
             try? block.select(selected.start, selected.end)
         }
+    }
+}
+
+@MainActor
+extension UIElement {
+    func focusInPlace(_ state: FocusState) {
+        let still = bringIntoViewRequested.addHandler { _, args in args?.handled = true }
+        _ = try? focus(state)
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(200))
             still.dispose()

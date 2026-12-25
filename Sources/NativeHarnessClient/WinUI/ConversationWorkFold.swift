@@ -151,22 +151,13 @@ final class ConversationWorkFold {
             frame.child = line
             if focus != .unfocused, let toggle = next.toggle {
                 try? frame.updateLayout()
-                Self.giveBack(focus, to: toggle)
+                toggle.focusInPlace(focus)
             }
         case (nil, nil): break
         default: return false
         }
         cells[index] = Cell(item: item, frame: cell.frame, toggle: next.toggle, output: next.output)
         return true
-    }
-
-    private static func giveBack(_ focus: FocusState, to toggle: ToggleButton) {
-        let still = toggle.bringIntoViewRequested.addHandler { _, args in args?.handled = true }
-        _ = try? toggle.focus(focus)
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(200))
-            still.dispose()
-        }
     }
 
     private func make(_ item: ConversationItem) -> (line: UIElement?, toggle: ToggleButton?, output: CommandOutputBox) {

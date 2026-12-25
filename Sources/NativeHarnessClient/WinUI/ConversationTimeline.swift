@@ -138,6 +138,9 @@ final class ConversationTimeline {
         turnsPanel.spacing = ConversationStyle.turnSpacing
         turnsPanel.sizeChanged.addHandler { [weak self] _, _ in self?.contentResized() }
         history.sizeChanged.addHandler { [weak self] _, _ in self?.keepEnd() }
+        history.lostFocus.addHandler { [weak self] _, _ in
+            if let self, self.history.isTabStop, self.history.focusState == .unfocused { self.history.isTabStop = false }
+        }
         history.horizontalScrollBarVisibility = .disabled
         stack.children.append(turnsPanel)
         history.viewChanged.addHandler { [weak self] _, args in self?.scrolled(isMoving: args?.isIntermediate == true) }
@@ -565,6 +568,7 @@ final class ConversationTimeline {
             return self?.shown?.presentation.turns.last { $0.id == turnID } ?? row
         }
         context.redraw = { [weak self] element in self?.redraw(element) ?? element }
+        context.holdKeyboard = { [weak self] in self?.holdKeyboard() }
         context.loadMoreItems = loadMoreItems
         context.loadLineDetail = loadLineDetail
         context.links = placedLinks
@@ -672,6 +676,11 @@ final class ConversationTimeline {
         rest.stands(at: 0, of: .infinity, byReader: true)
         show(shown.presentation, conversationID: conversationID, requestNote: shown.requestNote)
         return drawn[turnID] ?? element
+    }
+
+    private func holdKeyboard() {
+        history.isTabStop = true
+        _ = try? history.focus(.programmatic)
     }
 
     private func letRowsChange(to next: [ConversationTurn], of rows: ConversationTurnRows) -> [ConversationTurn] {
