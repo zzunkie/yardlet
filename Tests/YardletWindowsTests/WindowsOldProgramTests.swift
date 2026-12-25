@@ -17,6 +17,30 @@ final class WindowsOldProgramTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testALauncherWhosePackageIsGoneIsNotInstalled() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Yardlet-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let program = folder.appending(path: "node_modules/claude/claude.exe")
+        try FileManager.default.createDirectory(at: program.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let shim = folder.appending(path: "claude.cmd"), other = folder.appending(path: "other.cmd")
+        let text = "@ECHO off\r\nCALL :find_dp0\r\n\"%dp0%\\node_modules\\claude\\claude.exe\"   %*\r\n"
+        try text.write(to: shim, atomically: true, encoding: .utf8)
+        try "@echo off\r\nother run %*\r\n".write(to: other, atomically: true, encoding: .utf8)
+        try Data().write(to: program)
+
+        let suite = "Yardlet-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let runtimes = RuntimeSelectionStore(defaults: defaults, candidates: { $0 == .claudeCode ? [shim] : [] })
+        XCTAssertEqual(runtimes.selectedURL(for: .claudeCode)?.lastPathComponent, "claude.cmd")
+        XCTAssertEqual(RuntimeSelectionStore.installs([shim, other], for: .claudeCode).count, 2)
+
+        try FileManager.default.removeItem(at: program)
+        XCTAssertNil(runtimes.selectedURL(for: .claudeCode))
+        XCTAssertEqual(RuntimeSelectionStore.installs([shim, other], for: .claudeCode).map(\.lastPathComponent), ["other.cmd"])
+    }
+
     func testAMethodCodexLacksAsksForAnUpdate() {
         let words = L10n.string("This version of Codex doesn't know what Yardlet asked for. Update Codex in Settings › CLI Updates.")
         for (code, message) in [(Int64(-32601), "Method not found"),

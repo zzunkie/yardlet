@@ -72,8 +72,7 @@ final class RuntimeSelectionStore {
             if loadsPersistedSelections,
                let path = defaults.string(forKey: Self.key(for: harness)) {
                 let url = URL(filePath: path).standardizedFileURL
-                if ExecutableLookup.current.isProgram(url),
-                   Self.isCompatibleRuntime(url, for: harness) {
+                if Self.canStart(url), Self.isCompatibleRuntime(url, for: harness) {
                     selections[harness] = url
                     chosen.insert(harness)
                     continue
@@ -130,9 +129,13 @@ final class RuntimeSelectionStore {
 
     nonisolated private static func runtime(selecting url: URL, for harness: HarnessKind) -> URL? {
         guard isCompatibleRuntime(url, for: harness) else { return nil }
-        if ExecutableLookup.current.isProgram(url) { return url }
+        if canStart(url) { return url }
         guard let moved = RuntimeRelocation.successor(of: url, for: harness), isCompatibleRuntime(moved, for: harness) else { return nil }
         return moved
+    }
+
+    nonisolated private static func canStart(_ url: URL) -> Bool {
+        ExecutableLookup.current.isProgram(url) && !NPMCommandShim.hasLostItsProgram(url)
     }
 
     private func note(_ runtime: URL?, selecting url: URL, for harness: HarnessKind, lookedAt start: ContinuousClock.Instant) {
@@ -387,8 +390,8 @@ final class RuntimeSelectionStore {
     nonisolated static func installs(_ urls: [URL], for harness: HarnessKind) -> [URL] {
         var files: Set<String> = []
         return urls.map(\.standardizedFileURL).compactMap { url in
-            guard let program = ExecutableLookup.current.program(at: url),
-                  isCompatibleRuntime(program, for: harness) else { return nil }
+            guard let program = ExecutableLookup.current.program(at: url), isCompatibleRuntime(program, for: harness),
+                  !NPMCommandShim.hasLostItsProgram(program) else { return nil }
             return files.insert(program.resolvingSymlinksInPath().path(percentEncoded: false)).inserted ? program : nil
         }
     }

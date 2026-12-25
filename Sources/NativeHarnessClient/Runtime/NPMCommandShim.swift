@@ -22,7 +22,7 @@ enum NPMCommandShim {
         }
         let programs = lookup.programsOnly
         let folder = executable.deletingLastPathComponent()
-        let script = target.script.reduce(folder) { $0.appending(path: $1) }.standardizedFileURL
+        let script = script(of: target, in: folder)
         var isDirectory: ObjCBool = false
         guard script.pathComponents.contains(where: { $0.lowercased() == "node_modules" }) else {
             throw NPMCommandShimError.notAShim(name)
@@ -42,6 +42,20 @@ enum NPMCommandShim {
             throw NPMCommandShimError.nodeNotFound(name)
         }
         return (node, target.nodeArguments + [lookup.nativePath(script)] + arguments)
+    }
+
+    static func hasLostItsProgram(_ executable: URL, lookup: ExecutableLookup = .current,
+                                  fileManager: FileManager = .default) -> Bool {
+        guard lookup.isBatchFile(executable),
+              let data = fileManager.contents(atPath: executable.path(percentEncoded: false)), data.count <= 64 * 1024,
+              let target = parse(String(decoding: data, as: UTF8.self)),
+              target.script.contains(where: { $0.lowercased() == "node_modules" }) else { return false }
+        let script = script(of: target, in: executable.deletingLastPathComponent())
+        return !fileManager.fileExists(atPath: script.path(percentEncoded: false))
+    }
+
+    private static func script(of target: Target, in folder: URL) -> URL {
+        target.script.reduce(folder) { $0.appending(path: $1) }.standardizedFileURL
     }
 
     static func parse(_ text: String) -> Target? {
