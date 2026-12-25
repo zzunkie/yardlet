@@ -329,6 +329,9 @@ final class TaskComposer {
             redrawQueue()
         }
         if previous?.id != state.id || previous?.missingFolder != state.missingFolder { showMissingFolder() }
+        if previous?.id == state.id, let path = state.missingFolder?.missing.path, path != previous?.missingFolder?.missing.path {
+            refreshFolder()
+        }
         if previous?.id != state.id || previous?.accountMove != state.accountMove { showAccountMove() }
         readGitFolder()
         showCommands()
