@@ -248,11 +248,11 @@ extension WebPageHost: WebPageOwner {
                 try? WebViewCalls.setHandled(request)
                 try? deferral?.complete()
             }
-            guard await make(page) else { return }
-            received(.popupOpened(tab: popup, opener: opener.tab, url: address, background: background))
-            guard pages[popup] === page, let core = page.core else { return }
             page.openedFor = (opener.tab, address)
+            received(.popupOpened(tab: popup, opener: opener.tab, url: address, background: background))
+            guard pages[popup] === page, await make(page), pages[popup] === page, let core = page.core else { return }
             do {
+                guard pages[opener.tab] === opener else { throw WebPageHostError.noPage }
                 try WebViewCalls.open(core, for: request)
             } catch {
                 page.perform(.navigate(tab: popup, url: address))
