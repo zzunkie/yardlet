@@ -65,6 +65,7 @@ final class TaskComposer {
         var id: SessionRecord.ID
         var options: ComposerSessionOptions
         var send: ComposerSendKeys.Choice
+        var suggestion: String?
         var isRunning: Bool
         var isShellMode: Bool
         var isShellRunning: Bool
@@ -183,6 +184,7 @@ final class TaskComposer {
             return self.commandList.take(key) || self.mentionList.take(key)
         }
         ComposerKeys.prepare(field, isMarkdown: { [weak self] in self?.card.isShellMode == false }, list: lists,
+                             suggestion: { [weak self] in self?.takeSuggestion() ?? false },
                              send: { [weak self] in self?.enter() },
                              alternate: { [weak self] in self?.alternate() ?? false },
                              escape: { [weak self] in self?.escape() ?? false })
@@ -267,7 +269,7 @@ final class TaskComposer {
         let current = generation
         guard let id = sessionID else {
             card.showLimit(nil)
-            card.field.placeholderText = L10n.string("Choose a task")
+            card.show(ComposerPrompt(placeholder: L10n.string("Choose a task")))
             card.showNotice(nil)
             showEdit(nil)
             showCommands()
@@ -313,6 +315,7 @@ final class TaskComposer {
         shown = state
         if previous?.options.input.carriesImages != state.options.input.carriesImages,
            let refusal = state.options.input.imageRefusal(for: draft.submission) { draft.notice = refusal }
+        if previous?.suggestion != state.suggestion { showPrompt() }
         let queueChanged = previous?.queue != state.queue
         if queueChanged { followUpButton.show(count: personQueue.count) }
         if previous?.options != state.options || previous?.send != state.send || previous?.isRunning != state.isRunning
@@ -354,9 +357,12 @@ final class TaskComposer {
             isAttached: isAttached)
         let canSteer = session.harness == .codex ? codexState?.activeTurnID != nil
             : session.harness == .claudeCode && isAttached
-        let isShellMode = options.bashMode && model.composerDrafts.tasks.draft(for: id).isBashMode
-        return Shown(id: id, options: options, send: ComposerSendKeys.shared.choice, isRunning: isRunning,
-                     isShellMode: isShellMode, isShellRunning: options.bashMode && model.isShellCommandRunning(in: session),
+        let draft = model.composerDrafts.tasks.draft(for: id), send = ComposerSendKeys.shared.choice
+        let isShellMode = options.bashMode && draft.isBashMode
+        return Shown(id: id, options: options, send: send,
+                     suggestion: draft.shownNextMessageSuggestion(isEnabled: send.suggests, isRunning: isRunning),
+                     isRunning: isRunning, isShellMode: isShellMode,
+                     isShellRunning: options.bashMode && model.isShellCommandRunning(in: session),
                      canSteer: canSteer, isAttached: isAttached,
                      isHeld: model.isHeld(session, by: TaskBlocker.holdingOffActions),
                      queue: model.followUps.queue(for: id), isQueuePaused: model.followUps.isPaused(id),
@@ -428,15 +434,7 @@ final class TaskComposer {
         let options = shown.options
         let keys = shown.send.keys
         card.show(isShellMode: shown.isShellMode)
-        card.field.placeholderText = shown.isShellMode ? L10n.string("Enter a shell command")
-            : runningFollowUp?.runningPlaceholder(preferred: followUpMode, keys: keys) ?? options.placeholder
-        if shown.isShellMode {
-            ComposerKeys.tell(card.field, L10n.string("Shell mode. Press Escape to return to chat."))
-        } else if let running = runningFollowUp {
-            ComposerKeys.tell(card.field, running.returnHint(preferred: followUpMode, keys: keys))
-        } else {
-            ComposerKeys.tell(card.field, sending: "Press %@ to send", with: keys)
-        }
+        showPrompt()
         chips.turnOffPlanMode = session.harness == .codex ? { [weak self] in self?.runCodexCommand(.planMode) } : nil
         if onShowHarnessSettings != nil { chips.manageSkills = { [weak self] in self?.manageSkills() } }
         card.leading.children.clear()
@@ -474,6 +472,17 @@ final class TaskComposer {
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: chips.modelLabel)
         card.giveKeyboard(to: held)
+    }
+
+    private func showPrompt() {
+        guard let shown else { return }
+        let keys = shown.send.keys, running = runningFollowUp
+        let placeholder = shown.isShellMode ? L10n.string("Enter a shell command")
+            : running?.runningPlaceholder(preferred: followUpMode, keys: keys) ?? shown.options.placeholder
+        let hint = shown.isShellMode ? L10n.string("Shell mode. Press Escape to return to chat.")
+            : running?.returnHint(preferred: followUpMode, keys: keys)
+            ?? ComposerKeys.hint(sending: "Press %@ to send", with: keys)
+        card.show(ComposerPrompt(placeholder: placeholder, suggestion: shown.suggestion, hint: hint))
     }
 
     func chooseContextLimit(_ value: String, _ options: ComposerSessionOptions) {
@@ -716,6 +725,18 @@ final class TaskComposer {
     private func manageSkills() {
         guard let sessionID else { return }
         onShowHarnessSettings?(sessionID, .skills)
+    }
+
+    private func takeSuggestion() -> Bool {
+        keepTyped()
+        guard let sessionID, let shown, shown.id == sessionID,
+              let taken = model.composerDrafts.tasks.draft(for: sessionID).takeNextMessageSuggestion(
+                  isEnabled: shown.send.suggests, isRunning: shown.isRunning) else { return false }
+        log.write("suggestion: taken")
+        textInDraft = taken
+        card.put(taken)
+        textChanged()
+        return true
     }
 
     private func enter() {

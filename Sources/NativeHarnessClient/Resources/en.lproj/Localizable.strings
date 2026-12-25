@@ -2495,6 +2495,8 @@
 
 /* Next message suggestions: Claude Code's and Codex's predicted next message as the empty composer's faint text (the Claude app's "Prompt suggestions", the Codex app's "Show predictions"). */
 "Next message suggestions" = "Next message suggestions";
+"Suggested message: %@" = "Suggested message: %@";
+"Press %1$@ to use the suggested message: %2$@" = "Press %1$@ to use the suggested message: %2$@";
 "Shows a suggested next message in the empty message box after a reply. Each one takes one more model request." = "Shows a suggested next message in the empty message box after a reply. Each one takes one more model request.";
 "Codex tasks follow it from their next reply, Claude Code tasks from their next start or resume" = "Codex tasks follow it from their next reply, Claude Code tasks from their next start or resume";
 /* Settings › General › Tasks: the context limit a Claude Code task without its own takes when it starts. */

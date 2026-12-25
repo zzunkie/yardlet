@@ -139,4 +139,4 @@ AltGr are never taken as shortcuts.
 - Connectors for the Mac's own calendars, reminders and contacts, and for Xcode
 - Passwords: saved sign-ins, passkeys and one-time codes, and filling them in
 - MCP Code Mode, and **Send now in Antigravity tasks**
-- Suggested next messages in the message box, and Markdown shown styled while it is typed
+- Markdown shown styled while it is typed

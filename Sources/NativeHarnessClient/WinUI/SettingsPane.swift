@@ -381,7 +381,7 @@ final class GeneralSettings {
 
     static func taskSettings(in context: YardletSettingsContext) -> [YardletSetting] {
         YardletSettingCatalog.rows(in: .general, context: context)
-            .filter { $0.generalGroup == .tasks && $0.id != YardletSetting.nextMessageSuggestions.id }
+            .filter { $0.generalGroup == .tasks }
     }
 
     func show() { launch?.refresh() }

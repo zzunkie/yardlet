@@ -2416,6 +2416,8 @@
 "Project Yardlet instructions" = "プロジェクトの Yardlet 指示";
 "Added after the global Yardlet instructions in this project's tasks. Turned off here, its tasks receive neither." = "このプロジェクトのタスクでは、グローバルの Yardlet 指示の後に追加されます。ここでオフにすると、このプロジェクトのタスクにはどちらも適用されません。";
 "Next message suggestions" = "次のメッセージの提案";
+"Suggested message: %@" = "提案されたメッセージ: %@";
+"Press %1$@ to use the suggested message: %2$@" = "%1$@ を押すと提案されたメッセージを入力します: %2$@";
 "Shows a suggested next message in the empty message box after a reply. Each one takes one more model request." = "返信のあと、空のメッセージ欄に次のメッセージ候補を表示します。生成ごとに追加で 1 回モデルへのリクエストが発生します。";
 "Codex tasks follow it from their next reply, Claude Code tasks from their next start or resume" = "Codex タスクは次の返信から、Claude Code タスクは次の開始または再開から反映されます";
 "Context limit for Claude Code tasks" = "Claude Code タスクのコンテキスト上限";

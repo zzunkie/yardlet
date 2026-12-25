@@ -2416,6 +2416,8 @@
 "Project Yardlet instructions" = "项目 Yardlet 指令";
 "Added after the global Yardlet instructions in this project's tasks. Turned off here, its tasks receive neither." = "会附加到此项目任务中的全局 Yardlet 指令之后。如果在此处关闭，该项目的任务将均不接收这些指令。";
 "Next message suggestions" = "下一条消息建议";
+"Suggested message: %@" = "建议的消息：%@";
+"Press %1$@ to use the suggested message: %2$@" = "按 %1$@ 使用建议的消息：%2$@";
 "Shows a suggested next message in the empty message box after a reply. Each one takes one more model request." = "回复后在空消息框中显示下一条消息建议。每次生成都会额外消耗一次模型请求。";
 "Codex tasks follow it from their next reply, Claude Code tasks from their next start or resume" = "Codex 任务将从下一次回复起生效，Claude Code 任务将从下一次启动或恢复起生效";
 "Context limit for Claude Code tasks" = "Claude Code 任务的上下文上限";

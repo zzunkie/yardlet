@@ -26,6 +26,7 @@ final class RemoteComposer {
     private let typing = DraftTyping()
     private var shownDraftNotice: String?
     private var hostNotice: String?
+    private var hostSuggestion: String??
     private var generation = 0
     private var missedChange = false
     var isPaused = false {
@@ -57,6 +58,7 @@ final class RemoteComposer {
         var harnessName: String
         var options: ComposerSessionOptions?
         var send: ComposerSendKeys.Choice
+        var suggestion: String?
         var isConnected: Bool
         var isRunning: Bool
         var policy: FollowUpPolicy
@@ -152,6 +154,7 @@ final class RemoteComposer {
             return self.commandList.take(key) || self.mentionList.take(key)
         }
         ComposerKeys.prepare(field, list: lists,
+                             suggestion: { [weak self] in self?.takeSuggestion() ?? false },
                              send: { [weak self] in self?.enter() },
                              alternate: { [weak self] in self?.alternate() ?? false },
                              escape: { [weak self] in self?.escape() ?? false })
@@ -181,6 +184,7 @@ final class RemoteComposer {
         shown = nil
         shownDraftNotice = nil
         hostNotice = nil
+        hostSuggestion = .none
         commands = nil
         readFor = nil
         textInDraft = nil
@@ -207,7 +211,6 @@ final class RemoteComposer {
         missedChange = false
         let current = generation
         guard let taskID else {
-            card.field.placeholderText = L10n.string("Choose a task")
             edit.show(canCancel: nil)
             attachments.redraw([])
             redrawControls()
@@ -215,9 +218,9 @@ final class RemoteComposer {
             return
         }
         let draft = drafts.draft(for: taskID)
-        let (state, text, notice, carried, mentions, editing, fromHost) = withObservationTracking {
+        let (state, text, notice, carried, mentions, editing, fromHost, suggested) = withObservationTracking {
             (read(taskID), draft.text, draft.notice, draft.attachments, draft.hostMentions, drafts.edits[taskID],
-             model.composerStates[taskID]?.notice)
+             model.composerStates[taskID]?.notice, model.composerStates[taskID]?.nextMessageSuggestion)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -241,9 +244,16 @@ final class RemoteComposer {
         }
         attachments.redraw(carried, mentions: mentions)
         edit.show(canCancel: editing == nil ? nil : true)
+        if hostSuggestion != .some(suggested) {
+            hostSuggestion = .some(suggested)
+            draft.nextMessageSuggestion = draft.text.isEmpty ? suggested : nil
+        }
         let previous = shown
         shown = state
-        if previous != state || previous == nil { redrawControls() }
+        if state.isRunning, previous?.isRunning == false { draft.nextMessageSuggestion = nil }
+        var before = previous
+        before?.suggestion = state.suggestion
+        if before != state { redrawControls() } else if previous != state { showPrompt() }
         if previous?.queued != state.queued || previous?.isQueuePaused != state.isQueuePaused
             || previous?.extended != state.extended || previous?.policy != state.policy
             || previous?.isConnected != state.isConnected {
@@ -256,11 +266,12 @@ final class RemoteComposer {
     private func read(_ taskID: String) -> Shown {
         let task = model.task(taskID)
         let harness = HarnessKind(rawValue: task?.harness ?? HarnessKind.claudeCode.rawValue)
-        let state = model.composerStates[taskID]
+        let state = model.composerStates[taskID], isRunning = task?.running == true
         return Shown(
             taskID: taskID, harness: harness, harnessName: task?.harnessName ?? model.name,
             options: model.railComposerOptions(taskID), send: ComposerSendKeys.shared.choice,
-            isConnected: model.isConnected, isRunning: task?.running == true,
+            suggestion: drafts.draft(for: taskID).shownNextMessageSuggestion(isEnabled: true, isRunning: isRunning),
+            isConnected: model.isConnected, isRunning: isRunning,
             policy: model.followUpPolicy(taskID), preferred: model.preferredFollowUp,
             queued: model.conversations[taskID]?.queued ?? [], isQueuePaused: state?.queuePaused == true,
             extended: model.composerExtensions,
@@ -294,21 +305,25 @@ final class RemoteComposer {
         return L10n.format("Ask %@…", shown.harnessName)
     }
 
+    private func showPrompt() {
+        var prompt = ComposerPrompt(placeholder: placeholder, suggestion: shown?.suggestion)
+        if let shown {
+            prompt.hint = shown.isRunning ? shown.policy.returnHint(preferred: shown.preferred, keys: shown.send.keys)
+                : ComposerKeys.hint(sending: "Press %@ to send", with: shown.send.keys)
+        }
+        card.show(prompt)
+    }
+
     private func redrawControls() {
         guard !chips.holdsForMenu() else { return }
         let held = card.heldControl
-        card.field.placeholderText = placeholder
+        showPrompt()
         card.leading.children.clear()
         card.trailing.children.clear()
         guard let shown, let taskID else {
             attachments.show(policy: nil)
             card.fitTaskControls(modelLabel: nil)
             return
-        }
-        if shown.isRunning {
-            ComposerKeys.tell(card.field, shown.policy.returnHint(preferred: shown.preferred, keys: shown.send.keys))
-        } else {
-            ComposerKeys.tell(card.field, sending: "Press %@ to send", with: shown.send.keys)
         }
         let options = shown.options
         if options?.mode == .planIndicator {
@@ -496,6 +511,17 @@ final class RemoteComposer {
         showCommands()
         mentionList.update()
         showSendable()
+    }
+
+    private func takeSuggestion() -> Bool {
+        keepTyped()
+        guard let taskID, let shown, shown.taskID == taskID,
+              let taken = drafts.draft(for: taskID).takeNextMessageSuggestion(isEnabled: true, isRunning: shown.isRunning)
+        else { return false }
+        log.write("remote suggestion: taken")
+        card.put(taken)
+        textChanged()
+        return true
     }
 
     private func enter() {
