@@ -109,7 +109,7 @@ extension RemoteHostModel {
             guard offersHostSettings else { return }
             if answer.ok, let page = answer.settingsPage {
                 take(page)
-            } else if !answer.ok {
+            } else if !answer.ok, answer.error != Self.notConnected {
                 commandError = Self.message(for: answer.error, host: name)
             }
         } while dirtyHostSettings && isConnected

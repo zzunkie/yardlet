@@ -139,7 +139,7 @@ extension RemoteHostModel {
         let watching = watchingHostAccountsCount > 0
         let answer = await response(to: .hostAccounts(watching: watching, refreshHarnesses: refreshHarnesses))
         guard answer.ok, let state = answer.hostAccountsState else {
-            if !answer.ok { commandError = Self.message(for: answer.error, host: name) }
+            if !answer.ok, answer.error != Self.notConnected { commandError = Self.message(for: answer.error, host: name) }
             return
         }
         applyHostAccountsState(state)
