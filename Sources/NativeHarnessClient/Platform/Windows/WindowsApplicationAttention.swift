@@ -18,6 +18,11 @@ final class WindowsApplicationAttention: ApplicationAttention {
 
     func windowsChanged() { showBadge() }
 
+    func taskbarButtonCreated() {
+        badge.forgetTaskbar()
+        if badgeLabel != nil { showBadge() }
+    }
+
     private func showBadge() {
         let windows = windows().compactMap(Self.ownWindow)
         guard !windows.isEmpty else { return }

@@ -461,6 +461,10 @@ final class WindowsCloseToTray {
 
     fileprivate static var all: [WindowsCloseToTray] = []
     private static let windowProcedureIndex: Int32 = -4
+    private static let allowMessage: DWORD = 1
+    private static let taskbarButtonCreated = "TaskbarButtonCreated".withCString(encodedAs: UTF16.self) {
+        RegisterWindowMessageW($0)
+    }
 
     fileprivate let window: HWND
     fileprivate private(set) var original: LONG_PTR = 0
@@ -472,12 +476,14 @@ final class WindowsCloseToTray {
     private let onSessionEnd: @MainActor () -> Void
     private let onSleep: @MainActor (Bool) -> Void
     private let onPowerChange: @MainActor () -> Void
+    private let onTaskbarButton: @MainActor () -> Void
     private var sleepNews: HPOWERNOTIFY?
 
     init(window: HWND, answer: @escaping @MainActor () -> Answer, onHide: @escaping @MainActor () -> Void,
          onSeen: @escaping @MainActor (Bool) -> Void = { _ in }, onSessionEnd: @escaping @MainActor () -> Void,
          onSleep: @escaping @MainActor (Bool) -> Void = { _ in },
-         onPowerChange: @escaping @MainActor () -> Void = {}) {
+         onPowerChange: @escaping @MainActor () -> Void = {},
+         onTaskbarButton: @escaping @MainActor () -> Void = {}) {
         self.window = window
         self.answer = answer
         self.onHide = onHide
@@ -485,10 +491,12 @@ final class WindowsCloseToTray {
         self.onSessionEnd = onSessionEnd
         self.onSleep = onSleep
         self.onPowerChange = onPowerChange
+        self.onTaskbarButton = onTaskbarButton
         Self.all.append(self)
         let replacement: WNDPROC = mainWindowProcedure
         let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
         original = previous
+        _ = ChangeWindowMessageFilterEx(window, Self.taskbarButtonCreated, Self.allowMessage, nil)
         sleepNews = RegisterSuspendResumeNotification(UnsafeMutableRawPointer(window), DWORD(DEVICE_NOTIFY_WINDOW_HANDLE))
         noteSeen()
     }
@@ -503,6 +511,7 @@ final class WindowsCloseToTray {
 
     fileprivate func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
         if Self.all.first === self { handleForApp(message, wParam) }
+        if message == Self.taskbarButtonCreated, message != 0 { onTaskbarButton() }
         switch message {
         case UINT(WM_QUERYENDSESSION):
             sessionEnding = true
