@@ -1179,7 +1179,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     func sessionToolHasBackgroundTasks(_ taskID: UUID) -> Bool {
-        !BackgroundTasksProjection(entries: transcriptBySessionID[taskID] ?? []).rows.isEmpty
+        hasBackgroundTasks(taskID)
     }
 
     func sessionToolArchiveCheck(_ session: SessionRecord, caller: SessionToolCaller) async -> String? {

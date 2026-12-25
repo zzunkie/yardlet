@@ -376,6 +376,7 @@ final class AppModel {
             if self.taskWaits.isWaiting(on: id), !self.isRunning(id) { self.taskMayHaveSettled(id, urgent: false) }
         }
         codexPresentations.didSet = { [weak self] id in
+            self?.transcriptSnapshots.sourceChanged(for: id)
             for entry in self?.conversationSearches ?? [] { entry.search?.codexStateChanged(id) }
             self?.refreshCodexRailState(for: id)
             self?.refreshAttentionDetail(for: id)
@@ -5629,12 +5630,16 @@ final class AppModel {
                 mergePersistedCodexServerRequests(into: &state, for: id)
                 mergePersistedCodexTimelineItems(into: &state, for: id)
                 CodexTaskReducer().endRuntime(in: &state)
-                codexPresentations[id] = state
+                if codexPresentations.unobservedValue(for: id) != state {
+                    codexPresentations[id] = state
+                    publicationCounts.codexStates += 1
+                    if store.selectedSessionID != id { publicationCounts.backgroundCodexStates += 1 }
+                }
                 persistCodexServerRequests(state, for: id)
                 persistCodexTimelineItems(state, for: id)
-                persistCodexTranscriptSnapshot(state, for: id)
+                if !transcriptSnapshots.holdsSource(of: id) { persistCodexTranscriptSnapshot(state, for: id) }
             }
-            mutateTranscript(for: id, publishImmediately: true) { $0.endRuntime() }
+            endTranscriptRuntime(for: id)
         }
         runtimesWithoutSuggestions.remove(id)
         suggestionRestarts.remove(id)
@@ -5852,7 +5857,7 @@ final class AppModel {
         case .queuedMessages: !followUps.queue(for: id).isEmpty
         case .messageOnItsWay: followUps.queue(for: id).contains { $0.state == .sent || followUps.isClaimed($0.id) }
         case .shellOutput: pendingShellDeliveries[id]?.isEmpty == false
-        case .backgroundWork: !BackgroundTasksProjection(entries: transcriptBySessionID[id] ?? []).rows.isEmpty
+        case .backgroundWork: hasBackgroundTasks(id)
         case .sessionJobs: !sessionJobs(of: id).isEmpty
         case .processes: !resourceMonitor.servers(of: id).isEmpty || !resourceMonitor.busyCPU(of: [id]).isEmpty
         case .agents: sessionTools.runs(hostedBy: id).contains { !$0.state.isFinished }
@@ -6930,6 +6935,19 @@ final class AppModel {
         }
     }
 
+    private func endTranscriptRuntime(for sessionID: UUID) {
+        flushTranscriptDeltas(for: sessionID)
+        transcriptBuilders[sessionID]?.endRuntime()
+        guard transcriptBuilders[sessionID]?.hasUnpublishedChange == true else { return }
+        publishTranscript(for: sessionID)
+    }
+
+    func hasBackgroundTasks(_ sessionID: UUID) -> Bool {
+        guard let entries = transcripts[sessionID] else { return false }
+        let running = transcriptTurns.runningActivities(in: entries, of: sessionID)
+        return !BackgroundTasksProjection(entries: running).rows.isEmpty
+    }
+
     private enum PendingTranscriptDelta {
         case answer(String)
         case reasoning(String)
@@ -7014,8 +7032,9 @@ final class AppModel {
         let entries = transcriptBuilders[sessionID]?.entries ?? []
         let hasLiveCodex = codexPresentationBySessionID[sessionID]?.activeTurnID != nil
         if !hasLiveCodex {
+            let running = transcriptBuilders[sessionID]?.runningActivityEntries
             if let change = transcriptBuilders[sessionID]?.takeChange() {
-                transcriptTurns.willPublish(change, for: sessionID)
+                transcriptTurns.willPublish(change, runningActivities: running, for: sessionID)
             }
             transcripts[sessionID] = entries
             publicationCounts.transcripts += 1
@@ -7064,8 +7083,9 @@ final class AppModel {
         }
         for session in store.sessions where transcriptBuilders[session.id] == nil {
             guard let builder = restored[session.id] else { continue }
-            transcriptBuilders[session.id] = builder
             transcripts[session.id] = builder.entries
+            transcriptBuilders[session.id] = builder
+            _ = transcriptBuilders[session.id]?.takeChange()
         }
     }
 
@@ -7349,31 +7369,22 @@ final class AppModel {
     private func checkpointCodexTranscript(_ state: CodexTaskState, for id: UUID, immediately: Bool) {
         if immediately || state.activeTurnID == nil {
             codexSnapshotCheckpointTasks.removeValue(forKey: id)?.cancel()
-            persistCodexTranscriptSnapshot(state, for: id, inBackground: true)
+            persistCodexTranscriptSnapshot(state, for: id)
         } else if codexSnapshotCheckpointTasks[id] == nil {
             codexSnapshotCheckpointTasks[id] = Task { [weak self] in
                 try? await Task.sleep(for: Self.codexTranscriptCheckpointInterval)
                 guard !Task.isCancelled, let self else { return }
                 self.codexSnapshotCheckpointTasks.removeValue(forKey: id)
                 if let latest = self.codexPresentationBySessionID[id] {
-                    self.persistCodexTranscriptSnapshot(latest, for: id, inBackground: true)
+                    self.persistCodexTranscriptSnapshot(latest, for: id)
                 }
             }
         }
     }
 
-    private func persistCodexTranscriptSnapshot(_ state: CodexTaskState, for sessionID: UUID, inBackground: Bool = false) {
+    private func persistCodexTranscriptSnapshot(_ state: CodexTaskState, for sessionID: UUID) {
         guard state.thread != nil, !store.isTemporary(sessionID) else { return }
-        if inBackground {
-            transcriptSnapshots.saveSoon(for: sessionID) { CodexTranscriptSnapshotProjection.entries(from: state) }
-            return
-        }
-        let entries = CodexTranscriptSnapshotProjection.entries(from: state)
-        if entries.isEmpty {
-            transcriptSnapshots.remove(for: sessionID)
-        } else {
-            transcriptSnapshots.saveNow(entries, for: sessionID)
-        }
+        transcriptSnapshots.saveSoon(for: sessionID) { CodexTranscriptSnapshotProjection.entries(from: state) }
     }
 
     private func loadPersistedFollowUps() {

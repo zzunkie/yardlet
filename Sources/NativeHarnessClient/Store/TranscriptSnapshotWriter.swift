@@ -12,6 +12,7 @@ final class TranscriptSnapshotWriter {
     private var pending: [UUID: [TranscriptEntry]] = [:]
     private var timers: [UUID: Task<Void, Never>] = [:]
     private let newestRequests = NewestRequests()
+    private var heldSources = Set<UUID>()
 
     private final class NewestRequests: @unchecked Sendable {
         private let lock = NSLock()
@@ -76,6 +77,7 @@ final class TranscriptSnapshotWriter {
 
     func scheduleSave(_ entries: [TranscriptEntry], for sessionID: UUID) {
         pending[sessionID] = entries
+        heldSources.remove(sessionID)
         guard timers[sessionID] == nil else { return }
         let delay = delay
         timers[sessionID] = Task { [weak self] in
@@ -93,6 +95,7 @@ final class TranscriptSnapshotWriter {
 
     func saveSoon(for sessionID: UUID, entries: @escaping @Sendable () -> [TranscriptEntry]) {
         cancelPending(for: sessionID)
+        heldSources.insert(sessionID)
         let repository = repository, requests = newestRequests
         let request = requests.next(for: sessionID)
         queue.async {
@@ -106,10 +109,12 @@ final class TranscriptSnapshotWriter {
         }
     }
 
-    func saveNow(_ entries: [TranscriptEntry], for sessionID: UUID) {
-        cancelPending(for: sessionID)
-        let repository = repository
-        queue.sync { repository.base.save(entries, for: sessionID) }
+    func holdsSource(of sessionID: UUID) -> Bool {
+        heldSources.contains(sessionID)
+    }
+
+    func sourceChanged(for sessionID: UUID) {
+        heldSources.remove(sessionID)
     }
 
     func remove(for sessionID: UUID) {
@@ -147,5 +152,6 @@ final class TranscriptSnapshotWriter {
     private func cancelPending(for sessionID: UUID) {
         timers.removeValue(forKey: sessionID)?.cancel()
         pending.removeValue(forKey: sessionID)
+        heldSources.remove(sessionID)
     }
 }

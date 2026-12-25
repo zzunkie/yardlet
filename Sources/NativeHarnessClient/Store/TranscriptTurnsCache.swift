@@ -6,18 +6,27 @@ final class TranscriptTurnsCache {
 
     private var kept: [UUID: (turns: TranscriptTurns, change: TranscriptChange)] = [:]
     private var order: [UUID] = []
-    private var publishing: (id: UUID, change: TranscriptChange)?
+    private var publishing: (id: UUID, change: TranscriptChange, runningActivities: [TranscriptEntry]?)?
+    private var runningActivities: [UUID: [TranscriptEntry]] = [:]
 
-    func willPublish(_ change: TranscriptChange, for id: UUID) {
-        publishing = (id, change)
+    func willPublish(_ change: TranscriptChange, runningActivities: [TranscriptEntry]? = nil, for id: UUID) {
+        publishing = (id, change, runningActivities)
     }
 
     @discardableResult
     func transcriptChanged(_ id: UUID) -> TranscriptChange {
         let change = publishing?.id == id ? publishing?.change ?? .unknown : .unknown
+        runningActivities[id] = publishing?.id == id ? publishing?.runningActivities : nil
         publishing = nil
         if let earlier = kept[id] { kept[id]?.change = earlier.change.then(change) }
         return change
+    }
+
+    func runningActivities(in entries: [TranscriptEntry], of id: UUID) -> [TranscriptEntry] {
+        if let known = runningActivities[id] { return known }
+        let running = entries.filter { if case .activity(_, .running) = $0.content { true } else { false } }
+        runningActivities[id] = running
+        return running
     }
 
     func turns(_ entries: [TranscriptEntry], of id: UUID) -> TranscriptTurns {

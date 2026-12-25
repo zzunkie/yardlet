@@ -287,6 +287,157 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testLettingARuntimeGoPublishesAndSavesALongTranscriptOnlyWhenSomethingWasUnsettled() async throws {
+        let adapter = FakeHarnessAdapter(kind: .claudeCode)
+        let cache = CountingTranscriptCache()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests")))
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+                             runtimeSelections: RuntimeSelectionStore(defaults: defaults),
+                             registry: HarnessRegistry { _, _ in adapter }, transcriptRepository: cache)
+        let created = await model.createSession(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/long-detach"),
+                                                runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Long")
+        let session = try XCTUnwrap(created)
+        model.store.selectedSessionID = nil
+        func detach(memorySaver: Bool = false) async -> (publications: Int, saves: Int, changed: Bool) {
+            model.transcriptSnapshots.flush()
+            let publications = model.publicationCounts.transcripts, saves = cache.saves
+            let changed = OSAllocatedUnfairLock(initialState: false)
+            withObservationTracking { _ = model.transcriptBySessionID[session.id] } onChange: {
+                changed.withLock { $0 = true }
+            }
+            if memorySaver {
+                await model.endRuntimeToSaveMemory(session.id)
+            } else {
+                await model.detachRuntime(of: session.id, reason: .memorySaver)?.value
+            }
+            model.transcriptSnapshots.flush()
+            return (model.publicationCounts.transcripts - publications, cache.saves - saves, changed.withLock { $0 })
+        }
+
+        let empty = await detach()
+        XCTAssertFalse(model.isAttached(session.id))
+        XCTAssertEqual(empty.publications, 0)
+        XCTAssertEqual(empty.saves, 0)
+        XCTAssertNil(model.transcriptBySessionID[session.id])
+
+        model.mutateTranscript(for: session.id, publishImmediately: true) { builder in
+            builder.raiseLimit(to: 10_000)
+            for index in 0..<1_000 {
+                builder.appendUser("Request \(index)")
+                builder.apply(.activityStarted(HarnessActivity(id: "tool-\(index)", kind: "Bash", title: "Build")))
+                builder.apply(.activityCompleted(HarnessActivity(id: "tool-\(index)", kind: "Bash", title: "Build")))
+                builder.apply(.assistantMessageCompleted("Answer \(index)"))
+                builder.apply(.turnCompleted)
+            }
+        }
+        let settled = try XCTUnwrap(model.transcriptBySessionID[session.id])
+        XCTAssertEqual(settled.count, 3_000)
+        await model.resume(try XCTUnwrap(model.store.sessions.first))
+        XCTAssertTrue(model.isAttached(session.id))
+        let idle = await detach(memorySaver: true)
+        XCTAssertFalse(model.isAttached(session.id))
+        XCTAssertEqual(idle.publications, 0)
+        XCTAssertEqual(idle.saves, 0)
+        XCTAssertFalse(idle.changed)
+        XCTAssertEqual(model.transcriptBySessionID[session.id], settled)
+
+        let work = HarnessActivity(id: "work", kind: "Agent", title: "Review", isBackground: true,
+                                   subtask: HarnessSubtaskReference(taskID: "bg", taskType: "local_agent"))
+        let request = PermissionRequest(id: "request", title: "Run", detail: nil, command: nil)
+        let unsettled: [(HarnessEventPayload, TranscriptEntryContent)] = [
+            (.assistantDelta("Partial"), .assistant(text: "Partial", isStreaming: false)),
+            (.reasoningDelta("Thinking"), .reasoning(text: "Thinking", isStreaming: false)),
+            (.activityStarted(work), .activity(work, state: .stopped)),
+            (.permissionRequested(request), .permission(request, state: .expired)),
+            (.contextCompaction(HarnessContextCompaction(phase: .started)),
+             .compaction(HarnessContextCompaction(phase: .failed)))
+        ]
+        for (payload, content) in unsettled {
+            await model.resume(try XCTUnwrap(model.store.sessions.first))
+            model.mutateTranscript(for: session.id, publishImmediately: true) { $0.apply(payload) }
+            if case .activityStarted = payload {
+                XCTAssertTrue(model.hasBackgroundTasks(session.id))
+                await model.endRuntimeToSaveMemory(session.id)
+                XCTAssertTrue(model.isAttached(session.id), "Background work keeps the runtime")
+            }
+            let ended = await detach()
+            XCTAssertEqual(ended.publications, 1, "\(content)")
+            XCTAssertEqual(ended.saves, 1, "\(content)")
+            XCTAssertTrue(ended.changed, "\(content)")
+            XCTAssertEqual(model.transcriptBySessionID[session.id]?.last?.content, content)
+            XCTAssertFalse(model.hasBackgroundTasks(session.id))
+        }
+        XCTAssertEqual(model.transcriptBySessionID[session.id].map { Array($0.prefix(3_000)) }, settled)
+        await model.shutdown()
+    }
+
+    func testLettingACodexRuntimeGoPublishesAndSavesOnlyAnUnsettledThread() async throws {
+        let adapter = FakeHarnessAdapter(kind: .codex)
+        let cache = CountingTranscriptCache()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests")))
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+                             runtimeSelections: RuntimeSelectionStore(defaults: defaults),
+                             registry: HarnessRegistry { _, _ in adapter }, transcriptRepository: cache)
+        let created = await model.createSession(harness: .codex, workspaceURL: URL(filePath: "/tmp/long-codex-detach"),
+                                                runtimeExecutableURL: URL(filePath: "/tmp/codex"), title: "Long")
+        let session = try XCTUnwrap(created)
+        model.store.selectedSessionID = nil
+        func state(last status: String) throws -> CodexTaskState {
+            let turns = (0..<1_000).map { index -> JSONValue in
+                .object([
+                    "id": .string("turn-\(index)"), "status": .string(index == 999 ? status : "completed"),
+                    "items": .array([
+                        .object(["id": .string("command-\(index)"), "type": .string("commandExecution"),
+                                 "command": .string("make"), "status": .string(index == 0 ? "declined" : "completed")]),
+                        .object(["id": .string("answer-\(index)"), "type": .string("agentMessage"),
+                                 "text": .string("Answer \(index)")])
+                    ])
+                ])
+            }
+            var state = CodexTaskState(thread: CodexTaskDecoder().thread(from: .object([
+                "id": .string("long-thread"), "turns": .array(turns)
+            ])))
+            let reducer = CodexTaskReducer()
+            let params = JSONValue.object(["threadId": .string("long-thread"), "turnId": .string("turn-0"),
+                                           "itemId": .string("command-0")])
+            XCTAssertTrue(reducer.applyServerRequest(id: .integer(1), method: "item/commandExecution/requestApproval",
+                                                     params: params, sequence: 1, to: &state))
+            let requestID = try XCTUnwrap(state.serverRequestsByID.keys.first)
+            reducer.resolveServerRequest(id: requestID, response: .object(["decision": .string("decline")]), in: &state)
+            return state
+        }
+        func detach() async -> (publications: Int, saves: Int, changed: Bool) {
+            model.transcriptSnapshots.flush()
+            let publications = model.publicationCounts, saves = cache.saves
+            let changed = OSAllocatedUnfairLock(initialState: false)
+            withObservationTracking { _ = model.codexPresentationBySessionID[session.id] } onChange: {
+                changed.withLock { $0 = true }
+            }
+            await model.detachRuntime(of: session.id, reason: .memorySaver)?.value
+            model.transcriptSnapshots.flush()
+            XCTAssertEqual(model.publicationCounts.transcripts, publications.transcripts)
+            return (model.publicationCounts.codexStates - publications.codexStates, cache.saves - saves,
+                    changed.withLock { $0 })
+        }
+
+        await adapter.emitPresentation(try state(last: "completed"), for: session.id)
+        try await waitUntil { model.codexPresentationBySessionID[session.id]?.thread?.turns.count == 1_000 }
+        let idle = await detach()
+        XCTAssertEqual(idle.publications, 0)
+        XCTAssertEqual(idle.saves, 0)
+        XCTAssertFalse(idle.changed)
+
+        await model.resume(try XCTUnwrap(model.store.sessions.first))
+        await adapter.emitPresentation(try state(last: "inProgress"), for: session.id)
+        try await waitUntil { model.codexPresentationBySessionID[session.id]?.activeTurnID == "turn-999" }
+        let interrupted = await detach()
+        XCTAssertEqual(interrupted.publications, 1)
+        XCTAssertEqual(interrupted.saves, 1)
+        XCTAssertTrue(interrupted.changed)
+        XCTAssertEqual(model.codexPresentationBySessionID[session.id]?.thread?.turns.last?.status, .failed)
+        await model.shutdown()
+    }
+
     func testEndingOneAccountsTaskKeepsAnotherAccountsAdapter() async throws {
         final class Made: @unchecked Sendable {
             private let lock = NSLock()
