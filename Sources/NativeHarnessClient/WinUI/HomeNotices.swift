@@ -49,9 +49,11 @@ final class HomeNotices {
             if !texts.isEmpty { log.write("home notices: \(QAEventLog.masked(words.text))") }
         }
         if reading.folderRows != old.folderRows {
+            let held = KeptKeyboard(in: rows)
             rows.children.clear()
             for row in reading.folderRows { rows.children.append(folderRow(row)) }
             rows.visibility = reading.folderRows.isEmpty ? .collapsed : .visible
+            held?.restore(in: rows)
         }
     }
 

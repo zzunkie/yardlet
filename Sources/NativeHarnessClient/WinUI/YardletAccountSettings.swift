@@ -228,6 +228,8 @@ final class YardletAccountSettings {
     }
 
     private func drawMacs() {
+        let held = KeptKeyboard(in: macsPanel)
+        defer { held?.restore(in: macsPanel) }
         macsPanel.children.clear()
         guard service.account != nil else {
             macsPanel.visibility = .collapsed
@@ -266,6 +268,7 @@ final class YardletAccountSettings {
                 control.isEnabled = connectingRoom == nil
                 try? AutomationProperties.setName(control, L10n.format("Connect to %@", mac.name))
             }
+            KeptKeyboard.name(control, "connect \(mac.room)")
             let isConnecting = connectingRoom == mac.room
             let parts: [UIElement] = isConnecting ? [ConversationStyle.spinner(size: 16), control] : [control]
             let row = SettingsGroup.row(title: mac.name, description: isConnecting ? L10n.string("Connecting…") : nil,

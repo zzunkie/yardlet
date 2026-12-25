@@ -305,6 +305,7 @@ final class HarnessSettings {
             return
         }
         detail.close()
+        let held = KeptKeyboard(in: rows)
         rows.children.clear()
         if state.rows.isEmpty { rows.children.append(noMatch()) }
         for row in state.rows {
@@ -317,6 +318,7 @@ final class HarnessSettings {
             }
             rows.children.append(draw(row))
         }
+        held?.restore(in: rows)
         log.write("settings harnesses: " + state.rows.map {
             "\($0.harness.rawValue) \($0.phase == .installing ? "installing" : $0.isInstalled ? "installed" : "missing")"
         }.joined(separator: ", "))

@@ -84,6 +84,8 @@ final class CodexChangesRow {
         count.text = String(next.count)
         view.visibility = next.isEmpty ? .collapsed : .visible
         log.write("codex changes: \(next.count)")
+        let held = KeptKeyboard(in: list)
+        defer { held?.restore(in: list) }
         if !grows {
             list.children.clear()
             drawn = 0

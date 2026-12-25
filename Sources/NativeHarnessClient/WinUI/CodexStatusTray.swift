@@ -97,6 +97,8 @@ final class CodexStatusTray {
     }
 
     private func draw() {
+        let held = KeptKeyboard(in: table)
+        defer { held?.restore(in: table) }
         table.children.clear()
         table.rowDefinitions.clear()
         limits = []
@@ -174,6 +176,7 @@ final class CodexStatusTray {
             if isExpanded { self.expandedRows.remove(row) } else { self.expandedRows.insert(row) }
             self.draw()
         }
+        KeptKeyboard.name(more, "threads \(row)")
         more.horizontalAlignment = .left
         list.children.append(more)
         return list

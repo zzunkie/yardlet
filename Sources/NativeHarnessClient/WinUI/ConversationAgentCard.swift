@@ -326,7 +326,9 @@ final class ConversationAgentCard {
         let hasProgress = next.progress != nil
         if next.buttons != controls.buttons || hasProgress != (controls.progress != nil) {
             progress.maxWidth = Self.progressWidth
+            let held = KeptKeyboard(in: foot.view)
             foot.fill((hasProgress ? [progress] : []) + next.buttons.map(button))
+            held?.restore(in: foot.view)
         }
         foot.view.visibility = next.buttons.isEmpty && !hasProgress ? .collapsed : .visible
         if next.errors != controls.errors {

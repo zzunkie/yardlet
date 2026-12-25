@@ -464,6 +464,8 @@ final class RemoteSettingsPane {
         shownDevices = layout
         permissionSwitches = [:]
         accessControls = [:]
+        let held = KeptKeyboard(in: devicesPanel)
+        defer { held?.restore(in: devicesPanel) }
         devicesPanel.children.clear()
         devicesPanel.children.append(SettingsGroup.groupTitle(L10n.string("Paired devices"), isFirst: true))
         let group = SettingsGroup()
