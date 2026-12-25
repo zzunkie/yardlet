@@ -1,4 +1,5 @@
 import Foundation
+import WinSDK
 import XCTest
 @testable import NativeHarnessClient
 
@@ -57,6 +58,41 @@ final class WindowsChildPipeTests: XCTestCase {
         defer { NativeProcessTree.terminate(process: other) }
         XCTAssertEqual(try answer(of: command("echo done"), through: output), "done")
         XCTAssertTrue(other.isRunning)
+    }
+
+    private struct Left {
+        weak var process: Process?
+        weak var output: Pipe?
+        var isGone: Bool { process == nil && output == nil }
+    }
+
+    private func expectGone(_ left: Left) async throws {
+        let start = ContinuousClock.now
+        while !left.isGone, ContinuousClock.now - start < .seconds(20) { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertTrue(left.isGone)
+    }
+
+    func testAnEndedProgramLeavesNothingOpen() async throws {
+        func run() throws -> Left {
+            let process = command("echo done"), output = Pipe.childOutput()
+            XCTAssertEqual(try answer(of: process, through: output), "done")
+            return Left(process: process, output: output)
+        }
+        try await expectGone(run())
+    }
+
+    func testAnEndedProgramThatWasWaitedForLeavesNothingOpen() async throws {
+        func run() async throws -> Left {
+            let process = command("echo done"), output = Pipe.childOutput()
+            process.standardOutput = output
+            let exit = try ProcessExit(running: process)
+            let data = await PipeOutput(reading: output.fileHandleForReading).finish(within: .seconds(10))
+            XCTAssertEqual(String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines), "done")
+            let hasEnded = await exit.wait(timeout: .seconds(10))
+            XCTAssertTrue(hasEnded)
+            return Left(process: process, output: output)
+        }
+        try await expectGone(run())
     }
 
     func testReadingStopsWhenAnotherProgramKeepsTheOutputOpen() async throws {

@@ -13,7 +13,7 @@ enum NativeProcessTree {
             process.arguments = launch.arguments
         }
         process.arguments = process.arguments.map(WindowsCommandLine.keepingEmptyValues)
-        try process.runChild()
+        try EndedProcesses.shared.run(process)
         ProcessJobs.shared.contain(process.processIdentifier)
     }
 
@@ -34,6 +34,66 @@ enum NativeProcessTree {
             Thread.sleep(forTimeInterval: 0.01)
         }
         return process.isRunning ? -1 : process.terminationStatus
+    }
+}
+
+private final class EndedProcesses: @unchecked Sendable {
+    static let shared = EndedProcesses()
+    private static let pause: TimeInterval = 1
+
+    private struct Held {
+        let process: Process
+        var hasEnded = false
+    }
+
+    private let lock = NSLock()
+    private let news = DispatchSemaphore(value: 0)
+    private var held: [Held] = []
+
+    private init() {
+        let thread = Thread { [self] in watch() }
+        thread.name = "Yardlet ended processes"
+        thread.qualityOfService = .utility
+        thread.start()
+    }
+
+    func run(_ process: Process) throws {
+        guard let handler = process.terminationHandler else {
+            try process.runChild()
+            return letGoOnceEnded(process)
+        }
+        process.terminationHandler = { [self] process in
+            handler(process)
+            letGoOnceEnded(process)
+        }
+        do { try process.runChild() } catch {
+            process.terminationHandler = handler
+            throw error
+        }
+    }
+
+    private func letGoOnceEnded(_ process: Process) {
+        lock.withLock { held.append(Held(process: process)) }
+        news.signal()
+    }
+
+    private func watch() {
+        while true {
+            news.wait()
+            while lock.withLock({ !held.isEmpty }) {
+                Thread.sleep(forTimeInterval: Self.pause)
+                for process in endedBefore() { process.waitUntilExit() }
+            }
+        }
+    }
+
+    private func endedBefore() -> [Process] {
+        lock.withLock {
+            let ended = held.filter(\.hasEnded).map(\.process)
+            held.removeAll(where: \.hasEnded)
+            for index in held.indices { held[index].hasEnded = !held[index].process.isRunning }
+            return ended
+        }
     }
 }
 
