@@ -13,6 +13,7 @@ final class TaskSuggestionCard {
     private let content = StackPanel()
     private var suggestions: [ConversationTaskSuggestion]
     private var actions: TaskSuggestionActions?
+    private var links: ConversationLinks
     private var generation = 0
     private var shown: [Row]?
     private var options: TaskSuggestionOptionsFlyout?
@@ -27,9 +28,10 @@ final class TaskSuggestionCard {
         var canAct = false
     }
 
-    init(_ suggestions: [ConversationTaskSuggestion], actions: TaskSuggestionActions?) {
+    init(_ suggestions: [ConversationTaskSuggestion], actions: TaskSuggestionActions?, links: ConversationLinks) {
         self.suggestions = suggestions
         self.actions = actions
+        self.links = links
         view.maxWidth = Self.maximumWidth
         view.horizontalAlignment = .stretch
         view.margin = Thickness(left: 0, top: 6, right: 0, bottom: 6)
@@ -40,9 +42,10 @@ final class TaskSuggestionCard {
         follow()
     }
 
-    func update(_ suggestions: [ConversationTaskSuggestion], actions: TaskSuggestionActions?) {
+    func update(_ suggestions: [ConversationTaskSuggestion], actions: TaskSuggestionActions?, links: ConversationLinks) {
         self.suggestions = suggestions
         self.actions = actions
+        self.links = links
         follow()
     }
 
@@ -177,6 +180,7 @@ final class TaskSuggestionCard {
         button.horizontalContentAlignment = .stretch
         button.cornerRadius = ConversationStyle.corners(0)
         try? ToolTipService.setToolTip(button, L10n.format("Open session %@", name))
+        button.contextFlyout = links.menu(for: TaskLink.url(id), text: name)
         return button
     }
 

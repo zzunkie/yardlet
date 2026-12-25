@@ -498,10 +498,10 @@ final class ConversationTurnElement {
         }
         drawnSuggestions.insert(run.id)
         if let card = suggestionCards[run.id] {
-            card.update(suggestions, actions: context.suggestions)
+            card.update(suggestions, actions: context.suggestions, links: context.links)
             put(card.view)
         } else {
-            let card = TaskSuggestionCard(suggestions, actions: context.suggestions)
+            let card = TaskSuggestionCard(suggestions, actions: context.suggestions, links: context.links)
             suggestionCards[run.id] = card
             put(card.view)
         }
