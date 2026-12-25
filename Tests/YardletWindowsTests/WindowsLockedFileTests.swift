@@ -137,6 +137,56 @@ final class WindowsLockedFileTests: XCTestCase {
         XCTAssertEqual(FileTranscriptRepository(directoryURL: folder).load(for: id).map(\.id), entries.map(\.id))
     }
 
+    @MainActor
+    func testTheLastChangeOfAConversationIsSavedOnceItsFileIsFree() async throws {
+        let id = Foundation.UUID()
+        let files = FileTranscriptRepository(directoryURL: folder)
+        let repository = MigratingTranscriptRepository(
+            primary: files, legacy: FileTranscriptRepository(directoryURL: folder.appending(path: "earlier")))
+        files.save([TranscriptEntry(content: .plan("하나"))], for: id)
+        let writer = TranscriptSnapshotWriter(repository: repository, delay: .milliseconds(20), retryDelay: .milliseconds(50))
+        let holder = try hold(folder.appending(path: "\(id.uuidString).json"), sharing: FILE_SHARE_READ)
+        let last = [TranscriptEntry(content: .plan("다른 대화"))]
+        writer.saveSoon(last, for: id)
+        for _ in 0..<200 where !repository.isUnsaved(id) { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertTrue(repository.isUnsaved(id))
+        CloseHandle(holder.handle)
+        for _ in 0..<200 where repository.isUnsaved(id) { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertFalse(repository.isUnsaved(id))
+        XCTAssertEqual(FileTranscriptRepository(directoryURL: folder).load(for: id).map(\.id), last.map(\.id))
+    }
+
+    @MainActor
+    func testAConversationRepairedAtTheStartIsSavedOnceItsFileIsFree() async throws {
+        let id = Foundation.UUID()
+        let repository = FileTranscriptRepository(directoryURL: folder)
+        repository.save([TranscriptEntry(content: .plan("하나"))], for: id)
+        let writer = TranscriptSnapshotWriter(repository: repository, delay: .milliseconds(20), retryDelay: .milliseconds(50))
+        let holder = try hold(folder.appending(path: "\(id.uuidString).json"), sharing: FILE_SHARE_READ)
+        let repaired = [TranscriptEntry(content: .plan("둘"))]
+        let restored: [Foundation.UUID: Int] = await writer.restore([id]) { _, saved in (saved.count, repaired) }
+        XCTAssertEqual(restored, [id: 1])
+        XCTAssertTrue(repository.isUnsaved(id))
+        CloseHandle(holder.handle)
+        for _ in 0..<200 where repository.isUnsaved(id) { try await Task.sleep(for: .milliseconds(50)) }
+        XCTAssertEqual(FileTranscriptRepository(directoryURL: folder).load(for: id).map(\.id), repaired.map(\.id))
+    }
+
+    func testAConversationThatCouldNotBeReadCountsAsSavedOnceItIs() throws {
+        let id = Foundation.UUID()
+        let entries = ["하나", "둘"].map { TranscriptEntry(content: .plan($0)) }
+        FileTranscriptRepository(directoryURL: folder).save(Array(entries.prefix(1)), for: id)
+        let repository = FileTranscriptRepository(directoryURL: folder)
+        let holder = try hold(folder.appending(path: "\(id.uuidString).json"))
+        XCTAssertEqual(repository.load(for: id), [])
+        repository.save([entries[1]], for: id)
+        XCTAssertTrue(repository.isUnsaved(id))
+        CloseHandle(holder.handle)
+        repository.save([entries[1]], for: id)
+        XCTAssertFalse(repository.isUnsaved(id))
+        XCTAssertEqual(FileTranscriptRepository(directoryURL: folder).load(for: id).map(\.id), entries.map(\.id))
+    }
+
     func testTheTaskListIsSavedAgainOnceAnotherProgramLetsItGo() async throws {
         let index = folder.appending(path: "index.sqlite3")
         func task(_ title: String) -> SessionRecord {

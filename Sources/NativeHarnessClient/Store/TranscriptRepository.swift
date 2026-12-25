@@ -5,6 +5,11 @@ protocol TranscriptRepository {
     func load(for sessionID: UUID) -> [TranscriptEntry]
     func save(_ entries: [TranscriptEntry], for sessionID: UUID)
     func remove(for sessionID: UUID)
+    func isUnsaved(_ sessionID: UUID) -> Bool
+}
+
+extension TranscriptRepository {
+    func isUnsaved(_ sessionID: UUID) -> Bool { false }
 }
 
 struct UserDefaultsTranscriptRepository: TranscriptRepository {
@@ -147,7 +152,10 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
         lock.lock()
         defer { lock.unlock() }
         if unread.contains(sessionID) {
-            guard let earlier = read(sessionID) else { return }
+            guard let earlier = read(sessionID) else {
+                note(sessionID, saved: false)
+                return
+            }
             StateFile.settle(snapshotURL(for: sessionID))
             StateFile.settle(changesURL(for: sessionID))
             readLate[sessionID] = earlier
@@ -159,6 +167,7 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
         if let previous = stored[sessionID], let changes = Self.changes(from: previous.entries, to: bounded) {
             if changes.isEmpty {
                 stored[sessionID]?.entries = bounded
+                note(sessionID, saved: true)
                 return
             }
             let encoder = JSONEncoder()
@@ -173,6 +182,7 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
                appendChanges(data, creating: previous.changesBytes == 0, for: sessionID) {
                 stored[sessionID] = Stored(entries: bounded, snapshotBytes: previous.snapshotBytes,
                                            changesBytes: previous.changesBytes + data.count)
+                note(sessionID, saved: true)
                 return
             }
         }
@@ -190,6 +200,8 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
         try? StateFile.remove(snapshotURL(for: sessionID))
         note(sessionID, saved: true)
     }
+
+    func isUnsaved(_ sessionID: UUID) -> Bool { lock.withLock { unsaved.contains(sessionID) } }
 
     private func note(_ sessionID: UUID, saved: Bool) {
         guard unsaved.contains(sessionID) == saved else { return }
@@ -278,4 +290,6 @@ struct MigratingTranscriptRepository: TranscriptRepository {
         primary.remove(for: sessionID)
         legacy.remove(for: sessionID)
     }
+
+    func isUnsaved(_ sessionID: UUID) -> Bool { primary.isUnsaved(sessionID) }
 }

@@ -129,6 +129,29 @@ final class StreamingPublicationTests: XCTestCase {
         XCTAssertTrue(repository.load(for: id).isEmpty, "A removed task's waiting snapshot is not written afterwards")
     }
 
+    func testASnapshotThatCouldNotBeWrittenIsWrittenAgainUnlessANewerOneCame() async throws {
+        let repository = RecordingTranscriptRepository()
+        let writer = TranscriptSnapshotWriter(repository: repository, delay: .milliseconds(20), retryDelay: .milliseconds(20))
+        let id = UUID()
+        repository.refuse(2)
+        writer.saveSoon([TranscriptEntry(content: .user(text: "Last"))], for: id)
+        try await waitUntil { repository.load(for: id).map(\.content) == [.user(text: "Last")] }
+        XCTAssertEqual(repository.saves, 3)
+
+        repository.refuse(1)
+        writer.saveSoon([TranscriptEntry(content: .user(text: "Refused"))], for: id)
+        writer.scheduleSave([TranscriptEntry(content: .user(text: "Newer"))], for: id)
+        try await waitUntil { repository.load(for: id).map(\.content) == [.user(text: "Newer")] }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(repository.load(for: id).map(\.content), [.user(text: "Newer")])
+
+        repository.refuse(1)
+        writer.saveSoon([TranscriptEntry(content: .user(text: "Deleted"))], for: id)
+        writer.remove(for: id)
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertTrue(repository.load(for: id).isEmpty)
+    }
+
     func testProtocolHistoryKeepsTheNewestCodexSnapshotAndTheNewestEvents() {
         let id = UUID()
         var sequence: UInt64 = 0
@@ -203,15 +226,30 @@ private final class RecordingTranscriptRepository: TranscriptRepository, @unchec
     private let lock = NSLock()
     private var stored: [UUID: [TranscriptEntry]] = [:]
     private var saveCount = 0
+    private var refusals = 0
+    private var unsaved: Set<UUID> = []
     var saves: Int { lock.withLock { saveCount } }
+    func refuse(_ count: Int) { lock.withLock { refusals = count } }
+    func isUnsaved(_ sessionID: UUID) -> Bool { lock.withLock { unsaved.contains(sessionID) } }
     func load(for sessionID: UUID) -> [TranscriptEntry] { lock.withLock { stored[sessionID] ?? [] } }
     func save(_ entries: [TranscriptEntry], for sessionID: UUID) {
         lock.withLock {
             saveCount += 1
+            guard refusals == 0 else {
+                refusals -= 1
+                unsaved.insert(sessionID)
+                return
+            }
+            unsaved.remove(sessionID)
             stored[sessionID] = entries
         }
     }
-    func remove(for sessionID: UUID) { lock.withLock { _ = stored.removeValue(forKey: sessionID) } }
+    func remove(for sessionID: UUID) {
+        lock.withLock {
+            unsaved.remove(sessionID)
+            stored.removeValue(forKey: sessionID)
+        }
+    }
 }
 
 private final class PostCountingNotificationCenter: SystemNotificationCenter {

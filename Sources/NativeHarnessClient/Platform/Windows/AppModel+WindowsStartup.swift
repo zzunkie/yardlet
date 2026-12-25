@@ -52,11 +52,11 @@ extension AppModel {
         composerDrafts.persistNow()
         taskWorkspaces.persistNow()
         splitWindows.persistNow()
-        transcriptSnapshots.flush()
         finishSavesBeforeQuit()
     }
 
     func finishSavesBeforeQuit() {
+        transcriptSnapshots.flush()
         StateFileWriter.shared.finish()
         sessionTools.keptRunWriter.finish()
         connectorCenter?.finishSaving()
