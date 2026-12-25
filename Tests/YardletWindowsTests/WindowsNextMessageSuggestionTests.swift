@@ -87,6 +87,8 @@ final class WindowsNextMessageSuggestionTests: XCTestCase {
         let suite = "yardlet-suggestions-\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
+        XCTAssertTrue(ComposerSendKeys.Choice.current(in: defaults).suggests, "On until turned off, as on the Mac")
+        XCTAssertEqual(YardletSetting.nextMessageSuggestions.value(in: YardletSettingsContext(defaults: defaults)), YardletSetting.on)
         for isOn in [true, false] {
             defaults.set(isOn, forKey: NextMessageSuggestionPreference.key)
             XCTAssertEqual(ComposerSendKeys.Choice.current(in: defaults).suggests, isOn)

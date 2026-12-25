@@ -472,8 +472,7 @@ extension YardletSetting {
         title: L10n.string("Next message suggestions"),
         detail: L10n.string("Shows a suggested next message in the empty message box after a reply. Each one takes one more model request."),
         hint: L10n.string("Codex tasks follow it from their next reply, Claude Code tasks from their next start or resume"),
-        values: .onOff, storage: .flag(key: NextMessageSuggestionPreference.key,
-                                       defaultValue: NextMessageSuggestionPreference.isOnAtFirst),
+        values: .onOff, storage: .flag(key: NextMessageSuggestionPreference.key, defaultValue: true),
         keywords: "suggested reply, prompt suggestions")
 
     static let claudeContextLimit = YardletSetting(
