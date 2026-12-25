@@ -59,7 +59,7 @@ struct DiffPane: View {
             if let mutationError {
                 Label(mutationError, systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.secondary)
-                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .padding(.horizontal, 10).padding(.vertical, ParitySpace.s8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(ParityTheme.subtleFill)
                 Divider()
@@ -203,7 +203,7 @@ struct DiffPane: View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
                 if proxy.size.width < 620 {
-                    HStack(spacing: 8) {
+                    HStack(spacing: ParitySpace.s8) {
                         Picker(L10n.string("Changed file"), selection: Binding(
                             get: { selectedFile?.path ?? "" }, set: { review.selectedPath = $0 }
                         )) {
@@ -221,7 +221,7 @@ struct DiffPane: View {
                     }
                     .padding(10)
                     if !fileTasks.isEmpty {
-                        FileTasksLine(tasks: fileTasks).padding(.horizontal, 10).padding(.bottom, 8)
+                        FileTasksLine(tasks: fileTasks).padding(.horizontal, 10).padding(.bottom, ParitySpace.s8)
                     }
                     Divider()
                 }
@@ -246,7 +246,7 @@ struct DiffPane: View {
                 if snapshot.isTruncated {
                     Label(L10n.string("Preview limited. Some changes are not shown."), systemImage: "scissors")
                         .font(.caption).foregroundStyle(.secondary)
-                        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(ParitySpace.s8).frame(maxWidth: .infinity, alignment: .leading)
                         .background(ParityTheme.subtleFill)
                 }
             }
@@ -286,7 +286,7 @@ struct DiffPane: View {
                             Text(file.path).font(.callout.weight(.medium))
                                 .lineLimit(2).truncationMode(.middle)
                                 .multilineTextAlignment(.leading)
-                            HStack(spacing: 8) {
+                            HStack(spacing: ParitySpace.s8) {
                                 Text(file.status).foregroundStyle(.secondary)
                                 Spacer(minLength: 0)
                                 Text("+\(file.additionCount)").foregroundStyle(.green)

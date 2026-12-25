@@ -43,7 +43,7 @@ struct ConnectorSettingsView: View {
                 .font(.callout)
             }
 
-            VStack(alignment: .leading, spacing: 8) {
+            VStack(alignment: .leading, spacing: ParitySpace.s8) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(L10n.string("Your connectors"))
                         .font(.headline)
@@ -127,8 +127,8 @@ struct ConnectorSettingsView: View {
             }
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 24)
-        .padding(.horizontal, 16)
+        .padding(.vertical, ParitySpace.s24)
+        .padding(.horizontal, ParitySpace.s16)
         .parityCard()
     }
 
@@ -216,7 +216,7 @@ struct ConnectorSetupTiles: View {
     }
 
     private func tile(name: String, detail: String, status: String, done: Bool, preset id: String) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: ParitySpace.s12) {
             ConnectorIcon(name: name, presetID: id == "gmail" ? nil : id, sources: id == "gmail" ? .google : nil, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(SettingsMetrics.titleFont)
@@ -233,7 +233,7 @@ struct ConnectorSetupTiles: View {
             }
             .controlSize(.small)
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, ParitySpace.s12)
         .frame(maxWidth: .infinity, alignment: .leading)
         .settingsAnchor(SettingsSearch.Anchor.setUp(id))
         .accessibilityElement(children: .contain)
@@ -293,7 +293,7 @@ private struct ConnectorRow: View {
     private var state: ConnectorSettingsState { .make(record, in: center) }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: ParitySpace.s12) {
             ConnectorIcon(name: record.name, presetID: record.presetID, sources: record.iconSources, size: 30)
             VStack(alignment: .leading, spacing: 2) {
                 Text(record.name).font(SettingsMetrics.titleFont)
@@ -351,7 +351,7 @@ private struct ConnectorRow: View {
                 if !menuItems.isEmpty { moreMenu.disabled(!canEditSettings) }
             }
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, ParitySpace.s12)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(record.displayName)
     }
@@ -417,7 +417,7 @@ private struct ConnectorRow: View {
                 .disabled(token.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .controlSize(.small)
-        .padding(.top, 4)
+        .padding(.top, ParitySpace.s4)
     }
 
     private var clientEntry: some View {
@@ -442,7 +442,7 @@ private struct ConnectorRow: View {
             }
         }
         .controlSize(.small)
-        .padding(.top, 4)
+        .padding(.top, ParitySpace.s4)
     }
 
     private func connectWithToken() {
@@ -543,7 +543,7 @@ struct ConnectorImportList: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: ParitySpace.s8) {
                 Text(L10n.string("You use these elsewhere"))
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
@@ -559,7 +559,7 @@ struct ConnectorImportList: View {
                 .fixedSize(horizontal: false, vertical: true)
             VStack(spacing: 0) {
                 ForEach(Array(suggestions.enumerated()), id: \.element.id) { index, suggestion in
-                    if index > 0 { Divider().padding(.leading, 20 + 10) }
+                    if index > 0 { Divider().padding(.leading, ParitySpace.s20 + 10) }
                     row(suggestion)
                 }
             }

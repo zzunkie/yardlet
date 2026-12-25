@@ -62,8 +62,8 @@ struct DiffFileContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showsHeader {
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .top, spacing: ParitySpace.s8) {
+                    VStack(alignment: .leading, spacing: ParitySpace.s4) {
                         Text(file.path).font(.callout.weight(.semibold)).textSelection(.enabled)
                             .lineLimit(2).truncationMode(.middle).help(file.path)
                         Self.summary(file)
@@ -71,7 +71,7 @@ struct DiffFileContent: View {
                     }
                     Spacer(minLength: 0)
                     if let markdownPreview { MarkdownReviewToggle(isOn: markdownPreview.isOn) }
-                }.padding(12)
+                }.padding(ParitySpace.s12)
                 Divider()
             }
             if let markdownPreview, markdownPreview.isOn.wrappedValue {
@@ -84,7 +84,7 @@ struct DiffFileContent: View {
                 case let .unavailable(message)?:
                     Label(message, systemImage: "doc.richtext")
                         .font(.caption).foregroundStyle(.secondary)
-                        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(ParitySpace.s8).frame(maxWidth: .infinity, alignment: .leading)
                         .background(ParityTheme.subtleFill)
                     lines
                 }

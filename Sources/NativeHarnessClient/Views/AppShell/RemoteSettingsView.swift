@@ -63,7 +63,7 @@ struct RemoteSettingsView: View {
         title: String, detail: String, detailColor: Color = .secondary,
         @ViewBuilder accessory: () -> Accessory
     ) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: ParitySpace.s12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(SettingsMetrics.titleFont)
                 Text(detail)
@@ -112,7 +112,7 @@ struct RemoteSettingsView: View {
             if let pairing = service.pairing {
                 HStack(alignment: .top, spacing: 18) {
                     RemotePairingQRCode(text: pairing.url?.absoluteString ?? "")
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: ParitySpace.s8) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(L10n.string("Scan this code with Yardlet on your phone."))
                                 .font(SettingsMetrics.titleFont)
@@ -130,7 +130,7 @@ struct RemoteSettingsView: View {
                                 .font(SettingsMetrics.detailFont.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }
-                        HStack(spacing: 8) {
+                        HStack(spacing: ParitySpace.s8) {
                             if let url = pairing.url {
                                 Button(L10n.string("Copy link")) { copy(url) }
                                     .controlSize(.small)
@@ -163,8 +163,8 @@ struct RemoteSettingsView: View {
     }
 
     private func pairedConfirmation(_ device: RemoteDevice) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .center, spacing: 12) {
+        VStack(alignment: .leading, spacing: ParitySpace.s12) {
+            HStack(alignment: .center, spacing: ParitySpace.s12) {
                 Image(systemName: Self.icon(for: device))
                     .font(.system(size: 22))
                     .foregroundStyle(.secondary)
@@ -179,8 +179,8 @@ struct RemoteSettingsView: View {
                         .foregroundStyle(.secondary)
                 }
             }
-            HStack(alignment: .bottom, spacing: 12) {
-                VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .bottom, spacing: ParitySpace.s12) {
+                VStack(alignment: .leading, spacing: ParitySpace.s8) {
                     accessPicker(selection: Binding(get: { pairedChoice }, set: { if let tier = $0 { pairedChoice = tier } }),
                                  name: device.name)
                     Text(Self.accessDetail(pairedChoice))
@@ -196,7 +196,7 @@ struct RemoteSettingsView: View {
                 .controlSize(.small)
                 .disabled(service.removingDeviceIDs.contains(device.id))
             }
-            .padding(.leading, Self.confirmationIconWidth + 12)
+            .padding(.leading, Self.confirmationIconWidth + ParitySpace.s12)
         }
         .padding(.vertical, SettingsMetrics.rowVerticalPadding)
         .onAppear { pairedChoice = .full }
@@ -255,9 +255,9 @@ struct RemoteSettingsView: View {
     }
 
     private func linkCard(_ request: RemoteLinkRequest) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: ParitySpace.s12) {
             RemoteSettingsIcon(systemName: "smartphone")
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: ParitySpace.s4) {
                 Text(L10n.format("%@ wants to connect to this Mac", request.name)).font(SettingsMetrics.titleFont)
                 Text(verbatim: request.spacedCode)
                     .font(.system(size: 22, weight: .semibold, design: .monospaced)).fontDesign(nil)
@@ -282,7 +282,7 @@ struct RemoteSettingsView: View {
         VStack(alignment: .leading, spacing: 0) {
             Text(L10n.string("Paired devices"))
                 .font(SettingsMetrics.groupTitleFont)
-                .padding(.vertical, 12)
+                .padding(.vertical, ParitySpace.s12)
                 .settingsAnchor(SettingsSearch.Anchor.pairedDevices)
             if service.devices.isEmpty {
                 Text(L10n.string("No paired devices"))
@@ -292,7 +292,7 @@ struct RemoteSettingsView: View {
             }
             ForEach(Array(service.devices.enumerated()), id: \.element.id) { index, device in
                 if index > 0 { Divider() }
-                HStack(spacing: 12) {
+                HStack(spacing: ParitySpace.s12) {
                     RemoteSettingsIcon(systemName: Self.icon(for: device))
                     VStack(alignment: .leading, spacing: 3) {
                         Text(device.name).font(SettingsMetrics.titleFont)
@@ -306,13 +306,13 @@ struct RemoteSettingsView: View {
                         .accessibilityLabel(L10n.format("Remove %@", device.name))
                         .disabled(service.removingDeviceIDs.contains(device.id))
                 }
-                .padding(.vertical, 12)
+                .padding(.vertical, ParitySpace.s12)
                 deviceAccess(device)
-                    .padding(.leading, RemoteSettingsIcon.width + 12)
-                    .padding(.bottom, 12)
+                    .padding(.leading, RemoteSettingsIcon.width + ParitySpace.s12)
+                    .padding(.bottom, ParitySpace.s12)
             }
             if let error = service.removalError {
-                Text(error).font(SettingsMetrics.detailFont).foregroundStyle(.red).padding(.bottom, 12)
+                Text(error).font(SettingsMetrics.detailFont).foregroundStyle(.red).padding(.bottom, ParitySpace.s12)
             }
             if let error = service.permissionError {
                 HStack {
@@ -323,7 +323,7 @@ struct RemoteSettingsView: View {
                             .disabled(!service.updatingDevicePermissions.isEmpty)
                     }
                 }
-                .padding(.bottom, 12)
+                .padding(.bottom, ParitySpace.s12)
             }
         }
         .padding(.horizontal, SettingsMetrics.groupHorizontalPadding)
@@ -347,7 +347,7 @@ struct RemoteSettingsView: View {
         let shown = service.shownPermissions(for: device)
         let tier = shown.tier
         let isOpen = restrictedDevices.contains(device.id)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: ParitySpace.s8) {
             accessPicker(selection: Binding(
                 get: { tier == .restricted ? nil : tier },
                 set: { picked in
@@ -364,7 +364,7 @@ struct RemoteSettingsView: View {
                 set: { open in
                     if open { restrictedDevices.insert(device.id) } else { restrictedDevices.remove(device.id) }
                 })) {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: ParitySpace.s8) {
                     permissionToggle(.terminal, title: "Terminal", device: device)
                     permissionToggle(.fileWrites, title: "Write files", device: device)
                     permissionToggle(.settings, title: "Change settings", device: device)
@@ -381,7 +381,7 @@ struct RemoteSettingsView: View {
     private func permissionToggle(_ permission: RemoteDevicePermission, title: String, device: RemoteDevice) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 3) {
-                Text(L10n.string(title)).font(.system(size: 13))
+                Text(L10n.string(title)).font(.parity(.control, scale: 1))
                 if let detail = permissionDetail(permission) {
                     Text(detail).font(SettingsMetrics.detailFont).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)

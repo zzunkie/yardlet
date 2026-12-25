@@ -66,6 +66,32 @@ final class DiffCommentRenderingTests: XCTestCase {
         XCTAssertEqual(draft.diffComments.count, 2)
     }
 
+    func testATurnsFileChangeDrawsItsDiffBox() throws {
+        let change: JSONValue = .object([
+            "path": .string("/work/app/Sources/App.swift"),
+            "kind": .object(["type": .string("update"), "move_path": .null]),
+            "diff": .string("@@ -1,3 +1,3 @@\n import SwiftUI\n-let size = 12\n+let size = 13\n \n@@ -40 +40,2 @@\n struct App {\n+    let name: String\n")
+        ])
+        let row = try XCTUnwrap(CodexFileChangeCardProjection.rows(
+            for: CodexFileChangeItem(changes: [change], status: "completed"), isTurnFinished: true,
+            workspaceURL: URL(filePath: "/work/app", directoryHint: .isDirectory)
+        ).first)
+        let size = NSSize(width: 480, height: 240)
+        let captures = try WindowlessRender.hostedInBothAppearances(
+            "file-change", in: WindowlessRender.directory("diff-comments-qa"), size: size
+        ) { appearance in
+            VStack(alignment: .leading, spacing: ParitySpace.s12) {
+                CodexFileChangeRows(rows: [row], handoffs: [])
+                CodexFileDiffBox(row: row) { Text(verbatim: row.displayPath) }
+            }
+            .padding(ParitySpace.s16)
+            .frame(width: size.width, height: size.height, alignment: .topLeading)
+            .background(ParityTheme.canvas)
+            .environment(\.colorScheme, appearance.colorScheme)
+        }
+        for capture in captures { XCTAssertTrue(WindowlessRender.drawsContent(capture.bitmap, step: 6)) }
+    }
+
     func testAFileWithoutAFolderTakesNoComments() throws {
         let draft = Self.draft(comments: Self.reviewComments)
         let host = WindowlessRender.Host(

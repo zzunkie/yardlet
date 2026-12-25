@@ -41,7 +41,7 @@ struct AccountList: View {
 
     var body: some View {
         let choices = choices
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: ParitySpace.s12) {
             header(choices: choices)
             if mode == .manage { harnessFilterBar }
             if let remoteNote {
@@ -67,7 +67,7 @@ struct AccountList: View {
     }
 
     @ViewBuilder private func header(choices: [AccountChoice]) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: ParitySpace.s12) {
             switch mode {
             case let .newTask(harness):
                 HarnessIdentityLabel(harness: harness)
@@ -112,7 +112,7 @@ struct AccountList: View {
             }.font(.callout)
         } else if mode == .manage {
             Divider()
-            HStack(spacing: 12) {
+            HStack(spacing: ParitySpace.s12) {
                 VStack(alignment: .leading, spacing: 3) {
                     Text(YardletSetting.newTaskAccountAutomatically.title).font(SettingsMetrics.titleFont)
                     Text(YardletSetting.newTaskAccountAutomatically.detail ?? "")
@@ -126,11 +126,11 @@ struct AccountList: View {
                     .disabled(!canChooseAccounts)
             }
             .settingsAnchor(YardletSetting.newTaskAccountAutomatically.id)
-            .padding(.bottom, showsClaudeCodeSettings ? 0 : 12)
+            .padding(.bottom, showsClaudeCodeSettings ? 0 : ParitySpace.s12)
             if showsClaudeCodeSettings {
                 Divider()
                 UsageLimitAutoContinueSettingRow(isOn: continuesAtUsageLimit, isEnabled: canChooseAccounts)
-                    .padding(.bottom, showsAccountMoveSetting ? 0 : 12)
+                    .padding(.bottom, showsAccountMoveSetting ? 0 : ParitySpace.s12)
             }
             if showsAccountMoveSetting {
                 Divider()
@@ -183,7 +183,7 @@ struct AccountList: View {
                 }
             }
             .padding([.horizontal, .top], mode == .manage ? 1 : 0)
-            .padding(.bottom, mode == .manage ? 16 : 0)
+            .padding(.bottom, mode == .manage ? ParitySpace.s16 : 0)
         }
         .frame(maxHeight: maxListHeight)
         .focusable(!keyed.isEmpty)
@@ -268,13 +268,13 @@ struct AutomaticAccountRow: View {
                     .foregroundStyle(selected ? ParityTheme.accent : Color.secondary.opacity(0.5))
                     .font(.system(size: 15))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(L10n.string("Automatic")).font(.system(size: 13, weight: .medium))
+                    Text(L10n.string("Automatic")).font(.parity(.control, weight: .medium, scale: 1))
                     Text(L10n.string("Each new task starts on the account with the most room left in its limits"))
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 12).padding(.vertical, 12)
+            .padding(.horizontal, ParitySpace.s12).padding(.vertical, ParitySpace.s12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -420,7 +420,7 @@ struct AccountRow: View {
                 .fixedSize()
             }
         }
-        .padding(.horizontal, isManaged ? 0 : 12).padding(.vertical, isManaged ? 8 : 12)
+        .padding(.horizontal, isManaged ? 0 : ParitySpace.s12).padding(.vertical, isManaged ? ParitySpace.s8 : ParitySpace.s12)
         .frame(minHeight: isManaged ? 54 : 68)
         .background(selected && !isManaged ? ParityTheme.selectedFill : Color.clear, in: RoundedRectangle(cornerRadius: 10))
         .overlay {
@@ -532,7 +532,7 @@ struct AccountRow: View {
         if choice.duplicateOf != nil {
             Text(choice.status).font(.system(size: 11)).foregroundStyle(.secondary)
         } else if let usage, !usage.usageBlocks.isEmpty {
-            VStack(alignment: .trailing, spacing: 8) {
+            VStack(alignment: .trailing, spacing: ParitySpace.s8) {
                 ForEach(usage.usageBlocks) { block in
                     AccountUsageBlockView(title: choice.fullTitle, block: block, resetChoice: usage.resetChoice(for: block),
                                           isSummary: isManaged)
@@ -573,7 +573,7 @@ private struct AccountGroupHeader: View {
                     .multilineTextAlignment(isManaged ? .trailing : .leading)
                     .frame(width: isManaged ? nil : 190, alignment: .trailing)
             } else {
-                VStack(alignment: .trailing, spacing: 8) {
+                VStack(alignment: .trailing, spacing: ParitySpace.s8) {
                     ForEach(group.usageBlocks) { block in
                         AccountUsageBlockView(title: group.identity.displayLabel + (organization.map { " (\($0))" } ?? ""),
                                               block: block,
@@ -583,7 +583,7 @@ private struct AccountGroupHeader: View {
                 .frame(maxWidth: .infinity, alignment: .trailing)
             }
         }
-        .padding(.horizontal, isManaged ? 0 : 12).padding(.top, isManaged ? 8 : 12).padding(.bottom, isManaged ? 8 : 4)
+        .padding(.horizontal, isManaged ? 0 : ParitySpace.s12).padding(.top, isManaged ? ParitySpace.s8 : ParitySpace.s12).padding(.bottom, isManaged ? ParitySpace.s8 : ParitySpace.s4)
     }
 }
 
@@ -645,7 +645,7 @@ struct AccountTitleLine: View {
                 Text("(\(organization))").foregroundStyle(.secondary).lineLimit(1).truncationMode(.tail)
             }
         }
-        .font(.system(size: 13, weight: weight))
+        .font(.parity(.control, weight: weight, scale: 1))
     }
 
     private struct TitleAndOrganization: Layout {
@@ -692,7 +692,7 @@ struct DiscoveredAccountsSection: View {
         SettingsGroup(title: L10n.string("Accounts You Can Add")) {
             ForEach(homes) { home in
                 if home.id != homes.first?.id { Divider().padding(.leading, 36) }
-                HStack(spacing: 12) {
+                HStack(spacing: ParitySpace.s12) {
                     if let descriptor = HarnessCatalog.descriptor(for: home.harness) {
                         HarnessLogoView(descriptor: descriptor, size: 24)
                     }
@@ -832,7 +832,7 @@ struct AccountLimitsView: View {
             Text(L10n.string("Account limits")).font(.headline)
             Text(title).font(.callout).foregroundStyle(.secondary).textSelection(.enabled)
             ScrollView {
-                AccountLimitWindowList(metrics: metrics, reset: .absolute, fontSize: 12, rowSpacing: 8)
+                AccountLimitWindowList(metrics: metrics, reset: .absolute, fontSize: 12, rowSpacing: ParitySpace.s8)
                     .padding(.vertical, 2)
             }
             .frame(maxHeight: 390)
@@ -851,7 +851,7 @@ struct AccountMoveSettingRow: View {
     @AppStorage(AccountMovePreference.key, store: .yardlet) private var movesTasks = true
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: ParitySpace.s12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(YardletSetting.moveTasksToAccountsWithRoom.title).font(SettingsMetrics.titleFont)
                 Text(YardletSetting.moveTasksToAccountsWithRoom.detail ?? "")
@@ -867,6 +867,6 @@ struct AccountMoveSettingRow: View {
                 .disabled(!isEnabled)
         }
         .settingsAnchor(YardletSetting.moveTasksToAccountsWithRoom.id)
-        .padding(.bottom, 12)
+        .padding(.bottom, ParitySpace.s12)
     }
 }

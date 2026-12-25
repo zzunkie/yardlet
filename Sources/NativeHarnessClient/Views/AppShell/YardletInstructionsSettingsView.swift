@@ -60,7 +60,7 @@ struct YardletInstructionsSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: SettingsMetrics.groupSpacing) {
-            HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .center, spacing: ParitySpace.s12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(YardletSetting.yardletInstructions.title).font(SettingsMetrics.titleFont)
                     Text(YardletSetting.yardletInstructions.detail ?? "")
@@ -80,7 +80,7 @@ struct YardletInstructionsSettingsView: View {
             .parityCard()
 
             TextEditor(text: textBinding)
-                .font(.system(size: 13))
+                .font(.parity(.control, scale: 1))
                 .scrollContentBackground(.hidden)
                 .padding(10)
                 .frame(minHeight: 240)
@@ -119,7 +119,7 @@ private struct RoutingEvaluationSettingsCard: View {
     var reportURL: URL?
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: ParitySpace.s12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(YardletSetting.dailyEvaluation.title).font(SettingsMetrics.titleFont)
                 Text(YardletSetting.dailyEvaluation.detail ?? "")
