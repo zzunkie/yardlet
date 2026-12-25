@@ -58,4 +58,22 @@ final class WindowsChildPipeTests: XCTestCase {
         XCTAssertEqual(try answer(of: command("echo done"), through: output), "done")
         XCTAssertTrue(other.isRunning)
     }
+
+    func testReadingStopsWhenAnotherProgramKeepsTheOutputOpen() async throws {
+        let pipe = Pipe()
+        defer { try? pipe.fileHandleForWriting.close() }
+        try pipe.fileHandleForWriting.write(contentsOf: Data("kept".utf8))
+        let data = await PipeOutput(reading: pipe.fileHandleForReading).finish(within: .milliseconds(500))
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "kept")
+    }
+
+    func testReadingEndsWithTheOutput() async throws {
+        let pipe = Pipe()
+        try pipe.fileHandleForWriting.write(contentsOf: Data("whole".utf8))
+        try pipe.fileHandleForWriting.close()
+        let start = ContinuousClock.now
+        let data = await PipeOutput(reading: pipe.fileHandleForReading).finish(within: .seconds(60))
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "whole")
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(30))
+    }
 }

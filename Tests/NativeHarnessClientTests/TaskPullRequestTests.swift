@@ -257,6 +257,24 @@ final class TaskPullRequestTests: XCTestCase {
         XCTAssertEqual(LocalGitHubCLI.locate(candidates: ["/a/gh", "/b/gh"], isExecutableFile: { $0 == "/b/gh" })?.path, "/b/gh")
     }
 
+    func testReadingStopsWhenAnotherProgramKeepsTheOutputOpen() async throws {
+        let pipe = Pipe()
+        defer { try? pipe.fileHandleForWriting.close() }
+        try pipe.fileHandleForWriting.write(contentsOf: Data("kept".utf8))
+        let data = await PipeOutput(reading: pipe.fileHandleForReading).finish(within: .seconds(2))
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "kept")
+    }
+
+    func testReadingEndsWithTheOutput() async throws {
+        let pipe = Pipe()
+        try pipe.fileHandleForWriting.write(contentsOf: Data("whole".utf8))
+        try pipe.fileHandleForWriting.close()
+        let start = ContinuousClock.now
+        let data = await PipeOutput(reading: pipe.fileHandleForReading).finish(within: .seconds(60))
+        XCTAssertEqual(String(decoding: data, as: UTF8.self), "whole")
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(30))
+    }
+
     func testOnlyAFeatureBranchOfAGitHubRepositoryIsAskedAbout() {
         func reader(head: String = "ref: refs/heads/fix-parser\n", remote: String = "https://github.com/o/r.git",
                     originHead: String? = "ref: refs/remotes/origin/main\n", worktree: Bool = false) -> GitMetadataReader {

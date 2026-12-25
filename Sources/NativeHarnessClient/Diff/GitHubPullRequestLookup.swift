@@ -30,6 +30,8 @@ struct LocalGitHubCLI: GitHubCLIRunning {
         "GIT_TERMINAL_PROMPT": "0"
     ]
 
+    private static let leftoverTime: Duration = .seconds(1)
+
     var executableURL: URL?
 
     init(executableURL: URL? = LocalGitHubCLI.locate()) {
@@ -90,21 +92,16 @@ struct LocalGitHubCLI: GitHubCLIRunning {
             } catch {
                 throw GitHubCLIFailure.couldNotStart
             }
-            let timeoutTask = Task {
-                do { try await Task.sleep(for: timeout) } catch { return false }
-                guard process.isRunning else { return false }
+            let standardOutput = PipeOutput(reading: output.fileHandleForReading)
+            let standardError = PipeOutput(reading: error.fileHandleForReading)
+            guard await exit.wait(timeout: timeout) else {
                 NativeProcessTree.terminate(process: process)
-                return true
-            }
-            let errorRead = Task.detached { error.fileHandleForReading.readDataToEndOfFile() }
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            let errorData = await errorRead.value
-            let ended = await exit.wait(timeout: timeout)
-            timeoutTask.cancel()
-            if await timeoutTask.value || !ended {
-                NativeProcessTree.terminate(process: process)
+                standardOutput.stop()
+                standardError.stop()
                 throw GitHubCLIFailure.timedOut
             }
+            let data = await standardOutput.finish(within: Self.leftoverTime)
+            let errorData = await standardError.finish(within: Self.leftoverTime)
             return GitHubCLIOutput(status: process.terminationStatus, output: data,
                                    errorText: String(decoding: errorData.prefix(16 * 1024), as: UTF8.self))
         }.value
