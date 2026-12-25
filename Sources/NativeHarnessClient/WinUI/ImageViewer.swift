@@ -1,5 +1,6 @@
 import Foundation
 import UWP
+import WinAppSDK
 @preconcurrency import WindowsFoundation
 import WinUI
 
@@ -85,7 +86,9 @@ final class ImageViewer {
         resize()
         let changed = root.changed.addHandler { [weak self] _, _ in self?.resize() }
         load()
+        titleBar?.preferredTheme = .dark
         _ = try? await dialog.showAsync()?.get()
+        titleBar?.preferredTheme = WindowsTheme.isDark ? .dark : .light
         changed.dispose()
         loading?.cancel()
         image.source = nil
@@ -300,9 +303,17 @@ final class ImageViewer {
         try? dialog.hide()
     }
 
+    private var titleBar: AppWindowTitleBar? {
+        guard let id = root.contentIslandEnvironment?.appWindowId,
+              let bar = (try? AppWindow.getFromWindowId(id))?.titleBar, bar.extendsContentIntoTitleBar else { return nil }
+        return bar
+    }
+
     private func resize() {
         frame.width = Double(root.size.width)
         frame.height = Double(root.size.height)
+        let titleHeight = titleBar.map { Double($0.height) / DisplayScale.atLeastOne(Double(root.rasterizationScale)) } ?? 0
+        frame.padding = Thickness(left: 0, top: titleHeight, right: 0, bottom: 0)
     }
 
     private func turn(by step: Int) {
@@ -314,7 +325,8 @@ final class ImageViewer {
     private func load() {
         let item = items[index]
         title.text = item.name
-        count.text = items.count > 1 ? "\(index + 1) / \(items.count)" : ""
+        count.text = "\(index + 1) / \(items.count)"
+        count.visibility = items.count > 1 ? .visible : .collapsed
         try? AutomationProperties.setName(count, L10n.format("Image %lld of %lld", index + 1, items.count))
         Self.enable(previousButton, index > 0)
         Self.enable(nextButton, index < items.count - 1)
