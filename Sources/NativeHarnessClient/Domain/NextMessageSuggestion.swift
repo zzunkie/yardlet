@@ -3,10 +3,18 @@ import Foundation
 enum NextMessageSuggestionPreference {
     static let key = "YardletNextMessageSuggestions"
 
+    static let isOnAtFirst: Bool = {
+        #if os(Windows)
+        false
+        #else
+        true
+        #endif
+    }()
+
     static let unseenWindow = HarnessMemorySaver.Timing().unseenBeforeRelease
 
     static func isOn(in defaults: UserDefaults = .yardlet) -> Bool {
-        defaults.object(forKey: key) as? Bool ?? true
+        defaults.object(forKey: key) as? Bool ?? isOnAtFirst
     }
 
     static func isSeen(unseenSince: Date?, now: Date = Date()) -> Bool {

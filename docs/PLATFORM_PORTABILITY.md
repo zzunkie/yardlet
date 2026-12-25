@@ -796,7 +796,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   in a group of their own. `YardletSettingCatalog.withoutEffectHere`
   names the settings nothing in the Windows app follows yet; they have no value there, so Settings, the agents'
   `list_settings` and a paired phone leave them out. A setting leaves that list with the feature it belongs to. Next
-  message suggestions is followed, since a phone shows them, but has no row while the Windows message box does not.
+  message suggestions is off at first and has no row, since the Windows message box shows none; a paired phone, which
+  does, can turn it on.
 - **No console windows.** The release app is a windowed program with no console, and Foundation's `Process` passes
   `CreateProcessW` no `CREATE_NO_WINDOW` (confirmed in its source), so each console program the app started, a
   harness's node or Git, opened a console window of its own, in Windows Terminal where that is the default terminal
