@@ -120,6 +120,22 @@ final class WindowsTaskShellTests: XCTestCase {
         XCTAssertTrue(result.launchError?.contains(folder.lastPathComponent) == true, result.launchError ?? "")
     }
 
+    func testAFolderOnASlowDiskIsLookedForAwayFromTheWindow() async {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-no-\(UUID().uuidString)")
+        let shell = shell(ShellLaunchEnvironment(executable: "C:\\no-shell.exe", arguments: []), in: folder)
+        shell.isQuick = { _ in false }
+        let command = shell.command("'never'", note: nil)
+        var results: [ShellCommandResult] = []
+        command.onFinish = { results.append($0) }
+        command.start()
+        XCTAssertTrue(results.isEmpty)
+        XCTAssertTrue(shell.isRunningCommand)
+        command.stop()
+        XCTAssertEqual(results.map(\.wasStopped), [true])
+        let missing = await run("'never'", in: shell)
+        XCTAssertTrue(missing.launchError?.contains(folder.lastPathComponent) == true, missing.launchError ?? "")
+    }
+
     func testTheNoteOfANewShellWritesFoldersAsWindowsDoes() {
         let shells = TaskShells(launch: .userLoginShell()) { TaskShellProcess(workingDirectory: $0, launch: $1) }
         let task = UUID()

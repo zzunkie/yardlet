@@ -19,7 +19,7 @@ extension AppModelRemoteBridge {
             harness: Self.option(choice.harness),
             harnesses: model.runtimeSelections.newTaskDescriptors.map { Self.option($0.id) },
             settings: composer ? Self.taskSettings(options) : Self.settings(options),
-            worktree: folder.map(SuggestedTaskPlace.isInRepository) == true ? choice.place.startsInNewWorktree : nil)
+            worktree: folder.map { RememberedFolders.shared.isInRepository($0) } == true ? choice.place.startsInNewWorktree : nil)
         if composer {
             let accounts = model.connections.choices(for: [choice.harness])
             result.accounts = accounts.map { account in
@@ -94,9 +94,10 @@ extension AppModelRemoteBridge {
             }
         }
         if let projectID {
-            switch place(projectID, in: model) {
+            switch await place(projectID, in: model) {
             case let .success(place):
-                choice = choice.moving(to: place.folder, project: place.project, isRepository: SuggestedTaskPlace.isInRepository)
+                choice = choice.moving(to: place.folder, project: place.project,
+                                       isRepository: { RememberedFolders.shared.isInRepository($0) })
             case let .failure(error): return .failure(error)
             }
         }
@@ -131,10 +132,10 @@ extension AppModelRemoteBridge {
                                                                                 choice: picked)
         }
         if let worktree {
-            guard !worktree || choice.place.folder.map(SuggestedTaskPlace.isInRepository) == true else {
+            guard !worktree || choice.place.folder.map({ RememberedFolders.shared.isInRepository($0) }) == true else {
                 return .failure(RemoteError(.notAllowed, "The folder is not in a Git repository", reason: .worktree))
             }
-            choice = choice.startingInNewWorktree(worktree, isRepository: SuggestedTaskPlace.isInRepository)
+            choice = choice.startingInNewWorktree(worktree, isRepository: { RememberedFolders.shared.isInRepository($0) })
         }
         return .success(SuggestionChoice(source: source, suggestion: suggestion, choice: choice))
     }

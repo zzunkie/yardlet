@@ -861,14 +861,13 @@ final class AppModelRemoteBridge: RemoteBridge {
         return input
     }
 
-    func place(_ projectID: String, in model: AppModel) -> Result<(folder: URL?, project: Project?), RemoteError> {
+    func place(_ projectID: String, in model: AppModel) async -> Result<(folder: URL?, project: Project?), RemoteError> {
         guard projectID != RemoteTaskProjection.chatsProjectID else { return .success((nil, nil)) }
         guard let group = model.projects.visibleGroups(sessions: model.store.sessions)
             .first(where: { RemoteTaskProjection.projectID(for: $0) == projectID }) else { return .failure(RemoteError(.notFound)) }
         let folder = group.project?.primaryRoot ?? group.workspaceURL
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isDirectory),
-              isDirectory.boolValue else {
+        await RememberedFolders.shared.refresh(folder)
+        guard RememberedFolders.shared.isFolder(folder) else {
             return .failure(RemoteError(.unavailable, "The project's folder no longer exists", reason: .folderMissing))
         }
         return .success((folder, group.project))
@@ -977,7 +976,7 @@ final class AppModelRemoteBridge: RemoteBridge {
                                 accountID: String?, composer: Bool, readCommands: Bool) async -> Result<RemoteNewTaskOptions, RemoteError> {
         guard let model else { return .failure(RemoteError(.unavailable, "Yardlet is closing")) }
         let place: (folder: URL?, project: Project?)
-        switch self.place(projectID ?? RemoteTaskProjection.chatsProjectID, in: model) {
+        switch await self.place(projectID ?? RemoteTaskProjection.chatsProjectID, in: model) {
         case let .success(found): place = found
         case let .failure(error): return .failure(error)
         }
@@ -1016,7 +1015,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             choice = Self.unconfirmed(choice, harness: harness, model: model, connection: binding, folder: place.folder)
         }
         let worktree = place.project.flatMap { project in
-            place.folder.map(SuggestedTaskPlace.isInRepository) == true
+            place.folder.map { RememberedFolders.shared.isInRepository($0) } == true
                 ? model.composerDrafts.home.startsInNewWorktree(projectID: project.id) : nil
         }
         var result = RemoteNewTaskOptions(
@@ -1080,7 +1079,7 @@ final class AppModelRemoteBridge: RemoteBridge {
     func createTask(_ start: RemoteTaskStart) async -> Result<String, RemoteError> {
         guard let model else { return .failure(RemoteError(.unavailable, "Yardlet is closing")) }
         let place: (folder: URL?, project: Project?)
-        switch self.place(start.projectID, in: model) {
+        switch await self.place(start.projectID, in: model) {
         case let .success(found): place = found
         case let .failure(error): return .failure(error)
         }
@@ -1124,7 +1123,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
         var worktree = folder != nil && draft.startsInNewWorktree(projectID: project?.id)
         if let asked = start.worktree {
-            guard !asked || (project != nil && folder.map(SuggestedTaskPlace.isInRepository) == true) else {
+            guard !asked || (project != nil && folder.map { RememberedFolders.shared.isInRepository($0) } == true) else {
                 return .failure(RemoteError(.notAllowed, "The project is not in a Git repository", reason: .worktree))
             }
             worktree = asked
@@ -1352,7 +1351,7 @@ final class AppModelRemoteBridge: RemoteBridge {
 
     func projectFileScope(projectID: String) async -> Result<RemoteFileScope, RemoteError> {
         guard let model else { return .failure(RemoteError(.unavailable)) }
-        switch place(projectID, in: model) {
+        switch await place(projectID, in: model) {
         case let .success(place):
             guard let folder = place.folder else { return .failure(RemoteError(.notAllowed)) }
             return .success(RemoteFileScope(folder: folder, otherFolders: [], outputs: []))

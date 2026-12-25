@@ -13,6 +13,7 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
     var readyTimeout: Duration = .seconds(30)
     var settlingPeriod: Duration = .milliseconds(80)
     var settlingLimit: Duration = .seconds(1)
+    var isQuick: (URL) -> Bool = { DiskLook.isQuick($0) }
 
     private(set) var wasReset = false
     private let nonce: String
@@ -53,9 +54,24 @@ final class TaskShellProcess: NativeSurfaceResource, TaskShell {
     fileprivate func begin(_ command: TaskShellCommand) {
         func refuse(_ reason: String) { command.report(ShellCommandResult(output: "", launchError: reason)) }
         guard current == nil else { return refuse(L10n.string("A shell command is already running")) }
+        let place = workingDirectory
+        guard !isQuick(place) else { return begin(command, folderExists: DiskLook.holdsFolder(place)) }
+        current = command
+        Task { @MainActor [weak self] in
+            let exists = await DiskLook.wait(at: place) { DiskLook.holdsFolder(place) }
+            guard let self, self.current === command else { return }
+            self.begin(command, folderExists: exists)
+        }
+    }
+
+    private func begin(_ command: TaskShellCommand, folderExists: Bool) {
+        guard command.phase == .waiting else { return }
         let folder = ExecutableLookup.current.nativePath(workingDirectory)
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder, isDirectory: &isDirectory), isDirectory.boolValue else {
+        func refuse(_ reason: String) {
+            current = nil
+            command.report(ShellCommandResult(output: "", launchError: reason))
+        }
+        guard folderExists else {
             refuse(L10n.format("Working directory “%@” does not exist", folder))
             return close()
         }

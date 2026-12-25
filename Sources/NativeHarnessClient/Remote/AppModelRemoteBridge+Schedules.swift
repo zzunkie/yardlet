@@ -158,7 +158,7 @@ extension AppModelRemoteBridge {
         -> Result<RemoteNewTaskOptions, RemoteError> {
         guard let model else { return .failure(RemoteError(.unavailable)) }
         do {
-            let place = try place(projectID ?? RemoteTaskProjection.chatsProjectID, in: model).get()
+            let place = try await place(projectID ?? RemoteTaskProjection.chatsProjectID, in: model).get()
             let existing: ScheduledTask?
             if let scheduleID {
                 guard let id = UUID(uuidString: scheduleID), let schedule = model.scheduledTasks.schedule(id: id) else {
@@ -193,7 +193,8 @@ extension AppModelRemoteBridge {
                 model: model, connection: connection, folder: folder).get()
             let options = ComposerSessionOptionsProjection.newTask(harness: harness, choice: choice, catalogs: model.modelCatalogs,
                 connection: connection, workspaceURL: folder)
-            let worktree: Bool? = folder.map(SuggestedTaskPlace.isInRepository) == true
+            if let folder { await RememberedFolders.shared.refresh(folder) }
+            let worktree: Bool? = folder.map { RememberedFolders.shared.isInRepository($0) } == true
                 ? (samePlace ? existing?.destination.startsInNewWorktree
                     : model.composerDrafts.home.startsInNewWorktree(projectID: place.project?.id)) : nil
             var result = RemoteNewTaskOptions(harness: Self.option(harness),
@@ -240,7 +241,7 @@ extension AppModelRemoteBridge {
                     harness = destination.harness
                 } else { harness = try Self.harness(destination.harness.rawValue, in: model).get() }
                 let projectID = supplied.destination.projectID?.uuidString ?? RemoteTaskProjection.chatsProjectID
-                let place = try place(projectID, in: model).get()
+                let place = try await place(projectID, in: model).get()
                 destination.projectID = place.project?.id
                 destination.workspacePath = place.folder?.path(percentEncoded: false)
                 if let existing, Self.sharedProjectID(existing.destination, model: model) == supplied.destination.projectID,
@@ -267,7 +268,9 @@ extension AppModelRemoteBridge {
                     return .failure(RemoteError(.notAllowed, "Confirm the unattended schedule's permissions",
                                                 reason: .confirmation, setting: options.permission?.selector?.id))
                 }
-                guard !supplied.destination.startsInNewWorktree || folder.map(SuggestedTaskPlace.isInRepository) == true else {
+                if let folder { await RememberedFolders.shared.refresh(folder) }
+                let isInRepository = folder.map { RememberedFolders.shared.isInRepository($0) } == true
+                guard !supplied.destination.startsInNewWorktree || isInRepository else {
                     return .failure(RemoteError(.notAllowed, "The project is not in a Git repository", reason: .worktree))
                 }
                 destination.startsInNewWorktree = supplied.destination.startsInNewWorktree

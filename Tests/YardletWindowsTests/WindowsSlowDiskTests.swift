@@ -141,6 +141,13 @@ final class WindowsSlowDiskTests: XCTestCase {
     }
 
     @MainActor
+    func testAnImportedConversationsShareIsNotAskedForItsRepository() {
+        let store = SessionStore(workspaceOrigin: { _ in WorkspaceGitOrigin(branch: "main") })
+        XCTAssertEqual(store.workspaceOrigin(for: share), WorkspaceGitOrigin.none)
+        XCTAssertEqual(store.workspaceOrigin(for: here).branch, "main")
+    }
+
+    @MainActor
     func testAFileFoundAheadOpensTheSameTab() async throws {
         let folder = here.appending(path: "yardlet-slow-\(Foundation.UUID().uuidString)", directoryHint: .isDirectory)
         defer { try? FileManager.default.removeItem(at: folder) }
