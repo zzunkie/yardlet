@@ -164,13 +164,13 @@ extension AppModel {
                 request.antigravityConversations[conversation] = run.hostTaskID
             }
         }
-        let environment = ProcessInfo.processInfo.environment
+        let environment = ProcessInfo.processInfo.environment, home = FileManager.default.homeDirectoryForCurrentUser
         for session in store.sessions where session.harness == .claudeCode {
             guard let id = session.providerSessionID, !id.isEmpty else { continue }
             request.claudeConversations.append(ClaudeConversationReference(
                 taskID: session.id, providerSessionID: id,
                 configDirectory: ClaudeSubagentTranscriptReader.configDirectory(
-                    connection: session.connection, environment: environment, workspaceURL: session.workspaceURL
+                    connection: session.connection, environment: environment, homeURL: home, workspaceURL: session.workspaceURL
                 )
             ))
         }
