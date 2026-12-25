@@ -31,6 +31,7 @@ final class SettingsPageFrame {
     private let fixedHighlight = SettingsHighlight()
     private var shown: SettingsPage?
     private var scrollsFoot = false
+    private var held: HeldPage?
 
     init(notes: [UIElement] = []) {
         SidebarStyle.columns(view, [SidebarStyle.pixels(SettingsStyle.listWidth), SidebarStyle.star])
@@ -74,7 +75,12 @@ final class SettingsPageFrame {
         try? Grid.setColumn(side, 1)
         view.children.append(side)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.placeFoot() }
+        let held = HeldPage(scroller, holding: column)
+        held.hold.isWaiting = { [weak self] in self?.staysAtTop == true }
+        self.held = held
     }
+
+    private var staysAtTop: Bool { scroller.verticalOffset <= 1 && held?.hold.line == nil }
 
     private static func heading() -> TextBlock {
         let title = TextBlock()
@@ -95,6 +101,7 @@ final class SettingsPageFrame {
 
     func show(_ section: SettingsSection, page: SettingsPage, keepsPlace: Bool = false) {
         let place = keepsPlace ? scroller.verticalOffset : 0
+        held?.hold.begin()
         highlight.hide()
         fixedHighlight.hide()
         let isFixed = page.head != nil, inset = SettingsStyle.pageInset
