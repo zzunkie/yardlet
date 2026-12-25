@@ -402,7 +402,7 @@ extension MCPAppPages {
         Task {
             let headers = answer.headers.map { "\($0.key): \($0.value)" }.joined(separator: "\r\n")
             let stream = try? await WindowsStreams.stream(answer.body)
-            args.response = try? environment.createWebResourceResponse(stream, 200, "OK", headers)
+            try? WebViewCalls.answer(environment.createWebResourceResponse(stream, 200, "OK", headers), args)
             try? deferral.complete()
         }
     }

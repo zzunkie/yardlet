@@ -193,7 +193,7 @@ private final class LiveMailPage {
             let document = document, headers = headers
             Task {
                 let stream = try? await WindowsStreams.stream(document)
-                args.response = try? environment.createWebResourceResponse(stream, 200, "OK", headers)
+                try? WebViewCalls.answer(environment.createWebResourceResponse(stream, 200, "OK", headers), args)
                 try? deferral.complete()
             }
             return

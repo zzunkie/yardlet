@@ -39,6 +39,22 @@ enum WebViewCalls {
         try abi.put_State(state)
     }
 
+    static func answer(_ response: CoreWebView2WebResourceResponse?,
+                       _ args: CoreWebView2WebResourceRequestedEventArgs) throws {
+        let abi: __ABI_Microsoft_Web_WebView2_Core.ICoreWebView2WebResourceRequestedEventArgs = try interface(of: args)
+        try abi.put_Response(response)
+    }
+
+    static func open(_ window: CoreWebView2, for args: CoreWebView2NewWindowRequestedEventArgs) throws {
+        let abi: __ABI_Microsoft_Web_WebView2_Core.ICoreWebView2NewWindowRequestedEventArgs = try interface(of: args)
+        try abi.put_NewWindow(window)
+    }
+
+    static func setHandled(_ args: CoreWebView2NewWindowRequestedEventArgs) throws {
+        let abi: __ABI_Microsoft_Web_WebView2_Core.ICoreWebView2NewWindowRequestedEventArgs = try interface(of: args)
+        try abi.put_Handled(true)
+    }
+
     private static func interface<Interface: WindowsFoundation.IInspectable>(of object: WinRTClass) throws -> Interface {
         guard let inner = object._inner else { throw XamlSetters.Released() }
         return try inner.QueryInterface()

@@ -245,14 +245,18 @@ extension WebPageHost: WebPageOwner {
         let deferral = try? request.getDeferral()
         Task {
             defer {
-                request.handled = true
+                try? WebViewCalls.setHandled(request)
                 try? deferral?.complete()
             }
             guard await make(page) else { return }
             received(.popupOpened(tab: popup, opener: opener.tab, url: address, background: background))
             guard pages[popup] === page, let core = page.core else { return }
             page.openedFor = (opener.tab, address)
-            request.newWindow = core
+            do {
+                try WebViewCalls.open(core, for: request)
+            } catch {
+                page.perform(.navigate(tab: popup, url: address))
+            }
             page.start()
         }
     }
