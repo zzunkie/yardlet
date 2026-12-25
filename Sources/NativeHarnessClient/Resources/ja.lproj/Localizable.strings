@@ -4028,6 +4028,7 @@
 "Update Yardlet on %@ to open addresses in its browser." = "ブラウザでアドレスを開くには、%@ 上の Yardlet をアップデートしてください。";
 "The host did not answer. Try again." = "ホストから応答がありませんでした。もう一度お試しください。";
 "To change settings here, allow it in %@'s Settings › Remote › Paired devices." = "ここで設定を変更するには、%@ の「設定 › リモート接続 › ペアリング済みデバイス」で許可してください。";
+"The instructions on %@ were changed while it was away. Edit the text here to save yours, or close settings to keep the others." = "接続が切れている間に %@ の指示が変更されました。ここの文章を保存するには編集し、変更後の指示を残すには設定を閉じてください。";
 "Turn off “Hide keys and tokens” on the Mac itself." = "その Mac 本体で「キーとトークンを隠す」をオフにしてください。";
 "Allow Yardlet in the background in System Settings on the Mac itself." = "その Mac 本体の「システム設定」で Yardlet のバックグラウンド実行を許可してください。";
 "Sign in, add, remove, or share accounts on %@." = "アカウントへのサインイン、追加、削除、共有は %@ で行ってください。";

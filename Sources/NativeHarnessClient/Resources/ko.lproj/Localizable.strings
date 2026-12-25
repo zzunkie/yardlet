@@ -4028,6 +4028,7 @@
 "Update Yardlet on %@ to open addresses in its browser." = "%@의 Yardlet을 업데이트하면 호스트 브라우저에서 주소를 열 수 있습니다.";
 "The host did not answer. Try again." = "호스트에서 응답이 오지 않았습니다. 다시 시도하세요.";
 "To change settings here, allow it in %@'s Settings › Remote › Paired devices." = "여기서 설정을 바꾸려면 %@의 설정 › 원격 연결 › 연결된 기기에서 허용하세요.";
+"The instructions on %@ were changed while it was away. Edit the text here to save yours, or close settings to keep the others." = "연결이 끊긴 동안 %@의 지침이 바뀌었습니다. 여기 글을 저장하려면 글을 고치고, 바뀐 지침을 그대로 두려면 설정을 닫으세요.";
 "Turn off “Hide keys and tokens” on the Mac itself." = "“키와 토큰 가리기”는 그 Mac에서 직접 꺼 주세요.";
 "Allow Yardlet in the background in System Settings on the Mac itself." = "그 Mac의 시스템 설정에서 Yardlet의 백그라운드 실행을 허용하세요.";
 "Sign in, add, remove, or share accounts on %@." = "계정 로그인·추가·제거·공유는 %@에서 하세요.";

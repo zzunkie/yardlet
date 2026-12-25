@@ -1666,6 +1666,7 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertFalse(client.showsSettings)
         try await waitUntil { instructions.text == "Typed just before closing" }
 
+        try await waitUntil { client.unsavedInstructions == nil }
         client.unsavedInstructions = "Typed while away"
         client.resumeHostInstructionsSave()
         try await waitUntil { instructions.text == "Typed while away" }

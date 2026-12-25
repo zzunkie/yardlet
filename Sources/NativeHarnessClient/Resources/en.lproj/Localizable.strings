@@ -4205,6 +4205,7 @@
 "The host did not answer. Try again." = "The host did not answer. Try again.";
 
 "To change settings here, allow it in %@'s Settings › Remote › Paired devices." = "To change settings here, allow it in %@'s Settings › Remote › Paired devices.";
+"The instructions on %@ were changed while it was away. Edit the text here to save yours, or close settings to keep the others." = "The instructions on %@ were changed while it was away. Edit the text here to save yours, or close settings to keep the others.";
 
 "Turn off “Hide keys and tokens” on the Mac itself." = "Turn off “Hide keys and tokens” on the Mac itself.";
 
