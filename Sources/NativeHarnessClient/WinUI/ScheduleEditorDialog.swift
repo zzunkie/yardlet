@@ -12,6 +12,7 @@ final class ScheduleEditorDialog {
     private let log: QAEventLog
     private var draft: ScheduleDraft
     private let dialog = ContentDialog()
+    private let scroller = ScrollViewer()
     private let name = TextBox()
     private let prompt = TextBox()
     private let whenPanel = StackPanel()
@@ -72,6 +73,7 @@ final class ScheduleEditorDialog {
 
     func show(in root: XamlRoot?) {
         dialog.place(over: root)
+        scroller.maxHeight = root.map { min(560, max(220, Double($0.size.height) - 280)) } ?? 560
         log.write("schedule editor: shown")
         Task { [weak self] in
             guard let self else { return }
@@ -127,10 +129,8 @@ final class ScheduleEditorDialog {
     }
 
     private func makeContent() -> UIElement {
-        let scroller = ScrollViewer()
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
-        scroller.maxHeight = 560
         let stack = StackPanel()
         stack.spacing = 16
         stack.width = 480
