@@ -17,11 +17,11 @@ enum FoldedLines {
         return starts
     }
 
-    static func rowStarts(in text: NSString, lineStarts: [Int]) -> [Int] {
+    static func rowStarts(in text: NSString, paragraphStarts paragraphs: [Int]) -> [Int] {
         var starts: [Int] = []
-        starts.reserveCapacity(lineStarts.count)
-        for (index, start) in lineStarts.enumerated() {
-            let end = index + 1 < lineStarts.count ? lineStarts[index + 1] : text.length
+        starts.reserveCapacity(paragraphs.count)
+        for (index, start) in paragraphs.enumerated() {
+            let end = index + 1 < paragraphs.count ? paragraphs[index + 1] : text.length
             if end - start <= rowUnits {
                 starts.append(start)
             } else {
@@ -139,7 +139,10 @@ final class FoldedLineContentStorage: NSTextContentStorage {
               let content = location(start, offsetBy: contentEnd),
               let range = NSTextRange(location: from, end: to) else { return nil }
         let element = FoldedRowParagraph(storage.attributedSubstring(from: row.range), in: self, range: range, contentEnd: content)
-        if elements.count >= Self.keptRows { elements = [:] }
+        if elements.count >= Self.keptRows {
+            let farthest = elements.keys.sorted { abs($0 - row.range.location) > abs($1 - row.range.location) }
+            for offset in farthest.prefix(Self.keptRows / 2) { elements[offset] = nil }
+        }
         elements[row.range.location] = element
         return Unmanaged.passRetained(element).autorelease().takeUnretainedValue()
     }

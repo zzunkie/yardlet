@@ -174,7 +174,7 @@ struct WorkspaceFileReader: NSViewRepresentable {
 }
 
 final class WorkspaceFileTextView: NSTextView {
-    private var contentStorage: FoldedLineContentStorage?
+    private var contentStorage: FoldedLineContentStorage? { textContentStorage as? FoldedLineContentStorage }
 
     static func make() -> WorkspaceFileTextView {
         let storage = FoldedLineContentStorage(), layout = NSTextLayoutManager()
@@ -182,9 +182,7 @@ final class WorkspaceFileTextView: NSTextView {
         layout.textContainer = container
         storage.addTextLayoutManager(layout)
         storage.primaryTextLayoutManager = layout
-        let view = WorkspaceFileTextView(frame: .zero, textContainer: container)
-        view.contentStorage = storage
-        return view
+        return WorkspaceFileTextView(frame: .zero, textContainer: container)
     }
 
     private typealias Edit = (location: Int, removed: Int, inserted: Int)
@@ -258,7 +256,7 @@ final class WorkspaceFileTextView: NSTextView {
             colored = tokens.isEmpty ? IndexSet(integersIn: 0..<(textStorage?.length ?? 0)) : IndexSet()
         } else {
             let text = document.text as NSString
-            let rowStarts = FoldedLines.rowStarts(in: text, lineStarts: document.lineStarts)
+            let rowStarts = FoldedLines.rowStarts(in: text, paragraphStarts: document.paragraphStarts)
             lineWindow = LineWindow(text: text, lineStarts: document.lineStarts, rowStarts: rowStarts)
             isVerticallyResizable = false
             let height = 2 * textContainerInset.height + CGFloat(rowStarts.count) * lineHeight

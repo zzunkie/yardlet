@@ -364,4 +364,70 @@ final class WorkspaceFileReaderTests: XCTestCase {
             XCTAssertEqual(document.line(atUTF16Offset: first.offset), 150)
         }
     }
+
+    func testAClosedReaderLetsItsTextGoWhileItsTextViewRemains() async throws {
+        weak var storage: FoldedLineContentStorage?
+        weak var text: NSTextStorage?
+        weak var layout: NSTextLayoutManager?
+        weak var container: WorkspaceFileContainer?
+        var kept: WorkspaceFileTextView?
+        autoreleasepool {
+            let view = WorkspaceFileTextView.make()
+            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 420))
+            scroll.documentView = view
+            let holder = WorkspaceFileContainer(scroll: scroll)
+            holder.frame = scroll.frame
+            view.show(WorkspaceFileDocument(path: "a.json", text: longLine(units: 20_000)),
+                      font: .monospacedSystemFont(ofSize: 12, weight: .regular))
+            holder.layoutSubtreeIfNeeded()
+            view.layoutSubtreeIfNeeded()
+            storage = view.textContentStorage as? FoldedLineContentStorage
+            text = view.textStorage
+            layout = view.textLayoutManager
+            container = holder
+            kept = view
+            XCTAssertNotNil(storage)
+            XCTAssertNotNil(text)
+            XCTAssertNotNil(layout)
+        }
+        try await waitUntil { container == nil && storage == nil && text == nil && layout == nil }
+        XCTAssertNil(container)
+        XCTAssertNil(storage)
+        XCTAssertNil(text)
+        XCTAssertNil(layout)
+        XCTAssertNotNil(kept)
+        kept = nil
+    }
+
+    func testAWindowedFileHasTheRowsItsParagraphsAreLaidOutIn() throws {
+        let unit = FoldedLines.rowUnits
+        func run(_ letter: String, _ count: Int) -> String { String(repeating: letter, count: count) }
+        let edge = run("a", unit) + "\r" + run("b", 5 * unit) + "\n"
+        XCTAssertEqual(FoldedLines.rowStarts(in: edge as NSString, paragraphStarts: WorkspaceFileDocument(path: "a.log", text: edge).paragraphStarts),
+                       [0] + (0..<5).map { unit + 1 + $0 * unit } + [edge.utf16.count])
+
+        let mixed = ["\r", "\u{2029}", "\r\n"].map { separator in
+            run("a", unit) + separator + run("b", 2 * unit + 300) + separator + "c" + separator + run("d", unit - 1) + separator + run("e", 1_500)
+        }.joined(separator: "\n")
+        for (name, text) in [("edge", edge), ("mixed", mixed), ("ends in a return", mixed + "\r"), ("ends in a line break", mixed + "\n"),
+                             ("only line breaks", "a\n\n" + run("b", 3_000) + "\n"),
+                             ("only returns with line breaks", "a\r\n\r\n" + run("b", 3_000) + "\r\n")] {
+            let document = WorkspaceFileDocument(path: "a.log", text: text, isPartial: true)
+            let host = reader(document)
+            defer { host.close() }
+            let view = try textView(in: host)
+            var paragraphs = [0]
+            while let last = paragraphs.last, last < text.utf16.count {
+                let paragraph = (text as NSString).paragraphRange(for: NSRange(location: last, length: 0))
+                paragraphs.append(NSMaxRange(paragraph))
+            }
+            XCTAssertEqual(document.paragraphStarts.filter { $0 < text.utf16.count }, Array(paragraphs.dropLast()), name)
+            let laidOut = try rows(in: view).map(\.range.location)
+            let starts = FoldedLines.rowStarts(in: text as NSString, paragraphStarts: document.paragraphStarts)
+            XCTAssertEqual(starts.filter { $0 < text.utf16.count }, laidOut.filter { $0 < text.utf16.count }, name)
+            let layout = try XCTUnwrap(view.textLayoutManager)
+            XCTAssertEqual(layout.usageBoundsForTextContainer.height / CGFloat(starts.count), 15, accuracy: 1, name)
+            XCTAssertGreaterThanOrEqual(view.frame.height, layout.usageBoundsForTextContainer.height, name)
+        }
+    }
 }
