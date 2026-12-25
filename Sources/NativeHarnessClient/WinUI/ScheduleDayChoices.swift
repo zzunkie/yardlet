@@ -36,10 +36,8 @@ final class ScheduleDayChoices {
                                 foreground: WindowsTheme.primaryActionForeground)
         button.background = WindowsTheme.subtleFill.brush
         button.foreground = WindowsTheme.text.brush
-        button.width = 30
-        button.height = 26
-        button.minWidth = 0
-        button.minHeight = 0
+        button.minWidth = 30
+        button.minHeight = 26
         button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.cornerRadius = ConversationStyle.corners(6)
         button.fontSize = 12

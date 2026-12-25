@@ -198,7 +198,7 @@ enum AnswerMedia {
         }
         for piece in pieces { (piece as? FrameworkElement)?.verticalAlignment = .center }
         let frame = Border()
-        frame.height = 36
+        frame.minHeight = 36
         frame.padding = Thickness(left: 8, top: 0, right: 12, bottom: 0)
         frame.background = WindowsTheme.subtleFill.brush
         frame.cornerRadius = ConversationStyle.corners(8)

@@ -272,7 +272,7 @@ extension RemoteBrowserPane {
             view.rowDefinitions.append(row)
         }
         let toolbar = Grid()
-        toolbar.height = 40
+        toolbar.minHeight = 40
         toolbar.columnSpacing = 6
         toolbar.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
         toolbar.borderBrush = WindowsTheme.separator.brush
@@ -286,8 +286,7 @@ extension RemoteBrowserPane {
         CodeFont.shared.follow(self) { [weak self] in
             if let self { BrowserPanelParts.useCodeFont(self.address) }
         }
-        address.minHeight = 0
-        address.height = 30
+        address.minHeight = 30
         address.padding = Thickness(left: 10, top: 5, right: 10, bottom: 4)
         address.verticalAlignment = .center
         address.isSpellCheckEnabled = false

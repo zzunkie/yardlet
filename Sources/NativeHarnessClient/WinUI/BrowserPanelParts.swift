@@ -233,7 +233,7 @@ final class BrowserFindRow {
     private(set) var matchesCase = false
 
     init(name: String = L10n.string("Find in page")) {
-        view.height = 36
+        view.minHeight = 36
         view.columnSpacing = 6
         view.padding = Thickness(left: 10, top: 0, right: 8, bottom: 0)
         view.borderBrush = WindowsTheme.separator.brush

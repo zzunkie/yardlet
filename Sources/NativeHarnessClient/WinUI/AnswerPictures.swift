@@ -423,7 +423,7 @@ final class AnswerPictures {
         let row = ConversationStyle.row(pieces, shortening: 1)
         for piece in pieces { (piece as? FrameworkElement)?.verticalAlignment = .center }
         let frame = Border()
-        frame.height = 28
+        frame.minHeight = 28
         frame.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
         frame.background = WindowsTheme.subtleFill.brush
         frame.cornerRadius = ConversationStyle.corners(6)

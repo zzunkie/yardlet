@@ -106,7 +106,7 @@ private final class BrowserDownloadRow {
     init(_ row: BrowserDownloadRows.Row, cancel: @escaping @MainActor () -> Void, dismiss: @escaping @MainActor () -> Void) {
         shown = row
         let download = row.download, isDone = download.state == .completed
-        view.height = 40
+        view.minHeight = 40
         view.columnSpacing = 8
         view.padding = Thickness(left: 10, top: 0, right: 8, bottom: 0)
         SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])

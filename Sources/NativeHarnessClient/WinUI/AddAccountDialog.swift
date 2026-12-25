@@ -256,7 +256,7 @@ enum AccountChip {
                        action: @escaping @MainActor () -> Void) -> Button {
         let button = Button()
         ComposerParts.styleFlat(button, rest: (isChosen ? WindowsTheme.selectedFill : WindowsTheme.subtleFill).brush)
-        button.height = 28
+        SidebarStyle.least(28, of: button)
         button.minWidth = 28
         button.borderBrush = (isChosen ? WindowsTheme.strongSeparator : WindowsTheme.subtleFill).brush
         _ = button.resources?.insert("ButtonBorderBrush", button.borderBrush as Any)

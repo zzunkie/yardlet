@@ -714,7 +714,7 @@ extension BrowserPanel {
     }
 
     private func placeToolbar() {
-        toolbar.height = 40
+        toolbar.minHeight = 40
         toolbar.columnSpacing = 6
         toolbar.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
         toolbar.borderBrush = WindowsTheme.separator.brush
@@ -729,7 +729,7 @@ extension BrowserPanel {
         let box = Grid()
         box.children.append(address.field)
         ComposerParts.styleFlat(zoom, rest: WindowsTheme.canvasShade.brush)
-        zoom.height = 22
+        zoom.minHeight = 22
         zoom.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
         zoom.margin = Thickness(left: 0, top: 0, right: 4, bottom: 0)
         zoom.horizontalAlignment = .right

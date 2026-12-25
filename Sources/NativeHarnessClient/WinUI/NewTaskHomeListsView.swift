@@ -733,7 +733,7 @@ final class NewTaskHomeListsView {
         let border = Border()
         border.background = colors.fill.brush
         border.cornerRadius = ComposerParts.corners(9)
-        border.height = 18
+        border.minHeight = 18
         border.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
         border.verticalAlignment = .center
         border.child = ComposerParts.label("#\(pill.number) \(pill.title)", size: 12, color: colors.text)

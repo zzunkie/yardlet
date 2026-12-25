@@ -36,7 +36,7 @@ final class ConversationFindBar {
         }
 
         let top = Grid()
-        top.height = 40
+        top.minHeight = 40
         top.columnSpacing = 8
         top.padding = Thickness(left: 14, top: 0, right: 8, bottom: 0)
         SidebarStyle.columns(top, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
@@ -69,7 +69,7 @@ final class ConversationFindBar {
         try? Grid.setColumn(close, 3)
         top.children.append(close)
 
-        results.height = 34
+        results.minHeight = 34
         results.columnSpacing = 6
         results.padding = Thickness(left: 9, top: 0, right: 14, bottom: 0)
         results.borderBrush = WindowsTheme.separator.brush

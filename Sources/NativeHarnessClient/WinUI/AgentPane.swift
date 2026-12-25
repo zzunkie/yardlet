@@ -193,7 +193,7 @@ final class AgentPane {
                                   bottom: ConversationStyle.bottomPadding)
         older.orientation = .horizontal
         older.spacing = 8
-        older.height = 28
+        older.minHeight = 28
         older.horizontalAlignment = .center
         older.margin = Thickness(left: 0, top: 0, right: 0, bottom: ConversationStyle.turnSpacing)
         stack.children.append(older)

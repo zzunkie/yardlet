@@ -57,7 +57,7 @@ final class TerminalHalves {
 
     private func half(around screen: FrameworkElement, of id: UUID) -> Half {
         let head = Grid()
-        head.height = 26
+        head.minHeight = 26
         head.padding = Thickness(left: 12, top: 0, right: 4, bottom: 0)
         head.columnSpacing = 6
         head.background = TerminalColors.background.brush

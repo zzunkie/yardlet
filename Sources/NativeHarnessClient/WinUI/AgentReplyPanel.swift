@@ -51,7 +51,7 @@ enum AgentReplyParts {
     static func pill(_ parts: [UIElement], fill: ThemeColor, height: Double) -> Button {
         let button = Button()
         ComposerParts.styleFlat(button, rest: fill.brush, border: WindowsTheme.separator.brush, radius: height / 2)
-        button.height = height
+        SidebarStyle.least(height, of: button)
         button.padding = Thickness(left: 9, top: 0, right: 9, bottom: 0)
         button.content = ConversationStyle.row(parts, spacing: 5)
         return button
@@ -155,7 +155,7 @@ final class AgentReplyPanel {
         stack.padding = Thickness(left: 14, top: 8, right: 14, bottom: 8)
         earlier.orientation = .horizontal
         earlier.spacing = 8
-        earlier.height = 28
+        earlier.minHeight = 28
         earlier.horizontalAlignment = .center
         earlier.margin = Thickness(left: 0, top: 0, right: 0, bottom: 8)
         empty.horizontalAlignment = .center
@@ -202,7 +202,7 @@ final class AgentReplyPanel {
         rule.margin = Thickness(left: 14, top: 0, right: 14, bottom: 0)
         rule.verticalAlignment = .bottom
         let frame = Grid()
-        frame.height = 40
+        frame.minHeight = 40
         for part in [line, rule] as [UIElement] { frame.children.append(part) }
         return frame
     }

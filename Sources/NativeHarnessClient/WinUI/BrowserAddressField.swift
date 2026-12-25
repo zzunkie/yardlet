@@ -31,8 +31,7 @@ final class BrowserAddressField {
         CodeFont.shared.follow(self) { [weak self] in
             if let self { BrowserPanelParts.useCodeFont(self.field) }
         }
-        field.minHeight = 0
-        field.height = 30
+        field.minHeight = 30
         field.padding = Thickness(left: 10, top: 5, right: 10, bottom: 4)
         field.verticalAlignment = .center
         field.isSpellCheckEnabled = false

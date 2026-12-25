@@ -79,7 +79,7 @@ final class PagedChoices {
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
         button.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
-        button.height = SidebarStyle.rowHeight
+        button.minHeight = SidebarStyle.rowHeight
         button.content = line
         try? AutomationProperties.setName(button, choice.title)
         try? ToolTipService.setToolTip(button, choice.title)
