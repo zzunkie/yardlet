@@ -179,6 +179,8 @@ final class AccountEntryView {
     private let isStacked: Bool
     private var titleLine: (block: TextBlock, leading: Double)?
     private var trailingColumn: StackPanel?
+    private var trailingLeading = 0.0
+    private var isTrailingBelow = false
     private var summaries: [UIElement] = []
     private var ideal: (account: Double, trailing: Double, least: Double, rest: Double)?
 
@@ -193,11 +195,7 @@ final class AccountEntryView {
         view.background = SidebarStyle.clear
         SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
         if isStacked {
-            for _ in 0..<2 {
-                let height = RowDefinition()
-                height.height = SidebarStyle.auto
-                view.rowDefinitions.append(height)
-            }
+            addRows()
         } else {
             view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
         }
@@ -237,11 +235,34 @@ final class AccountEntryView {
         }
         guard let ideal else { return }
         let room = max(0, view.actualWidth - view.columnSpacing - ideal.rest)
+        put(trailing, below: room - ideal.least < min(ideal.account, title.leading + Self.leastWords))
+        guard !isTrailingBelow else { return }
         let account = max(room - ideal.trailing, min(ideal.account, room - ideal.least))
         view.columnDefinitions.getAt(1)?.width = SidebarStyle.pixels(min(ideal.trailing, max(0, room - account)).rounded(.up))
     }
 
+    private func put(_ trailing: StackPanel, below: Bool) {
+        guard below != isTrailingBelow else { return }
+        isTrailingBelow = below
+        view.rowDefinitions.clear()
+        if below { addRows() }
+        view.columnDefinitions.getAt(1)?.width = SidebarStyle.auto
+        trailing.margin = Thickness(left: below ? trailingLeading : 0, top: below ? 4 : 0, right: 0, bottom: 0)
+        try? Grid.setRow(trailing, below ? 1 : 0)
+        try? Grid.setColumn(trailing, below ? 0 : 1)
+        try? Grid.setColumnSpan(trailing, below ? 4 : 1)
+    }
+
+    private func addRows() {
+        for _ in 0..<2 {
+            let height = RowDefinition()
+            height.height = SidebarStyle.auto
+            view.rowDefinitions.append(height)
+        }
+    }
+
     private static let usageInset: Double = 6
+    private static let leastWords: Double = 120
 
     private func place(_ element: FrameworkElement, column: Int32) {
         element.verticalAlignment = .center
@@ -250,6 +271,7 @@ final class AccountEntryView {
     }
 
     private func placeUsage(_ usage: StackPanel, leading: Double) {
+        trailingLeading = leading
         guard isStacked else { return place(usage, column: 1) }
         guard usage.children.size > 0 else { return }
         usage.margin = Thickness(left: leading, top: 4, right: 0, bottom: 0)
