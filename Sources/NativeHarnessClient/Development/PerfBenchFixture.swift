@@ -1018,7 +1018,7 @@ private final class PerfBenchRunner {
     private static let countedBodies: [ViewBodyCensus.Body] = [
         .mainWindow, .taskSurface, .sessionRail, .composer, .sidebarRow,
         .conversationTimeline, .conversationTurn, .conversationRowLaidOut, .conversationTurnHosting,
-        .conversationLayout, .conversationTurnPlaced
+        .conversationLayout
     ]
 
     private func phase(_ name: String, seconds: Double, frames: Bool = false,

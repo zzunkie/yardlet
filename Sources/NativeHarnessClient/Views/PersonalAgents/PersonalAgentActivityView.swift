@@ -96,7 +96,7 @@ struct PersonalAgentActivityView: View {
                 source: .codex(history.state, workspaceURL: URL(filePath: "/"), historySelection: nil),
                 placement: .panel,
                 actions: ConversationActions(loadMoreCodexTurns: loadEarlierTurns, loadMoreCodexItems: loadItems),
-                diagnosticID: "dots-activity", renderState: renderState
+                renderState: renderState
             )
         }
     }

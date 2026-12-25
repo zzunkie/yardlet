@@ -1,7 +1,8 @@
 import AppKit
 import SwiftUI
 
-struct ConversationTurnHost: NSViewRepresentable, Equatable {
+@MainActor
+struct ConversationTurnHost: Equatable {
     let turn: ConversationTurn
     var part: ConversationRowPart = .whole
     let context: ConversationItemContext
@@ -23,48 +24,6 @@ struct ConversationTurnHost: NSViewRepresentable, Equatable {
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.part == rhs.part && lhs.renderState === rhs.renderState && lhs.offers == rhs.offers
             && lhs.turn.isUnchanged(from: rhs.turn)
-    }
-
-    final class Coordinator {
-        var hosting: ConversationTurnHosting?
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeNSView(context: Context) -> NSView {
-        let view = ConversationPressSurface()
-        let hosting = renderState?.hosting(for: turn.id, holder: view) ?? ConversationTurnHosting(turnID: turn.id)
-        context.coordinator.hosting = hosting
-        let content = hosting.controller.view
-#if DEBUG
-        PerfMemoryCensus.track(content, .conversationTurnView)
-#endif
-        content.frame = view.bounds
-        content.autoresizingMask = [.width, .height]
-        view.addSubview(content)
-        hosting.onResize = { [weak view] in view?.invalidateIntrinsicContentSize() }
-        return view
-    }
-
-    func updateNSView(_ view: NSView, context: Context) {
-        context.coordinator.hosting?.show(self, environment: context.environment)
-    }
-
-    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
-        guard let size = context.coordinator.hosting?.size(forWidth: proposal.width ?? nsView.bounds.width) else { return nil }
-        if nsView.frame.isEmpty, size.width > 0, size.width.isFinite { nsView.frame.size = size }
-        return size
-    }
-
-    static func dismantleNSView(_ view: NSView, coordinator: Coordinator) {
-        guard let hosting = coordinator.hosting else { return }
-        hosting.relinquish(holder: view)
-        coordinator.hosting = nil
-        DeferredHostingRelease.enqueue(hosting)
-        let content = hosting.controller.view
-        if content.superview === view {
-            content.removeFromSuperview()
-        }
     }
 }
 

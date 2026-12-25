@@ -47,55 +47,6 @@ final class ConversationTopLoadingTests: XCTestCase {
         XCTAssertTrue(loading.shouldLoad(offset: 10, userDriven: true, key: "providerFile|t1"))
     }
 
-    func testEarlierItemsArrivedOnlyBeforeTheFirstOne() {
-        XCTAssertTrue(TranscriptTopLoading.earlierItemsArrived(from: ["b", "c"], to: ["a", "b", "c"]))
-        XCTAssertFalse(TranscriptTopLoading.earlierItemsArrived(from: ["b", "c"], to: ["b", "c", "d"]), "appended")
-        XCTAssertFalse(TranscriptTopLoading.earlierItemsArrived(from: ["b", "c"], to: ["x", "y"]), "renamed")
-        XCTAssertFalse(TranscriptTopLoading.earlierItemsArrived(from: [], to: ["a"]))
-    }
-
-    func testThePlaceToKeepPutsTheFirstItemInViewBackWhereItWas() async {
-        let tracker = TranscriptReadingTracker()
-        tracker.start(record: nil, itemIDs: ["t1", "t2", "t3"])
-        tracker.observe(offset: 1_000, height: 4_000, viewport: CGSize(width: 600, height: 600),
-                        followsLatest: false, userDriven: true)
-        tracker.measure(id: "t1", frame: CGRect(x: 0, y: 950, width: 560, height: 300))
-        tracker.measure(id: "t2", frame: CGRect(x: 0, y: 1_274, width: 560, height: 500))
-        let place = tracker.placeToKeep()
-        XCTAssertEqual(place?.id, "t1")
-        XCTAssertEqual(Double(place?.anchor.y ?? 0) * (600 - 300), -50, accuracy: 0.001)
-
-        tracker.measure(id: "t1", frame: CGRect(x: 0, y: 950, width: 560, height: 600))
-        let next = tracker.placeToKeep()
-        XCTAssertEqual(next?.id, "t2")
-        XCTAssertEqual(Double(next?.anchor.y ?? 0) * (600 - 500), 274, accuracy: 0.001)
-    }
-
-    func testTheReadersScrollGoesOnAcrossAKeptPlaceUntilTheViewStandsStill() {
-        func metrics(_ offset: CGFloat, height: CGFloat = 3_000) -> TranscriptScrollMetrics {
-            TranscriptScrollMetrics(height: height, viewport: CGSize(width: 600, height: 600), offset: offset,
-                                    distance: height - offset - 600)
-        }
-        let start = Date(timeIntervalSince1970: 1_000)
-        var scroll = TranscriptContinuedScroll()
-        XCTAssertFalse(scroll.continues(from: metrics(500), to: metrics(470), at: start), "no place kept")
-
-        scroll.keptPlace(at: start)
-        XCTAssertTrue(scroll.continues(from: metrics(680), to: metrics(650), at: start + 0.1))
-        XCTAssertFalse(scroll.continues(from: metrics(650), to: metrics(650, height: 3_500), at: start + 0.2),
-                       "the content changed: layout, not the reader")
-        XCTAssertTrue(scroll.continues(from: metrics(650), to: metrics(620), at: start + 0.5),
-                      "each move of the reader's keeps it going")
-        XCTAssertFalse(scroll.continues(from: metrics(620), to: metrics(590), at: start + 1.2), "stood still")
-        XCTAssertFalse(scroll.goesOn(at: start + 1.2))
-        XCTAssertFalse(scroll.continues(from: metrics(590), to: metrics(560), at: start + 1.3), "over")
-
-        scroll.keptPlace(at: start + 2)
-        scroll.end()
-        XCTAssertFalse(scroll.continues(from: metrics(560), to: metrics(530), at: start + 2.1),
-                       "SwiftUI tracks the reader's scrolling again")
-    }
-
     func testScrollingToTheTopOfATranscriptBringsEarlierTurnsInOnceAndKeepsThePlace() throws {
         try requireAwakeDisplay()
         let mounted = mount(ConversationTimeline(source: .transcript(
@@ -177,7 +128,6 @@ final class ConversationTopLoadingTests: XCTestCase {
         ViewBodyCensus.reset()
         XCTAssertGreaterThan(scroll.contentView.bounds.minY, start + 500, "the conversation moved")
         XCTAssertEqual(drawnTurnCount(mounted.hosting), 10, "nothing arrived")
-        XCTAssertNil(counts[.conversationTurnPlaced], "a turn told its place again")
         XCTAssertNil(counts[.conversationTimeline], "the timeline was drawn again")
         XCTAssertNil(counts[.conversationTurn], "a turn was drawn again")
     }

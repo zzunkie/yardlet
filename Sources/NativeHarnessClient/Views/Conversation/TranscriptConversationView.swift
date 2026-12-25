@@ -10,7 +10,6 @@ struct TranscriptConversationView: View {
     var placement: ConversationPlacement = .panel
     var turnWindowCount = ConversationTurnWindow.initialTurnCount
     var isLoading = false
-    var diagnosticID: String? = nil
     var renderState: ConversationRenderState? = nil
 
     var body: some View {
@@ -24,7 +23,6 @@ struct TranscriptConversationView: View {
             actions: actions,
             turnWindowCount: turnWindowCount,
             isLoading: isLoading,
-            diagnosticID: diagnosticID,
             renderState: renderState
         )
     }
@@ -36,12 +34,12 @@ extension TranscriptConversationView {
         sessionStatus: SessionStatus = .ready, readingPosition: TranscriptReadingPosition? = nil,
         actions: ConversationActions = ConversationActions(), placement: ConversationPlacement = .panel,
         turnWindowCount: Int = ConversationTurnWindow.initialTurnCount, isLoading: Bool = false,
-        diagnosticID: String? = nil, renderState: ConversationRenderState? = nil
+        renderState: ConversationRenderState? = nil
     ) {
         self.init(
             harness: harness, transcript: TranscriptTurns(entries), latestTurnIsComplete: latestTurnIsComplete,
             sessionStatus: sessionStatus, readingPosition: readingPosition, actions: actions, placement: placement,
-            turnWindowCount: turnWindowCount, isLoading: isLoading, diagnosticID: diagnosticID,
+            turnWindowCount: turnWindowCount, isLoading: isLoading,
             renderState: renderState)
     }
 }

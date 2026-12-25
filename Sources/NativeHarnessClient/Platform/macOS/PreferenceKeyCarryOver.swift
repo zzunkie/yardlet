@@ -35,6 +35,7 @@ enum PreferenceKeyCarryOver {
     static let retiredKeys = [
         "YardletDeskPreview", SimulatorApprovals.retiredKey,
         "Yardlet.browser.cookieStorage", "YardletBrowserCookieStorage",
+        "YardletConversationRowList", "Yardlet.debug.blankViewportLog",
     ]
 
     static func run(in defaults: UserDefaults = .yardlet) {

@@ -7,7 +7,6 @@ enum PerfMemoryCensus {
         case taskSurfaceHosting
         case conversationTurnHosting
         case conversationTurnController
-        case conversationTurnView
         case transcriptProseContainer
         case transcriptProseTextView
         case transcriptProseLayoutManager

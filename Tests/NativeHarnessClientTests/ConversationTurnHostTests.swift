@@ -310,11 +310,10 @@ final class ConversationTurnHostTests: XCTestCase {
         let (feed, host, _) = makeHost(finishedTurns: 9)
         let scroll = BlankFrameProbe.conversationScrollView(in: host.hosting)
         let cells = scroll?.documentView?.subviews.compactMap { $0 as? ConversationRowCell }.count ?? 0
-        let expected = ConversationRowListSwitch.isOn ? cells : 10
-        XCTAssertGreaterThan(expected, 0)
+        XCTAssertGreaterThan(cells, 0)
         feed.scheme = .dark
         host.settle(passes: 6)
-        XCTAssertEqual(ViewBodyCensus[.conversationTurn], expected, "The turns in the window are drawn dark")
+        XCTAssertEqual(ViewBodyCensus[.conversationTurn], cells, "The turns in the window are drawn dark")
         let text = TranscriptProseRenderingTests.proseTextViews(in: host.hosting).first
         XCTAssertEqual(text?.superview?.effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]), .darkAqua)
     }

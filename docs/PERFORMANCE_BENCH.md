@@ -123,9 +123,8 @@ bodies over the phase (`ViewBodyCensus`): the window itself (`mainWindowCount`),
 conversation (`taskSurfaceCount`), the session rail's cards, the composer and the sidebar's rows; and the
 conversation's timeline (`conversationTimelineCount`), its turns drawn whole (`conversationTurnCount`), the
 rows it laid out anew to measure their heights (`conversationRowLaidOutCount`), the turns' hosting views it
-made (`conversationTurnHostingCount`), the passes that placed its column in the window
-(`conversationLayoutCount`) and the turns that told the reading tracker their place
-(`conversationTurnPlacedCount`). A streamed state is drawn in one evaluation of the timeline, so a
+made (`conversationTurnHostingCount`) and the passes that placed its column in the window
+(`conversationLayoutCount`). A streamed state is drawn in one evaluation of the timeline, so a
 timeline count well over the states published, or a window drawn while a task streams or the sidebar
 scrolls, is work an update did beyond what it changed.
 
@@ -301,7 +300,7 @@ run by hand:
 | `StreamingTurnRenderPerformanceTests` | a Claude Code fragment after 120 calls in its turn, which fails over 15 ms of the main thread's time |
 | `WindowStructureQATests/testBenchmarkTheSidebarCrossingItsTop` | the sidebar of 828 tasks crossing its top |
 | `WindowStructureQATests/testBenchmarkAStateChangeInASidebarOfThousands` | a task starting or ending a turn in a sidebar of 3,000 tasks in 30 projects, grouped by project and by state |
-| `ScrollFrameCostTests/testBenchmarkScrollingALongConversation` | a reader's scroll through 60 drawn turns of a 200-turn conversation: the turns that report their place each step, the timeline's evaluations and the main thread's time |
+| `ScrollFrameCostTests/testBenchmarkScrollingALongConversation` | a reader's scroll through 60 drawn turns of a 200-turn conversation: the turns drawn again, the rows laid out, the timeline's evaluations and the main thread's time |
 | `ScrollFrameCostTests/testBenchmarkScrollingTheSidebarUnderARestingPointer` | a reader's scroll of a sidebar of 400 tasks, with no pointer and with the pointer resting on the list: the rows drawn again and the rows that report their place each step, and the main thread's time |
 | `BrowserFrameDisplayTests/testBenchmarkALargeDevToolsReplyOnTheMainThread` | the main thread's CPU for a reply of 12,000 accessibility nodes, as text and as the browser host hands it over, decoded (run by hand) |
 | `ConversationRowListTests/testOpeningATaskOfTallTurnsMeasuresOnlyTheRowsNearTheViewport` | the rows measured, and the main thread's CPU, to open a conversation of turns taller than the window (also a check that runs with every `swift test`) |
@@ -339,11 +338,12 @@ between run-loop entries. `releaseMaxActiveMs` excludes observed waiting; `finis
 The final images are written to
 `.build/prose-width/`. This isolates the layout policy.
 
-The conversation's row list gives a row it has not measured an estimated height, and real turns are often several
-times taller. It therefore measures from the viewport outward, one row at a time, and works out which rows are near
-again after each height that differs (`ConversationRowGeometry.nearestFirst`). Measuring every row the estimates
-put near the viewport laid out the text of turns that were never shown. A sent message takes the width of its longest line, which
-its measured layout already fits, so it is not laid out a second time at that width.
+The Mac app draws a conversation with one renderer, the AppKit row list (`ConversationRowList`). It gives a
+row it has not measured an estimated height, and real turns are often several times taller. It therefore
+measures from the viewport outward, one row at a time, and works out which rows are near again after each
+height that differs (`ConversationRowGeometry.nearestFirst`). Measuring every row the estimates put near the
+viewport laid out the text of turns that were never shown. A sent message takes the width of its longest line,
+which its measured layout already fits, so it is not laid out a second time at that width.
 
 During native window live resize, visible prose keeps its last exact layout, clipped to its offered
 bounds. Visibility is intersection with the enclosing scroll viewport; a retained turn's `visibleRect`

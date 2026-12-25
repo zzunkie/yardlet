@@ -247,19 +247,3 @@ struct ConversationFindFeeder: View {
             .onChange(of: source, initial: true) { _, source in find.updateSource(source) }
     }
 }
-
-struct ConversationFindScrollDriver: View {
-    let find: ConversationFindModel?
-    let proxy: ScrollViewProxy
-    let pauseFollowing: () -> Void
-
-    var body: some View {
-        Color.clear
-            .accessibilityHidden(true)
-            .onChange(of: find?.scrollRequest) { _, request in
-                guard let request else { return }
-                pauseFollowing()
-                proxy.scrollTo(request.scrollID, anchor: .center)
-            }
-    }
-}

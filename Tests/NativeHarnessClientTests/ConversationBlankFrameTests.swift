@@ -633,15 +633,10 @@ final class ConversationBlankFrameTests: XCTestCase {
         let probe: BlankFrameProbe
         private(set) var measurements: [(name: String, result: BlankFrameProbe.Summary, loads: Bool)] = []
 
-        private(set) var logLines: [String] = []
-        private let wasLogging = ConversationBlankViewportLog.isEnabled
-        private let logWrite = ConversationBlankViewportLog.write
-
         init(model: AppModel, tasks: [SessionRecord], adapters: [HarnessKind: FakeHarnessAdapter]) {
             self.model = model
             self.tasks = tasks
             self.adapters = adapters
-            ConversationBlankViewportLog.isEnabled = true
             host = WindowlessRender.Host(AnyView(MainWindow(model: model)), size: ConversationBlankFrameTests.size,
                                          appearance: .light)
             let hosting = host.hosting
@@ -650,10 +645,6 @@ final class ConversationBlankFrameTests: XCTestCase {
             }
             if ProcessInfo.processInfo.environment["NHC_BLANK_FRAMES_DUMP"] != nil {
                 probe.blankImageDirectory = try? WindowlessRender.directory("blank-frames")
-            }
-            ConversationBlankViewportLog.write = { [weak self] line in
-                self?.logLines.append(line)
-                print("[blank-frames] log: \(line)")
             }
             host.settle(passes: 20, interval: 0.03)
         }
@@ -952,8 +943,6 @@ final class ConversationBlankFrameTests: XCTestCase {
         func close() {
             probe.close()
             host.close()
-            ConversationBlankViewportLog.isEnabled = wasLogging
-            ConversationBlankViewportLog.write = logWrite
         }
     }
 
