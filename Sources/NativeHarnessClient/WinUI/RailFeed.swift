@@ -37,7 +37,7 @@ final class RailFeed: RailSource {
     private var work: Task<Void, Never>?
     private var agentCalls = SessionRailAgents.Calls()
     private let codexChanges = CodexChangeList()
-    private var followedPullRequest: URL?
+    private var followedPullRequest: [URL]?
 
     init(model: AppModel, controls: TaskAgentControls) {
         self.model = model
@@ -157,8 +157,9 @@ final class RailFeed: RailSource {
 
     private func followPullRequest(of session: SessionRecord) {
         let pullRequest = model.pullRequests.pullRequest(for: session.id)
-        guard pullRequest?.url != followedPullRequest else { return }
-        followedPullRequest = pullRequest?.url
+        let followed = pullRequest.map { [$0.url, session.workspaceURL] }
+        guard followed != followedPullRequest else { return }
+        followedPullRequest = followed
         if let pullRequest {
             model.pullRequestDetails.show(taskID: session.id, pullRequest: pullRequest, folder: session.workspaceURL)
         } else {

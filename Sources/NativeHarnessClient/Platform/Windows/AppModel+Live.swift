@@ -60,6 +60,11 @@ extension AppModel {
                 applicationAttention: applicationAttention,
                 browserClient: browserClient
             )
+            #if DEBUG
+            if QABackground.isOn, let folder = ProcessInfo.processInfo.environment["YARDLET_CLAUDE_DESKTOP_QA_ROOT"], !folder.isEmpty {
+                model.claudeDesktopSessionsRoot = URL(filePath: folder, directoryHint: .isDirectory)
+            }
+            #endif
             model.coordinationLog.fileURL = logs.appending(path: "task-coordination.log")
             model.accountAssignments = AccountAssignmentLog(
                 fileURL: storageRootURL.appending(path: AccountAssignmentLog.fileName))

@@ -13,8 +13,8 @@ final class TaskConversations {
         self.log = log
     }
 
-    func follow(_ id: SessionRecord.ID, isAttached: Bool, in pane: TaskConversationPane) {
-        follows.enter(id, isAttached: isAttached, from: pane)
+    func follow(_ id: SessionRecord.ID, isAttached: Bool, folder: URL, in pane: TaskConversationPane) {
+        follows.enter(id, isAttached: isAttached, in: folder, from: pane)
     }
 
     func stopFollowing(_ id: SessionRecord.ID, in pane: TaskConversationPane) {
