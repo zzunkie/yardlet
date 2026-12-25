@@ -1500,6 +1500,7 @@ final class MainWindow {
         panes.setPaused(!isSeen || !showsTasks)
         homeWorkspace?.setPaused(!isSeen || !showsHomeWorkspace)
         newTask?.reply?.setPaused(!isSeen)
+        newTask?.isUnseen = !isSeen
     }
 
     var dialogOwner: FrameworkElement { root }

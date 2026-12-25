@@ -58,6 +58,9 @@ final class NewTaskPane {
     private let typing = DraftTyping()
     private var settingsGeneration = 0
     private var followGeneration = 0
+    private var textReads = 0
+    private let pace = RedrawPace()
+    private var missedChange = false
     private var repository: (folder: URL?, contains: Bool) = (nil, false)
     private var shownRecent: [String]?
     private var shownRecentRows: Bool?
@@ -71,6 +74,11 @@ final class NewTaskPane {
         didSet {
             guard isInTray != oldValue, ticking != nil else { return }
             if isInTray { readToday(nil) } else { follow() }
+        }
+    }
+    var isUnseen = false {
+        didSet {
+            if !isUnseen, missedChange, ticking != nil { follow() }
         }
     }
     private var replyTaskID: SessionRecord.ID?
@@ -255,6 +263,7 @@ final class NewTaskPane {
         shownControls = nil
         home.reset()
         folderGit = (nil, .none)
+        followText()
         follow()
         tick()
         readConditions()
@@ -271,6 +280,8 @@ final class NewTaskPane {
     func hide() {
         keepTyped()
         followGeneration += 1
+        textReads += 1
+        missedChange = false
         ticking?.cancel()
         ticking = nil
         home.hide()
@@ -327,23 +338,46 @@ final class NewTaskPane {
     }
 
     private func redrawLists() {
-        follow()
+        if isUnseen { missedChange = true } else { follow() }
     }
 
-    private func follow() {
-        followGeneration += 1
-        let current = followGeneration
-        let (recent, heading, controls, text, carried, (reading, sessions, day)) = withObservationTracking {
-            (recentShown(), titleShown(), controlsShown(), draft.text, draft.attachments, homeShown())
-        } onChange: { [weak self] in
+    private func followText() {
+        textReads += 1
+        let current = textReads
+        let text = withObservationTracking { draft.text } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self, self.followGeneration == current else { return }
-                self.follow()
+                guard let self, self.textReads == current else { return }
+                self.followText()
             }
         }
         if text != textInDraft {
             textInDraft = text
             if card.text != text { card.field.text = text }
+        }
+        showSendable()
+    }
+
+    private func follow() {
+        missedChange = false
+        pace.draw { drawFollowed() }
+    }
+
+    private func followSoon(_ generation: Int) {
+        guard followGeneration == generation else { return }
+        guard !isUnseen else { return missedChange = true }
+        pace.drawSoon { [weak self] in
+            guard let self, self.followGeneration == generation else { return }
+            self.redrawLists()
+        }
+    }
+
+    private func drawFollowed() {
+        followGeneration += 1
+        let current = followGeneration
+        let (recent, heading, controls, carried, (reading, sessions, day)) = withObservationTracking {
+            (recentShown(), titleShown(), controlsShown(), draft.attachments, homeShown())
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followSoon(current) }
         }
         home.show(reading)
         readToday(isInTray ? nil : day)
