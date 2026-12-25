@@ -21,7 +21,7 @@ struct YardletTaskCommandSet: Equatable {
     @CommandAction var toggleSessionRail: () -> Void = {}
     var panels: TaskSurfaceNavigationProjection.PanelState? = nil
     @CommandAction var toggleSidePanel: () -> Void = {}
-    @CommandAction var toggleTerminal: () -> Void = {}
+    @OfferedCommandAction var toggleTerminal: (() -> Void)? = nil
     @OfferedCommandAction var openModelMenu: (() -> Void)? = nil
     @OfferedCommandAction var goBack: (() -> Void)? = nil
     @OfferedCommandAction var goForward: (() -> Void)? = nil
@@ -139,10 +139,10 @@ struct YardletTaskCommands: Commands {
             .keyboardShortcut(MacShortcut.toggleSidePanel.menuBinding)
             .disabled(task?.panels == nil)
             Button(TaskCommandTitle.terminal(isShown: task?.panels?.showsTerminal == true)) {
-                task?.toggleTerminal()
+                task?.toggleTerminal?()
             }
             .keyboardShortcut(MacShortcut.toggleTerminal.menuBinding)
-            .disabled(task?.panels == nil)
+            .disabled(task?.panels == nil || task?.toggleTerminal == nil)
 
             Divider()
 

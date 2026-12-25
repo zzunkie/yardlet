@@ -66,7 +66,10 @@ final class SwiftUIUpdateFaultTests: XCTestCase {
         runFrames(until: { abs((drag.geometry.windowTabs?.frame.minX ?? 0) - before.frame.minX - 160) < 0.5 })
         let after = try XCTUnwrap(drag.geometry.windowTabs)
         XCTAssertEqual(after.frame.minX - before.frame.minX, 160, accuracy: 0.5)
-        XCTAssertEqual(after.tabs.map(\.minX), before.tabs.map { $0.minX + 160 })
+        XCTAssertEqual(after.tabs.count, before.tabs.count)
+        for (now, then) in zip(after.tabs, before.tabs) {
+            XCTAssertEqual(now.minX - then.minX, 160, accuracy: 0.5)
+        }
         XCTAssertEqual(after.ids, tabs.map { AnyHashable($0.id) })
         XCTAssertEqual(try SwiftUIUpdateFaults.messages(since: start), [])
     }
@@ -81,7 +84,7 @@ final class SwiftUIUpdateFaultTests: XCTestCase {
             ])
         }
         let host = WindowlessRender.Host(
-            SettlingRow(width: width) { Color.clear.frame(width: 10, height: 10) } background: { settled in
+            SettlingRow(width: width) { SidebarNestMenuItems(taskID: UUID(), nesting: nesting) } background: { settled in
                 SidebarNestingFeed(nesting: nesting, layout: list(settled), nest: { _, _ in })
             },
             size: NSSize(width: 3_000, height: 300), alpha: 0)
@@ -90,9 +93,18 @@ final class SwiftUIUpdateFaultTests: XCTestCase {
         runFrames()
         let start = Date()
         width.first = 340
-        runFrames(until: { nesting.layout == list(SettlingWidth.settled(from: 340)) })
+        runFrames(until: { nesting.menuLayout == list(SettlingWidth.settled(from: 340)) })
         XCTAssertEqual(nesting.layout, list(SettlingWidth.settled(from: 340)))
+        XCTAssertEqual(nesting.menuLayout, nesting.layout)
         XCTAssertEqual(try SwiftUIUpdateFaults.messages(since: start), [])
+
+        let shown = nesting.menuLayout
+        nesting.list(list(1))
+        nesting.list(list(2))
+        XCTAssertEqual(nesting.layout, list(2), "a drop reads the list at once")
+        XCTAssertEqual(nesting.menuLayout, shown, "the menus do not change while a view updates")
+        runFrames(until: { nesting.menuLayout != shown })
+        XCTAssertEqual(nesting.menuLayout, list(2))
     }
 
     func testOnlyThePointedSidebarRowIsMeasured() throws {
@@ -147,6 +159,7 @@ final class SwiftUIUpdateFaultTests: XCTestCase {
         XCTAssertEqual(tasks(), tasks(), "new closures alone are no change")
         XCTAssertNotEqual(tasks(), tasks { $0.stop = nil }, "Stop turns off")
         XCTAssertNotEqual(tasks(), tasks { $0.goBack = {} }, "Back turns on")
+        XCTAssertNotEqual(tasks(), tasks { $0.toggleTerminal = {} }, "a host that starts to offer terminals")
         XCTAssertNotEqual(tasks(), tasks { $0.shownTaskID = UUID() })
         XCTAssertNotEqual(tasks(), tasks { $0.isSidebarVisible = false })
         XCTAssertNotEqual(tasks(), tasks { $0.owner = UUID() }, "another window's commands act on that window")
@@ -200,7 +213,8 @@ final class SwiftUIUpdateFaultTests: XCTestCase {
 
     private func runFrames(until isDone: () -> Bool = { true }, limit: TimeInterval = testWaitLimitSeconds) {
         let deadline = Date().addingTimeInterval(limit)
-        repeat { RunLoop.main.run(until: Date().addingTimeInterval(0.3)) } while !isDone() && Date() < deadline
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        while !isDone(), Date() < deadline { RunLoop.main.run(until: Date().addingTimeInterval(0.03)) }
     }
 
     private func putBehindEverything(_ host: WindowlessRender.Host<some View>) {

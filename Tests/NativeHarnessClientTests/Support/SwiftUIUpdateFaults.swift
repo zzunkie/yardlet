@@ -9,6 +9,7 @@ enum SwiftUIUpdateFaults {
             .compactMap { $0 as? OSLogEntryLog }
             .filter { $0.date >= start }
             .map(\.composedMessage)
-            .filter { $0.contains("multiple times per frame") || $0.contains("cycling between duplicate values") }
+            .filter { $0.contains("multiple times per frame") || $0.contains("cycling between duplicate values")
+                || $0.contains("during view update") }
     }
 }

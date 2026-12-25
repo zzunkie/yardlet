@@ -2022,6 +2022,10 @@ struct SidebarPointedRow: ViewModifier {
                 case .ended: leave()
                 }
             }
+            .onDisappear {
+                place.unplacedPointer = nil
+                if isPointed { isPointed = false }
+            }
     }
 
     private func placed(at frame: CGRect?) {

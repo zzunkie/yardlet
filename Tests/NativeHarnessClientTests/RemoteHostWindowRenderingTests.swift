@@ -295,7 +295,7 @@ final class RemoteHostWindowRenderingTests: XCTestCase {
             }
             let nesting = SidebarNesting()
             let groups = name == "local" ? host.projects.visibleGroups(sessions: host.sidebarSessions) : remote.sidebar.groups
-            nesting.layout = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [], isFiltering: false)
+            nesting.list(SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [], isFiltering: false))
             let row = SidebarTaskEntry(session: record, title: record.title, isSelected: false, onSelect: {},
                 onTogglePinned: { _ in }, onArchive: { _ in }, onDelete: { _ in }, onRename: { _ in },
                 onChooseAccount: actions.onChooseAccount, onMarkRead: { _ in }, onMarkUnread: { _ in },
