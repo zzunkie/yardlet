@@ -122,6 +122,14 @@ enum WindowsTheme {
         show(colors?.highlight.with(alpha: 0.25), in: [hoverFill, dropFill, historyMatchFill, composerFocusHalo, accentSoftFill])
         show(colors?.highlight.with(alpha: 0.45), in: [selectedFill, TerminalColors.selection])
         show(colors?.highlightText, in: [onAccent, primaryActionForeground])
+        for color in [SidebarStyle.green, SidebarStyle.orange, SidebarStyle.red, ComposerParts.red, HomeRows.Words.green,
+                      HomeRows.Words.orange, HomeRows.Words.red, ConversationStyle.green.solid, ConversationStyle.orange.solid,
+                      ConversationStyle.red.solid] {
+            color.contrast = colors.map { colors in
+                let own = ThemeTone(colors.isDark ? color.ownDark : color.ownLight)
+                return UWP.Color(own.readable(on: colors.window, toward: colors.text))
+            }
+        }
         requestPreference()
         QAEventLog.shared.write("contrast theme: \(colors.map { $0.isDark ? "dark" : "light" } ?? "off")")
     }
@@ -298,8 +306,8 @@ private final class RequestedRoot {
 @MainActor
 final class ThemeColor {
     let brush: SolidColorBrush
-    private let ownLight: UWP.Color
-    private let ownDark: UWP.Color
+    fileprivate let ownLight: UWP.Color
+    fileprivate let ownDark: UWP.Color
     private var light: UWP.Color
     private var dark: UWP.Color
     var onApply: (@MainActor () -> Void)?

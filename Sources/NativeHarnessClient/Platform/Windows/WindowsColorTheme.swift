@@ -41,6 +41,11 @@ struct ThemeTone: Equatable, Sendable {
         return 0.2126 * linear(red) + 0.7152 * linear(green) + 0.0722 * linear(blue)
     }
 
+    func readable(on surface: ThemeTone, toward text: ThemeTone, ratio: Double = 4.5) -> ThemeTone {
+        let steps = (0...10).lazy.map { text.with(alpha: Double($0) / 10).over(self) }
+        return steps.first { $0.contrast(with: surface) >= ratio } ?? text
+    }
+
     func contrast(with other: ThemeTone) -> Double {
         let mine = luminance, theirs = other.luminance
         return (max(mine, theirs) + 0.05) / (min(mine, theirs) + 0.05)

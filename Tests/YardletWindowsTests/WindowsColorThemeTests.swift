@@ -33,6 +33,16 @@ final class WindowsColorThemeTests: XCTestCase {
         }
     }
 
+    func testAStatusColorIsReadableInAContrastTheme() {
+        let orange = ThemeTone(red: 1, green: 0.584, blue: 0), green = ThemeTone(red: 0.196, green: 0.843, blue: 0.294)
+        let desert = ThemeTone(red: 1, green: 0.98, blue: 0.94), brown = ThemeTone(red: 0.24, green: 0.24, blue: 0.24)
+        XCTAssertLessThan(orange.contrast(with: desert), 4.5)
+        let shown = orange.readable(on: desert, toward: brown)
+        XCTAssertGreaterThanOrEqual(shown.contrast(with: desert), 4.5)
+        XCTAssertGreaterThan(shown.red, shown.blue)
+        XCTAssertEqual(green.readable(on: .black, toward: .white).rgb, green.rgb)
+    }
+
     func testWithoutAChoiceTheWindowKeepsWindowsAccentAndItsOwnSurfaces() {
         let theme = WindowsColorTheme(ColorTheme(), system: system)
         for mode in ThemeMode.allCases {
