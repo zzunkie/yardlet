@@ -1,6 +1,7 @@
 import Foundation
 import FoundationNetworking
 import XCTest
+import YardletAgentTools
 @testable import NativeHarnessClient
 
 final class WindowsHTTPTransportTests: XCTestCase {
@@ -219,6 +220,24 @@ final class WindowsHTTPTransportTests: XCTestCase {
         XCTAssertNil(try credentials.load(id))
     }
 
+    func testTwoCallsWhoseSessionEndedShareTheNextOne() async throws {
+        let server = EndedSessionServer()
+        let client = MCPHTTPClient(endpoint: try XCTUnwrap(URL(string: "https://tools.example/mcp")), transport: server,
+                                   clientVersion: "1")
+        _ = try await client.listTools()
+        await server.endSession()
+        let calls = (0..<2).map { _ in Task { try await client.listTools() } }
+        while await server.refusals.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        await server.refuseNext()
+        while await server.sessions < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        await server.refuseNext()
+        try await Task.sleep(for: .milliseconds(500))
+        await server.openSession()
+        for call in calls { _ = try await call.value }
+        let sessions = await server.sessions
+        XCTAssertEqual(sessions, 2)
+    }
+
     private func renewingSession(_ server: SlowRenewalServer, _ credentials: InMemoryConnectorCredentialStore,
                                  id: UUID, expiresAt: Date? = .distantPast) throws -> ConnectorSession {
         let url = try XCTUnwrap(URL(string: "https://tools.example/mcp"))
@@ -263,6 +282,47 @@ private actor SilentConnectorServer: ConnectorHTTPTransport {
         defer { left += 1 }
         try await Task.sleep(for: .seconds(600))
         throw URLError(.timedOut)
+    }
+}
+
+private actor EndedSessionServer: ConnectorHTTPTransport {
+    private(set) var sessions = 0
+    private(set) var refusals: [CheckedContinuation<Void, Never>] = []
+    private var opening: CheckedContinuation<Void, Never>?
+    private var ended: String?
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = try XCTUnwrap(request.url), body = try XCTUnwrap(request.httpBody)
+        let message = try JSONDecoder().decode(ToolJSON.self, from: body)
+        let session = request.value(forHTTPHeaderField: "Mcp-Session-Id")
+        if let ended, session == ended {
+            await withCheckedContinuation { refusals.append($0) }
+            return (Data(), try Self.response(url, 404))
+        }
+        guard let id = message["id"] else { return (Data(), try Self.response(url, 202)) }
+        var fields = ["Content-Type": "application/json"]
+        var result = ToolJSON.object(["tools": .array([])])
+        if message["method"]?.stringValue == "initialize" {
+            sessions += 1
+            fields["Mcp-Session-Id"] = "session \(sessions)"
+            if ended != nil { await withCheckedContinuation { opening = $0 } }
+            result = .object(["protocolVersion": .string(MCPHTTPClient.protocolVersion)])
+        }
+        let reply = try JSONEncoder().encode(ToolJSON.object(["jsonrpc": .string("2.0"), "id": id, "result": result]))
+        return (reply, try Self.response(url, 200, fields))
+    }
+
+    func endSession() { ended = "session \(sessions)" }
+
+    func refuseNext() { refusals.removeFirst().resume() }
+
+    func openSession() {
+        opening?.resume()
+        opening = nil
+    }
+
+    private static func response(_ url: URL, _ status: Int, _ fields: [String: String] = [:]) throws -> HTTPURLResponse {
+        try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: fields))
     }
 }
 

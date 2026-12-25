@@ -242,11 +242,13 @@ actor MCPHTTPClient {
     }
 
     private func request(_ method: String, _ params: ToolJSON) async throws -> ToolJSON {
+        var usedSession = sessionID
         do {
             try await initializeIfNeeded()
+            usedSession = sessionID
             return try await send(method, params)
         } catch MCPHTTPError.sessionExpired {
-            reset()
+            if sessionID == usedSession { reset() }
             try await initializeIfNeeded()
             return try await send(method, params)
         }
@@ -329,7 +331,7 @@ actor MCPHTTPClient {
             let challenge = BearerChallenge(header: response.value(forHTTPHeaderField: "WWW-Authenticate"))
             if challenge?.error == "insufficient_scope" { throw MCPHTTPError.unauthorized(challenge) }
             throw MCPHTTPError.http(status: 403, body: Self.excerpt(data))
-        case 404 where sessionID != nil:
+        case 404 where request.value(forHTTPHeaderField: "Mcp-Session-Id") != nil:
             throw MCPHTTPError.sessionExpired
         default:
             throw MCPHTTPError.http(status: response.statusCode, body: Self.excerpt(data))
