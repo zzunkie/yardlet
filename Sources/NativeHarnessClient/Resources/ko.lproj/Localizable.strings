@@ -1761,7 +1761,7 @@
 "Scheduled check-in" = "예약된 체크인";
 "Scheduled task: %@" = "예약된 작업: %@";
 "Show less of a sent message" = "접기";
-"Heartbeat completed quietly." = "Heartbeat completed quietly.";
+"Heartbeat completed quietly." = "Heartbeat가 조용히 끝났습니다.";
 "No update from this run" = "이번 실행에는 업데이트가 없습니다";
 "Task Resource Usage" = "작업 리소스 사용량";
 "See how much CPU and memory each task's processes use." = "각 작업의 프로세스가 쓰는 CPU와 메모리를 봅니다.";
@@ -3392,7 +3392,7 @@
 "Empty folders that become links" = "링크로 바뀌는 빈 폴더";
 "Kept as they are, because they have content" = "내용이 있어 그대로 두는 것";
 "Linked elsewhere, kept as they are" = "다른 곳에 링크돼 있어 그대로 두는 것";
-"This folder's own conversations (projects) stay apart, so its tasks cannot move to another account. To merge them, quit Claude Code everywhere, move the folders inside this folder's projects into %@, remove the empty projects folder, and share again. Yardlet does not move or delete them." = "이 폴더의 대화 기록(projects)은 따로 남으므로, 이 폴더에서 연 작업은 다른 계정으로 옮길 수 없습니다. 합치려면 Claude Code를 모두 닫고 이 폴더 projects 안의 폴더들을 %@로 옮긴 뒤, 빈 projects 폴더를 지우고 다시 함께 쓰기를 고르세요. Yardlet은 기록을 옮기거나 지우지 않습니다.";
+"This folder's own conversations (projects) stay apart, so its tasks cannot move to another account. To merge them, quit Claude Code everywhere, move the folders inside this folder's projects into %@, remove the empty projects folder, and share again. Yardlet does not move or delete them." = "이 폴더의 대화 기록(projects)은 따로 남으므로, 이 폴더에서 연 작업은 다른 계정으로 옮길 수 없습니다. 합치려면 Claude Code를 모두 닫고 이 폴더 projects 안의 폴더들을 %@(으)로 옮긴 뒤, 빈 projects 폴더를 지우고 다시 함께 쓰기를 고르세요. Yardlet은 기록을 옮기거나 지우지 않습니다.";
 "Add As It Is" = "그대로 추가";
 "Make Links" = "링크 만들기";
 "Link and Add" = "링크하고 추가";
@@ -4517,7 +4517,7 @@
 "Email for a reply (optional)" = "답변 받을 이메일 (선택)";
 "Leave blank to send anonymously without a reply." = "비워 두면 익명으로 전송되어 답변을 드릴 수 없습니다.";
 "Include error summary" = "오류 요약 함께 보내기";
-"%@ is temporarily overloaded" = "%@가 일시적으로 과부하 상태입니다";
+"%@ is temporarily overloaded" = "%@이(가) 일시적으로 과부하 상태입니다";
 "%@ returned an overloaded error (HTTP 529). Try again in a moment." = "%@ 서버가 과부하(HTTP 529)를 반환했습니다. 잠시 후 다시 시도하세요.";
 "%@ server error" = "%@ 서버 오류";
 "%@ returned a server error (HTTP %@). Try again in a moment." = "%@ 서버가 오류(HTTP %@)를 반환했습니다. 잠시 후 다시 시도하세요.";

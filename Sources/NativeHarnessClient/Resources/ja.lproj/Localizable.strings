@@ -769,7 +769,7 @@
 "Runtime choices are loaded without launching a provider." = "プロバイダーを起動せずにランタイムの選択肢を読み込みます。";
 "Native light/dark surfaces" = "ネイティブのライト/ダークサーフェス";
 "Uses the app's semantic surfaces and spacing tokens." = "アプリのセマンティックサーフェスとスペーシングトークンを使用します。";
-"Minimum window" = "最小ウィンドウサイズ";
+"Minimum window" = "最小ウインドウサイズ";
 "760×560 is the supported compact layout." = "760×560 がサポート対象のコンパクトレイアウトです。";
 "Working-tree review" = "作業ツリーレビュー";
 "Codex change and review handoffs remain task-owned." = "Codex の変更およびレビューの引き継ぎは引き続きタスクで管理されます。";
@@ -891,7 +891,7 @@
 "macOS Keychain (Antigravity CLI)" = "macOS Keychain (Antigravity CLI)";
 "Windows Credential Manager (Antigravity CLI)" = "Windows 資格情報マネージャー (Antigravity CLI)";
 "Opening Antigravity CLI sign-in…" = "Antigravity CLI のサインインを開いています…";
-"Antigravity uses its own browser sign-in. Keep this window open until authentication finishes." = "Antigravity は独自のブラウザサインインを使用します。認証が完了するまでこのウィンドウを開いたままにしてください。";
+"Antigravity uses its own browser sign-in. Keep this window open until authentication finishes." = "Antigravity は独自のブラウザサインインを使用します。認証が完了するまでこのウインドウを開いたままにしてください。";
 "Grok has a locally stored OAuth session or API key." = "Grok にはローカルに保存された OAuth セッションまたは API キーがあります。";
 "No Grok OAuth session or API key was found." = "Grok の OAuth セッションまたは API キーが見つかりませんでした。";
 "Grok credential status could not be read safely." = "Grok の認証情報の状態を安全に読み取れませんでした。";
@@ -956,7 +956,7 @@
 "Runtime configuration" = "ランタイム設定";
 "Review file changes from the Changes panel in a task. Git configuration is not editable here." = "ファイルの変更はタスク内の「変更」パネルから確認できます。Git 設定はここでは編集できません。";
 "Configure hooks in your harness. Yardlet does not provide a separate hook editor." = "フックはご利用のハーネスで設定してください。Yardlet には専用のフックエディタはありません。";
-"Start a new task from the current window." = "現在のウィンドウから新しいタスクを開始します。";
+"Start a new task from the current window." = "現在のウインドウから新しいタスクを開始します。";
 "Open app settings." = "アプリ設定を開きます。";
 "Close a menu or dialog" = "メニューまたはダイアログを閉じる";
 "Return to the previous screen without applying an action." = "操作を適用せずに前の画面に戻ります。";
@@ -1077,17 +1077,17 @@
 "File is too large to preview" = "ファイルが大きすぎるためプレビューできません";
 "This file doesn't exist." = "このファイルは存在しません。";
 "The operation couldn't be completed (%@ %lld)." = "操作を完了できませんでした（%@ %lld）。";
-"Windows can't read or change “%@” now." = "今は“%@”を読み取ったり変更したりできません。";
-"Windows can't use the name “%@”." = "“%@”は Windows で使えない名前です。";
+"Windows can't read or change “%@” now." = "今は「%@」を読み取ったり変更したりできません。";
+"Windows can't use the name “%@”." = "「%@」は Windows で使えない名前です。";
 "The content can't be read." = "内容を読み取れません。";
-"The content of “%@” can't be read." = "“%@”の内容を読み取れません。";
+"The content of “%@” can't be read." = "「%@」の内容を読み取れません。";
 "There isn't enough space on the disk." = "ディスクの空き容量が足りません。";
 "A file with this name already exists." = "同じ名前のファイルがすでにあります。";
-"“%@” already exists." = "“%@”はすでにあります。";
+"“%@” already exists." = "「%@」はすでにあります。";
 "Windows doesn't allow access to this file. Another program may have it open." = "Windows がこのファイルへのアクセスを許可していません。ほかのプログラムが開いている可能性があります。";
-"Windows doesn't allow access to “%@”. Another program may have it open." = "Windows が“%@”へのアクセスを許可していません。ほかのプログラムが開いている可能性があります。";
+"Windows doesn't allow access to “%@”. Another program may have it open." = "Windows が「%@」へのアクセスを許可していません。ほかのプログラムが開いている可能性があります。";
 "The file or folder doesn't exist." = "ファイルまたはフォルダがありません。";
-"“%@” doesn't exist." = "“%@”はありません。";
+"“%@” doesn't exist." = "「%@」はありません。";
 "Preview unavailable for this file" = "このファイルはプレビューできません";
 "File list is limited" = "ファイル一覧の表示件数に制限があります";
 "Large file: shown without syntax highlighting or editing" = "大きなファイル: 構文ハイライトおよび編集は無効です";
@@ -1427,7 +1427,7 @@
 "No connectors yet" = "コネクタはまだありません";
 "Claude tasks also load the connectors each Claude account has on claude.ai. A service also connected here appears twice." = "Claude タスクでは、各 Claude アカウントが claude.ai 上に持つコネクタも読み込まれます。ここでも接続されているサービスは二重に表示されます。";
 "Pick a service. Sign-ins and keys stay in your keychain." = "サービスを選択してください。サインイン情報やキーは Keychain に保存されます。";
-"Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account." = "サービスを選択してください。サインイン情報やキーはこのコンピューター上で Windows アカウント向けに保護されて保存されます。";
+"Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account." = "サービスを選択してください。サインイン情報とキーは、あなたの Windows アカウント用に暗号化してこのコンピュータに保存されます。";
 "Connect in one click" = "ワンクリックで接続";
 "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all." = "Yardlet がサービスをすぐに追加します。サインインが必要な場合はブラウザが開くので、サインインして許可するだけで完了です。";
 "Paste a key or token" = "キーまたはトークンを貼り付け";
@@ -2081,7 +2081,7 @@
 "Works once for 5 minutes · %@ left" = "5分間・1回限り有効 · 残り %@";
 "A code to scan with your phone, or a link for Yardlet on another computer." = "スマートフォンでスキャンするコード、または別のコンピュータの Yardlet 用リンクです。";
 "%@ wants to connect to this Mac" = "%@ がこの Mac への接続を求めています";
-"%@ wants to connect to this computer" = "%@ がこのコンピューターへの接続を求めています";
+"%@ wants to connect to this computer" = "%@ がこのコンピュータへの接続を求めています";
 "Yardlet calls Apple's App Store Connect API itself with your API key, which stays on this computer, sealed for your Windows account. No other company's server holds it." = "Yardlet は、あなたの API キーを使って Apple の App Store Connect API を直接呼び出します。キーはあなたの Windows アカウント用に暗号化してこのコンピュータに保存され、他社のサーバーに保存されることはありません。";
 "Yardlet keeps the key on this computer, sealed for your Windows account, and reads your app list once to check it." = "Yardlet はキーをあなたの Windows アカウント用に暗号化してこのコンピュータに保存し、確認のためにアプリ一覧を 1 回読み取ります。";
 "Yardlet keeps the key on this computer, sealed for your Windows account. App Store Connect won't let you download it again, so keep a copy somewhere safe if you need one." = "Yardlet はキーをあなたの Windows アカウント用に暗号化してこのコンピュータに保存します。App Store Connect から同じキーを再度ダウンロードすることはできないため、必要な場合は安全な場所にコピーを保管してください。";
@@ -2175,7 +2175,7 @@
 "Nothing is running." = "何も実行されていません。";
 "On %@" = "%@ 上";
 "Pair it again from File › Connect to Mac…." = "「ファイル」›「Mac に接続…」からもう一度ペアリングしてください。";
-"Pair it again from Settings › Connect to another computer." = "「設定」›「別のコンピュータに接続」からもう一度ペアリングしてください。";
+"Pair it again from Settings › Connect to another computer." = "「設定」›「リモート接続」の「別のコンピュータに接続」からもう一度ペアリングしてください。";
 "Paired Macs" = "ペアリング済み Mac";
 "Paired computers" = "ペアリング済みのコンピュータ";
 "Press %@ to start the task" = "%@ を押してタスクを開始";
@@ -2346,7 +2346,7 @@
 "Ask %@ to do anything" = "%@ に何でも依頼してください";
 "New Window" = "新規ウインドウ";
 "Work on other tasks in a window of its own." = "別のタスクの作業を専用のウインドウで行います。";
-"New window" = "新しいウィンドウ";
+"New window" = "新規ウインドウ";
 "%@ is waiting on you" = "%@ があなたの応答を待っています";
 "asked a question" = "質問しました";
 "needs a permission" = "許可が必要です";
@@ -3142,7 +3142,7 @@
 "Use cookies and site data from another site" = "別サイトの Cookie とサイトデータの使用";
 "Use the fonts on this Mac" = "この Mac のフォントの使用";
 "Use the fonts on this PC" = "この PC のフォントの使用";
-"Manage windows on all your displays" = "すべてのディスプレイでのウィンドウ管理";
+"Manage windows on all your displays" = "すべてのディスプレイでのウインドウ管理";
 "Connect to devices on your local network" = "ローカルネットワーク上のデバイスへの接続";
 "Connect to apps on this Mac" = "この Mac 上のアプリへの接続";
 "Connect to apps on this PC" = "この PC 上のアプリへの接続";
@@ -3956,7 +3956,7 @@
 "It is a file outside this task's folders." = "このタスクのフォルダ外にあるファイルです。";
 "Files outside this task's folders open only on %@." = "このタスクのフォルダ外のファイルは %@ 上でのみ開きます。";
 "%@. Answer it on %@." = "%@。%@ で応答してください。";
-"A window or dialog over this page waits on %@." = "このページ上のウィンドウまたはダイアログが %@ で応答を待っています。";
+"A window or dialog over this page waits on %@." = "このページ上のウインドウまたはダイアログが %@ で応答を待っています。";
 "This tab is closed." = "このタブは閉じられました。";
 "The page didn't take that." = "ページが入力を受け付けませんでした。";
 "Waiting on you" = "応答待ち";
@@ -4022,8 +4022,8 @@
 "Closing this terminal stops any commands that are running." = "このターミナルを閉じると、実行中のコマンドは停止します。";
 "Closing these terminals stops any commands that are running." = "これらのターミナルを閉じると、実行中のコマンドは停止します。";
 "Open this address in the remote task's browser." = "リモートタスクのブラウザでこのアドレスを開きます。";
-"Closing this window or losing the connection ends its terminals." = "このウィンドウを閉じるか接続が切れると、ターミナルは終了します。";
-"Terminals keep running on the host when this window closes or the connection drops." = "このウィンドウを閉じたり接続が切れたりしても、ターミナルはホスト上で実行され続けます。";
+"Closing this window or losing the connection ends its terminals." = "このウインドウを閉じるか接続が切れると、ターミナルは終了します。";
+"Terminals keep running on the host when this window closes or the connection drops." = "このウインドウを閉じたり接続が切れたりしても、ターミナルはホスト上で実行され続けます。";
 "This link is not supported in a remote terminal." = "このリンクはリモートターミナルではサポートされていません。";
 "Search or enter address" = "検索またはアドレスを入力";
 "Update Yardlet on %@ to open addresses in its browser." = "ブラウザでアドレスを開くには、%@ 上の Yardlet をアップデートしてください。";
@@ -4277,7 +4277,7 @@
 "Dismiss browser overlay" = "ブラウザオーバーレイを閉じる";
 "Dismiss, deny or stop" = "閉じる、拒否、または停止";
 "Find bar" = "検索バー";
-"Fit to window" = "ウィンドウに合わせる";
+"Fit to window" = "ウインドウに合わせる";
 "Focus address field" = "アドレス欄にフォーカス";
 "Focused control" = "フォーカス中のコントロール";
 "Focused list" = "フォーカス中のリスト";
@@ -4322,7 +4322,7 @@
 "Try another key" = "別のキーを試してください";
 "Unassigned" = "未割り当て";
 "Undo markup" = "マークアップを取り消す";
-"Window" = "ウィンドウ";
+"Window" = "ウインドウ";
 "Zoom in" = "拡大";
 "Zoom out" = "縮小";
 "macOS may keep ⌘Space (Spotlight), ⌃Space (input sources), and ⌘Tab (app switching). Input methods can also keep keys." = "macOS が ⌘Space（Spotlight）、⌃Space（入力ソース）、⌘Tab（アプリの切り替え）を予約している場合があります。また、入力メソッドがキーを予約している場合もあります。";
@@ -4694,8 +4694,8 @@
 "Installation cancelled" = "インストールがキャンセルされました";
 "Check the terminal output, or follow the official installation guide." = "ターミナルの出力を確認するか、公式インストールガイドに従ってください。";
 "The installer was stopped." = "インストーラーを停止しました。";
-"“%@” wants to start a task" = "“%@”がタスクを開始しようとしています";
-"“%@” wants to message a task" = "“%@”がタスクにメッセージを送ろうとしています";
+"“%@” wants to start a task" = "「%@」がタスクを開始しようとしています";
+"“%@” wants to message a task" = "「%@」がタスクにメッセージを送ろうとしています";
 "Denied automatically in %lld minutes if you don't answer." = "%lld分以内に応答しないと自動的に拒否されます。";
 "%@ (external agent)" = "%@（外部エージェント）";
 "External agents" = "外部エージェント";

@@ -877,7 +877,7 @@
 "Recommended" = "推荐";
 "ChatGPT/Codex" = "ChatGPT/Codex";
 "This harness keeps a separate OAuth session. Usage belongs to the ChatGPT account selected during connection." = "此引擎保留独立的 OAuth 会话。用量计入连接时所选的 ChatGPT 账户。";
-"Claude subscriptions in third-party harnesses may draw paid usage credits. Connect Claude only if you accept possible per-token charges." = "在第三方引擎中使用 Claude 订阅可能会消耗付费额度。仅在您接受可能产生按 token 计费的情况下连接 Claude。";
+"Claude subscriptions in third-party harnesses may draw paid usage credits. Connect Claude only if you accept possible per-token charges." = "在第三方引擎中使用 Claude 订阅可能会消耗付费额度。仅在你接受可能产生按 token 计费的情况下连接 Claude。";
 "API keys are billed separately by the selected provider. Other provider choices remain owned by the CLI." = "API 密钥由所选提供商单独计费。其他提供商选项仍由 CLI 自行管理。";
 "No model provider is connected in OpenCode." = "OpenCode 中尚未连接任何模型提供商。";
 "OpenCode has at least one configured model provider." = "OpenCode 至少已配置一个模型提供商。";
@@ -955,7 +955,7 @@
 "Inspect Codex configuration and inherited capabilities." = "查看 Codex 配置和继承的能力。";
 "Runtime configuration" = "运行时配置";
 "Review file changes from the Changes panel in a task. Git configuration is not editable here." = "在任务的“更改”面板中审查文件变更。Git 配置不可在此处编辑。";
-"Configure hooks in your harness. Yardlet does not provide a separate hook editor." = "请在您的引擎中配置钩子。Yardlet 不提供单独的钩子编辑器。";
+"Configure hooks in your harness. Yardlet does not provide a separate hook editor." = "请在你的引擎中配置钩子。Yardlet 不提供单独的钩子编辑器。";
 "Start a new task from the current window." = "从当前窗口新建任务。";
 "Open app settings." = "打开应用设置。";
 "Close a menu or dialog" = "关闭菜单或对话框";
@@ -966,11 +966,11 @@
 "Task usage appears in the conversation. Open Harnesses for account usage when the provider supplies it." = "任务用量会显示在对话中。当提供商提供账户用量时，可前往“引擎”查看。";
 "Choose a project folder when starting a task. Worktree configuration is managed outside app settings." = "开始任务时选择项目文件夹。工作树配置在应用设置之外管理。";
 "Manage harnesses" = "管理引擎";
-"Codex settings, skills, and plugins are copied into Yardlet. Your original Codex files stay unchanged." = "Codex 设置、技能和插件会复制到 Yardlet 中。您原有的 Codex 文件将保持不变。";
+"Codex settings, skills, and plugins are copied into Yardlet. Your original Codex files stay unchanged." = "Codex 设置、技能和插件会复制到 Yardlet 中。你原有的 Codex 文件将保持不变。";
 "All harnesses" = "全部引擎";
 "Connected" = "已连接";
 "Needs setup" = "需要设置";
-"Connect the harnesses you want to work with." = "连接您要使用的引擎。";
+"Connect the harnesses you want to work with." = "连接你要使用的引擎。";
 "Search harnesses" = "搜索引擎";
 "Connection status" = "连接状态";
 "No matching harnesses" = "没有匹配的引擎";
@@ -978,7 +978,7 @@
 "Show all harnesses" = "显示全部引擎";
 "Runtime and connection details" = "运行时与连接详情";
 "Last checked: %@" = "上次检查：%@";
-"The task could not start. Your draft is still here." = "任务无法启动。您的草稿仍保留在此处。";
+"The task could not start. Your draft is still here." = "任务无法启动。你的草稿仍保留在此处。";
 "Connect a harness, such as Claude Code or Codex, to start a task." = "连接 Claude Code 或 Codex 等引擎以开始任务。";
 "Project" = "项目";
 "No available harnesses" = "没有可用的引擎";
@@ -1427,7 +1427,7 @@
 "No connectors yet" = "暂无连接器";
 "Claude tasks also load the connectors each Claude account has on claude.ai. A service also connected here appears twice." = "Claude 任务还会加载各 Claude 账号在 claude.ai 上的连接器。如果此处也连接了同一服务，则会显示两次。";
 "Pick a service. Sign-ins and keys stay in your keychain." = "选择一个服务。登录凭据和密钥将保留在你的 Keychain 中。";
-"Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account." = "选择一个服务。登录凭据和密钥将保留在此电脑上，仅供你的 Windows 账户受保护访问。";
+"Pick a service. Sign-ins and keys stay on this computer, sealed for your Windows account." = "选择一个服务。登录信息和密钥用你的 Windows 账户加密后保存在此电脑上。";
 "Connect in one click" = "一键连接";
 "Yardlet adds the service at once. For one with a sign-in, your browser opens: sign in and allow, and that is all." = "Yardlet 会立即添加该服务。对于需要登录的服务，系统会打开你的浏览器：登录并授权即可。";
 "Paste a key or token" = "粘贴密钥或令牌";
@@ -2082,13 +2082,13 @@
 "A code to scan with your phone, or a link for Yardlet on another computer." = "供手机扫描的二维码，或供另一台电脑上的 Yardlet 使用的链接。";
 "%@ wants to connect to this Mac" = "%@ 请求连接到此 Mac";
 "%@ wants to connect to this computer" = "%@ 请求连接到此电脑";
-"Yardlet calls Apple's App Store Connect API itself with your API key, which stays on this computer, sealed for your Windows account. No other company's server holds it." = "Yardlet 会使用你的 API 密钥直接调用 Apple 的 App Store Connect API。密钥为你的 Windows 账户加密后保留在这台电脑上，不会由任何第三方服务器保存。";
-"Yardlet keeps the key on this computer, sealed for your Windows account, and reads your app list once to check it." = "Yardlet 会为你的 Windows 账户加密密钥并保存在这台电脑上，然后读取一次你的 App 列表以进行验证。";
-"Yardlet keeps the key on this computer, sealed for your Windows account. App Store Connect won't let you download it again, so keep a copy somewhere safe if you need one." = "Yardlet 已为你的 Windows 账户加密密钥并保存在这台电脑上。App Store Connect 不支持再次下载，如需备份请妥善保存副本。";
+"Yardlet calls Apple's App Store Connect API itself with your API key, which stays on this computer, sealed for your Windows account. No other company's server holds it." = "Yardlet 会使用你的 API 密钥直接调用 Apple 的 App Store Connect API。密钥用你的 Windows 账户加密后保留在这台电脑上，不会由任何第三方服务器保存。";
+"Yardlet keeps the key on this computer, sealed for your Windows account, and reads your app list once to check it." = "Yardlet 会用你的 Windows 账户加密密钥，并将其保存在这台电脑上，然后读取一次你的 App 列表以进行验证。";
+"Yardlet keeps the key on this computer, sealed for your Windows account. App Store Connect won't let you download it again, so keep a copy somewhere safe if you need one." = "Yardlet 已用你的 Windows 账户加密密钥，并将其保存在这台电脑上。App Store Connect 不支持再次下载，如需备份请妥善保存副本。";
 "Move to Recycle Bin" = "移到回收站";
 "Move %@ to the Recycle Bin?" = "要将 %@ 移到回收站吗？";
 "Yardlet couldn't move the file to the Recycle Bin: %@" = "Yardlet 无法将文件移到回收站：%@";
-"App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account." = "App Credentials → Client ID 和 Client Secret。密钥为你的 Windows 账户加密后保留在这台电脑上。";
+"App Credentials → Client ID and Client Secret. The secret stays on this computer, sealed for your Windows account." = "App Credentials → Client ID 和 Client Secret。密钥用你的 Windows 账户加密后保留在这台电脑上。";
 "In the worktree of “%@”, %lld Git LFS files stay pointers: their content isn't on this PC." = "在“%@”的工作树中，有 %lld 个 Git LFS 文件仍为指针：其内容不在此电脑上。";
 "This address is on the dot's computer, so it cannot be opened on this PC." = "此地址位于 dot 的电脑上，因此无法在此电脑上打开。";
 "Hermes is not running on this PC. Try again to start it." = "Hermes 未在这台电脑上运行。再试一次即可启动它。";
@@ -2175,7 +2175,7 @@
 "Nothing is running." = "没有正在运行的内容。";
 "On %@" = "在 %@ 上";
 "Pair it again from File › Connect to Mac…." = "请从“文件”›“连接到 Mac…”重新配对。";
-"Pair it again from Settings › Connect to another computer." = "请从“设置”›“连接到另一台电脑”重新配对。";
+"Pair it again from Settings › Connect to another computer." = "请从“设置”›“远程连接”中的“连接到另一台电脑”重新配对。";
 "Paired Macs" = "已配对的 Mac";
 "Paired computers" = "已配对的电脑";
 "Press %@ to start the task" = "按 %@ 开始任务";
@@ -3176,7 +3176,7 @@
 "The element could not be attached." = "无法附加该元素。";
 "Picked element" = "已选取的元素";
 "Mark Up" = "标记";
-"%@ · Click to view" = "%@ · 点按以查看";
+"%@ · Click to view" = "%@ · 点击以查看";
 "Image to mark up" = "要标记的图像";
 "Tool" = "工具";
 "Arrow" = "箭头";
@@ -3341,7 +3341,7 @@
 "What runs" = "运行内容";
 "Values it needs" = "所需配置值";
 "Kept in your keychain. Yardlet gives them to this program only." = "保存在你的 Keychain 中。Yardlet 仅向此程序提供这些信息。";
-"Kept on this computer, sealed for your Windows account. Yardlet gives them to this program only." = "为你的 Windows 账户加密后保存在这台电脑上。Yardlet 仅向此程序提供这些信息。";
+"Kept on this computer, sealed for your Windows account. Yardlet gives them to this program only." = "用你的 Windows 账户加密后保存在这台电脑上。Yardlet 仅向此程序提供这些信息。";
 "Yardlet starts it when a task first uses one of its tools and stops it when Yardlet quits. Docker keeps the image after you remove the connector; remove it in Docker if you no longer want it." = "Yardlet 会在任务首次使用其工具时启动它，并在退出 Yardlet 时停止。移除连接器后 Docker 仍会保留镜像；如不再需要，请在 Docker 中将其删除。";
 "Yardlet starts it when a task first uses one of its tools and stops it when Yardlet quits. Removing the connector also deletes what was downloaded for it." = "Yardlet 会在任务首次使用其工具时启动它，并在退出 Yardlet 时停止。移除连接器时也会一并删除为此下载的文件。";
 "Yardlet starts it when a task first uses one of its tools and stops it when Yardlet quits. The settings it came from stay as they are." = "Yardlet 会在任务首次使用其工具时启动它，并在退出 Yardlet 时停止。其原有设置将保持不变。";
@@ -3909,9 +3909,9 @@
 "Enter the address and the app password" = "输入邮箱地址和应用密码";
 "The app password the service made, not the password you sign in to its website with." = "请填写邮件服务生成的应用密码，而不是你登录该网站所用的密码。";
 "Yardlet signs in to the mail server once to check it, and keeps the password in your keychain." = "Yardlet 会登录邮件服务器一次以进行验证，并将密码保存在你的 Keychain 中。";
-"Yardlet signs in to the mail server once to check it, and keeps the password on this computer, sealed for your Windows account." = "Yardlet 会登录邮件服务器一次以进行验证，并将密码为你的 Windows 账户加密后保存在这台电脑上。";
+"Yardlet signs in to the mail server once to check it, and keeps the password on this computer, sealed for your Windows account." = "Yardlet 会登录邮件服务器一次以进行验证，并将密码用你的 Windows 账户加密后保存在这台电脑上。";
 "Yardlet signs in to your mail server itself with an app password, which stays in your keychain. Mail is read from the server and kept in memory only." = "Yardlet 会使用应用密码自行登录你的邮件服务器，该密码将保存在你的 Keychain 中。邮件直接从服务器读取，且仅保存在内存中。";
-"Yardlet signs in to your mail server itself with an app password, which stays on this computer, sealed for your Windows account. Mail is read from the server and kept in memory only." = "Yardlet 会使用应用密码自行登录你的邮件服务器，该密码为你的 Windows 账户加密后仅保存在这台电脑上。邮件直接从服务器读取，且仅保存在内存中。";
+"Yardlet signs in to your mail server itself with an app password, which stays on this computer, sealed for your Windows account. Mail is read from the server and kept in memory only." = "Yardlet 会使用应用密码自行登录你的邮件服务器，该密码用你的 Windows 账户加密后仅保存在这台电脑上。邮件直接从服务器读取，且仅保存在内存中。";
 "%@ accounts connect through their own sign-in, which reads them better. Choose %@ in the list of connectors." = "%1$@ 账户通过各自的官方登录方式连接，读取效果更好。请在连接器列表中选择 %2$@。";
 "Set up a mail account" = "设置邮件账户";
 "Add another mail account" = "添加其他邮件账户";
@@ -4464,7 +4464,7 @@
 "Leave the app fields blank to use the OAuth app already configured on the host." = "将应用字段留空以使用主机上已配置的 OAuth 应用。";
 "OAuth client" = "OAuth 客户端";
 "Open service setup" = "打开服务设置";
-"Register this redirect URL with your OAuth app:" = "将此重定向 URL 注册到您的 OAuth 应用：";
+"Register this redirect URL with your OAuth app:" = "将此重定向 URL 注册到你的 OAuth 应用：";
 "Server URL" = "服务器 URL";
 "Sign in with your browser" = "使用浏览器登录";
 "Sign-in opens in this computer's browser. Return here when it finishes." = "登录页面将在本机浏览器中打开。完成后请返回此处。";
@@ -4476,8 +4476,8 @@
 "This service needs an OAuth app. Enter its client ID and try again." = "此服务需要 OAuth 应用。请输入其客户端 ID 后重试。";
 "To connect services or turn connectors on or off from here, allow full access for this device in Settings › Remote › Paired devices on %@." = "要从此处连接服务或开启/关闭连接器，请在 %@ 的“设置 › 远程连接 › 已配对设备”中为此设备允许“完全访问”。";
 "Token header (optional)" = "令牌请求头（可选）";
-"Uses the host's GitHub app, if configured. Otherwise, choose an access token or your own OAuth client." = "如果主机已配置 GitHub 应用，则使用该应用；否则请选择访问令牌或您自己的 OAuth 客户端。";
-"Your own OAuth app" = "您自己的 OAuth 应用";
+"Uses the host's GitHub app, if configured. Otherwise, choose an access token or your own OAuth client." = "如果主机已配置 GitHub 应用，则使用该应用；否则请选择访问令牌或你自己的 OAuth 客户端。";
+"Your own OAuth app" = "你自己的 OAuth 应用";
 "Automatic sign-in" = "自动登录";
 "Use saved sign-in" = "使用已保存的登录信息";
 "Finish signing in in your browser…" = "请在浏览器中完成登录…";

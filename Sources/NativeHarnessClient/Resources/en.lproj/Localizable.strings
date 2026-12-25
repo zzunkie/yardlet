@@ -2243,7 +2243,7 @@
 "Nothing is running." = "Nothing is running.";
 "On %@" = "On %@";
 "Pair it again from File › Connect to Mac…." = "Pair it again from File › Connect to Mac….";
-"Pair it again from Settings › Connect to another computer." = "Pair it again from Settings › Connect to another computer.";
+"Pair it again from Settings › Connect to another computer." = "Pair it again from Settings › Remote, under “Connect to another computer”.";
 "Paired Macs" = "Paired Macs";
 "Paired computers" = "Paired computers";
 "Press %@ to start the task" = "Press %@ to start the task";
