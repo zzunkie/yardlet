@@ -1,5 +1,5 @@
 import Foundation
-@preconcurrency import WebView2Core
+@_spi(WinRTInternal) @preconcurrency import WebView2Core
 @preconcurrency import WindowsFoundation
 
 struct WebPageSignals: Equatable {
@@ -70,8 +70,9 @@ struct WebPageAnswer: Equatable {
 final class WebPageFrames {
     private var frames: [UInt32: CoreWebView2Frame] = [:]
 
-    func follow(_ core: CoreWebView2) {
-        core.frameCreated.addHandler { [weak self] _, args in
+    func follow(_ core: CoreWebView2) throws {
+        let page4: WebViewABI.ICoreWebView2_4 = try WebViewCalls.interface(of: core)
+        _ = try page4.add_FrameCreated { [weak self] _, args in
             if let frame = args?.frame { self?.keep(frame) }
         }
     }

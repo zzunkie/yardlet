@@ -1,6 +1,6 @@
 import Foundation
 import UWP
-@preconcurrency import WebView2Core
+@_spi(WinRTInternal) @preconcurrency import WebView2Core
 @preconcurrency import WindowsFoundation
 import WinUI
 import YardletRemote
@@ -159,21 +159,17 @@ final class WebPage {
     }
 
     func prepare(in environment: CoreWebView2Environment) async throws {
-        guard let options = try environment.createCoreWebView2ControllerOptions() else { throw WebPageHostError.noPage }
-        options.profileName = WebPageRules.profileName(of: profile)
-        options.isInPrivateModeEnabled = profile?.kind == .ephemeral
+        let options = try WebViewCalls.options(profile: WebPageRules.profileName(of: profile),
+                                               isPrivate: profile?.kind == .ephemeral, in: environment)
         try await view.ensureCoreWebView2Async(environment, options)?.get()
         guard !isClosed else { return }
         guard let core = view.coreWebView2 else { throw WebPageHostError.noPage }
         _ = try await core.addScriptToExecuteOnDocumentCreatedAsync(wheel.listener)?.get()
         guard !isClosed else { return }
-        self.core = core
-        configure(core)
-        follow(core)
-        core.contextMenuRequested.addHandler { [menu] _, args in
-            if let args { menu.fill(args, in: environment) }
-        }
+        try follow(core, in: environment)
+        try configure(core)
         try followDevTools(core)
+        self.core = core
         followWatch()
     }
 
@@ -268,72 +264,78 @@ final class WebPage {
         owner?.received(event)
     }
 
-    private func configure(_ core: CoreWebView2) {
-        guard let settings = core.settings else { return }
-        settings.areBrowserAcceleratorKeysEnabled = false
-        settings.areDefaultScriptDialogsEnabled = false
-        settings.areHostObjectsAllowed = false
-        settings.isBuiltInErrorPageEnabled = false
-        settings.isStatusBarEnabled = false
-        settings.isWebMessageEnabled = false
-        settings.isZoomControlEnabled = false
-        core.profile?.preferredColorScheme = owner?.isDark == true ? .dark : .light
-        if let folder = owner?.downloadFolder { core.profile?.defaultDownloadFolderPath = folder }
+    private func configure(_ core: CoreWebView2) throws {
+        let settings = try WebViewCalls.restrict(core)
+        try settings.put_IsBuiltInErrorPageEnabled(false)
+        try settings.put_IsWebMessageEnabled(false)
+        try WebViewCalls.setDark(owner?.isDark == true, core)
+        if let folder = owner?.downloadFolder { try WebViewCalls.setDownloadFolder(folder, core) }
     }
 
-    private func follow(_ core: CoreWebView2) {
-        frames.follow(core)
-        core.navigationStarting.addHandler { [weak self] _, args in
+    private func follow(_ core: CoreWebView2, in environment: CoreWebView2Environment) throws {
+        let page: WebViewABI.ICoreWebView2 = try WebViewCalls.interface(of: core)
+        let page4: WebViewABI.ICoreWebView2_4 = try WebViewCalls.interface(of: core)
+        let page8: WebViewABI.ICoreWebView2_8 = try WebViewCalls.interface(of: core)
+        let page11: WebViewABI.ICoreWebView2_11 = try WebViewCalls.interface(of: core)
+        let page12: WebViewABI.ICoreWebView2_12 = try WebViewCalls.interface(of: core)
+        let page15: WebViewABI.ICoreWebView2_15 = try WebViewCalls.interface(of: core)
+        let page18: WebViewABI.ICoreWebView2_18 = try WebViewCalls.interface(of: core)
+        let page27: WebViewABI.ICoreWebView2_27 = try WebViewCalls.interface(of: core)
+        _ = try page.add_ProcessFailed { [weak self] _, args in
+            if let args { self?.processFailed(args) }
+        }
+        try frames.follow(core)
+        _ = try page11.add_ContextMenuRequested { [menu] _, args in
+            if let args { menu.fill(args, in: environment) }
+        }
+        _ = try page.add_NavigationStarting { [weak self] _, args in
             if let args { self?.navigationStarting(args) }
         }
-        core.sourceChanged.addHandler { [weak self] _, args in
+        _ = try page.add_SourceChanged { [weak self] _, args in
             if let args { self?.sourceChanged(args) }
         }
-        core.contentLoading.addHandler { [weak self] _, args in
+        _ = try page.add_ContentLoading { [weak self] _, args in
             if let args { self?.contentLoading(args) }
         }
-        core.navigationCompleted.addHandler { [weak self] _, args in
+        _ = try page.add_NavigationCompleted { [weak self] _, args in
             if let args { self?.navigationCompleted(args) }
         }
-        core.historyChanged.addHandler { [weak self] _, _ in self?.tellLoading() }
-        core.documentTitleChanged.addHandler { [weak self] _, _ in
+        _ = try page.add_HistoryChanged { [weak self] _, _ in self?.tellLoading() }
+        _ = try page.add_DocumentTitleChanged { [weak self] _, _ in
             guard let self, let core = self.core else { return }
             self.tell(.title(tab: self.tab, title: core.documentTitle))
         }
-        core.faviconChanged.addHandler { [weak self] _, _ in self?.faviconChanged() }
-        core.statusBarTextChanged.addHandler { [weak self] _, _ in
+        _ = try page15.add_FaviconChanged { [weak self] _, _ in self?.faviconChanged() }
+        _ = try page12.add_StatusBarTextChanged { [weak self] _, _ in
             guard let self, let core = self.core else { return }
             let text = core.statusBarText
             self.tell(.statusText(tab: self.tab, text: text.isEmpty ? nil : text))
         }
-        core.isDocumentPlayingAudioChanged.addHandler { [weak self] _, _ in
+        _ = try page8.add_IsDocumentPlayingAudioChanged { [weak self] _, _ in
             guard let self, self.core?.isDocumentPlayingAudio == true else { return }
             self.signals.hasPlayedSound = true
             self.tell(.audible(tab: self.tab))
         }
-        core.screenCaptureStarting.addHandler { [weak self] _, _ in self?.signals.isCapturing = true }
-        core.newWindowRequested.addHandler { [weak self] _, args in
+        _ = try page27.add_ScreenCaptureStarting { [weak self] _, _ in self?.signals.isCapturing = true }
+        _ = try page.add_NewWindowRequested { [weak self] _, args in
             if let args { self?.newWindowRequested(args) }
         }
-        core.launchingExternalUriScheme.addHandler { [weak self] _, args in
+        _ = try page18.add_LaunchingExternalUriScheme { [weak self] _, args in
             guard let args else { return }
             args.cancel = true
             self?.appNavigation = nil
             self?.askForApp(args.uri, origin: args.initiatingOrigin, gesture: args.isUserInitiated)
         }
-        core.scriptDialogOpening.addHandler { [weak self] _, args in
+        _ = try page.add_ScriptDialogOpening { [weak self] _, args in
             if let args { self?.dialogOpening(args) }
         }
-        core.permissionRequested.addHandler { [weak self] _, args in
+        _ = try page.add_PermissionRequested { [weak self] _, args in
             if let args { self?.permissionRequested(args) }
         }
-        core.downloadStarting.addHandler { [weak self] _, args in
+        _ = try page4.add_DownloadStarting { [weak self] _, args in
             if let args { self?.downloadStarting(args) }
         }
-        core.processFailed.addHandler { [weak self] _, args in
-            if let args { self?.processFailed(args) }
-        }
-        core.windowCloseRequested.addHandler { [weak self] _, _ in self?.closeRequested() }
+        _ = try page.add_WindowCloseRequested { [weak self] _, _ in self?.closeRequested() }
     }
 }
 
@@ -721,7 +723,8 @@ extension WebPage {
     private func followDevTools(_ core: CoreWebView2) throws {
         for name in Self.devToolsEvents {
             guard let receiver = try core.getDevToolsProtocolEventReceiver(name) else { continue }
-            receiver.devToolsProtocolEventReceived.addHandler { [weak self] _, args in
+            let events: WebViewABI.ICoreWebView2DevToolsProtocolEventReceiver = try WebViewCalls.interface(of: receiver)
+            _ = try events.add_DevToolsProtocolEventReceived { [weak self] _, args in
                 guard let self, let args else { return }
                 if name == WebPageWatch.paintEvent { return self.watch?.painted(args.parameterObjectAsJson) ?? () }
                 if name == "Runtime.bindingCalled", self.watch?.takesField(args.parameterObjectAsJson) == true { return }

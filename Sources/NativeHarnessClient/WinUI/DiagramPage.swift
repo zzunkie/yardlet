@@ -1,5 +1,5 @@
 import Foundation
-@preconcurrency import WebView2Core
+@_spi(WinRTInternal) @preconcurrency import WebView2Core
 @preconcurrency import WindowsFoundation
 import WinUI
 
@@ -112,9 +112,8 @@ private final class DiagramPage {
     private func open() async throws {
         guard WebPageHost.installedRuntime != nil else { throw WebPageHostError.noRuntime }
         let environment = try await WebPageHost.environment(in: AppBrowser.shared.root)
-        guard !isClosed, let options = try environment.createCoreWebView2ControllerOptions() else { throw WebPageHostError.noPage }
-        options.profileName = Self.profileName
-        options.isInPrivateModeEnabled = true
+        guard !isClosed else { throw WebPageHostError.noPage }
+        let options = try WebViewCalls.options(profile: Self.profileName, isPrivate: true, in: environment)
         view.width = Double(MermaidPage.layoutSize.width)
         view.height = Double(MermaidPage.layoutSize.height)
         view.horizontalAlignment = .left
@@ -123,7 +122,7 @@ private final class DiagramPage {
         try await view.ensureCoreWebView2Async(environment, options)?.get()
         guard !isClosed, let core = view.coreWebView2 else { throw WebPageHostError.noPage }
         self.core = core
-        restrict(core)
+        try restrict(core)
         let isLoaded = await withCheckedContinuation { continuation in
             loaded = continuation
             do {
@@ -151,26 +150,23 @@ private final class DiagramPage {
         wasOpened = true
     }
 
-    private func restrict(_ core: CoreWebView2) {
-        if let settings = core.settings {
-            settings.areBrowserAcceleratorKeysEnabled = false
-            settings.areDefaultContextMenusEnabled = false
-            settings.areDefaultScriptDialogsEnabled = false
-            settings.areDevToolsEnabled = false
-            settings.areHostObjectsAllowed = false
-            settings.isStatusBarEnabled = false
-            settings.isWebMessageEnabled = false
-            settings.isZoomControlEnabled = false
-        }
-        core.navigationStarting.addHandler { [weak self] _, args in
+    private func restrict(_ core: CoreWebView2) throws {
+        let settings = try WebViewCalls.restrict(core)
+        try settings.put_AreDefaultContextMenusEnabled(false)
+        try settings.put_AreDevToolsEnabled(false)
+        try settings.put_IsWebMessageEnabled(false)
+        let page: WebViewABI.ICoreWebView2 = try WebViewCalls.interface(of: core)
+        let page4: WebViewABI.ICoreWebView2_4 = try WebViewCalls.interface(of: core)
+        let page18: WebViewABI.ICoreWebView2_18 = try WebViewCalls.interface(of: core)
+        _ = try page.add_NavigationStarting { [weak self] _, args in
             if self?.loaded == nil { args?.cancel = true }
         }
-        core.navigationCompleted.addHandler { [weak self] _, args in self?.finishLoading(args?.isSuccess == true) }
-        core.newWindowRequested.addHandler { _, args in args?.handled = true }
-        core.downloadStarting.addHandler { _, args in args?.cancel = true }
-        core.launchingExternalUriScheme.addHandler { _, args in args?.cancel = true }
-        core.permissionRequested.addHandler { _, args in args?.state = .deny }
-        core.processFailed.addHandler { [weak self] _, args in
+        _ = try page.add_NavigationCompleted { [weak self] _, args in self?.finishLoading(args?.isSuccess == true) }
+        _ = try page.add_NewWindowRequested { _, args in args?.handled = true }
+        _ = try page4.add_DownloadStarting { _, args in args?.cancel = true }
+        _ = try page18.add_LaunchingExternalUriScheme { _, args in args?.cancel = true }
+        _ = try page.add_PermissionRequested { _, args in args?.state = .deny }
+        _ = try page.add_ProcessFailed { [weak self] _, args in
             if WebPageRules.endsPage(args?.processFailedKind) { self?.close() }
         }
     }

@@ -1,6 +1,6 @@
 import Foundation
 import UWP
-@preconcurrency import WebView2Core
+@_spi(WinRTInternal) @preconcurrency import WebView2Core
 @preconcurrency import WindowsFoundation
 import WinUI
 import YardletAgentTools
@@ -112,9 +112,8 @@ final class WidgetSnapshot {
     private func open(_ html: String, isDark: Bool) async throws {
         guard WebPageHost.installedRuntime != nil else { throw WebPageHostError.noRuntime }
         let environment = try await WebPageHost.environment(in: AppBrowser.shared.root)
-        guard !isClosed, let options = try environment.createCoreWebView2ControllerOptions() else { throw WebPageHostError.noPage }
-        options.profileName = Self.profileName
-        options.isInPrivateModeEnabled = true
+        guard !isClosed else { throw WebPageHostError.noPage }
+        let options = try WebViewCalls.options(profile: Self.profileName, isPrivate: true, in: environment)
         view.width = Self.width
         view.height = Self.firstHeight
         view.horizontalAlignment = .left
@@ -126,10 +125,10 @@ final class WidgetSnapshot {
                                 script: EmbeddedPageScript.visualization)
         self.core = core
         self.pages = pages
-        core.profile?.preferredColorScheme = isDark ? .dark : .light
-        QuietWebPage.restrict(core)
-        core.isMuted = true
-        follow(core, pages, in: environment)
+        try WebViewCalls.setDark(isDark, core)
+        try QuietWebPage.restrict(core)
+        try WebViewCalls.setMuted(true, core)
+        try follow(core, pages, in: environment)
         try core.addWebResourceRequestedFilter("https://*.invalid/*", .all, .all)
         try core.addWebResourceRequestedFilter("*", .document, .all)
         _ = try await core.addScriptToExecuteOnDocumentCreatedAsync(WidgetReadings.errorScript)?.get()
@@ -139,29 +138,30 @@ final class WidgetSnapshot {
         try core.navigate(pages.outerURL.absoluteString)
     }
 
-    private func follow(_ core: CoreWebView2, _ pages: MCPAppPages, in environment: CoreWebView2Environment) {
-        core.webResourceRequested.addHandler { _, args in
+    private func follow(_ core: CoreWebView2, _ pages: MCPAppPages, in environment: CoreWebView2Environment) throws {
+        let page: WebViewABI.ICoreWebView2 = try WebViewCalls.interface(of: core)
+        _ = try page.add_WebResourceRequested { _, args in
             if let args { pages.answer(args, in: environment) }
         }
-        core.webMessageReceived.addHandler { [weak self] _, args in
+        _ = try page.add_WebMessageReceived { [weak self] _, args in
             guard let self, let args, pages.isOuter(URL(string: args.source)), let text = try? args.tryGetWebMessageAsString()
             else { return }
             if self.readings.receive(String(text.dropFirst())) { self.settleIfReady() }
         }
-        core.navigationStarting.addHandler { [weak self] _, args in
+        _ = try page.add_NavigationStarting { [weak self] _, args in
             if let args, self?.lets(args.uri, page: pages.outerURL) != true { args.cancel = true }
         }
-        core.frameNavigationStarting.addHandler { [weak self] _, args in
+        _ = try page.add_FrameNavigationStarting { [weak self] _, args in
             if let args, self?.lets(args.uri, page: pages.viewURL) != true { args.cancel = true }
         }
-        core.newWindowRequested.addHandler { _, args in args?.handled = true }
-        core.navigationCompleted.addHandler { [weak self] _, args in
+        _ = try page.add_NewWindowRequested { _, args in args?.handled = true }
+        _ = try page.add_NavigationCompleted { [weak self] _, args in
             guard let self else { return }
             guard args?.isSuccess == true else { return self.finish(false) }
             self.isLoaded = true
             self.settleIfReady()
         }
-        core.processFailed.addHandler { [weak self] _, args in
+        _ = try page.add_ProcessFailed { [weak self] _, args in
             if WebPageRules.endsPage(args?.processFailedKind) { self?.finish(false) }
         }
     }

@@ -1,20 +1,18 @@
 import Foundation
-@preconcurrency import WebView2Core
+@_spi(WinRTInternal) @preconcurrency import WebView2Core
 
 @MainActor
 enum QuietWebPage {
-    static func restrict(_ core: CoreWebView2) {
-        core.downloadStarting.addHandler { _, args in args?.cancel = true }
-        core.launchingExternalUriScheme.addHandler { _, args in args?.cancel = true }
-        core.permissionRequested.addHandler { _, args in args?.state = .deny }
-        guard let settings = core.settings else { return }
-        settings.areBrowserAcceleratorKeysEnabled = false
-        settings.areDefaultScriptDialogsEnabled = false
-        settings.areDevToolsEnabled = false
-        settings.areHostObjectsAllowed = false
-        settings.isBuiltInErrorPageEnabled = false
-        settings.isStatusBarEnabled = false
-        settings.isZoomControlEnabled = false
+    static func restrict(_ core: CoreWebView2) throws {
+        let page: WebViewABI.ICoreWebView2 = try WebViewCalls.interface(of: core)
+        let page4: WebViewABI.ICoreWebView2_4 = try WebViewCalls.interface(of: core)
+        let page18: WebViewABI.ICoreWebView2_18 = try WebViewCalls.interface(of: core)
+        _ = try page4.add_DownloadStarting { _, args in args?.cancel = true }
+        _ = try page18.add_LaunchingExternalUriScheme { _, args in args?.cancel = true }
+        _ = try page.add_PermissionRequested { _, args in args?.state = .deny }
+        let settings = try WebViewCalls.restrict(core)
+        try settings.put_AreDevToolsEnabled(false)
+        try settings.put_IsBuiltInErrorPageEnabled(false)
     }
 
     static func keep(_ names: Set<String>, in menu: CoreWebView2ContextMenuRequestedEventArgs) {

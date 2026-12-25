@@ -1,6 +1,6 @@
 import Foundation
 import UWP
-@preconcurrency import WebView2Core
+@_spi(WinRTInternal) @preconcurrency import WebView2Core
 @preconcurrency import WindowsFoundation
 import WinUI
 import YardletAgentTools
@@ -298,15 +298,13 @@ private final class LivePage: PageInDialog {
 
     func prepare(in environment: CoreWebView2Environment, isDark: Bool, owner: EmbeddedPage) async throws {
         self.owner = owner
-        guard let options = try environment.createCoreWebView2ControllerOptions() else { throw WebPageHostError.noPage }
-        options.profileName = Self.profileName
-        options.isInPrivateModeEnabled = true
+        let options = try WebViewCalls.options(profile: Self.profileName, isPrivate: true, in: environment)
         try await view.ensureCoreWebView2Async(environment, options)?.get()
         guard !isClosed, let core = view.coreWebView2 else { throw WebPageHostError.noPage }
         self.core = core
         setDark(isDark)
-        QuietWebPage.restrict(core)
-        follow(core, in: environment)
+        try QuietWebPage.restrict(core)
+        try follow(core, in: environment)
         try core.addWebResourceRequestedFilter("https://*.invalid/*", .all, .all)
         try core.addWebResourceRequestedFilter("*", .document, .all)
         _ = try await core.addScriptToExecuteOnDocumentCreatedAsync(EmbeddedPageScript.scrolling)?.get()
@@ -347,37 +345,39 @@ private final class LivePage: PageInDialog {
         try? view.close()
     }
 
-    private func follow(_ core: CoreWebView2, in environment: CoreWebView2Environment) {
-        core.webResourceRequested.addHandler { [weak self] _, args in
+    private func follow(_ core: CoreWebView2, in environment: CoreWebView2Environment) throws {
+        let page: WebViewABI.ICoreWebView2 = try WebViewCalls.interface(of: core)
+        let page11: WebViewABI.ICoreWebView2_11 = try WebViewCalls.interface(of: core)
+        _ = try page.add_WebResourceRequested { [weak self] _, args in
             if let args { self?.pages.answer(args, in: environment) }
         }
-        core.webMessageReceived.addHandler { [weak self] _, args in
+        _ = try page.add_WebMessageReceived { [weak self] _, args in
             guard let self, let args, self.pages.isOuter(URL(string: args.source)), let text = try? args.tryGetWebMessageAsString()
             else { return }
             self.owner?.received(text, from: self)
         }
-        core.navigationStarting.addHandler { [weak self] _, args in
+        _ = try page.add_NavigationStarting { [weak self] _, args in
             guard let self, let args else { return }
             if !self.lets(args.uri, page: self.pages.outerURL) { args.cancel = true }
         }
-        core.frameNavigationStarting.addHandler { [weak self] _, args in
+        _ = try page.add_FrameNavigationStarting { [weak self] _, args in
             guard let self, let args, !self.lets(args.uri, page: self.pages.viewURL) else { return }
             args.cancel = true
             if args.isUserInitiated { self.owner?.open(args.uri, from: self) }
         }
-        core.newWindowRequested.addHandler { [weak self] _, args in
+        _ = try page.add_NewWindowRequested { [weak self] _, args in
             guard let self, let args else { return }
             args.handled = true
             if args.isUserInitiated { self.owner?.open(args.uri, from: self) }
         }
-        core.navigationCompleted.addHandler { [weak self] _, args in
+        _ = try page.add_NavigationCompleted { [weak self] _, args in
             guard let self, self.connector != nil, args?.isSuccess == true else { return }
             self.owner?.loaded()
         }
-        core.contextMenuRequested.addHandler { [weak self] _, args in
+        _ = try page11.add_ContextMenuRequested { [weak self] _, args in
             if let args { self?.owner?.fill(args, in: environment) }
         }
-        core.processFailed.addHandler { [weak self] _, args in
+        _ = try page.add_ProcessFailed { [weak self] _, args in
             guard let self, WebPageRules.endsPage(args?.processFailedKind) else { return }
             self.owner?.ended(self)
         }

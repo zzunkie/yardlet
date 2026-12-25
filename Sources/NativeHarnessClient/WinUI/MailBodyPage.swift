@@ -1,6 +1,6 @@
 import Foundation
 import UWP
-@preconcurrency import WebView2Core
+@_spi(WinRTInternal) @preconcurrency import WebView2Core
 @preconcurrency import WindowsFoundation
 import WinUI
 
@@ -121,15 +121,13 @@ private final class LiveMailPage {
     }
 
     func prepare(in environment: CoreWebView2Environment) async throws {
-        guard let options = try environment.createCoreWebView2ControllerOptions() else { throw WebPageHostError.noPage }
-        options.profileName = Self.profileName
-        options.isInPrivateModeEnabled = true
+        let options = try WebViewCalls.options(profile: Self.profileName, isPrivate: true, in: environment)
         try await view.ensureCoreWebView2Async(environment, options)?.get()
         guard !isClosed, let core = view.coreWebView2 else { throw WebPageHostError.noPage }
         self.core = core
-        core.profile?.preferredColorScheme = .light
-        QuietWebPage.restrict(core)
-        follow(core, in: environment)
+        try WebViewCalls.setDark(false, core)
+        try QuietWebPage.restrict(core)
+        try follow(core, in: environment)
         try core.addWebResourceRequestedFilter("*", .all, .all)
         _ = try await core.addScriptToExecuteOnDocumentCreatedAsync(MailPageScript.page)?.get()
     }
@@ -152,33 +150,35 @@ private final class LiveMailPage {
         try? view.close()
     }
 
-    private func follow(_ core: CoreWebView2, in environment: CoreWebView2Environment) {
-        core.webResourceRequested.addHandler { [weak self] _, args in
+    private func follow(_ core: CoreWebView2, in environment: CoreWebView2Environment) throws {
+        let page: WebViewABI.ICoreWebView2 = try WebViewCalls.interface(of: core)
+        let page11: WebViewABI.ICoreWebView2_11 = try WebViewCalls.interface(of: core)
+        _ = try page.add_WebResourceRequested { [weak self] _, args in
             if let args { self?.answer(args, in: environment) }
         }
-        core.webMessageReceived.addHandler { [weak self] _, args in
+        _ = try page.add_WebMessageReceived { [weak self] _, args in
             guard let self, let args, args.source.hasPrefix(Self.address), let text = try? args.tryGetWebMessageAsString()
             else { return }
             self.received(text)
         }
-        core.navigationStarting.addHandler { [weak self] _, args in
+        _ = try page.add_NavigationStarting { [weak self] _, args in
             guard let self, let args else { return }
             if self.isExpected, args.uri == Self.address { return self.isExpected = false }
             args.cancel = true
             if args.isUserInitiated { self.open(args.uri) }
         }
-        core.frameNavigationStarting.addHandler { _, args in args?.cancel = true }
-        core.newWindowRequested.addHandler { [weak self] _, args in
+        _ = try page.add_FrameNavigationStarting { _, args in args?.cancel = true }
+        _ = try page.add_NewWindowRequested { [weak self] _, args in
             guard let args else { return }
             args.handled = true
             if args.isUserInitiated { self?.open(args.uri) }
         }
-        core.contextMenuRequested.addHandler { _, args in
+        _ = try page11.add_ContextMenuRequested { _, args in
             guard let args else { return }
             QuietWebPage.keep(Self.menuNames, in: args)
             if args.menuItems?.size == 0 { args.handled = true }
         }
-        core.processFailed.addHandler { [weak self] _, args in
+        _ = try page.add_ProcessFailed { [weak self] _, args in
             guard let self, WebPageRules.endsPage(args?.processFailedKind) else { return }
             self.owner?.ended(self)
         }

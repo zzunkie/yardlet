@@ -174,17 +174,17 @@ final class WebPageHost: BrowserHostConnection {
         do {
             guard let environment else { throw WebPageHostError.noPage }
             try await page.prepare(in: environment)
+            guard pages[page.tab] === page, let core = page.core else { return false }
+            if !isReadyTold {
+                let ready = try WebViewCalls.ready(core, in: environment)
+                isReadyTold = true
+                received(.ready(processID: ready.processID, engine: "WebView2 \(ready.version)", acceleratedPaint: false))
+            }
         } catch {
             guard pages[page.tab] === page else { return false }
             let message = environmentFailure ?? (error as? WebPageHostError)?.localizedDescription ?? "\(error)"
             received(.failed(message: message, tab: page.tab))
             return false
-        }
-        guard pages[page.tab] === page, let core = page.core else { return false }
-        if !isReadyTold {
-            isReadyTold = true
-            received(.ready(processID: Int(core.browserProcessId), engine: "WebView2 \(environment?.browserVersionString ?? "")",
-                            acceleratedPaint: false))
         }
         received(.opened(tab: page.tab))
         return true
