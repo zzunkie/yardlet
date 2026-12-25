@@ -55,6 +55,7 @@ final class AgentPane {
     @MainActor
     private final class Opening {
         var open: @MainActor (PersonalAgentAttachment) -> Void = { _ in }
+        var openWeb: @MainActor (URL) -> Bool = { _ in false }
     }
 
     let view = Grid()
@@ -75,6 +76,7 @@ final class AgentPane {
     private let details = AgentParts.detailsButton()
     private let content = Grid()
     private let failure = Border()
+    private var webFailed = false
     private let stack = StackPanel()
     private let history: EndFollowingScroll
     private let list: AgentMessageList
@@ -111,10 +113,11 @@ final class AgentPane {
         history = EndFollowingScroll(stack, widest: WindowsTheme.contentWidth)
         toolbar = AgentParts.heading(person, [web, refresh, details])
         let opening = Opening()
-        let rows = AgentMessageList.Doors(open: { opening.open($0) }, openWeb: doors.openWeb)
+        let rows = AgentMessageList.Doors(open: { opening.open($0) }, openWeb: { opening.openWeb($0) })
         list = AgentMessageList(agents.center, doors: rows)
         replies = AgentReplyPanel(agents.center, doors: rows, log: log)
         opening.open = { [weak self] in self?.open($0) }
+        opening.openWeb = { [weak self] in self?.openWeb($0) == true }
         layOut()
     }
 
@@ -498,7 +501,16 @@ final class AgentPane {
 
     private func openWeb() {
         guard let agent = center.selected, let page = DotsLinks.web(for: agent) else { return }
-        _ = doors.openWeb(page)
+        _ = openWeb(page)
+    }
+
+    private func openWeb(_ url: URL) -> Bool {
+        let isOpen = doors.openWeb(url)
+        guard center.selected.flatMap({ DotsLinks.web(for: $0) }) == url, isOpen == webFailed else { return isOpen }
+        webFailed = !isOpen
+        fileNotice.child = isOpen ? nil : AgentParts.notice(L10n.string("Dots could not be opened."))
+        ConnectorSetupParts.show(fileNotice, when: !isOpen)
+        return isOpen
     }
 
     private func open(_ attachment: PersonalAgentAttachment) {
