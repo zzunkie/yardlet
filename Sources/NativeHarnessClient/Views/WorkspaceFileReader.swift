@@ -268,6 +268,13 @@ final class WorkspaceFileTextView: NSTextView {
         needsLayout = true
     }
 
+    func releaseDocument() {
+        lineWindow = nil
+        tokens = []
+        edits = []
+        colored = IndexSet()
+    }
+
     private func shownText(_ text: NSString, range: NSRange) -> NSAttributedString {
         let shown = NSMutableAttributedString(string: range.location == 0 && range.length == text.length ? text as String
                                                   : text.substring(with: range), attributes: attributes)
@@ -563,7 +570,11 @@ final class WorkspaceFileContainer: NSView {
     deinit {
         let scroll = scroll
         guard Thread.isMainThread else { return }
-        MainActor.assumeIsolated { (scroll.documentView as? NSTextView)?.releaseTextKitLayout() }
+        MainActor.assumeIsolated {
+            guard let text = scroll.documentView as? WorkspaceFileTextView else { return }
+            text.releaseDocument()
+            text.releaseTextKitLayout()
+        }
     }
 
     override func layout() {

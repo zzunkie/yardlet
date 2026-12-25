@@ -9,7 +9,7 @@ enum FoldedLines {
         var next = line.location + rowUnits
         while next < end {
             var start = text.rangeOfComposedCharacterSequence(at: next).location
-            if start <= starts[starts.count - 1] { start = next }
+            if start <= starts[starts.count - 1] { start = UTF16.isTrailSurrogate(text.character(at: next)) ? next - 1 : next }
             if isLineBreak(text.character(at: start)) { break }
             starts.append(start)
             next = start + rowUnits
@@ -66,23 +66,28 @@ final class FoldedLineContentStorage: NSTextContentStorage {
         let line: NSRange
     }
 
-    private static let keptRows = 512
-
     private var folded: (line: NSRange, rows: [Int])?
     private var elements: [Int: FoldedRowParagraph] = [:]
 
     override func processEditing(for textStorage: NSTextStorage, edited editMask: NSTextStorageEditActions, range newCharRange: NSRange,
                                  changeInLength delta: Int, invalidatedRange invalidatedCharRange: NSRange) {
-        if editMask.contains(.editedCharacters) {
-            folded = nil
-            elements = elements.filter { $0.key + $0.value.attributedString.length < invalidatedCharRange.location }
-        } else {
-            elements = elements.filter {
-                NSIntersectionRange(NSRange(location: $0.key, length: $0.value.attributedString.length), invalidatedCharRange).length == 0
-            }
+        let changesText = editMask.contains(.editedCharacters)
+        if changesText { folded = nil }
+        let dropped = elements.filter { start, element in
+            let row = NSRange(location: start, length: element.attributedString.length)
+            return changesText ? NSMaxRange(row) >= invalidatedCharRange.location
+                : NSIntersectionRange(row, invalidatedCharRange).length > 0
         }
+        for start in dropped.keys { elements[start] = nil }
         super.processEditing(for: textStorage, edited: editMask, range: newCharRange, changeInLength: delta,
                              invalidatedRange: invalidatedCharRange)
+        guard changesText else { return }
+        let editEnd = NSMaxRange(newCharRange) - delta
+        let movedEnd = dropped.filter { $0.key >= editEnd }.map { $0.key + $0.value.attributedString.length + delta }.max()
+        let start = documentRange.location
+        guard let movedEnd, let from = location(start, offsetBy: newCharRange.location),
+              let to = location(start, offsetBy: movedEnd), let range = NSTextRange(location: from, end: to) else { return }
+        for layout in textLayoutManagers { layout.invalidateLayout(for: range) }
     }
 
     func row(at offset: Int) -> Row? {
@@ -139,10 +144,6 @@ final class FoldedLineContentStorage: NSTextContentStorage {
               let content = location(start, offsetBy: contentEnd),
               let range = NSTextRange(location: from, end: to) else { return nil }
         let element = FoldedRowParagraph(storage.attributedSubstring(from: row.range), in: self, range: range, contentEnd: content)
-        if elements.count >= Self.keptRows {
-            let farthest = elements.keys.sorted { abs($0 - row.range.location) > abs($1 - row.range.location) }
-            for offset in farthest.prefix(Self.keptRows / 2) { elements[offset] = nil }
-        }
         elements[row.range.location] = element
         return Unmanaged.passRetained(element).autorelease().takeUnretainedValue()
     }

@@ -366,37 +366,130 @@ final class WorkspaceFileReaderTests: XCTestCase {
     }
 
     func testAClosedReaderLetsItsTextGoWhileItsTextViewRemains() async throws {
-        weak var storage: FoldedLineContentStorage?
-        weak var text: NSTextStorage?
-        weak var layout: NSTextLayoutManager?
-        weak var container: WorkspaceFileContainer?
-        var kept: WorkspaceFileTextView?
-        autoreleasepool {
-            let view = WorkspaceFileTextView.make()
-            let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 420))
-            scroll.documentView = view
-            let holder = WorkspaceFileContainer(scroll: scroll)
-            holder.frame = scroll.frame
-            view.show(WorkspaceFileDocument(path: "a.json", text: longLine(units: 20_000)),
-                      font: .monospacedSystemFont(ofSize: 12, weight: .regular))
-            holder.layoutSubtreeIfNeeded()
-            view.layoutSubtreeIfNeeded()
-            storage = view.textContentStorage as? FoldedLineContentStorage
-            text = view.textStorage
-            layout = view.textLayoutManager
-            container = holder
-            kept = view
-            XCTAssertNotNil(storage)
-            XCTAssertNotNil(text)
-            XCTAssertNotNil(layout)
+        for editable in [true, false] {
+            weak var backing: NSString?
+            weak var storage: FoldedLineContentStorage?
+            weak var text: NSTextStorage?
+            weak var layout: NSTextLayoutManager?
+            weak var container: WorkspaceFileContainer?
+            var kept: WorkspaceFileTextView?
+            autoreleasepool {
+                let view = WorkspaceFileTextView.make()
+                let scroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 640, height: 420))
+                scroll.documentView = view
+                let holder = WorkspaceFileContainer(scroll: scroll)
+                holder.frame = scroll.frame
+                let source = NSString(string: longLine(units: 20_000))
+                view.show(WorkspaceFileDocument(path: "a.json", text: source as String, isPartial: !editable, isEditable: editable),
+                          font: .monospacedSystemFont(ofSize: 12, weight: .regular))
+                holder.layoutSubtreeIfNeeded()
+                view.layoutSubtreeIfNeeded()
+                backing = source
+                storage = view.textContentStorage as? FoldedLineContentStorage
+                text = view.textStorage
+                layout = view.textLayoutManager
+                container = holder
+                kept = view
+                XCTAssertNotNil(storage)
+                XCTAssertNotNil(text)
+                XCTAssertNotNil(layout)
+            }
+            try await waitUntil { container == nil && storage == nil && text == nil && layout == nil && backing == nil }
+            XCTAssertNil(container)
+            XCTAssertNil(storage)
+            XCTAssertNil(text)
+            XCTAssertNil(layout)
+            XCTAssertNil(backing)
+            XCTAssertNotNil(kept)
+            kept = nil
         }
-        try await waitUntil { container == nil && storage == nil && text == nil && layout == nil }
-        XCTAssertNil(container)
-        XCTAssertNil(storage)
-        XCTAssertNil(text)
-        XCTAssertNil(layout)
-        XCTAssertNotNil(kept)
-        kept = nil
+    }
+
+    func testRowsKeepTheirParagraphsHoweverManyAreLaidOut() throws {
+        let line = longLine(units: 700_000)
+        let host = reader(WorkspaceFileDocument(path: "a.json", text: line + "\nend\n"), onEdit: { _ in })
+        defer { host.close() }
+        let view = try textView(in: host)
+        let layout = try XCTUnwrap(view.textLayoutManager), content = try XCTUnwrap(layout.textContentManager)
+        view.setSelectedRange(NSRange(location: 10, length: 20))
+        final class Held { weak var element: NSTextElement?; init(_ element: NSTextElement?) { self.element = element } }
+        var held: [Held] = []
+        autoreleasepool {
+            _ = layout.enumerateTextLayoutFragments(from: content.documentRange.location, options: [.ensuresLayout]) {
+                held.append(Held($0.textElement))
+                return true
+            }
+            view.scrollToEndOfDocument(nil)
+            host.settle(passes: 2)
+            view.scrollToBeginningOfDocument(nil)
+            host.settle(passes: 2)
+        }
+        XCTAssertGreaterThan(held.count, 650)
+        XCTAssertEqual(held.dropLast(50).filter { $0.element == nil }.count, 0, "A row not edited keeps its paragraph")
+        _ = layout.enumerateTextLayoutFragments(from: content.documentRange.location, options: []) { fragment in
+            XCTAssertNotNil(fragment.textElement)
+            return true
+        }
+        let first = try XCTUnwrap(layout.textLayoutFragment(for: content.documentRange.location))
+        let paragraph = try XCTUnwrap(first.textElement as? NSTextParagraph)
+        XCTAssertEqual(paragraph.attributedString.string, (line as NSString).substring(to: paragraph.attributedString.length))
+        XCTAssertEqual(view.selectedRange(), NSRange(location: 10, length: 20))
+
+        for (step, range, replacement) in [("grow", NSRange(location: 100_500, length: 0), String(repeating: "q", count: 2_300)),
+                                           ("shrink", NSRange(location: 200_000, length: 50_000), "")] {
+            view.insertText(replacement, replacementRange: range)
+            host.settle(passes: 1)
+            for (place, offset) in [("end", view.documentLength - 2), ("top", 0)] {
+                view.scrollRangeToVisible(NSRange(location: offset, length: 0))
+                host.settle(passes: 3)
+                let viewport = try XCTUnwrap(layout.textViewportLayoutController.viewportRange, "\(step) \(place)")
+                let lower = content.offset(from: content.documentRange.location, to: viewport.location)
+                let upper = lower + (try viewportLength(of: view))
+                XCTAssertTrue((lower..<upper).contains(offset), "\(step) \(place)")
+                let shown = try rows(in: view, from: lower, limit: 20).filter { $0.range.location < upper }
+                for (row, next) in zip(shown, shown.dropFirst()) {
+                    XCTAssertEqual(next.top - row.top, 15, accuracy: 0.5, "\(step) \(place)")
+                }
+            }
+        }
+    }
+
+    func testRowsAreEnumeratedInTheOrderTheSystemStorageEnumeratesParagraphs() throws {
+        func starts(in storage: NSTextContentStorage, from offset: Int, options: NSTextContentManager.EnumerationOptions) -> [Int] {
+            let start = storage.documentRange.location
+            var starts: [Int] = []
+            _ = storage.enumerateTextElements(from: storage.location(start, offsetBy: offset), options: options) { element in
+                if let range = element.elementRange { starts.append(storage.offset(from: start, to: range.location)) }
+                return true
+            }
+            return starts
+        }
+        let system = NSTextContentStorage(), folded = FoldedLineContentStorage()
+        let unit = FoldedLines.rowUnits
+        for (name, foldedText, systemText) in [
+            ("short lines", "aaaa\nbbbb\ncccc\n", "aaaa\nbbbb\ncccc\n"),
+            ("rows", String(repeating: "a", count: 3 * unit) + "\n",
+             (0..<2).map { _ in String(repeating: "a", count: unit - 1) + "\n" }.joined() + String(repeating: "a", count: unit) + "\n")
+        ] {
+            system.textStorage?.setAttributedString(NSAttributedString(string: systemText))
+            folded.textStorage?.setAttributedString(NSAttributedString(string: foldedText))
+            let length = foldedText.utf16.count
+            for offset in Set([0, 2, 5, 7, 12, unit, unit + 500, 2 * unit, 2 * unit + 1, length]) where offset <= length {
+                for options in [NSTextContentManager.EnumerationOptions(), .reverse] {
+                    XCTAssertEqual(starts(in: folded, from: offset, options: options), starts(in: system, from: offset, options: options),
+                                   "\(name) from \(offset), reverse: \(options.contains(.reverse))")
+                }
+            }
+        }
+    }
+
+    func testARowNeverStartsInsideASurrogatePair() {
+        for lead in ["", "a"] {
+            let text = (lead + "👩" + String(repeating: "\u{200D}👩", count: 1_200)) as NSString
+            let starts = FoldedLines.rowStarts(in: text, line: NSRange(location: 0, length: text.length))
+            XCTAssertGreaterThan(starts.count, 3)
+            for start in starts { XCTAssertFalse(UTF16.isTrailSurrogate(text.character(at: start)), "\(start)") }
+        }
     }
 
     func testAWindowedFileHasTheRowsItsParagraphsAreLaidOutIn() throws {
