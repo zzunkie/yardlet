@@ -42,6 +42,19 @@ struct DiffLineRows {
         return stretches
     }
 
+    static func index(of line: Int, in old: [DiffLine], among next: [DiffLine]) -> Int? {
+        guard old.indices.contains(line), !next.isEmpty else { return nil }
+        func isSame(_ one: DiffLine, _ other: DiffLine) -> Bool { one.kind == other.kind && one.text == other.text }
+        if zip(old, next).prefix(line + 1).allSatisfy(isSame), next.count > line { return line }
+        let fromEnd = old.count - line
+        if next.count >= fromEnd, zip(old.reversed(), next.reversed()).prefix(fromEnd).allSatisfy(isSame) {
+            return next.count - fromEnd
+        }
+        if let number = old[line].oldLine { return next.firstIndex { ($0.oldLine ?? 0) >= number } ?? next.count - 1 }
+        if let number = old[line].newLine { return next.firstIndex { ($0.newLine ?? 0) >= number } ?? next.count - 1 }
+        return min(line, next.count - 1)
+    }
+
     private static let shownLength = 5_000
     private static let lineBreaks: Set<Unicode.Scalar> = ["\r", "\u{0B}", "\u{0C}", "\u{85}", "\u{2028}", "\u{2029}"]
 
@@ -108,6 +121,11 @@ final class DiffLinesView {
     private var gutter: Double = 38
     private var reads = 0
 
+    private struct TopLine {
+        var line: Int
+        let into: Double
+    }
+
     init(notes: Notes?, log: QAEventLog) {
         self.notes = notes
         self.log = log
@@ -127,8 +145,11 @@ final class DiffLinesView {
         stack.padding = Thickness(left: 0, top: 4, right: 0, bottom: 12)
         view.viewChanged.addHandler { [weak self] _, _ in self?.drawVisible() }
         view.sizeChanged.addHandler { [weak self] _, _ in
-            self?.fitWidths()
-            self?.drawVisible()
+            guard let self else { return }
+            let top = self.placed.contains { $0.block == nil } ? self.topLine : nil
+            self.fitWidths()
+            self.stay(at: top)
+            self.drawVisible()
         }
         view.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args, self.view.focusState != .unfocused, self.take(args.key) else { return }
@@ -153,8 +174,10 @@ final class DiffLinesView {
         view.contextFlyout = menu
         follow()
         CodeFont.shared.follow(self) { [weak self] in
-            self?.measureGutter()
-            self?.layOut()
+            guard let self else { return }
+            let top = self.topLine
+            self.measureGutter()
+            self.layOut(at: top)
         }
     }
 
@@ -178,11 +201,48 @@ final class DiffLinesView {
         }
         self.root = root
         file = next
+        let old = lines, top = isSame ? topLine : nil
         lines = next.shownLines
         guard step == nil else { return }
         try? AutomationProperties.setName(view, next.path)
         measureGutter()
-        layOut()
+        layOut(at: top.flatMap { top in
+            DiffLineRows.index(of: top.line, in: old, among: lines).map { TopLine(line: $0, into: top.into) }
+        })
+    }
+
+    private var topLine: TopLine? {
+        let offset = Double(view.verticalOffset)
+        guard offset > 1 else { return nil }
+        var y = stack.padding.top
+        for place in placed {
+            let tall = height(of: place)
+            defer { y += tall }
+            guard let index = place.block, y + tall > offset else { continue }
+            let range = blocks[index].lines, line = tall / Double(max(1, range.count))
+            let passed = min(range.count - 1, Int(max(0, offset - y) / line))
+            return TopLine(line: range.lowerBound + passed, into: offset - y - Double(passed) * line)
+        }
+        return nil
+    }
+
+    private func height(of place: Placed) -> Double {
+        place.block.map { Double(blocks[$0].view.height) }
+            ?? place.element.actualHeight + place.element.margin.top + place.element.margin.bottom
+    }
+
+    private func stay(at top: TopLine?) {
+        guard let top, view.actualHeight > 0 else { return }
+        try? view.updateLayout()
+        var y = stack.padding.top
+        for place in placed {
+            if let index = place.block, blocks[index].lines.contains(top.line) {
+                let offset = y + Double(top.line - blocks[index].lines.lowerBound) * Self.lineHeight + top.into
+                if abs(offset - Double(view.verticalOffset)) > 1 { _ = try? view.changeView(nil, max(0, offset), nil, true) }
+                return
+            }
+            y += height(of: place)
+        }
     }
 
     private func measureGutter() {
@@ -203,10 +263,10 @@ final class DiffLinesView {
         }
         guard next != comments else { return }
         comments = next
-        if file != nil { layOut() }
+        if file != nil { layOut(at: topLine) }
     }
 
-    private func layOut() {
+    private func layOut(at top: TopLine?) {
         guard let file else { return }
         pointed = nil
         let typing = ([newCard] + cards.values.map(Optional.some)).compactMap { $0 }.first(where: \.isTyping)
@@ -244,6 +304,7 @@ final class DiffLinesView {
             }
         }
         fitWidths()
+        stay(at: top)
         drawVisible()
         typing?.focus()
     }
@@ -308,7 +369,7 @@ final class DiffLinesView {
             self?.takeKeyboard()
         })
         newCard = card
-        layOut()
+        layOut(at: topLine)
         card.focus()
     }
 
@@ -316,7 +377,7 @@ final class DiffLinesView {
         newCard = nil
         newComment = nil
         selection = nil
-        layOut()
+        layOut(at: topLine)
     }
 
     private func connect(_ block: Block, at index: Int) {

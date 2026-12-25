@@ -462,6 +462,31 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(stretches.map(\.lines), [0..<1, 1..<2, 2..<3, 3..<5, 5..<6])
     }
 
+    func testTheLineBeingReadIsFoundAgainWhenTheFileChanges() {
+        func line(_ id: Int, _ kind: DiffLineKind, _ text: String, old: Int? = nil, new: Int? = nil) -> DiffLine {
+            DiffLine(id: id, kind: kind, text: text, oldLine: old, newLine: new)
+        }
+        let old = [line(0, .hunkHeader, "@@ -1,4 +1,4 @@"), line(1, .context, " {", old: 1, new: 1),
+                   line(2, .deletion, "-a", old: 2), line(3, .addition, "+b", new: 2),
+                   line(4, .context, " {", old: 3, new: 3), line(5, .context, " }", old: 4, new: 4)]
+        var above = old
+        above.replaceSubrange(0..<1, with: [line(0, .hunkHeader, "@@ -1,4 +1,6 @@"), line(1, .addition, "+x", new: 1),
+                                            line(2, .addition, "+y", new: 2)])
+        for index in 1..<old.count { XCTAssertEqual(DiffLineRows.index(of: index, in: old, among: above), index + 2) }
+        XCTAssertEqual(DiffLineRows.index(of: 0, in: old, among: above), 0)
+
+        var below = old
+        below.insert(line(9, .addition, "+z", new: 5), at: 5)
+        XCTAssertEqual((0..<5).map { DiffLineRows.index(of: $0, in: old, among: below) }, [0, 1, 2, 3, 4])
+        XCTAssertEqual(DiffLineRows.index(of: 5, in: old, among: below), 6)
+
+        let changed = [old[0], old[1], line(2, .context, " a", old: 2, new: 2), line(3, .addition, "+q", new: 3), old[4]]
+        XCTAssertEqual(DiffLineRows.index(of: 2, in: old, among: changed), 2)
+        XCTAssertEqual(DiffLineRows.index(of: 3, in: old, among: changed), 2)
+        XCTAssertNil(DiffLineRows.index(of: 0, in: old, among: []))
+        XCTAssertNil(DiffLineRows.index(of: 6, in: old, among: old))
+    }
+
     func testChoosingLinesAndCommentingOnThem() throws {
         let file = try XCTUnwrap(UnifiedDiffParser().parse(Self.diff).files.first)
         let lines = file.shownLines
