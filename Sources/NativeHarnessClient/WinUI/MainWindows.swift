@@ -40,6 +40,8 @@ final class MainWindows {
         conversations = TaskConversations(model: model, log: QAEventLog.shared)
     }
 
+    private static let questionPause: Duration = .milliseconds(600)
+
     var front: MainWindow? { all.first { $0.splits === model.splits } ?? all.first }
 
     func start() {
@@ -50,7 +52,7 @@ final class MainWindows {
         }
         WebPageKeys.window = { [weak self] press, window in self?.take(press, in: window) ?? false }
         WindowsAgentToolService.shared.confirmsSignIn = { [weak self] in
-            await self?.front?.confirmConnectorSignIn($0) ?? false
+            await self?.confirmConnectorSignIn($0) ?? false
         }
         externalAgentApprovals = WindowsAgentToolService.shared.externalAgents.map { bridge in
             ExternalAgentApprovals(bridge: bridge) { [weak self] in self?.front?.dialogOwner }
@@ -69,6 +71,15 @@ final class MainWindows {
             for window in all { window.follow() }
             await restoreLater()
         }
+    }
+
+    private func confirmConnectorSignIn(_ confirmation: ConnectorSignInConfirmation) async -> Bool {
+        model.bringForwardFromMenuBar()
+        while !Task.isCancelled, let front {
+            if let answer = await front.confirmConnectorSignIn(confirmation) { return answer }
+            try? await Task.sleep(for: Self.questionPause)
+        }
+        return false
     }
 
     private func restoreLater() async {

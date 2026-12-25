@@ -1576,8 +1576,7 @@ final class MainWindow {
         if let agents { Task { await agents.center.disconnect() } }
     }
 
-    func confirmConnectorSignIn(_ confirmation: ConnectorSignInConfirmation) async -> Bool {
-        model.bringForwardFromMenuBar()
+    func confirmConnectorSignIn(_ confirmation: ConnectorSignInConfirmation) async -> Bool? {
         let message = TextBlock()
         message.text = confirmation.message
         message.textWrapping = .wrap
@@ -1588,9 +1587,9 @@ final class MainWindow {
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
         dialog.place(over: root.xamlRoot)
+        guard let operation = try? dialog.showAsync() else { return nil }
         log.write("connector sign-in confirmation: \(QAEventLog.masked(confirmation.signInHost))")
-        guard let result = try? await dialog.showAsync()?.get() else { return false }
-        return result == .primary
+        return (try? await operation.get()) == .primary
     }
 
     func cameForward() {
