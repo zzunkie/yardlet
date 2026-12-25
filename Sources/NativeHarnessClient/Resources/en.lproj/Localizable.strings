@@ -310,7 +310,8 @@
 "Unknown or already-resolved ACP permission request" = "Unknown or already-resolved ACP permission request";
 "Unknown or already-resolved Pi RPC permission request" = "Unknown or already-resolved Pi RPC permission request";
 "Unknown path" = "Unknown path";
-"Unsupported runtime version: %@" = "Unsupported runtime version: %@";
+"Yardlet doesn't work with this version: %@. Look for an update in Settings › CLI Updates, or update Yardlet." = "Yardlet doesn't work with this version: %@. Look for an update in Settings › CLI Updates, or update Yardlet.";
+"This version of Codex doesn't know what Yardlet asked for. Update Codex in Settings › CLI Updates." = "This version of Codex doesn't know what Yardlet asked for. Update Codex in Settings › CLI Updates.";
 "Version %@" = "Version %@";
 "Version %@ · newer than any version verified with Yardlet" = "Version %@ · newer than any version verified with Yardlet";
 "Version %@ · below the supported minimum %@" = "Version %@ · below the supported minimum %@";
@@ -2301,6 +2302,7 @@
 "Yardlet has no check for this CLI" = "Yardlet has no check for this CLI";
 "%@ is a batch file. Yardlet starts a batch file only when it is npm's launcher for a Node.js program." = "%@ is a batch file. Yardlet starts a batch file only when it is npm's launcher for a Node.js program.";
 "Node.js, which %@ runs on, was not found in Path." = "Node.js, which %@ runs on, was not found in Path.";
+"The program that %@ starts is gone. Install it again with npm." = "The program that %@ starts is gone. Install it again with npm.";
 "Yardlet could not write its request" = "Yardlet could not write its request";
 "--version failed: %@" = "--version failed: %@";
 "initialize was refused" = "initialize was refused";

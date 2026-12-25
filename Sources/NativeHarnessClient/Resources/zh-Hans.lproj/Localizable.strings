@@ -310,7 +310,8 @@
 "Unknown or already-resolved ACP permission request" = "未知或已处理的 ACP 权限请求";
 "Unknown or already-resolved Pi RPC permission request" = "未知或已处理的 Pi RPC 权限请求";
 "Unknown path" = "未知路径";
-"Unsupported runtime version: %@" = "不支持的运行时版本：%@";
+"Yardlet doesn't work with this version: %@. Look for an update in Settings › CLI Updates, or update Yardlet." = "Yardlet 不支持此版本：%@。请在设置 › CLI 更新中查找更新，或更新 Yardlet。";
+"This version of Codex doesn't know what Yardlet asked for. Update Codex in Settings › CLI Updates." = "此版本的 Codex 不支持 Yardlet 的请求。请在设置 › CLI 更新中更新 Codex。";
 "Version %@" = "版本 %@";
 "Version %@ · newer than any version verified with Yardlet" = "版本 %@ · 高于 Yardlet 已验证的所有版本";
 "Version %@ · below the supported minimum %@" = "版本 %@ · 低于支持的最低版本 %@";
@@ -2233,6 +2234,7 @@
 "Yardlet has no check for this CLI" = "Yardlet 没有针对此 CLI 的检查";
 "%@ is a batch file. Yardlet starts a batch file only when it is npm's launcher for a Node.js program." = "%@ 是批处理文件。仅当批处理文件是 Node.js 程序的 npm 启动器时，Yardlet 才会启动它。";
 "Node.js, which %@ runs on, was not found in Path." = "未在 Path 中找到 %@ 运行所需的 Node.js。";
+"The program that %@ starts is gone. Install it again with npm." = "%@ 要启动的程序已不存在。请用 npm 重新安装。";
 "Yardlet could not write its request" = "Yardlet 无法写入其请求";
 "--version failed: %@" = "--version 失败：%@";
 "initialize was refused" = "initialize 被拒绝";

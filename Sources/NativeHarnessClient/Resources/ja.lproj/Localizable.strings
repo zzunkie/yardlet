@@ -310,7 +310,8 @@
 "Unknown or already-resolved ACP permission request" = "不明または解決済みの ACP 権限リクエストです";
 "Unknown or already-resolved Pi RPC permission request" = "不明または解決済みの Pi RPC 権限リクエストです";
 "Unknown path" = "不明なパス";
-"Unsupported runtime version: %@" = "サポートされていないランタイムバージョンです: %@";
+"Yardlet doesn't work with this version: %@. Look for an update in Settings › CLI Updates, or update Yardlet." = "Yardlet で使えないバージョンです: %@。設定 › CLI アップデートで更新を確認するか、Yardlet を更新してください。";
+"This version of Codex doesn't know what Yardlet asked for. Update Codex in Settings › CLI Updates." = "このバージョンの Codex は Yardlet の要求に対応していません。設定 › CLI アップデートで Codex を更新してください。";
 "Version %@" = "バージョン %@";
 "Version %@ · newer than any version verified with Yardlet" = "バージョン %@ · Yardlet で動作確認済みのどのバージョンよりも新しいです";
 "Version %@ · below the supported minimum %@" = "バージョン %@ · サポート対象の最小バージョン %@ 未満です";
@@ -2233,6 +2234,7 @@
 "Yardlet has no check for this CLI" = "Yardlet にこの CLI のチェックがありません";
 "%@ is a batch file. Yardlet starts a batch file only when it is npm's launcher for a Node.js program." = "%@ はバッチファイルです。Yardlet がバッチファイルを起動するのは、Node.js プログラム用の npm ランチャーである場合のみです。";
 "Node.js, which %@ runs on, was not found in Path." = "%@ の実行に必要な Node.js が Path に見つかりませんでした。";
+"The program that %@ starts is gone. Install it again with npm." = "%@ が起動するプログラムが見つかりません。npm でもう一度インストールしてください。";
 "Yardlet could not write its request" = "Yardlet がリクエストを書き込めませんでした";
 "--version failed: %@" = "--version に失敗しました: %@";
 "initialize was refused" = "initialize が拒否されました";

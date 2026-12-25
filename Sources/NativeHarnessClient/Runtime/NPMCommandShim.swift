@@ -24,11 +24,13 @@ enum NPMCommandShim {
         let folder = executable.deletingLastPathComponent()
         let script = target.script.reduce(folder) { $0.appending(path: $1) }.standardizedFileURL
         var isDirectory: ObjCBool = false
-        guard script.pathComponents.contains(where: { $0.lowercased() == "node_modules" }),
-              fileManager.fileExists(atPath: script.path(percentEncoded: false), isDirectory: &isDirectory),
-              !isDirectory.boolValue else {
+        guard script.pathComponents.contains(where: { $0.lowercased() == "node_modules" }) else {
             throw NPMCommandShimError.notAShim(name)
         }
+        guard fileManager.fileExists(atPath: script.path(percentEncoded: false), isDirectory: &isDirectory) else {
+            throw NPMCommandShimError.programGone(name)
+        }
+        guard !isDirectory.boolValue else { throw NPMCommandShimError.notAShim(name) }
         if target.startsScriptItself {
             guard programs.program(at: script, fileManager: fileManager) == script else {
                 throw NPMCommandShimError.notAShim(name)
@@ -128,6 +130,7 @@ enum NPMCommandShim {
 enum NPMCommandShimError: LocalizedError, Equatable {
     case notAShim(String)
     case nodeNotFound(String)
+    case programGone(String)
 
     var errorDescription: String? {
         switch self {
@@ -135,6 +138,8 @@ enum NPMCommandShimError: LocalizedError, Equatable {
             return L10n.format("%@ is a batch file. Yardlet starts a batch file only when it is npm's launcher for a Node.js program.", name)
         case .nodeNotFound(let name):
             return L10n.format("Node.js, which %@ runs on, was not found in Path.", name)
+        case .programGone(let name):
+            return L10n.format("The program that %@ starts is gone. Install it again with npm.", name)
         }
     }
 }

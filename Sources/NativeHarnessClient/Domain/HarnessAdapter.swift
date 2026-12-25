@@ -126,7 +126,10 @@ extension HarnessAdapterError: LocalizedError {
                 url?.path(percentEncoded: false) ?? L10n.string("Unknown path")
             )
         case let .unsupportedRuntime(version):
-            return L10n.format("Unsupported runtime version: %@", version)
+            return L10n.format(
+                "Yardlet doesn't work with this version: %@. Look for an update in Settings › CLI Updates, or update Yardlet.",
+                version
+            )
         case let .capabilityUnavailable(message), let .invalidProviderEvent(message):
             return message
         case let .processExited(code, message):

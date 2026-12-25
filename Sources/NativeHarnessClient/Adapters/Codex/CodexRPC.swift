@@ -119,6 +119,9 @@ struct CodexRPCRequestFailure: LocalizedError, Equatable, Sendable {
     let payload: JSONValue
 
     var errorDescription: String? {
+        if CodexMessagePrediction.isUnimplemented(self) {
+            return L10n.string("This version of Codex doesn't know what Yardlet asked for. Update Codex in Settings › CLI Updates.")
+        }
         let message = (payload["message"]?.stringValue ?? payload.stringValue)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return message.flatMap { $0.isEmpty ? nil : $0 }

@@ -310,7 +310,8 @@
 "Unknown or already-resolved ACP permission request" = "알 수 없거나 이미 처리된 ACP 권한 요청입니다";
 "Unknown or already-resolved Pi RPC permission request" = "알 수 없거나 이미 처리된 Pi RPC 권한 요청입니다";
 "Unknown path" = "알 수 없는 경로";
-"Unsupported runtime version: %@" = "지원하지 않는 런타임 버전: %@";
+"Yardlet doesn't work with this version: %@. Look for an update in Settings › CLI Updates, or update Yardlet." = "Yardlet에서 쓸 수 없는 버전입니다: %@. 설정 › CLI 업데이트에서 새 버전을 찾거나 Yardlet을 업데이트하세요.";
+"This version of Codex doesn't know what Yardlet asked for. Update Codex in Settings › CLI Updates." = "이 버전의 Codex는 Yardlet의 요청을 처리하지 못합니다. 설정 › CLI 업데이트에서 Codex를 업데이트하세요.";
 "Version %@" = "버전 %@";
 "Version %@ · newer than any version verified with Yardlet" = "버전 %@ · Yardlet에서 검증한 버전보다 새로움";
 "Version %@ · below the supported minimum %@" = "버전 %@ · 지원 최소 버전 %@ 미만";
@@ -2233,6 +2234,7 @@
 "Yardlet has no check for this CLI" = "Yardlet에 이 CLI를 확인하는 방법이 없습니다";
 "%@ is a batch file. Yardlet starts a batch file only when it is npm's launcher for a Node.js program." = "%@은(는) 배치 파일입니다. Yardlet은 npm이 Node.js 프로그램을 실행하려고 만든 배치 파일만 실행합니다.";
 "Node.js, which %@ runs on, was not found in Path." = "%@을(를) 실행할 Node.js를 Path에서 찾지 못했습니다.";
+"The program that %@ starts is gone. Install it again with npm." = "%@이(가) 실행하는 프로그램이 없습니다. npm으로 다시 설치하세요.";
 "Yardlet could not write its request" = "Yardlet이 요청을 만들 수 없습니다";
 "--version failed: %@" = "--version 실패: %@";
 "initialize was refused" = "initialize가 거절되었습니다";
