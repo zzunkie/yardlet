@@ -43,11 +43,13 @@ struct WindowsRemoteCheck {
 
     let port: UInt16
     let identity: any RemoteIdentityStoring
+    let takesLinks: Bool
 
     init?(_ environment: [String: String], isInBackground: Bool = QABackground.isOn) {
         guard isInBackground, let file = environment["YARDLET_REMOTE_QA_IDENTITY"], !file.isEmpty,
               let port = environment["YARDLET_REMOTE_QA_PORT"].flatMap(UInt16.init), port != 0 else { return nil }
         self.port = port
+        takesLinks = environment["YARDLET_REMOTE_QA_LINKS"] == "1"
         identity = IdentityFile(file: URL(filePath: file))
     }
 
@@ -108,7 +110,7 @@ extension RemoteControlService {
             accountToken = RemoteMemorySecret()
         }
         #endif
-        return RemoteControlService(
+        let service = RemoteControlService(
             bridge: AppModelRemoteBridge(
                 model: model, makePreview: WindowsImagePreviews.make,
                 browser: RemoteTabBridge.Environment(
@@ -120,5 +122,9 @@ extension RemoteControlService {
             accountToken: accountToken,
             openInBrowser: { WindowsBrowser.open($0) },
             appVersion: PrivateFeedbackContext.installedVersion ?? "dev")
+        #if DEBUG
+        if WindowsRemoteCheck.current?.takesLinks == true { Task { await service.server.setAcceptsLinks(true) } }
+        #endif
+        return service
     }
 }

@@ -2,6 +2,7 @@ import Foundation
 import Observation
 import UWP
 import WinUI
+import YardletRemote
 
 @MainActor
 final class WindowNotices {
@@ -12,12 +13,14 @@ final class WindowNotices {
     private let drafts: NoticeLine
     private let worktree: NoticeLine
     private let cliUpdate: NoticeLine
+    private let link: NoticeLine
 
     private struct Words: Equatable {
         var error: String?
         var drafts: String?
         var worktree: String?
         var cliUpdate: String?
+        var link: String?
     }
 
     init(model: AppModel, log: QAEventLog) {
@@ -29,7 +32,10 @@ final class WindowNotices {
         })
         worktree = NoticeLine(glyph: "\u{E946}", end: .close { model.dismissWorktreeNotice() })
         cliUpdate = NoticeLine(glyph: "\u{E7A7}", end: .close { model.cliUpdates?.dismissNotice() })
-        for line in [worktree, cliUpdate, error, drafts] { view.children.append(line.view) }
+        link = NoticeLine(glyph: "\u{E8EA}", mark: ComposerParts.orange, words: WindowsTheme.text, end: .open {
+            model.remoteControl?.openSettings?()
+        })
+        for line in [worktree, cliUpdate, link, error, drafts] { view.children.append(line.view) }
         follow()
     }
 
@@ -41,6 +47,7 @@ final class WindowNotices {
         show(words.drafts, in: drafts, as: "drafts")
         show(words.worktree, in: worktree, as: "worktree")
         show(words.cliUpdate, in: cliUpdate, as: "cli update")
+        if link.show(words.link), words.link != nil { log.write("window notice, link request") }
     }
 
     private func read() -> Words {
@@ -50,7 +57,13 @@ final class WindowNotices {
                       ? "Drafts could not be restored. Copy your current input before closing."
                       : "Drafts could not be saved. Copy your input before closing.")
               },
-              worktree: model.worktreeNotice, cliUpdate: model.cliUpdates?.notice?.message)
+              worktree: model.worktreeNotice, cliUpdate: model.cliUpdates?.notice?.message,
+              link: model.remoteControl.flatMap { $0.isEnabled ? $0.linkRequest : nil }.map(Self.words(for:)))
+    }
+
+    static func words(for request: RemoteLinkRequest) -> String {
+        let title = L10n.format("%@ wants to connect to this computer", request.name)
+        return "\(title) · \(request.spacedCode) · \(L10n.string("Allow it if the phone shows the same number."))"
     }
 
     private func show(_ message: String?, in line: NoticeLine, as name: String) {
@@ -65,6 +78,7 @@ private final class NoticeLine {
         case none
         case close(@MainActor () -> Void)
         case retry(@MainActor () -> Void)
+        case open(@MainActor () -> Void)
     }
 
     let view = Border()
@@ -116,6 +130,8 @@ private final class NoticeLine {
             return close
         case let .retry(action):
             return SettingsGroup.button(L10n.string("Retry")) { action() }
+        case let .open(action):
+            return SettingsGroup.button(L10n.string("Open")) { action() }
         }
     }
 }

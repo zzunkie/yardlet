@@ -50,6 +50,9 @@ final class WindowsRemotePairingTests: XCTestCase {
         XCTAssertEqual(notice.title, L10n.format("%@ wants to connect to this computer", "Pixel"))
         XCTAssertTrue(notice.body.hasPrefix("482 913\n"))
         XCTAssertTrue(notice.showsWhileActive)
+        let line = WindowNotices.words(for: request)
+        XCTAssertTrue(line.hasPrefix(notice.title))
+        XCTAssertTrue(line.contains("482 913"))
         let clicked = try XCTUnwrap(SystemNotificationResponse(
             argument: SystemNotificationResponse(target: notice.target, action: .open).argument))
         XCTAssertTrue(clicked.target.opensRemoteSettings)
