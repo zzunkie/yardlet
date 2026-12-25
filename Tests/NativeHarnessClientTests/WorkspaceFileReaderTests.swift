@@ -454,6 +454,39 @@ final class WorkspaceFileReaderTests: XCTestCase {
         }
     }
 
+    func testAnEditAtARowsEdgeLaysOutTheRowBeforeItAgain() {
+        let unit = FoldedLines.rowUnits
+        let text = String(repeating: "x", count: 3 * unit + 500) + "\nnext\nlast\n"
+        let nextLine = 3 * unit + 501
+        for (offset, replacement) in [(unit, "z"), (2 * unit, "z"), (nextLine, "z"), (nextLine, "\n"), (unit + 500, "z")] {
+            let storage = FoldedLineContentStorage(), layout = NSTextLayoutManager()
+            let container = NSTextContainer(size: NSSize(width: 1e7, height: 1e7))
+            layout.textContainer = container
+            storage.addTextLayoutManager(layout)
+            storage.primaryTextLayoutManager = layout
+            let start = storage.documentRange.location
+            var held: [NSTextLayoutFragment] = []
+            autoreleasepool {
+                storage.textStorage?.setAttributedString(NSAttributedString(string: text))
+                _ = layout.enumerateTextLayoutFragments(from: start, options: [.ensuresLayout]) {
+                    held.append($0)
+                    return true
+                }
+            }
+            XCTAssertEqual(held.first?.state, .layoutAvailable)
+            autoreleasepool {
+                storage.performEditingTransaction {
+                    storage.textStorage?.replaceCharacters(in: NSRange(location: offset, length: 0), with: replacement)
+                }
+            }
+            XCTAssertEqual(held.filter { $0.textElement == nil && $0.state == .layoutAvailable }.count, 0, "\(offset)")
+            _ = layout.enumerateTextLayoutFragments(from: start, options: [.ensuresLayout]) { fragment in
+                XCTAssertNotNil(fragment.textElement, "\(offset)")
+                return true
+            }
+        }
+    }
+
     func testRowsAreEnumeratedInTheOrderTheSystemStorageEnumeratesParagraphs() throws {
         func starts(in storage: NSTextContentStorage, from offset: Int, options: NSTextContentManager.EnumerationOptions) -> [Int] {
             let start = storage.documentRange.location

@@ -79,15 +79,22 @@ final class FoldedLineContentStorage: NSTextContentStorage {
                 : NSIntersectionRange(row, invalidatedCharRange).length > 0
         }
         for start in dropped.keys { elements[start] = nil }
-        super.processEditing(for: textStorage, edited: editMask, range: newCharRange, changeInLength: delta,
-                             invalidatedRange: invalidatedCharRange)
-        guard changesText else { return }
-        let editEnd = NSMaxRange(newCharRange) - delta
-        let movedEnd = dropped.filter { $0.key >= editEnd }.map { $0.key + $0.value.attributedString.length + delta }.max()
-        let start = documentRange.location
-        guard let movedEnd, let from = location(start, offsetBy: newCharRange.location),
-              let to = location(start, offsetBy: movedEnd), let range = NSTextRange(location: from, end: to) else { return }
-        for layout in textLayoutManagers { layout.invalidateLayout(for: range) }
+        withExtendedLifetime(dropped) {
+            super.processEditing(for: textStorage, edited: editMask, range: newCharRange, changeInLength: delta,
+                                 invalidatedRange: invalidatedCharRange)
+            guard changesText, !dropped.isEmpty else { return }
+            let editEnd = NSMaxRange(newCharRange) - delta
+            var lower = newCharRange.location, upper = NSMaxRange(newCharRange)
+            for (offset, element) in dropped {
+                let end = offset + element.attributedString.length
+                lower = min(lower, offset)
+                upper = max(upper, end >= editEnd ? end + delta : min(end, newCharRange.location))
+            }
+            let start = documentRange.location
+            guard lower < upper, let from = location(start, offsetBy: lower), let to = location(start, offsetBy: upper),
+                  let range = NSTextRange(location: from, end: to) else { return }
+            for layout in textLayoutManagers { layout.invalidateLayout(for: range) }
+        }
     }
 
     func row(at offset: Int) -> Row? {
