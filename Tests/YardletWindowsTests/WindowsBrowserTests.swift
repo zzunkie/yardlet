@@ -53,6 +53,18 @@ final class WindowsBrowserTests: XCTestCase {
         }
     }
 
+    func testAFileOfAnotherComputerIsKnownByItsShare() {
+        XCTAssertEqual(WebPageRules.share(of: "file://Server/Docs/a.html"), "server/docs")
+        XCTAssertEqual(WebPageRules.share(of: "FILE:////server/docs/b/c.png"), "server/docs")
+        XCTAssertNotEqual(WebPageRules.share(of: "file://server/other/a.html"), "server/docs")
+        for address in ["file:///C:/a.html", "file://localhost/C:/a.html", "https://server/docs/a.html", "about:blank"] {
+            XCTAssertNil(WebPageRules.share(of: address), address)
+        }
+        XCTAssertEqual(WebPageRules.navigatedAddress("Page.navigate", params: #"{"url":"file://server/docs/a.html"}"#),
+                       "file://server/docs/a.html")
+        XCTAssertNil(WebPageRules.navigatedAddress("Runtime.evaluate", params: #"{"url":"file://server/docs/a.html"}"#))
+    }
+
     func testProfileNamesAreOnesWebViewTakes() {
         let id = UUID().uuidString
         let names = [nil, BrowserTabProfile(key: id, kind: .named), BrowserTabProfile(key: id, kind: .ephemeral), BrowserTabProfile(key: id)]

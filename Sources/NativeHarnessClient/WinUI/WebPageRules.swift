@@ -37,6 +37,19 @@ enum WebPageRules {
         return scheme.count >= 2 && !refusedSchemes.contains(scheme) ? .app : .refused
     }
 
+    static func share(of address: String) -> String? {
+        guard BrowserURLPolicy.scheme(of: address) == "file" else { return nil }
+        guard let url = URL(string: address) else { return address }
+        let path = PathRules.windows.path(of: url)
+        guard PathRules.windows.isNetworkOrDevice(path) else { return nil }
+        return PathRules.windows.names(path).filter { !$0.isEmpty }.prefix(2).joined(separator: "/").lowercased()
+    }
+
+    static func navigatedAddress(_ method: String, params: String) -> String? {
+        guard method == "Page.navigate" else { return nil }
+        return (try? JSONDecoder().decode(JSONValue.self, from: Data(params.utf8)))?["url"]?.stringValue
+    }
+
     static let oldestRuntimeBuild = 3719
 
     static func isRecentEnough(runtime version: String) -> Bool {

@@ -446,7 +446,9 @@ final class BrowserPanel {
         case .loadEnd(_, let url, let status):
             if status > 0 || errorAddress.map({ !BrowserURLPolicy.sameAddress(url, $0) }) ?? false { clearError() }
         case .navigationBlocked(_, let url):
-            showNotice(L10n.format("Blocked %@: only http, https, file, about and data addresses open here.", url))
+            showNotice(WebPageRules.share(of: url) == nil
+                ? L10n.format("Blocked %@: only http, https, file, about and data addresses open here.", url)
+                : L10n.format("Blocked %@: a page can't open another computer's files by itself. Enter the address to open it.", url))
         case .pageCrashed:
             statusText = nil
             clearError()

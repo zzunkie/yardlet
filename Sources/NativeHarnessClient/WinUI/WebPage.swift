@@ -49,6 +49,7 @@ final class WebPage {
     private var appNavigation: (id: UInt64, address: String, gesture: Bool)?
     private var isErrorPage = false
     private var heldAddress: String?
+    private var openedShares: Set<String> = []
     private var isLoading = false
     private var toldLoading: (loading: Bool, back: Bool, forward: Bool)?
 
@@ -119,6 +120,16 @@ final class WebPage {
             return BrowserViewport(width: parkedSize.width, height: parkedSize.height, scale: scale)
         }
         return BrowserViewport(width: view.actualWidth, height: view.actualHeight, scale: scale)
+    }
+
+    func takeShares(of opener: WebPage) { openedShares = opener.openedShares }
+
+    private func noteOpened(_ address: String) {
+        if let share = WebPageRules.share(of: address) { openedShares.insert(share) }
+    }
+
+    private func reachesOtherShare(_ address: String) -> Bool {
+        WebPageRules.share(of: address).map { !openedShares.contains($0) } ?? false
     }
 
     func park(in grid: Grid) {
@@ -296,6 +307,14 @@ final class WebPage {
         _ = try page.add_NavigationStarting { [weak self] _, args in
             if let args { self?.navigationStarting(args) }
         }
+        try core.addWebResourceRequestedFilter("file://*", .all, .all)
+        _ = try page.add_WebResourceRequested { [weak self] _, args in
+            guard let self, let args, let address = args.request?.uri else { return }
+            let isKept = self.reachesOtherShare(address)
+            QAEventLog.shared.write("browser: \(isKept ? "kept a page from another computer's file" : "a page read a file"), "
+                + "kind \(args.resourceContext.rawValue)")
+            if isKept { args.response = try? environment.createWebResourceResponse(nil, 403, "Blocked", "") }
+        }
         _ = try page.add_SourceChanged { [weak self] _, args in
             if let args { self?.sourceChanged(args) }
         }
@@ -348,6 +367,7 @@ extension WebPage {
     private func navigate(_ core: CoreWebView2, to address: String) {
         guard BrowserURLPolicy.isAllowed(address) else { return tell(.navigationBlocked(tab: tab, url: address)) }
         dismissDialog()
+        noteOpened(address)
         do {
             try core.navigate(address)
         } catch {
@@ -383,9 +403,13 @@ extension WebPage {
         if hidden { tell(.hidden(tab: tab)) }
     }
 
+    private func destination(of address: String) -> WebPageRules.Destination {
+        reachesOtherShare(address) ? .refused : WebPageRules.destination(of: address)
+    }
+
     private func navigationStarting(_ args: CoreWebView2NavigationStartingEventArgs) {
         let address = args.uri
-        switch WebPageRules.destination(of: address) {
+        switch destination(of: address) {
         case .page:
             navigation = args.navigationId
             navigationAddress = address
@@ -481,7 +505,7 @@ extension WebPage {
 
     private func newWindowRequested(_ args: CoreWebView2NewWindowRequestedEventArgs) {
         let address = args.uri
-        switch WebPageRules.destination(of: address) {
+        switch destination(of: address) {
         case .app:
             args.handled = true
             askForApp(address, origin: args.originalSourceFrameInfo?.source ?? self.address, gesture: args.isUserInitiated)
@@ -744,6 +768,7 @@ extension WebPage {
     private func devTools(_ core: CoreWebView2, _ message: String) {
         guard let request = WebPageRules.devToolsRequest(message) else { return }
         noteEmulation(request.method, session: request.session)
+        if let address = WebPageRules.navigatedAddress(request.method, params: request.params) { noteOpened(address) }
         if request.method == "Page.captureScreenshot" { watch?.willCapture() }
         do {
             let answer = if let session = request.session {

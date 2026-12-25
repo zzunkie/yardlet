@@ -249,6 +249,7 @@ extension WebPageHost: WebPageOwner {
                 try? deferral?.complete()
             }
             page.openedFor = (opener.tab, address)
+            page.takeShares(of: opener)
             received(.popupOpened(tab: popup, opener: opener.tab, url: address, background: background))
             guard pages[popup] === page, await make(page), pages[popup] === page, let core = page.core else { return }
             do {

@@ -1315,6 +1315,7 @@
 "WebView2 gave no page" = "WebView2 がページを作成できませんでした";
 "Windows error %lld" = "Windows エラー %lld";
 "Blocked %@: only http, https, file, about and data addresses open here." = "%@ をブロックしました: ここでは http、https、file、about、data のアドレスのみ開けます。";
+"Blocked %@: a page can't open another computer's files by itself. Enter the address to open it." = "%@ をブロックしました: ページがほかのコンピュータのファイルを自動的に開くことはできません。開くにはアドレスを入力してください。";
 "The page tried to put the filled password in its address. Yardlet stopped it, so the page did not move." = "ページが入力されたパスワードをアドレスに含めようとしました。Yardlet が阻止したため、ページは移動しませんでした。";
 "Crashed" = "クラッシュしました";
 "This page crashed" = "このページはクラッシュしました";
