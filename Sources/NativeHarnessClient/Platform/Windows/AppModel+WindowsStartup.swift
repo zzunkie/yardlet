@@ -51,8 +51,9 @@ extension AppModel {
         composerDrafts.persistNow()
         taskWorkspaces.persistNow()
         splitWindows.persistNow()
-        StateFileWriter.shared.flush()
-        sessionTools.keptRunWriter.flush()
+        transcriptSnapshots.flush()
+        StateFileWriter.shared.finish()
+        sessionTools.keptRunWriter.finish()
         preferences.synchronize()
     }
 }
