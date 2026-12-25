@@ -53,6 +53,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private var phase = Phase.idle
     private var goesDirect = false
     private var isProxyDecided = false
+    private var proxyWantsSignIn = false
     private var connection: HINTERNET?
     private var request: HINTERNET?
     private var socket: HINTERNET?
@@ -180,7 +181,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
         else { return failed(http.describe(GetLastError()), http) }
         queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
             guard let self, self.phase == .connecting else { return }
-            self.finish("The server did not answer in time")
+            self.giveUp("The server did not answer in time")
         }
         guard usesProxy else { return }
         queue.asyncAfter(deadline: .now() + Self.detectionLimit(within: timeout)) { [weak self] in
@@ -192,11 +193,19 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     static func detectionLimit(within timeout: TimeInterval) -> TimeInterval { min(timeout / 3, 5) }
 
     private func failed(_ description: String, _ http: WinHTTP) {
-        guard phase == .connecting, !goesDirect, Address(url)?.followsProxy == true else { return finish(description) }
+        guard phase == .connecting, !goesDirect, Address(url)?.followsProxy == true else { return giveUp(description) }
         goesDirect = true
         for handle in [request, connection].compactMap({ $0 }) { _ = http.close(handle) }
         (request, connection) = (nil, nil)
         connect()
+    }
+
+    private func giveUp(_ description: String) {
+        finish(Self.ending(description, proxyWantsSignIn: proxyWantsSignIn))
+    }
+
+    static func ending(_ description: String, proxyWantsSignIn: Bool) -> String {
+        proxyWantsSignIn ? RemoteRelayClient.proxyWantsSignIn : description
     }
 
     fileprivate func post(_ event: Event, from handle: UInt) {
@@ -239,6 +248,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
         }
         guard status == 101 else {
             let answer = "The server answered \(status) rather than switching to a WebSocket"
+            if status == WinHTTP.proxyWantsSignIn { proxyWantsSignIn = true }
             return status == WinHTTP.proxyWantsSignIn || http.isProxysAnswer(request) ? failed(answer, http) : finish(answer)
         }
         let selected = http.header("Sec-WebSocket-Protocol", of: request)

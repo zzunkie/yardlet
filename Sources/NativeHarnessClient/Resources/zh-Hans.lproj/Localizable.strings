@@ -2062,6 +2062,7 @@
 "Yardlet server" = "Yardlet 服务器";
 "Connecting to the Yardlet server…" = "正在连接到 Yardlet 服务器…";
 "Can't reach the Yardlet server" = "无法连接到 Yardlet 服务器";
+"The network's proxy wants a sign-in, which Yardlet can't give." = "网络代理要求登录，而 Yardlet 无法登录代理。";
 "Scan this code with Yardlet on your phone." = "请使用手机上的 Yardlet 扫描此二维码。";
 "Get the Android app" = "获取 Android 应用";
 "Works once for 5 minutes · %@ left" = "单次有效，有效期 5 分钟 · 剩余 %@";

@@ -137,7 +137,8 @@ ended, so Yardlet did that whenever the phone remote was on. The WinHTTP one tak
 (`WindowsWebSocketTests`). It follows no redirect and keeps no cookies. An encrypted address on the internet goes the way
 Windows' proxy settings name (`WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY`); this computer, the local network, a tailnet and every
 `ws://` address are reached directly. When the proxy can't be reached, asks for a sign-in or refuses, the socket tries once
-without it. It does so too when Windows hasn't found out within a third of the time it has, at most 5 seconds, which proxy
+without it. A proxy that asked for a sign-in is named when that fails too (`ProxySignIn`).
+It does so too when Windows hasn't found out within a third of the time it has, at most 5 seconds, which proxy
 to use: a silent configuration script keeps WinHTTP waiting for 32 seconds. That search is Windows' own, goes on after
 the socket gave up, and its answer is kept for the next one. WinHTTP calls back on its own
 threads, where the socket only copies what it was told onto its queue; each open handle holds the socket until WinHTTP

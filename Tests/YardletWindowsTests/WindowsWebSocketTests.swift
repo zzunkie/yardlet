@@ -143,6 +143,11 @@ final class WindowsWebSocketTests: XCTestCase {
         }
     }
 
+    func testAProxyThatWantsASignInIsNamedWhenTheDirectWayFailsToo() {
+        XCTAssertEqual(RemoteClientWebSocket.ending("Not reached", proxyWantsSignIn: true), RemoteRelayClient.proxyWantsSignIn)
+        XCTAssertEqual(RemoteClientWebSocket.ending("Not reached", proxyWantsSignIn: false), "Not reached")
+    }
+
     func testASlowSearchForAProxyLeavesTimeForTheDirectWay() {
         for timeout in [RemoteHostConnection.Timing().relayTimeout, RemoteRelayClient.silenceLimit, 60] {
             let limit = RemoteClientWebSocket.detectionLimit(within: timeout)

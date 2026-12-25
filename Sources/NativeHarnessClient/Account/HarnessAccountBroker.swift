@@ -489,7 +489,8 @@ actor HarnessAccountBroker {
         } else if state == .signedIn {
             detail = ProviderSignIn.signedInDetail(descriptor.id)
         } else {
-            detail = L10n.string("Account status could not be confirmed.")
+            detail = ProxySignIn.isWanted(result.output) ? ProxySignIn.words
+                : L10n.string("Account status could not be confirmed.")
         }
         var claudeIdentity = descriptor.id == .claudeCode && state == .signedIn
             ? Self.claudeAccountIdentity(from: result.output)
@@ -856,6 +857,7 @@ actor HarnessAccountBroker {
         }) {
             return .signedIn
         }
+        guard !ProxySignIn.isWanted(normalized) else { return .unknown }
         let signedOutMarkers = [
             "not logged in", "not authenticated", "authentication required",
             "please sign in", "please log in", "no auth credentials",

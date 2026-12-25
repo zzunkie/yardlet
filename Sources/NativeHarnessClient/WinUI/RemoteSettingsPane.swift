@@ -610,7 +610,9 @@ final class RemoteSettingsPane {
         switch reach.relay {
         case .connected?: parts.append(L10n.string("Yardlet server"))
         case .connecting?: parts.append(L10n.string("Connecting to the Yardlet server…"))
-        case .failed?: parts.append(L10n.string("Can't reach the Yardlet server"))
+        case let .failed(reason)?:
+            parts.append(L10n.string("Can't reach the Yardlet server"))
+            if reason == RemoteRelayClient.proxyWantsSignIn { parts.append(ProxySignIn.words) }
         case .off?, nil: break
         }
         if let failure = reach.directFailure { parts.append(L10n.format("Can't listen for connections: %@", failure)) }

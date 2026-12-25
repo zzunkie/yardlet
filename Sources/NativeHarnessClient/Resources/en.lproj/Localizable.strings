@@ -2145,6 +2145,7 @@
 "Yardlet server" = "Yardlet server";
 "Connecting to the Yardlet server…" = "Connecting to the Yardlet server…";
 "Can't reach the Yardlet server" = "Can't reach the Yardlet server";
+"The network's proxy wants a sign-in, which Yardlet can't give." = "The network's proxy wants a sign-in, which Yardlet can't give.";
 "Scan this code with Yardlet on your phone." = "Scan this code with Yardlet on your phone.";
 "Get the Android app" = "Get the Android app";
 "Works once for 5 minutes · %@ left" = "Works once for 5 minutes · %@ left";

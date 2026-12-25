@@ -1,4 +1,5 @@
 import Foundation
+import FoundationNetworking
 import XCTest
 @testable import NativeHarnessClient
 
@@ -11,6 +12,22 @@ final class WindowsTaskErrorTests: XCTestCase {
         XCTAssertTrue(SignInRow.isOffered(for: ProviderSignIn.prompt, harness: .codex))
         XCTAssertFalse(SignInRow.isOffered(for: unpaid, harness: .claudeCode))
         XCTAssertFalse(SignInRow.isOffered(for: "The connection was lost.", harness: .codex))
+    }
+
+    func testAProxyThatWantsASignInIsNoSignedOutAccount() {
+        let refused = "Failed to authenticate. API Error: 407 Proxy Authentication Required"
+        XCTAssertFalse(SignInRow.isOffered(for: refused, harness: .claudeCode))
+        let answer = AccountCommandResult(exitCode: 1, output: "error: 407 Proxy Authentication Required")
+        XCTAssertEqual(HarnessAccountBroker.commandAccountState(for: .kiroCLI, result: answer), .unknown)
+        let signedOut = AccountCommandResult(exitCode: 1, output: "Authentication required")
+        XCTAssertEqual(HarnessAccountBroker.commandAccountState(for: .kiroCLI, result: signedOut), .signedOut)
+        for message in ["CONNECT tunnel failed, response 407", "Received HTTP code 407 from proxy after CONNECT"] {
+            let error = URLError(.cannotConnectToHost, userInfo: [NSLocalizedDescriptionKey: message])
+            XCTAssertEqual(ProxySignIn.named(error).localizedDescription, ProxySignIn.words, message)
+            XCTAssertEqual((ProxySignIn.named(error) as? URLError)?.code, .cannotConnectToHost)
+        }
+        let lost = URLError(.networkConnectionLost, userInfo: [NSLocalizedDescriptionKey: "Connection reset"])
+        XCTAssertEqual(ProxySignIn.named(lost).localizedDescription, "Connection reset")
     }
 
     func testAnErrorAboutPaymentLinksItsBillingPage() {

@@ -60,7 +60,7 @@ private final class BoundedConnectorResponse: NSObject, URLSessionDataDelegate, 
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
         if let error {
-            completion.finish(throwing: error)
+            completion.finish(throwing: ProxySignIn.named(error))
         } else if let response = task.response as? HTTPURLResponse {
             completion.yield((body, response))
             completion.finish()

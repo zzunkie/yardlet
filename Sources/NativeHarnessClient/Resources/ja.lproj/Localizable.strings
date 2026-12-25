@@ -2062,6 +2062,7 @@
 "Yardlet server" = "Yardlet サーバー";
 "Connecting to the Yardlet server…" = "Yardlet サーバーに接続中…";
 "Can't reach the Yardlet server" = "Yardlet サーバーに到達できません";
+"The network's proxy wants a sign-in, which Yardlet can't give." = "ネットワークのプロキシがサインインを求めています。Yardlet はプロキシにサインインできません。";
 "Scan this code with Yardlet on your phone." = "スマートフォンの Yardlet でこのコードをスキャンしてください。";
 "Get the Android app" = "Android アプリを入手";
 "Works once for 5 minutes · %@ left" = "5分間・1回限り有効 · 残り %@";
