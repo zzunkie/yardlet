@@ -39,7 +39,10 @@ final class WindowsAgentToolService {
         broker.codeModeSetting = { .off }
         broker.showsWidgets = AppBrowser.isAvailable
         broker.renderWidget = { await WidgetSnapshot.render($0) }
-        connectors = ConnectorCenter(environment: Self.connectorEnvironment())
+        let connectorEnvironment = Self.connectorEnvironment()
+        connectors = ConnectorCenter(environment: connectorEnvironment)
+        let programFolders = connectorEnvironment.programFolders
+        Task.detached(priority: .utility) { await ConnectorPrograms.removeLeftFolders(in: programFolders) }
         broker.connectors = connectors
         connectors.onToolsChanged = { [weak broker, weak connectors] in
             if let connectors {

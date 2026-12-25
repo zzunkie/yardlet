@@ -140,11 +140,24 @@ enum ConnectorPrograms {
 
     static func removeFolder(_ folder: URL, attempts: Int = 12, wait: Duration = .milliseconds(500)) async {
         let path = folder.path(percentEncoded: false)
+        let mark = folder.deletingLastPathComponent()
+            .appending(path: folder.lastPathComponent + "." + removedMark, directoryHint: .notDirectory)
+        if FileManager.default.fileExists(atPath: path) { try? Data().write(to: mark) }
         for attempt in 0..<attempts where FileManager.default.fileExists(atPath: path) {
             if attempt > 0 { try? await Task.sleep(for: wait) }
             try? FileManager.default.removeItem(at: folder)
         }
+        if !FileManager.default.fileExists(atPath: path) { try? FileManager.default.removeItem(at: mark) }
     }
+
+    static func removeLeftFolders(in folders: URL) async {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folders, includingPropertiesForKeys: nil)) ?? []
+        for mark in files where mark.pathExtension == removedMark {
+            await removeFolder(mark.deletingPathExtension(), attempts: 1)
+        }
+    }
+
+    private static let removedMark = "removed"
 
     static func environment(executable: URL, folder: URL, values: [String: String],
                             base: [String: String] = RuntimeProcessEnvironment.app, home: URL,

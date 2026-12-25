@@ -2,6 +2,7 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+import WinSDK
 import XCTest
 @testable import NativeHarnessClient
 
@@ -61,7 +62,7 @@ final class WindowsConnectorProgramTests: XCTestCase {
     private var root: URL!
 
     override func setUp() async throws {
-        root = FileManager.default.temporaryDirectory.appending(path: "yardlet programs \(UUID().uuidString)")
+        root = FileManager.default.temporaryDirectory.appending(path: "yardlet programs \(Foundation.UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
     }
 
@@ -215,6 +216,26 @@ final class WindowsConnectorProgramTests: XCTestCase {
         }
     }
 
+    func testAProgramsFolderThatCouldNotGoIsRemovedAtALaterStart() async throws {
+        try write("open", "programs/removed one/npm/held.txt")
+        try write("kept", "programs/kept/npm/notes.txt")
+        let folders = try XCTUnwrap(root).appending(path: "programs", directoryHint: .isDirectory)
+        let folder = folders.appending(path: "removed one", directoryHint: .isDirectory)
+        func names() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: folders.nativePath).sorted() }
+
+        let held = folder.appending(path: "npm/held.txt").nativePath.withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ), nil, DWORD(OPEN_EXISTING), 0, nil)
+        }
+        XCTAssertNotEqual(held, INVALID_HANDLE_VALUE)
+        await ConnectorPrograms.removeFolder(folder, attempts: 2, wait: .milliseconds(10))
+        await ConnectorPrograms.removeLeftFolders(in: folders)
+        XCTAssertEqual(try names(), ["kept", "removed one", "removed one.removed"])
+
+        CloseHandle(held)
+        await ConnectorPrograms.removeLeftFolders(in: folders)
+        XCTAssertEqual(try names(), ["kept"])
+    }
+
     func testAConnectedProgramWithoutAPackageIsNotOfferedAgain() throws {
         func server(_ name: String, _ script: String) throws -> NativeMCPServer {
             let entry = JSONValue.object(["command": .string(#"C:\Program Files\nodejs\node.exe"#),
@@ -232,7 +253,7 @@ final class WindowsConnectorProgramTests: XCTestCase {
         let draft = ConnectorProgramDraft.imported(name: "notes", place: "Claude Code", launch: launch)
         let program = draft.plan(draft.initialValues).program
         XCTAssertNil(program.key)
-        let id = UUID()
+        let id = Foundation.UUID()
         let record = ConnectorRecord(id: id, name: draft.name, slug: "notes",
                                      serverURL: try XCTUnwrap(URL(string: "yardlet-program:\(id.uuidString)")),
                                      authorization: .none, program: program)
