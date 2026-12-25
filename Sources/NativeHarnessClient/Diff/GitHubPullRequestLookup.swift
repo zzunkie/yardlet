@@ -74,8 +74,8 @@ struct LocalGitHubCLI: GitHubCLIRunning {
         guard let executableURL else { throw GitHubCLIFailure.missing }
         return try await Task.detached(priority: .utility) {
             let process = Process()
-            let output = Pipe()
-            let error = Pipe()
+            let output = Pipe.childOutput()
+            let error = Pipe.childOutput()
             process.executableURL = executableURL
             process.arguments = arguments
             process.currentDirectoryURL = Self.startFolder(for: directory)

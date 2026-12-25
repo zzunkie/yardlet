@@ -147,8 +147,8 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         }
 
         let process = Process()
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
+        let stdoutPipe = Pipe.childOutput()
+        let stderrPipe = Pipe.childOutput()
         let providerSessionID = handles[session.localSessionID]?.providerSessionID
             ?? session.providerSessionID
         process.executableURL = executableURL
@@ -505,7 +505,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
     private func createCursorChat(in workspaceURL: URL) async throws -> String {
         await LoginShellPath.ready()
         let process = Process()
-        let pipe = Pipe()
+        let pipe = Pipe.childOutput()
         process.executableURL = executableURL
         process.currentDirectoryURL = workspaceURL.standardizedFileURL
         process.arguments = ["create-chat"]
@@ -688,8 +688,8 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         _ executableURL: URL, _ arguments: [String], workspaceURL: URL, environment: [String: String] = [:]
     ) throws -> CatalogOutput {
         let process = Process()
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
+        let outputPipe = Pipe.childOutput()
+        let errorPipe = Pipe.childOutput()
         process.executableURL = executableURL
         process.currentDirectoryURL = workspaceURL.standardizedFileURL
         process.arguments = arguments

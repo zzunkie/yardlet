@@ -18,8 +18,8 @@ enum ClaudeTitleRequest {
 
             let process = Process()
             let input = Pipe.childInput()
-            let output = Pipe()
-            let errors = Pipe()
+            let output = Pipe.childOutput()
+            let errors = Pipe.childOutput()
             process.executableURL = executableURL
             process.arguments = arguments(model: model)
             process.currentDirectoryURL = folder

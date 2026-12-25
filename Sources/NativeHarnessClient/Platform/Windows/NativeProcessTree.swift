@@ -13,7 +13,7 @@ enum NativeProcessTree {
             process.arguments = launch.arguments
         }
         process.arguments = process.arguments.map(WindowsCommandLine.keepingEmptyValues)
-        try process.run()
+        try process.runChild()
         ProcessJobs.shared.contain(process.processIdentifier)
     }
 

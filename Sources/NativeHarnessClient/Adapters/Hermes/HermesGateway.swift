@@ -85,7 +85,7 @@ struct HermesGatewayCLIAttach: HermesGatewayAttaching {
 enum HermesCLIRun {
     private final class Running: @unchecked Sendable {
         let process = Process()
-        let output = Pipe()
+        let output = Pipe.childOutput()
         private let lock = NSLock()
         private let ended = DispatchSemaphore(value: 0)
         private var data = Data()
@@ -104,7 +104,7 @@ enum HermesCLIRun {
             }
             let started = lock.withLock {
                 guard !stopped else { return false }
-                do { try process.run() } catch { return false }
+                do { try process.runChild() } catch { return false }
                 return true
             }
             if !started { output.fileHandleForReading.readabilityHandler = nil }

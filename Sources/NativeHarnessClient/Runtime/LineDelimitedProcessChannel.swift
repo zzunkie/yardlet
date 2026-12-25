@@ -25,8 +25,8 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
     init(_ launch: Launch, stderrLimit: Int, lineLimit: Int? = nil, drainGrace: Duration = .seconds(1)) throws {
         let process = Process()
         let stdinPipe = Pipe.childInput()
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
+        let stdoutPipe = Pipe.childOutput()
+        let stderrPipe = Pipe.childOutput()
         process.executableURL = launch.executableURL
         process.arguments = launch.arguments
         if let directory = launch.currentDirectoryURL { process.currentDirectoryURL = directory }

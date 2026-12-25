@@ -67,7 +67,7 @@ extension HarnessRuntimeCompatibility {
 enum HarnessRuntimeVersionProbe {
     static func output(executableURL: URL, inheritsAppEnvironment: Bool = false) throws -> String {
         let process = Process()
-        let pipe = Pipe()
+        let pipe = Pipe.childOutput()
         process.executableURL = executableURL
         process.arguments = ["--version"]
         if !inheritsAppEnvironment {

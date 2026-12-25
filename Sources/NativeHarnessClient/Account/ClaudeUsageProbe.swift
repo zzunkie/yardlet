@@ -32,7 +32,7 @@ enum ClaudeUsageProbe {
 
             let process = Process()
             let input = Pipe.childInput()
-            let output = Pipe()
+            let output = Pipe.childOutput()
             process.executableURL = executableURL
             process.arguments = ["-p", "--input-format", "stream-json", "--output-format", "stream-json",
                                  "--verbose", "--strict-mcp-config"]

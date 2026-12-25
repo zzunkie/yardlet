@@ -215,7 +215,7 @@ final class AdbShellServer: ScrcpyServerProcess, @unchecked Sendable {
     private var kept = Data()
 
     init(adb: URL, arguments: [String]) throws {
-        let output = Pipe()
+        let output = Pipe.childOutput()
         process.executableURL = adb
         process.arguments = arguments
         process.standardInput = FileHandle.childNullDevice()

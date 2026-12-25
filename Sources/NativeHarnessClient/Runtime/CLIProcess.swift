@@ -11,8 +11,8 @@ enum CLIProcess {
         -> (exitCode: Int32, stdout: Data, stderr: String) {
         await Task.detached(priority: .utility) {
             let process = Process()
-            let output = Pipe()
-            let error = Pipe()
+            let output = Pipe.childOutput()
+            let error = Pipe.childOutput()
             process.executableURL = command.executable
             process.arguments = command.arguments
             let input = command.standardInput.map { _ in Pipe.childInput() }
@@ -72,7 +72,7 @@ enum CLIProcess {
 
             let process = Process()
             let input = Pipe.childInput()
-            let output = Pipe()
+            let output = Pipe.childOutput()
             process.executableURL = executable
             process.arguments = arguments
             process.currentDirectoryURL = folder

@@ -26,7 +26,7 @@ enum AccountCommandRunner {
         await LoginShellPath.ready()
         return try await Task.detached(priority: .utility) {
             let process = Process()
-            let pipe = Pipe()
+            let pipe = Pipe.childOutput()
             process.executableURL = executableURL
             process.arguments = arguments
             process.standardOutput = pipe
