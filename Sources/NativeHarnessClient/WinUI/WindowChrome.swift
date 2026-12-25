@@ -155,7 +155,7 @@ final class WindowChrome {
         root.loaded.addHandler { [weak self] sender, _ in
             (sender as? UIElement)?.xamlRoot?.changed.addHandler { [weak self] _, _ in self?.placeRegions() }
         }
-        WindowsTheme.follow(root)
+        WindowsTheme.follow(scaled.view)
         followTheme(of: root)
         QAEventLog.shared.write("window chrome: mica, title bar \(title)")
     }

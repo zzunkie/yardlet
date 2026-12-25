@@ -73,7 +73,7 @@ final class BrowserWindow {
         let scaled = ScaledWindowRoot(root: root) { _ in }
         self.scaled = scaled
         window.content = scaled.view
-        WindowsTheme.follow(root)
+        WindowsTheme.follow(scaled.view)
         window.followTitleBarTheme(of: root)
         window.appWindow.closing.addHandler { [weak self] _, args in
             guard let self, !isEnded else { return }

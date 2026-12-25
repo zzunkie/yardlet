@@ -281,7 +281,7 @@ final class TaskResourceWindow {
         let scaled = ScaledWindowRoot(root: root) { _ in }
         self.scaled = scaled
         window.content = scaled.view
-        WindowsTheme.follow(root)
+        WindowsTheme.follow(scaled.view)
         window.followTitleBarTheme(of: root)
         window.activated.addHandler { [weak self] _, _ in
             Task { @MainActor in self?.monitor.setApplicationActive(WindowsForeground.isYardlet) }
