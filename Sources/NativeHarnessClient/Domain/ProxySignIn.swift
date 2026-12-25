@@ -17,7 +17,7 @@ enum ProxySignIn {
     }
 
     static func named(_ error: any Error) -> any Error {
-        guard let error = error as? URLError, isWanted(error.localizedDescription) else { return error }
+        guard let error = error as? URLError, isWanted((error as NSError).localizedDescription) else { return error }
         return URLError(error.code, userInfo: [NSLocalizedDescriptionKey: words])
     }
 }

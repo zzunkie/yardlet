@@ -27,7 +27,7 @@ final class WindowsTaskErrorTests: XCTestCase {
             XCTAssertEqual((ProxySignIn.named(error) as? URLError)?.code, .cannotConnectToHost)
         }
         let lost = URLError(.networkConnectionLost, userInfo: [NSLocalizedDescriptionKey: "Connection reset"])
-        XCTAssertEqual(ProxySignIn.named(lost).localizedDescription, "Connection reset")
+        XCTAssertEqual((ProxySignIn.named(lost) as NSError).localizedDescription, "Connection reset")
     }
 
     func testAnErrorAboutPaymentLinksItsBillingPage() {
