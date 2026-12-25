@@ -20,6 +20,15 @@ final class WindowsWebImageTests: XCTestCase {
         XCTAssertTrue(TranscriptWebImageLoader.isAllowed(try XCTUnwrap(URL(string: "https://93.184.215.14/a.png"))))
     }
 
+    func testAProxyOfWindowsIsReadForSecureAddresses() {
+        for list in ["proxy.example:8080", "http=other.example:1;https=proxy.example:8080", "http://proxy.example:8080"] {
+            XCTAssertEqual(WindowsWebImageFetch.secureProxy(in: list), "proxy.example:8080", list)
+        }
+        for list in ["", "http=other.example:1", "socks=other.example:1080"] {
+            XCTAssertNil(WindowsWebImageFetch.secureProxy(in: list), list)
+        }
+    }
+
     func testOnlyAPictureIsTaken() {
         for type in ["image/png", "IMAGE/JPEG", "image/webp"] { XCTAssertTrue(TranscriptWebImageLoader.isImage(type: type), type) }
         for type in ["image/svg+xml", "text/html", "", nil] { XCTAssertFalse(TranscriptWebImageLoader.isImage(type: type), type ?? "none") }

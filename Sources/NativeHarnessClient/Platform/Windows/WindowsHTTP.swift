@@ -17,6 +17,7 @@ struct WindowsHTTP: @unchecked Sendable {
     private typealias ReadData = @convention(c) (Handle?, UnsafeMutableRawPointer?, DWORD, Count?) -> Int32
     private typealias Callback = @convention(c) (Handle?, UInt, DWORD, UnsafeMutableRawPointer?, DWORD) -> Void
     private typealias SetCallback = @convention(c) (Handle?, Callback?, DWORD, UInt) -> Callback?
+    private typealias UserProxy = @convention(c) (UnsafeMutableRawPointer?) -> Int32
     private typealias QueryAvailable = @convention(c) (Handle?, Count?) -> Int32
     private typealias Close = @convention(c) (Handle?) -> Int32
 
@@ -61,6 +62,7 @@ struct WindowsHTTP: @unchecked Sendable {
     private let readData: ReadData
     private let queryAvailable: QueryAvailable
     private let setCallback: SetCallback
+    private let readUserProxy: UserProxy
     private let closeHandle: Close
 
     static let shared = WindowsHTTP()
@@ -85,11 +87,13 @@ struct WindowsHTTP: @unchecked Sendable {
               let readData = symbol("WinHttpReadData", as: ReadData.self),
               let queryAvailable = symbol("WinHttpQueryDataAvailable", as: QueryAvailable.self),
               let setCallback = symbol("WinHttpSetStatusCallback", as: SetCallback.self),
+              let readUserProxy = symbol("WinHttpGetIEProxyConfigForCurrentUser", as: UserProxy.self),
               let closeHandle = symbol("WinHttpCloseHandle", as: Close.self) else { return nil }
         (self.open, self.connect, self.openRequest, self.setOption) = (open, connect, openRequest, setOption)
         (self.queryOption, self.setTimeouts, self.sendRequest) = (queryOption, setTimeouts, sendRequest)
         (self.receiveResponse, self.queryHeaders, self.readData) = (receiveResponse, queryHeaders, readData)
         (self.queryAvailable, self.setCallback, self.closeHandle) = (queryAvailable, setCallback, closeHandle)
+        self.readUserProxy = readUserProxy
     }
 
     func session(through proxy: Proxy = .none) -> Handle? {
@@ -99,7 +103,8 @@ struct WindowsHTTP: @unchecked Sendable {
             case .system: open(name, Self.systemProxy, nil, nil, 0)
             case let .named(address, exceptions):
                 address.withCString(encodedAs: UTF16.self) { address in
-                    exceptions.withCString(encodedAs: UTF16.self) { open(name, Self.namedProxy, address, $0, 0) }
+                    guard !exceptions.isEmpty else { return open(name, Self.namedProxy, address, nil, 0) }
+                    return exceptions.withCString(encodedAs: UTF16.self) { open(name, Self.namedProxy, address, $0, 0) }
                 }
             }
         }
@@ -111,6 +116,17 @@ struct WindowsHTTP: @unchecked Sendable {
             return nil
         }
         return session
+    }
+
+    func userProxy() -> String? {
+        let word = MemoryLayout<UnsafeMutableRawPointer?>.stride
+        let config = UnsafeMutableRawBufferPointer.allocate(byteCount: 4 * word, alignment: word)
+        defer { config.deallocate() }
+        config.initializeMemory(as: UInt8.self, repeating: 0)
+        guard let start = config.baseAddress, readUserProxy(start) != 0 else { return nil }
+        let texts = (1...3).map { start.load(fromByteOffset: $0 * word, as: UnsafeMutablePointer<UInt16>?.self) }
+        defer { for text in texts where text != nil { _ = GlobalFree(text) } }
+        return texts[1].map { String(decodingCString: $0, as: UTF16.self) }
     }
 
     func connection(to url: URL, in session: Handle) -> Handle? {

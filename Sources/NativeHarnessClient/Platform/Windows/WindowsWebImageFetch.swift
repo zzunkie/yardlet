@@ -54,7 +54,9 @@ enum WindowsWebImageFetch {
     }
 
     private static func follow(_ first: URL, until stop: Stop) -> Data? {
-        guard let http = WindowsHTTP.shared, let session = http.session() else { return nil }
+        guard let http = WindowsHTTP.shared else { return nil }
+        let proxy = namedProxy(in: ProcessInfo.processInfo.environment, of: http)
+        guard let session = http.session(through: proxy.map { .named($0, exceptions: "") } ?? .none) else { return nil }
         defer { http.close(session) }
         var url = first
         for _ in 0...maximumRedirects {
@@ -63,7 +65,8 @@ enum WindowsWebImageFetch {
             defer { http.close(connection) }
             guard let request = http.request(url, on: connection) else { return nil }
             defer { http.close(request) }
-            guard http.send(request), http.peer(of: request).map(TranscriptWebImageLoader.isPublic(address:)) == true,
+            guard http.send(request),
+                  proxy != nil || http.peer(of: request).map(TranscriptWebImageLoader.isPublic(address:)) == true,
                   let status = http.status(of: request) else { return nil }
             if [301, 302, 303, 307, 308].contains(status) {
                 guard let place = http.header(.location, of: request),
@@ -77,6 +80,21 @@ enum WindowsWebImageFetch {
             return http.body(of: request, limit: TranscriptWebImageLoader.maximumBytes) { stop.isOver }
         }
         return nil
+    }
+
+    private static func namedProxy(in environment: [String: String], of http: WindowsHTTP) -> String? {
+        switch WindowsHTTPTransport.proxy(in: environment) {
+        case let .named(address, _): address
+        case .system: http.userProxy().flatMap(secureProxy(in:))
+        default: nil
+        }
+    }
+
+    static func secureProxy(in list: String) -> String? {
+        let entries = list.split { "; ".contains($0) }.map { $0.lowercased() }
+        let entry = entries.first { $0.hasPrefix("https=") }?.dropFirst(6) ?? entries.first { !$0.contains("=") }?[...]
+        guard let entry, !entry.isEmpty else { return nil }
+        return String(entry.hasPrefix("http://") ? entry.dropFirst(7) : entry)
     }
 }
 
