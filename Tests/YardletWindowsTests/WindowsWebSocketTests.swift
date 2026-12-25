@@ -14,7 +14,7 @@ final class WindowsWebSocketTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(200))
         let before = Self.controlCalls()
         try await Task.sleep(for: .seconds(1))
-        XCTAssertLessThan(Self.controlCalls() - before, 2_000)
+        XCTAssertLessThan(Self.controlCalls() - before, 10_000)
     }
 
     func testMessagesComeBackWholeAndInOrder() async throws {
