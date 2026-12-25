@@ -396,7 +396,7 @@ final class ConnectorAddDialog {
         guard busy != preset.id else { return ConnectorSetupParts.ring() }
         guard !ConnectorSettingsProjection.isAdded(preset, in: center) else { return SettingsGroup.text(L10n.string("Connector added")) }
         let button = SettingsGroup.button(title, action: action)
-        try? AutomationProperties.setName(button, preset.name)
+        try? AutomationProperties.setName(button, "\(preset.name), \(title)")
         if pressedRow == preset.id { entryField = button }
         return button
     }
