@@ -11,6 +11,14 @@ import XCTest
 
 @MainActor
 final class RemoteHostModelTests: XCTestCase {
+    func testAnAnswerANewerHostWordsDifferentlyStillEndsItsRequest() throws {
+        let newer = Data(#"{"re":"c7","ok":false,"error":{"code":"fromALaterVersion","message":"Later"}}"#.utf8)
+        guard case let .response(response)? = RemoteHostConnection.decode(newer) else { return XCTFail("The request waits for ever") }
+        XCTAssertEqual(response.re, "c7")
+        XCTAssertFalse(response.ok)
+        XCTAssertEqual(response.error?.code, .internal)
+    }
+
     func testFollowingTheHostsSummaryEndsWhereItStarted() {
         let host = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
