@@ -148,18 +148,22 @@ struct CommandPaletteCommands {
     private func panelItems(_ panel: TaskSidePanel) -> [CommandPaletteItem] {
         let terminal = panel.terminal.map { terminal in
             CommandPaletteItem(id: "panel-terminal", title: L10n.string(terminal.isShown ? "Hide terminal" : "Show terminal"),
-                               subtitle: L10n.string("Terminal"), systemName: "terminal", keys: WindowsShortcut.toggleTerminal.keys,
-                               action: { terminal.toggle() })
+                               subtitle: L10n.string(TerminalLocation.current() == .right
+                                                     ? "A shell in the task's folder in the side panel."
+                                                     : "A shell in the task's folder below the conversation."),
+                               systemName: "terminal", keys: WindowsShortcut.toggleTerminal.keys, action: { terminal.toggle() })
         }
-        return (terminal.map { [$0] } ?? []) + panel.state.offered.map { mode in
+        let words = L10n.string("Review, browser, files and side chat beside the conversation.")
+        let side = CommandPaletteItem(id: "toggle-side-panel",
+                                      title: L10n.string(panel.state.mode == nil ? "Show side panel" : "Hide side panel"),
+                                      subtitle: words, systemName: "sidebar.right", keys: WindowsShortcut.toggleSidePanel.keys,
+                                      action: { panel.toggle() })
+        let modes = panel.state.offered.filter { $0 != panel.state.mode }.map { mode in
             let (id, title, systemName, keys) = Self.panelCommand(mode)
-            let name = L10n.string(title)
-            let isOpen = panel.state.mode == mode
-            return CommandPaletteItem(id: id,
-                                      title: isOpen ? L10n.string("Hide side panel") : name,
-                                      subtitle: L10n.string("Review, browser, files and side chat beside the conversation."),
-                                      systemName: systemName, keys: keys, action: { panel.toggle(mode) })
+            return CommandPaletteItem(id: id, title: L10n.string(title), subtitle: words, systemName: systemName, keys: keys,
+                                      action: { panel.toggle(mode) })
         }
+        return (terminal.map { [$0] } ?? []) + (panel.state.offered.isEmpty ? [] : [side]) + modes
     }
 
     private static func panelCommand(_ mode: TaskSidePanel.Mode) -> (id: String, title: String, systemName: String, keys: String?) {
