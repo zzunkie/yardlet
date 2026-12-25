@@ -82,10 +82,11 @@ final class HarnessPage {
     init(perform: @escaping @MainActor (Action) -> Void) {
         self.perform = perform
         view.spacing = 12
-        let back = ConversationStyle.grayButton(L10n.string("Back")) { perform(.back) }
+        let back = SettingsGroup.button(L10n.string("Back")) { perform(.back) }
         let words = SettingsGroup.text(L10n.string("Back"))
         words.foreground = WindowsTheme.text.brush
         back.content = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.chevronLeft, size: 9), words])
+        try? AutomationProperties.setName(back, L10n.string("Back"))
         back.horizontalAlignment = .left
         view.children.append(back)
         for section in [heading, readiness, provider, runtime, usage, thread] { view.children.append(section.view) }

@@ -167,10 +167,9 @@ final class CLIUpdateEntry {
         checkButton = Self.button(L10n.string("Check for Updates"), action: check)
         view.columnSpacing = Self.spacing
         SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.star])
-        if let logo = HarnessIcon.element(for: harness, size: Self.logoSize) {
-            logo.verticalAlignment = .top
-            view.children.append(logo)
-        }
+        let logo = HarnessIcon.tile(for: harness, size: Self.logoSize)
+        logo.verticalAlignment = .top
+        view.children.append(logo)
         let words = StackPanel()
         words.spacing = 3
         words.children.append(SettingsGroup.text(harness.displayName, isTitle: true))
@@ -217,6 +216,6 @@ final class CLIUpdateEntry {
     }
 
     private static func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
-        ConversationStyle.grayButton(title, action: action)
+        SettingsGroup.button(title, action: action)
     }
 }

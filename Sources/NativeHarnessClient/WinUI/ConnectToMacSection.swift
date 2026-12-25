@@ -21,6 +21,9 @@ final class ConnectToMacSection {
     private lazy var connectButton = ConversationStyle.prominentButton(L10n.string("Connect")) { [weak self] in self?.connect() }
     private let outcomeHolder = Border()
     private let pairedMacs: PairedMacsList
+    private var isConnecting = false {
+        didSet { showButton() }
+    }
 
     init(directory: RemoteHostDirectory, log: QAEventLog) {
         self.directory = directory
@@ -35,6 +38,7 @@ final class ConnectToMacSection {
         SidebarStyle.columns(entry, [SidebarStyle.star, SidebarStyle.auto])
         linkField.placeholderText = "yardlet-remote://pair?…"
         try? AutomationProperties.setName(linkField, L10n.string("Connection link"))
+        linkField.textChanged.addHandler { [weak self] _, _ in self?.showButton() }
         entry.children.append(linkField)
         connectButton.verticalAlignment = .stretch
         try? Grid.setColumn(connectButton, 1)
@@ -42,6 +46,7 @@ final class ConnectToMacSection {
         content.children.append(entry)
         content.children.append(outcomeHolder)
         show(.none)
+        showButton()
         view.children.append(SettingsGroup([content]).view)
 
         pairedMacs.onOpen = { [weak self] hostID in self?.onOpen(hostID) }
@@ -83,15 +88,18 @@ final class ConnectToMacSection {
         }
     }
 
+    private func showButton() {
+        connectButton.isEnabled = !isConnecting && !linkField.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
+
     private func connect() {
         guard connectButton.isEnabled else { return }
         let link = linkField.text
-        guard !link.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        connectButton.isEnabled = false
+        isConnecting = true
         show(.connecting)
         log.write("remote pairing")
         Task {
-            defer { connectButton.isEnabled = true }
+            defer { isConnecting = false }
             do {
                 let host = try await directory.pair(link: link)
                 log.write("remote paired: \(QAEventLog.masked(host.name))")
