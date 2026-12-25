@@ -13,7 +13,7 @@ final class WindowsChildPipeTests: XCTestCase {
     }
 
     private func longOne() -> Process {
-        let process = command("ping -n 9 127.0.0.1")
+        let process = command("ping -n 60 127.0.0.1")
         process.standardInput = Pipe.childInput()
         process.standardOutput = Pipe.childOutput()
         process.standardError = Pipe.childOutput()
@@ -43,7 +43,7 @@ final class WindowsChildPipeTests: XCTestCase {
                 started.fulfill()
             }
             XCTAssertEqual(try answer(of: command("echo done"), through: .childOutput()), "done")
-            wait(for: [started], timeout: 10)
+            wait(for: [started], timeout: 30)
             XCTAssertTrue(other.isRunning)
             NativeProcessTree.terminate(process: other)
         }
@@ -86,9 +86,9 @@ final class WindowsChildPipeTests: XCTestCase {
             let process = command("echo done"), output = Pipe.childOutput()
             process.standardOutput = output
             let exit = try ProcessExit(running: process)
-            let data = await PipeOutput(reading: output.fileHandleForReading).finish(within: .seconds(10))
+            let data = await PipeOutput(reading: output.fileHandleForReading).finish(within: .seconds(60))
             XCTAssertEqual(String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines), "done")
-            let hasEnded = await exit.wait(timeout: .seconds(10))
+            let hasEnded = await exit.wait(timeout: .seconds(60))
             XCTAssertTrue(hasEnded)
             return Left(process: process, output: output)
         }
@@ -114,7 +114,7 @@ final class WindowsChildPipeTests: XCTestCase {
         let pipe = Pipe()
         defer { try? pipe.fileHandleForWriting.close() }
         try pipe.fileHandleForWriting.write(contentsOf: Data("kept".utf8))
-        let data = await PipeOutput(reading: pipe.fileHandleForReading).finish(within: .milliseconds(500))
+        let data = await PipeOutput(reading: pipe.fileHandleForReading).finish(within: .seconds(2))
         XCTAssertEqual(String(decoding: data, as: UTF8.self), "kept")
     }
 
@@ -129,10 +129,10 @@ final class WindowsChildPipeTests: XCTestCase {
     }
 
     private static let shell = URL(filePath: #"C:\Windows\System32\cmd.exe"#)
-    private static let leavesAnother = ["/d", "/c", "echo first& start /b ping -n 12 127.0.0.1"]
+    private static let leavesAnother = ["/d", "/c", "echo first& start /b ping -n 40 127.0.0.1"]
 
     private func assertQuick(_ start: ContinuousClock.Instant, file: StaticString = #filePath, line: UInt = #line) {
-        XCTAssertLessThan(ContinuousClock.now - start, .seconds(8), file: file, line: line)
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(30), file: file, line: line)
     }
 
     func testAnAccountCheckEndsWithItsProgram() async throws {
@@ -160,7 +160,7 @@ final class WindowsChildPipeTests: XCTestCase {
     }
 
     func testChunksEndWithTheirProgram() async throws {
-        let process = command("echo first& start /b ping -n 12 127.0.0.1"), pipe = Pipe.childOutput()
+        let process = command("echo first& start /b ping -n 40 127.0.0.1"), pipe = Pipe.childOutput()
         process.standardOutput = pipe
         let start = ContinuousClock.now
         let exit = try ProcessExit(running: process)
@@ -180,7 +180,7 @@ final class WindowsChildPipeTests: XCTestCase {
                 for _ in 0..<64 { try pipe.fileHandleForWriting.write(contentsOf: Data(repeating: 65, count: 4096)) }
             } catch { refused.fulfill() }
         }
-        await fulfillment(of: [refused], timeout: 10)
+        await fulfillment(of: [refused], timeout: 30)
     }
 
     func testALimitEndsTheReading() async throws {

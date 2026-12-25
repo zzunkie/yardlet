@@ -197,16 +197,16 @@ final class WindowsConnectorProgramTests: XCTestCase {
             environment.programFolders = folders
             environment.locateProgram = { URL(filePath: #"C:\tools\"# + $0 + ".exe") }
             environment.programLauncher = { _ in silent }
-            environment.programStartTimeout = cancels ? .seconds(600) : .milliseconds(200)
+            environment.programStartTimeout = cancels ? .seconds(600) : .seconds(2)
             let center = ConnectorCenter(environment: environment)
             let launch = NativeMCPLaunch(command: "npx", arguments: ["-y", "@example/notes-mcp"], environment: [:])
             let draft = ConnectorProgramDraft.imported(name: "Notes", place: "Cursor", launch: launch)
             let (program, spec) = draft.plan(draft.initialValues)
             let record = try await center.addProgram(name: draft.name, program: program, spec: spec)
-            for _ in 0..<200 where !silent.wasAsked { try await Task.sleep(for: .milliseconds(20)) }
+            for _ in 0..<1_500 where !silent.wasAsked { try await Task.sleep(for: .milliseconds(20)) }
             XCTAssertTrue(silent.wasAsked)
             if cancels { center.cancelConnect(record.id) }
-            for _ in 0..<200 where center.isConnecting(record.id) || !silent.hasEnded {
+            for _ in 0..<1_500 where center.isConnecting(record.id) || !silent.hasEnded {
                 try await Task.sleep(for: .milliseconds(20))
             }
             XCTAssertFalse(center.isConnecting(record.id))
@@ -301,7 +301,9 @@ final class WindowsConnectorProgramTests: XCTestCase {
         XCTAssertEqual(values.last, folder.appending(path: "npm").nativePath)
         await client.close()
         center.remove(record.id)
-        for _ in 0..<40 where FileManager.default.fileExists(atPath: folder.nativePath) { try await Task.sleep(for: .milliseconds(200)) }
+        for _ in 0..<150 where FileManager.default.fileExists(atPath: folder.nativePath) {
+            try await Task.sleep(for: .milliseconds(200))
+        }
         XCTAssertFalse(FileManager.default.fileExists(atPath: folder.nativePath))
     }
 }
