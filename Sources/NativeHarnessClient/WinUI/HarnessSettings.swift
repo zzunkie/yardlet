@@ -71,7 +71,7 @@ final class HarnessSettings {
     convenience init(model: AppModel, signIn: HarnessSignIn, log: QAEventLog,
                      windowHandle: @escaping @MainActor () -> UInt64) {
         self.init(connections: model.connections, runtimeSelections: model.runtimeSelections,
-                  computer: Computer(model: model, signIn: signIn, installer: HarnessInstaller(model: model, log: log),
+                  computer: Computer(model: model, signIn: signIn, installer: .shared(model: model, log: log),
                                      windowHandle: windowHandle),
                   host: nil, log: log)
     }

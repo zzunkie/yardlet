@@ -17,7 +17,16 @@ final class HarnessInstaller {
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private let log: QAEventLog
 
-    init(model: AppModel, log: QAEventLog) {
+    private static var shared: HarnessInstaller?
+
+    static func shared(model: AppModel, log: QAEventLog) -> HarnessInstaller {
+        if let shared, shared.model === model { return shared }
+        let made = HarnessInstaller(model: model, log: log)
+        shared = made
+        return made
+    }
+
+    private init(model: AppModel, log: QAEventLog) {
         self.model = model
         self.log = log
 #if DEBUG
