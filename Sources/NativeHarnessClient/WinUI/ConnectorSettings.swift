@@ -35,6 +35,8 @@ final class ConnectorSettings {
     private var separators: [UUID: Border] = [:]
     private var switches: [UUID: ToggleSwitch] = [:]
     private var opened: [UUID: Opened] = [:]
+    private var controls: [UUID: [WinUI.Control]] = [:]
+    private var order: [UUID] = []
     private var asked: [String: [Bool]] = [:]
     private(set) var places: [String: FrameworkElement] = [:]
 
@@ -66,6 +68,7 @@ final class ConnectorSettings {
         var entry: ConnectorSettingsProjection.Entry
         var view: FrameworkElement
         var fields: [WinUI.Control]
+        var buttons: [WinUI.Control]
     }
 
     private struct Drawn: Equatable {
@@ -137,9 +140,7 @@ final class ConnectorSettings {
     }
 
     private func ordered() -> [ConnectorRecord] {
-        let records = ConnectorSettingsState.ordered(center)
-        guard let drawn, drawn.rows.contains(where: { entries[$0.id] != nil }) else { return records }
-        return Self.keeping(drawn.rows.map(\.id), in: records, id: \.id)
+        Self.keeping(order, in: ConnectorSettingsState.ordered(center), id: \.id)
     }
 
     nonisolated static func keeping<Item>(_ order: [UUID], in items: [Item], id: (Item) -> UUID) -> [Item] {
@@ -187,7 +188,14 @@ final class ConnectorSettings {
             asksForKey: record.preset?.tokenQueryParameter != nil, oauthClientID: record.oauthClientID)
     }
 
+    private func sortAnew() {
+        order = []
+        drawn = nil
+        follow()
+    }
+
     private func build() {
+        view.loaded.addHandler { [weak self] _, _ in self?.sortAnew() }
         let intro = SettingsGroup.text(L10n.string("Tools of the services you connect here work in every task, whichever harness or account it uses."))
         intro.margin = Thickness(left: 0, top: 0, right: 0, bottom: 4)
         warning.child = unreadWarning()
@@ -263,7 +271,10 @@ final class ConnectorSettings {
             ConnectorSetupParts.enable(button, state.host?.isEditable != false)
         }
         opened = opened.filter { state.entries[$0.key] == $0.value.entry }
-        let held = HeldFocus(opened.values.flatMap(\.fields))
+        let held = HeldFocus(opened.values.flatMap { $0.fields + $0.buttons })
+        let pressed = held == nil ? controls.first { Self.focused(in: $0.value) != nil } : nil
+        let place = pressed.flatMap { Self.focused(in: $0.value) }
+        order = state.rows.map(\.id)
         rows.show(state.rows.map { row in
             var still = row
             still.isOn = false
@@ -271,6 +282,7 @@ final class ConnectorSettings {
                                                                           isEditable: state.host?.isEditable != false))
         })
         if let held { Task { held.restore() } }
+        if let pressed { keepKeyboard(in: pressed.key, from: pressed.value, at: place) }
         for (index, row) in state.rows.enumerated() {
             separators[row.id]?.visibility = index == 0 ? .collapsed : .visible
             if let toggle = switches[row.id], toggle.isOn != isOn(row.id) { toggle.isOn = isOn(row.id) }
@@ -279,6 +291,17 @@ final class ConnectorSettings {
         refreshSwitch()
         let shown = state.rows.map { "\(QAEventLog.masked($0.name)) \($0.state.word)" }.joined(separator: ", ")
         log.write((state.host == nil ? "" : "host ") + "settings connectors: \(shown)")
+    }
+
+    private static func focused(in controls: [WinUI.Control]) -> Int? {
+        controls.firstIndex { $0.focusState != .unfocused }
+    }
+
+    private func keepKeyboard(in id: UUID, from before: [WinUI.Control], at place: Int? = nil) {
+        guard entries[id] == nil, let now = controls[id], let first = now.first, before.first !== first else { return }
+        let place = before.count == now.count ? place : nil
+        try? view.updateLayout()
+        _ = ((place.map { [now[$0]] } ?? []) + now).first { (try? $0.focus(.programmatic)) == true }
     }
 
     private var usesClaudeAI: Bool {
@@ -346,6 +369,7 @@ final class ConnectorSettings {
             ConnectorIcon.element(row.name, presetID: row.presetID, sources: row.icons, size: 30), words, spacing: 12))
 
         var controls = [status(row.state)]
+        var pressed: [WinUI.Control] = []
         switches[row.id] = nil
         if row.showsSwitch {
             let toggle = SettingsGroup.toggle(named: row.name)
@@ -363,18 +387,24 @@ final class ConnectorSettings {
             controls.append(toggle)
         }
         if host == nil, isWorking {
-            controls.append(SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.center.cancelConnect(row.id) })
+            let cancel = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.center.cancelConnect(row.id) }
+            pressed.append(cancel)
+            controls.append(cancel)
         } else if let action = row.action, entry == nil {
             let button = SettingsGroup.button(action) { [weak self] in self?.signIn(row.id) }
             try? AutomationProperties.setName(button, "\(row.displayName), \(action)")
             button.isEnabled = isEditable && !isWorking
+            pressed.append(button)
             controls.append(button)
         }
         if !row.menu.isEmpty {
             let more = more(row, canReconnect: !isWorking)
             ConnectorSetupParts.enable(more, isEditable)
+            pressed.append(more)
             controls.append(more)
         }
+        if let toggle = switches[row.id] { pressed.append(toggle) }
+        self.controls[row.id] = pressed
         let line = ConnectorSetupParts.line(spacing: 10, controls)
         line.verticalAlignment = .center
         try? Grid.setColumn(line, 1)
@@ -446,11 +476,10 @@ final class ConnectorSettings {
             self?.typed[key] = field.password
             send()
         }
-        let line = ConnectorSetupParts.ending(field, [
-            SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.finishEntry(row.id) }, connect
-        ])
+        let cancel = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.finishEntry(row.id) }
+        let line = ConnectorSetupParts.ending(field, [cancel, connect])
         line.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
-        return Opened(entry: .token, view: line, fields: [field])
+        return Opened(entry: .token, view: line, fields: [field], buttons: [cancel, connect])
     }
 
     private func clientEntry(_ row: Row) -> Opened {
@@ -481,17 +510,16 @@ final class ConnectorSettings {
             self?.typed[secretKey] = field.password
             connect()
         }
+        let cancel = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.finishEntry(row.id) }
         let preset = row.presetID.flatMap { ConnectorPreset.preset(id: $0) }
         let parts: [UIElement?] = [
             ConnectorSetupParts.columns([id, secret], count: 2, spacing: 6), Self.redirectLine(),
             preset.flatMap { ConnectorSetupParts.links(of: $0) },
-            ConnectorSetupParts.ending(StackPanel(), [
-                SettingsGroup.button(L10n.string("Cancel")) { [weak self] in self?.finishEntry(row.id) }, signIn
-            ])
+            ConnectorSetupParts.ending(StackPanel(), [cancel, signIn])
         ]
         let panel = ConnectorSetupParts.column(spacing: 6, parts.compactMap { $0 })
         panel.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
-        return Opened(entry: .client, view: panel, fields: [id, secret])
+        return Opened(entry: .client, view: panel, fields: [id, secret], buttons: [cancel, signIn])
     }
 
     static func redirectLine() -> UIElement {
@@ -535,9 +563,11 @@ final class ConnectorSettings {
     }
 
     private func finishEntry(_ id: UUID) {
+        let wasTyping = opened[id].map { ($0.fields + $0.buttons).contains { $0.focusState != .unfocused } } ?? false
         entries[id] = nil
         typed = typed.filter { !$0.key.hasPrefix(id.uuidString) }
         follow()
+        if wasTyping { keepKeyboard(in: id, from: []) }
     }
 
     private func enter(_ entry: ConnectorSettingsProjection.Entry, for id: UUID) {
@@ -641,8 +671,7 @@ final class ConnectorSettings {
         adding = dialog
         dialog.show(in: view) { [weak self] in
             self?.adding = nil
-            self?.drawn = nil
-            self?.follow()
+            self?.sortAnew()
         }
     }
 
