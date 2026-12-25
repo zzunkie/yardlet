@@ -57,6 +57,11 @@ enum StateFile {
 
     private static func replace(_ file: URL, with contents: Data) throws {
         try KeptFile.patiently { try contents.write(to: file, options: .atomic) }
+        #if os(Windows)
+        guard let handle = try? FileHandle(forWritingTo: file) else { return }
+        try? handle.synchronize()
+        try? handle.close()
+        #endif
     }
 
     private static func writePrivately(_ contents: Data, to file: URL) throws {
