@@ -51,14 +51,21 @@ enum BrowserProfileParts {
         dialog.primaryButtonText = action
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary
+        dialog.isPrimaryButtonEnabled = !BrowserTaskProfiles.cleanName(name).isEmpty
         dialog.place(over: root)
+        let typing = field.textChanged.addHandler { sender, _ in
+            guard let field = sender as? TextBox else { return }
+            dialog.isPrimaryButtonEnabled = !BrowserTaskProfiles.cleanName(field.text).isEmpty
+        }
         field.loaded.addHandler { sender, _ in
             guard let field = sender as? TextBox else { return }
             try? field.selectAll()
             _ = try? field.focus(.programmatic)
         }
         Task {
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+            let result = try? await dialog.showAsync()?.get()
+            typing.dispose()
+            guard result == .primary else { return }
             let name = BrowserTaskProfiles.cleanName(field.text)
             if !name.isEmpty { save(name) }
         }
