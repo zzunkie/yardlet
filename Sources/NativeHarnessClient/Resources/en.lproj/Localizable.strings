@@ -2448,6 +2448,7 @@
 "%lld finished today" = "%lld finished today";
 "Today %@" = "Today %@";
 "Tomorrow %@" = "Tomorrow %@";
+"Yesterday %@" = "Yesterday %@";
 "Suggested in %@" = "Suggested in %@";
 "Usage limit" = "Usage limit";
 "%@ %@ %@ left" = "%@ %@ %@ left";

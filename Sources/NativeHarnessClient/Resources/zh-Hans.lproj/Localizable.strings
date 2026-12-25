@@ -2371,6 +2371,7 @@
 "%lld finished today" = "今日已完成 %lld 个";
 "Today %@" = "今天 %@";
 "Tomorrow %@" = "明天 %@";
+"Yesterday %@" = "昨天 %@";
 "Suggested in %@" = "%@ 中的建议";
 "Usage limit" = "用量上限";
 "%@ %@ %@ left" = "%@ %@ 剩余 %@";

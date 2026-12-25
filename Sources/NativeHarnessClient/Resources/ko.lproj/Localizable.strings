@@ -2371,6 +2371,7 @@
 "%lld finished today" = "오늘 %lld개 끝남";
 "Today %@" = "오늘 %@";
 "Tomorrow %@" = "내일 %@";
+"Yesterday %@" = "어제 %@";
 "Suggested in %@" = "%@에서 제안함";
 "Usage limit" = "사용 한도";
 "%@ %@ %@ left" = "%@ %@ %@ 남음";

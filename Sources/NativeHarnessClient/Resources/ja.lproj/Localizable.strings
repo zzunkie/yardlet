@@ -2371,6 +2371,7 @@
 "%lld finished today" = "今日 %lld 件完了";
 "Today %@" = "今日 %@";
 "Tomorrow %@" = "明日 %@";
+"Yesterday %@" = "昨日 %@";
 "Suggested in %@" = "%@ で提案";
 "Usage limit" = "使用量上限";
 "%@ %@ %@ left" = "%@ %@ 残り %@";
