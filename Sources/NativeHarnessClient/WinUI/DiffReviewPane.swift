@@ -384,7 +384,7 @@ final class DiffReviewPane {
         loadTask?.cancel()
         isLoading = true
         showProblem(nil)
-        if shown == nil { showMessage(SidePanelParts.loading(L10n.string("Loading diff…"), showsTitle: true)) }
+        if shown == nil || snapshot.isEmpty { showMessage(SidePanelParts.loading(L10n.string("Loading diff…"), showsTitle: true)) }
         drawBar()
     }
 
