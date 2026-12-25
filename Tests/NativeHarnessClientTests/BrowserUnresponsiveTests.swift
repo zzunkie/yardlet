@@ -67,7 +67,7 @@ final class BrowserUnresponsiveTests: XCTestCase {
         XCTAssertNil(stuck.unresponsive, "a late promise is no page that does not respond")
         connection.withholds = { _ in false }
         connection.answers = false
-        func event(_ json: String) { connection.eventHandler?(.devTools(tab: stuck.id, message: json)) }
+        func event(_ json: String) { connection.eventHandler?(.devTools(tab: stuck.id, message: .text(json))) }
         event(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"M","url":"https://b.test/"}}}"#)
         event(#"{"method":"Page.frameStartedNavigating","params":{"frameId":"M","url":"https://b.test/slow"}}"#)
         connection.eventHandler?(.navigationRequest(tab: stuck.id))

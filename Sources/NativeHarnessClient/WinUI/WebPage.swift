@@ -670,8 +670,8 @@ extension WebPage {
             guard let receiver = try core.getDevToolsProtocolEventReceiver(name) else { continue }
             receiver.devToolsProtocolEventReceived.addHandler { [weak self] _, args in
                 guard let self, let args else { return }
-                self.tell(.devTools(tab: self.tab, message: WebPageRules.devToolsEvent(
-                    name, params: args.parameterObjectAsJson, session: args.sessionId)))
+                self.tell(.devTools(tab: self.tab, message: .text(WebPageRules.devToolsEvent(
+                    name, params: args.parameterObjectAsJson, session: args.sessionId))))
                 if name == "Page.fileChooserOpened" {
                     self.fileChooserOpened(args.parameterObjectAsJson, session: args.sessionId)
                 }
@@ -743,7 +743,7 @@ extension WebPage {
     }
 
     private func answered(_ message: String) {
-        tell(.devTools(tab: tab, message: message))
+        tell(.devTools(tab: tab, message: .text(message)))
     }
 
     private func find(_ core: CoreWebView2, _ text: String, forward: Bool, matchCase: Bool, next: Bool) {

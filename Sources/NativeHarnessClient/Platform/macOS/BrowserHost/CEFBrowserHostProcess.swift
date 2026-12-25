@@ -150,7 +150,7 @@ final class CEFBrowserHostProcess: BrowserHostConnection {
                         break
                     }
                 }
-                mainThreadEvents.enqueue(events)
+                mainThreadEvents.decodeAndEnqueue(events)
             } catch {
                 DispatchQueue.main.async { MainActor.assumeIsolated { self?.process.terminate() } }
             }

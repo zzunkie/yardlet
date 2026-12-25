@@ -1651,7 +1651,7 @@ final class RemoteBridgeTests: XCTestCase {
             let message = RemoteJSON.string(JSONValue.object(["method": .string("Runtime.bindingCalled"), "params": .object([
                 "name": .string(binding), "payload": .string(payload), "executionContextId": .integer(3)
             ])]))
-            connection.eventHandler?(.devTools(tab: tab.id, message: message))
+            connection.eventHandler?(.devTools(tab: tab.id, message: .text(message)))
         }
         func answered(_ id: Int, _ taken: Bool) -> Bool {
             connection.calls.contains {
@@ -3591,7 +3591,7 @@ final class AnsweringHostConnection: BrowserHostConnection {
         let answer = refuses.contains(method) ? #"{"id":\#(id),"error":{"code":-32000,"message":"refused"}}"#
             : #"{"id":\#(id),"result":\#(result)}"#
         DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated { self?.eventHandler?(.devTools(tab: tab, message: answer)) }
+            MainActor.assumeIsolated { self?.eventHandler?(.devTools(tab: tab, message: .text(answer))) }
         }
     }
 

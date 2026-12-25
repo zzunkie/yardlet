@@ -299,11 +299,19 @@ final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextV
     }
 
     private func layOutAtOwnWidthBeforeDrawing() {
-        if bounds.width > 0, wholeLayoutWidth != ownWidth { needsLayout = true }
+        if bounds.width > 0, !isLaidOutAtOwnWidth { needsLayout = true }
+    }
+
+    private var isLaidOutAtOwnWidth: Bool {
+        guard let whole = wholeLayoutWidth else { return false }
+        let own = ownWidth
+        if whole == own { return true }
+        guard fitsWidth, !pendingWidthReset, own < whole, let size = sizes[whole] else { return false }
+        return size.width <= own
     }
 
     private func layOutAtOwnWidth() {
-        guard bounds.width > 0, (textView.textStorage?.length ?? 0) > 0 else { return }
+        guard bounds.width > 0, (textView.textStorage?.length ?? 0) > 0, !isLaidOutAtOwnWidth else { return }
         layOutWhole(atWidth: ownWidth)
     }
 
@@ -318,7 +326,7 @@ final class TranscriptProseContainerView: ConversationFindCenteringView, NSTextV
 
     var defersResizeForMeasurement = true
     var isDeferringResize: Bool { liveResizeSize != nil }
-    var deferredResizeChangesWidth: Bool { liveResizeSize != nil && wholeLayoutWidth != ownWidth }
+    var deferredResizeChangesWidth: Bool { liveResizeSize != nil && !isLaidOutAtOwnWidth }
 
     var laidOutHeight: CGFloat {
         guard let layout = textView.textLayoutManager, (textView.textStorage?.length ?? 0) > 0 else { return 0 }

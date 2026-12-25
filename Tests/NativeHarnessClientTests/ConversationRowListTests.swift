@@ -100,6 +100,43 @@ final class ConversationRowListTests: XCTestCase {
         XCTAssertTrue(controller.scrollView.documentView?.subviews.contains { ($0 as? ConversationRowCell)?.rowID == turns[40].id } == true)
     }
 
+    func testOpeningATaskOfTallTurnsMeasuresOnlyTheRowsNearTheViewport() throws {
+        let history = History()
+        let answer = String(repeating: "메인 스레드에서 글을 배치하는 비용을 재는 문장입니다. ", count: 12)
+        for index in history.turns.indices where !history.turns[index].answers.isEmpty {
+            history.turns[index].answers[0].kind = .answer(
+                text: "\(index)\n\n" + Array(repeating: answer, count: 12).joined(separator: "\n\n"), isStreaming: false)
+        }
+        let controller = mount()
+        ViewBodyCensus.isEnabled = true
+        defer {
+            ViewBodyCensus.isEnabled = false
+            ViewBodyCensus.reset()
+        }
+        ViewBodyCensus.reset()
+        let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+        controller.update(history.list(), environment: .init())
+        let cost = Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e6
+        let measured = ViewBodyCensus[.conversationRowLaidOut]
+        print("[tall-turns] \(measured) rows measured, \(cost) ms of main-thread CPU")
+        let viewport = controller.scrollView.contentView.bounds
+        let last = try XCTUnwrap(history.tracker.rowFrame?(history.turns[239].id))
+        XCTAssertGreaterThan(last.height, viewport.height)
+        XCTAssertLessThanOrEqual(measured, 3, "Rows the viewport's estimate reached but its measured rows did not are left alone")
+        let document = try XCTUnwrap(controller.scrollView.documentView)
+        XCTAssertEqual(viewport.maxY, document.frame.maxY, accuracy: 1)
+
+        controller.pauseFollowing()
+        ViewBodyCensus.reset()
+        controller.restore(.anchor(history.turns[40].id))
+        XCTAssertLessThanOrEqual(ViewBodyCensus[.conversationRowLaidOut], 4)
+        let row = try XCTUnwrap(history.tracker.rowFrame?(history.turns[40].id))
+        let place = controller.scrollView.contentView.bounds
+        XCTAssertEqual(row.minY, place.minY, accuracy: 1)
+        let shown = document.subviews.compactMap { $0 as? ConversationRowCell }.filter { $0.frame.intersects(place) }
+        XCTAssertTrue(shown.contains { $0.rowID == history.turns[40].id && $0.content != nil })
+    }
+
     func testQuarterPointAtOverscanBoundaryShowsTheRowBeforeMountingIt() throws {
         let history = History()
         let controller = mount(height: 80)
