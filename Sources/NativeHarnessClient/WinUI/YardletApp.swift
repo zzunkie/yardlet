@@ -146,11 +146,10 @@ final class YardletApp: XamlApplication {
                         window?.setSeen($0)
                         tray?.update()
                     },
-                    onSessionEnd: { [weak windows, weak tray, weak updater] in
+                    onSessionEnd: { [weak windows, weak tray] in
                         windows?.saveBeforeQuit()
                         AppBrowser.shared.saveAddresses()
                         tray?.remove()
-                        updater?.applyOnExit()
                     },
                     onSleep: { asleep in
                         if asleep { directory.pauseAutoConnect() } else { directory.wakeAutoConnect() }

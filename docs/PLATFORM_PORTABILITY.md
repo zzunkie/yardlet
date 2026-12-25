@@ -733,8 +733,8 @@ the engine-only builds leave `WinUI/` and `Platform/Windows/` out. When the Wind
   (`QuitConfirmation`), and Cancel keeps the app as it was. Then the work in progress is recorded, the window hides, and
   the model shuts down as on the Mac, for at most five seconds, before the process ends. Windows signing out or shutting
   down (`WM_QUERYENDSESSION`) never waits for a question; when the session ends (`WM_ENDSESSION`) without a close, the app saves the window's place
-  and the paired hosts' unsent words, removes the icon and hands a downloaded update to the updater first; hiding the
-  window to the icon saves them too. The same window procedure passes sleep and wake (`WM_POWERBROADCAST`,
+  and the paired hosts' unsent words and removes the icon; hiding the window to the icon saves them too. A downloaded
+  update waits for the next start then: Windows would end the updater in the middle of its work. The same window procedure passes sleep and wake (`WM_POWERBROADCAST`,
   `PBT_APMSUSPEND` and `PBT_APMRESUMEAUTOMATIC`) to `RemoteHostDirectory.pauseAutoConnect()` and `wakeAutoConnect()`; on
   computers with Modern Standby Windows sends these only to a window that asked (`RegisterSuspendResumeNotification`). Choosing a task or New task from the menu or a notification moves
   the window through the engine's shared selection (`SplitStore`, `AppModel.taskSurfaceRevealRequest`), as on the
