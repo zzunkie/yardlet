@@ -9,6 +9,7 @@ struct AgentMessage: Equatable {
     var agent: PersonalAgent
     var look: String
     var day: Date?
+    var dayWords: String?
     var startsRun: Bool
     var isFirst: Bool
     var request: ObjectIdentifier?
@@ -19,13 +20,14 @@ struct AgentMessage: Equatable {
     var isInThread = false
 
     static func rows(of messages: [PersonalAgentMessage], from agent: PersonalAgent, look: String,
-                     showsDays: Bool = true) -> [AgentMessage] {
+                     showsDays: Bool = true, now: Date = Date()) -> [AgentMessage] {
         let days = showsDays ? MessageTimeText.newDays(in: messages.map(\.createdAt)) : messages.map { _ in nil }
         return messages.indices.map { index in
             let message = messages[index]
             let continues = index > 0 && messages[index - 1].author == message.author && days[index] == nil
             return AgentMessage(message: message, agent: agent, look: continues || message.author != .agent ? "" : look,
-                                day: days[index], startsRun: !continues, isFirst: index == 0)
+                                day: days[index], dayWords: days[index].map { MessageTimeText.day($0, now: now) },
+                                startsRun: !continues, isFirst: index == 0)
         }
     }
 
@@ -74,7 +76,7 @@ struct AgentMessageRow {
         let isApart = row.startsRun || row.isInThread
         stack.margin = Thickness(left: 0, top: row.isFirst ? 0 : isApart ? ConversationStyle.turnSpacing : Self.runSpacing,
                                  right: 0, bottom: 0)
-        if let day = row.day { stack.children.append(AgentParts.day(day)) }
+        if let day = row.day, let words = row.dayWords { stack.children.append(AgentParts.day(day, words: words)) }
         stack.children.append(isPerson ? person() : other())
         return stack
     }

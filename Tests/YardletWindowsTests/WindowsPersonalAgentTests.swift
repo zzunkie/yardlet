@@ -102,6 +102,16 @@ final class WindowsPersonalAgentTests: XCTestCase {
         XCTAssertEqual(rows.map(\.isFirst), [true, false, false, false, false])
     }
 
+    func testADayIsNamedAgainWhenTheNextOneBegins() {
+        let noon = Calendar(identifier: .gregorian).startOfDay(for: Date(timeIntervalSince1970: 1_790_000_000)).addingTimeInterval(43_200)
+        let message = PersonalAgentMessage(id: "1", author: .agent, text: "1", createdAt: noon, isDeleted: false, attachments: [])
+        let rows = [0.0, 1].map { days in
+            AgentMessage.rows(of: [message], from: Self.agent, look: "v1", now: noon.addingTimeInterval(days * 86_400))
+        }
+        XCTAssertEqual(rows.map { $0.first?.dayWords }, [L10n.string("Today"), L10n.string("Yesterday")])
+        XCTAssertNotEqual(rows[0], rows[1])
+    }
+
     func testRepliesStandWithoutDays() {
         let morning = Date(timeIntervalSince1970: 1_790_000_000)
         let messages = [0.0, 3, 6].map { days in

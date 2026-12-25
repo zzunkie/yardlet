@@ -196,12 +196,12 @@ enum AgentParts {
         return chip
     }
 
-    static func day(_ date: Date) -> Grid {
+    static func day(_ date: Date, words: String) -> Grid {
         let line = Grid()
         line.columnSpacing = 10
         line.margin = Thickness(left: 0, top: 4, right: 0, bottom: 4)
         SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.star])
-        let words = ComposerParts.label(MessageTimeText.day(date), size: ConversationStyle.captionSize, color: WindowsTheme.tertiaryText)
+        let words = ComposerParts.label(words, size: ConversationStyle.captionSize, color: WindowsTheme.tertiaryText)
         try? AutomationProperties.setHeadingLevel(words, .level3)
         let parts: [FrameworkElement] = [SidePanelParts.rule(), words, SidePanelParts.rule()]
         for (column, part) in parts.enumerated() {
