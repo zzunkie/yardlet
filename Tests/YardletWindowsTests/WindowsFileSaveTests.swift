@@ -47,6 +47,34 @@ final class WindowsFileSaveTests: XCTestCase {
         XCTAssertEqual(try names, ["메모 😀.md"])
     }
 
+    func testAFileIsReplacedWithoutChangingItsRightsOnlyWhenTheyAreTheSame() throws {
+        let files = try ["a", "b"].map { name in
+            let file = root.appending(path: name)
+            try Data().write(to: file)
+            return file
+        }
+        func sameAccess() throws -> Bool {
+            let handles = try files.map { file in
+                let handle = file.nativePath.withCString(encodedAs: UTF16.self) {
+                    CreateFileW($0, DWORD(READ_CONTROL), DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE), nil, DWORD(OPEN_EXISTING), 0, nil)
+                }
+                return try XCTUnwrap(handle == INVALID_HANDLE_VALUE ? nil : handle)
+            }
+            defer { for handle in handles { CloseHandle(handle) } }
+            return WorkspaceFileReplacement.hasSameAccess(handles[0], handles[1])
+        }
+        XCTAssertTrue(try sameAccess())
+        var descriptor: PSECURITY_DESCRIPTOR?
+        XCTAssertTrue("D:P(A;;FA;;;WD)".withCString(encodedAs: UTF16.self) {
+            ConvertStringSecurityDescriptorToSecurityDescriptorW($0, 1, &descriptor, nil)
+        })
+        defer { LocalFree(descriptor) }
+        XCTAssertTrue(files[1].nativePath.withCString(encodedAs: UTF16.self) {
+            SetFileSecurityW($0, DWORD(DACL_SECURITY_INFORMATION), descriptor)
+        })
+        XCTAssertFalse(try sameAccess())
+    }
+
     func testAFileThatMayOnlyBeReadIsLeftAlone() throws {
         let file = root.appending(path: "문서/a.txt")
         try Data("one".utf8).write(to: file)
