@@ -74,6 +74,7 @@ final class RailCard {
 
     func offer(_ drag: TaskDrag, start: @escaping @MainActor () -> TaskDrag.Start?) {
         grip.visibility = .visible
+        try? ToolTipService.setToolTip(grip, L10n.format("Reorder %@", kind.title))
         ConversationStyle.revealOnHover(grip, in: header)
         drag.offer(on: view, handle: .init(button: header) { [weak self] in self?.view }, start: start)
     }
