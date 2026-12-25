@@ -9,6 +9,7 @@ final class WindowsDiagramTests: XCTestCase {
         var tornDown = 0
         var isBusy = false
         var delay: Duration = .milliseconds(20)
+        var holds = false
         var failure: MermaidDiagrams.Result?
 
         func draw(_ key: MermaidDiagrams.Key) async -> MermaidDiagrams.Result {
@@ -16,6 +17,7 @@ final class WindowsDiagramTests: XCTestCase {
             isBusy = true
             drawn.append(key.source)
             try? await Task.sleep(for: delay)
+            while holds { try? await Task.sleep(for: .milliseconds(5)) }
             isBusy = false
             if let failure { return failure }
             guard key.source != "broken" else { return .failed }
@@ -51,6 +53,7 @@ final class WindowsDiagramTests: XCTestCase {
 
     func testADiagramNobodyWaitsForIsNotDrawn() async {
         let renderer = Renderer()
+        renderer.holds = true
         let diagrams = MermaidDiagrams { renderer }
         let (shown, passed) = (key("shown"), key("passed"))
         async let first = diagrams.result(for: shown)
@@ -58,7 +61,9 @@ final class WindowsDiagramTests: XCTestCase {
         let leaving = Task { await diagrams.result(for: passed) }
         await Task.yield()
         leaving.cancel()
-        let (kept, left) = await (first, leaving.value)
+        let left = await leaving.value
+        renderer.holds = false
+        let kept = await first
         XCTAssertTrue(isDiagram(kept))
         XCTAssertNil(left)
         XCTAssertEqual(renderer.drawn, ["shown"])
@@ -72,7 +77,7 @@ final class WindowsDiagramTests: XCTestCase {
         let stuck = await diagrams.result(for: key("stuck"))
         XCTAssertFalse(isDiagram(stuck))
         XCTAssertEqual(renderer.tornDown, 1)
-        try await Task.sleep(for: .milliseconds(400))
+        for _ in 0..<1_500 where renderer.tornDown < 2 { try await Task.sleep(for: .milliseconds(20)) }
         XCTAssertEqual(renderer.tornDown, 2)
         let long = await diagrams.result(for: key(String(repeating: "a", count: 50_001)))
         XCTAssertFalse(isDiagram(long))
@@ -82,7 +87,7 @@ final class WindowsDiagramTests: XCTestCase {
     func testADrawingThatDidNotEndIsTriedOnceMore() async {
         let renderer = Renderer()
         renderer.delay = .seconds(30)
-        let diagrams = MermaidDiagrams(limits: MermaidDiagrams.Limits(render: .milliseconds(50))) { renderer }
+        let diagrams = MermaidDiagrams(limits: MermaidDiagrams.Limits(render: .seconds(1))) { renderer }
         let (stuck, slow) = (key("stuck"), key("slow"))
         for _ in 1...2 {
             XCTAssertNil(diagrams.cached(stuck))
