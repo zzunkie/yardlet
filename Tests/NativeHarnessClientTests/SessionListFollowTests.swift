@@ -498,6 +498,57 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(claudeCalls, [])
     }
 
+    func testAProjectKeepsItsFolderWhenItsTaskMovesToOneItCannotTake() async throws {
+        let home = root.appending(path: "home")
+        let fixture = try makeFixture(checksTaskFolders: true, chatWorkspaceHome: home)
+        let model = fixture.model
+        func folder(_ path: String) throws -> URL {
+            let folder = root.appending(path: path)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            return Project.canonical(folder)
+        }
+        func write(_ text: String, to path: String) throws {
+            try Data(text.utf8).write(to: root.appending(path: path))
+        }
+        let shared = try folder("shared")
+        let kept = try folder("kept")
+        let taken = try folder("taken")
+        model.projects.ensureProject(forRoot: taken, name: "Other")
+        let metadata = try folder("repository/.git/worktrees/branch")
+        let worktree = try folder("repository/.claude/worktrees/branch")
+        try write("gitdir: \(metadata.path(percentEncoded: false))\n", to: "repository/.claude/worktrees/branch/.git")
+        try write("ref: refs/heads/branch\n", to: "repository/.git/worktrees/branch/HEAD")
+        try write("../..\n", to: "repository/.git/worktrees/branch/commondir")
+        let chat = try folder("home/Documents/Yardlet/chat")
+
+        for (index, destination) in [shared, taken, worktree, chat].enumerated() {
+            let left = try folder("left-\(index)")
+            let own = model.projects.ensureProject(forRoot: left, name: "Acme \(index)")
+            if destination == shared {
+                model.projects.addRoot(shared, to: own.id)
+                model.projects.addRoot(kept, to: own.id)
+            }
+            let before = try XCTUnwrap(model.projects.project(id: own.id))
+            let task = try await model.store.createSession(
+                harness: .claudeCode, workspaceURL: left, runtimeExecutableURL: URL(filePath: "/bin/echo"),
+                title: "Imported", titleOrigin: .provider, providerSessionID: Self.ids[index], selectsSession: false,
+                connection: fixture.claudeAccount, projectID: own.id, lastActivityAt: Date(timeIntervalSince1970: 1_000))
+            try FileManager.default.removeItem(at: left)
+
+            let moved = await model.moveClaudeTask(task, to: destination)
+            XCTAssertTrue(moved, destination.path)
+            let current = try XCTUnwrap(model.store.sessions.first { $0.id == task.id })
+            XCTAssertTrue(Project.isSamePath(current.workspaceURL, destination))
+            XCTAssertEqual(current.projectID, own.id)
+            XCTAssertEqual(current.additionalRoots.map { URL(filePath: $0).lastPathComponent },
+                           destination == shared ? ["kept"] : [], "The folder that is gone is not given to the agent")
+            let after = try XCTUnwrap(model.projects.project(id: own.id))
+            XCTAssertEqual(after.roots, before.roots, destination.path)
+            XCTAssertEqual(after.primaryRoot, before.primaryRoot, destination.path)
+        }
+        XCTAssertEqual(model.store.sessions.first { Project.isSamePath($0.workspaceURL, worktree) }?.worktreeName, "branch")
+    }
+
     func testAYardletCreatedClaudeSessionIsNotImportedASecondTime() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -658,7 +709,7 @@ final class SessionListFollowTests: XCTestCase {
         let project: URL
     }
 
-    private func makeFixture(checksTaskFolders: Bool = false) throws -> Fixture {
+    private func makeFixture(checksTaskFolders: Bool = false, chatWorkspaceHome: URL? = nil) throws -> Fixture {
         let project = Project.canonical(root.appending(path: "project"))
         let config = root.appending(path: "config")
         let desktop = root.appending(path: "claude-code-sessions")
@@ -691,6 +742,7 @@ final class SessionListFollowTests: XCTestCase {
             codexTimelineItemRepository: UserDefaultsCodexTimelineItemRepository(defaults: defaults),
             codexHistorySelectionRepository: UserDefaultsCodexHistorySelectionRepository(defaults: defaults),
             transcriptRepository: UserDefaultsTranscriptRepository(defaults: defaults),
+            chatWorkspaceHome: chatWorkspaceHome,
             sessionTitleResolver: { _ in nil },
             restoresIndexOnLaunch: false)
         addTeardownBlock { await model.shutdown() }

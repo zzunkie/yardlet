@@ -26,7 +26,7 @@ extension AppModel {
         }
         let origin = await store.resolvedWorkspaceOrigin(for: folder)
         let own = source.isMovedToChats ? nil : projects.project(for: source)
-        let followsProjectFolder = own.map { canMoveProjectFolder($0, of: source, to: folder) } == true
+        let followsProjectFolder = own.map { canMoveProjectFolder($0, of: source, to: folder, origin: origin) } == true
         let project: Project?
         if var moved = own {
             if followsProjectFolder { moved.replaceRoot(source.workspaceURL, with: folder) }
@@ -59,8 +59,10 @@ extension AppModel {
             && composerDrafts.tasks.existingDraft(for: source.id)?.diffComments.isEmpty != false
     }
 
-    private func canMoveProjectFolder(_ project: Project, of source: SessionRecord, to folder: URL) -> Bool {
+    private func canMoveProjectFolder(_ project: Project, of source: SessionRecord, to folder: URL,
+                                      origin: WorkspaceGitOrigin) -> Bool {
         project.contains(root: source.workspaceURL) && projects.project(containingRoot: folder) == nil
+            && !origin.isWorktree && !projects.isChatFolder(folder)
             && !store.sessions.contains {
                 $0.id != source.id && $0.projectID == nil && !$0.isMovedToChats
                     && Project.isSamePath($0.workspaceURL, source.workspaceURL)

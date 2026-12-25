@@ -172,6 +172,7 @@ struct SessionRecord: Identifiable, Codable, Hashable, Sendable {
     }
 
     mutating func relocateWorkspace(to folder: URL, origin: WorkspaceGitOrigin, project: Project?, isMovedToChats: Bool) {
+        let left = workspaceURL
         workspaceURL = folder.standardizedFileURL
         originWorkspacePath = Self.normalizedOrigin(origin.originWorkspacePath, excluding: workspaceURL)
         worktreeName = origin.worktreeName
@@ -179,6 +180,7 @@ struct SessionRecord: Identifiable, Codable, Hashable, Sendable {
         projectID = project?.id
         self.isMovedToChats = isMovedToChats
         additionalRoots = TaskProjectMove.additionalRoots(for: self, in: project)
+            .filter { !Project.isSamePath(URL(filePath: $0), left) }
     }
 
     private static func normalizedOrigin(_ value: String?, excluding workspaceURL: URL) -> String? {
