@@ -37,6 +37,10 @@ enum ComposerReturnKey: Equatable {
         return action
     }
 
+    func skips(_ chord: WindowsKeyChord, isHeld: Bool) -> Bool {
+        isHeld && self != .newline && chord.key != WindowsKeyChord.enter
+    }
+
     static func allowSymbol(_ keys: SendShortcut) -> String {
         keys == .commandReturn ? keys.sendSymbol : SendShortcut.return.sendSymbol
     }
@@ -128,8 +132,13 @@ enum ComposerKeys {
             }
             guard let press = TaskKeys.terminalPress(args.key.rawValue) else { return }
             let chord = WindowsKeyChord(press)
-            switch ComposerReturnKey.resolve(chord, keys: ComposerSendKeys.shared.choice.keys, draft: field.text,
-                                             table: WindowsShortcutPreferences.shared.table) {
+            let action = ComposerReturnKey.resolve(chord, keys: ComposerSendKeys.shared.choice.keys, draft: field.text,
+                                                   table: WindowsShortcutPreferences.shared.table)
+            if action?.skips(chord, isHeld: args.keyStatus.wasKeyDown) == true {
+                args.handled = true
+                return
+            }
+            switch action {
             case .send:
                 args.handled = true
                 send()

@@ -128,6 +128,14 @@ final class WindowsShortcutTests: XCTestCase {
         XCTAssertEqual(ComposerReturnKey.resolve(Chord(Chord.enter), keys: .return, draft: ""), .send)
     }
 
+    func testAChosenSendKeySendsOnceWhileHeld() {
+        XCTAssertFalse(ComposerReturnKey.send.skips(.letter("Q"), isHeld: false))
+        XCTAssertTrue(ComposerReturnKey.send.skips(.letter("Q"), isHeld: true))
+        XCTAssertTrue(ComposerReturnKey.alternate.skips(.letter("Q"), isHeld: true))
+        XCTAssertFalse(ComposerReturnKey.newline.skips(.letter("Q"), isHeld: true))
+        XCTAssertFalse(ComposerReturnKey.send.skips(Chord(Chord.enter), isHeld: true), "An input method sends Enter again")
+    }
+
     func testTheImageViewerTakesAKeyAlone() {
         let table = WindowsShortcutTable.standard
         let plain: [Chord] = [Chord(0x4A), Chord(0x22), Chord(0x25, control: true)]
