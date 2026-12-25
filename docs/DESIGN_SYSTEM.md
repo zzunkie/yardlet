@@ -5,9 +5,13 @@ consolidation target and maps it to today's implementation. The type, spacing an
 implemented in [`ParityDesignSystem.swift`](../Sources/NativeHarnessClient/Views/ParityDesignSystem.swift),
 the source of shared values: `ParityType` with `Font.parity(_:weight:scale:)`, `ParitySpace` and
 `ParityRadius`. The Settings window (its shell, rows and groups, General, Browser, Appearance,
-Notifications, Keyboard shortcuts, Accounts/Harnesses and Usage), the conversation's request cards,
-task headers and the session rail use them; remaining surfaces move onto the tokens surface by
-surface. The color
+Notifications, Keyboard shortcuts, Accounts/Harnesses, Usage, Connectors, Vault, Remote, CLI updates
+and Yardlet instructions), the diff views (the Changes pane, its comments and Markdown preview, and a
+turn's file change cards), the conversation's request cards, task headers and the session rail use them;
+remaining surfaces move onto the tokens surface by surface. In the Settings and diff views a value
+between two tokens stays a number until its role is consolidated, and `.callout` stays a text style, since
+it breaks Korean lines at other places than `type.caption` at the same 12 pt; `ViewSourceLintTests` keeps a value
+that a space or radius token holds from being written as a number there. The color
 presets' values and a person's own colors are in
 [`MacColorTheme.swift`](../Sources/NativeHarnessClient/Views/MacColorTheme.swift), which the same tokens read.
 

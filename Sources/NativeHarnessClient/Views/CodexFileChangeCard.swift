@@ -77,7 +77,7 @@ private struct CodexFileChangeRow: View {
             }
             Spacer(minLength: 0)
         }
-        .font(.system(size: 12 * interfaceScale))
+        .font(.parity(.caption, scale: interfaceScale))
         .foregroundStyle(.secondary)
         .contentShape(Rectangle())
         .onTapGesture { if row.canExpand { toggle() } }
@@ -143,7 +143,7 @@ struct CodexFileDiffBox<FileLink: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
+            HStack(spacing: ParitySpace.s8) {
                 fileLink()
                 if let counts = row.lineCounts {
                     CodexLineCountsText(counts: counts)
@@ -156,9 +156,9 @@ struct CodexFileDiffBox<FileLink: View>: View {
             Divider()
             content
         }
-        .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: 8))
-        .overlay { RoundedRectangle(cornerRadius: 8).stroke(ParityTheme.separator) }
-        .clipShape(RoundedRectangle(cornerRadius: 8))
+        .background(ParityTheme.subtleFill, in: RoundedRectangle(cornerRadius: ParityRadius.row))
+        .overlay { RoundedRectangle(cornerRadius: ParityRadius.row).stroke(ParityTheme.separator) }
+        .clipShape(RoundedRectangle(cornerRadius: ParityRadius.row))
     }
 
     @ViewBuilder
@@ -183,7 +183,7 @@ struct CodexFileDiffBox<FileLink: View>: View {
     }
 
     private func notice(_ text: String, continuesInChanges: Bool) -> some View {
-        HStack(spacing: 8) {
+        HStack(spacing: ParitySpace.s8) {
             Text(text).foregroundStyle(.secondary)
             if continuesInChanges, openTaskFileChanges != nil || openTaskChanges != nil {
                 Button(L10n.string("Open in Changes")) {
@@ -197,7 +197,7 @@ struct CodexFileDiffBox<FileLink: View>: View {
         }
         .font(.system(size: 11.5 * interfaceScale))
         .padding(.horizontal, 10)
-        .padding(.vertical, 8)
+        .padding(.vertical, ParitySpace.s8)
     }
 }
 
@@ -298,7 +298,7 @@ struct CodexLineCountsText: View {
     let counts: CodexFileChangeCardProjection.LineCounts
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: ParitySpace.s4) {
             Text(verbatim: "+\(counts.additions)").foregroundStyle(.green)
             Text(verbatim: "−\(counts.deletions)").foregroundStyle(.red)
         }

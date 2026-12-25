@@ -79,7 +79,7 @@ struct HarnessSettingsSheet: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: ParitySpace.s12) {
             HarnessIdentityIcon(harness: session.harness, size: 20)
             VStack(alignment: .leading, spacing: 2) {
                 Text(session.harness.displayName)
@@ -138,7 +138,7 @@ struct HarnessSettingsSheet: View {
 
     private var controls: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: ParitySpace.s12) {
                 if content.controls.isEmpty && !content.isLoading {
                     ContentUnavailableView(
                         L10n.string("No live controls exposed"),
@@ -168,7 +168,7 @@ struct HarnessSettingsSheet: View {
             }
             .padding(.horizontal, 22)
             .padding(.top, contentTopInset)
-            .padding(.bottom, 20)
+            .padding(.bottom, ParitySpace.s20)
         }
     }
 
@@ -182,7 +182,7 @@ struct HarnessSettingsSheet: View {
                 ContentUnavailableView(emptyTitle, systemImage: emptySymbol)
                     .padding(.top, 80)
             } else {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: ParitySpace.s4) {
                     if let note = content.switchNote, items.contains(where: { $0.switchState != nil }) {
                         Label(note, systemImage: "info.circle")
                             .font(.caption)
@@ -198,7 +198,7 @@ struct HarnessSettingsSheet: View {
                 }
                 .padding(.horizontal, 22)
                 .padding(.top, contentTopInset)
-                .padding(.bottom, 20)
+                .padding(.bottom, ParitySpace.s20)
             }
         }
     }
@@ -253,7 +253,7 @@ struct HarnessSettingsSheet: View {
     }
 
     private func listRow(_ item: HarnessSettingsListItem) -> some View {
-        HStack(alignment: .center, spacing: 12) {
+        HStack(alignment: .center, spacing: ParitySpace.s12) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 7) {
                     Text(item.title).font(SettingsMetrics.titleFont)

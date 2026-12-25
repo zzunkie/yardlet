@@ -14,7 +14,7 @@ struct AccountHomeShareSheet: View {
             Text(request.explanation(defaultFolder: defaultFolder))
                 .font(.callout).fixedSize(horizontal: false, vertical: true)
             ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: ParitySpace.s12) {
                     ForEach(request.sections, id: \.title) { section($0) }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
@@ -42,8 +42,8 @@ struct AccountHomeShareSheet: View {
     }
 
     private func section(_ section: AccountHomeSharing.Section) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(section.title).font(.system(size: 12, weight: .semibold))
+        VStack(alignment: .leading, spacing: ParitySpace.s4) {
+            Text(section.title).font(.parity(.caption, weight: .semibold, scale: 1))
             Text(section.names.joined(separator: ", "))
                 .font(.system(size: 12, design: .monospaced)).fontDesign(nil).foregroundStyle(.secondary)
                 .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)

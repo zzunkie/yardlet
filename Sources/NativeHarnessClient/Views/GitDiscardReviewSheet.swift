@@ -21,7 +21,7 @@ struct GitDiscardReviewSheet: View {
                 Button(L10n.string("Cancel"), action: onCancel)
                 Button(L10n.string("Discard changes"), role: .destructive, action: onDiscard)
             }
-        }.padding(20).frame(width: 440)
+        }.padding(ParitySpace.s20).frame(width: 440)
         .modalKeyboardScope(dismiss: onCancel)
     }
 }

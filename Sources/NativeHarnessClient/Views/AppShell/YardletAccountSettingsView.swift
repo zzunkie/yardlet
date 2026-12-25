@@ -7,7 +7,7 @@ struct YardletAccountSettingsView: View {
     @State private var copiedLink: URL?
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: ParitySpace.s12) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(L10n.string("Account")).font(SettingsMetrics.titleFont)
                 Text(detail)
@@ -16,7 +16,7 @@ struct YardletAccountSettingsView: View {
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 if let url = service.browserSignInURL {
-                    HStack(spacing: 8) {
+                    HStack(spacing: ParitySpace.s8) {
                         Button(L10n.string("Copy link")) { copy(url) }
                             .controlSize(.small)
                         if copiedLink == url {
@@ -25,7 +25,7 @@ struct YardletAccountSettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                     }
-                    .padding(.top, 4)
+                    .padding(.top, ParitySpace.s4)
                 }
                 if let error = service.accountError {
                     SendProblemReportLink(surface: .settings, failure: .init(

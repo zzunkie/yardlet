@@ -26,14 +26,14 @@ struct DiffCommentCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: ParitySpace.s8) {
             header
             if isEditing { editor } else { reader }
         }
         .padding(10)
         .background { cardBackground }
         .overlay {
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: ParityRadius.row)
                 .stroke(isEditing && isFocused ? Color.secondary.opacity(0.6) : ParityTheme.separator)
         }
         .onAppear { if isEditing { isFocused = true } }
@@ -48,7 +48,7 @@ struct DiffCommentCard: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text(L10n.string("You"))
-                .font(.system(size: 12 * interfaceScale, weight: .semibold))
+                .font(.parity(.caption, weight: .semibold, scale: interfaceScale))
             Text(verbatim: title)
                 .font(.system(size: 11 * interfaceScale))
                 .foregroundStyle(.secondary)
@@ -72,7 +72,7 @@ struct DiffCommentCard: View {
     }
 
     private var editorButtons: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: ParitySpace.s8) {
             if !isNew, let onDelete {
                 Button(L10n.string("Delete"), role: .destructive, action: onDelete)
                     .buttonStyle(.borderless)
@@ -111,9 +111,9 @@ struct DiffCommentCard: View {
     }
 
     private var cardBackground: some View {
-        RoundedRectangle(cornerRadius: 8)
+        RoundedRectangle(cornerRadius: ParityRadius.row)
             .fill(Color(ThemeSurface.review))
-            .overlay { RoundedRectangle(cornerRadius: 8).fill(ParityTheme.subtleFill) }
+            .overlay { RoundedRectangle(cornerRadius: ParityRadius.row).fill(ParityTheme.subtleFill) }
     }
 
     private var canSave: Bool {
@@ -148,7 +148,7 @@ struct DiffCommentsChip: View {
     let onRemove: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: ParitySpace.s4) {
             Image(systemName: "text.bubble")
             Text(Self.title(count: comments.count))
                 .lineLimit(1)

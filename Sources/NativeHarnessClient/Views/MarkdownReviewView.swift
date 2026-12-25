@@ -28,7 +28,7 @@ struct MarkdownReviewView: View {
                 }
             }
             .frame(maxWidth: 760, alignment: .leading)
-            .padding(.vertical, 8)
+            .padding(.vertical, ParitySpace.s8)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .environment(\.transcriptWorkspaceURL, documentFolder)
@@ -57,7 +57,7 @@ private struct MarkdownReviewBlock: View {
         TranscriptMarkdownText(text: block.source)
             .textSelection(.enabled)
             .opacity(block.change == .removed ? 0.6 : 1)
-            .padding(.leading, 14).padding(.trailing, 12).padding(.vertical, 6)
+            .padding(.leading, 14).padding(.trailing, ParitySpace.s12).padding(.vertical, 6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(tint)
             .overlay(alignment: .leading) {
@@ -96,7 +96,7 @@ struct MarkdownReviewToggle: View {
             Image(systemName: "doc.richtext")
                 .font(.system(size: 12, weight: .medium))
                 .frame(width: 26, height: 24)
-                .background(isOn ? ParityTheme.selectedFill : .clear, in: RoundedRectangle(cornerRadius: 6))
+                .background(isOn ? ParityTheme.selectedFill : .clear, in: RoundedRectangle(cornerRadius: ParityRadius.control))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
