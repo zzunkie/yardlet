@@ -244,8 +244,9 @@ final class HomeUsageBand {
             if let runsOut = limit.runsOutAt {
                 let left = TokenUsageFormat.duration(runsOut.timeIntervalSince(now))
                 value.inlines.append(AccountEntryView.run(" · " + L10n.format("runs out in %@", left), ComposerParts.orange))
-                try? ToolTipService.setToolTip(value, AccountLimits.pace(window, runsOutAt: runsOut))
             }
+            let times = AccountLimits.pace(window, runsOutAt: limit.runsOutAt)
+            if !times.isEmpty { try? ToolTipService.setToolTip(value, times) }
             place(value, 2)
         }
         return grid

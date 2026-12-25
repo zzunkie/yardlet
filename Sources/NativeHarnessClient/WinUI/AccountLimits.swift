@@ -199,8 +199,8 @@ enum AccountLimits {
         return room
     }
 
-    static func pace(_ window: AccountLimitWindow, runsOutAt: Date) -> String {
-        [L10n.format("At the last hour's pace this limit runs out %@.", ProviderNoticeText.resetTime(runsOutAt)),
+    static func pace(_ window: AccountLimitWindow, runsOutAt: Date?) -> String {
+        [runsOutAt.map { L10n.format("At the last hour's pace this limit runs out %@.", ProviderNoticeText.resetTime($0)) },
          window.resetsAt.map { L10n.format("Resets %@", ProviderNoticeText.resetTime($0)) }]
             .compactMap { $0 }.joined(separator: "\n")
     }
