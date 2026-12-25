@@ -86,8 +86,14 @@ xcrun simctl launch booted com.zzunkie.yardlet.remote -demo YES -openTask 0F1E00
   lists, and none when it lists none or does not answer. Sign-in runs in `ASWebAuthenticationSession` with PKCE and
   lists the account's Macs; picking one asks it to let this phone in, and both show the same six digits until the Mac,
   or a device already paired with it, allows it. The Mac is then saved as a QR code saves it. The account's token is in
-  the Keychain on this device only; Settings › Yardlet Account names the account and signs it out, which leaves the
-  Macs paired through it paired. The relay is `YardletRelayURL` in `Config/Yardlet-Info.plist`.
+  the Keychain on this device only; Settings › Yardlet Account names the account and signs it out or, once confirmed,
+  deletes it from the relay (§14.4). Both leave the Macs paired through it paired, with their notifications. A deletion
+  the relay did not take keeps the sign-in and says so; one it answers with `unauthorized` ends the sign-in here too.
+  A Mac linked again keeps the relay's alternate address, and every connection takes the one the Mac names. The relay
+  is `YardletRelayURL` in `Config/Yardlet-Info.plist`.
+- Settings › Appearance follows the system or keeps the app light or dark, on this phone only. It is set on the app's
+  windows, App Lock's included, rather than with `preferredColorScheme`: a sheet already open does not go back to the
+  system's appearance when that becomes `nil`.
 - The phone's key for each Mac is in the Keychain, on this device only and never in a backup; the list of Macs
   (their public keys, addresses and relay room) is in Application Support, also left out of backups.
 - Only the Mac on screen is connected, and only while the app is in front or a notification's Deny or Reply is being

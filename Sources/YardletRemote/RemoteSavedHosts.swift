@@ -48,6 +48,23 @@ public struct RemoteSavedHost: Codable, Equatable, Identifiable, Sendable {
         if let deviceID = reply.deviceId { self.deviceID = deviceID }
         lastConnectedAt = now
     }
+
+    public mutating func updateLinked(from reply: RemoteHandshakeReply, relay: URL, room: String) {
+        if let name = reply.server?.name, !name.isEmpty { self.name = name }
+        if let answered = reply.relay, answered.room == room, Self.isSameServer(answered.url, relay) {
+            alternateRelayURL = answered.alternate
+        } else if self.room != room || !Self.isSameServer(relayURL, relay) {
+            alternateRelayURL = nil
+        }
+        relayURL = relay.absoluteString
+        self.room = room
+        deviceID = reply.deviceId
+    }
+
+    private static func isSameServer(_ address: String?, _ relay: URL) -> Bool {
+        guard let url = address.flatMap(URL.init(string:)), let host = url.host?.lowercased() else { return false }
+        return host == relay.host?.lowercased() && url.port == relay.port
+    }
 }
 
 public final class RemoteHostStore: @unchecked Sendable {
