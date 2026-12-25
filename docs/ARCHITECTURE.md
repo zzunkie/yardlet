@@ -154,6 +154,13 @@ Yardlet reads and stores beside it.
 - Work done on the main thread for every provider event, publication or timer tick must scale with what changed,
   not with the whole history. `AppModelPublicationCounts.swift` counts publications; check a change with a long
   history and count publications and redraws, not only the result.
+- `TranscriptEntryList` keeps the positions of what is still open in a conversation (pending permissions, running
+  activities, running compactions) and of each activity by ID through every edit, so ending a turn or a runtime and
+  updating an activity touch only those entries. Taking a runtime off a task (`AppModel.detachRuntime`) publishes and
+  saves the conversation only when that settled something or a change was still unpublished, and a Codex thread only
+  when its state changed or its read cache is not from the state shown. The check for background work, which the memory
+  saver makes for every attached task, reads the running activities `TranscriptTurnsCache` keeps from the last
+  publication.
 - TextKit lays out a paragraph whole, however little of it is in view. The Files pane's text reader therefore folds a
   line longer than `FoldedLines.rowUnits` UTF-16 units into rows, each a paragraph of its own
   (`FoldedLineContentStorage`), and lays out and colors only the rows in view. The file's text, selection, copy and find

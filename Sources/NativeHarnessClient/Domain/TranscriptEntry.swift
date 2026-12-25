@@ -80,6 +80,11 @@ struct TranscriptEntry: Codable, Equatable, Identifiable, Sendable {
         return nil
     }
 
+    var activityID: String? {
+        if case let .activity(activity, _) = content { return activity.id }
+        return nil
+    }
+
     init(
         id: UUID = UUID(),
         createdAt: Date = Date(),
