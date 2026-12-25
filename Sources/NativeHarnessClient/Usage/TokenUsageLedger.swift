@@ -112,14 +112,24 @@ actor TokenUsageLedger {
     func start(publish: @escaping @Sendable (TokenUsageSummary) -> Void) async {
         self.publish = publish
         do {
-            let store = try TokenUsageStore(url: databaseURL)
-            files = try store.fileStates()
-            seen = try store.seen(since: day(daysBefore: Self.seenDays))
-            self.store = store
+            do { try open() } catch where TokenUsageStore.isDamage(error) {
+                StateFile.setAside(databaseURL)
+                for suffix in ["-wal", "-shm", ""] {
+                    try StateFile.remove(URL(filePath: databaseURL.path(percentEncoded: false) + suffix))
+                }
+                try open()
+            }
         } catch {
             return
         }
         await scanAll()
+    }
+
+    private func open() throws {
+        let store = try TokenUsageStore(url: databaseURL)
+        files = try store.fileStates()
+        seen = try store.seen(since: day(daysBefore: Self.seenDays))
+        self.store = store
     }
 
     func stop() {

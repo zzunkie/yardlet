@@ -107,6 +107,16 @@ final class WindowsStateFileTests: XCTestCase {
         XCTAssertEqual(try setAside("devices"), [Data("{".utf8)])
     }
 
+    func testUsageIsCountedAnewWhenItsDatabaseIsDamaged() async throws {
+        let ledger = TokenUsageLedger(directory: folder, roots: .init())
+        let database = await ledger.databaseURL
+        let damaged = Data(repeating: 7, count: 4096)
+        try damaged.write(to: database)
+        await ledger.start { _ in }
+        XCTAssertEqual(try setAside("usage"), [damaged])
+        XCTAssertEqual(try TokenUsageStore(url: database).fileStates(), [:])
+    }
+
     private func setAside(_ name: String) throws -> [Data] {
         try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)
             .filter { $0.lastPathComponent.hasPrefix("\(name)-unreadable-") }
