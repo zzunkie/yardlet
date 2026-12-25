@@ -14,6 +14,23 @@ final class SidebarNesting {
     }
 }
 
+struct SidebarNestingFeed: NSViewRepresentable {
+    let nesting: SidebarNesting
+    let layout: SidebarProjection.Layout
+    let nest: (UUID, UUID?) -> Void
+
+    func makeNSView(context: Context) -> NSView { PassthroughView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        nesting.nest = nest
+        if nesting.layout != layout { nesting.layout = layout }
+    }
+
+    private final class PassthroughView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+    }
+}
+
 struct SidebarNestMenuItems: View {
     let taskID: UUID
     let nesting: SidebarNesting

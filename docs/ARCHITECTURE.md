@@ -186,6 +186,24 @@ Where a rule has existing exceptions, the test lists them with a count or a limi
 that removes some lowers the number in the same change; a change that must add some raises it and says why in
 its pull request.
 
+### Views that measure or publish
+
+SwiftUI runs one `onChange` at most twice in a frame and drops later changes, logs a geometry action that goes back
+and forth between two values, and publishes a focused value again whenever it is not equal to the last. In the Mac
+views:
+
+- A frame that only places something else (a drop target, a card) is not view state. The geometry action hands it over
+  itself, as `WindowStripFrames` does for the tab strips, so the last frame of an update is the one kept. A value that
+  AppKit code reads goes through a representable's update, as in `SidebarNestingFeed`.
+- A row of a lazy list measures its place only while something needs it. While the list scrolls to a row added in the
+  same update, it lays its neighbors out in two places in turn; `SidebarPointedRow` measures only the row under the
+  pointer.
+- What a window publishes to the menus is `Equatable`: `WindowCommand` and the command sets compare the window they act
+  on, what the menus show and which commands are offered, not their closures. A command therefore reads the current
+  state when it runs, not values captured while the view was drawn.
+
+`SwiftUIUpdateFaultTests` checks these and reads SwiftUI's own log for the warnings.
+
 CI workflows are in `.github/workflows/`: `ci.yml` (build, warnings, quick suite), `linux-engine.yml` (engine-only build),
 `windows-engine.yml` (engine-only build, the Windows app build and `YardletWindowsTests`), `linux-host.yml`, `windows-app.yml`, `ios.yml`, `relay.yml` and the
 nightly `full-tests.yml`.

@@ -30,17 +30,13 @@ struct RemoteHostWindow: View {
             }
         }
         .frame(minWidth: 760, minHeight: 520)
-        .focusedSceneValue(\.yardletSettingsPresented, Binding(get: { model?.showsSettings ?? false }, set: { requested in
-            if requested {
-                if let model, model.offersHostSettings {
-                    model.openSettings()
-                } else {
-                    onOpenLocalSettings?()
-                }
+        .focusedSceneValue(\.yardletPresentSettings, WindowCommand(owner: hostID) {
+            if let model, model.offersHostSettings {
+                model.openSettings()
             } else {
-                model?.closeSettings()
+                onOpenLocalSettings?()
             }
-        }))
+        })
         .background(RemoteHostWindowTag(hostID: hostID))
         .task(id: hostID) {
             model = hostID.flatMap(directory.model(for:))
@@ -287,7 +283,9 @@ struct RemoteHostView: View {
         }
         .focusedSceneValue(\.yardletTaskCommands, taskCommands)
         .focusedSceneValue(\.yardletSplitCommands, splitCommands)
-        .focusedSceneValue(\.yardletCommandPalettePresented, model.showsSettings ? nil : $isPresentingCommandPalette)
+        .focusedSceneValue(\.yardletPresentCommandPalette, model.showsSettings ? nil : WindowCommand(owner: commandOwner) {
+            isPresentingCommandPalette = true
+        })
         .onChange(of: windowSelection) { old, new in
             shell.follow(new, from: old)
             shell.noteVisit(new, from: old)
@@ -558,10 +556,9 @@ struct RemoteHostView: View {
 
     private var goBack: (() -> Void)? {
         guard !showsMail, !showsCalendar else { return nil }
-        let closesSchedules = model.showsSchedules
-        guard closesSchedules || shell.canGoBack(from: windowSelection, isVisitable: isVisitable) else { return nil }
+        guard model.showsSchedules || shell.canGoBack(from: windowSelection, isVisitable: isVisitable) else { return nil }
         return {
-            if closesSchedules {
+            if model.showsSchedules {
                 model.showsSchedules = false
                 switch model.selection {
                 case .task, .newTask: return
@@ -664,7 +661,7 @@ struct RemoteHostView: View {
     }
 
     private var splitCommands: YardletSplitCommandSet {
-        var commands = YardletSplitCommandSet()
+        var commands = YardletSplitCommandSet(owner: commandOwner)
         commands.selection = windowSelection
         commands.pinnedRows = sidebarLayout(model.sidebar).rows.filter(\.isPinned).prefix(9).compactMap { row in
             guard case let .session(session) = row.content else { return nil }
@@ -680,6 +677,10 @@ struct RemoteHostView: View {
         commands.tabs.selectPreviousTab = { selectTab(by: -1) }
         commands.tabs.reopenClosedTab = reopenClosedTab
         return commands
+    }
+
+    private var commandOwner: AnyHashable {
+        [AnyHashable(shell.id), AnyHashable(ObjectIdentifier(model))]
     }
 
     private var windowSelection: WindowItem {
@@ -791,7 +792,7 @@ struct RemoteHostView: View {
                 sidebarSessions: mirror.sessions, splits: [], details: mirror.details)
             if !model.taskActions { targets.markUnread = nil }
         }
-        var commands = YardletTaskCommandSet()
+        var commands = YardletTaskCommandSet(owner: commandOwner)
         commands.targets = targets
         commands.isSidebarVisible = shell.isSidebarVisible
         commands.activate = activate

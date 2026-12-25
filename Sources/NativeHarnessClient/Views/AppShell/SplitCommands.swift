@@ -5,36 +5,37 @@ struct PinnedRowMenuItem: Identifiable, Equatable {
     let title: String
 }
 
-struct YardletSplitCommandSet {
+struct YardletSplitCommandSet: Equatable {
+    var owner: AnyHashable? = nil
     var canSplitRight = false
     var canSplitDown = false
     var canClosePane = false
     var pinnedRows: [PinnedRowMenuItem] = []
     var selection: WindowItem = .home
-    var splitRight: () -> Void = {}
-    var splitDown: () -> Void = {}
-    var closePane: () -> Void = {}
-    var dissolve: () -> Void = {}
+    @CommandAction var splitRight: () -> Void = {}
+    @CommandAction var splitDown: () -> Void = {}
+    @CommandAction var closePane: () -> Void = {}
+    @CommandAction var dissolve: () -> Void = {}
     var isSplitPinned = false
-    var renameSplit: () -> Void = {}
-    var togglePinnedSplit: () -> Void = {}
-    var archiveSplit: () -> Void = {}
-    var focusPane: (PaneFocusDirection) -> Void = { _ in }
+    @CommandAction var renameSplit: () -> Void = {}
+    @CommandAction var togglePinnedSplit: () -> Void = {}
+    @CommandAction var archiveSplit: () -> Void = {}
+    @CommandAction var focusPane: (PaneFocusDirection) -> Void = { _ in }
     var isPaneMaximized = false
-    var toggleMaximizedPane: () -> Void = {}
-    var activate: (WindowItem) -> Void = { _ in }
+    @CommandAction var toggleMaximizedPane: () -> Void = {}
+    @CommandAction var activate: (WindowItem) -> Void = { _ in }
     var tabs = YardletTabCommandSet()
 }
 
-struct YardletTabCommandSet {
+struct YardletTabCommandSet: Equatable {
     var canCloseTab = false
     var canSelectTab = false
     var canReopenClosedTab = false
-    var newTab: () -> Void = {}
-    var closeTab: () -> Void = {}
-    var selectNextTab: () -> Void = {}
-    var selectPreviousTab: () -> Void = {}
-    var reopenClosedTab: () -> Void = {}
+    @CommandAction var newTab: () -> Void = {}
+    @CommandAction var closeTab: () -> Void = {}
+    @CommandAction var selectNextTab: () -> Void = {}
+    @CommandAction var selectPreviousTab: () -> Void = {}
+    @CommandAction var reopenClosedTab: () -> Void = {}
 
     func closeAction(focusedFile: (() -> Void)?) -> (() -> Void)? {
         focusedFile ?? (canCloseTab ? closeTab : nil)
@@ -55,7 +56,7 @@ struct YardletTabCommands: Commands {
                 .disabled(tabs == nil)
         }
         CommandGroup(replacing: .saveItem) {
-            if let close = tabs?.closeAction(focusedFile: focusedFile) {
+            if let close = tabs?.closeAction(focusedFile: focusedFile?.perform) {
                 Button(L10n.string("Close Tab"), action: close)
                     .keyboardShortcut(MacShortcut.closeTab.menuBinding)
                 Button(L10n.string("Close Window")) { NSApp.keyWindow?.performClose(nil) }
@@ -96,11 +97,11 @@ private struct YardletSplitCommandsKey: FocusedValueKey {
 }
 
 private struct YardletCloseFileTabKey: FocusedValueKey {
-    typealias Value = () -> Void
+    typealias Value = WindowCommand
 }
 
 extension FocusedValues {
-    var yardletCloseFileTab: (() -> Void)? {
+    var yardletCloseFileTab: WindowCommand? {
         get { self[YardletCloseFileTabKey.self] }
         set { self[YardletCloseFileTabKey.self] = newValue }
     }

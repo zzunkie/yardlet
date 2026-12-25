@@ -48,7 +48,7 @@ struct FilesPane: View {
                 .focusable(interactions: .edit)
                 .focusEffectDisabled()
                 .focused($isReaderFocused)
-                .focusedValue(\.yardletCloseFileTab, onClose)
+                .focusedValue(\.yardletCloseFileTab, WindowCommand(owner: ObjectIdentifier(state), perform: onClose))
                 .taskFocus(.files, isFocused: $isReaderFocused, enabled: previewTakesFocus)
         } else {
             pane

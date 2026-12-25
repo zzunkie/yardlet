@@ -231,8 +231,7 @@ struct WorkSurfaceHeader<Trailing: View>: View {
     @Environment(\.workSurfaceNavigation) private var navigation
     @Environment(\.workSurfaceHeaderRow) private var sharedRow
     @Environment(\.windowDrag) private var drag
-    @State private var tabFrames: [String: CGRect] = [:]
-    @State private var stripFrame: CGRect = .zero
+    @State private var frames = WindowStripFrames<String>()
     @State private var token = UUID()
     let title: String
     let systemName: String
@@ -308,22 +307,19 @@ struct WorkSurfaceHeader<Trailing: View>: View {
         .frame(height: row?.height ?? 42)
         .environment(\.parityHeaderControls, true)
         .background(ParityTheme.canvas)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stripFrame = $0 }
-        .onChange(of: stripFrame, initial: true) { registerStrip() }
-        .onChange(of: tabFrames, initial: true) { registerStrip() }
-        .onChange(of: navigation?.tabs.map(\.id)) { registerStrip() }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            if frames.placeStrip(at: frame) { registerStrip() }
+        }
+        .onChange(of: navigation?.tabs.map(\.id), initial: true) { registerStrip() }
         .onDisappear {
             if let owner = navigation?.owner { drag?.removePanelStrip(owner: owner, token: token) }
         }
     }
 
     private func registerStrip() {
-        guard let navigation, let owner = navigation.owner else { return }
-        let ids = navigation.tabs.map(\.id)
-        let frames = ids.compactMap { tabFrames[$0] }
-        guard frames.count == ids.count else { return }
-        drag?.setPanelStrip(WindowDropGeometry.Strip(frame: stripFrame, tabs: frames, ids: ids.map(AnyHashable.init)),
-                            owner: owner, token: token)
+        guard let navigation, let owner = navigation.owner,
+              let strip = frames.dropStrip(listing: navigation.tabs.map(\.id)) else { return }
+        drag?.setPanelStrip(strip, owner: owner, token: token)
     }
 
     private func slide(_ index: Int, _ navigation: WorkSurfaceNavigation) -> CGFloat {
@@ -331,9 +327,9 @@ struct WorkSurfaceHeader<Trailing: View>: View {
               let dragged = navigation.tabs.firstIndex(where: { $0.id == tabID }) else { return 0 }
         var gap: Int?
         if case let .panelTabs(target, index)? = drag.target, target == owner { gap = index }
-        let width = (tabFrames[tabID]?.width ?? 0) + 4
+        let width = (frames.frame(of: tabID)?.width ?? 0) + 4
         return drag.slide(index: index, dragged: dragged, gap: gap, width: width,
-                          tabs: navigation.tabs.compactMap { tabFrames[$0.id] })
+                          tabs: frames.frames(of: navigation.tabs.map(\.id)))
     }
 
     private func dragPreview(_ tab: WorkSurfaceTab) -> WindowDragPreview {
@@ -379,7 +375,9 @@ struct WorkSurfaceHeader<Trailing: View>: View {
                 .modifier(PanelTabDrag(owner: navigation.owner, tab: tab.id, preview: dragPreview(tab)))
                 .offset(x: slide(index, navigation))
                 .zIndex(drag?.subject == navigation.owner.map { .panelTab(owner: $0, tab: tab.id) } ? 1 : 0)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tabFrames[tab.id] = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    if frames.place(tab.id, at: frame) { registerStrip() }
+                }
             }
             if !navigation.tabs.contains(where: { $0.id == navigation.activeID }) { activeTab(fillsRoom: true) }
         }

@@ -3,79 +3,79 @@ import SwiftUI
 import YardletAgentTools
 import YardletRemote
 
-private struct YardletSettingsPresentedKey: FocusedValueKey {
-    typealias Value = Binding<Bool>
+private struct YardletPresentSettingsKey: FocusedValueKey {
+    typealias Value = WindowCommand
 }
 
-private struct YardletCommandPalettePresentedKey: FocusedValueKey {
-    typealias Value = Binding<Bool>
+private struct YardletPresentCommandPaletteKey: FocusedValueKey {
+    typealias Value = WindowCommand
 }
 
-private struct YardletImportPresentedKey: FocusedValueKey {
-    typealias Value = Binding<Bool>
+private struct YardletPresentImportKey: FocusedValueKey {
+    typealias Value = WindowCommand
 }
 
 private struct YardletRefreshFromOtherAppsKey: FocusedValueKey {
-    typealias Value = @MainActor () -> Void
+    typealias Value = WindowCommand
 }
 
-private struct YardletOtherAppImportPresentedKey: FocusedValueKey {
-    typealias Value = Binding<Bool>
+private struct YardletPresentOtherAppImportKey: FocusedValueKey {
+    typealias Value = WindowCommand
 }
 
 extension FocusedValues {
-    var yardletCommandPalettePresented: Binding<Bool>? {
-        get { self[YardletCommandPalettePresentedKey.self] }
-        set { self[YardletCommandPalettePresentedKey.self] = newValue }
+    var yardletPresentCommandPalette: WindowCommand? {
+        get { self[YardletPresentCommandPaletteKey.self] }
+        set { self[YardletPresentCommandPaletteKey.self] = newValue }
     }
-    var yardletImportPresented: Binding<Bool>? {
-        get { self[YardletImportPresentedKey.self] }
-        set { self[YardletImportPresentedKey.self] = newValue }
+    var yardletPresentImport: WindowCommand? {
+        get { self[YardletPresentImportKey.self] }
+        set { self[YardletPresentImportKey.self] = newValue }
     }
-    var yardletOtherAppImportPresented: Binding<Bool>? {
-        get { self[YardletOtherAppImportPresentedKey.self] }
-        set { self[YardletOtherAppImportPresentedKey.self] = newValue }
+    var yardletPresentOtherAppImport: WindowCommand? {
+        get { self[YardletPresentOtherAppImportKey.self] }
+        set { self[YardletPresentOtherAppImportKey.self] = newValue }
     }
 
-    var yardletRefreshFromOtherApps: (@MainActor () -> Void)? {
+    var yardletRefreshFromOtherApps: WindowCommand? {
         get { self[YardletRefreshFromOtherAppsKey.self] }
         set { self[YardletRefreshFromOtherAppsKey.self] = newValue }
     }
-    var yardletSettingsPresented: Binding<Bool>? {
-        get { self[YardletSettingsPresentedKey.self] }
-        set { self[YardletSettingsPresentedKey.self] = newValue }
+    var yardletPresentSettings: WindowCommand? {
+        get { self[YardletPresentSettingsKey.self] }
+        set { self[YardletPresentSettingsKey.self] = newValue }
     }
 }
 
 private struct YardletSettingsCommands: Commands {
-    @FocusedBinding(\.yardletSettingsPresented) private var isPresentingSettings
-    @FocusedBinding(\.yardletCommandPalettePresented) private var isPresentingCommandPalette
-    @FocusedBinding(\.yardletImportPresented) private var isPresentingImport
-    @FocusedBinding(\.yardletOtherAppImportPresented) private var isPresentingOtherAppImport
+    @FocusedValue(\.yardletPresentSettings) private var presentSettings
+    @FocusedValue(\.yardletPresentCommandPalette) private var presentCommandPalette
+    @FocusedValue(\.yardletPresentImport) private var presentImport
+    @FocusedValue(\.yardletPresentOtherAppImport) private var presentOtherAppImport
     @FocusedValue(\.yardletRefreshFromOtherApps) private var refreshFromOtherApps
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
             Button(L10n.string("Settings…")) {
-                isPresentingSettings = true
+                presentSettings?()
             }
             .keyboardShortcut(MacShortcut.settings.menuBinding)
-            .disabled(isPresentingSettings == nil)
+            .disabled(presentSettings == nil)
         }
         CommandGroup(after: .newItem) {
             Button(L10n.string("Search tasks and commands")) {
-                isPresentingCommandPalette = true
+                presentCommandPalette?()
             }
             .keyboardShortcut(MacShortcut.palette.menuBinding)
-            .disabled(isPresentingCommandPalette == nil)
+            .disabled(presentCommandPalette == nil)
             Button(L10n.string("Import conversation…")) {
-                isPresentingImport = true
+                presentImport?()
             }
-            .disabled(isPresentingImport == nil)
+            .disabled(presentImport == nil)
             Button(L10n.string("Import Conversations from Other Apps…")) {
-                isPresentingOtherAppImport = true
+                presentOtherAppImport?()
             }
-            .disabled(isPresentingOtherAppImport == nil)
+            .disabled(presentOtherAppImport == nil)
             Button(L10n.string("Refresh from the Claude App and Codex")) {
                 refreshFromOtherApps?()
             }

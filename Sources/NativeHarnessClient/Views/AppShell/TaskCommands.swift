@@ -1,29 +1,30 @@
 import AppKit
 import SwiftUI
 
-struct YardletTaskCommandSet {
+struct YardletTaskCommandSet: Equatable {
+    var owner: AnyHashable? = nil
     var targets = TaskCommandTargets()
     var isSidebarVisible = true
-    var activate: (WindowItem) -> Void = { _ in }
-    var toggleSidebar: () -> Void = {}
+    @CommandAction var activate: (WindowItem) -> Void = { _ in }
+    @CommandAction var toggleSidebar: () -> Void = {}
     var isActivityShown = false
-    var toggleActivity: () -> Void = {}
-    var stop: (() -> Void)? = nil
-    var togglePinned: (TaskCommandTargets.PinTarget) -> Void = { _ in }
-    var markUnread: (UUID) -> Void = { _ in }
-    var archive: (UUID) -> Void = { _ in }
-    var showArchivedTasks: (() -> Void)? = {}
-    var newTask: (() -> Void)? = nil
+    @CommandAction var toggleActivity: () -> Void = {}
+    @OfferedCommandAction var stop: (() -> Void)? = nil
+    @CommandAction var togglePinned: (TaskCommandTargets.PinTarget) -> Void = { _ in }
+    @CommandAction var markUnread: (UUID) -> Void = { _ in }
+    @CommandAction var archive: (UUID) -> Void = { _ in }
+    @OfferedCommandAction var showArchivedTasks: (() -> Void)? = {}
+    @OfferedCommandAction var newTask: (() -> Void)? = nil
     var sessionRail: SessionRailWindowState? = nil
     var shownTaskID: UUID? = nil
     var sessionRailTitle: String? = nil
-    var toggleSessionRail: () -> Void = {}
+    @CommandAction var toggleSessionRail: () -> Void = {}
     var panels: TaskSurfaceNavigationProjection.PanelState? = nil
-    var toggleSidePanel: () -> Void = {}
-    var toggleTerminal: () -> Void = {}
-    var openModelMenu: (() -> Void)? = nil
-    var goBack: (() -> Void)? = nil
-    var goForward: (() -> Void)? = nil
+    @CommandAction var toggleSidePanel: () -> Void = {}
+    @CommandAction var toggleTerminal: () -> Void = {}
+    @OfferedCommandAction var openModelMenu: (() -> Void)? = nil
+    @OfferedCommandAction var goBack: (() -> Void)? = nil
+    @OfferedCommandAction var goForward: (() -> Void)? = nil
 }
 
 private struct YardletTaskCommandsKey: FocusedValueKey {

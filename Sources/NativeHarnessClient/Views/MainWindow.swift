@@ -364,11 +364,11 @@ struct MainWindow: View {
         sessionToRename = session
     }
 
-    private func modalBinding(_ presented: Binding<Bool>) -> Binding<Bool> {
-        Binding(get: { presented.wrappedValue }, set: { value in
-            if value { rememberShellFocus() }
-            presented.wrappedValue = value
-        })
+    private func modalCommand(_ presented: Binding<Bool>) -> WindowCommand {
+        WindowCommand(owner: windowID) {
+            rememberShellFocus()
+            presented.wrappedValue = true
+        }
     }
 
     private var hasPresentedModal: Bool {
@@ -993,8 +993,9 @@ struct MainWindow: View {
         focusCurrentContent()
     }
 
+    private var hasStandIn: Bool { schedulesWindow.isShowing || archivedReading != nil }
+
     private var goBack: (() -> Void)? {
-        let hasStandIn = schedulesWindow.isShowing || archivedReading != nil
         guard sidebarSection == .tasks, hasStandIn || model.splits.canGoBack else { return nil }
         return {
             shellFocusBookmark = nil
@@ -1322,13 +1323,14 @@ struct MainWindow: View {
         ).pinned.flatMap(\.rowsWithChildren)
     }
 
-    private var refreshFromOtherApps: (@MainActor () -> Void)? {
+    private var refreshFromOtherApps: WindowCommand? {
         guard !model.isFollowingSessionLists else { return nil }
-        return { [model] in Task { await model.followSessionListsNow() } }
+        return WindowCommand(owner: windowID) { [model] in Task { await model.followSessionListsNow() } }
     }
 
     private func splitCommands(_ lists: SidebarLists) -> YardletSplitCommandSet {
         YardletSplitCommandSet(
+            owner: windowID,
             canSplitRight: sidebarSection == .tasks && canSplit(.right),
             canSplitDown: sidebarSection == .tasks && canSplit(.down),
             canClosePane: sidebarSection == .tasks && model.splits.canClosePane,
@@ -1464,6 +1466,7 @@ struct MainWindow: View {
             )
         }
         var commands = YardletTaskCommandSet(
+            owner: windowID,
             targets: targets,
             isSidebarVisible: isSidebarVisible,
             activate: activateRow,
@@ -2038,7 +2041,10 @@ struct MainWindow: View {
     private var stopShownTask: (() -> Void)? {
         guard commandTaskID != nil, let session = model.store.selectedSession,
               session.status == .running || session.status == .waitingForApproval else { return nil }
-        return { Task { await model.interrupt(session) } }
+        return {
+            guard let shown = model.store.selectedSession else { return }
+            Task { await model.interrupt(shown) }
+        }
     }
 
     private var panelOwnerID: UUID? {
@@ -2739,11 +2745,11 @@ struct MainWindow: View {
         .sheet(isPresented: $isPresentingOtherAppImport, onDismiss: finishShellModal) {
             OtherAppImportSheet(model: model, onDismiss: { isPresentingOtherAppImport = false })
         }
-        .focusedSceneValue(\.yardletSettingsPresented, modalBinding($isPresentingSettings))
+        .focusedSceneValue(\.yardletPresentSettings, modalCommand($isPresentingSettings))
         .environment(\.openSettings, { presentSettings($0) })
-        .focusedSceneValue(\.yardletCommandPalettePresented, modalBinding($isPresentingCommandPalette))
-        .focusedSceneValue(\.yardletImportPresented, modalBinding($isPresentingImport))
-        .focusedSceneValue(\.yardletOtherAppImportPresented, modalBinding($isPresentingOtherAppImport))
+        .focusedSceneValue(\.yardletPresentCommandPalette, modalCommand($isPresentingCommandPalette))
+        .focusedSceneValue(\.yardletPresentImport, modalCommand($isPresentingImport))
+        .focusedSceneValue(\.yardletPresentOtherAppImport, modalCommand($isPresentingOtherAppImport))
         .focusedSceneValue(\.yardletRefreshFromOtherApps, refreshFromOtherApps)
         .onAppear { MacShortcutPreferences.shared.readSystemAssignments(pinned: pinnedRows(lists).map(\.title), menu: NSApp.mainMenu) }
         .focusedSceneValue(\.yardletSplitCommands, splitCommands(lists))
