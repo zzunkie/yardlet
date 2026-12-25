@@ -144,7 +144,7 @@ enum GitWorktreeOriginResolver {
     ) -> Marker? {
         var current = normalized(workspaceURL)
         for _ in 0..<64 {
-            let gitPath = current == "/" ? "/.git" : current + "/.git"
+            let gitPath = current.hasSuffix("/") ? current + ".git" : current + "/.git"
             if let kind = reader.kind(gitPath) {
                 return Marker(toplevel: current, gitPath: gitPath, kind: kind)
             }

@@ -26,10 +26,10 @@ enum WorkspaceFileListing {
     static let fileLimit = 30_000
     private static let walkVisitLimit = 100_000
     private static let gitOutputLimit = 8 * 1_048_576
-    static let skippedDirectories: Set<String> = [
+    static let skippedDirectories = WorkspaceFileService.driveDirectories.union([
         ".git", ".hg", ".svn", "node_modules", ".build", "build", "dist", "DerivedData",
         ".next", ".venv", "venv", "__pycache__", ".swiftpm", "Pods", "target"
-    ]
+    ])
 
     static func files(in root: URL) -> [String]? {
         gitFiles(in: root) ?? walkedFiles(in: root)

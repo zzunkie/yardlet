@@ -315,7 +315,7 @@ final class DiffReviewPane {
     private func drawBar() {
         let isLastTurn = review.scope == .lastTurn
         let repository = isLastTurn ? nil : chosenRepository
-        repositoryPicker.show(repository?.lastPathComponent, help: repository?.path(percentEncoded: false))
+        repositoryPicker.show(repository?.lastPathComponent, help: repository?.nativePath)
         scopePicker.show(review.scope.displayName)
         let commit = review.scope == .commit ? chosenCommit : nil
         commitPicker.show(commit.map(Self.title), help: commit?.subject)

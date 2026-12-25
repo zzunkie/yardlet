@@ -10,3 +10,13 @@ extension URL {
         PathRules.current.parent(of: PathRules.current.path(of: self)).map { URL(filePath: $0, directoryHint: .isDirectory) }
     }
 }
+
+#if os(Windows)
+extension URL {
+    @_disfavoredOverload
+    var standardizedFileURL: URL { PathRules.windows.standardized(self) }
+
+    @_disfavoredOverload
+    func resolvingSymlinksInPath() -> URL { PathRules.windows.resolvingLinks(self) }
+}
+#endif

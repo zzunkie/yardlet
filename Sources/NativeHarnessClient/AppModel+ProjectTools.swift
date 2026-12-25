@@ -60,7 +60,7 @@ extension AppModel {
         let title = existing == nil ? L10n.string("Add a project to the sidebar?")
             : L10n.string("Show a hidden project in the sidebar again?")
         let detail = (existing.map { L10n.format("Project: %@", $0.name) + "\n" } ?? "")
-            + L10n.format("Folder: %@", ProjectSidebarPresentation.normalizedPath(for: folder))
+            + L10n.format("Folder: %@", Self.toolPath(folder))
         guard await projectChangeAllowed(title: title, detail: detail, caller: caller) else {
             return Self.projectChangeDeclined(SessionToolCatalog.createProject)
         }
@@ -119,7 +119,7 @@ extension AppModel {
 
     private func projectCardDetail(_ project: Project) -> String {
         L10n.format("Project: %@", project.name) + "\n"
-            + L10n.format("Folder: %@", ProjectSidebarPresentation.normalizedPath(for: project.primaryRoot))
+            + L10n.format("Folder: %@", Self.toolPath(project.primaryRoot))
     }
 
     private static func projectChangeDeclined(_ tool: String) -> AgentToolResult {

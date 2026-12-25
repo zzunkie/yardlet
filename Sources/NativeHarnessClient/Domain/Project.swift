@@ -280,7 +280,7 @@ enum ProjectSidebarPresentation {
     private static func folder(_ workspaceURL: URL) -> (path: String, key: String) {
         let spelling = workspaceURL.absoluteString
         if let known = normalizedPaths.value(for: spelling) { return known }
-        let path = withoutTrailingSlash(workspaceURL.standardizedFileURL.path(percentEncoded: false))
+        let path = PathRules.current.withoutTrailingSlash(workspaceURL.standardizedFileURL.path(percentEncoded: false))
         let folder = (path: path, key: PathRules.current.key(path))
         normalizedPaths.set(folder, for: spelling)
         return folder
@@ -317,10 +317,5 @@ enum ProjectSidebarPresentation {
         let home = normalizedPath(for: homeDirectory)
         guard let relative = rules.relativePath(of: path, in: home) else { return path }
         return relative.isEmpty ? "~" : "~/" + relative
-    }
-
-    private static func withoutTrailingSlash(_ path: String) -> String {
-        guard path.count > 1, path.hasSuffix("/") else { return path }
-        return String(path.dropLast())
     }
 }

@@ -77,10 +77,11 @@ struct WorkspaceFileLocation: Equatable, Sendable {
         guard let target = url.scheme == nil ? URL(string: url.relativeString, relativeTo: directory)?.absoluteURL : url else {
             throw WorkspaceFileError.outsideWorkspace
         }
-        guard target.isFileURL, target.host == nil || target.host == "" || target.host == "localhost" else {
+        let rules = PathRules.current
+        guard target.isFileURL, rules.isWindows || target.host == nil || target.host == "" || target.host == "localhost" else {
             throw WorkspaceFileError.outsideWorkspace
         }
-        var path = target.path(percentEncoded: false)
+        var path = rules.path(of: target)
         guard names(aFileHere: path, from: workspace) else { throw WorkspaceFileError.outsideWorkspace }
         var line: Int?, column: Int?
         if let fragment = target.fragment,
@@ -88,7 +89,7 @@ struct WorkspaceFileLocation: Equatable, Sendable {
             line = Int(match.1)
             column = match.2.flatMap { Int($0) }
         }
-        if PathRules.current.isWindows || !FileManager.default.fileExists(atPath: path),
+        if rules.isWindows || !FileManager.default.fileExists(atPath: path),
            let match = path.firstMatch(of: /:([0-9]+)(?::([0-9]+))?$/) {
             line = line ?? Int(match.1)
             column = column ?? match.2.flatMap { Int($0) }
@@ -256,7 +257,10 @@ enum WorkspaceFileService {
     static let partialBytes = 2 * 1024 * 1024
     static let highlightedBytes = 2 * 1024 * 1024
     static let editableBytes = 2 * 1024 * 1024
-    private static let skippedDirectories: Set<String> = [".git", ".build", "node_modules", ".next", ".venv", "__pycache__", ".swiftpm"]
+    static let driveDirectories: Set<String> = ["$RECYCLE.BIN", "$Recycle.Bin", "System Volume Information"]
+    private static let skippedDirectories = driveDirectories.union([
+        ".git", ".build", "node_modules", ".next", ".venv", "__pycache__", ".swiftpm"
+    ])
 
     static func index(in workspace: URL, limit: Int = 20_000) throws -> WorkspaceFileIndex {
         let root = workspace.standardizedFileURL.resolvingSymlinksInPath()
@@ -264,7 +268,7 @@ enum WorkspaceFileService {
         let bound = min(max(1, limit), 20_000)
         guard let enumerator = FileManager.default.enumerator(at: root,
             includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey],
-            options: [.skipsPackageDescendants]) else { throw WorkspaceFileError.notAFile }
+            options: [.skipsPackageDescendants], errorHandler: { _, _ in true }) else { throw WorkspaceFileError.notAFile }
         var paths: [String] = []
         var visited = 0
         var limited = false
