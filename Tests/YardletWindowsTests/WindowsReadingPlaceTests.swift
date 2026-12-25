@@ -215,6 +215,38 @@ final class WindowsReadingPlaceTests: XCTestCase {
         XCTAssertFalse(reading.isResting, "New lines came in the same moment; the reader has left the end all the same")
     }
 
+    func testAReaderLeavesTheEndSlowlyWhileContentGrows() {
+        var reading = ReadingPlace<Int>()
+        _ = reading.goes(to: 1_000, from: 1_000, of: 1_000)
+        XCTAssertFalse(reading.yieldsEnd)
+        for (offset, height) in [(990.0, 1_000.0), (975, 1_100), (960, 1_200)] {
+            XCTAssertTrue(reading.stands(at: offset, of: height, isMoving: true))
+            XCTAssertTrue(reading.yieldsEnd, "Following the end now would pull the page from under the reader")
+        }
+        XCTAssertTrue(reading.stands(at: 940, of: 1_300, isMoving: true))
+        XCTAssertFalse(reading.isResting)
+        XCTAssertFalse(reading.stands(at: 940, of: 1_300, isMoving: false))
+        XCTAssertNil(reading.looks(at: 940, of: 1_300) { Double($0) })
+    }
+
+    func testAReaderWhoStaysCloseToTheEndFollowsWhatComesAfterTheMove() {
+        var reading = ReadingPlace<Int>()
+        _ = reading.goes(to: 1_000, from: 1_000, of: 1_000)
+        XCTAssertTrue(reading.stands(at: 980, of: 1_000, isMoving: true))
+        XCTAssertFalse(reading.stands(at: 980, of: 1_000, isMoving: false))
+        XCTAssertFalse(reading.yieldsEnd)
+        XCTAssertNil(reading.looks(at: 980, of: 1_000) { Double($0) }, "Nothing came, so nothing moves the page back")
+        XCTAssertEqual(reading.looks(at: 980, of: 1_200) { Double($0) }, 1_200)
+    }
+
+    func testAFoldOpenedCloseToTheEndLeavesIt() {
+        var reading = ReadingPlace<Int>()
+        _ = reading.goes(to: 1_000, from: 1_000, of: 1_000)
+        XCTAssertTrue(reading.stands(at: 980, of: 1_000, isMoving: false))
+        reading.readerStands(at: 980, of: 1_400)
+        XCTAssertFalse(reading.isResting)
+    }
+
     func testASlowMoveOfTheReaderAddsUp() {
         var reading = ReadingPlace<Int>()
         _ = reading.goes(to: 1_000, from: 1_000, of: 1_000)

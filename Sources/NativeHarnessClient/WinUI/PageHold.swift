@@ -17,6 +17,7 @@ final class PageHold<Line> {
     init(_ scroller: ScrollViewer, followsEnd: Bool) {
         self.scroller = scroller
         reading = ReadingPlace(followsEnd: followsEnd)
+        scroller.unloaded.addHandler { [weak self] _, _ in self?.reading.stopsMoving() }
     }
 
     var isResting: Bool { reading.isResting }
@@ -75,7 +76,9 @@ final class PageHold<Line> {
         change(to: reading.goes(to: offset, from: now, of: end, isAnimated: animated), animated: animated)
     }
 
-    func scrollToEnd(animated: Bool = false) { scroll(to: end, animated: animated) }
+    func scrollToEnd(animated: Bool = false) {
+        if animated || !reading.yieldsEnd { scroll(to: end, animated: animated) }
+    }
 
     private func change(to offset: Double?, animated: Bool) {
         guard let offset else { return }

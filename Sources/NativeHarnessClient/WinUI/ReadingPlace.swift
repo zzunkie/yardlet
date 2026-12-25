@@ -19,6 +19,7 @@ struct ReadingPlace<Line> {
     private var asks: [Ask] = []
     private var seen: Double?
     private var beforeShorter: Double?
+    private var readersEnd: Double?
     private var lookedAt: Double?
     private var stillLooks = 0
     private var repeats = 0
@@ -30,13 +31,17 @@ struct ReadingPlace<Line> {
     }
 
     var isResting: Bool { followsEnd && rest.isResting }
+    var yieldsEnd: Bool { isMoving && isResting && readersEnd != nil }
     var needsLine: Bool { line == nil && !isResting && !isRefitting }
 
     mutating func begins() {
         line = nil
         seen = nil
+        readersEnd = nil
         isMoving = false
     }
+
+    mutating func stopsMoving() { isMoving = false }
 
     mutating func keeps(_ line: Line?) {
         if needsLine { self.line = line }
@@ -58,10 +63,12 @@ struct ReadingPlace<Line> {
 
     mutating func rests() {
         line = nil
+        readersEnd = nil
         rest.scrolls(to: 0, of: 0)
     }
 
     mutating func leavesEnd() {
+        readersEnd = nil
         rest.stands(at: 0, of: .infinity, byReader: true)
     }
 
@@ -70,15 +77,21 @@ struct ReadingPlace<Line> {
     }
 
     mutating func readerStands(at offset: Double, of height: Double) {
+        readerStands(at: offset, withEnd: height)
+    }
+
+    private mutating func readerStands(at offset: Double, withEnd end: Double) {
         asks = []
         beforeShorter = nil
         line = nil
         repeats = 0
         seen = offset
-        rest.stands(at: offset, of: height, byReader: true)
+        rest.stands(at: offset, of: end, byReader: true)
+        readersEnd = isResting ? end : nil
     }
 
     mutating func stands(at offset: Double, of height: Double, isMoving: Bool? = nil) -> Bool {
+        let end = self.isMoving ? min(height, readersEnd ?? height) : height
         if let isMoving { self.isMoving = isMoving }
         guard let before = seen else {
             seen = offset
@@ -92,7 +105,7 @@ struct ReadingPlace<Line> {
         }
         if let beforeShorter, abs(offset - min(beforeShorter, height)) <= 1 { return false }
         if asks.contains(where: { $0.explains(offset, of: height) }) { return false }
-        readerStands(at: offset, of: height)
+        readerStands(at: offset, withEnd: end)
         return true
     }
 
@@ -103,6 +116,7 @@ struct ReadingPlace<Line> {
 
     mutating func goes(to offset: Double, from now: Double, of height: Double, isAnimated: Bool = false) -> Double? {
         line = nil
+        readersEnd = nil
         repeats = 0
         rest.scrolls(to: min(offset, height), of: height)
         return ask(for: min(offset, height), from: now, beyond: 0.5, isAnimated: isAnimated)
@@ -132,7 +146,10 @@ struct ReadingPlace<Line> {
             self.line = nil
             rest.scrolls(to: height, of: height)
         }
-        return isResting ? askAgain(for: height, from: offset, beyond: 0.5) : nil
+        guard isResting else { return nil }
+        if let readersEnd, height <= readersEnd + 0.5 { return nil }
+        readersEnd = nil
+        return askAgain(for: height, from: offset, beyond: 0.5)
     }
 
     mutating func refused() {
