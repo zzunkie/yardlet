@@ -234,7 +234,8 @@ enum ConversationMessages {
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
                           editRequest: (@MainActor () -> Void)? = nil, showHarnessSettings: (@MainActor () -> Void)? = nil,
                           signIn: SignInRow?, continueElsewhere: (@MainActor () -> Void)? = nil,
-                          switchError: String? = nil, unarchive: (@MainActor () async -> Void)? = nil,
+                          otherAccount: String? = nil, switchError: String? = nil,
+                          unarchive: (@MainActor () async -> Void)? = nil,
                           links: ConversationLinks = ConversationLinks(),
                           surface: PrivateFeedbackContext.Surface = .localTask) -> UIElement {
         let heading = ConversationStyle.text(
@@ -256,7 +257,9 @@ enum ConversationMessages {
         let signInButtons = signIn?.place(in: card, insteadOf: settings) ?? []
         var buttons: [FrameworkElement] = []
         if let continueElsewhere {
-            buttons.append(ConversationStyle.grayButton(L10n.string("Continue with another account"), action: continueElsewhere))
+            let button = ConversationStyle.grayButton(L10n.string("Continue with another account"), action: continueElsewhere)
+            if let otherAccount { try? ToolTipService.setToolTip(button, L10n.format("Continue with %@", otherAccount)) }
+            buttons.append(button)
         }
         if let unarchive {
             let button = ConversationStyle.grayButton(L10n.string("Unarchive")) {}

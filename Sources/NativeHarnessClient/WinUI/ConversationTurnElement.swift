@@ -762,6 +762,7 @@ final class ConversationTurnElement {
                                               editRequest: editRequest,
                                               showHarnessSettings: source.opensSettings ? settings : nil, signIn: signIn,
                                               continueElsewhere: source.otherAccount == nil ? nil : continueElsewhere,
+                                              otherAccount: source.otherAccount,
                                               switchError: source.switchError,
                                               unarchive: source.isArchived ? unarchive : nil, links: context.links,
                                               surface: context.surface)

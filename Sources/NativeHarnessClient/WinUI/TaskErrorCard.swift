@@ -61,8 +61,8 @@ final class TaskErrorCard {
         return ConversationMessages.errorCard(
             ConversationTurnError(title: nil, message: reading.message, isRecoverable: true), harness: reading.harness,
             retry: nil, showHarnessSettings: { [weak self] in self?.showHarnessSettings() }, signIn: signInRow,
-            continueElsewhere: reading.otherAccount == nil ? nil : continueElsewhere, switchError: reading.switchError,
-            unarchive: reading.isArchived ? unarchive : nil, surface: surface)
+            continueElsewhere: reading.otherAccount == nil ? nil : continueElsewhere, otherAccount: reading.otherAccount,
+            switchError: reading.switchError, unarchive: reading.isArchived ? unarchive : nil, surface: surface)
     }
 }
 
