@@ -25,19 +25,22 @@ extension AppModel {
             await detachRuntime(of: id, reason: .workspaceRecovery)?.value
         }
         let origin = await store.resolvedWorkspaceOrigin(for: folder)
-        let own = source.isMovedToChats ? nil : projects.project(for: source)
-        let followsProjectFolder = own.map { canMoveProjectFolder($0, of: source, to: folder, origin: origin) } == true
+        guard let current = matchingSession(source) else { return false }
+        let own = current.isMovedToChats ? nil : projects.project(for: current)
+        let followsProjectFolder = own.map { canMoveProjectFolder($0, of: current, to: folder, origin: origin) } == true
         let project: Project?
         if var moved = own {
             if followsProjectFolder { moved.replaceRoot(source.workspaceURL, with: folder) }
             project = moved
         } else {
-            project = source.isMovedToChats ? nil : await projectForNewTask(workspaceURL: folder, projectID: nil)
+            project = current.isMovedToChats ? nil : await projectForNewTask(workspaceURL: folder, projectID: nil)
         }
-        let staysInChats = if source.isMovedToChats { true } else if project != nil { false } else {
+        let staysInChats = if current.isMovedToChats { true } else if project != nil { false } else {
             await startsInChats(in: folder)
         }
         guard canMoveClaudeTask(source, to: folder), !isAttached(id),
+              let latest = matchingSession(source), latest.projectID == current.projectID,
+              latest.isMovedToChats == current.isMovedToChats,
               (try? await store.relocateWorkspace(id: id, to: folder, origin: origin, project: project,
                                                   isMovedToChats: staysInChats,
                                                   runtimeURL: source.runtimeExecutableURL)) != nil else { return false }
@@ -51,7 +54,7 @@ extension AppModel {
     }
 
     private func canMoveClaudeTask(_ source: SessionRecord, to folder: URL) -> Bool {
-        guard let current = matchingSession(source), current.harness == .claudeCode,
+        guard let current = matchingSession(source), current.harness == .claudeCode, current.environmentScope == .native,
               TaskFolderMissing(workspaceURL: source.workspaceURL) != nil,
               TaskFolderMissing(workspaceURL: folder) == nil else { return false }
         let blockers = TaskBlocker.keepingRuntime.filter { $0 != .change && $0 != .queuedMessages }
@@ -61,11 +64,12 @@ extension AppModel {
 
     private func canMoveProjectFolder(_ project: Project, of source: SessionRecord, to folder: URL,
                                       origin: WorkspaceGitOrigin) -> Bool {
-        project.contains(root: source.workspaceURL) && projects.project(containingRoot: folder) == nil
-            && !origin.isWorktree && !projects.isChatFolder(folder)
+        !project.isHidden && project.contains(root: source.workspaceURL) && projects.project(containingRoot: folder) == nil
+            && !origin.isWorktree && !projects.isChatFolder(folder) && !sessionListFollowSkipsFolder(folder)
             && !store.sessions.contains {
                 $0.id != source.id && $0.projectID == nil && !$0.isMovedToChats
-                    && Project.isSamePath($0.workspaceURL, source.workspaceURL)
+                    && [$0.workspaceURL, $0.originWorkspaceURL].compactMap(\.self)
+                        .contains { Project.isSamePath($0, source.workspaceURL) }
             }
     }
 }
