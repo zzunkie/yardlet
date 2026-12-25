@@ -48,6 +48,7 @@ extension AppModel {
     }
 
     func persistBeforeQuit() {
+        projects.persistChanges()
         composerDrafts.persistNow()
         taskWorkspaces.persistNow()
         splitWindows.persistNow()

@@ -339,6 +339,10 @@ final class ProjectStore {
         update(id) { $0.setAsideThrough = latestActivity }
     }
 
+    func persistChanges() {
+        if pendingSave != nil { persistNow() }
+    }
+
     func persistNow() {
         pendingSave?.cancel()
         pendingSave = nil
