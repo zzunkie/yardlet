@@ -19,6 +19,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private let wake: (read: Int32, write: Int32)
     private let lock = NSLock()
     private var code = CloseCode.invalid
+    private var peerCode: Int?
     private var reason: Data?
     private var ending: Ending?
     private var isResumed = false
@@ -58,6 +59,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     }
 
     var closeCode: CloseCode { lock.withLock { code } }
+    var closeNumber: Int? { lock.withLock { peerCode ?? (code == .invalid ? nil : code.rawValue) } }
     var closeReason: Data? { lock.withLock { reason } }
 
     func resume() {
@@ -240,6 +242,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
             case let .close(closeCode, closeReason):
                 peerClosed = true
                 lock.withLock {
+                    peerCode = closeCode.map(Int.init)
                     code = closeCode.flatMap { CloseCode(rawValue: Int($0)) } ?? .noStatusReceived
                     reason = closeReason
                 }

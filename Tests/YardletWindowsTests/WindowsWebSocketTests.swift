@@ -67,6 +67,17 @@ final class WindowsWebSocketTests: XCTestCase {
         XCTAssertEqual(socket.closeCode, .policyViolation)
     }
 
+    func testACloseCodeOfYardletsOwnIsKept() async throws {
+        let server = try LoopbackWebSocketServer { event, reply in
+            if case .binary = event { reply(RemoteWebSocket.closeFrame(RemoteCloseCode.idle.rawValue)) }
+        }
+        defer { server.stop() }
+        let socket = Self.socket(to: server)
+        try await socket.send(.data(Data([1])))
+        await Self.assertEnds(socket)
+        XCTAssertEqual(socket.closeNumber, Int(RemoteCloseCode.idle.rawValue))
+    }
+
     func testCancellingTellsTheServerAndFreesTheSocketOnceItAnswers() async throws {
         let server = try LoopbackWebSocketServer { event, reply in
             if case .close = event { reply(RemoteWebSocket.closeFrame(1000)) }

@@ -95,7 +95,7 @@ public final class RemoteClientSocket: @unchecked Sendable {
         } catch let failure as Failure {
             throw failure
         } catch {
-            let code = task.closeCode == .invalid ? nil : task.closeCode.rawValue
+            let code = task.closeNumber
             task.cancel(with: .normalClosure, reason: nil)
             throw Failure(error.localizedDescription, closeCode: code)
         }
@@ -215,7 +215,7 @@ public final class RemoteClientSocket: @unchecked Sendable {
             closed = true
             outbox = []
         }
-        let code = task.closeCode == .invalid ? nil : task.closeCode.rawValue
+        let code = task.closeNumber
         finish(Closing(code: code, reason: reason))
     }
 

@@ -47,6 +47,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private let callbacks = DispatchQueue(label: "yardlet.remote.websocket.callbacks")
     private let lock = NSLock()
     private var code = CloseCode.invalid
+    private var peerCode: Int?
     private var reason: Data?
     private var chosenProtocol: String?
 
@@ -91,6 +92,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     }
 
     var closeCode: CloseCode { lock.withLock { code } }
+    var closeNumber: Int? { lock.withLock { peerCode ?? (code == .invalid ? nil : code.rawValue) } }
     var closeReason: Data? { lock.withLock { reason } }
     var selectedProtocol: String? { lock.withLock { chosenProtocol } }
 
@@ -299,6 +301,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
         let known = http.queryCloseStatus(socket, &status, &text, DWORD(text.count), &length) == 0
         if ending == nil {
             lock.withLock {
+                peerCode = known ? Int(status) : nil
                 code = known ? CloseCode(rawValue: Int(status)) ?? .noStatusReceived : .noStatusReceived
                 reason = known && length > 0 ? Data(text.prefix(Int(length))) : nil
             }
