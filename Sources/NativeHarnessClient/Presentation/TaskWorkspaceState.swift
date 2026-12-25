@@ -494,6 +494,13 @@ final class TaskWorkspaceState {
         terminalStartRequested = true
     }
 
+    #if os(Windows)
+    func isWaitingToRun(_ handoff: TerminalCommandRequest) -> Bool {
+        guard let latest = terminalHandoff else { return false }
+        return latest.id == handoff.id || latest.command != handoff.command
+    }
+    #endif
+
     func finishTerminalHandoff(_ id: TerminalCommandRequest.ID) {
         if terminalHandoff?.id == id { terminalHandoff = nil }
     }

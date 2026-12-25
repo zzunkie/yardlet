@@ -299,19 +299,19 @@ final class NativeTerminalSession: NativeSurfaceResource {
         screenChanged()
     }
 
-    func runWhenReady(_ command: String) async -> Bool {
+    func runWhenReady(_ command: String, isWanted: @escaping () -> Bool = { true }) async -> Bool {
         let before = typing
         let next = Task {
             _ = await before?.value
-            return await typeWhenReady(command)
+            return await typeWhenReady(command, isWanted: isWanted)
         }
         typing = next
         return await next.value
     }
 
-    private func typeWhenReady(_ command: String) async -> Bool {
-        guard await waitUntilReady() else {
-            if isRunning || actionError == nil {
+    private func typeWhenReady(_ command: String, isWanted: () -> Bool) async -> Bool {
+        guard await waitUntilReady(isWanted: isWanted) else {
+            if isWanted(), isRunning || actionError == nil {
                 actionError = L10n.string("The command was not sent because the shell prompt could not be confirmed.")
             }
             return false
@@ -427,11 +427,12 @@ final class NativeTerminalSession: NativeSurfaceResource {
         return (code != 0 && low == 0 ? 1 : low) << 8
     }
 
-    private func waitUntilReady(quietPeriod: Duration = .milliseconds(300), limit: Duration = .seconds(10)) async -> Bool {
+    private func waitUntilReady(isWanted: () -> Bool, quietPeriod: Duration = .milliseconds(300),
+                                limit: Duration = .seconds(10)) async -> Bool {
         var deadline = ContinuousClock.now + limit
         while true {
             if let shellOpenedAt, commandSentAt == nil { deadline = max(deadline, shellOpenedAt + Self.firstPromptLimit) }
-            guard ContinuousClock.now < deadline, !Task.isCancelled else { return false }
+            guard ContinuousClock.now < deadline, !Task.isCancelled, isWanted() else { return false }
             if isStarting { deadline = .now + Self.firstPromptLimit }
             if hasEnded || (hosting == nil && started && !isRunning && !isStarting) { return false }
             if let hosting, await hosting.refreshPromptState() == nil { return false }

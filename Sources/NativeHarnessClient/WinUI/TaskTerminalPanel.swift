@@ -106,7 +106,7 @@ final class TaskTerminalPanel {
     private var drawing = Drawing()
     private var reads = 0
     private var dragStart: (y: Double, height: Double)?
-    private var runningHandoff: TerminalCommandRequest.ID?
+    private static var waitingHandoffs: Set<TerminalCommandRequest.ID> = []
     private var keyboardWanted: ContinuousClock.Instant?
     private static let keyboardPatience = Duration.seconds(3)
 
@@ -307,13 +307,14 @@ final class TaskTerminalPanel {
     }
 
     private func run(_ handoff: TerminalCommandRequest) {
-        guard runningHandoff != handoff.id, let workspace, let session = session(drawing.shown) else { return }
-        runningHandoff = handoff.id
+        guard !Self.waitingHandoffs.contains(handoff.id), let workspace, let session = session(drawing.shown) else { return }
+        Self.waitingHandoffs.insert(handoff.id)
         Task {
             if !session.isRunning, !session.isStarting { session.restart() }
-            let ran = await session.runWhenReady(handoff.command)
+            let ran = await session.runWhenReady(handoff.command) { workspace.isWaitingToRun(handoff) }
             log.write("terminal: command \(ran ? "sent" : "not sent")")
             workspace.finishTerminalHandoff(handoff.id)
+            Self.waitingHandoffs.remove(handoff.id)
         }
     }
 
