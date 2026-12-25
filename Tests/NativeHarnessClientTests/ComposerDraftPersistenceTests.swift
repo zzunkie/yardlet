@@ -246,21 +246,47 @@ final class ComposerDraftPersistenceTests: XCTestCase {
         XCTAssertEqual(restarted.tasks.draft(for: second.id).text, "Retain")
     }
 
-    func testCorruptAndNewerFormatFilesArePreservedEvenAfterEditingAndRetry() throws {
+    func testDraftsAreSavedAgainOnceACorruptOrNewerFileIsSetAside() throws {
         for source in ["{broken", "{\"version\":2,\"future\":\"preserve\"}"] {
             let repository = try fileRepository()
             try FileManager.default.createDirectory(at: repository.directoryURL, withIntermediateDirectories: true)
             let original = Data(source.utf8)
             try original.write(to: repository.fileURL)
             let drafts = ComposerDrafts(repository: repository)
-            XCTAssertEqual(drafts.storageFailure, .restore)
+            XCTAssertNil(drafts.storageFailure)
             drafts.home.text = "Current input is not lost"
             drafts.persistNow()
-            drafts.retry()
-            XCTAssertEqual(try Data(contentsOf: repository.fileURL), original)
-            XCTAssertEqual(drafts.home.text, "Current input is not lost")
-            XCTAssertEqual(drafts.storageFailure, .restore)
+            StateFileWriter.shared.flush()
+            XCTAssertEqual(ComposerDrafts(repository: repository).home.text, "Current input is not lost")
+            let aside = try FileManager.default.contentsOfDirectory(atPath: repository.directoryURL.path)
+                .filter { $0.hasPrefix("drafts-unreadable-") }
+            XCTAssertEqual(aside.count, 1)
+            XCTAssertEqual(try Data(contentsOf: repository.directoryURL.appending(path: try XCTUnwrap(aside.first))), original)
         }
+    }
+
+    func testDraftsThatCouldNotBeReadComeBackWithoutAPress() async throws {
+        let repository = FailingComposerDraftRepository()
+        repository.snapshot.home.text = "Written yesterday"
+        repository.failLoad = true
+        let drafts = ComposerDrafts(repository: repository, restoreDelays: [.milliseconds(10), .milliseconds(20)])
+        XCTAssertEqual(drafts.storageFailure, .restore)
+        repository.failLoad = false
+        try await waitUntil { drafts.storageFailure == nil }
+        XCTAssertEqual(drafts.home.text, "Written yesterday")
+    }
+
+    func testAQuitReadsHeldDraftsOnceMoreBeforeItSaves() {
+        let repository = FailingComposerDraftRepository()
+        let task = UUID()
+        repository.snapshot.tasks[task] = TaskDraftSnapshot(text: "Written yesterday")
+        repository.failLoad = true
+        let drafts = ComposerDrafts(repository: repository)
+        drafts.home.text = "Typed meanwhile"
+        repository.failLoad = false
+        drafts.persistNow()
+        XCTAssertEqual(repository.snapshot.home.text, "Typed meanwhile")
+        XCTAssertEqual(repository.snapshot.tasks[task]?.text, "Written yesterday")
     }
 
     func testRetryMergesRecoveredStorageWithCurrentEditsAndRemovedTasks() {

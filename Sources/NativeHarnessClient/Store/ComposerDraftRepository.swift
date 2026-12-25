@@ -148,12 +148,13 @@ struct FileComposerDraftRepository: ComposerDraftRepository {
 
     func load() throws -> ComposerDraftSnapshot {
         StateFileWriter.shared.flush()
-        guard let data = try StateFile.data(fileURL) else { return ComposerDraftSnapshot() }
         struct Header: Decodable { let version: Int }
-        guard try JSONDecoder().decode(Header.self, from: data).version == 1 else {
-            throw CocoaError(.coderReadCorrupt)
-        }
-        return try JSONDecoder().decode(ComposerDraftSnapshot.self, from: data)
+        return try StateFile.readOrSetAside(fileURL) { data in
+            guard try JSONDecoder().decode(Header.self, from: data).version == 1 else {
+                throw CocoaError(.coderReadCorrupt)
+            }
+            return try JSONDecoder().decode(ComposerDraftSnapshot.self, from: data)
+        } ?? ComposerDraftSnapshot()
     }
 
     func save(_ snapshot: ComposerDraftSnapshot, saved: @escaping StateFileWriter.Done) {

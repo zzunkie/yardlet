@@ -12,6 +12,8 @@ final class ComposerDrafts {
 
     @ObservationIgnored private let repository: any ComposerDraftRepository
     @ObservationIgnored private let saveDelay: Duration
+    @ObservationIgnored private let restoreDelays: [Duration]
+    @ObservationIgnored private var pendingRestore: Task<Void, Never>?
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored private var loadFailed = false
     @ObservationIgnored private var isDirty = false
@@ -20,8 +22,10 @@ final class ComposerDrafts {
     @ObservationIgnored private var retainedSessionIDs: Set<UUID>?
 
     init(repository: any ComposerDraftRepository = InMemoryComposerDraftRepository(),
-         saveDelay: Duration = .milliseconds(250)) {
+         saveDelay: Duration = .milliseconds(250),
+         restoreDelays: [Duration] = [5, 10, 20, 40, 80, 160].map { .seconds($0) }) {
         self.repository = repository
+        self.restoreDelays = restoreDelays
         self.saveDelay = saveDelay
         restore()
         home.onChange = { [weak self] in
@@ -55,6 +59,7 @@ final class ComposerDrafts {
     func persistNow() {
         pendingSave?.cancel()
         pendingSave = nil
+        if loadFailed, isDirty { restore() }
         guard !loadFailed, isDirty else { return }
         isDirty = false
         repository.save(ComposerDraftSnapshot(home: home.snapshot, tasks: tasks.snapshot)) { [weak self] saved in
@@ -77,6 +82,20 @@ final class ComposerDrafts {
         } catch {
             loadFailed = true
             storageFailure = .restore
+            restoreLater()
+        }
+    }
+
+    private func restoreLater() {
+        guard pendingRestore == nil else { return }
+        let delays = restoreDelays
+        pendingRestore = Task { @MainActor [weak self] in
+            for delay in delays {
+                try? await Task.sleep(for: delay)
+                guard let self, self.loadFailed else { break }
+                self.retry()
+            }
+            self?.pendingRestore = nil
         }
     }
 
