@@ -71,6 +71,15 @@ struct ConversationRowGeometry: Equatable, Sendable {
         return first..<max(first, end)
     }
 
+    func nearestFirst(_ rows: IndexSet, to stretch: Range<CGFloat>, fromEnd: Bool) -> [Int] {
+        let distances = rows.map { row in
+            (row: row, away: max(0, top(ofRow: row) - stretch.upperBound, stretch.lowerBound - bottom(ofRow: row)))
+        }
+        return distances.sorted {
+            $0.away == $1.away ? (fromEnd ? $0.row > $1.row : $0.row < $1.row) : $0.away < $1.away
+        }.map(\.row)
+    }
+
     private func countEnding(where includes: (CGFloat) -> Bool) -> Int {
         guard count > 0 else { return 0 }
         var step = 1 << (Int.bitWidth - 1 - count.leadingZeroBitCount)

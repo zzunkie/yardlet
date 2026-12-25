@@ -146,7 +146,11 @@ final class BrowserDevToolsClient {
     }
 
     func receive(_ message: String) {
-        guard let value = try? JSONDecoder().decode(JSONValue.self, from: Data(message.utf8)) else { return }
+        receive(.text(message))
+    }
+
+    func receive(_ message: BrowserDevToolsMessage) {
+        guard let value = message.value else { return }
         if let id = value["id"]?.integerValue {
             guard let request = pending.removeValue(forKey: id) else { return }
             if request.session == nil { onAnswer?(request.method) }

@@ -25,7 +25,7 @@ final class BrowserAgentTabToolsTests: XCTestCase {
             let reply = String(decoding: (try? JSONEncoder().encode(JSONValue.object(["id": .integer(id), "result": result]))) ?? Data(),
                                as: UTF8.self)
             DispatchQueue.main.async { [weak self] in
-                MainActor.assumeIsolated { self?.eventHandler?(.devTools(tab: tab, message: reply)) }
+                MainActor.assumeIsolated { self?.eventHandler?(.devTools(tab: tab, message: .text(reply))) }
             }
         }
         func terminate() {}

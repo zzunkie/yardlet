@@ -303,6 +303,8 @@ run by hand:
 | `WindowStructureQATests/testBenchmarkAStateChangeInASidebarOfThousands` | a task starting or ending a turn in a sidebar of 3,000 tasks in 30 projects, grouped by project and by state |
 | `ScrollFrameCostTests/testBenchmarkScrollingALongConversation` | a reader's scroll through 60 drawn turns of a 200-turn conversation: the turns that report their place each step, the timeline's evaluations and the main thread's time |
 | `ScrollFrameCostTests/testBenchmarkScrollingTheSidebarUnderARestingPointer` | a reader's scroll of a sidebar of 400 tasks, with no pointer and with the pointer resting on the list: the rows drawn again and the rows that report their place each step, and the main thread's time |
+| `BrowserFrameDisplayTests/testBenchmarkALargeDevToolsReplyOnTheMainThread` | the main thread's CPU for a reply of 12,000 accessibility nodes, as text and as the browser host hands it over, decoded (run by hand) |
+| `ConversationRowListTests/testOpeningATaskOfTallTurnsMeasuresOnlyTheRowsNearTheViewport` | the rows measured, and the main thread's CPU, to open a conversation of turns taller than the window (also a check that runs with every `swift test`) |
 | `SubagentStatePerformanceTests` | a long Codex subagent's state handled by the app, beside three others (also a check that runs with every `swift test`) |
 
 `ScrollFrameCostTests` is run by hand and is not in the bench's plan. The bench's `sidebar` scene scrolls a
@@ -336,6 +338,12 @@ and starting at `afterWaiting`, including direct callback/layout work before the
 between run-loop entries. `releaseMaxActiveMs` excludes observed waiting; `finishWallMs` does not.
 The final images are written to
 `.build/prose-width/`. This isolates the layout policy.
+
+The conversation's row list gives a row it has not measured an estimated height, and real turns are often several
+times taller. It therefore measures from the viewport outward, one row at a time, and works out which rows are near
+again after each height that differs (`ConversationRowGeometry.nearestFirst`). Measuring every row the estimates
+put near the viewport laid out the text of turns that were never shown. A sent message takes the width of its longest line, which
+its measured layout already fits, so it is not laid out a second time at that width.
 
 During native window live resize, visible prose keeps its last exact layout, clipped to its offered
 bounds. Visibility is intersection with the enclosing scroll viewport; a retained turn's `visibleRect`

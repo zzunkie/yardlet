@@ -58,7 +58,11 @@ logs `event not sent: <kind> is <bytes> bytes`. A DevTools message too long to p
 whole message) is replaced with a CDP error for the same `id` (code -32000), so the caller fails at once rather than
 waiting out its timeout (`devtools response replaced with an error tab=… id=… bytes=…`).
 When Yardlet dies and standard input ends, the host ends too. Yardlet does event framing and JSON decoding on the pipe's
-serial queue and hands only the decoded events, in order, to the main thread. The host reads commands on a thread of
+serial queue and hands only the decoded events, in order, to the main thread. The CDP message inside a `devTools` event
+is JSON of its own, several megabytes for a large page's accessibility tree or `DOMSnapshot`, so a second serial queue
+decodes it (`BrowserMainThreadEvents.decodeAndEnqueue`, `BrowserDevToolsMessage`) between the pipe queue and the main
+thread. Every event passes through that queue, which keeps their order, while the pipe queue goes on showing frames. The
+host reads commands on a thread of
 its own and hands each one, in order, to its main thread through the main run loop in its common modes
 (`MainRunLoop`), as it does its timers, SIGTERM and the end of input. It never uses the main dispatch queue for them:
 Chromium runs the system's print dialog modal inside a block of that queue, which then runs no other block until the

@@ -553,12 +553,12 @@ final class ConversationRowListController: NSObject {
             var needed = IndexSet(integersIn: near)
             for row in heldRows(besides: near) where cells[geometry.ids[row]] != nil { needed.insert(row) }
             needed.subtract(visited)
-            visited.formUnion(needed)
-            var changed = false
-            for row in needed where refresh || cells[geometry.ids[row]] == nil {
-                if measure(row) { changed = true }
+            for row in geometry.nearestFirst(needed, to: offset..<(offset + viewport), fromEnd: anchor == .end) {
+                visited.insert(row)
+                guard refresh || cells[geometry.ids[row]] == nil else { continue }
+                if measure(row) { return true }
             }
-            return changed
+            return false
         }
 
         var placeAnchor = !scrolling
