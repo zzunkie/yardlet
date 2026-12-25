@@ -83,9 +83,9 @@ enum HarnessRuntimeVersionProbe {
             NativeProcessTree.terminate(process: process)
             throw HarnessAdapterError.processExited(code: -1, message: output)
         }
-        guard process.terminationStatus == 0 else {
+        guard exit.status == 0 else {
             throw HarnessAdapterError.processExited(
-                code: process.terminationStatus,
+                code: exit.status,
                 message: output
             )
         }

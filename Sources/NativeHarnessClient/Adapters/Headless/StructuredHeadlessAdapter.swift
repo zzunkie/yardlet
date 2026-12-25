@@ -170,10 +170,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             ]
         )
 
-        process.terminationHandler = { [weak self] process in
-            Task { await self?.processDidTerminate(process, for: session.localSessionID) }
-        }
-
         let exit = try ProcessExit(running: process, asAgent: true)
         let chunks = stdoutPipe.fileHandleForReading.chunks(until: exit)
         let stderrChunks = stderrPipe.fileHandleForReading.chunks(until: exit)
@@ -195,6 +191,9 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             for await chunk in stderrChunks {
                 await self?.appendStderr(chunk, for: session.localSessionID)
             }
+        }
+        exit.whenEnded { [weak self] in
+            Task { await self?.processDidTerminate(process, status: exit.status, for: session.localSessionID) }
         }
     }
 
@@ -391,7 +390,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         }
     }
 
-    private func processDidTerminate(_ process: Process, for localSessionID: UUID) async {
+    private func processDidTerminate(_ process: Process, status: Int32, for localSessionID: UUID) async {
         await readerTasks[localSessionID]?.value
         await stderrReaderTasks[localSessionID]?.value
         guard handles[localSessionID] != nil else {
@@ -415,7 +414,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             decoding: stderrBySessionID.removeValue(forKey: localSessionID) ?? Data(),
             as: UTF8.self
         ).trimmingCharacters(in: .whitespacesAndNewlines)
-        if process.terminationStatus == 0 {
+        if status == 0 {
             guard terminalSessionIDs.remove(localSessionID) == nil else { return }
             emit(
                 .error(
@@ -441,7 +440,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         emit(
             .error(
                 message: detail.isEmpty
-                    ? L10n.format("Harness process exited (%d)", process.terminationStatus)
+                    ? L10n.format("Harness process exited (%d)", status)
                     : detail,
                 recoverable: true
             ),
@@ -519,11 +518,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             ]
         )
 
-        let exitStatus = AsyncStream<Int32>.makeStream()
-        process.terminationHandler = { process in
-            exitStatus.continuation.yield(process.terminationStatus)
-            exitStatus.continuation.finish()
-        }
         let exit = try ProcessExit(running: process, asAgent: true)
         let chunks = pipe.fileHandleForReading.chunks(until: exit)
 
@@ -532,10 +526,8 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             group.addTask {
                 var output = Data()
                 for await chunk in chunks { output.append(chunk) }
-                var status: Int32?
-                for await code in exitStatus.stream { status = code }
-                guard let status else { return nil }
-                return CursorChatCreation.exited(status: status, output: output)
+                guard await exit.wait(timeout: timeout) else { return nil }
+                return CursorChatCreation.exited(status: exit.status, output: output)
             }
             group.addTask {
                 do { try await Task.sleep(for: timeout) } catch { return nil }
@@ -548,7 +540,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
 
         switch creation {
         case .timedOut:
-            if process.isRunning { NativeProcessTree.terminate(process: process) }
+            if !exit.hasEnded { NativeProcessTree.terminate(process: process) }
             throw HarnessAdapterError.invalidProviderEvent(
                 L10n.string("Cursor did not create a chat in time")
             )
@@ -706,9 +698,9 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             NativeProcessTree.terminate(process: process)
             throw HarnessAdapterError.processExited(code: -1, message: error.isEmpty ? output : error)
         }
-        guard process.terminationStatus == 0 else {
+        guard exit.status == 0 else {
             throw HarnessAdapterError.processExited(
-                code: process.terminationStatus,
+                code: exit.status,
                 message: error.isEmpty ? output : error
             )
         }

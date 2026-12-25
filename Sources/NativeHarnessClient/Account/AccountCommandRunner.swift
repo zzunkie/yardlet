@@ -42,7 +42,7 @@ enum AccountCommandRunner {
 
             let timeoutTask = Task {
                 do { try await Task.sleep(for: timeout) } catch { return false }
-                guard process.isRunning else { return false }
+                guard !exit.hasEnded else { return false }
                 NativeProcessTree.terminate(process: process)
                 return true
             }
@@ -54,7 +54,7 @@ enum AccountCommandRunner {
                 throw AccountCommandError.timedOut
             }
             return AccountCommandResult(
-                exitCode: process.terminationStatus,
+                exitCode: exit.status,
                 output: String(decoding: data, as: UTF8.self)
             )
         }.value

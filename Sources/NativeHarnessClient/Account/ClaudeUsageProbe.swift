@@ -1,11 +1,9 @@
 import Foundation
 
 enum ClaudeUsageProbe {
-    private static func endWhenDone(_ process: Process, grace: Duration) {
+    private static func endWhenDone(_ process: Process, _ exit: ProcessExit, grace: Duration) {
         Task.detached(priority: .utility) {
-            let deadline = ContinuousClock.now + grace
-            while process.isRunning, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(100)) }
-            if process.isRunning { NativeProcessTree.terminate(process: process) }
+            if await !exit.wait(timeout: grace) { NativeProcessTree.terminate(process: process) }
         }
     }
 
@@ -49,12 +47,12 @@ enum ClaudeUsageProbe {
                 do { try await Task.sleep(for: timeout) } catch { return }
                 try? input.fileHandleForWriting.close()
                 do { try await Task.sleep(for: exitGrace) } catch { return }
-                if process.isRunning { NativeProcessTree.terminate(process: process) }
+                if !exit.hasEnded { NativeProcessTree.terminate(process: process) }
             }
             defer {
                 timeoutTask.cancel()
                 try? input.fileHandleForWriting.close()
-                endWhenDone(process, grace: exitGrace)
+                endWhenDone(process, exit, grace: exitGrace)
             }
             for (id, request) in [("init", #"{"subtype":"initialize"}"#),
                                   ("usage", #"{"subtype":"get_usage","skip_behaviors":true}"#)] {

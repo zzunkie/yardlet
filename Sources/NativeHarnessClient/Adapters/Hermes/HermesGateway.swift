@@ -91,7 +91,7 @@ enum HermesCLIRun {
         private var data = Data()
         private var stopped = false
 
-        func start() -> Bool {
+        func start() -> ProcessExit? {
             output.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let chunk = handle.availableData
                 guard let self else { return }
@@ -102,13 +102,12 @@ enum HermesCLIRun {
                 }
                 self.lock.withLock { if self.data.count < 64 * 1024 { self.data.append(chunk) } }
             }
-            let started = lock.withLock {
-                guard !stopped else { return false }
-                do { try process.runChild() } catch { return false }
-                return true
+            let exit = lock.withLock { () -> ProcessExit? in
+                guard !stopped else { return nil }
+                return try? ProcessExit(of: process) { try $0.runChild() }
             }
-            if !started { output.fileHandleForReading.readabilityHandler = nil }
-            return started
+            if exit == nil { output.fileHandleForReading.readabilityHandler = nil }
+            return exit
         }
 
         func stop() {
@@ -136,19 +135,15 @@ enum HermesCLIRun {
         process.environment = RuntimeProcessEnvironment.values(executableURL: executable, overrides: ["NO_COLOR": "1"])
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (done: CheckedContinuation<(exitCode: Int32, stdout: String), Never>) in
-                let timer = Task.detached {
-                    try? await Task.sleep(for: timeout)
-                    if !Task.isCancelled { running.stop() }
-                }
                 DispatchQueue.global(qos: .utility).async {
-                    guard running.start() else {
-                        timer.cancel()
-                        return done.resume(returning: (-1, ""))
+                    guard let exit = running.start() else { return done.resume(returning: (-1, "")) }
+                    if !exit.waitBlockingThread(timeout: timeout) {
+                        running.stop()
+                        _ = exit.waitBlockingThread(timeout: .seconds(5))
                     }
-                    running.process.waitUntilExit()
-                    timer.cancel()
                     let data = running.collected()
-                    let status = running.process.terminationReason == .exit ? running.process.terminationStatus : -1
+                    if !running.process.isRunning { running.process.waitUntilExit() }
+                    let status = exit.end?.endedItself == true ? exit.status : -1
                     done.resume(returning: (status, String(decoding: data, as: UTF8.self)))
                 }
             }

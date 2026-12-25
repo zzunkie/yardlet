@@ -95,19 +95,20 @@ final class WindowsChildPipeTests: XCTestCase {
         try await expectGone(run())
     }
 
+    private static func handles() -> Int {
+        var count: DWORD = 0
+        GetProcessHandleCount(GetCurrentProcess(), &count)
+        return Int(count)
+    }
+
     func testAnEndedThreadLeavesNoHandle() async throws {
-        func handles() -> Int {
-            var count: DWORD = 0
-            GetProcessHandleCount(GetCurrentProcess(), &count)
-            return Int(count)
-        }
-        let before = handles()
+        let before = Self.handles()
         for _ in 0..<300 {
             await withCheckedContinuation { continuation in
                 WindowsThread.start("test") { continuation.resume() }
             }
         }
-        XCTAssertLessThan(handles() - before, 150)
+        XCTAssertLessThan(Self.handles() - before, 150)
     }
 
     func testReadingStopsWhenAnotherProgramKeepsTheOutputOpen() async throws {
@@ -168,6 +169,54 @@ final class WindowsChildPipeTests: XCTestCase {
         for await chunk in pipe.fileHandleForReading.chunks(until: exit) { data.append(chunk) }
         XCTAssertTrue(String(decoding: data, as: UTF8.self).hasPrefix("first"))
         assertQuick(start)
+    }
+
+    func testAnAgentThatLeavesAnotherProgramRunningHasEnded() async throws {
+        let start = ContinuousClock.now
+        let channel = try LineDelimitedProcessChannel(
+            .init(executableURL: Self.shell, arguments: ["/d", "/c", "start /b ping -n 40 127.0.0.1& exit 5"]), stderrLimit: 64)
+        defer { channel.stop() }
+        var last: LineDelimitedProcessChannel.Event?
+        for await event in channel.events { last = event }
+        XCTAssertEqual(last, .exited(code: 5, stderr: ""))
+        XCTAssertFalse(channel.isRunning)
+        XCTAssertEqual(channel.exitCode, 5)
+        assertQuick(start)
+    }
+
+    func testAPersonalAgentsCommandEndsWithItsProgram() async {
+        let start = ContinuousClock.now
+        let result = await HermesCLIRun.run(Self.shell, arguments: Self.leavesAnother, timeout: .seconds(60))
+        XCTAssertTrue(result.stdout.hasPrefix("first"))
+        XCTAssertEqual(result.exitCode, 0)
+        assertQuick(start)
+    }
+
+    func testHowAProgramEndedIsKnown() async throws {
+        for (code, status, endedItself) in [(0, 0, true), (7, 7, true), (-1, -1, true), (3, 3, false), (-1_073_741_819, 5, false)] {
+            let exit = try ProcessExit(running: command("exit \(code)"))
+            let hasEnded = await exit.wait(timeout: .seconds(60))
+            XCTAssertTrue(hasEnded)
+            XCTAssertEqual(exit.status, Int32(status))
+            XCTAssertEqual(exit.end?.endedItself, endedItself)
+        }
+    }
+
+    func testProgramsWhoseOutputWasReadLeaveNoHandle() async throws {
+        func run(_ count: Int) async {
+            for _ in 0..<count {
+                let result = await CLIProcess.run(CLICommand(executable: Self.shell, arguments: ["/d", "/c", "echo done"],
+                                                             timeout: .seconds(60)))
+                XCTAssertEqual(result.exitCode, 0)
+            }
+        }
+        await run(20)
+        try await Task.sleep(for: .seconds(4))
+        let before = Self.handles()
+        await run(60)
+        let start = ContinuousClock.now
+        while Self.handles() - before > 30, ContinuousClock.now - start < .seconds(20) { try await Task.sleep(for: .milliseconds(200)) }
+        XCTAssertLessThanOrEqual(Self.handles() - before, 30)
     }
 
     func testAProgramThatWritesOnAfterTheReadingStoppedIsRefusedInsteadOfHanging() async throws {

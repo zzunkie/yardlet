@@ -39,7 +39,7 @@ enum NativeProcessTree {
 
 private final class EndedProcesses: @unchecked Sendable {
     static let shared = EndedProcesses()
-    private static let pause: TimeInterval = 1
+    private static let shortPause: TimeInterval = 1, longPause: TimeInterval = 5
 
     private struct Held {
         let process: Process
@@ -58,18 +58,8 @@ private final class EndedProcesses: @unchecked Sendable {
     }
 
     func run(_ process: Process) throws {
-        guard let handler = process.terminationHandler else {
-            try process.runChild()
-            return letGoOnceEnded(process)
-        }
-        process.terminationHandler = { [self] process in
-            handler(process)
-            letGoOnceEnded(process)
-        }
-        do { try process.runChild() } catch {
-            process.terminationHandler = handler
-            throw error
-        }
+        try process.runChild()
+        EndWatch.start(for: process) { [self] _ in letGoOnceEnded(process) }
     }
 
     private func letGoOnceEnded(_ process: Process) {
@@ -80,9 +70,12 @@ private final class EndedProcesses: @unchecked Sendable {
     private func watch() {
         while true {
             news.wait()
+            var pause = Self.shortPause
             while lock.withLock({ !held.isEmpty }) {
-                Thread.sleep(forTimeInterval: Self.pause)
-                for process in endedBefore() { process.waitUntilExit() }
+                Thread.sleep(forTimeInterval: pause)
+                let ended = endedBefore()
+                for process in ended { process.waitUntilExit() }
+                pause = ended.isEmpty ? min(pause * 2, Self.longPause) : Self.shortPause
             }
         }
     }

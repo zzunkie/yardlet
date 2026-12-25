@@ -51,14 +51,14 @@ enum WorkspaceFileListing {
         process.standardInput = FileHandle.childNullDevice()
         let exit: ProcessExit
         do { exit = try ProcessExit(running: process) } catch { return nil }
-        let watchdog = DispatchWorkItem { if process.isRunning { NativeProcessTree.terminate(process: process) } }
+        let watchdog = DispatchWorkItem { if !exit.hasEnded { NativeProcessTree.terminate(process: process) } }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: watchdog)
         defer { watchdog.cancel() }
         let data = PipeOutput(reading: output.fileHandleForReading, until: exit, limit: gitOutputLimit).wholeBlockingThread()
         let isTruncated = data.count >= gitOutputLimit
-        if isTruncated, process.isRunning { process.terminate() }
+        if isTruncated, !exit.hasEnded { process.terminate() }
         let ended = exit.waitBlockingThread(timeout: .seconds(timeout + 2))
-        guard isTruncated || (ended && process.terminationReason == .exit && process.terminationStatus == 0) else { return nil }
+        guard isTruncated || (ended && exit.end?.endedItself == true && exit.status == 0) else { return nil }
         var entries = data.split(separator: 0, omittingEmptySubsequences: true)
         if isTruncated, data.last != 0 { entries.removeLast() }
         return entries.prefix(fileLimit).map { String(decoding: $0, as: UTF8.self) }

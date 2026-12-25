@@ -14,7 +14,7 @@ final class LiveAndroidEmulatorLauncher: AndroidEmulatorLaunching, @unchecked Se
     static let shared = LiveAndroidEmulatorLauncher()
 
     private let lock = NSLock()
-    private var processes: [Int32: Process] = [:]
+    private var processes: [Int32: (process: Process, exit: ProcessExit)] = [:]
 
     func launch(_ executable: URL, arguments: [String], environment: [String: String]) throws -> Int32 {
         let process = Process()
@@ -24,18 +24,18 @@ final class LiveAndroidEmulatorLauncher: AndroidEmulatorLaunching, @unchecked Se
         process.standardOutput = FileHandle.childNullDevice()
         process.standardError = FileHandle.childNullDevice()
         process.environment = RuntimeProcessEnvironment.values(executableURL: executable, overrides: environment)
-        try NativeProcessTree.run(process)
+        let exit = try ProcessExit(running: process)
         let processID = process.processIdentifier
-        lock.withLock { processes[processID] = process }
+        lock.withLock { processes[processID] = (process, exit) }
         return processID
     }
 
     func hasEnded(_ processID: Int32) -> Bool? {
-        lock.withLock { processes[processID].map { !$0.isRunning } }
+        lock.withLock { processes[processID].map(\.exit.hasEnded) }
     }
 
     func terminate(_ processID: Int32) {
-        lock.withLock { processes[processID] }?.terminate()
+        lock.withLock { processes[processID] }?.process.terminate()
     }
 }
 

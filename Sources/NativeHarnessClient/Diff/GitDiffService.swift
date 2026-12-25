@@ -556,7 +556,8 @@ actor GitDiffService {
         }
         process.standardOutput = fileHandle
         process.standardError = errorHandle
-        do { try NativeProcessTree.run(process) } catch {
+        let exit: ProcessExit
+        do { exit = try ProcessExit(running: process) } catch {
             guard DiskLook.holdsFolder(workspaceURL) else { throw UnreachableFolder(folder: workspaceURL) }
             guard GitExecutableLocator.isMissing(executableURL) else { throw error }
             throw Self.withoutGit(in: workspaceURL)
@@ -564,22 +565,22 @@ actor GitDiffService {
 
         var isCut = false
         do {
-            while process.isRunning {
+            while !exit.hasEnded {
                 try Task.checkCancellation()
                 let isLate = ContinuousClock.now >= deadline
                 if isLate, !keepsPart {
-                    terminate(process)
+                    terminate(process, exit)
                     throw GitDiffServiceError.timedOut
                 }
                 if try isLate || (stopsWhenFull && reader.seekToEnd() > outputLimit) {
-                    terminate(process)
+                    terminate(process, exit)
                     isCut = true
                     break
                 }
                 try await Task.sleep(for: .milliseconds(10))
             }
         } catch {
-            terminate(process)
+            terminate(process, exit)
             throw error
         }
         try fileHandle.synchronize()
@@ -597,7 +598,7 @@ actor GitDiffService {
             text: text,
             errorText: errorText,
             isTruncated: isTruncated,
-            status: isCut ? 0 : process.terminationStatus
+            status: isCut ? 0 : exit.status
         )
     }
 
@@ -605,8 +606,8 @@ actor GitDiffService {
         GitWorktreeOriginResolver.isInRepository(folder) ? .gitMissing : .notARepository
     }
 
-    private func terminate(_ process: Process) {
-        if process.isRunning { NativeProcessTree.terminate(process: process) }
+    private func terminate(_ process: Process, _ exit: ProcessExit) {
+        if !exit.hasEnded { NativeProcessTree.terminate(process: process) }
     }
 
 }

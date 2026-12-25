@@ -437,14 +437,15 @@ actor TaskWorktreeService {
         process.standardInput = FileHandle.childNullDevice()
         process.standardOutput = outputHandle
         process.standardError = errorHandle
+        let exit: ProcessExit
         do {
-            try NativeProcessTree.run(process)
+            exit = try ProcessExit(running: process)
         } catch {
             let isMissing = GitExecutableLocator.isMissing(executableURL)
             throw TaskWorktreeError.gitFailed(isMissing ? HostWords.gitMissing : error.localizedDescription)
         }
         do {
-            while process.isRunning {
+            while !exit.hasEnded {
                 try Task.checkCancellation()
                 guard ContinuousClock.now < deadline else {
                     NativeProcessTree.terminate(process: process)
@@ -453,7 +454,7 @@ actor TaskWorktreeService {
                 try await Task.sleep(for: .milliseconds(10))
             }
         } catch {
-            if process.isRunning { NativeProcessTree.terminate(process: process) }
+            if !exit.hasEnded { NativeProcessTree.terminate(process: process) }
             throw error
         }
         let outputReader = try FileHandle(forReadingFrom: outputURL)
@@ -463,7 +464,7 @@ actor TaskWorktreeService {
         return Output(
             text: String(decoding: try outputReader.read(upToCount: outputLimit) ?? Data(), as: UTF8.self),
             errorText: String(decoding: try errorReader.read(upToCount: 64 * 1024) ?? Data(), as: UTF8.self),
-            status: process.terminationStatus
+            status: exit.status
         )
     }
 }

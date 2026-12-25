@@ -33,8 +33,8 @@ enum ClaudeTitleRequest {
 
             let timeoutTask = Task {
                 try? await Task.sleep(for: timeout)
-                guard process.isRunning else { return false }
-                if !(await exit.wait(timeout: exitGrace)), process.isRunning {
+                guard !exit.hasEnded else { return false }
+                if !(await exit.wait(timeout: exitGrace)) {
                     NativeProcessTree.terminate(process: process)
                 }
                 return true
@@ -52,7 +52,7 @@ enum ClaudeTitleRequest {
                     throw HarnessAdapterError.capabilityUnavailable(
                         L10n.format("%@ did not answer in time.", HarnessKind.claudeCode.displayName))
                 }
-                return try title(fromOutput: stdout, exitCode: process.terminationStatus,
+                return try title(fromOutput: stdout, exitCode: exit.status,
                                  errorOutput: await standardError.whole())
             } onCancel: {
                 timeoutTask.cancel()

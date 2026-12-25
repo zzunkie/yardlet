@@ -35,7 +35,7 @@ enum CLIProcess {
             let timeout = command.timeout
             let timer = Task {
                 do { try await Task.sleep(for: timeout) } catch { return false }
-                guard process.isRunning else { return false }
+                guard !exit.hasEnded else { return false }
                 NativeProcessTree.terminate(process: process)
                 return true
             }
@@ -46,7 +46,7 @@ enum CLIProcess {
             let ended = await exit.wait(timeout: .seconds(10))
             timer.cancel()
             if await timer.value { return (-1, outputData, L10n.string("Timed out")) }
-            return (ended ? process.terminationStatus : -1, outputData, String(decoding: stderr, as: UTF8.self))
+            return (ended ? exit.status : -1, outputData, String(decoding: stderr, as: UTF8.self))
         }.value
     }
 
@@ -85,14 +85,14 @@ enum CLIProcess {
             do { exit = try ProcessExit(running: process, asAgent: true) } catch { return .failed(error.localizedDescription) }
             let timer = Task {
                 do { try await Task.sleep(for: timeout) } catch { return false }
-                guard process.isRunning else { return false }
+                guard !exit.hasEnded else { return false }
                 NativeProcessTree.terminate(process: process)
                 return true
             }
             defer {
                 timer.cancel()
                 try? input.fileHandleForWriting.close()
-                if process.isRunning { NativeProcessTree.terminate(process: process) }
+                if !exit.hasEnded { NativeProcessTree.terminate(process: process) }
                 _ = exit.waitBlockingThread(timeout: .seconds(5))
             }
 

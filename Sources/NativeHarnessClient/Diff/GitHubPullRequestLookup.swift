@@ -102,7 +102,7 @@ struct LocalGitHubCLI: GitHubCLIRunning {
             }
             let data = await standardOutput.finish(within: Self.leftoverTime)
             let errorData = await standardError.finish(within: Self.leftoverTime)
-            return GitHubCLIOutput(status: process.terminationStatus, output: data,
+            return GitHubCLIOutput(status: exit.status, output: data,
                                    errorText: String(decoding: errorData.prefix(16 * 1024), as: UTF8.self))
         }.value
     }

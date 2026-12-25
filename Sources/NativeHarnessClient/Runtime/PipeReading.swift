@@ -40,9 +40,10 @@ final class PipeReader: @unchecked Sendable {
                 isReading = !isStopped
                 return isReading
             }
-            guard mayRead else { return }
+            guard mayRead else { return handle.readabilityHandler = nil }
             let data = handle.availableData
             let wasStopped = lock.withLock {
+                defer { isStopped = isStopped || data.isEmpty }
                 isReading = false
                 return isStopped
             }
@@ -67,7 +68,7 @@ final class PipeReader: @unchecked Sendable {
 
     private func close() {
         #if os(Windows)
-        Thread.detachNewThread { [handle] in try? handle.close() }
+        WindowsThread.start("Yardlet pipe end") { [handle] in try? handle.close() }
         #endif
     }
 }

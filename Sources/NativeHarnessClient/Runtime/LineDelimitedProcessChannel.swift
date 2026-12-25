@@ -19,6 +19,7 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
     let events: AsyncStream<Event>
 
     private let process: Process
+    private let exit: ProcessExit
     private let input: FileHandle
     private let output: Output
 
@@ -45,23 +46,20 @@ final class LineDelimitedProcessChannel: @unchecked Sendable {
         self.output = output
 
         output.startReading()
-        process.terminationHandler = { process in
-            output.processExited(process.processIdentifier, code: process.terminationStatus, drainGrace: drainGrace)
-        }
-        do {
-            try NativeProcessTree.run(process, asAgent: true)
-        } catch {
+        do { exit = try ProcessExit(running: process, asAgent: true) } catch {
             output.stopReading()
             throw error
         }
-        output.processStarted(process.processIdentifier)
+        let processID = process.processIdentifier
+        output.processStarted(processID)
+        exit.whenEnded { [exit] in output.processExited(processID, code: exit.status, drainGrace: drainGrace) }
     }
 
-    var isRunning: Bool { process.isRunning }
+    var isRunning: Bool { !exit.hasEnded }
 
     var processIdentifier: Int32 { process.processIdentifier }
 
-    var exitCode: Int32? { process.isRunning ? nil : process.terminationStatus }
+    var exitCode: Int32? { exit.end?.status }
 
     var stderrText: String { output.stderrText }
 
