@@ -31,6 +31,7 @@ final class ConnectorAddDialog {
     private var showsSignInDetails = false
     private var form: [ConnectorField] = []
     private var entryField: WinUI.Control?
+    private var problem: FrameworkElement?
     private var pressedRow: String?
     private let bridges: [(bridge: ConnectorLocalBridge, draft: ConnectorProgramDraft)]
     private var registry: ConnectorRegistryList?
@@ -235,6 +236,7 @@ final class ConnectorAddDialog {
 
     private func draw() {
         entryField = nil
+        problem = nil
         form = []
         list.children.clear()
         let gitHubSignIn = center.canSignInToGitHub
@@ -399,6 +401,12 @@ final class ConnectorAddDialog {
         return button
     }
 
+    private func told(_ words: String) -> TextBlock {
+        let block = ConnectorSetupParts.problem(words)
+        if !words.isEmpty { problem = block }
+        return block
+    }
+
     private func tile(_ preset: ConnectorPreset) -> FrameworkElement {
         let words = ConnectorSetupParts.column(spacing: 1, [ConnectorSetupParts.short(preset.name, isTitle: true)])
         words.verticalAlignment = .center
@@ -412,7 +420,7 @@ final class ConnectorAddDialog {
                                         ConnectorSetupParts.ending(words, [control]), spacing: 8)
         row.minHeight = 44
         let failure = failure?.row == preset.id ? failure?.message : nil
-        let tile = ConnectorSetupParts.card([row] + (failure.map { [ConnectorSetupParts.problem($0)] } ?? []), spacing: 0)
+        let tile = ConnectorSetupParts.card([row] + (failure.map { [told($0)] } ?? []), spacing: 0)
         tile.padding = Thickness(left: 10, top: 0, right: 10, bottom: failure == nil ? 0 : 8)
         tile.verticalAlignment = .top
         return tile
@@ -436,7 +444,7 @@ final class ConnectorAddDialog {
                     L10n.string("You can also use an OAuth app of your own from the connector's menu after adding it.")))
             }
         }
-        if let failure, failure.row == preset.id { entry.children.append(ConnectorSetupParts.problem(failure.message)) }
+        if let failure, failure.row == preset.id { entry.children.append(told(failure.message)) }
         if entry.children.size > 0 { panel.children.append(entry) }
         return panel
     }
@@ -510,7 +518,7 @@ final class ConnectorAddDialog {
         let details = ConnectorSetupParts.fold(SettingsGroup.text(words), name: words, isOpen: showsSignInDetails, inner) {
             [weak self] in self?.showsSignInDetails = $0
         }
-        let problem = ConnectorSetupParts.problem(failure?.row == Self.customID ? failure?.message ?? "" : "")
+        let problem = told(failure?.row == Self.customID ? failure?.message ?? "" : "")
         problem.verticalAlignment = .center
         return ConnectorSetupParts.column([
             name.view, url.view, details,
@@ -541,9 +549,10 @@ final class ConnectorAddDialog {
     private func redraw(_ row: String) {
         pressedRow = row
         draw()
-        guard let entryField, search.focusState == .unfocused else { return }
         try? list.updateLayout()
-        _ = try? entryField.focus(.programmatic)
+        if let entryField, search.focusState == .unfocused { _ = try? entryField.focus(.programmatic) }
+        guard failure?.row == row else { return }
+        Task { try? problem?.startBringIntoView() }
     }
 
     private func addCustom() {
