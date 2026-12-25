@@ -16,6 +16,7 @@ final class WindowsPreferences: UserDefaults {
     static let fileName = "preferences"
     static let copyName = "preferences-copy"
     static let writeDelay: TimeInterval = 1
+    static let retryDelay: TimeInterval = 5
     private static let writes = DispatchQueue(label: "yardlet.preferences", qos: .utility)
     private let lock = NSLock()
     private var willWrite = false
@@ -27,8 +28,9 @@ final class WindowsPreferences: UserDefaults {
 
     static func open(in folder: URL, movingFrom earlier: UserDefaults) -> UserDefaults? {
         let file = folder.appending(path: fileName)
-        let isNew = !FileManager.default.fileExists(atPath: file.appendingPathExtension("plist").nativePath)
-        let copy = PreferencesCopy(file: file.appendingPathExtension("plist"),
+        let plist = file.appendingPathExtension("plist")
+        let isNew = !StateFile.exists(plist)
+        let copy = PreferencesCopy(file: plist,
                                    copy: folder.appending(path: copyName).appendingPathExtension("plist"))
         copy.restore()
         copy.keep()
@@ -63,17 +65,20 @@ final class WindowsPreferences: UserDefaults {
         writeSoon()
     }
 
-    private func writeSoon() {
+    private func writeSoon(after delay: TimeInterval = writeDelay) {
         let isFirst = lock.withLock {
             defer { willWrite = true }
             return !willWrite
         }
         guard isFirst else { return }
         nonisolated(unsafe) let preferences = self
-        Self.writes.asyncAfter(deadline: .now() + Self.writeDelay) {
+        Self.writes.asyncAfter(deadline: .now() + delay) {
             preferences.lock.withLock { preferences.willWrite = false }
-            _ = preferences.synchronize()
+            let isWritten = (try? StateFile.patiently { () throws -> Void in
+                guard preferences.synchronize() else { throw CocoaError(.fileWriteNoPermission) }
+            }) != nil
             preferences.copy?.keep()
+            if !isWritten { preferences.writeSoon(after: Self.retryDelay) }
         }
     }
 }
@@ -83,15 +88,17 @@ struct PreferencesCopy {
     let copy: URL
 
     func keep() {
-        let isThere = FileManager.default.fileExists(atPath: file.nativePath)
-        let saved = isThere ? try? Data(contentsOf: file) : nil
-        if isThere, saved.map(Self.isWhole) != true || saved == (try? Data(contentsOf: copy)) { return }
+        guard let saved = try? StateFile.data(file) else {
+            if !StateFile.exists(file) { try? StateFile.remove(copy) }
+            return
+        }
+        guard Self.isWhole(saved), saved != (try? StateFile.data(copy)) else { return }
         try? StateFile.write(saved, to: copy)
     }
 
     func restore() {
-        guard let saved = try? Data(contentsOf: file), !Self.isWhole(saved),
-              let kept = try? Data(contentsOf: copy), Self.isWhole(kept) else { return }
+        guard let saved = try? StateFile.data(file), !Self.isWhole(saved),
+              let kept = try? StateFile.data(copy), Self.isWhole(kept) else { return }
         try? StateFile.write(kept, to: file)
     }
 
