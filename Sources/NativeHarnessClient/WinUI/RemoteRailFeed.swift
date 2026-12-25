@@ -7,7 +7,7 @@ final class RemoteRailFeed: RailSource {
     var onRead: (RailFeed.Reading) -> Void = { _ in }
     var suggestions: @MainActor () -> TaskSuggestionActions? = { nil }
 
-    private static let pause = Duration.milliseconds(500)
+    private var pause = RailFeed.shortestPause
     private static let connectorPauses: [Duration] = [.seconds(1), .seconds(2)]
     private let model: RemoteHostModel
     private let preferences: SessionRailPreferenceStore
@@ -41,6 +41,10 @@ final class RemoteRailFeed: RailSource {
         guard let taskID else { return }
         generation += 1
         let current = generation
+        let began = ContinuousClock.now
+        defer {
+            pause = RedrawPace.pause(after: ContinuousClock.now - began, from: RailFeed.shortestPause, to: RailFeed.longestPause)
+        }
         let (reading, outputsOf) = withObservationTracking {
             (make(taskID), outputsMoment(taskID))
         } onChange: { [weak self] in
@@ -75,8 +79,9 @@ final class RemoteRailFeed: RailSource {
 
     private func readSoon() {
         guard waiting == nil else { return }
+        let pause = pause
         waiting = Task { [weak self] in
-            try? await Task.sleep(for: Self.pause)
+            try? await Task.sleep(for: pause)
             guard !Task.isCancelled else { return }
             self?.waiting = nil
             self?.read()

@@ -17,13 +17,15 @@ final class RailFeed: RailSource {
     var onRead: (Reading) -> Void = { _ in }
     var suggestions: TaskSuggestionActions?
 
-    private static let pause = Duration.milliseconds(500)
+    nonisolated static let shortestPause = Duration.milliseconds(500)
+    nonisolated static let longestPause = Duration.seconds(3)
     private static var found: [SessionRecord.ID: (git: SessionRailGitInfo, sources: TaskInstructionSources)] = [:]
     private let model: AppModel
     private let controls: TaskAgentControls
     private var id: SessionRecord.ID?
     private var generation = 0
     private var readAt: ContinuousClock.Instant?
+    private var pause = RailFeed.shortestPause
     private var waiting: Task<Void, Never>?
     private var git: SessionRailGitInfo?
     private var sources = TaskInstructionSources(origin: .detected, paths: [])
@@ -71,7 +73,12 @@ final class RailFeed: RailSource {
         guard let id else { return }
         generation += 1
         let current = generation
-        readAt = .now
+        let began = ContinuousClock.now
+        defer {
+            let ended = ContinuousClock.now
+            pause = RedrawPace.pause(after: ended - began, from: Self.shortestPause, to: Self.longestPause)
+            readAt = ended
+        }
         let reading = withObservationTracking { make(id) } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -87,7 +94,7 @@ final class RailFeed: RailSource {
 
     private func readSoon() {
         guard waiting == nil else { return }
-        let left = readAt.map { Self.pause - (ContinuousClock.now - $0) } ?? .zero
+        let left = readAt.map { pause - (ContinuousClock.now - $0) } ?? .zero
         guard left > .zero else { return read() }
         waiting = Task { [weak self] in
             try? await Task.sleep(for: left)

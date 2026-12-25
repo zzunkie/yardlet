@@ -10,6 +10,15 @@ final class WindowsRedrawPaceTests: XCTestCase {
         XCTAssertEqual(RedrawPace.pause(after: .seconds(2)), .milliseconds(500), "A slow drawing still comes twice a second")
     }
 
+    func testTheRailPausesLongerTheLongerItsReadingTakes() {
+        func pause(_ reading: Duration) -> Duration {
+            RedrawPace.pause(after: reading, from: RailFeed.shortestPause, to: RailFeed.longestPause)
+        }
+        XCTAssertEqual(pause(.milliseconds(20)), .milliseconds(500))
+        XCTAssertEqual(pause(.milliseconds(400)), .milliseconds(1200))
+        XCTAssertEqual(pause(.seconds(5)), .seconds(3))
+    }
+
     func testManyChangesInARowAreDrawnOnceMore() async throws {
         let pace = RedrawPace()
         var drawings = 0
