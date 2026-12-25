@@ -127,6 +127,7 @@ final class WindowsWebSocketTests: XCTestCase {
         XCTAssertEqual(direct.target, "/")
         XCTAssertFalse(direct.isSecure)
         XCTAssertNil(try address("https://relay.example.test/"))
+        XCTAssertEqual(try address("wss://한글.example/v1")?.host, "xn--bj0bj06e.example")
     }
 
     func testOnlyAddressesOnTheInternetGoThroughTheSystemsProxy() throws {

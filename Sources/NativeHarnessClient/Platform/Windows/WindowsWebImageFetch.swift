@@ -9,7 +9,8 @@ extension TranscriptWebImages {
 
 extension TranscriptWebImageLoader {
     static func isAllowed(_ url: URL) -> Bool {
-        host(url).map(resolvesPublicly) ?? false
+        guard host(url) != nil, let name = URLComponents(url: url, resolvingAgainstBaseURL: true)?.encodedHost else { return false }
+        return resolvesPublicly(name.trimmingCharacters(in: CharacterSet(charactersIn: "[]")))
     }
 
     static func resolvesPublicly(_ host: String) -> Bool {

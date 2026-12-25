@@ -105,7 +105,7 @@ struct WindowsHTTP: @unchecked Sendable {
     }
 
     func connection(to url: URL, in session: Handle) -> Handle? {
-        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: true), var host = parts.percentEncodedHost,
+        guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: true), var host = parts.encodedHost,
               let port = UInt16(exactly: parts.port ?? (Self.isSecure(url) ? 443 : 80)) else { return nil }
         if host.contains(":"), !host.hasPrefix("[") { host = "[\(host)]" }
         return host.withCString(encodedAs: UTF16.self) { connect(session, $0, port, 0) }

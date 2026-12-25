@@ -374,7 +374,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
 
         init?(_ url: URL) {
             guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                  var host = components.percentEncodedHost, !host.isEmpty else { return nil }
+                  var host = components.encodedHost, !host.isEmpty else { return nil }
             switch components.scheme?.lowercased() {
             case "ws": isSecure = false
             case "wss": isSecure = true
