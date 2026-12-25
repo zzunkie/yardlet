@@ -181,6 +181,7 @@ final class MailComposePane {
         try? Grid.setRow(attachments, 4)
         form.children.append(attachments)
         body.box.acceptsReturn = true
+        HeldKeys.repeats(in: body.box)
         body.box.textWrapping = .wrap
         body.box.fontSize = 13.5
         body.box.verticalAlignment = .stretch

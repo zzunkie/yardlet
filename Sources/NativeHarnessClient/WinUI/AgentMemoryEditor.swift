@@ -104,6 +104,7 @@ private final class AgentMemoryRow {
         MCPFormFields.dress(field, fill: WindowsTheme.elevated, line: WindowsTheme.separator, radius: 6,
                             padding: Thickness(left: 4, top: 4, right: 4, bottom: 4))
         field.acceptsReturn = true
+        HeldKeys.repeats(in: field)
         field.textWrapping = .wrap
         field.minHeight = 120
         field.maxHeight = 240

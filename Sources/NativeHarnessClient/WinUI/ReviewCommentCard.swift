@@ -59,6 +59,7 @@ final class ReviewCommentCard {
         stack.children.append(head)
 
         editor.acceptsReturn = true
+        HeldKeys.repeats(in: editor)
         editor.textWrapping = .wrap
         editor.maxHeight = 220
         editor.fontSize = ConversationStyle.calloutSize

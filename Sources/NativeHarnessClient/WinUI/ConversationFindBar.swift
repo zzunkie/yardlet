@@ -56,6 +56,7 @@ final class ConversationFindBar {
         field.verticalAlignment = .center
         try? AutomationProperties.setName(field, L10n.string("Find in chat"))
         field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
+        HeldKeys.repeats(in: field)
         try? Grid.setColumn(field, 1)
         top.children.append(field)
         let line = Border()

@@ -251,6 +251,7 @@ final class BrowserFindRow {
         field.placeholderText = name
         field.verticalAlignment = .center
         try? AutomationProperties.setName(field, name)
+        HeldKeys.repeats(in: field)
         field.textChanged.addHandler { [weak self] _, _ in
             guard let self, self.view.visibility == .visible else { return }
             self.search(self.field.text, self.matchesCase)

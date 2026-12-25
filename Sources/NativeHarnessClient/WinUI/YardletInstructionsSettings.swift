@@ -79,6 +79,7 @@ final class YardletInstructionsSettings {
         view.children.append(group.view)
 
         editor.acceptsReturn = true
+        HeldKeys.repeats(in: editor)
         editor.textWrapping = .wrap
         editor.minHeight = 220
         editor.fontSize = 13

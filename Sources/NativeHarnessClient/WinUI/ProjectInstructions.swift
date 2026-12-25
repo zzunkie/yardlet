@@ -23,6 +23,7 @@ enum ProjectInstructions {
 
         ComposerParts.styleBare(editor)
         editor.acceptsReturn = true
+        HeldKeys.repeats(in: editor)
         editor.textWrapping = .wrap
         editor.fontSize = 12
         editor.text = store.projectText(for: project)

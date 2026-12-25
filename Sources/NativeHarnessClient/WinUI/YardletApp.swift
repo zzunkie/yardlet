@@ -79,7 +79,7 @@ final class YardletApp: XamlApplication {
             let attention = WindowsApplicationAttention()
             let model = AppModel.live(applicationAttention: attention,
                                       browserClient: { AppBrowser.isAvailable ? AppBrowser.shared.client : nil })
-            XamlApplication.keyDown = { WebPageKeys.take($0) }
+            XamlApplication.keyDown = { HeldKeys.ignores($0) || WebPageKeys.take($0) }
             WindowsAgentToolService.shared.attach(to: model)
             WindowsProblemReport.runtimeSelections = model.runtimeSelections
             AppBrowser.shared.notifications = model.systemNotificationCenter

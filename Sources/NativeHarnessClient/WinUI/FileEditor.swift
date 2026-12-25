@@ -57,6 +57,7 @@ final class FileEditor {
             try? self.box.document.selection.paste(CF_UNICODETEXT)
         }
         box.previewKeyDown.addHandler { [weak self] _, args in self?.pressed(args) }
+        HeldKeys.repeats(in: box)
     }
 
     var lineCount: Int { EditableFileText.lineCount(of: current) }

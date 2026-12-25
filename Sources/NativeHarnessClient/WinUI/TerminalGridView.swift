@@ -213,6 +213,7 @@ final class TerminalGridView {
         input.isTextPredictionEnabled = false
         input.contextFlyout = nil
         screen.children.append(input)
+        HeldKeys.repeats(in: input, as: .terminal)
         input.gotFocus.addHandler { [weak self] _, _ in self?.focusChanged(true) }
         input.lostFocus.addHandler { [weak self] _, _ in self?.focusChanged(false) }
         input.previewKeyDown.addHandler { [weak self] _, args in

@@ -77,6 +77,7 @@ final class FeedbackDialog {
         let question = L10n.string("Where did you get stuck, or what bothered you?")
         note.placeholderText = question
         note.acceptsReturn = true
+        HeldKeys.repeats(in: note)
         note.textWrapping = .wrap
         note.height = 130
         try? AutomationProperties.setName(note, question)

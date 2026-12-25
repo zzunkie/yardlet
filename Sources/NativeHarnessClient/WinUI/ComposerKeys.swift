@@ -100,6 +100,7 @@ enum ComposerKeys {
                         alternate: (@MainActor () -> Bool)? = nil, escape: (@MainActor () -> Bool)? = nil) {
         field.textWrapping = .wrap
         field.acceptsReturn = true
+        HeldKeys.repeats(in: field)
         if field.maxHeight == .infinity { field.maxHeight = maximumHeight }
         let markdown = ComposerMarkdownKeys(isOn: isMarkdown)
         markdown.follow(field)

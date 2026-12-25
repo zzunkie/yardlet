@@ -57,7 +57,7 @@ enum WebPageKeys {
         return isRepeated || panel.take(press, inPage: false)
     }
 
-    private static func isPage(_ window: HWND?) -> Bool {
+    static func isPage(_ window: HWND?) -> Bool {
         var name = [WCHAR](repeating: 0, count: 64)
         let count = GetClassNameW(window, &name, Int32(name.count))
         return String(decoding: name.prefix(Int(max(0, count))), as: UTF16.self) == "Chrome_WidgetWin_0"

@@ -314,6 +314,7 @@ extension RemoteBrowserPage {
             field.verticalAlignment = .top
             field.opacity = 0
             field.isHitTestVisible = false
+            HeldKeys.repeats(in: field, as: .terminal)
             field.gotFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = true }
             field.lostFocus.addHandler { [weak self] _, _ in
                 self?.hasKeyboard = false
