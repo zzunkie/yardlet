@@ -960,6 +960,8 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(second.attentionBadgeCount, 0)
         XCTAssertEqual(directory.attentionBadgeCount, 0)
         XCTAssertTrue(withdrawnTaskIDs.contains(approval))
+        second.send(.markRead(taskID: idle))
+        try await waitUntil { second.commandError == RemoteHostModel.message(for: RemoteHostModel.notConnected, host: second.name) }
 
         let reconnected = RemoteSecureListener(server: stack.server, staticKey: stack.identity.noise, port: 0,
                                                advertisement: nil, loopbackOnly: true)
@@ -969,6 +971,7 @@ final class RemoteHostModelTests: XCTestCase {
         finder.report([reconnectedAddress])
         try await waitUntil { second.isConnected && second.attentionBadgeCount == connectedBadgeCount }
         XCTAssertEqual(directory.attentionBadgeCount, connectedBadgeCount)
+        XCTAssertNil(second.commandError)
 
         withdrawnTaskIDs.removeAll()
         let deviceID = try XCTUnwrap(directory.host(host.id)?.deviceID)

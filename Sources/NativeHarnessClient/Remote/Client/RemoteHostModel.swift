@@ -278,6 +278,7 @@ final class RemoteHostModel: Identifiable {
             if let target = host.target { toConnector { await $0.update(target: target) } }
             for conversation in conversations.values { conversation.renameHost(host.name) }
             browser.hostName = host.name
+            if commandError == Self.message(for: Self.notConnected, host: name) { commandError = nil }
             connection = .connected(path)
             resync()
         case let .waiting(retryAt, reason):
