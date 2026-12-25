@@ -2942,7 +2942,14 @@ final class BrowserAgentToolsTests: XCTestCase {
         for (key, kind) in keys {
             XCTAssertEqual(CredentialText.scrub("Key: \(key)."), "Key: \(kind)[hidden credential].", kind)
         }
-        let marks = ["\u{0301}", "\u{0600}", "\u{200D}", "\u{FE0F}"]
+        let marks = ["\u{00AD}", "\u{0301}", "\u{0308}", "\u{0600}", "\u{200B}", "\u{200C}", "\u{200D}", "\u{200E}", "\u{200F}",
+                     "\u{202E}", "\u{2066}", "\u{FE0F}", "\u{FEFF}"]
+        let beside = { (key: String, kind: String) in
+            let body = key.dropFirst(kind.count)
+            return ["토큰\(key)."] + marks.flatMap {
+                ["Here: \($0)\(key).", "Here: \(key)\($0).", "Here\($0)\(key).", "Here: \(kind)\($0)\(body)."]
+            }
+        }
         for (key, kind) in keys {
             for mark in marks {
                 let scalar = String(mark.unicodeScalars.first!.value, radix: 16)
@@ -2950,7 +2957,14 @@ final class BrowserAgentToolsTests: XCTestCase {
                                "\(kind) after U+\(scalar)")
                 XCTAssertEqual(CredentialText.scrub("Here: \(key)\(mark)."), "Here: \(kind)[hidden credential]\(mark).",
                                "\(kind) before U+\(scalar)")
+                XCTAssertEqual(CredentialText.scrub("Here\(mark)\(key)."), "Here\(mark)\(kind)[hidden credential].",
+                               "\(kind) after a word and U+\(scalar)")
+                XCTAssertEqual(CredentialText.scrub("Here: \(kind)\(mark)\(key.dropFirst(kind.count))."),
+                               "Here: \(kind)[hidden credential].", "\(kind) with U+\(scalar) after its prefix")
             }
+        }
+        for (key, kind) in keys {
+            XCTAssertEqual(CredentialText.scrub("토큰\(key)."), "토큰\(kind)[hidden credential].", kind)
         }
         let pem = "-----BEGIN RSA PRIVATE" + " KEY-----\n\(body)\n\(body)\n-----END RSA PRIVATE KEY-----"
         XCTAssertEqual(CredentialText.scrub(pem), "-----BEGIN RSA PRIVATE KEY-----[hidden credential]-----END RSA PRIVATE KEY-----")
@@ -2993,11 +3007,12 @@ final class BrowserAgentToolsTests: XCTestCase {
             })()
             """)
         XCTAssertNil(context.exception, context.exception?.toString() ?? "")
-        for (key, kind) in keys + [(pem, "PEM")] {
-            for text in ["Key: \(key)."] + marks.flatMap({ ["Here: \($0)\(key).", "Here: \(key)\($0)."] }) {
+        for (key, kind) in keys {
+            for text in ["Key: \(key)."] + beside(key, kind) {
                 XCTAssertEqual(holds?.call(withArguments: [text])?.toBool(), true, kind)
             }
         }
+        XCTAssertEqual(holds?.call(withArguments: [pem])?.toBool(), true, "PEM")
         for (text, _) in named {
             XCTAssertEqual(holds?.call(withArguments: [text])?.toBool(), true, text)
         }

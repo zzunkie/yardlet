@@ -256,7 +256,9 @@ built into the server (`builtInTools`) either.
   OpenSSH and PGP private key blocks, JSON Web Tokens (`eyJ…`, in three parts), bearer tokens (`Bearer ` and 20
   characters or more with a digit), and a value of 16 characters or more with letters and digits given to a name that
   ends in key, token, secret or password (`OPENAI_API_KEY=…`, `"apiKey": "…"`, `password: …`, also inside JSON's
-  escaped quotes), whose name stays; a UUID given to such a name is an identifier and stays. A tool that cuts a page's text (a snapshot's names and values, `browser_wait_for`,
+  escaped quotes), whose name stays; a UUID given to such a name is an identifier and stays. A key starts where no ASCII
+  letter, digit or underscore comes before it, with or without a combining or format character beside its prefix, and
+  the expressions read text the same way in Swift and in the page. A tool that cuts a page's text (a snapshot's names and values, `browser_wait_for`,
   `browser_console_messages`, `browser_network_requests`, `browser_evaluate`) takes them out first (`BrowserAgentTools.scrub(_:)`). A picture leaves
   them out too: `browser_screenshot` and the picture of an element the person picks are taken with the keys made
   transparent and the page put back right after (`CredentialText.covering`). In Yardlet's isolated world of each frame
