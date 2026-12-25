@@ -303,7 +303,7 @@ public actor RemoteDeviceStore {
         self.beforePermissionWrite = beforePermissionWrite
         self.beforePermissionCommit = beforePermissionCommit
         self.recoveryFileURL = recoveryFileURL ?? fileURL?.deletingLastPathComponent().appendingPathComponent("permission-denials.json")
-        if let fileURL, let data = try? Data(contentsOf: fileURL),
+        if let fileURL, let data = try? KeptFile.read(fileURL),
            let file = try? JSONDecoder.remoteDates.decode(StoredFile.self, from: data) {
             let kept = file.devices.compactMap(\.device)
             devices = kept
@@ -312,10 +312,13 @@ public actor RemoteDeviceStore {
             devices = seeded
         }
         persistedPermissions = Dictionary(uniqueKeysWithValues: devices.map { ($0.id, $0.permissions ?? RemoteDevicePermissions()) })
-        if let journal = self.recoveryFileURL,
-           let attributes = try? FileManager.default.attributesOfItem(atPath: journal.path) {
-            if attributes[.type] as? FileAttributeType == .typeRegular, let data = try? Data(contentsOf: journal), let saved = try? JSONDecoder().decode(RecoveryFile.self, from: data),
-               saved.version == 1 {
+        if let journal = self.recoveryFileURL {
+            let data = try? KeptFile.read(journal)
+            let attributes = try? FileManager.default.attributesOfItem(atPath: journal.path)
+            if attributes == nil, !KeptFile.exists(journal) {
+                recoveryDenials = []
+            } else if attributes?[.type] as? FileAttributeType == .typeRegular, let data,
+                      let saved = try? JSONDecoder().decode(RecoveryFile.self, from: data), saved.version == 1 {
                 let known = Set(devices.map(\.id))
                 recoveryDenials = Set(saved.denied.filter { known.contains($0.deviceID) })
                 durableRecoveryDenials = recoveryDenials

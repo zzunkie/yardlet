@@ -46,7 +46,7 @@ final class RemoteComposerDrafts {
     func restore(from folder: URL?) {
         guard file == nil, let folder else { return }
         file = folder.appending(path: "drafts.json")
-        guard let data = try? Data(contentsOf: file!),
+        guard let data = try? StateFile.data(file!),
               let words = try? JSONDecoder().decode([String: String].self, from: data) else { return }
         savedWords = words
         for (key, text) in words {
@@ -69,9 +69,9 @@ final class RemoteComposerDrafts {
         let newText = RemoteComposerMentionIndex.message(newTask.text, mentions: newTask.hostMentions)
         if !newText.isEmpty { words[Self.newTaskKey] = newText }
         guard words != savedWords else { return }
+        guard let data = try? JSONEncoder().encode(words),
+              (try? StateFile.write(data, to: file, isPrivate: true)) != nil else { return }
         savedWords = words
-        guard let data = try? JSONEncoder().encode(words) else { return }
-        try? StateFile.write(data, to: file, isPrivate: true)
     }
 }
 

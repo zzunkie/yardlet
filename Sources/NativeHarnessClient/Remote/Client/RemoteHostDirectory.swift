@@ -83,7 +83,7 @@ final class RemoteHostDirectory {
         self.discovery = discovery
         hosts = store.all()
         if let cacheRoot {
-            RemoteHostCache.removeAll(in: cacheRoot, except: Set(hosts.map(\.id)))
+            if !store.isUnreadable { RemoteHostCache.removeAll(in: cacheRoot, except: Set(hosts.map(\.id))) }
             let hostIDs = hosts.map(\.id)
             Task { [weak self] in
                 let loaded = await RemoteSidebarCache.load(in: cacheRoot, hostIDs: hostIDs)

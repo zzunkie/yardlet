@@ -69,7 +69,8 @@ final class PersonalAgentDraft {
         if let file {
             var readable = true
             do {
-                let record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: file))
+                let record = try StateFile.data(file).map { try JSONDecoder().decode(Record.self, from: $0) }
+                    ?? Record(text: "", pending: nil)
                 guard (1...3).contains(record.version) else { throw CocoaError(.coderReadCorrupt) }
                 editor.text = record.text
                 pending = record.pending
@@ -80,8 +81,7 @@ final class PersonalAgentDraft {
                           state: saved.uploaded.map { .uploaded($0) } ?? .failed(.uploadInterrupted))
                 }
                 if pending != nil { failure = .deliveryUnknown }
-            } catch CocoaError.fileReadNoSuchFile { }
-            catch { unreadable = true; storageFailed = true; readable = false }
+            } catch { unreadable = true; storageFailed = true; readable = false }
             if readable { reconcileCopies() }
         }
         editor.onChange = { [weak self] in

@@ -135,7 +135,7 @@ final class FileVaultRepository: VaultRepository {
 
     private static func readUses(from usesURL: URL) -> [VaultUse] {
         StateFileWriter.shared.flush()
-        guard let text = try? String(contentsOf: usesURL, encoding: .utf8) else { return [] }
+        guard let text = (try? StateFile.data(usesURL)).map({ String(decoding: $0, as: UTF8.self) }) else { return [] }
         return text.split(whereSeparator: \.isNewline).compactMap { try? Self.decoder.decode(VaultUse.self, from: Data($0.utf8)) }
     }
 

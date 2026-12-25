@@ -13,7 +13,7 @@ final class AccountAssignmentLog {
         self.fileURL = fileURL
         guard let fileURL else { return }
         StateFileWriter.shared.flush()
-        guard let data = try? Data(contentsOf: fileURL),
+        guard let data = try? StateFile.data(fileURL),
               let saved = try? Self.decoder.decode([String: AccountAssignment].self, from: data) else { return }
         assignments = Dictionary(uniqueKeysWithValues: saved.compactMap { key, value in
             UUID(uuidString: key).map { ($0, value) }

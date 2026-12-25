@@ -357,12 +357,12 @@ final class ProviderConnectionStore {
         cache = AccountSnapshotCache(fileURL: snapshotCacheURL)
         if let fileURL {
             do {
-                let saved = try JSONDecoder().decode([ProviderConnection].self, from: Data(contentsOf: fileURL))
+                let saved = try StateFile.data(fileURL)
+                    .map { try JSONDecoder().decode([ProviderConnection].self, from: $0) } ?? []
                 connections = saved.filter { !HarnessCatalog.retired.contains($0.harness) }
                 guard Set(connections.map(\.id)).count == connections.count else { throw ProviderConnectionError.invalidBinding }
                 for connection in connections { try connection.validate(for: connection.harness) }
                 if connections.count != saved.count { try? Self.write(connections, to: fileURL) }
-            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             } catch {
                 readFailed = true
                 connections = []

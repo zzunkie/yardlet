@@ -8,23 +8,17 @@ struct FileTouchRepository: Sendable {
     }
 
     func load(for taskID: UUID) -> FileTouches? {
-        guard let data = try? Data(contentsOf: fileURL(for: taskID)) else { return nil }
+        guard let data = try? StateFile.data(fileURL(for: taskID)) else { return nil }
         return try? JSONDecoder().decode(FileTouches.self, from: data)
     }
 
     func save(_ touches: FileTouches, for taskID: UUID) {
         guard let data = try? JSONEncoder().encode(touches) else { return }
-        do {
-            try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-            try data.write(to: fileURL(for: taskID), options: .atomic)
-        } catch {
-        }
+        try? StateFile.write(data, to: fileURL(for: taskID))
     }
 
     func remove(for taskID: UUID) {
-        let url = fileURL(for: taskID)
-        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return }
-        try? FileManager.default.removeItem(at: url)
+        try? StateFile.remove(fileURL(for: taskID))
     }
 
     private func fileURL(for taskID: UUID) -> URL {

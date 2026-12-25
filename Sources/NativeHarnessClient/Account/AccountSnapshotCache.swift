@@ -77,7 +77,7 @@ struct AccountSnapshotCache {
         self.fileURL = fileURL
         guard let fileURL else { return }
         StateFileWriter.shared.flush()
-        guard let data = try? Data(contentsOf: fileURL) else { return }
+        guard let data = try? StateFile.data(fileURL) else { return }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         guard let file = try? decoder.decode(File.self, from: data), file.version == 1 else { return }

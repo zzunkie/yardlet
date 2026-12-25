@@ -113,11 +113,7 @@ struct FileConnectorRepository: ConnectorRepository {
     }
 
     nonisolated private static func contents(of fileURL: URL) throws -> Data? {
-        do {
-            return try Data(contentsOf: fileURL)
-        } catch CocoaError.fileReadNoSuchFile {
-            return nil
-        }
+        try StateFile.data(fileURL)
     }
 
     func canRead() -> Bool {

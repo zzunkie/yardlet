@@ -48,7 +48,7 @@ final class BrowserAddressHistory {
         self.now = now
         guard let file else { return }
         StateFileWriter.shared.flush()
-        guard let data = try? Data(contentsOf: file),
+        guard let data = try? StateFile.data(file),
               let saved = try? JSONDecoder().decode(Saved.self, from: data) else { return }
         let oldest = now().addingTimeInterval(-Double(Self.keptDays) * 86_400)
         for page in saved.pages where page.lastVisit >= oldest { pages[page.url] = page }
@@ -261,9 +261,7 @@ final class BrowserAddressHistory {
             let saved = Saved(pages: pages.values.sorted { $0.lastVisit > $1.lastVisit },
                               searches: searches.values.sorted { $0.lastVisit > $1.lastVisit },
                               imports: imports.isEmpty ? nil : imports)
-            let data = try JSONEncoder().encode(saved)
-            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: file, options: [.atomic])
+            try StateFile.write(JSONEncoder().encode(saved), to: file)
         }
         if waiting { StateFileWriter.shared.flush() }
     }

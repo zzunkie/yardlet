@@ -45,7 +45,7 @@ struct RemoteSentMessages {
     private mutating func load(now: Date) {
         guard !loaded else { return }
         loaded = true
-        guard let fileURL, let data = try? Data(contentsOf: fileURL),
+        guard let fileURL, let data = try? KeptFile.read(fileURL),
               let file = try? JSONDecoder.remoteSentMessages.decode(File.self, from: data) else { return }
         for entry in file.messages {
             let key = Key(device: entry.device, task: entry.task, message: entry.message)

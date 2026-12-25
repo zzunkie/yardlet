@@ -1,25 +1,36 @@
 import Foundation
 import Observation
+import YardletRemote
 
 enum StateFile {
     static func read<Value>(_ file: URL, _ decode: (Data) throws -> Value) throws -> Value? {
         StateFileWriter.shared.flush()
         let data: Data
         do {
-            data = try Data(contentsOf: file)
-        } catch CocoaError.fileReadNoSuchFile {
-            return nil
+            guard let saved = try KeptFile.read(file) else { return nil }
+            data = saved
         } catch {
-            keepAside(file)
+            reportUnreadable(file)
             throw error
         }
         do {
             return try decode(data)
         } catch {
-            keepAside(file)
+            KeptFile.keepAside(file)
+            reportUnreadable(file)
             throw error
         }
     }
+
+    static func data(_ file: URL) throws -> Data? { try KeptFile.read(file) }
+
+    static func exists(_ file: URL) -> Bool { KeptFile.exists(file) }
+
+    static func remove(_ file: URL) throws { try KeptFile.remove(file) }
+
+    static func settle(_ file: URL) { KeptFile.settle(file) }
+
+    static func patiently<Value>(_ body: () throws -> Value) throws -> Value { try KeptFile.patiently(body) }
 
     static func save(_ file: URL, isPrivate: Bool = false, done: StateFileWriter.Done? = nil,
                      _ contents: @escaping @Sendable () throws -> Data?) {
@@ -33,12 +44,10 @@ enum StateFile {
 
     static func write(_ contents: Data?, to file: URL, isPrivate: Bool = false) throws {
         let manager = FileManager.default
-        guard let contents else {
-            if manager.fileExists(atPath: file.path(percentEncoded: false)) { try manager.removeItem(at: file) }
-            return
-        }
+        guard let contents else { return try KeptFile.remove(file) }
         try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
                                     attributes: isPrivate ? [.posixPermissions: 0o700] : nil)
+        try KeptFile.prepareToReplace(file)
         if isPrivate {
             try writePrivately(contents, to: file)
         } else {
@@ -47,17 +56,8 @@ enum StateFile {
     }
 
     private static func replace(_ file: URL, with contents: Data) throws {
-        #if os(Windows)
-        for wait in retryWaits {
-            do { return try contents.write(to: file, options: .atomic) } catch { Thread.sleep(forTimeInterval: wait) }
-        }
-        #endif
-        try contents.write(to: file, options: .atomic)
+        try KeptFile.patiently { try contents.write(to: file, options: .atomic) }
     }
-
-    #if os(Windows)
-    private static let retryWaits: [TimeInterval] = [0.02, 0.05, 0.1, 0.2]
-    #endif
 
     private static func writePrivately(_ contents: Data, to file: URL) throws {
         #if os(Windows)
@@ -91,17 +91,6 @@ enum StateFile {
         DispatchQueue.main.async {
             MainActor.assumeIsolated { StateFileFailures.shared.noteUnreadable(file) }
         }
-    }
-
-    private static func keepAside(_ file: URL) {
-        let manager = FileManager.default
-        let written = (try? manager.attributesOfItem(atPath: file.path(percentEncoded: false)))?[.modificationDate] as? Date
-        let name = "\(file.deletingPathExtension().lastPathComponent)-unreadable-\(Int((written ?? Date()).timeIntervalSince1970))"
-        let aside = file.deletingLastPathComponent().appending(path: name).appendingPathExtension(file.pathExtension)
-        if !manager.fileExists(atPath: aside.path(percentEncoded: false)) {
-            do { try manager.copyItem(at: file, to: aside) } catch { try? manager.moveItem(at: file, to: aside) }
-        }
-        reportUnreadable(file)
     }
 }
 
