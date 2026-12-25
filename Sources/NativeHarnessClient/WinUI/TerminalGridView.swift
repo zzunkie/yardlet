@@ -59,6 +59,7 @@ final class TerminalGridView {
     private var isFocused = false
     private var focusesWhenLoaded = false
     private var typing = TerminalTyping()
+    private weak var drawnTerminal: Terminal?
     private var selection: TerminalSelection?
     private var isSelecting = false
     private var pressedButton: Int?
@@ -434,6 +435,12 @@ final class TerminalGridView {
         let began = ContinuousClock.now
         defer { rest = .now + min(Self.longestRest, began.duration(to: .now) * 3) }
         let terminal = terminal
+        if drawnTerminal !== terminal {
+            drawnTerminal = terminal
+            selection = nil
+            isSelecting = false
+            followsEnd = true
+        }
         let last = lastTop, shown = min(terminal.rows, visibleRows), before = top
         top = followsEnd ? last : min(max(top, firstRow), last)
         var hasChanged = top != before
