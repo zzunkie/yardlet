@@ -17,23 +17,25 @@ final class SlackConnectorPage: ConnectorServicePage {
         ConnectorSetupAssistant.validateSlackSecret($0)
     }
     private let savedID = ConnectorSetupParts.code("")
+    private let change = SettingsGroup.button(L10n.string("Change…")) {}
     private let saved: Grid
     private let entry: StackPanel
     private let added = StackPanel()
     private var row: ConnectorManageRow?
     private let work = ConnectorWork()
     private let button: Button
+    private let keep = SettingsGroup.button(L10n.string("Cancel")) {}
     private var isChanging = false
     private var steps: ConnectorSetupSteps?
 
     init(center: ConnectorCenter) {
         self.center = center
-        let change = SettingsGroup.button(L10n.string("Change…")) {}
         saved = ConnectorIcon.leading(ConnectorSetupParts.seal(), ConnectorSetupParts.ending(savedID, [change]), spacing: 6)
         savedID.verticalAlignment = .center
         let words = L10n.string("An app without PKCE also needs its client secret")
         entry = ConnectorSetupParts.column(spacing: 6, [
-            clientID.view, ConnectorSetupParts.fold(SettingsGroup.text(words), name: words, isOpen: false, secret.view)
+            clientID.view, ConnectorSetupParts.fold(SettingsGroup.text(words), name: words, isOpen: false, secret.view),
+            ConnectorSetupParts.ending(StackPanel(), [keep])
         ])
         button = ConversationStyle.prominentButton(L10n.string("Sign in to Slack")) {}
         let signIn = ConnectorSetupParts.column(spacing: 6, [
@@ -48,6 +50,7 @@ final class SlackConnectorPage: ConnectorServicePage {
         view.children.append(steps.view)
         view.children.append(SettingsGroup.text(L10n.string("Slack lets Yardlet's app stay signed in while it is used; after 30 days without use, sign in again. Only apps made in your workspace, or listed in Slack's Marketplace, can use Slack's MCP server.")))
         change.click.addHandler { [weak self] _, _ in self?.changeClient() }
+        keep.click.addHandler { [weak self] _, _ in self?.keepClient() }
         button.click.addHandler { [weak self] _, _ in self?.signIn() }
         clientID.onChange = { [weak self] in self?.refresh() }
         secret.onChange = { [weak self] in self?.refresh() }
@@ -67,6 +70,7 @@ final class SlackConnectorPage: ConnectorServicePage {
         savedID.text = slack?.oauthClientID ?? ""
         ConnectorSetupParts.show(saved, when: usesSaved)
         ConnectorSetupParts.show(entry, when: !usesSaved)
+        ConnectorSetupParts.show(keep, when: isChanging && !work.isBusy)
         if slack?.id != row?.id {
             added.children.clear()
             row = slack.map { ConnectorManageRow($0, center: center) { [weak self] in self?.work.show(nil) } }
@@ -84,6 +88,16 @@ final class SlackConnectorPage: ConnectorServicePage {
         isChanging = true
         clientID.text = center.slackConnector?.oauthClientID ?? ""
         refresh()
+    }
+
+    private func keepClient() {
+        isChanging = false
+        clientID.text = ""
+        secret.text = ""
+        work.show(nil)
+        refresh()
+        try? view.updateLayout()
+        _ = try? change.focus(.programmatic)
     }
 
     private func signIn() {
