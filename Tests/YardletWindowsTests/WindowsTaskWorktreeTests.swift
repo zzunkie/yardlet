@@ -75,6 +75,23 @@ final class WindowsTaskWorktreeTests: XCTestCase {
         XCTAssertTrue(exists(worktree.workspaceURL.appending(path: "main.txt")))
     }
 
+    func testAWorktreeOfAnotherUsersRepositoryNamesTheWayIn() async throws {
+        let repository = try repository()
+        let service = TaskWorktreeService(
+            layout: TaskWorktreeLayout(rootURL: root.appending(path: "worktrees", directoryHint: .isDirectory)),
+            environment: Self.environment.merging(["GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"]) { $1 })
+        do {
+            _ = try await service.create(from: repository, prompt: "Fix the login")
+            XCTFail("Git doesn't open a repository of another user")
+        } catch let GitDiffServiceError.anotherOwner(command) {
+            XCTAssertTrue(command.hasPrefix("git config --global --add safe.directory "), command)
+        }
+        do {
+            _ = try await service.create(from: root, prompt: "Fix the login")
+            XCTFail("There is no repository here")
+        } catch { XCTAssertEqual(error as? TaskWorktreeError, .notARepository) }
+    }
+
     func testAWorktreeOfABareRepositoryIsRemovedWhereGitWantsItNamed() async throws {
         _ = try repository(named: "shop")
         let bare = root.appending(path: "shop.git", directoryHint: .isDirectory)

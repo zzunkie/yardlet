@@ -30,10 +30,15 @@ actor TaskWorktreeService {
         }
     }
 
+    static func refusal(_ words: String) -> any Error {
+        let refusal = GitDiffService.refusal(words)
+        return refusal == .notARepository ? TaskWorktreeError.notARepository : refusal
+    }
+
     private func makeWorktree(from folder: URL, prompt: String) async throws -> TaskWorktree {
         let location = try await run(["rev-parse", "--show-prefix", "--path-format=absolute",
                                       "--show-toplevel", "--git-common-dir"], in: folder)
-        guard location.status == 0 else { throw TaskWorktreeError.notARepository }
+        guard location.status == 0 else { throw Self.refusal(location.errorText) }
         let lines = location.text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         guard lines.count >= 3, !lines[1].isEmpty, !lines[2].isEmpty else { throw TaskWorktreeError.notARepository }
         let prefix = lines[0]
