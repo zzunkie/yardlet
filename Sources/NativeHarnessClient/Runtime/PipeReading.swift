@@ -14,10 +14,6 @@ extension FileHandle {
         }
     }
 
-    func readChunks(into continuation: AsyncStream<Data>.Continuation) {
-        readChunks({ continuation.yield($0) }, atEnd: { continuation.finish() })
-    }
-
     func chunks(until exit: ProcessExit) -> AsyncStream<Data> {
         let (stream, continuation) = AsyncStream<Data>.makeStream()
         let reader = PipeReader(self)

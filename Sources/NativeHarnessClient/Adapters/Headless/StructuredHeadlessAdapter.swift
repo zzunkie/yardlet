@@ -124,7 +124,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             )
         }
         if let finishing = processes[session.localSessionID], terminalSessionIDs.contains(session.localSessionID) {
-            for _ in 0..<100 where processes[session.localSessionID] === finishing {
+            for _ in 0..<250 where processes[session.localSessionID] === finishing {
                 try await Task.sleep(for: .milliseconds(20))
             }
         }
@@ -170,20 +170,18 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             ]
         )
 
-        let chunks = AsyncStream<Data>.makeStream()
-        let stderrChunks = AsyncStream<Data>.makeStream()
-        stdoutPipe.fileHandleForReading.readChunks(into: chunks.continuation)
-        stderrPipe.fileHandleForReading.readChunks(into: stderrChunks.continuation)
         process.terminationHandler = { [weak self] process in
             Task { await self?.processDidTerminate(process, for: session.localSessionID) }
         }
 
-        try NativeProcessTree.run(process, asAgent: true)
+        let exit = try ProcessExit(running: process, asAgent: true)
+        let chunks = stdoutPipe.fileHandleForReading.chunks(until: exit)
+        let stderrChunks = stderrPipe.fileHandleForReading.chunks(until: exit)
         processes[session.localSessionID] = process
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
         readerTasks[session.localSessionID] = Task { [weak self] in
             var buffer = Data()
-            for await chunk in chunks.stream {
+            for await chunk in chunks {
                 buffer.append(chunk)
                 while let newline = buffer.firstIndex(of: 0x0A) {
                     let line = Data(buffer[..<newline])
@@ -194,7 +192,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             if !buffer.isEmpty { await self?.accept(buffer, for: session.localSessionID) }
         }
         stderrReaderTasks[session.localSessionID] = Task { [weak self] in
-            for await chunk in stderrChunks.stream {
+            for await chunk in stderrChunks {
                 await self?.appendStderr(chunk, for: session.localSessionID)
             }
         }
@@ -394,11 +392,8 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
     }
 
     private func processDidTerminate(_ process: Process, for localSessionID: UUID) async {
-        processes.removeValue(forKey: localSessionID)
-        let readerTask = readerTasks.removeValue(forKey: localSessionID)
-        let stderrReaderTask = stderrReaderTasks.removeValue(forKey: localSessionID)
-        await readerTask?.value
-        await stderrReaderTask?.value
+        await readerTasks[localSessionID]?.value
+        await stderrReaderTasks[localSessionID]?.value
         guard handles[localSessionID] != nil else {
             interruptedSessionIDs.remove(localSessionID)
             terminalSessionIDs.remove(localSessionID)
@@ -406,6 +401,10 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             activitiesBySessionID.removeValue(forKey: localSessionID)
             return
         }
+        guard processes[localSessionID] === process else { return }
+        processes.removeValue(forKey: localSessionID)
+        readerTasks.removeValue(forKey: localSessionID)
+        stderrReaderTasks.removeValue(forKey: localSessionID)
         completeOwnedActivities(for: localSessionID)
         if interruptedSessionIDs.remove(localSessionID) != nil {
             stderrBySessionID.removeValue(forKey: localSessionID)
@@ -520,20 +519,19 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             ]
         )
 
-        let chunks = AsyncStream<Data>.makeStream()
         let exitStatus = AsyncStream<Int32>.makeStream()
         process.terminationHandler = { process in
             exitStatus.continuation.yield(process.terminationStatus)
             exitStatus.continuation.finish()
         }
-        try NativeProcessTree.run(process, asAgent: true)
-        pipe.fileHandleForReading.readChunks(into: chunks.continuation)
+        let exit = try ProcessExit(running: process, asAgent: true)
+        let chunks = pipe.fileHandleForReading.chunks(until: exit)
 
         let timeout = cursorChatTimeout
         let creation = await withTaskGroup(of: CursorChatCreation?.self) { group in
             group.addTask {
                 var output = Data()
-                for await chunk in chunks.stream { output.append(chunk) }
+                for await chunk in chunks { output.append(chunk) }
                 var status: Int32?
                 for await code in exitStatus.stream { status = code }
                 guard let status else { return nil }
@@ -550,7 +548,6 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
 
         switch creation {
         case .timedOut:
-            pipe.fileHandleForReading.readabilityHandler = nil
             if process.isRunning { NativeProcessTree.terminate(process: process) }
             throw HarnessAdapterError.invalidProviderEvent(
                 L10n.string("Cursor did not create a chat in time")

@@ -65,6 +65,27 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
         XCTAssertTrue(invocations.contains("after-result"))
     }
 
+    func testAPromptSentAfterATurnThatLeftAProgramRunningIsNotMarkedAsFailed() async throws {
+        let fixture = try makeFixtureExecutable(flavor: .cursor)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        let adapter = StructuredHeadlessAdapter(kind: .cursorAgent, executableURL: fixture.executable)
+        let handle = try await adapter.createSession(CreateHarnessSessionRequest(
+            localSessionID: UUID(), workspaceURL: fixture.root, initialPrompt: nil))
+        let recorder = HeadlessPayloadRecorder()
+        let collector = Task {
+            for await event in await adapter.events(for: handle) { await recorder.append(event.payload) }
+        }
+        defer { collector.cancel() }
+        try await adapter.send("leave-program", to: handle)
+        try await waitUntil { await recorder.payloads.filter { $0 == .turnCompleted }.count == 1 }
+        try await Task.sleep(for: .milliseconds(300))
+        try await adapter.send("after-result", to: handle)
+        try await waitUntil { await recorder.payloads.filter { $0 == .turnCompleted }.count == 2 }
+        try await Task.sleep(for: PipeOutput.leftoverTime + .milliseconds(500))
+        let payloads = await recorder.payloads
+        XCTAssertFalse(payloads.contains(.sessionStatusChanged(.failed)))
+    }
+
     func testCursorCreateStreamsAndHeadlessPermissionsFailClosed() async throws {
         let fixture = try makeFixtureExecutable(flavor: .cursor)
         defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -831,6 +852,12 @@ final class StructuredHeadlessAdapterTests: XCTestCase {
                 printf '%s\\n' '\(initLine)'
                 printf '%s\\n' '\(successLine)'
                 sleep 0.4
+                exit 0
+                ;;
+              leave-program)
+                printf '%s\\n' '\(initLine)'
+                printf '%s\\n' '\(successLine)'
+                sleep 10 &
                 exit 0
                 ;;
               tool-open)
