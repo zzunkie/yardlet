@@ -95,6 +95,21 @@ final class WindowsChildPipeTests: XCTestCase {
         try await expectGone(run())
     }
 
+    func testAnEndedThreadLeavesNoHandle() async throws {
+        func handles() -> Int {
+            var count: DWORD = 0
+            GetProcessHandleCount(GetCurrentProcess(), &count)
+            return Int(count)
+        }
+        let before = handles()
+        for _ in 0..<300 {
+            await withCheckedContinuation { continuation in
+                WindowsThread.start("test") { continuation.resume() }
+            }
+        }
+        XCTAssertLessThan(handles() - before, 150)
+    }
+
     func testReadingStopsWhenAnotherProgramKeepsTheOutputOpen() async throws {
         let pipe = Pipe()
         defer { try? pipe.fileHandleForWriting.close() }

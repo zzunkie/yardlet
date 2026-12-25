@@ -44,9 +44,7 @@ enum WindowsWebImageFetch {
         let stop = Stop()
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
-                let thread = Thread { continuation.resume(returning: follow(url, until: stop)) }
-                thread.name = "yardlet web image"
-                thread.start()
+                WindowsThread.start("yardlet web image") { continuation.resume(returning: follow(url, until: stop)) }
             }
         } onCancel: {
             stop.now()

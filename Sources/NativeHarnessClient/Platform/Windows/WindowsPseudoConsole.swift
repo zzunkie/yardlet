@@ -58,7 +58,7 @@ final class WindowsPseudoConsole: @unchecked Sendable {
     }
 
     func follow(output onOutput: @escaping @Sendable ([UInt8]) -> Void, exit onExit: @escaping @Sendable (Int32) -> Void) {
-        let reader = Thread { [self] in
+        WindowsThread.start("Yardlet terminal output") { [self] in
             var buffer = [UInt8](repeating: 0, count: 32_768)
             while true {
                 var count: DWORD = 0
@@ -67,9 +67,7 @@ final class WindowsPseudoConsole: @unchecked Sendable {
             }
             readerEnded.signal()
         }
-        reader.name = "Yardlet terminal output"
-        reader.start()
-        let waiter = Thread { [self] in
+        WindowsThread.start("Yardlet terminal exit") { [self] in
             WaitForSingleObject(process, INFINITE)
             var code: DWORD = 0
             GetExitCodeProcess(process, &code)
@@ -77,8 +75,6 @@ final class WindowsPseudoConsole: @unchecked Sendable {
             readerEnded.wait()
             onExit(Int32(bitPattern: code))
         }
-        waiter.name = "Yardlet terminal exit"
-        waiter.start()
     }
 
     func write(_ bytes: [UInt8]) {

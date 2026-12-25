@@ -25,9 +25,7 @@ struct WindowsHTTPTransport: ConnectorHTTPTransport {
     private func answer(_ call: WindowsHTTPCall) async throws -> (Data, HTTPURLResponse) {
         try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
-                let thread = Thread { continuation.resume(with: Result { try call.run() }) }
-                thread.name = "yardlet request"
-                thread.start()
+                WindowsThread.start("yardlet request") { continuation.resume(with: Result { try call.run() }) }
             }
         } onCancel: {
             call.cancel()
