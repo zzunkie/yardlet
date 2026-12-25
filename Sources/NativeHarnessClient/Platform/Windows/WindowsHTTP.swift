@@ -19,10 +19,22 @@ struct WindowsHTTP: @unchecked Sendable {
 
     enum Header: DWORD {
         case contentType = 1
+        case all = 22
         case location = 33
     }
 
+    enum Proxy: Equatable {
+        case none, system
+        case named(String, exceptions: String)
+    }
+
     private static let noProxy: DWORD = 1
+    private static let namedProxy: DWORD = 3
+    private static let systemProxy: DWORD = 4
+    private static let answerTimeout: DWORD = 7
+    private static let decompression: DWORD = 118
+    private static let gzip: DWORD = 0x1
+    private static let quickFallback: DWORD = 140
     private static let secure: DWORD = 0x0080_0000
     private static let disableFeature: DWORD = 63
     private static let cookiesRedirectsAndSignIn: DWORD = 0x7
@@ -70,8 +82,20 @@ struct WindowsHTTP: @unchecked Sendable {
         self.closeHandle = closeHandle
     }
 
-    func session() -> Handle? {
-        guard let session = "Yardlet".withCString(encodedAs: UTF16.self, { open($0, Self.noProxy, nil, nil, 0) }) else { return nil }
+    func session(through proxy: Proxy = .none) -> Handle? {
+        let opened = "Yardlet".withCString(encodedAs: UTF16.self) { name in
+            switch proxy {
+            case .none: open(name, Self.noProxy, nil, nil, 0)
+            case .system: open(name, Self.systemProxy, nil, nil, 0)
+            case let .named(address, exceptions):
+                address.withCString(encodedAs: UTF16.self) { address in
+                    exceptions.withCString(encodedAs: UTF16.self) { open(name, Self.namedProxy, address, $0, 0) }
+                }
+            }
+        }
+        guard let session = opened else { return nil }
+        var isQuick: DWORD = 1
+        _ = setOption(session, Self.quickFallback, &isQuick, DWORD(MemoryLayout<DWORD>.size))
         guard setTimeouts(session, 10_000, 10_000, 10_000, 20_000) != 0 else {
             close(session)
             return nil
@@ -81,17 +105,20 @@ struct WindowsHTTP: @unchecked Sendable {
 
     func connection(to url: URL, in session: Handle) -> Handle? {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: true), var host = parts.percentEncodedHost,
-              let port = UInt16(exactly: parts.port ?? 443) else { return nil }
+              let port = UInt16(exactly: parts.port ?? (Self.isSecure(url) ? 443 : 80)) else { return nil }
         if host.contains(":"), !host.hasPrefix("[") { host = "[\(host)]" }
         return host.withCString(encodedAs: UTF16.self) { connect(session, $0, port, 0) }
     }
 
-    func request(_ url: URL, on connection: Handle) -> Handle? {
+    private static func isSecure(_ url: URL) -> Bool { url.scheme?.lowercased() != "http" }
+
+    func request(_ url: URL, method: String = "GET", on connection: Handle) -> Handle? {
         guard let parts = URLComponents(url: url, resolvingAgainstBaseURL: true) else { return nil }
         let path = parts.percentEncodedPath.isEmpty ? "/" : parts.percentEncodedPath
         let target = path + (parts.percentEncodedQuery.map { "?" + $0 } ?? "")
-        let request = "GET".withCString(encodedAs: UTF16.self) { verb in
-            target.withCString(encodedAs: UTF16.self) { openRequest(connection, verb, $0, nil, nil, nil, Self.secure) }
+        let flags = Self.isSecure(url) ? Self.secure : 0
+        let request = method.withCString(encodedAs: UTF16.self) { verb in
+            target.withCString(encodedAs: UTF16.self) { openRequest(connection, verb, $0, nil, nil, nil, flags) }
         }
         guard let request else { return nil }
         var features = Self.cookiesRedirectsAndSignIn
@@ -102,12 +129,32 @@ struct WindowsHTTP: @unchecked Sendable {
         return request
     }
 
+    func prepare(_ request: Handle, timeout: TimeInterval) -> Bool {
+        var limit = DWORD(min(max(timeout, 1), 86_400) * 1_000), packings = Self.gzip
+        let size = DWORD(MemoryLayout<DWORD>.size)
+        _ = setOption(request, Self.decompression, &packings, size)
+        return setTimeouts(request, 0, Int32(limit), Int32(limit), Int32(limit)) != 0
+            && setOption(request, Self.answerTimeout, &limit, size) != 0
+    }
+
     func send(_ request: Handle) -> Bool {
-        let headers = "Accept: \(TranscriptWebImageLoader.accepted)"
-        let isSent = headers.withCString(encodedAs: UTF16.self) {
-            sendRequest(request, $0, DWORD(headers.utf16.count), nil, 0, 0, 0) != 0
+        send(request, headers: "Accept: \(TranscriptWebImageLoader.accepted)", body: Data()) && receive(request)
+    }
+
+    func send(_ request: Handle, headers: String, body: Data) -> Bool {
+        headers.withCString(encodedAs: UTF16.self) { text in
+            body.withUnsafeBytes { bytes in
+                sendRequest(request, headers.isEmpty ? nil : text, DWORD(headers.utf16.count),
+                            UnsafeMutableRawPointer(mutating: bytes.baseAddress), DWORD(bytes.count), DWORD(bytes.count), 0) != 0
+            }
         }
-        return isSent && receiveResponse(request, nil) != 0
+    }
+
+    func receive(_ request: Handle) -> Bool { receiveResponse(request, nil) != 0 }
+
+    func read(_ request: Handle, into piece: inout [UInt8]) -> Int? {
+        var count: DWORD = 0
+        return readData(request, &piece, DWORD(piece.count), &count) != 0 ? Int(count) : nil
     }
 
     func peer(of request: Handle) -> String? {
@@ -129,8 +176,11 @@ struct WindowsHTTP: @unchecked Sendable {
     }
 
     func header(_ header: Header, of request: Handle) -> String? {
-        var text = [UInt16](repeating: 0, count: 8_192)
-        var size = DWORD(text.count * MemoryLayout<UInt16>.size)
+        var size: DWORD = 0
+        _ = queryHeaders(request, header.rawValue, nil, nil, &size, nil)
+        guard size > 0 else { return nil }
+        var text = [UInt16](repeating: 0, count: Int(size) / MemoryLayout<UInt16>.size + 1)
+        size = DWORD(text.count * MemoryLayout<UInt16>.size)
         guard queryHeaders(request, header.rawValue, nil, &text, &size, nil) != 0 else { return nil }
         return String(decoding: text.prefix(Int(size) / MemoryLayout<UInt16>.size), as: UTF16.self)
     }
@@ -138,10 +188,9 @@ struct WindowsHTTP: @unchecked Sendable {
     func body(of request: Handle, limit: Int, isStopped: () -> Bool) -> Data? {
         var data = Data(), piece = [UInt8](repeating: 0, count: 64 * 1_024)
         while !isStopped() {
-            var count: DWORD = 0
-            guard readData(request, &piece, DWORD(piece.count), &count) != 0 else { return nil }
+            guard let count = read(request, into: &piece) else { return nil }
             guard count > 0 else { return data.isEmpty ? nil : data }
-            data.append(contentsOf: piece.prefix(Int(count)))
+            data.append(contentsOf: piece.prefix(count))
             guard data.count <= limit else { return nil }
         }
         return nil

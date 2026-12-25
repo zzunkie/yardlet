@@ -125,13 +125,14 @@ final class WindowsAgentToolService {
         var environment = ConnectorCenter.Environment(
             repository: connectorList(),
             credentials: connectorCredentials(),
-            http: URLSessionConnectorTransport(),
+            http: WindowsHTTPTransport.live() ?? URLSessionConnectorTransport(),
             userAgent: WindowsOAuthUserAgent(
                 confirmation: { await WindowsAgentToolService.shared.confirmsSignIn?($0) ?? false },
                 bringForward: { WindowsAgentToolService.shared.bringsForward() }),
             sha256: WindowsOAuthUserAgent.sha256,
             clientVersion: PrivateFeedbackContext.installedVersion ?? "0"
         )
+        if let transport = WindowsHTTPTransport.live(followsRedirects: false) { environment.googleWorkspaceTransport = transport }
         environment.googleBuiltInApp = GoogleOAuth.BuiltInApp.from(info: signIns)
         environment.microsoftBuiltInApp = MicrosoftOAuth.BuiltInApp.from(info: signIns)
         environment.gitHubClientID = GitHubDeviceSignIn.clientID(from: signIns)

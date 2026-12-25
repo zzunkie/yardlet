@@ -20,6 +20,7 @@ actor DotsService: PersonalAgentClient {
     private let transport: any CodexTransport
     private let session: URLSession
     private let uploadSession: URLSession
+    private let uploads: (any ConnectorHTTPTransport)?
     let streamSession: URLSession
     let liveTiming: DotsLiveTiming
     private let makeSocket: @Sendable (URL, URLSession) -> any DotsEventSocket
@@ -44,11 +45,13 @@ actor DotsService: PersonalAgentClient {
 
     init(executable: URL, environmentManager: CodexEnvironmentManager?, connection: ProviderConnection?,
          transport: (any CodexTransport)? = nil, configuration: URLSessionConfiguration? = nil,
+         uploads: (any ConnectorHTTPTransport)? = nil,
          mayReadLogin: (@Sendable (Bool) async -> Bool)? = nil,
          liveTiming: DotsLiveTiming = .init(),
          socket: (@Sendable (URL, URLSession) -> any DotsEventSocket)? = nil,
          durableSocket: (@Sendable (URLRequest, URLSession) -> any DotsEventSocket)? = nil) {
         self.mayReadLogin = mayReadLogin
+        self.uploads = uploads
         self.transport = transport ?? CodexProcessTransport(executableURL: executable,
             environmentManager: connection?.codexEnvironmentManager() ?? environmentManager
                 ?? CodexEnvironmentManager(paths: .live()), environmentScope: .native,
@@ -713,8 +716,8 @@ actor DotsService: PersonalAgentClient {
             request.setValue(auth.identity.account, forHTTPHeaderField: "ChatGPT-Account-Id")
             if let product { request.setValue(product, forHTTPHeaderField: "X-OpenAI-Product-Sku") }
             let data: Data, response: URLResponse
-            let transfer = if case .multipart? = body { uploadSession } else { session }
-            do { (data, response) = try await transfer.data(for: request) }
+            let isUpload = if case .multipart? = body { true } else { false }
+            do { (data, response) = try await answer(to: request, isUpload: isUpload) }
             catch {
                 if writing { throw PersonalAgentFailure.deliveryUnknown }
                 if Task.isCancelled { throw CancellationError() }
@@ -748,6 +751,11 @@ actor DotsService: PersonalAgentClient {
             return value
         }
         throw PersonalAgentFailure.signInRequired
+    }
+
+    private func answer(to request: URLRequest, isUpload: Bool) async throws -> (Data, URLResponse) {
+        if isUpload, let uploads { return try await uploads.send(request) }
+        return try await (isUpload ? uploadSession : session).data(for: request)
     }
 
     private func watch(_ identity: PersonalAgentIdentity, rooms: Set<String>, id: UUID,

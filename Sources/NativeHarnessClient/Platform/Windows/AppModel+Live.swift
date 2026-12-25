@@ -66,6 +66,7 @@ extension AppModel {
                 directory: storageRootURL.appending(path: "evaluation", directoryHint: .isDirectory), defaults: defaults)
             model.mailbox.writing.restore(from: storageRootURL.appending(path: "drafts"))
             model.personalAgentReadings = PersonalAgentReadings(cache: PersonalAgentCacheFiles.live)
+            model.personalAgentWatch.uploads = WindowsHTTPTransport.live(followsRedirects: false)
             model.tokenUsage = TokenUsageCenter(directory: storageRootURL.appending(path: "usage", directoryHint: .isDirectory))
             model.followRuntimeChoices()
             Task { await model.refreshNotificationPermission() }

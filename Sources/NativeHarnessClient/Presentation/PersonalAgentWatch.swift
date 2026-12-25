@@ -45,6 +45,7 @@ final class PersonalAgentWatch {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored var preparing: Task<Void, Never>?
+    @ObservationIgnored var uploads: (any ConnectorHTTPTransport)?
     @ObservationIgnored private var agents: [String: PersonalAgent] = [:]
     @ObservationIgnored private var rooms: [String: Room] = [:]
     @ObservationIgnored private var shown: [ObjectIdentifier: PersonalAgentIdentity] = [:]
