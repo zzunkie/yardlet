@@ -1,15 +1,6 @@
 import AppKit
 import SwiftUI
 
-enum ConversationRowListSwitch {
-    static let defaultsKey = "YardletConversationRowList"
-    static let isOn: Bool = {
-        if let value = ProcessInfo.processInfo.environment["YARDLET_CONVERSATION_ROW_LIST"] { return value != "0" }
-        let defaults = UserDefaults.standard
-        return defaults.object(forKey: defaultsKey) == nil || defaults.bool(forKey: defaultsKey)
-    }()
-}
-
 struct ConversationRowList: NSViewRepresentable {
     let rowIDs: [String]
     let part: (String) -> ConversationRowPart

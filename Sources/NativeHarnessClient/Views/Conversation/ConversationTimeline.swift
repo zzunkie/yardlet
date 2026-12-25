@@ -25,7 +25,6 @@ struct ConversationTimeline: View {
     var actions = ConversationActions()
     var turnWindowCount = ConversationTurnWindow.initialTurnCount
     var isLoading = false
-    var diagnosticID: String? = nil
     var renderState: ConversationRenderState? = nil
 
     @State private var ownRenderState = ConversationRenderState()
@@ -45,7 +44,6 @@ struct ConversationTimeline: View {
     @State private var rowTarget: ConversationRowTarget?
     @State private var conversationHeight: CGFloat = 0
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conversationFind) private var find
     @Environment(\.conversationPlace) private var place
     @Environment(\.transcriptWorkspaceURL) private var transcriptWorkspaceURL
@@ -75,193 +73,86 @@ struct ConversationTimeline: View {
             holds: { id in loaded.whole.turns.contains { $0.id == id } },
             isRenamed: { loaded.anchors.isRenamed($0, as: $1) })
         VStack(spacing: 0) {
-            Group {
-                if ConversationRowListSwitch.isOn {
-                    ConversationRowList(
-                        rowIDs: rowIDs, part: loaded.rows.part(of:), row: { index in
-                            let turn = turns[index]
-                            return ConversationTurnHost(turn: turn, part: loaded.rows.part(of: turn.id), context: context,
-                                                 handlers: handlers(for: turn, turnID: loaded.rows.turnID(of: turn.id)),
-                                                 renderState: rendering)
-                        },
-                        renderState: rendering, scrollState: $scrollState, latestRequestID: latestRequestID,
-                        pendingRequestIDs: presentation.pendingRequestIDs, readingTracker: readingTracker,
-                        loadEarlier: presentation.earlier == .none ? nil : {
-                            loadEarlierTurns(windowed.earlier, loadedTurnCount: loaded.whole.turns.count,
-                                             before: windowed.turns.first?.id, revealing: revealed.progress, asksForMore: false)
-                        },
-                        earlierKey: presentation.earlier == .none ? nil : "\(presentation.earlier)|\(turns.first?.id ?? "")",
-                        onReturnToLatest: returnToLatestTurns, target: rowTarget, scroller: rowListScroller
-                    )
-                    .environment(\.pauseTranscriptFollowing, {
-                        readingTracker.cancelRestoration()
-                        rowListScroller.pauseFollowing()
-                    })
-                    .overlay(alignment: .top) { if turns.isEmpty { emptyState } }
-                    .overlay(alignment: .bottomTrailing) {
-                        if scrollState.showsLatest { LatestResponseButton { rowListScroller.scrollToLatest() } }
-                    }
-                    .accessibilitySortPriority(placement.accessibilitySortPriority)
-                    .background {
-                        if let find, find.isPresented {
-                            ConversationFindFeeder(find: find, source: .conversation(loaded.whole))
-                        }
-                    }
-                    .onAppear {
-                        guard !readingTracker.resumes(record: readingPosition) else { return }
-                        let anchors = readingAnchors(loaded, window: window)
-                        scrollState.isFollowing = readingPosition?.bookmark.followsLatest ?? true
-                        readingTracker.start(record: readingPosition, itemIDs: rowIDs,
-                                             startingAt: anchors.start(), resolve: anchors.resolve)
-                        rowListScroller.restore(readingTracker.request)
-                    }
-                    .onDisappear { readingTracker.hide() }
-                    .onChange(of: rowIDs) { _, ids in
-                        readingTracker.updateItems(ids, resolve: readingAnchors(loaded, window: window).resolve)
-                    }
-                    .onChange(of: readingTracker.request) { _, request in rowListScroller.restore(request) }
-                    .onChange(of: readingTracker.anchorRevision) { _, _ in rowListScroller.restore(readingTracker.request) }
-                    .onChange(of: find?.scrollRequest) { _, request in
-                        guard let request else { return }
-                        reveal.end()
-                        readingTracker.cancelRestoration()
-                        if scrollState.isFollowing { scrollState.isFollowing = false }
-                        if let window, window.hides(request.scrollID, in: loaded.whole) { earliestReadTurnID = request.scrollID }
-                        goTo(request.scrollID, .center)
-                    }
-                    .onChange(of: turnFocusRequest) { _, _ in
-                        if let focusedTurnID = focus.turnID { goTo(focusedTurnID, .center) }
-                    }
-                    .task(id: historySelection) {
-                        let restoresReading = !handledInitialSearch && readingPosition?.bookmark.followsLatest == false
-                        handledInitialSearch = true
-                        guard !restoresReading else { return }
-                        guard historySelection != nil, let targetTurnID = Self.firstHistoryMatch(in: loaded.whole)
-                        else { return }
-                        reveal.end()
-                        if let window, window.hides(targetTurnID, in: loaded.whole) { earliestReadTurnID = targetTurnID }
-                        readingTracker.cancelRestoration()
-                        scrollState.isFollowing = false
-                        focus.turnID = targetTurnID
-                        goTo(targetTurnID, .center, animated: true)
-                    }
-                    .task(id: place?.request.id) {
-                        guard placement == .task, let place else { return }
-                        defer { place.done() }
-                        guard let targetTurnID = Self.turn(holding: place.request.callID, in: loaded.whole) else { return }
-                        reveal.end()
-                        readingTracker.cancelRestoration()
-                        scrollState.isFollowing = false
-                        focus.turnID = targetTurnID
-                        if let window, window.hides(targetTurnID, in: loaded.whole) { earliestReadTurnID = targetTurnID }
-                        goTo(targetTurnID, .top)
-                    }
-                    .takesOfferedSize()
-                } else {
-                    ScrollViewReader { proxy in
-                        scrollView {
-                            if turns.isEmpty {
-                                emptyState
-                            }
-                            ForEach(turns) { turn in
-                                let part = loaded.rows.part(of: turn.id)
-                                let host = ConversationTurnHost(
-                                    turn: turn, part: part, context: context,
-                                    handlers: handlers(for: turn, turnID: loaded.rows.turnID(of: turn.id)), renderState: rendering
-                                ).equatable()
-                                Group {
-                                    if part.continuesTurn {
-                                        host.padding(.top, ConversationLayout.itemSpacing - ConversationLayout.turnSpacing)
-                                    } else {
-                                        host
-                                    }
-                                }
-                                .transcriptReadingAnchor(turn.id, tracker: readingTracker)
-                            }
-                        }
-                        .modifier(TranscriptScrollFollowing(
-                            latestRequestID: latestRequestID, state: $scrollState,
-                            readingPosition: readingPosition, readingTracker: readingTracker,
-                            readingItemIDs: rowIDs,
-                            pendingRequestIDs: presentation.pendingRequestIDs,
-                            readingAnchors: readingAnchors(loaded, window: window),
-                            pinsGrowthToBottom: true,
-                            loadEarlier: presentation.earlier == .none ? nil : {
-                                loadEarlierTurns(windowed.earlier, loadedTurnCount: loaded.whole.turns.count,
-                                                 before: windowed.turns.first?.id, revealing: revealed.progress, asksForMore: false)
-                            },
-                            earlierKey: presentation.earlier == .none ? nil
-                                : "\(presentation.earlier)|\(turns.first?.id ?? "")",
-                            keepsPlaceAsEarlierItemsArrive: true,
-                            diagnosticID: diagnosticID,
-                            onReturnToLatest: returnToLatestTurns
-                        ))
-                        .accessibilitySortPriority(placement.accessibilitySortPriority)
-                        .background {
-                            ConversationFindScrollDriver(find: find, proxy: proxy) {
-                                readingTracker.cancelRestoration()
-                                if scrollState.isFollowing { scrollState.isFollowing = false }
-                            }
-                            if let find, find.isPresented {
-                                ConversationFindFeeder(find: find, source: .conversation(loaded.whole))
-                            }
-                        }
-                        .onChange(of: find?.scrollRequest) { _, request in
-                            if request != nil { reveal.end() }
-                            guard let request, let window, window.hides(request.scrollID, in: loaded.whole) else { return }
-                            earliestReadTurnID = request.scrollID
-                            Task { @MainActor in
-                                await Task.yield()
-                                guard find?.scrollRequest == request else { return }
-                                proxy.scrollTo(request.scrollID, anchor: .center)
-                            }
-                        }
-                        .onChange(of: turnFocusRequest) { _, _ in
-                            guard let focusedTurnID = focus.turnID else { return }
-                            proxy.scrollTo(focusedTurnID, anchor: .center)
-                            guard earliestReadTurnID == focusedTurnID else { return }
-                            Task { @MainActor in
-                                try? await Task.sleep(for: .milliseconds(30))
-                                guard focus.turnID == focusedTurnID else { return }
-                                proxy.scrollTo(focusedTurnID, anchor: .center)
-                            }
-                        }
-                        .task(id: historySelection) {
-                            let restoresReading = !handledInitialSearch && readingPosition?.bookmark.followsLatest == false
-                            handledInitialSearch = true
-                            guard !restoresReading else { return }
-                            guard historySelection != nil, let targetTurnID = Self.firstHistoryMatch(in: loaded.whole)
-                            else { return }
-                            reveal.end()
-                            if let window, window.hides(targetTurnID, in: loaded.whole) { earliestReadTurnID = targetTurnID }
-                            await Task.yield()
-                            guard !Task.isCancelled else { return }
-                            readingTracker.cancelRestoration()
-                            scrollState.isFollowing = false
-                            focus.turnID = targetTurnID
-                            withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {
-                                proxy.scrollTo(targetTurnID, anchor: .center)
-                            }
-                        }
-                        .task(id: place?.request.id) {
-                            guard placement == .task, let place else { return }
-                            defer { place.done() }
-                            guard let targetTurnID = Self.turn(holding: place.request.callID, in: loaded.whole) else { return }
-                            reveal.end()
-                            readingTracker.cancelRestoration()
-                            scrollState.isFollowing = false
-                            focus.turnID = targetTurnID
-                            if let window, window.hides(targetTurnID, in: loaded.whole) { earliestReadTurnID = targetTurnID }
-                            for delay in [30, 120] {
-                                try? await Task.sleep(for: .milliseconds(delay))
-                                guard !Task.isCancelled else { return }
-                                proxy.scrollTo(targetTurnID, anchor: .top)
-                            }
-                        }
-                    }
-                    .takesOfferedSize()
+            ConversationRowList(
+                rowIDs: rowIDs, part: loaded.rows.part(of:), row: { index in
+                    let turn = turns[index]
+                    return ConversationTurnHost(turn: turn, part: loaded.rows.part(of: turn.id), context: context,
+                                         handlers: handlers(for: turn, turnID: loaded.rows.turnID(of: turn.id)),
+                                         renderState: rendering)
+                },
+                renderState: rendering, scrollState: $scrollState, latestRequestID: latestRequestID,
+                pendingRequestIDs: presentation.pendingRequestIDs, readingTracker: readingTracker,
+                loadEarlier: presentation.earlier == .none ? nil : {
+                    loadEarlierTurns(windowed.earlier, loadedTurnCount: loaded.whole.turns.count,
+                                     before: windowed.turns.first?.id, revealing: revealed.progress, asksForMore: false)
+                },
+                earlierKey: presentation.earlier == .none ? nil : "\(presentation.earlier)|\(turns.first?.id ?? "")",
+                onReturnToLatest: returnToLatestTurns, target: rowTarget, scroller: rowListScroller
+            )
+            .environment(\.pauseTranscriptFollowing, {
+                readingTracker.cancelRestoration()
+                rowListScroller.pauseFollowing()
+            })
+            .overlay(alignment: .top) { if turns.isEmpty { emptyState } }
+            .overlay(alignment: .bottomTrailing) {
+                if scrollState.showsLatest { LatestResponseButton { rowListScroller.scrollToLatest() } }
+            }
+            .accessibilitySortPriority(placement.accessibilitySortPriority)
+            .background {
+                if let find, find.isPresented {
+                    ConversationFindFeeder(find: find, source: .conversation(loaded.whole))
                 }
             }
+            .onAppear {
+                guard !readingTracker.resumes(record: readingPosition) else { return }
+                let anchors = readingAnchors(loaded, window: window)
+                scrollState.isFollowing = readingPosition?.bookmark.followsLatest ?? true
+                readingTracker.start(record: readingPosition, itemIDs: rowIDs,
+                                     startingAt: anchors.start(), resolve: anchors.resolve)
+                rowListScroller.restore(readingTracker.request)
+            }
+            .onDisappear { readingTracker.hide() }
+            .onChange(of: rowIDs) { _, ids in
+                readingTracker.updateItems(ids, resolve: readingAnchors(loaded, window: window).resolve)
+            }
+            .onChange(of: readingTracker.request) { _, request in rowListScroller.restore(request) }
+            .onChange(of: readingTracker.anchorRevision) { _, _ in rowListScroller.restore(readingTracker.request) }
+            .onChange(of: find?.scrollRequest) { _, request in
+                guard let request else { return }
+                reveal.end()
+                readingTracker.cancelRestoration()
+                if scrollState.isFollowing { scrollState.isFollowing = false }
+                if let window, window.hides(request.scrollID, in: loaded.whole) { earliestReadTurnID = request.scrollID }
+                goTo(request.scrollID, .center)
+            }
+            .onChange(of: turnFocusRequest) { _, _ in
+                if let focusedTurnID = focus.turnID { goTo(focusedTurnID, .center) }
+            }
+            .task(id: historySelection) {
+                let restoresReading = !handledInitialSearch && readingPosition?.bookmark.followsLatest == false
+                handledInitialSearch = true
+                guard !restoresReading else { return }
+                guard historySelection != nil, let targetTurnID = Self.firstHistoryMatch(in: loaded.whole)
+                else { return }
+                reveal.end()
+                if let window, window.hides(targetTurnID, in: loaded.whole) { earliestReadTurnID = targetTurnID }
+                readingTracker.cancelRestoration()
+                scrollState.isFollowing = false
+                focus.turnID = targetTurnID
+                goTo(targetTurnID, .center, animated: true)
+            }
+            .task(id: place?.request.id) {
+                guard placement == .task, let place else { return }
+                defer { place.done() }
+                guard let targetTurnID = Self.turn(holding: place.request.callID, in: loaded.whole) else { return }
+                reveal.end()
+                readingTracker.cancelRestoration()
+                scrollState.isFollowing = false
+                focus.turnID = targetTurnID
+                if let window, window.hides(targetTurnID, in: loaded.whole) { earliestReadTurnID = targetTurnID }
+                goTo(targetTurnID, .top)
+            }
+            .takesOfferedSize()
             .overlay(alignment: .leading) {
                 if railTurns.count > 1 || hasEarlierTurns {
                     ConversationReadingRail(
@@ -503,18 +394,6 @@ struct ConversationTimeline: View {
             handlers.answerQuestion = answer
         }
         return handlers
-    }
-
-    private func scrollView<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        ConversationScrollView {
-            VStack(alignment: .leading, spacing: ConversationLayout.turnSpacing, content: content)
-                .scrollTargetLayout()
-                .conversationColumn(alignment: .leading)
-                .padding(.top, ConversationLayout.topPadding)
-                .padding(.bottom, ConversationLayout.bottomPadding)
-                .background { ConversationPressBackdrop() }
-                .coordinateSpace(name: readingTracker.coordinateSpace)
-        }
     }
 
     @ViewBuilder

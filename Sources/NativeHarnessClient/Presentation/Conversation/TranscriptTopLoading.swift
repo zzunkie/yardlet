@@ -22,9 +22,4 @@ struct TranscriptTopLoading: Equatable {
         isArmed = false
         return true
     }
-
-    static func earlierItemsArrived(from old: [String], to new: [String]) -> Bool {
-        guard let first = old.first, new.first != first, let index = new.firstIndex(of: first) else { return false }
-        return index > 0
-    }
 }

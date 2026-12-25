@@ -16,7 +16,6 @@ enum ViewBodyCensus {
         case conversationTimeline
         case conversationPlanDock
         case conversationLayout
-        case conversationTurnPlaced
         case sidebarRowPlaced
         case personalAgentContent
         case personalAgentOutputs

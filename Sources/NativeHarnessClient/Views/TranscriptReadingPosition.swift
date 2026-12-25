@@ -14,12 +14,10 @@ struct TranscriptReadingAnchors {
 
 @MainActor @Observable
 final class TranscriptReadingTracker {
-    let coordinateSpace = UUID().uuidString
     private static let reach: CGFloat = 1_600
     private(set) var request: TranscriptRestoreRequest?
     private(set) var anchorRevision = 0
     private(set) var visibleAnchorID: String?
-    @ObservationIgnored private var frames: [String: CGRect] = [:]
     @ObservationIgnored var rowFrame: ((String) -> CGRect?)?
     @ObservationIgnored private var visibleItemIDs: Set<String>?
     @ObservationIgnored private var itemIDs: [String] = []
@@ -84,7 +82,6 @@ final class TranscriptReadingTracker {
     func updateItems(_ ids: [String], resolve: ((TranscriptReadingBookmark) -> TranscriptReadingBookmark?)? = nil) {
         itemIDs = ids
         let retained = Set(ids)
-        frames = frames.filter { retained.contains($0.key) }
         if let resolve {
             if let saved = deferred, let target = resolve(saved), let id = target.anchorID, retained.contains(id) {
                 deferred = nil
@@ -99,18 +96,6 @@ final class TranscriptReadingTracker {
             }
         }
         if let id = pending?.anchorID, !retained.contains(id) { followLatest() }
-    }
-
-    func measure(id: String, frame: CGRect?) {
-#if DEBUG
-        ViewBodyCensus.note(.conversationTurnPlaced)
-#endif
-        if let frame, frame.width >= 80, frame.height > 0, frame.minY.isFinite {
-            frames[id] = frame
-        } else {
-            frames.removeValue(forKey: id)
-        }
-        scheduleGeometry()
     }
 
     func updateVisibleItems(_ ids: [String]) {
@@ -148,7 +133,7 @@ final class TranscriptReadingTracker {
     }
 
     private func frameInViewport(_ id: String) -> CGRect? {
-        guard let frame = (rowFrame?(id) ?? frames[id])?.offsetBy(dx: 0, dy: -offset), frame.maxY >= 0,
+        guard let frame = rowFrame?(id)?.offsetBy(dx: 0, dy: -offset), frame.maxY >= 0,
               frame.minY <= Self.reach
         else { return nil }
         return frame
@@ -195,17 +180,6 @@ final class TranscriptReadingTracker {
 
     private func read(_ id: String?) {
         if visibleAnchorID != id { visibleAnchorID = id }
-    }
-
-    func placeToKeep() -> (id: String, anchor: UnitPoint)? {
-        guard viewport.height >= 60 else { return nil }
-        for id in itemIDs where visibleItemIDs?.contains(id) ?? true {
-            guard let frame = frameInViewport(id), frame.maxY > 0 else { continue }
-            let free = viewport.height - frame.height
-            guard abs(free) >= 1 else { continue }
-            return (id, UnitPoint(x: 0.5, y: frame.minY / free))
-        }
-        return nil
     }
 
     func cancelRestoration() {
@@ -262,15 +236,5 @@ final class TranscriptReadingTracker {
             guard !Task.isCancelled else { return }
             self?.settleGeometry()
         }
-    }
-}
-
-extension View {
-    func transcriptReadingAnchor(_ id: String, tracker: TranscriptReadingTracker) -> some View {
-        self.id(id)
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(tracker.coordinateSpace)) } action: { frame in
-                tracker.measure(id: id, frame: frame)
-            }
-            .onDisappear { tracker.measure(id: id, frame: nil) }
     }
 }

@@ -1566,7 +1566,7 @@ struct RemoteTaskView: View {
     private var conversationColumn: some View {
         VStack(spacing: 0) {
             ConversationTimeline(source: .presented(presentation), readingPosition: readingPosition,
-                                 actions: actions, isLoading: !conversation.isLoaded, diagnosticID: nil,
+                                 actions: actions, isLoading: !conversation.isLoaded,
                                  renderState: renderState)
                 .environment(\.conversationFind, find)
                 .overlay(alignment: .topTrailing) {

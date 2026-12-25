@@ -324,9 +324,9 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         let record = TranscriptReadingPosition()
         let tracker = TranscriptReadingTracker()
         tracker.start(record: record, itemIDs: ["old-request", "old-answer", "long-answer"])
-        tracker.measure(id: "old-request", frame: CGRect(x: 0, y: -8, width: 600, height: 26))
-        tracker.measure(id: "old-answer", frame: CGRect(x: 0, y: 36, width: 600, height: 407))
-        tracker.measure(id: "long-answer", frame: CGRect(x: 0, y: 7_800, width: 600, height: 2_400))
+        tracker.place("old-request", at: CGRect(x: 0, y: -8, width: 600, height: 26))
+        tracker.place("old-answer", at: CGRect(x: 0, y: 36, width: 600, height: 407))
+        tracker.place("long-answer", at: CGRect(x: 0, y: 7_800, width: 600, height: 2_400))
         tracker.updateVisibleItems(["long-answer"])
         tracker.observe(offset: 9_000, height: 10_062, viewport: CGSize(width: 659, height: 531),
                         followsLatest: false, userDriven: true)
@@ -338,8 +338,8 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         let record = TranscriptReadingPosition()
         let tracker = TranscriptReadingTracker()
         tracker.start(record: record, itemIDs: ["first", "second"])
-        tracker.measure(id: "first", frame: CGRect(x: 0, y: 0, width: 500, height: 1_000))
-        tracker.measure(id: "second", frame: CGRect(x: 0, y: 1_000, width: 500, height: 1_000))
+        tracker.place("first", at: CGRect(x: 0, y: 0, width: 500, height: 1_000))
+        tracker.place("second", at: CGRect(x: 0, y: 1_000, width: 500, height: 1_000))
         for (offset, row, fraction) in [(250.0, "first", 0.25), (1_500.0, "second", 0.5), (500.0, "first", 0.5)] {
             tracker.observe(offset: offset, height: 2_000, viewport: CGSize(width: 500, height: 400),
                             followsLatest: false, userDriven: true)
@@ -354,7 +354,7 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         let tracker = TranscriptReadingTracker()
         tracker.start(record: record, itemIDs: ["answer"])
         tracker.updateVisibleItems([])
-        tracker.measure(id: "answer", frame: CGRect(x: 0, y: 0, width: 600, height: 1_200))
+        tracker.place("answer", at: CGRect(x: 0, y: 0, width: 600, height: 1_200))
         tracker.observe(offset: 600, height: 1_200, viewport: CGSize(width: 600, height: 400),
                         followsLatest: false, userDriven: true)
         tracker.settleGeometry()
@@ -371,7 +371,7 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         tracker.start(record: record, itemIDs: ["row"])
         XCTAssertEqual(tracker.request, .anchor("row"))
         tracker.observe(offset: 0, height: 3_000, viewport: CGSize(width: 500, height: 400), followsLatest: false, userDriven: false)
-        tracker.measure(id: "row", frame: CGRect(x: 0, y: 1_000, width: 500, height: 800))
+        tracker.place("row", at: CGRect(x: 0, y: 1_000, width: 500, height: 800))
         tracker.settleGeometry()
         XCTAssertEqual(tracker.request, .offset(1_200))
         tracker.observe(offset: 1_200, height: 3_000, viewport: CGSize(width: 500, height: 400), followsLatest: false, userDriven: false)
@@ -385,9 +385,9 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
     func testReflowAndHiddenConversationDoNotEraseBookmark() {
         let (tracker, record) = restoredTracker()
         tracker.observe(offset: 0, height: 30_000, viewport: CGSize(width: 0, height: 400), followsLatest: false, userDriven: false)
-        tracker.measure(id: "row", frame: CGRect(x: 0, y: 0, width: 0, height: 10_000))
+        tracker.place("row", at: nil)
         XCTAssertEqual(record.bookmark.fraction, 0.25)
-        tracker.measure(id: "row", frame: CGRect(x: 0, y: 1_500, width: 350, height: 1_200))
+        tracker.place("row", at: CGRect(x: 0, y: 1_500, width: 350, height: 1_200))
         tracker.observe(offset: 0, height: 4_000, viewport: CGSize(width: 350, height: 400), followsLatest: false, userDriven: false)
         tracker.settleGeometry()
         XCTAssertEqual(tracker.request, .offset(1_800))
@@ -407,7 +407,7 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
     func testHiddenLazyRowIsLocatedAgainWhenConversationReturns() {
         let (tracker, record) = restoredTracker()
         tracker.observe(offset: 0, height: 3_000, viewport: CGSize(width: 0, height: 400), followsLatest: false, userDriven: false)
-        tracker.measure(id: "row", frame: nil)
+        tracker.place("row", at: nil)
         tracker.observe(offset: 0, height: 3_000, viewport: CGSize(width: 500, height: 400), followsLatest: false, userDriven: false)
         XCTAssertEqual(tracker.request, .anchor("row"))
         XCTAssertEqual(record.bookmark.fraction, 0.25)
@@ -418,7 +418,7 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         record.bookmark = .init(anchorID: "old", fraction: 0.9, followsLatest: false)
         let tracker = TranscriptReadingTracker()
         tracker.start(record: record, itemIDs: ["old", "new"])
-        tracker.measure(id: "new", frame: CGRect(x: 0, y: 1_000, width: 500, height: 800))
+        tracker.place("new", at: CGRect(x: 0, y: 1_000, width: 500, height: 800))
         tracker.observe(offset: 1_400, height: 3_000, viewport: CGSize(width: 500, height: 400), followsLatest: false, userDriven: true)
         tracker.settleGeometry()
         XCTAssertFalse(tracker.isRestoring)
@@ -427,7 +427,7 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
 
     func testRowReflowBeforeScrollGeometryDoesNotReplaceSavedReadingPosition() {
         let (tracker, record) = restoredTracker()
-        tracker.measure(id: "row", frame: CGRect(x: 0, y: 2_700, width: 350, height: 1_200))
+        tracker.place("row", at: CGRect(x: 0, y: 2_700, width: 350, height: 1_200))
         tracker.settleGeometry()
         XCTAssertEqual(record.bookmark.fraction, 0.25)
         tracker.observe(offset: 1_200, height: 8_000, viewport: CGSize(width: 350, height: 400), followsLatest: false, userDriven: false)
@@ -446,7 +446,7 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         tracker.observe(offset: 1_000, height: 3_500, viewport: CGSize(width: 500, height: 400), followsLatest: false, userDriven: false)
         tracker.settleGeometry()
         XCTAssertEqual(tracker.anchorRevision, 2)
-        tracker.measure(id: "row", frame: CGRect(x: 0, y: 1_100, width: 500, height: 800))
+        tracker.place("row", at: CGRect(x: 0, y: 1_100, width: 500, height: 800))
         tracker.settleGeometry()
         XCTAssertEqual(tracker.request, .offset(1_300))
     }
@@ -460,7 +460,7 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         record.bookmark = .init(anchorID: "available", fraction: .nan, followsLatest: false)
         let invalid = TranscriptReadingTracker()
         invalid.start(record: record, itemIDs: ["available"])
-        invalid.measure(id: "available", frame: CGRect(x: 0, y: 100, width: 500, height: 200))
+        invalid.place("available", at: CGRect(x: 0, y: 100, width: 500, height: 200))
         invalid.observe(offset: 0, height: 800, viewport: CGSize(width: 500, height: 400), followsLatest: false, userDriven: false)
         invalid.settleGeometry()
         XCTAssertEqual(invalid.request, .offset(100))
@@ -471,14 +471,14 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         record.bookmark = .init(anchorID: "row", fraction: 0.25, followsLatest: false)
         let tracker = TranscriptReadingTracker()
         tracker.start(record: record, itemIDs: ["before", "row", "after"])
-        tracker.measure(id: "row", frame: CGRect(x: 0, y: 500, width: 340, height: 800))
+        tracker.place("row", at: CGRect(x: 0, y: 500, width: 340, height: 800))
         tracker.observe(offset: 400, height: 1_000, viewport: CGSize(width: 340, height: 600), followsLatest: false, userDriven: false)
         tracker.settleGeometry()
         XCTAssertTrue(tracker.isRestoring)
         XCTAssertEqual(tracker.request, .anchor("row"))
         XCTAssertEqual(tracker.anchorRevision, 1)
 
-        tracker.measure(id: "row", frame: CGRect(x: 0, y: 1_000, width: 340, height: 800))
+        tracker.place("row", at: CGRect(x: 0, y: 1_000, width: 340, height: 800))
         tracker.observe(offset: 1_000, height: 3_000, viewport: CGSize(width: 340, height: 600), followsLatest: false, userDriven: false)
         tracker.settleGeometry()
         XCTAssertEqual(tracker.request, .offset(1_200))
@@ -493,24 +493,11 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         record.bookmark = .init(anchorID: "last", fraction: 0.8, followsLatest: false)
         let tracker = TranscriptReadingTracker()
         tracker.start(record: record, itemIDs: ["first", "last"])
-        tracker.measure(id: "last", frame: CGRect(x: 0, y: 500, width: 340, height: 200))
+        tracker.place("last", at: CGRect(x: 0, y: 500, width: 340, height: 200))
         tracker.observe(offset: 400, height: 1_000, viewport: CGSize(width: 340, height: 600), followsLatest: false, userDriven: false)
         tracker.settleGeometry()
         XCTAssertFalse(tracker.isRestoring)
         XCTAssertFalse(record.bookmark.followsLatest)
-    }
-
-    func testDelayedProgrammaticOffsetAfterReflowDoesNotResumeFollowing() {
-        var state = TranscriptScrollFollowState()
-        state.observe(distance: 800, userDriven: true)
-        let before = TranscriptScrollMetrics(height: 3_000, viewport: CGSize(width: 500, height: 600), offset: 1_600, distance: 800)
-        let after = TranscriptScrollMetrics(height: 3_000, viewport: before.viewport, offset: 2_400, distance: 0)
-        state.observe(distance: after.distance, userDriven: after.isUserMovement(
-            from: before, interacting: false, positionedByUser: false, restoring: false))
-        XCTAssertFalse(state.isFollowing)
-        state.observe(distance: after.distance, userDriven: after.isUserMovement(
-            from: before, interacting: false, positionedByUser: true, restoring: false))
-        XCTAssertTrue(state.isFollowing)
     }
 
     func testRepeatedMissingGeometryReleasesRestorationWithoutErasingBookmark() {
@@ -530,7 +517,7 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         record.bookmark = .init(anchorID: "only", fraction: 0.5, followsLatest: false)
         let tracker = TranscriptReadingTracker()
         tracker.start(record: record, itemIDs: ["only"])
-        tracker.measure(id: "only", frame: CGRect(x: 0, y: 24, width: 340, height: 1_200))
+        tracker.place("only", at: CGRect(x: 0, y: 24, width: 340, height: 1_200))
         tracker.observe(offset: 0, height: 400, viewport: CGSize(width: 340, height: 600), followsLatest: false, userDriven: false)
         tracker.settleGeometry()
         XCTAssertTrue(tracker.isRestoring)
@@ -542,7 +529,7 @@ final class TaskWorkspaceRestorationTests: XCTestCase {
         record.bookmark = .init(anchorID: "row", fraction: 0.25, followsLatest: false)
         let tracker = TranscriptReadingTracker()
         tracker.start(record: record, itemIDs: ["row"])
-        tracker.measure(id: "row", frame: CGRect(x: 0, y: 1_000, width: 500, height: 800))
+        tracker.place("row", at: CGRect(x: 0, y: 1_000, width: 500, height: 800))
         tracker.observe(offset: 1_200, height: 3_000, viewport: CGSize(width: 500, height: 400), followsLatest: false, userDriven: false)
         tracker.settleGeometry()
         return (tracker, record)

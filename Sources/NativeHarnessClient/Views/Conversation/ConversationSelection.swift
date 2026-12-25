@@ -342,16 +342,6 @@ class ConversationPressSurface: NSView {
     }
 }
 
-struct ConversationPressBackdrop: NSViewRepresentable {
-    func makeNSView(context: Context) -> ConversationPressSurface {
-        let view = ConversationPressSurface()
-        view.setAccessibilityElement(false)
-        return view
-    }
-
-    func updateNSView(_ view: ConversationPressSurface, context: Context) {}
-}
-
 final class ConversationSelectionMarkView: NSView {
     var text = ""
     var isSelected = false {
