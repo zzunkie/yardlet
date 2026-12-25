@@ -1334,11 +1334,14 @@ the person chose, once; following adds and updates the rest, read-only (`Session
     that exists (`SessionListFollow.movedFolder`), as when the Claude app moves a session out of its scratch folder. The
     same task then continues there (`AppModel.moveClaudeTask`), in the project it was in; if that project's folder was
     the one that is gone, and no project has the new one, the project takes the new folder and keeps its name. It does
-    not take a linked Git worktree or a chat's folder, which may not last. The folder that is gone is never one of the
-    task's additional roots, also when its project keeps it (`SessionRecord.relocateWorkspace`). A task in no
-    project goes to the project that has the new folder, and one moved to Chats stays there. It waits while the task
-    works, or holds unsaved file edits or comments on changes. An attached runtime that is idle is let go first, so the
-    next message starts in the new folder. A task whose folder is there is never moved.
+    not take a linked Git worktree, a chat's folder or a folder inside a temporary folder, which may not last. A hidden
+    project keeps its folder, so that later tasks in the new one are not hidden with it, and so does a project whose
+    folder still places another task, by that task's own folder or its worktree's repository. The folder that is gone is
+    never one of the task's additional roots, also when its project keeps it (`SessionRecord.relocateWorkspace`). A task
+    in no project goes to the project that has the new folder, and one moved to Chats stays there, also when the person
+    moves it while this runs. It waits while the task works, or holds unsaved file edits or comments on changes. An
+    attached runtime that is idle is let go first, so the next message starts in the new folder. A task whose folder is
+    there is never moved.
     `AppModel.refreshTaskFolder` makes the same check when a task with a missing folder is opened, without waiting for
     the next round.
   - The provider session ID, storage scope, account binding, draft, read state, pin and parent link do not change, nor
