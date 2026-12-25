@@ -16,6 +16,14 @@ final class WindowsCommandTextTests: XCTestCase {
         try? FileManager.default.removeItem(at: folder)
     }
 
+    func testAnOptionKeepsItsEmptyValue() {
+        XCTAssertEqual(WindowsCommandLine.keepingEmptyValues(["-p", "--tools", "", "--strict-mcp-config"]),
+                       ["-p", "--tools=", "--strict-mcp-config"])
+        for arguments in [[], ["-p", "--model", "haiku"], ["--tools=read", ""], ["--", ""], ["-x", ""]] {
+            XCTAssertEqual(WindowsCommandLine.keepingEmptyValues(arguments), arguments)
+        }
+    }
+
     private func scalars(_ text: String) -> [Unicode.Scalar] { Array(text.unicodeScalars) }
 
     private func read(_ line: String) -> [String] {

@@ -5,6 +5,16 @@ enum WindowsCommandLine {
         arguments.map(quoted).joined(separator: " ")
     }
 
+    static func keepingEmptyValues(_ arguments: [String]) -> [String] {
+        arguments.reduce(into: []) { kept, argument in
+            if argument.isEmpty, let option = kept.last, option.hasPrefix("--"), option.count > 2, !option.contains("=") {
+                kept[kept.count - 1] = option + "="
+            } else {
+                kept.append(argument)
+            }
+        }
+    }
+
     static func quoted(_ argument: String) -> String {
         let scalars = argument.unicodeScalars
         guard scalars.isEmpty || scalars.contains(where: { $0 == " " || $0 == "\t" || $0 == "\n" || $0 == "\u{0B}" || $0 == "\"" })

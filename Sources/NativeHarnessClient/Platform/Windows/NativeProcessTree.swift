@@ -12,6 +12,7 @@ enum NativeProcessTree {
             process.executableURL = launch.executable
             process.arguments = launch.arguments
         }
+        process.arguments = process.arguments.map(WindowsCommandLine.keepingEmptyValues)
         try process.run()
         ProcessJobs.shared.contain(process.processIdentifier)
     }
