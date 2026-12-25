@@ -2607,7 +2607,8 @@ final class AppModel {
 
     private static var taskFolderLooks: [URL: Task<TaskFolderMissing?, Never>] = [:]
 
-    private func lookForTaskFolder(_ session: SessionRecord) async -> TaskFolderMissing? {
+    @discardableResult
+    func lookForTaskFolder(_ session: SessionRecord) async -> TaskFolderMissing? {
         let folder = session.workspaceURL
         guard checksTaskFolders, !DiskLook.isQuick(folder) else { return taskFolderMissing(session) }
         let look = Self.taskFolderLooks[folder] ?? Task {

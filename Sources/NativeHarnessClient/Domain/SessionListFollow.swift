@@ -42,7 +42,7 @@ enum SessionListFollow {
         var isBusy: (SessionRecord) -> Bool
         var keptListed: Set<UUID> = []
         var skipsFolder: (URL) -> Bool = SessionListFollow.isTemporaryFolder
-        var folderExists: (URL) -> Bool = { TaskFolderMissing(workspaceURL: $0) == nil }
+        var folderExists: (URL) -> Bool = { !DiskLook.isQuick($0) || TaskFolderMissing(workspaceURL: $0) == nil }
         var now = Date()
     }
 

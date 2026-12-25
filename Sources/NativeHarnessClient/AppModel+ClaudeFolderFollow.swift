@@ -18,7 +18,7 @@ extension AppModel {
     @discardableResult
     func moveClaudeTask(_ source: SessionRecord, to folder: URL) async -> Bool {
         let id = source.id
-        guard canMoveClaudeTask(source, to: folder), !isHeld(source, by: [.change]),
+        guard await canMoveClaudeTask(source, to: folder), !isHeld(source, by: [.change]),
               beginTaskFolderRecovery(id) else { return false }
         defer { endTaskFolderRecovery(id) }
         if isAttached(id) {
@@ -38,14 +38,14 @@ extension AppModel {
         let staysInChats = if current.isMovedToChats { true } else if project != nil { false } else {
             await startsInChats(in: folder)
         }
-        guard canMoveClaudeTask(source, to: folder), !isAttached(id),
+        guard await canMoveClaudeTask(source, to: folder), !isAttached(id),
               let latest = matchingSession(source), latest.projectID == current.projectID,
               latest.isMovedToChats == current.isMovedToChats,
               (try? await store.relocateWorkspace(id: id, to: folder, origin: origin, project: project,
                                                   isMovedToChats: staysInChats,
                                                   runtimeURL: source.runtimeExecutableURL)) != nil else { return false }
         if let own, followsProjectFolder { projects.replaceRoot(source.workspaceURL, with: folder, in: own.id) }
-        if let moved = store.sessions.first(where: { $0.id == id }) { taskFolderMissing(moved) }
+        if let moved = store.sessions.first(where: { $0.id == id }) { await lookForTaskFolder(moved) }
         if let workspace = taskWorkspaces.loadedState(for: id) {
             workspace.hasRepository = nil
             workspace.review = .init()
@@ -53,10 +53,12 @@ extension AppModel {
         return true
     }
 
-    private func canMoveClaudeTask(_ source: SessionRecord, to folder: URL) -> Bool {
-        guard let current = matchingSession(source), current.harness == .claudeCode, current.environmentScope == .native,
-              TaskFolderMissing(workspaceURL: source.workspaceURL) != nil,
-              TaskFolderMissing(workspaceURL: folder) == nil else { return false }
+    private func canMoveClaudeTask(_ source: SessionRecord, to folder: URL) async -> Bool {
+        let left = source.workspaceURL
+        guard await DiskLook.answer(at: left, { TaskFolderMissing(workspaceURL: left) }) != nil,
+              await DiskLook.answer(at: folder, { TaskFolderMissing(workspaceURL: folder) }) == nil,
+              let current = matchingSession(source), current.harness == .claudeCode,
+              current.environmentScope == .native else { return false }
         let blockers = TaskBlocker.keepingRuntime.filter { $0 != .change && $0 != .queuedMessages }
         return !isHeld(current, by: blockers) && !taskWorkspaces.hasUnsavedFiles(for: source.id)
             && composerDrafts.tasks.existingDraft(for: source.id)?.diffComments.isEmpty != false
