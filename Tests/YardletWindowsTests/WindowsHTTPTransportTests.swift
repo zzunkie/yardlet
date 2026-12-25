@@ -205,6 +205,20 @@ final class WindowsHTTPTransportTests: XCTestCase {
         XCTAssertEqual(tokens, ["Bearer old", "Bearer other"])
     }
 
+    func testAnAccountSignedOutDuringARenewalStaysSignedOut() async throws {
+        let server = SlowRenewalServer(), credentials = InMemoryConnectorCredentialStore(), id = UUID()
+        try credentials.save(ConnectorCredential(kind: .oauth, accessToken: "old", refreshToken: "renews", expiresAt: .distantPast,
+                                                 clientID: "client", tokenEndpoint: URL(string: "https://tools.example/token")),
+                             for: id)
+        let session = OAuthAPISession(id: id, credentials: credentials, http: server, now: { Date() })
+        let call = Task { try await session.accessToken() }
+        while await !server.isRenewing { try await Task.sleep(for: .milliseconds(10)) }
+        try credentials.delete(id)
+        await server.answerRenewal()
+        _ = try await call.value
+        XCTAssertNil(try credentials.load(id))
+    }
+
     private func renewingSession(_ server: SlowRenewalServer, _ credentials: InMemoryConnectorCredentialStore,
                                  id: UUID, expiresAt: Date? = .distantPast) throws -> ConnectorSession {
         let url = try XCTUnwrap(URL(string: "https://tools.example/mcp"))

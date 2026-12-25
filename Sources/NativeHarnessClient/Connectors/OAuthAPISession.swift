@@ -97,7 +97,10 @@ actor OAuthAPISession {
                     throw Failure.signInRequired
                 }
             } else {
-                try? credentials.save(refreshed, for: id)
+                switch Result(catching: { try credentials.load(id) }) {
+                case .success(let stored) where stored?.refreshToken != original.refreshToken: break
+                default: try? credentials.save(refreshed, for: id)
+                }
             }
             credential = refreshed
         } catch ConnectorOAuthError.invalidGrant {
