@@ -22,6 +22,18 @@ final class WindowsComposerKeysTests: XCTestCase {
     }
 
     @MainActor
+    func testADraftComesBackWithItsCaretAndANewOneWithTheCaretAtItsEnd() {
+        let draft = TaskComposerDraft(), text = "가나\n\u{1F600} abc"
+        draft.text = text
+        XCTAssertEqual(ComposerCard.selection(in: text, remembered: draft.selection), NSRange(location: 9, length: 0))
+        draft.rememberSelection(NSRange(location: 3, length: 2), in: "가나\n\u{1F600} abc")
+        XCTAssertEqual(ComposerCard.selection(in: text, remembered: draft.selection), NSRange(location: 3, length: 2))
+        draft.rememberSelection(NSRange(location: 1, length: 0), in: "other")
+        XCTAssertEqual(ComposerCard.selection(in: text, remembered: draft.selection), NSRange(location: 3, length: 2))
+        XCTAssertEqual(ComposerCard.selection(in: "", remembered: nil), NSRange(location: 0, length: 0))
+    }
+
+    @MainActor
     func testAMessageLeavesTheBoxWithTheMacsLineEndsAndTheSamePlaces() {
         let typed = "가나\r- \u{1F600}\r\r@a", sent = YardletInstructionsSettings.normalizedNewlines(typed)
         XCTAssertEqual(sent, "가나\n- \u{1F600}\n\n@a")

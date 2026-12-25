@@ -394,6 +394,20 @@ final class ComposerCard {
         grid.children.append(shellBadge)
     }
 
+    func put(_ text: String, selecting remembered: Range<String.Index>? = nil) {
+        if self.text != text { field.text = text }
+        let range = Self.selection(in: text, remembered: remembered)
+        try? field.select(Int32(range.location), Int32(range.length))
+    }
+
+    func rememberSelection(in draft: some ComposerDraftEditing) {
+        draft.rememberSelection(NSRange(location: Int(field.selectionStart), length: Int(field.selectionLength)), in: text)
+    }
+
+    nonisolated static func selection(in text: String, remembered: Range<String.Index>?) -> NSRange {
+        remembered.map { NSRange($0, in: text) } ?? NSRange(location: text.utf16.count, length: 0)
+    }
+
     func show(isShellMode: Bool) {
         guard isShellMode != self.isShellMode else { return }
         self.isShellMode = isShellMode

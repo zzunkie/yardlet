@@ -191,6 +191,7 @@ final class RemoteComposer {
     func leaveTask() {
         keepTyped()
         if queuedEdit != nil { cancelQueueEdit() }
+        if let taskID, textInDraft != nil { card.rememberSelection(in: drafts.draft(for: taskID)) }
         drafts.save()
         if chips.leaveTask() { redrawControls() }
     }
@@ -224,8 +225,9 @@ final class RemoteComposer {
             }
         }
         if text != textInDraft {
+            let returns = textInDraft == nil
             textInDraft = text
-            if card.text != text { card.field.text = text }
+            if returns || card.text != text { card.put(text, selecting: returns ? draft.selection : nil) }
         }
         if fromHost != hostNotice {
             let previous = hostNotice

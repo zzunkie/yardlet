@@ -282,7 +282,7 @@ final class RemoteNewTaskPane {
         }
         if reading.text != textInDraft {
             textInDraft = reading.text
-            if card.text != reading.text { card.field.text = reading.text }
+            if card.text != reading.text { card.put(reading.text) }
         }
         home.show(reading.home)
         showRecent(reading.home.showsRecentTasks ? reading.recent : [])

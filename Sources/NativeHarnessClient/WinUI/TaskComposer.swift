@@ -224,6 +224,9 @@ final class TaskComposer {
     func show(_ id: SessionRecord.ID?) {
         guard id != sessionID else { return }
         keepTyped()
+        if let sessionID, textInDraft != nil {
+            card.rememberSelection(in: model.composerDrafts.tasks.draft(for: sessionID))
+        }
         sessionID = id
         shown = nil
         shownDraftNotice = nil
@@ -285,8 +288,9 @@ final class TaskComposer {
             }
         }
         if text != textInDraft {
+            let returns = textInDraft == nil
             textInDraft = text
-            if card.text != text { card.field.text = text }
+            if returns || card.text != text { card.put(text, selecting: returns ? draft.selection : nil) }
         }
         if let session, let action = draft.blockedAction, let limit, !draft.submission.isEmpty, state?.isShellMode != true {
             var switchAccount: (@MainActor () -> Void)?
@@ -777,7 +781,7 @@ final class TaskComposer {
         onSent?()
         let noticeAsSent = draft.notice
         textInDraft = draft.text
-        if card.text != draft.text { card.field.text = draft.text }
+        if card.text != draft.text { card.put(draft.text) }
         let sent = (action == .automatic ? "sent" : "sent (\(action.rawValue))") + ": "
             + QAEventLog.masked(text.trimmingCharacters(in: .whitespacesAndNewlines))
         Task { [log] in

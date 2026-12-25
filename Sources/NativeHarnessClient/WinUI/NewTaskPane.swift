@@ -255,7 +255,7 @@ final class NewTaskPane {
         log.write("new task harnesses: \(descriptors.map(\.displayName).joined(separator: ", "))")
         if card.text != draft.text {
             textInDraft = draft.text
-            card.field.text = draft.text
+            card.put(draft.text)
         }
         shownRecent = nil
         shownRecentRows = nil
@@ -352,7 +352,7 @@ final class NewTaskPane {
         }
         if text != textInDraft {
             textInDraft = text
-            if card.text != text { card.field.text = text }
+            if card.text != text { card.put(text) }
         }
         showSendable()
     }
