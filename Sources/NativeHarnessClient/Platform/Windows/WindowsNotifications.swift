@@ -247,6 +247,16 @@ enum WindowsForeground {
         guard let window = HWND(bitPattern: UInt(handle)), IsWindow(window),
               !QABackground.holds("bringing a window to the front") else { return }
         if IsIconic(window) { _ = ShowWindow(window, SW_RESTORE) }
+        returnToScreen(window)
         _ = SetForegroundWindow(window)
+    }
+
+    static func returnToScreen(_ window: HWND) {
+        guard MonitorFromWindow(window, DWORD(MONITOR_DEFAULTTONULL)) == nil else { return }
+        var placement = WINDOWPLACEMENT()
+        placement.length = UINT(MemoryLayout<WINDOWPLACEMENT>.size)
+        guard GetWindowPlacement(window, &placement) else { return }
+        _ = SetWindowPlacement(window, &placement)
+        Task { @MainActor in QAEventLog.shared.write("window: back on a screen") }
     }
 }

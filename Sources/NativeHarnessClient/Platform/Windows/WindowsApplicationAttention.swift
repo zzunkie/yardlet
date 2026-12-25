@@ -40,13 +40,12 @@ final class WindowsApplicationAttention: ApplicationAttention {
     }
 
     func bringForward() {
-        if let window = front().flatMap(Self.ownWindow) {
+        if let handle = front(), let window = Self.ownWindow(handle) {
             if !IsWindowVisible(window) {
-                _ = ShowWindow(window, SW_SHOW)
+                _ = ShowWindow(window, QABackground.isOn ? SW_SHOWNA : SW_SHOW)
                 showBadge()
             }
-            if IsIconic(window) { _ = ShowWindow(window, SW_RESTORE) }
-            _ = SetForegroundWindow(window)
+            WindowsForeground.bring(handle)
         }
         onBringForward?()
     }
