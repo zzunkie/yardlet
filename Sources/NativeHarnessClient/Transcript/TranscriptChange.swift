@@ -72,6 +72,10 @@ struct TranscriptEntryList: RandomAccessCollection, MutableCollection, RangeRepl
         change.kept = Swift.min(change.kept, subrange.lowerBound)
     }
 
+    mutating func removeAll(keepingCapacity keepCapacity: Bool = false) {
+        replaceSubrange(startIndex..<endIndex, with: EmptyCollection())
+    }
+
     func lastActivityIndex(of id: String) -> Int? {
         activityPositions[id].map { $0 - droppedCount }
     }

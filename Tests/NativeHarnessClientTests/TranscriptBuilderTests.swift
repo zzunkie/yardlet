@@ -99,6 +99,12 @@ final class TranscriptBuilderTests: XCTestCase {
                 XCTAssertEqual(list.lastActivityIndex(of: id), expected.lastIndex { $0.activityID == id }, place)
             }
         }
+        list.append(entry())
+        _ = list.takeChange()
+        let count = list.count
+        list.removeAll()
+        XCTAssertTrue(list.hasUntakenChange)
+        XCTAssertEqual(list.takeChange(), TranscriptChange(dropped: count, kept: 0))
     }
 
     func testRestoredTranscriptClosesStreamingAndOmitsUnauthoritativeRuntimeCards() {

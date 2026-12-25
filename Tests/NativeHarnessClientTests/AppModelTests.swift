@@ -371,6 +371,40 @@ final class AppModelTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testLettingARuntimeGoLeavesNoScheduledPublicationBehind() async throws {
+        let adapter = FakeHarnessAdapter(kind: .claudeCode)
+        let cache = CountingTranscriptCache()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests")))
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+                             runtimeSelections: RuntimeSelectionStore(defaults: defaults),
+                             registry: HarnessRegistry { _, _ in adapter }, transcriptRepository: cache)
+        let created = await model.createSession(harness: .claudeCode, workspaceURL: URL(filePath: "/tmp/detach-timer"),
+                                                runtimeExecutableURL: URL(filePath: "/tmp/claude"), title: "Timer")
+        let session = try XCTUnwrap(created)
+        for (delta, publications) in [("", 0), ("hi", 1), ("", 0)] {
+            await model.resume(try XCTUnwrap(model.store.sessions.first))
+            let shown = model.transcriptBySessionID[session.id]
+            let published = model.publicationCounts.transcripts, saves = cache.saves
+            await model.accept(HarnessEventEnvelope(localSessionID: session.id, sequence: 1_000,
+                                                    payload: .assistantDelta(delta)))
+            XCTAssertEqual(model.publicationCounts.transcripts, published, "The publication is still scheduled")
+            let closing = model.detachRuntime(of: session.id, reason: .memorySaver)
+            XCTAssertEqual(model.publicationCounts.transcripts - published, publications)
+            await closing?.value
+            try await Task.sleep(for: AppModel.transcriptPublicationInterval * 3)
+            model.transcriptSnapshots.flush()
+            XCTAssertEqual(model.publicationCounts.transcripts - published, publications, "No later publication")
+            XCTAssertEqual(cache.saves - saves, publications)
+            if delta.isEmpty {
+                XCTAssertEqual(model.transcriptBySessionID[session.id], shown)
+            } else {
+                XCTAssertEqual(model.transcriptBySessionID[session.id]?.map(\.content),
+                               [.assistant(text: delta, isStreaming: false)])
+            }
+        }
+        await model.shutdown()
+    }
+
     func testLettingACodexRuntimeGoPublishesAndSavesOnlyAnUnsettledThread() async throws {
         let adapter = FakeHarnessAdapter(kind: .codex)
         let cache = CountingTranscriptCache()

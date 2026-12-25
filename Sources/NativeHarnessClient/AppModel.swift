@@ -5637,6 +5637,7 @@ final class AppModel {
                 }
                 persistCodexServerRequests(state, for: id)
                 persistCodexTimelineItems(state, for: id)
+                codexSnapshotCheckpointTasks.removeValue(forKey: id)?.cancel()
                 if !transcriptSnapshots.holdsSource(of: id) { persistCodexTranscriptSnapshot(state, for: id) }
             }
             endTranscriptRuntime(for: id)
@@ -6937,6 +6938,7 @@ final class AppModel {
 
     private func endTranscriptRuntime(for sessionID: UUID) {
         flushTranscriptDeltas(for: sessionID)
+        transcriptPublicationTasks.removeValue(forKey: sessionID)?.cancel()
         transcriptBuilders[sessionID]?.endRuntime()
         guard transcriptBuilders[sessionID]?.hasUnpublishedChange == true else { return }
         publishTranscript(for: sessionID)
