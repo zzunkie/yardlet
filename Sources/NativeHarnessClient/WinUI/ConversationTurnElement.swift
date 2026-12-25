@@ -408,16 +408,17 @@ final class ConversationTurnElement {
         case let .userMessage(text, images):
             let edit = offersEdit ? editMessage : nil, buttons = self.buttons(on: item), sender = sender(of: item)
             let source = SentSource(item: item, offersEdit: edit != nil, buttons: buttons, opensSender: sender != nil)
-            let links = context.links
+            let links = context.links, answers = context.answers
             put(item, message: text, from: source) { texts in
                 ConversationMessages.sent(item, text: text, images: images, edit: edit, more: views(of: buttons), texts: texts,
-                                          sender: sender, links: links)
+                                          sender: sender, links: links, choices: answers)
             }
         case let .compaction(compaction):
             put("item:" + item.id, from: item) { ConversationNotices.compaction(compaction) }
         case let .scheduledTaskMessage(message):
+            let answers = context.answers
             put(item, message: message.instructions, from: item) { texts in
-                ConversationMessages.scheduled(message, sentAt: item.recordedAt, texts: texts)
+                ConversationMessages.scheduled(message, id: item.id, sentAt: item.recordedAt, texts: texts, choices: answers)
             }
         case let .answer(text, isStreaming):
             put(item, text: text, isCommentary: false, isStreaming: isStreaming)
