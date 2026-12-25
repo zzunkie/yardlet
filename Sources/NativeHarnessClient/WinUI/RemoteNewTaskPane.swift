@@ -34,6 +34,7 @@ final class RemoteNewTaskPane {
     private let sendButton = ComposerParts.sendButton(name: L10n.string("Start task"))
     private let starting = ProgressRing()
     private var generation = 0
+    private let pace = RedrawPace()
     private var shownTitle: Title?
     private var shownControls: Controls?
     private var shownRecent: [String]?
@@ -259,16 +260,25 @@ final class RemoteNewTaskPane {
     }
 
     private func follow() {
+        pace.draw { drawFollowed() }
+    }
+
+    private func followSoon(_ current: Int) {
+        guard generation == current else { return }
+        pace.drawSoon { [weak self] in
+            guard let self, self.generation == current else { return }
+            self.follow()
+        }
+    }
+
+    private func drawFollowed() {
         generation += 1
         let current = generation
         guard let form else { return }
         let reading = withObservationTracking {
             read(form)
         } onChange: { [weak self] in
-            Task { @MainActor in
-                guard let self, self.generation == current else { return }
-                self.follow()
-            }
+            Task { @MainActor in self?.followSoon(current) }
         }
         if reading.text != textInDraft {
             textInDraft = reading.text
