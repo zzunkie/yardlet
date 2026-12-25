@@ -27,6 +27,15 @@ final class WindowsSystemErrorWordsTests: XCTestCase {
         XCTAssertEqual(words(POSIXError(.ENOSPC)), L10n.string("There isn't enough space on the disk."))
     }
 
+    func testAProgramWindowsRefusesToStartGivesWindowsReason() {
+        func refusal(_ code: Int) -> CocoaError {
+            CocoaError(.fileReadUnknown, userInfo: [NSUnderlyingErrorKey: NSError(domain: "org.swift.Foundation.WindowsError", code: code)])
+        }
+        XCTAssertEqual(words(refusal(225)), WindowsErrorWords.of(225))
+        XCTAssertNotNil(words(refusal(225)))
+        XCTAssertEqual(words(refusal(216)), L10n.format("Windows error %lld", Int64(216)))
+    }
+
     func testConnectionErrorsAreInTheAppsLanguage() {
         let lost = URLError(.cannotFindHost, userInfo: [NSLocalizedDescriptionKey: "Could not resolve host: tools.example"])
         XCTAssertEqual(words(lost), L10n.string("The server couldn't be found. Check your internet connection."))

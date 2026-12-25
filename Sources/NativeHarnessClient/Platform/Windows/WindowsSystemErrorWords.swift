@@ -1,5 +1,6 @@
 import Foundation
 import FoundationNetworking
+import WinSDK
 
 extension Error {
     @_disfavoredOverload var localizedDescription: String {
@@ -65,8 +66,15 @@ enum WindowsSystemErrorWords {
 
     private static func unnamed(_ error: NSError) -> String? {
         guard error.localizedDescription.hasPrefix("The operation could not be completed.") else { return nil }
+        if let words = windows(error.userInfo[NSUnderlyingErrorKey] as? NSError) { return words }
         let kind = error.domain.split(separator: ".").last.map(String.init) ?? error.domain
         return L10n.format("The operation couldn't be completed (%@ %lld).", kind, Int64(error.code))
+    }
+
+    private static func windows(_ error: NSError?) -> String? {
+        guard let error, error.domain == "org.swift.Foundation.WindowsError" else { return nil }
+        let code = DWORD(truncatingIfNeeded: error.code)
+        return WindowsErrorWords.of(code) ?? L10n.format("Windows error %lld", Int64(code))
     }
 
     private static func missing(_ name: String?) -> String {
