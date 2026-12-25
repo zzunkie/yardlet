@@ -185,7 +185,9 @@ final class RemoteBrowserPane {
 
     private func showAddress() {
         let url = shown?.tab?.url
-        address.text = BrowserTabAddress.isBlank(url) ? "" : url ?? ""
+        let words = BrowserTabAddress.isBlank(url) ? "" : url ?? ""
+        address.text = words
+        try? ToolTipService.setToolTip(address, words.isEmpty ? nil : words)
     }
 
     private func drawMode(_ mode: RemoteTabViewportMode) {
