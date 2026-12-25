@@ -34,6 +34,16 @@ enum WebViewCalls {
         try abi.put_PreferredColorScheme(isDark ? .dark : .light)
     }
 
+    static func matches(of find: CoreWebView2Find) throws -> (count: Int, active: Int) {
+        let abi: __ABI_Microsoft_Web_WebView2_Core.ICoreWebView2Find = try interface(of: find)
+        return (Int(try abi.get_MatchCount()), Int(try abi.get_ActiveMatchIndex()))
+    }
+
+    static func find(of core: CoreWebView2) throws -> CoreWebView2Find? {
+        let abi: __ABI_Microsoft_Web_WebView2_Core.ICoreWebView2_28 = try interface(of: core)
+        return try abi.get_Find()
+    }
+
     static func answer(_ state: CoreWebView2PermissionState, _ args: CoreWebView2PermissionRequestedEventArgs) throws {
         let abi: __ABI_Microsoft_Web_WebView2_Core.ICoreWebView2PermissionRequestedEventArgs = try interface(of: args)
         try abi.put_State(state)

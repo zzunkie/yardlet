@@ -803,7 +803,7 @@ extension WebPage {
     }
 
     private func find(_ core: CoreWebView2, _ text: String, forward: Bool, matchCase: Bool, next: Bool) {
-        guard let find = finder ?? core.find else { return }
+        guard let find = finder ?? (try? WebViewCalls.find(of: core)) else { return }
         if finder == nil {
             finder = find
             find.matchCountChanged.addHandler { [weak self] _, _ in self?.tellFind() }
@@ -834,9 +834,9 @@ extension WebPage {
     }
 
     private func tellFind() {
-        guard findOptions != nil, let find = finder else { return }
+        guard findOptions != nil, let found = finder.flatMap({ try? WebViewCalls.matches(of: $0) }) else { return }
         tell(.findResult(tab: tab, result: BrowserFindResult(
-            matches: max(0, Int(find.matchCount)), activeMatch: max(0, Int(find.activeMatchIndex)), isFinal: true)))
+            matches: max(0, found.count), activeMatch: max(0, found.active), isFinal: true)))
     }
 
     private func zoom(_ action: BrowserZoomAction) {
