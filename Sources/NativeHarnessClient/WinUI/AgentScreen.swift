@@ -49,7 +49,7 @@ final class AgentScreen {
         self.doors = doors
         self.log = log
         files = AgentFiles(windowHandle: doors.windowHandle)
-        view.background = WindowsTheme.canvas.brush
+        view.background = ComposerParts.clear
         SidebarStyle.columns(view, [SidebarStyle.star])
         column.width = SidebarStyle.pixels(0)
         view.columnDefinitions.append(column)

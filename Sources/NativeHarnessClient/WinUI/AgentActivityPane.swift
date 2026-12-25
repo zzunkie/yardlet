@@ -33,7 +33,7 @@ final class AgentActivityPane {
         self.doors = doors
         back = AgentParts.headerButton(ConversationStyle.Glyph.chevronLeft, name: L10n.format("Back to %@", agent.name))
         refresh = AgentParts.headerButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh task"))
-        view.background = WindowsTheme.canvas.brush
+        view.background = ComposerParts.clear
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.star])
         notices.spacing = 8
         WindowsTheme.conversationColumn(notices, top: 8, bottom: 8)

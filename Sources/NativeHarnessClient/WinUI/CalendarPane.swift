@@ -117,7 +117,7 @@ final class CalendarPane {
     }
 
     private func layOut() {
-        view.background = WindowsTheme.canvas.brush
+        view.background = ComposerParts.clear
         MailParts.rows(view, [SidebarStyle.auto, SidebarStyle.star])
         SidebarStyle.least(ComposerParts.controlHeight, of: today)
         today.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)

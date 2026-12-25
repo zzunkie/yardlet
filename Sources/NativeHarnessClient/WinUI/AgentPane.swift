@@ -165,7 +165,7 @@ final class AgentPane {
     var headingButtons: [FrameworkElement] { [web, refresh, details] }
 
     private func layOut() {
-        view.background = WindowsTheme.canvas.brush
+        view.background = ComposerParts.clear
         let words = StackPanel()
         words.verticalAlignment = .center
         words.children.append(name)

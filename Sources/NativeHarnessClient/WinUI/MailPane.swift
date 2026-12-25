@@ -90,7 +90,7 @@ final class MailPane {
     }
 
     private func layOut() {
-        columns.background = WindowsTheme.canvas.brush
+        columns.background = ComposerParts.clear
         listColumn.width = SidebarStyle.pixels(264)
         columns.columnDefinitions.append(listColumn)
         SidebarStyle.columns(columns, [SidebarStyle.auto, SidebarStyle.star])
