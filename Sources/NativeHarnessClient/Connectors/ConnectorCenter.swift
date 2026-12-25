@@ -3008,6 +3008,7 @@ actor ConnectorSession {
             guard let current = credential, current.kind == .oauth, current.refreshToken != nil else { return .refused }
             do {
                 let refreshed = try await ConnectorOAuth.refresh(current, http: http, now: now())
+                guard credential == current else { return .refreshed }
                 switch Result(catching: { try credentials.load(id) }) {
                 case .success(let stored?) where stored.refreshToken != current.refreshToken: break
                 case .success(nil): break
@@ -3019,7 +3020,8 @@ actor ConnectorSession {
             } catch let error where Self.isRefusal(error) {
                 if await adoptStoredReplacement() { return .refreshed }
                 try? await sleep(Self.refreshRetryDelays[0])
-                return await adoptStoredReplacement() ? .refreshed : .refused
+                let hasReplacement = await adoptStoredReplacement()
+                return hasReplacement || credential != current ? .refreshed : .refused
             } catch {
                 failure = Self.describe(error)
                 if attempt < Self.refreshRetryDelays.count {

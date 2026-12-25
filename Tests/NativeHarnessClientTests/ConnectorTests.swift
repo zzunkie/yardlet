@@ -119,10 +119,45 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(left, 0)
     }
 
+    func testARenewalThatAnswersLateLeavesANewSignInAlone() async throws {
+        let server = SlowRenewalServer(), credentials = InMemoryConnectorCredentialStore(), id = UUID()
+        let session = try renewingSession(server, credentials, id: id)
+        let call = Task { try await session.listTools() }
+        while await !server.isRenewing { try await Task.sleep(for: .milliseconds(10)) }
+        call.cancel()
+        _ = await call.result
+        let signedIn = ConnectorCredential(kind: .oauth, accessToken: "other", refreshToken: "others")
+        try credentials.save(signedIn, for: id)
+        await session.use(signedIn)
+        await server.answerRenewal()
+        try await Task.sleep(for: .milliseconds(500))
+        _ = try? await session.listTools()
+        XCTAssertEqual(try credentials.load(id), signedIn)
+        let tokens = await server.tokens
+        XCTAssertEqual(tokens, ["Bearer other"])
+    }
+
+    func testAnOlderRenewalThatIsRefusedLeavesANewSignInAlone() async throws {
+        let server = SlowRenewalServer(), credentials = InMemoryConnectorCredentialStore(), id = UUID()
+        let session = try renewingSession(server, credentials, id: id, expiresAt: nil)
+        let call = Task { try await session.listTools() }
+        while await !server.isRenewing { try await Task.sleep(for: .milliseconds(10)) }
+        let signedIn = ConnectorCredential(kind: .oauth, accessToken: "other", refreshToken: "others")
+        try credentials.save(signedIn, for: id)
+        await session.use(signedIn)
+        await server.answerRenewal(status: 400)
+        do {
+            _ = try await call.value
+            XCTFail("no server answered")
+        } catch { XCTAssertEqual((error as? URLError)?.code, .timedOut, "\(error)") }
+        let tokens = await server.tokens
+        XCTAssertEqual(tokens, ["Bearer old", "Bearer other"])
+    }
+
     private func renewingSession(_ server: SlowRenewalServer, _ credentials: InMemoryConnectorCredentialStore,
-                                 id: UUID) throws -> ConnectorSession {
+                                 id: UUID, expiresAt: Date? = .distantPast) throws -> ConnectorSession {
         let url = try XCTUnwrap(URL(string: "https://tools.example/mcp"))
-        try credentials.save(ConnectorCredential(kind: .oauth, accessToken: "old", refreshToken: "renews", expiresAt: .distantPast,
+        try credentials.save(ConnectorCredential(kind: .oauth, accessToken: "old", refreshToken: "renews", expiresAt: expiresAt,
                                                  clientID: "client", tokenEndpoint: url), for: id)
         return ConnectorSession(id: id, endpoint: url, credentials: credentials, http: server, clientVersion: "1", now: { Date() })
     }
@@ -1507,22 +1542,29 @@ private actor SilentConnectorServer: ConnectorHTTPTransport {
 private actor SlowRenewalServer: ConnectorHTTPTransport {
     private(set) var isRenewing = false
     private(set) var tokens: [String?] = []
-    private var answer: CheckedContinuation<Void, Never>?
+    private var answer: CheckedContinuation<Int, Never>?
 
     func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
         guard request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded",
-              let url = request.url, let response = HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)
+              let url = request.url
         else {
-            tokens.append(request.value(forHTTPHeaderField: "Authorization"))
+            let token = request.value(forHTTPHeaderField: "Authorization")
+            tokens.append(token)
+            if token == "Bearer old", let url = request.url,
+               let refusal = HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: nil) {
+                return (Data(), refusal)
+            }
             throw URLError(.timedOut)
         }
         isRenewing = true
-        await withCheckedContinuation { answer = $0 }
-        return (Data(#"{"access_token":"new","refresh_token":"renewed"}"#.utf8), response)
+        let status = await withCheckedContinuation { answer = $0 }
+        let body = status == 200 ? #"{"access_token":"new","refresh_token":"renewed"}"# : #"{"error":"invalid_grant"}"#
+        let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+        return (Data(body.utf8), response)
     }
 
-    func answerRenewal() {
-        answer?.resume()
+    func answerRenewal(status: Int = 200) {
+        answer?.resume(returning: status)
         answer = nil
     }
 }
