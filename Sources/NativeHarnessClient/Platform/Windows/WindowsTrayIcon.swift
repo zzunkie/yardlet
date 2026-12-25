@@ -476,6 +476,7 @@ final class WindowsCloseToTray {
     private let onSessionEnd: @MainActor () -> Void
     private let onSleep: @MainActor (Bool) -> Void
     private let onPowerChange: @MainActor () -> Void
+    private let onColorsChange: @MainActor () -> Void
     private let onTaskbarButton: @MainActor () -> Void
     private var sleepNews: HPOWERNOTIFY?
 
@@ -483,6 +484,7 @@ final class WindowsCloseToTray {
          onSeen: @escaping @MainActor (Bool) -> Void = { _ in }, onSessionEnd: @escaping @MainActor () -> Void,
          onSleep: @escaping @MainActor (Bool) -> Void = { _ in },
          onPowerChange: @escaping @MainActor () -> Void = {},
+         onColorsChange: @escaping @MainActor () -> Void = {},
          onTaskbarButton: @escaping @MainActor () -> Void = {}) {
         self.window = window
         self.answer = answer
@@ -491,6 +493,7 @@ final class WindowsCloseToTray {
         self.onSessionEnd = onSessionEnd
         self.onSleep = onSleep
         self.onPowerChange = onPowerChange
+        self.onColorsChange = onColorsChange
         self.onTaskbarButton = onTaskbarButton
         Self.all.append(self)
         let replacement: WNDPROC = mainWindowProcedure
@@ -560,6 +563,8 @@ final class WindowsCloseToTray {
             onSleep(false)
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMPOWERSTATUSCHANGE):
             onPowerChange()
+        case UINT(WM_SYSCOLORCHANGE), UINT(WM_THEMECHANGED):
+            onColorsChange()
         case UINT(WM_TIMECHANGE), UINT(WM_SETTINGCHANGE):
             for note in [WindowsTimeZone.adoptIfChanged(), WindowsLocale.adoptIfChanged()].compactMap(\.self) {
                 QAEventLog.shared.write(note)

@@ -157,6 +157,7 @@ final class YardletApp: XamlApplication {
                         if asleep { directory.pauseAutoConnect() } else { directory.wakeAutoConnect() }
                     },
                     onPowerChange: { [weak workActivity] in workActivity?.refresh() },
+                    onColorsChange: { WindowsTheme.readContrastSoon() },
                     onTaskbarButton: { [weak attention] in attention?.taskbarButtonCreated() })
                 if !IsWindowVisible(handle) { window.goneToTray() }
             }

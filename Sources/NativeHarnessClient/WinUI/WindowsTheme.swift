@@ -91,6 +91,17 @@ enum WindowsTheme {
     }
 
     private static var contrast: WindowsContrastColors?
+    private static var contrastReading: Task<Void, Never>?
+
+    static func readContrastSoon() {
+        guard systemColors != nil else { return }
+        contrastReading?.cancel()
+        contrastReading = Task {
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled, WindowsContrastColors.current != contrast, let systemColors else { return }
+            applySystemAccent(systemColors)
+        }
+    }
 
     private static func applyContrast() {
         let colors = WindowsContrastColors.current
