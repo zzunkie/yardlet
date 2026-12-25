@@ -75,9 +75,48 @@ enum WebViewCalls {
         return (Int(try abi.get_MatchCount()), Int(try abi.get_ActiveMatchIndex()))
     }
 
-    static func find(of core: CoreWebView2) throws -> CoreWebView2Find? {
+    static func find(of core: CoreWebView2, onChange: @escaping @MainActor () -> Void) throws -> CoreWebView2Find? {
         let abi: WebViewABI.ICoreWebView2_28 = try interface(of: core)
-        return try abi.get_Find()
+        guard let find = try abi.get_Find() else { return nil }
+        let events: WebViewABI.ICoreWebView2Find = try interface(of: find)
+        _ = try events.add_MatchCountChanged { _, _ in onChange() }
+        _ = try events.add_ActiveMatchIndexChanged { _, _ in onChange() }
+        return find
+    }
+
+    static func findOptions(_ text: String, matchCase: Bool, for core: CoreWebView2) throws -> CoreWebView2FindOptions? {
+        let page: WebViewABI.ICoreWebView2_2 = try interface(of: core)
+        guard let options = try page.get_Environment()?.createFindOptions() else { return nil }
+        let abi: WebViewABI.ICoreWebView2FindOptions = try interface(of: options)
+        try abi.put_FindTerm(text)
+        try abi.put_IsCaseSensitive(matchCase)
+        try abi.put_ShouldHighlightAllMatches(true)
+        try abi.put_SuppressDefaultFindDialog(true)
+        return options
+    }
+
+    static func accept(_ args: CoreWebView2ScriptDialogOpeningEventArgs, text: String?) throws {
+        let abi: WebViewABI.ICoreWebView2ScriptDialogOpeningEventArgs = try interface(of: args)
+        if let text, try abi.get_Kind() == .prompt { try abi.put_ResultText(text) }
+        try abi.Accept()
+    }
+
+    static func cookies(of core: CoreWebView2) throws -> CoreWebView2CookieManager? {
+        let abi: WebViewABI.ICoreWebView2_2 = try interface(of: core)
+        return try abi.get_CookieManager()
+    }
+
+    static func domain(of cookie: CoreWebView2Cookie) throws -> String {
+        let abi: WebViewABI.ICoreWebView2Cookie = try interface(of: cookie)
+        return try abi.get_Domain()
+    }
+
+    static func fill(_ made: CoreWebView2Cookie, from cookie: BrowserImportedCookie) throws {
+        let abi: WebViewABI.ICoreWebView2Cookie = try interface(of: made)
+        try abi.put_IsSecure(cookie.secure)
+        try abi.put_IsHttpOnly(cookie.httpOnly)
+        try abi.put_SameSite(WebPageCookies.sameSite(cookie.sameSite))
+        if let expires = WebPageCookies.expires(cookie) { try abi.put_Expires(expires) }
     }
 
     static func answer(_ state: CoreWebView2PermissionState, _ args: CoreWebView2PermissionRequestedEventArgs) throws {

@@ -195,7 +195,7 @@ final class WebPageHost: BrowserHostConnection {
         let name = WebPageRules.profileName(of: profile)
         let open = pages.values.first { $0.core != nil && WebPageRules.profileName(of: $0.profile) == name }
         let page = if let open { open } else { try await openForCookies(of: profile) }
-        guard let manager = page.core?.cookieManager else { throw WebPageHostError.noPage }
+        guard let core = page.core, let manager = try WebViewCalls.cookies(of: core) else { throw WebPageHostError.noPage }
         return try await WebPageCookies.replace(sites, with: cookies, in: manager)
     }
 

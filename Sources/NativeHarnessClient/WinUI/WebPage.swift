@@ -542,10 +542,7 @@ extension WebPage {
     private func answerDialog(_ id: Int, accepted: Bool, text: String?) {
         guard let dialog, dialog.id == id else { return }
         self.dialog = nil
-        if accepted {
-            if let text, dialog.args.kind == .prompt { dialog.args.resultText = text }
-            try? dialog.args.accept()
-        }
+        if accepted { try? WebViewCalls.accept(dialog.args, text: text) }
         try? dialog.deferral?.complete()
     }
 
@@ -806,21 +803,15 @@ extension WebPage {
     }
 
     private func find(_ core: CoreWebView2, _ text: String, forward: Bool, matchCase: Bool, next: Bool) {
-        guard let find = finder ?? (try? WebViewCalls.find(of: core)) else { return }
-        if finder == nil {
-            finder = find
-            find.matchCountChanged.addHandler { [weak self] _, _ in self?.tellFind() }
-            find.activeMatchIndexChanged.addHandler { [weak self] _, _ in self?.tellFind() }
-        }
+        guard let find = finder ?? (try? WebViewCalls.find(of: core) { [weak self] in self?.tellFind() }) else { return }
+        finder = find
         if next, let findOptions, findOptions == (text, matchCase) {
             if forward { try? find.findNext() } else { try? find.findPrevious() }
             return
         }
-        guard !text.isEmpty, let options = try? core.environment?.createFindOptions() else { return stopFinding() }
-        options.findTerm = text
-        options.isCaseSensitive = matchCase
-        options.shouldHighlightAllMatches = true
-        options.suppressDefaultFindDialog = true
+        guard !text.isEmpty, let options = try? WebViewCalls.findOptions(text, matchCase: matchCase, for: core) else {
+            return stopFinding()
+        }
         findOptions = (text, matchCase)
         let started = try? find.startAsync(options)
         Task { [weak self] in
