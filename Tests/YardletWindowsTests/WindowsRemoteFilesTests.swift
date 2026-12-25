@@ -460,6 +460,7 @@ final class WindowsRemoteFilesTests: XCTestCase {
         func text(_ text: String) -> String { AppModelRemoteBridge.scheduleText(text, root: root) }
         XCTAssertEqual(text(#"No C:\Users\dana\a.txt here"#), "No ••• here")
         XCTAssertEqual(text(#"C:/Users/dana/a.txt \\nas\team\a.txt /c/Users/dana ~/a.txt"#), "••• ••• ••• •••")
+        XCTAssertEqual(text(#"Read ~\Documents\a.txt and C:\PROGRA~1\b.txt"#), "Read ••• and •••")
         XCTAssertEqual(text(#"C:\work\shop\out\a.txt and https://example.com/a"#), #"C:\work\shop\out\a.txt and https://example.com/a"#)
     }
 
@@ -468,6 +469,23 @@ final class WindowsRemoteFilesTests: XCTestCase {
         let root = URL(filePath: #"C:\work\shop"#, directoryHint: .isDirectory)
         let text = AppModelRemoteBridge.safeRailText(#"tool C:\Users\dana\a.txt C:\work\shop\b.txt C:/Users/dana/c.txt"#, roots: [root])
         XCTAssertEqual(text, #"tool …/a.txt C:\work\shop\b.txt …/c.txt"#)
+        XCTAssertEqual(AppModelRemoteBridge.safeRailText(#"tool ~\notes\d.txt"#, roots: [root]), "tool …/d.txt")
+    }
+
+    func testAPathInAHomeWithASpaceIsFoundWhole() {
+        let home = URL(filePath: #"C:\Users\Jane Doe"#, directoryHint: .isDirectory)
+        let paths = AppModelRemoteBridge.paths(startingWith: "(?<![:/A-Za-z0-9])/", without: #"\s"'<>"#, home: home)
+        func hidden(_ text: String) -> String {
+            paths.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "•••")
+        }
+        XCTAssertEqual(hidden(#"open C:\Users\Jane Doe\notes\d.txt now"#), "open ••• now")
+        XCTAssertEqual(hidden("open c:/users/jane doe/notes/d.txt now"), "open ••• now")
+        XCTAssertEqual(hidden(#"open D:\a.txt now"#), "open ••• now")
+        XCTAssertEqual(hidden(#"open C:\Users\Jane Doe.OFFICE\plan.txt now"#), "open ••• now")
+        XCTAssertEqual(hidden(#"open C:\Users\Jane Doe-old\plan.txt now"#), "open ••• now")
+        XCTAssertEqual(hidden(#"cd "/c/Users/Jane Doe/notes" now"#), #"cd "•••" now"#)
+        XCTAssertEqual(hidden(#""C:\\Users\\Jane Doe\\notes""#), #""•••""#)
+        XCTAssertEqual(hidden(#"in "C:\Users\Jane Doe""#), #"in "•••""#)
     }
 
     func testAnUploadsNameMayHaveAnEndingOfManyBytes() {

@@ -86,9 +86,18 @@ extension AppModelRemoteBridge {
 
     nonisolated private static let absolutePath = paths(startingWith: #"(?<![A-Za-z0-9:/])(?:/|~/)"#, without: #"\s"'<>"#)
 
-    nonisolated static func paths(startingWith start: String, without end: String) -> NSRegularExpression {
-        let onAPC = #"|(?<![A-Za-z0-9])[A-Za-z]:[\\/]|(?<![A-Za-z0-9\\])\\\\"#
-        return try! NSRegularExpression(pattern: "(?:\(start)\(PathRules.current.isWindows ? onAPC : ""))[^\(end)]+")
+    nonisolated static func paths(startingWith start: String, without end: String,
+                                  home: URL = FileManager.default.homeDirectoryForCurrentUser) -> NSRegularExpression {
+        guard PathRules.current.isWindows else { return try! NSRegularExpression(pattern: "(?:\(start))[^\(end)]+") }
+        let names = PathRules.current.path(of: home).split(whereSeparator: { $0 == "/" || $0 == "\\" }).map(String.init)
+        let folder = names.enumerated().map { index, name in
+            let written = NSRegularExpression.escapedPattern(for: name)
+            guard index == 0, name.count == 2, name.hasSuffix(":") else { return written }
+            return "(?:\(written)|(?<![:/])/\(name.prefix(1)))"
+        }.joined(separator: #"[\\/]+"#)
+        let ownFolder = #"(?<![A-Za-z0-9])(?i:\#(folder))[^\#(end)]*"#
+        let onAPC = #"(?<![A-Za-z0-9])[A-Za-z]:[\\/]|(?<![A-Za-z0-9\\])\\\\|(?<![A-Za-z0-9])~\\"#
+        return try! NSRegularExpression(pattern: "\(ownFolder)|(?:\(start)|\(onAPC))[^\(end)]+")
     }
 
     nonisolated static func editableText(_ text: String, root: URL?) -> RemoteHiddenText {
