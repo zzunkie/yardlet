@@ -8,6 +8,7 @@ struct LimitLook {
     var rowSpacing: Double = 4
     var columnSpacing: Double = 10
     var isWhole = false
+    var dropsBar = false
     var resetTime: @MainActor (Date) -> String = { ProviderNoticeText.resetTime($0) }
 
     static let row = LimitLook()
@@ -15,6 +16,7 @@ struct LimitLook {
     static let card = LimitLook(size: SettingsStyle.detailFontSize, rowSpacing: 8, isWhole: true) {
         $0.formatted(date: .abbreviated, time: .shortened)
     }
+    static let notice = LimitLook(size: SettingsStyle.detailFontSize, isWhole: true, dropsBar: true)
 }
 
 @MainActor
@@ -22,6 +24,7 @@ final class LimitRows {
     let view = Grid()
     private static let leastBar: Double = 56
     private static let leastValue: Double = 90
+    private static let leastValueAlone: Double = 60
     private static let shortName: Double = 6
     private let look: LimitLook
     private var count: Int32 = 0
@@ -32,9 +35,9 @@ final class LimitRows {
         view.rowSpacing = look.rowSpacing
         SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto]
             + (look.isWhole ? [] : [SidebarStyle.auto]))
-        guard look.isWhole else { return }
+        guard look.isWhole, !look.dropsBar else { return }
         view.sizeChanged.addHandler { sender, _ in
-            if let grid = sender as? Grid { Self.fit(grid) }
+            if let grid = sender as? Grid { Self.fit(grid, in: grid.actualWidth) }
         }
     }
 
@@ -85,7 +88,7 @@ final class LimitRows {
     }
 
     private func place(_ element: FrameworkElement, _ column: Int32) {
-        element.verticalAlignment = .center
+        element.verticalAlignment = look.dropsBar ? .top : .center
         try? Grid.setColumn(element, column)
         try? Grid.setRow(element, count - 1)
         view.children.append(element)
@@ -95,20 +98,25 @@ final class LimitRows {
         SidebarStyle.label(text, size: look.size, color: color)
     }
 
-    private static func fit(_ grid: Grid) {
-        let texts = (0..<grid.children.size).compactMap { grid.children.getAt($0) as? TextBlock }
+    static func fit(_ grid: Grid, in width: Double, dropsBar: Bool = false) {
+        let parts = (0..<grid.children.size).compactMap { grid.children.getAt($0) as? FrameworkElement }
+        let texts = parts.compactMap { $0 as? TextBlock }
         let names = texts.filter { (try? Grid.getColumn($0)) == 0 }
         let values = texts.filter { (try? Grid.getColumn($0)) == 2 }
-        let room = grid.actualWidth - leastBar - 2 * grid.columnSpacing
+        var room = width - leastBar - 2 * grid.columnSpacing
         var widest = 0.0
         for name in names {
             name.maxWidth = .infinity
             try? name.measure(.init(width: .infinity, height: .infinity))
             widest = max(widest, Double(name.desiredSize.width).rounded(.up))
         }
-        widest = min(widest, max(0, room - leastValue))
+        let hasBar = !dropsBar || room - widest >= leastValue
+        let least = hasBar ? leastValue : leastValueAlone
+        if !hasBar { room += leastBar }
+        for bar in parts where (try? Grid.getColumn(bar)) == 1 { bar.visibility = hasBar ? .visible : .collapsed }
+        widest = min(widest, max(0, room - least))
         for name in names { name.maxWidth = widest }
-        for value in values { value.maxWidth = max(leastValue, room - widest) }
+        for value in values { value.maxWidth = max(least, room - widest) }
     }
 }
 
@@ -178,6 +186,17 @@ enum AccountLimits {
         let rows = LimitRows(look)
         for entry in windows { rows.add(entry.window, value: entry.value) }
         return rows.view
+    }
+
+    static func notice(_ windows: [AccountLimitWindow]) -> Grid {
+        let rows = bars(windows.map { ($0, $0.accountRemainingText) }, look: .notice)
+        rows.horizontalAlignment = .left
+        let room = Grid()
+        room.children.append(rows)
+        room.sizeChanged.addHandler { _, args in
+            if let width = args?.newSize.width { LimitRows.fit(rows, in: Double(width), dropsBar: true) }
+        }
+        return room
     }
 
     static func pace(_ window: AccountLimitWindow, runsOutAt: Date) -> String {

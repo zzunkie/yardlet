@@ -109,8 +109,7 @@ enum ConversationNotices {
         }
         let windows = AccountLimitWindow.windows(reportedBy: limit)
         if !windows.isEmpty {
-            let bars = AccountLimits.bars(windows.map { ($0, $0.accountRemainingText) })
-            bars.horizontalAlignment = .left
+            let bars = AccountLimits.notice(windows)
             bars.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
             words.children.append(bars)
         }
