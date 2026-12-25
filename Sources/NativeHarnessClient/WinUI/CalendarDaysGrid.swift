@@ -86,7 +86,7 @@ final class CalendarDaysGrid {
         if state.hours != drawn?.hours {
             for (block, words) in zip(hourNames, state.hours) { block.text = words }
         }
-        allDay.height = max(26, Double(state.rows) * 22 + 6)
+        showAllDay(rows: state.rows)
         for (column, day) in zip(columns, state.days) { column.show(day) }
         if let now = state.now, let index = state.days.firstIndex(where: \.isToday) {
             try? Grid.setColumn(nowLine, Int32(index + 1))
@@ -101,6 +101,15 @@ final class CalendarDaysGrid {
         guard !wasScrolled else { return }
         pendingHour = state.firstHour
         placeFirstHour()
+    }
+
+    private func showAllDay(rows: Int) {
+        let height = max(26, Double(rows) * 22 + 6), before = allDay.height, offset = scroller.verticalOffset
+        guard height != before else { return }
+        allDay.height = height
+        guard hasPlacedHour, offset > 0 else { return }
+        try? view.updateLayout()
+        _ = try? scroller.changeView(nil, min(max(0, offset + height - before), scroller.scrollableHeight), nil, true)
     }
 
     private var wasScrolled: Bool {
