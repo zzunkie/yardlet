@@ -227,4 +227,141 @@ final class WorkspaceFileReaderTests: XCTestCase {
             XCTAssertEqual(color(at: lastLine + 13, in: view), .systemGreen)
         }
     }
+
+    private func rows(in view: WorkspaceFileTextView, from offset: Int = 0, limit: Int = .max) throws -> [(range: NSRange, top: CGFloat)] {
+        let layout = try XCTUnwrap(view.textLayoutManager), content = try XCTUnwrap(layout.textContentManager)
+        let start = content.documentRange.location
+        var rows: [(range: NSRange, top: CGFloat)] = []
+        layout.enumerateTextLayoutFragments(from: content.location(start, offsetBy: offset), options: [.ensuresLayout]) { fragment in
+            let lower = content.offset(from: start, to: fragment.rangeInElement.location)
+            let upper = content.offset(from: start, to: fragment.rangeInElement.endLocation)
+            rows.append((NSRange(location: lower, length: upper - lower), fragment.layoutFragmentFrame.minY))
+            return rows.count < limit
+        }
+        return rows
+    }
+
+    private func viewportLength(of view: WorkspaceFileTextView) throws -> Int {
+        let layout = try XCTUnwrap(view.textLayoutManager), content = try XCTUnwrap(layout.textContentManager)
+        let range = try XCTUnwrap(layout.textViewportLayoutController.viewportRange)
+        return content.offset(from: range.location, to: range.endLocation)
+    }
+
+    private func longLine(units: Int) -> String {
+        let record = "{\"name\":\"렌더 파일 값 👩‍💻\",\"count\":42},"
+        return "[" + String(repeating: record, count: units / record.utf16.count) + "0]"
+    }
+
+    func testAVeryLongLineIsLaidOutOnlyWhereItIsInView() throws {
+        let line = longLine(units: 1_000_000)
+        for editable in [true, false] {
+            let document = WorkspaceFileDocument(path: "bundle.json", text: "[]\n" + line + "\nend\n", isEditable: editable)
+            let host = reader(document, onEdit: { _ in })
+            defer { host.close() }
+            let view = try textView(in: host)
+            let clip = try XCTUnwrap(view.enclosingScrollView?.contentView)
+            XCTAssertLessThan(try viewportLength(of: view), 100 * FoldedLines.rowUnits)
+            XCTAssertEqual(color(at: 4 + 3, in: view), .systemGreen)
+            let farString = (document.text as NSString).range(of: "\"name\"", range: NSRange(location: 800_000, length: 200)).location
+            XCTAssertEqual(color(at: farString, in: view), .labelColor, "A row far below is not colored yet")
+
+            view.setSelectedRange(NSRange(location: 500_000, length: 0))
+            if editable {
+                view.insertText("y", replacementRange: NSRange(location: NSNotFound, length: 0))
+                XCTAssertEqual(view.documentLength, document.utf16Length + 1)
+            }
+            view.scrollRangeToVisible(view.selectedRange())
+            host.settle(passes: 2)
+            XCTAssertGreaterThan(clip.bounds.minY, 0)
+            XCTAssertLessThan(try viewportLength(of: view), 100 * FoldedLines.rowUnits)
+        }
+    }
+
+    func testALongLineFoldsIntoRowsThatFollowItsEdits() throws {
+        let text = "first\n" + longLine(units: 6_000) + "\n" + String(repeating: "x", count: FoldedLines.rowUnits - 1) + "\nlast\n"
+        let host = reader(WorkspaceFileDocument(path: "a.json", text: text), onEdit: { _ in })
+        defer { host.close() }
+        let view = try textView(in: host)
+
+        func check(_ step: String) throws {
+            let string = view.string as NSString
+            var expected: [Int] = []
+            var location = 0
+            while location < string.length {
+                let line = string.paragraphRange(for: NSRange(location: location, length: 0))
+                expected += FoldedLines.rowStarts(in: string, line: line)
+                location = NSMaxRange(line)
+            }
+            let rows = try rows(in: view)
+            XCTAssertEqual(rows.map(\.range.location), expected, step)
+            XCTAssertEqual(rows.reduce(0) { $0 + $1.range.length }, string.length, step)
+            for (row, next) in zip(rows, rows.dropFirst()) { XCTAssertGreaterThan(next.top, row.top, step) }
+            for row in rows {
+                XCTAssertEqual(string.rangeOfComposedCharacterSequence(at: row.range.location).location, row.range.location, step)
+            }
+        }
+
+        try check("open")
+        let undo = try XCTUnwrap(view.undoManager)
+        undo.removeAllActions()
+        for (step, range, replacement) in [("type", NSRange(location: 20, length: 0), "abc"),
+                                           ("split", NSRange(location: 2_500, length: 0), "\n"),
+                                           ("join", NSRange(location: 2_500, length: 1), ""),
+                                           ("delete", NSRange(location: 1_200, length: 2_300), ""),
+                                           ("join lines", NSRange(location: 5, length: 1), ""),
+                                           ("paste", NSRange(location: 3, length: 0), longLine(units: 3_000))] {
+            view.insertText(replacement, replacementRange: range)
+            host.settle(passes: 1)
+            try check(step)
+        }
+        while undo.canUndo { undo.undo() }
+        host.settle(passes: 1)
+        try check("undo")
+        XCTAssertEqual(view.documentText, text)
+
+        view.setSelectedRange(NSRange(location: 3_000, length: 0))
+        view.selectParagraph(nil)
+        XCTAssertEqual(view.selectedRange(), (text as NSString).paragraphRange(for: NSRange(location: 3_000, length: 0)))
+        view.setSelectedRange(NSRange(location: 3_000, length: 0))
+        view.moveDown(nil)
+        XCTAssertEqual(view.selectedRange().location, 4_000, accuracy: 40)
+    }
+
+    func testAFoldedLineKeepsItsNumberAndReadingPosition() throws {
+        let text = "first\n" + longLine(units: 300_000) + "\n" + (3...200).map { "line \($0)" }.joined(separator: "\n") + "\n"
+        for editable in [true, false] {
+            let document = WorkspaceFileDocument(path: "a.log", text: text, isPartial: !editable, isEditable: editable)
+            var kept: FileReadingBookmark?
+            let host = reader(document, onBookmark: { kept = $0 })
+            defer { host.close() }
+            let view = try textView(in: host)
+            let clip = try XCTUnwrap(view.enclosingScrollView?.contentView)
+            func numbers() -> [Int] {
+                var numbers: [Int] = []
+                view.enumerateLines(in: clip.bounds) { offset, _ in numbers.append(document.line(atUTF16Offset: offset)) }
+                return numbers
+            }
+            XCTAssertEqual(numbers(), [1, 2])
+
+            let top = try XCTUnwrap(view.lineTop(atUTF16Offset: 150_000))
+            clip.scroll(to: NSPoint(x: 0, y: top + 4))
+            view.enclosingScrollView?.reflectScrolledClipView(clip)
+            host.settle(passes: 2)
+            XCTAssertEqual(numbers(), [])
+            let bookmark = try XCTUnwrap(kept)
+            XCTAssertEqual(bookmark.line, 2)
+            XCTAssertGreaterThan(bookmark.lineOffset, 1_500)
+
+            let again = reader(document, bookmark: bookmark)
+            defer { again.close() }
+            let reopened = try textView(in: again)
+            XCTAssertEqual(try XCTUnwrap(reopened.enclosingScrollView?.contentView.bounds.minY), clip.bounds.minY, accuracy: 1)
+
+            let link = reader(document, location: .init(relativePath: "a.log", line: 150))
+            defer { link.close() }
+            let linked = try textView(in: link)
+            let first = try XCTUnwrap(linked.line(atY: try XCTUnwrap(linked.enclosingScrollView?.contentView.bounds.minY)))
+            XCTAssertEqual(document.line(atUTF16Offset: first.offset), 150)
+        }
+    }
 }

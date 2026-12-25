@@ -154,7 +154,13 @@ Yardlet reads and stores beside it.
 - Work done on the main thread for every provider event, publication or timer tick must scale with what changed,
   not with the whole history. `AppModelPublicationCounts.swift` counts publications; check a change with a long
   history and count publications and redraws, not only the result.
-- Tests to extend: `StreamingPublicationTests` and the in-process benchmarks the bench document lists.
+- TextKit lays out a paragraph whole, however little of it is in view. The Files pane's text reader therefore folds a
+  line longer than `FoldedLines.rowUnits` UTF-16 units into rows, each a paragraph of its own
+  (`FoldedLineContentStorage`), and lays out and colors only the rows in view. The file's text, selection, copy and find
+  are unchanged, a row never starts inside a composed character, and the line's number is on its first row. The storage
+  returns the same paragraph for a row until an edit reaches it: a new one makes TextKit lay the row out again.
+- Tests to extend: `StreamingPublicationTests`, `WorkspaceFileReaderTests` and the in-process benchmarks the bench
+  document lists.
 
 ## Checks
 
