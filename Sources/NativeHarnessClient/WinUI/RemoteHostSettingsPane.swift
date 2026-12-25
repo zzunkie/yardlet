@@ -159,6 +159,7 @@ final class RemoteHostSettingsPane {
             : RemoteHostSettingsProjection.permissionNote(hostName: model.name), in: permission)
         let rows = Self.rows(in: section, of: model)
         let ids = rows.map(\.id) + (settings.instructions?.hasEvaluation == true ? ["evaluation"] : [])
+        let keepsPlace = drawn == section
         if pages[section]?.settings != ids {
             pages[section] = page(section, rows, ids)
             drawn = nil
@@ -168,7 +169,7 @@ final class RemoteHostSettingsPane {
         guard drawn != section else { return }
         drawn = section
         navigation.choose(section)
-        frame.show(section, page: page.page)
+        frame.show(section, page: page.page, keepsPlace: keepsPlace)
         log.write("host settings section: \(section.rawValue), \(rows.count) rows")
     }
 

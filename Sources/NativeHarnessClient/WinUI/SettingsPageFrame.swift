@@ -93,7 +93,8 @@ final class SettingsPageFrame {
 
     var isEmpty: Bool { body.child == nil }
 
-    func show(_ section: SettingsSection, page: SettingsPage) {
+    func show(_ section: SettingsSection, page: SettingsPage, keepsPlace: Bool = false) {
+        let place = keepsPlace ? scroller.verticalOffset : 0
         highlight.hide()
         fixedHighlight.hide()
         let isFixed = page.head != nil, inset = SettingsStyle.pageInset
@@ -112,7 +113,8 @@ final class SettingsPageFrame {
         scrolledFoot.child = nil
         (scrollsFoot ? scrolledFoot : foot).child = page.foot
         showFoot()
-        _ = try? scroller.changeView(nil, 0, nil, true)
+        if place > 0 { try? scroller.updateLayout() }
+        _ = try? scroller.changeView(nil, min(place, scroller.scrollableHeight), nil, true)
     }
 
     private var isLow: Bool { view.actualHeight > 0 && view.actualHeight < Self.lowestWithFoot }
