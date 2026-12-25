@@ -4202,6 +4202,8 @@
 "There is no folder to put the Android SDK in." = "没有可用于存放 Android SDK 的文件夹。";
 "An AVD named %@ is already there." = "已存在名为 %@ 的 AVD。";
 "%@ can't be read." = "无法读取 %@。";
+"This file can't be read now. Another program may have it open." = "现在无法读取此文件。它可能已被其他程序打开。";
+"This file can't be read. You may not have permission to open it." = "无法读取此文件。你可能没有打开它的权限。";
 "%@ can't be written." = "无法写入 %@。";
 "The agent needs you on %@" = "代理需要你在 %@ 上进行操作";
 "The agent handed this device to you" = "代理已将此设备交给你操作";

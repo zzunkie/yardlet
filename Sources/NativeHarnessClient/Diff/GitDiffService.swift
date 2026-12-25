@@ -56,15 +56,21 @@ actor GitDiffService {
         case let .branch(base):
             comparison = ["--end-of-options", "\(base)...HEAD", "--"]
         }
-        let diff = try await read(
-            workspaceURL: root,
-            arguments: Self.plainDiff + comparison,
-            deadline: deadline,
-            keepsLines: true,
-            stopsWhenFull: target != .unstaged
-        )
+        let diff: Output
+        var unreadable: [String] = []
+        if target == .unstaged {
+            (diff, unreadable) = try await workingDiff(Self.plainDiff, of: comparison, in: root, deadline: deadline)
+        } else {
+            diff = try await read(workspaceURL: root, arguments: Self.plainDiff + comparison, deadline: deadline,
+                                  keepsLines: true, stopsWhenFull: true)
+        }
         try check(diff, allowed: [0])
-        var text = diff.text
+        if target == .staged {
+            let read = parser.parse(diff.text, isTruncated: diff.isTruncated)
+            guard read.files.contains(where: { $0.newPath.map { isUnreadable($0, in: root) } ?? false }) else { return read }
+            return try await stagedDiff(comparison, in: root, deadline: deadline)
+        }
+        var text = diff.text + unreadable.map { UnifiedDiffParser.unreadable($0, isNew: false) }.joined()
         var truncated = diff.isTruncated
         if target == .unstaged && !truncated {
             let listing = try await read(
@@ -81,10 +87,15 @@ actor GitDiffService {
             truncated = listing.isTruncated || paths.count > Self.newFileLimit
             if !paths.isEmpty {
                 do {
-                    let added = try await newFiles(Array(paths.prefix(Self.newFileLimit)), in: root, deadline: deadline)
+                    let listed = Array(paths.prefix(Self.newFileLimit))
+                    let (added, unreadable) = try await leavingOutUnreadable(in: root, among: { listed }) { left in
+                        try await newFiles(listed.filter { !left.contains($0) }, in: root, deadline: deadline)
+                    }
+                    try check(added, allowed: [0])
+                    let words = added.text + unreadable.map { UnifiedDiffParser.unreadable($0, isNew: true) }.joined()
                     let remaining = max(0, outputLimit - text.utf8.count)
-                    if added.isTruncated || added.text.utf8.count > remaining { truncated = true }
-                    text += String(decoding: added.text.utf8.prefix(remaining), as: UTF8.self)
+                    if added.isTruncated || words.utf8.count > remaining { truncated = true }
+                    text += String(decoding: words.utf8.prefix(remaining), as: UTF8.self)
                 } catch GitDiffServiceError.timedOut {
                     truncated = true
                 }
@@ -105,10 +116,62 @@ actor GitDiffService {
         let listed = try await read(workspaceURL: root, arguments: own + ["update-index", "-z", "--index-info"],
                                     deadline: deadline, index: index, input: Data(entries.utf8))
         try check(listed, allowed: [0])
-        let added = try await read(workspaceURL: root, arguments: own + Self.plainDiff + [tree, "--"], deadline: deadline,
-                                   index: index, keepsLines: true, stopsWhenFull: true, keepsPart: true)
-        try check(added, allowed: [0])
-        return added
+        return try await read(workspaceURL: root, arguments: own + Self.plainDiff + [tree, "--"], deadline: deadline,
+                              index: index, keepsLines: true, stopsWhenFull: true, keepsPart: true)
+    }
+
+    private func workingDiff(_ command: [String], of comparison: [String], in root: URL,
+                             deadline: ContinuousClock.Instant) async throws -> (Output, unreadable: [String]) {
+        try await leavingOutUnreadable(in: root, among: {
+            let names = ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z"]
+            let named = try await read(workspaceURL: root, arguments: names + comparison + ["--"], deadline: deadline)
+            return named.status == 0 ? named.text.split(separator: "\0").map(String.init) : []
+        }, read: { left in
+            try await read(workspaceURL: root, arguments: command + comparison + ["--"], deadline: deadline,
+                           leavingOut: left, keepsLines: true)
+        })
+    }
+
+    private func leavingOutUnreadable(in root: URL, among candidates: () async throws -> [String],
+                                      read: ([String]) async throws -> Output) async throws -> (Output, unreadable: [String]) {
+        var output = try await read([]), unreadable: [String] = []
+        guard output.status == Self.fatal else { return (output, []) }
+        var others = try await candidates()
+        while output.status == Self.fatal {
+            let named = output.errorText.split(whereSeparator: \.isNewline).last { $0.hasPrefix(Self.cannotHash) }
+                .map { String($0.dropFirst(Self.cannotHash.count)) }
+            let found = others.filter { $0 == named || isUnreadable($0, in: root) }
+            guard !found.isEmpty else { break }
+            unreadable += found
+            others.removeAll(where: found.contains)
+            output = try await read(unreadable)
+        }
+        return (output, unreadable)
+    }
+
+    private func isUnreadable(_ path: String, in root: URL) -> Bool {
+        let file = root.appending(path: path)
+        var isFolder: ObjCBool = false
+        let isFound = FileManager.default.fileExists(atPath: file.nativePath, isDirectory: &isFolder)
+        guard !isFolder.boolValue else { return false }
+        do {
+            try FileHandle(forReadingFrom: file).close()
+            return false
+        } catch {
+            return isFound || (error as? CocoaError)?.code == .fileReadNoPermission
+        }
+    }
+
+    private func stagedDiff(_ comparison: [String], in root: URL, deadline: ContinuousClock.Instant) async throws -> DiffSnapshot {
+        let place = try await read(workspaceURL: root, arguments: ["rev-parse", "--absolute-git-dir"], deadline: deadline)
+        try check(place, allowed: [0])
+        let folder = FileManager.default.temporaryDirectory.appending(path: "nhc-empty-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let diff = try await read(workspaceURL: folder, arguments: ["--git-dir=" + firstLine(place.text), "--work-tree=."]
+            + Self.plainDiff + comparison, deadline: deadline, keepsLines: true, stopsWhenFull: true)
+        try check(diff, allowed: [0])
+        return parser.parse(diff.text, isTruncated: diff.isTruncated)
     }
 
     private func emptyTree(in root: URL, deadline: ContinuousClock.Instant) async throws -> String {
@@ -377,6 +440,8 @@ actor GitDiffService {
     }
 
     private static let unknownOption: Int32 = 129
+    private static let fatal: Int32 = 128
+    private static let cannotHash = "fatal: cannot hash "
 
     private func branchName(_ ref: String) -> String {
         for prefix in ["refs/heads/", "refs/remotes/origin/"] where ref.hasPrefix(prefix) {
@@ -390,15 +455,16 @@ actor GitDiffService {
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
         let numstat = ["-c", "core.quotePath=false", "diff", "--numstat", "--no-ext-diff", "--no-textconv", "--no-color"]
         var summary: GitChangeSummary
-        let head = try await read(workspaceURL: root, arguments: numstat + ["HEAD", "--"], deadline: deadline)
+        let (head, unreadable) = try await workingDiff(numstat, of: ["HEAD"], in: root, deadline: deadline)
         if head.status == 0 {
             summary = GitChangeSummary(numstat: head.text)
+            summary.changedFiles += unreadable.count
         } else {
             let staged = try await read(workspaceURL: root, arguments: numstat + ["--cached", "--"], deadline: deadline)
             try check(staged, allowed: [0])
-            let unstaged = try await read(workspaceURL: root, arguments: numstat + ["--"], deadline: deadline)
+            let (unstaged, unreadable) = try await workingDiff(numstat, of: [], in: root, deadline: deadline)
             try check(unstaged, allowed: [0])
-            summary = GitChangeSummary(numstat: staged.text + "\n" + unstaged.text)
+            summary = GitChangeSummary(numstat: ([staged.text, unstaged.text] + unreadable.map { "-\t-\t" + $0 }).joined(separator: "\n"))
         }
         let listing = try await read(workspaceURL: root, arguments: ["ls-files", "--others", "--exclude-standard", "-z"],
                                      deadline: deadline)
@@ -455,8 +521,8 @@ actor GitDiffService {
     }
 
     private func read(workspaceURL: URL, arguments: [String], deadline: ContinuousClock.Instant, index: URL? = nil,
-                      input: Data? = nil, keepsLines: Bool = false, stopsWhenFull: Bool = false,
-                      keepsPart: Bool = false) async throws -> Output {
+                      input: Data? = nil, leavingOut paths: [String] = [], keepsLines: Bool = false,
+                      stopsWhenFull: Bool = false, keepsPart: Bool = false) async throws -> Output {
         let temporaryURL = FileManager.default.temporaryDirectory
             .appending(path: "nhc-diff-\(UUID().uuidString).txt")
         FileManager.default.createFile(atPath: temporaryURL.path, contents: nil)
@@ -474,8 +540,8 @@ actor GitDiffService {
         let process = Process()
         process.executableURL = executableURL
         process.currentDirectoryURL = workspaceURL.standardizedFileURL
-        process.arguments = arguments
-        var settings = ["GIT_PAGER": "cat", "PAGER": "cat", "GIT_LITERAL_PATHSPECS": "1"]
+        process.arguments = arguments + paths.map { ":(top,exclude,literal)" + $0 }
+        var settings = ["GIT_PAGER": "cat", "PAGER": "cat", "GIT_LITERAL_PATHSPECS": paths.isEmpty ? "1" : "0"]
         if let index { settings["GIT_INDEX_FILE"] = index.nativePath }
         process.environment = GitExecutableLocator.environment(for: executableURL, overrides: settings)
         let inputURL = temporaryURL.deletingPathExtension().appendingPathExtension("in")

@@ -23,6 +23,7 @@ struct DiffFile: Codable, Hashable, Identifiable, Sendable {
     var deletionCount: Int { lines.filter { $0.kind == .deletion }.count }
     var isBinary: Bool { lines.contains { $0.text.hasPrefix("Binary files ") || $0.text == "GIT binary patch" } }
     var isConflicted: Bool { lines.first.map { UnifiedDiffParser.conflictedPath($0.text) != nil } ?? false }
+    var isUnreadable: Bool { lines.prefix(3).contains { $0.kind == .metadata && $0.text == UnifiedDiffParser.unreadableMark } }
     var status: String {
         if isConflicted { return L10n.string("Merge conflict") }
         if oldPath == nil { return L10n.string("Added") }
@@ -44,7 +45,7 @@ struct DiffSnapshot: Codable, Equatable, Sendable {
     }
 
     var isEmpty: Bool { files.isEmpty }
-    var changeableFiles: [DiffFile] { files.filter { !$0.isConflicted } }
+    var changeableFiles: [DiffFile] { files.filter { !$0.isConflicted && !$0.isUnreadable } }
     var fileCount: Int { files.count }
     var additionCount: Int { lines.filter { $0.kind == .addition }.count }
     var deletionCount: Int { lines.filter { $0.kind == .deletion }.count }
@@ -127,6 +128,12 @@ struct UnifiedDiffParser: Sendable {
             }
             return DiffFile(id: start, oldPath: oldPath, newPath: newPath, lines: block)
         }
+    }
+
+    static let unreadableMark = "* Unreadable file"
+
+    static func unreadable(_ path: String, isNew: Bool) -> String {
+        "diff --git a/\(path) b/\(path)\n" + (isNew ? "new file mode 100644\n" : "") + unreadableMark + "\n"
     }
 
     static func conflictedPath(_ line: String) -> String? {

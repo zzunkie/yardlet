@@ -26,6 +26,8 @@ enum HostWords {
 
     static var keepsKeysHidden: String { L10n.string("Turn off “Hide keys and tokens” on the PC itself.") }
 
+    static var unreadableFile: String { L10n.string("This file can't be read now. Another program may have it open.") }
+
     static var remoteHost: String { L10n.string("Another computer") }
 
     static var notAPairingLink: String {
@@ -73,6 +75,8 @@ enum HostWords {
     static func onlyHere(_ choices: String) -> String { L10n.format("Only on the Mac: %@", choices) }
 
     static var keepsKeysHidden: String { L10n.string("Turn off “Hide keys and tokens” on the Mac itself.") }
+
+    static var unreadableFile: String { L10n.string("This file can't be read. You may not have permission to open it.") }
 
     static var remoteHost: String { L10n.string("Remote Mac") }
 

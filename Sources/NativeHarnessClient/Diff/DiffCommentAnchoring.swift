@@ -51,7 +51,12 @@ extension DiffFile {
 
     var diffText: String { lines.map(\.text).joined(separator: "\n") + "\n" }
 
-    var shownLines: [DiffLine] { lines.filter { $0.kind != .fileHeader && !$0.text.hasPrefix("index ") } }
+    var shownLines: [DiffLine] {
+        guard !isUnreadable else {
+            return [DiffLine(id: id, kind: .metadata, text: HostWords.unreadableFile)]
+        }
+        return lines.filter { $0.kind != .fileHeader && !$0.text.hasPrefix("index ") }
+    }
 
     func url(in root: URL) -> URL? {
         newPath.map { PathRules.current.isRelative($0) ? root.appending(path: $0) : URL(filePath: $0) }

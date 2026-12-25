@@ -4202,6 +4202,8 @@
 "There is no folder to put the Android SDK in." = "Android SDK を保存するフォルダがありません。";
 "An AVD named %@ is already there." = "「%@」という名前の AVD はすでに存在します。";
 "%@ can't be read." = "%@ を読み取れません。";
+"This file can't be read now. Another program may have it open." = "今はこのファイルを読み取れません。ほかのプログラムで開かれている可能性があります。";
+"This file can't be read. You may not have permission to open it." = "このファイルを読み取れません。開く権限がない可能性があります。";
 "%@ can't be written." = "%@ に書き込めません。";
 "The agent needs you on %@" = "エージェントが %@ での対応を求めています";
 "The agent handed this device to you" = "エージェントがこのデバイスの操作をあなたに渡しました";

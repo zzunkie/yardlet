@@ -4202,6 +4202,8 @@
 "There is no folder to put the Android SDK in." = "Android SDK를 둘 폴더가 없습니다.";
 "An AVD named %@ is already there." = "이름이 %@인 AVD가 이미 있습니다.";
 "%@ can't be read." = "%@에서 읽지 못했습니다.";
+"This file can't be read now. Another program may have it open." = "지금은 이 파일을 읽을 수 없습니다. 다른 프로그램에서 열어 두었을 수 있습니다.";
+"This file can't be read. You may not have permission to open it." = "이 파일을 읽을 수 없습니다. 열 권한이 없을 수 있습니다.";
 "%@ can't be written." = "%@에 쓸 수 없습니다.";
 "The agent needs you on %@" = "에이전트가 %@에서 기다립니다";
 "The agent handed this device to you" = "에이전트가 이 기기를 넘겼습니다";

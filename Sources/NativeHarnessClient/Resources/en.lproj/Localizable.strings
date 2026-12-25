@@ -4384,6 +4384,8 @@
 "There is no folder to put the Android SDK in." = "There is no folder to put the Android SDK in.";
 "An AVD named %@ is already there." = "An AVD named %@ is already there.";
 "%@ can't be read." = "%@ can't be read.";
+"This file can't be read now. Another program may have it open." = "This file can't be read now. Another program may have it open.";
+"This file can't be read. You may not have permission to open it." = "This file can't be read. You may not have permission to open it.";
 "%@ can't be written." = "%@ can't be written.";
 "The agent needs you on %@" = "The agent needs you on %@";
 "The agent handed this device to you" = "The agent handed this device to you";
