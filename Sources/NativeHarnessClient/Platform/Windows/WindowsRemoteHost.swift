@@ -86,7 +86,13 @@ extension RemoteHostPlatform {
             isOnPower: { WindowsPower.isOnPower },
             holdAwake: { WindowsPower.holdAwake($0) },
             computerName: { ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows" },
-            builtInRelay: { RemoteHostPlatform.relay(besides: Bundle.main.executableURL) })
+            builtInRelay: { RemoteHostPlatform.relay(besides: Bundle.main.executableURL) },
+            loadAccount: accountLoad)
+    }
+
+    private static var accountLoad: RemoteAccountClient.Load? {
+        guard let transport = WindowsHTTPTransport.live() else { return nil }
+        return { request in try await transport.send(request) }
     }
 }
 

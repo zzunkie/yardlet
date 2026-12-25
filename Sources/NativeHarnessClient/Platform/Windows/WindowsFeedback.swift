@@ -19,5 +19,9 @@ extension PrivateFeedbackContext {
 }
 
 extension PrivateFeedbackClient {
-    static let live = sending(toRelay: RemoteHostPlatform.relay(besides: Bundle.main.executableURL)?.url)
+    static let live: PrivateFeedbackClient = {
+        var client = sending(toRelay: RemoteHostPlatform.relay(besides: Bundle.main.executableURL)?.url)
+        if let transport = WindowsHTTPTransport.live() { client.post = { try await transport.send($0) } }
+        return client
+    }()
 }

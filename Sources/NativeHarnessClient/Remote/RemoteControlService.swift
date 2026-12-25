@@ -128,7 +128,9 @@ final class RemoteControlService {
     }
 
     private var accountClient: RemoteAccountClient? {
-        relayURL.map { RemoteAccountClient(baseURL: $0) }
+        relayURL.map { url in
+            platform.loadAccount.map { RemoteAccountClient(baseURL: url, load: $0) } ?? RemoteAccountClient(baseURL: url)
+        }
     }
 
     func refreshAccount() async {
@@ -871,6 +873,7 @@ struct RemoteHostPlatform {
     var computerName: () -> String
     var builtInRelay: () -> (url: String, alternate: String?)?
     var advertisesPublicAddresses = false
+    var loadAccount: RemoteAccountClient.Load?
 }
 
 extension RemoteHostPlatform {
