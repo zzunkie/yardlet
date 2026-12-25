@@ -12,6 +12,7 @@ struct YardletApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                .followsAppAppearance()
                 .onOpenURL { model.open($0) }
         }
         .onChange(of: scenePhase) { _, phase in

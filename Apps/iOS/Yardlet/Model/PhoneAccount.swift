@@ -12,7 +12,9 @@ final class PhoneAccount {
     private(set) var macs: [RemoteAccountClient.Mac]?
     private(set) var isSigningIn = false
     private(set) var isLoading = false
+    private(set) var isDeleting = false
     var error: String?
+    var deletionError: String?
 
     let relayURL: URL?
     @ObservationIgnored private let client: RemoteAccountClient?
@@ -106,14 +108,38 @@ final class PhoneAccount {
         defer { isLoading = false }
         do {
             let current = try await client.account(token: token)
+            guard token == self.token else { return }
             macs = current.macs ?? []
             keep(current)
         } catch let failure as RemoteAccountClient.Failure where failure.isUnauthorized {
+            guard token == self.token else { return }
             forget()
             error = String(localized: "Your sign-in ended. Sign in again.")
         } catch {
+            guard token == self.token else { return }
             self.error = String(localized: "Can't reach the Yardlet server. Check your connection and try again.")
         }
+    }
+
+    func deleteAccount() async -> Bool {
+        guard let client, !isDeleting else { return false }
+        isDeleting = true
+        deletionError = nil
+        defer { isDeleting = false }
+        do {
+            if let token { try await client.deleteAccount(token: token) }
+        } catch let failure as RemoteAccountClient.Failure {
+            guard failure.isUnauthorized else {
+                deletionError = String(localized: "Couldn't delete the account. Try again.")
+                return false
+            }
+        } catch {
+            deletionError = String(localized: "Can't reach the Yardlet server to delete your account. Check your connection and try again.")
+            return false
+        }
+        forget()
+        error = nil
+        return true
     }
 
     func signOut() async {

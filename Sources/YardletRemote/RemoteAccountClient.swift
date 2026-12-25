@@ -145,6 +145,10 @@ public struct RemoteAccountClient: Sendable {
         try await send("v1/auth/logout", method: "POST", token: token)
     }
 
+    public func deleteAccount(token: String) async throws {
+        try await send("v1/account", method: "DELETE", token: token)
+    }
+
     public func registerPushTarget(room: String, provider: String, token: String, held: String?) async throws -> String? {
         struct Answer: Decodable { var target: String? }
         var body = ["provider": provider, "token": token]

@@ -336,6 +336,18 @@ final class RemoteAccountTests: XCTestCase {
         XCTAssertFalse(service.receiveSignInCallback(URL(string: "yardlet-remote://auth?code=C1&state=\(pendingState)")!))
     }
 
+    func testDeletingTheAccountAsksTheRelayAndTellsAnEndedSignInApart() async throws {
+        let client = RemoteAccountClient(baseURL: try XCTUnwrap(URL(string: "wss://relay.example.test")))
+        try await client.deleteAccount(token: "ACC.secret")
+        XCTAssertEqual(StubRelay.calls, ["DELETE /v1/account"])
+        do {
+            try await client.deleteAccount(token: "ACC.ended")
+            XCTFail("An ended sign-in deleted the account")
+        } catch let failure as RemoteAccountClient.Failure {
+            XCTAssertTrue(failure.isUnauthorized)
+        }
+    }
+
     func testSignInFailuresReadAsSentencesAndReportOnlyTheirCode() async throws {
         XCTAssertEqual(RemoteAccountClient.Failure(status: 401, code: "unauthorized").localizedDescription,
                        L10n.string("Your Yardlet sign-in has expired. Sign in again."))

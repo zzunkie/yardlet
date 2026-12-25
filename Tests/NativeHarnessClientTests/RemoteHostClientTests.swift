@@ -253,6 +253,31 @@ final class RemoteHostClientTests: XCTestCase {
         XCTAssertEqual(saved.target?.alternateRelayURL, second)
     }
 
+    func testLinkingThroughTheAccountKeepsTheRelaysSecondAddress() throws {
+        let relay = try XCTUnwrap(URL(string: "https://relay.example.test")), second = "https://alternate.relay.example.test"
+        var reply = RemoteHandshakeReply(ok: false)
+        reply.pending = true
+        reply.deviceId = "new"
+        let paired = RemoteSavedHost(name: "Mac", hostKey: Data(count: 32), direct: [], relayURL: "wss://relay.example.test",
+                                     room: "room", alternateRelayURL: second, deviceID: "old")
+
+        var linked = paired
+        linked.updateLinked(from: reply, relay: relay, room: "room")
+        XCTAssertEqual(linked.deviceID, "new")
+        XCTAssertEqual(RemoteHostConnection.candidates(try XCTUnwrap(linked.target), includeRelay: true, timing: .init())
+            .map(\.url.absoluteString), ["wss://relay.example.test/v1/rooms/room/connect",
+                                         "wss://alternate.relay.example.test/v1/rooms/room/connect"])
+
+        var moved = paired
+        moved.updateLinked(from: reply, relay: try XCTUnwrap(URL(string: "https://other.example.test")), room: "room")
+        XCTAssertNil(moved.alternateRelayURL, "Another relay's second address does not reach this one")
+
+        var new = RemoteSavedHost(name: "Mac", hostKey: Data(count: 32), direct: [])
+        reply.relay = RemoteHandshakeReply.Relay(url: "wss://relay.example.test", room: "room", alternate: second)
+        new.updateLinked(from: reply, relay: relay, room: "room")
+        XCTAssertEqual(new.alternateRelayURL, second)
+    }
+
     func testReconnectingNowLetsAnAttemptUnderWayGoOn() async throws {
         let listener = SilentListener()
         let port = try await listener.start()
