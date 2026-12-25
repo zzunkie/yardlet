@@ -100,6 +100,7 @@ final class ConnectorAccountList {
         private var entry: GoogleClientEntry?
         private var appPassword: ConnectorField?
         private var work: ConnectorWork?
+        private var calendarWork: ConnectorWork?
 
         init(id: UUID, center: ConnectorCenter) {
             self.id = id
@@ -169,11 +170,13 @@ final class ConnectorAccountList {
         private func more(_ row: ServiceAccountRow) -> Button {
             let button = ConnectorSetupParts.more(L10n.format("More for %@", row.name))
             let menu = MenuFlyout()
-            func add(_ title: String, action: @escaping @MainActor () -> Void) {
+            @discardableResult
+            func add(_ title: String, action: @escaping @MainActor () -> Void) -> MenuFlyoutItem {
                 let item = MenuFlyoutItem()
                 item.text = title
                 item.click.addHandler { _, _ in action() }
                 menu.items.append(item)
+                return item
             }
             if row.canReconnect, let first = row.enabled.first {
                 add(L10n.string("Reconnect")) { [weak self] in self?.center.reconnect(first.id) }
@@ -184,7 +187,12 @@ final class ConnectorAccountList {
             if row.account.provider == .google {
                 add(L10n.string("Change OAuth client for this account…")) { [weak self] in self?.editClient() }
                 if center.googleBuiltInApp != nil {
-                    add(L10n.string("Sign in to Google for Yardlet Calendar")) { [weak self] in self?.signInToCalendar() }
+                    let calendar = add(L10n.string("Sign in to Google for Yardlet Calendar")) { [weak self] in
+                        self?.signInToCalendar()
+                    }
+                    menu.opening.addHandler { [weak self] _, _ in
+                        calendar.isEnabled = self?.calendarWork?.isBusy != true
+                    }
                 }
             }
             if menu.items.size > 0 { menu.items.append(MenuFlyoutSeparator()) }
@@ -298,6 +306,7 @@ final class ConnectorAccountList {
             close()
             let work = ConnectorWork()
             self.work = work
+            calendarWork = work
             open([
                 SettingsGroup.text(L10n.string("Sign in to Google for Yardlet Calendar"), isTitle: true),
                 ConnectorSetupParts.ending(work.problem, [
