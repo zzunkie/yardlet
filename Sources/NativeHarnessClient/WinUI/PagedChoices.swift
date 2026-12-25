@@ -26,7 +26,10 @@ final class PagedChoices {
         InterfaceFonts.shared.fill(flyout, with: scroller)
         flyout.placement = .bottomEdgeAlignedLeft
         flyout.opening.addHandler { [weak self] _, _ in self?.fill() }
-        flyout.opened.addHandler { [weak self] _, _ in _ = try? self?.list.children.getAt(0)?.focus(.programmatic) }
+        flyout.opened.addHandler { [weak self] _, _ in
+            guard let self, list.children.size > 0 else { return }
+            _ = try? list.children.getAt(0)?.focus(.programmatic)
+        }
         flyout.closed.addHandler { [weak self] _, _ in self?.empty() }
         scroller.viewChanged.addHandler { [weak self] _, _ in self?.addNearEnd() }
     }
