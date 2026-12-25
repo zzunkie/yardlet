@@ -52,6 +52,7 @@ final class DiffReviewPane {
     private let stage = ConversationStyle.grayButton(L10n.string("Stage all")) {}
     private let discard = ConversationStyle.grayButton(L10n.string("Discard changes")) {}
     private let unstage = ConversationStyle.grayButton(L10n.string("Unstage all")) {}
+    private lazy var waiting = (stage: WaitingButton(stage), discard: WaitingButton(discard), unstage: WaitingButton(unstage))
     private let problem = Border()
     private let codexChanges: CodexChangesRow
     lazy var fileList = DiffFileList(choose: { [weak self] in self?.pick($0) }, menu: { [weak self] in self?.fileMenu($0) })
@@ -181,8 +182,8 @@ final class DiffReviewPane {
         changes.horizontalAlignment = .right
         for button in [stage, discard, unstage] {
             button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
-            changes.children.append(button)
         }
+        for part in [waiting.stage, waiting.discard, waiting.unstage] { changes.children.append(part.view) }
         stage.click.addHandler { [weak self] _, _ in self?.perform(.stage) }
         unstage.click.addHandler { [weak self] _, _ in self?.perform(.unstage) }
         discard.click.addHandler { [weak self] _, _ in self?.askToDiscard() }
@@ -322,12 +323,13 @@ final class DiffReviewPane {
         commitPicker.show(commit.map(Self.title), help: commit?.subject)
         let isCurrent = shown?.scope == review.scope && shown?.repository != nil
         let offersChange = isCurrent && !snapshot.changeableFiles.isEmpty && !snapshot.isTruncated
-        for button in [stage, discard] { button.visibility = offersChange && review.scope == .unstaged ? .visible : .collapsed }
-        unstage.visibility = offersChange && review.scope == .staged ? .visible : .collapsed
+        for part in [waiting.stage, waiting.discard] {
+            part.view.visibility = offersChange && review.scope == .unstaged ? .visible : .collapsed
+        }
+        waiting.unstage.view.visibility = offersChange && review.scope == .staged ? .visible : .collapsed
         let reason = reading.mutationUnavailableReason
-        for button in [stage, discard, unstage] {
-            button.isEnabled = !isLoading && !isMutating && reason == nil
-            if let reason { try? ToolTipService.setToolTip(button, reason) }
+        for part in [waiting.stage, waiting.discard, waiting.unstage] {
+            part.show(isReady: !isLoading && !isMutating && reason == nil, reason: reason)
         }
         changes.visibility = offersChange && (review.scope == .unstaged || review.scope == .staged) ? .visible : .collapsed
         headerState = (isLoading ? L10n.string("Loading") : shown == nil ? nil : snapshot.countsTitle, false)

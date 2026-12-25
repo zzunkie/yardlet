@@ -132,9 +132,12 @@ final class CodexChangesRow {
         }
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
-        button.isEnabled = change.isVerified
-        let help = change.verifiedURL.map { L10n.string("Open in Files") + "\n" + PathRules.current.path(of: $0) }
-            ?? L10n.string("Path is outside the task workspace")
+        guard change.isVerified, let url = change.verifiedURL else {
+            let waiting = WaitingButton(button)
+            waiting.show(isReady: false, reason: L10n.string("Path is outside the task workspace"))
+            return waiting.view
+        }
+        let help = L10n.string("Open in Files") + "\n" + PathRules.current.path(of: url)
         try? ToolTipService.setToolTip(content, help)
         try? AutomationProperties.setHelpText(button, help)
         return button
