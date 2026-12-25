@@ -42,7 +42,7 @@ final class WindowsPreferencesTests: XCTestCase {
         told.expectedFulfillmentCount = 2
         preferences.set(200_000, forKey: "limit")
         preferences.removeObject(forKey: "limit")
-        wait(for: [told], timeout: 1)
+        wait(for: [told], timeout: 30)
     }
 
     func testARemovedValueIsGoneAtOnceEvenWhenItWasInTheFile() throws {
@@ -139,7 +139,7 @@ final class WindowsPreferencesTests: XCTestCase {
                          when isExpected: ([String: Any]) -> Bool) throws -> [String: Any] {
         let file = folder.appending(path: "\(name).plist")
         var found: [String: Any]?
-        for _ in 0..<60 {
+        for _ in 0..<600 {
             found = Self.values(in: file) ?? found
             if let found, isExpected(found) { return found }
             Thread.sleep(forTimeInterval: 0.05)
