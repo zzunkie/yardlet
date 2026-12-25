@@ -633,6 +633,8 @@ no longer running) or a released token omits duplicate instructions, returns an 
 
 ### MCP Code Mode
 
+The Windows app has neither the setting nor these tools: a Windows task gets its connector tools as with `Off`.
+
 Settings › General › Tasks › MCP Code Mode (`CodeModePreference`) is `Auto` (the default) or `Off`. Where it is on
 for a task, `AgentToolBroker` lists a five-gate structure (`CodeModeToolCatalog`) in place of the task's connector
 tools and gateway tools: `spawn_task` and `show_widget` stay as direct tools (they render in the conversation), and the

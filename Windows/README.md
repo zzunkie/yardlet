@@ -45,8 +45,8 @@ The first line makes the WinUI bindings and is needed again only when `Bindings/
 the app gives its tasks Yardlet's tools. The app is then `NativeHarnessClient.exe` in the folder `swift build
 --show-bin-path` names. A build run from there uses the same data as an installed Yardlet ([where it keeps
 data](../docs/WINDOWS_APP.md#where-it-keeps-data)), so while one of the two is open, starting the other brings the
-open one forward. Another `LOCALAPPDATA` gives a build data of its own, but the harnesses' own folders and
-`%USERPROFILE%\.yardlet` stay shared.
+open one forward. Another `LOCALAPPDATA` gives a build data of its own, but the harnesses' own folders,
+`%USERPROFILE%\.yardlet` and the remote's keys in Credential Manager stay shared.
 
 The Windows layer's tests (`Tests/YardletWindowsTests/`) are a build of their own:
 
@@ -57,8 +57,9 @@ Windows/scripts/place-bootstrapper.ps1 -Binaries (swift build --show-bin-path)
 swift test --skip-build --force-resolved-versions
 ```
 
-`windows-engine.yml` builds the app and runs these tests for every pull request that changes more than documents, and
-`windows-app.yml` makes a release build, opens it, and packs, installs, updates and removes it. The `check-*.ps1`
+`windows-engine.yml` builds the app and runs these tests for every pull request that changes what they are built from,
+not the Mac's layers or documents, and `windows-app.yml` makes a release build, opens it, and packs, installs, updates
+and removes it. The `check-*.ps1`
 scripts are written for a CI runner: most of them open windows, type or change the user's settings, so do not run them
 on a computer in use. An installer comes from `Windows/scripts/pack.ps1 -Binaries <folder> -OutDirectory <folder>`,
 which also needs the .NET SDK ("[Installing and updating the Windows

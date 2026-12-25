@@ -173,11 +173,13 @@ If you pair a phone or another Mac with the remote and it is away from your netw
 through Yardlet's relay at `relay.yardlet.app`, which cannot read them and stores none
 ([relay/README.md](relay/README.md)). The Mac also reaches the same relay at `yardlet-relay-pages.pages.dev`, which
 is often closer, and keeps whichever answers first. Connector sign-ins are kept in the
-macOS Keychain, and connector calls go straight from your Mac to the service. What an agent reads
-through a connector is sent to that agent's provider under your account with it.
+macOS Keychain, on Windows in files sealed for your Windows account, and connector calls go straight from your
+computer to the service. What an agent reads through a connector is sent to that agent's provider under your account
+with it. On Windows, Yardlet's browser is Microsoft's WebView2, whose SmartScreen may send addresses you visit and
+files you download to Microsoft to check them.
 
 The update check, every four hours, asks `yardlet.app` for the appcast with Yardlet's and Sparkle's versions in its user agent and
-sends no system profile; updates download from GitHub Releases. On their side, Yardlet's servers count
+sends no system profile; updates download from GitHub Releases. On Windows the check asks GitHub instead. On their side, Yardlet's servers count
 what reaches them anyway, anonymously: relay connections and pushes, remote sign-ins and registered Macs,
 update checks by Yardlet version and architecture, and downloads through `dl.yardlet.app` by link and
 architecture. The counts hold no IP address, device, account, room or message

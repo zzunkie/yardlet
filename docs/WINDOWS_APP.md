@@ -31,6 +31,7 @@ Windows offers no notifications to a program that runs as administrator, so Yard
 
 ### Installing, updating and removing
 
+Yardlet is built for x64 and uses parts of Windows that came with Windows 10 version 1903.
 `YardletApp-win-Setup.exe` installs for one Windows user into `%LOCALAPPDATA%\YardletApp`, without administrator
 rights. It adds a Start menu shortcut and an entry in Windows' list of installed apps.
 
@@ -64,6 +65,9 @@ itself goes to your default browser, and to Edge or another installed browser wh
 | `%USERPROFILE%\Documents\Yardlet` | The folders of chats without a project, by date |
 | Credential Manager | The remote's keys and the Yardlet account's sign-in, under names that start with `com.zzunkie.yardlet.remote` |
 | `%LOCALAPPDATA%\velopack\velopack_YardletApp.log` | The log of installs, updates and removal |
+
+When Yardlet cannot make sense of one of its files, such as the settings, the drafts or a task's saved conversation, it
+goes on without it (the settings from their copy) and keeps it in the same folder, with `-unreadable-` in its name.
 
 Agents keep their own sign-ins and session histories in their own folders, such as `%USERPROFILE%\.claude` and
 `%USERPROFILE%\.codex`. Yardlet reads them there, and removing Yardlet does not touch them.
@@ -133,5 +137,6 @@ AltGr are never taken as shortcuts.
 - Computer Use, and the iOS simulator and Android panel
 - Keeping tasks working with the lid closed
 - Connectors for the Mac's own calendars, reminders and contacts, and for Xcode
+- Passwords: saved sign-ins, passkeys and one-time codes, and filling them in
 - MCP Code Mode, and **Send now in Antigravity tasks**
 - Suggested next messages in the message box, and Markdown shown styled while it is typed
