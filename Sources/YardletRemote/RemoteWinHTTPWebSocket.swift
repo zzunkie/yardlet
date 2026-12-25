@@ -171,6 +171,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
             context.release()
             return finish(http.describe(GetLastError()))
         }
+        _ = http.setOption(request, WinHTTP.clientCertificate, nil, 0)
         guard http.set(request, WinHTTP.disableFeature, WinHTTP.cookiesRedirectsAndSignIn),
               http.setTimeouts(request, 0, usesProxy ? Int32(min(timeout, 60) * 1_000 / 3) : 0, 0, 0) != 0,
               http.setOption(request, WinHTTP.upgradeToWebSocket, nil, 0) != 0,
@@ -444,6 +445,7 @@ struct WinHTTP: @unchecked Sendable {
     static let asynchronous: DWORD = 0x1000_0000
     static let secure: DWORD = 0x0080_0000
     static let contextValue: DWORD = 45
+    static let clientCertificate: DWORD = 47
     static let disableFeature: DWORD = 63
     static let cookiesRedirectsAndSignIn: DWORD = 0x7
     static let proxysAnswer: DWORD = 104

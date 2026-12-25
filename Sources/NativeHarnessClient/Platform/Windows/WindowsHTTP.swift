@@ -38,6 +38,7 @@ struct WindowsHTTP: @unchecked Sendable {
     private static let secure: DWORD = 0x0080_0000
     private static let disableFeature: DWORD = 63
     private static let cookiesRedirectsAndSignIn: DWORD = 0x7
+    private static let clientCertificate: DWORD = 47
     private static let connectionInfo: DWORD = 93
     private static let statusNumber: DWORD = 19 | 0x2000_0000
     private static let connectionInfoSize = 264
@@ -126,6 +127,7 @@ struct WindowsHTTP: @unchecked Sendable {
             close(request)
             return nil
         }
+        _ = setOption(request, Self.clientCertificate, nil, 0)
         return request
     }
 
