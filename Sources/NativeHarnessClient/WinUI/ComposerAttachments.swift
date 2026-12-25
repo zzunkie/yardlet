@@ -301,7 +301,7 @@ final class ComposerAttachments {
         let words = ComposerParts.label(name, size: 11, weight: 400)
         words.maxWidth = 220
         row.children.append(words)
-        row.children.append(removeButton(size: 16, name: removing, action: remove))
+        row.children.append(removeButton(size: 16, name: removing, of: name, action: remove))
         let chip = Border()
         SidebarStyle.least(24, of: chip)
         chip.padding = Thickness(left: 7, top: 0, right: 3, bottom: 0)
@@ -339,7 +339,7 @@ final class ComposerAttachments {
         tile.width = side
         tile.height = side
         tile.children.append(picture)
-        let button = removeButton(size: 16, color: ComposerParts.white, fill: removeFill, action: remove)
+        let button = removeButton(size: 16, of: name, color: ComposerParts.white, fill: removeFill, action: remove)
         button.horizontalAlignment = .right
         button.verticalAlignment = .top
         button.margin = Thickness(left: 0, top: 3, right: 3, bottom: 0)
@@ -348,7 +348,7 @@ final class ComposerAttachments {
         return tile
     }
 
-    private static func removeButton(size: Double, name: String = L10n.string("Remove attachment"),
+    private static func removeButton(size: Double, name: String = L10n.string("Remove attachment"), of attachment: String,
                                      color: ThemeColor = WindowsTheme.secondaryText, fill: ThemeColor? = nil,
                                      action: @escaping @MainActor () -> Void) -> Button {
         let button = ComposerParts.iconButton(ComposerParts.Glyph.remove, name: name,
@@ -356,6 +356,7 @@ final class ComposerAttachments {
                                               radius: size / 2)
         button.width = size
         button.height = size
+        try? AutomationProperties.setHelpText(button, attachment)
         button.click.addHandler { _, _ in PressOnce.act(action) }
         return button
     }
