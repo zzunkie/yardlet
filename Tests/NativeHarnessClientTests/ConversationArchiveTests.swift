@@ -722,4 +722,429 @@ final class ConversationArchiveTests: XCTestCase {
         XCTAssertEqual(ordered.map(\.itemKey), [e1, e2, e3, e4].map(\.id.uuidString))
         XCTAssertEqual(ordered.map(\.position), [0, 1, 2, 3])
     }
+
+    func testPaginatedLoadItemsAfterPrependMatchesAbsoluteSearchPositions() async throws {
+        let store = SQLiteConversationArchiveStore(databaseURL: makeTempDatabaseURL())
+        let taskID = UUID()
+        try await store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: taskID,
+            harness: HarnessKind.claudeCode.rawValue,
+            enrolledReason: .opened
+        ))
+
+        let base = Date(timeIntervalSince1970: 1_750_850_000)
+        let e1 = TranscriptEntry(id: UUID(), createdAt: base, content: .user(text: "Page zero marker_p0"))
+        let e2 = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(1), content: .assistant(text: "Page one marker_p1", isStreaming: false))
+        let e3 = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(2), content: .user(text: "Page two marker_p2"))
+        let e4 = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(3), content: .assistant(text: "Page three marker_p3", isStreaming: false))
+
+        _ = try await store.syncItems(
+            taskID: taskID,
+            items: ConversationArchiveProjection.records(from: [e3, e4]),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(4)
+        )
+        _ = try await store.syncItems(
+            taskID: taskID,
+            items: ConversationArchiveProjection.records(from: [e1, e2, e3, e4]),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(5)
+        )
+
+        let page1 = try await store.loadItems(for: taskID, limit: 2, afterSequence: nil)
+        XCTAssertEqual(page1.map(\.itemKey), [e1.id.uuidString, e2.id.uuidString])
+        XCTAssertEqual(page1.map(\.position), [0, 1])
+
+        let cursor = try XCTUnwrap(page1.last?.sequence)
+        let page2 = try await store.loadItems(for: taskID, limit: 2, afterSequence: cursor)
+        XCTAssertEqual(page2.map(\.itemKey), [e3.id.uuidString, e4.id.uuidString])
+        XCTAssertEqual(page2.map(\.position), [2, 3])
+
+        let page3 = try await store.loadItems(for: taskID, limit: 2, afterSequence: page2.last?.sequence)
+        XCTAssertTrue(page3.isEmpty)
+
+        let missingCursor = try await store.loadItems(for: taskID, limit: 2, afterSequence: 999_999)
+        XCTAssertTrue(missingCursor.isEmpty)
+
+        for (marker, expectedPosition) in [("marker_p0", 0), ("marker_p1", 1), ("marker_p2", 2), ("marker_p3", 3)] {
+            let hits = try await store.search(ConversationArchiveSearchQuery(query: marker, scope: .task(taskID)))
+            XCTAssertEqual(hits.count, 1)
+            XCTAssertEqual(hits[0].position, expectedPosition)
+        }
+    }
+
+    func testSingleCharMultiTermKindsFilterAndOver400AllowedTasksSearch() async throws {
+        let store = SQLiteConversationArchiveStore(databaseURL: makeTempDatabaseURL())
+        let taskID = UUID()
+        try await store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: taskID,
+            harness: HarnessKind.claudeCode.rawValue,
+            enrolledReason: .started
+        ))
+
+        let base = Date(timeIntervalSince1970: 1_750_900_000)
+        var batch: [ConversationArchiveRecordInput] = []
+        batch.reserveCapacity(1_150)
+
+        let targetUser = TranscriptEntry(id: UUID(), createdAt: base, content: .user(text: "돈을 보냈고 가 와 나 모두 포함"))
+        batch.append(ConversationArchiveProjection.record(from: targetUser))
+
+        for index in 1...1_100 {
+            let entry = TranscriptEntry(
+                id: UUID(),
+                createdAt: base.addingTimeInterval(Double(index)),
+                content: .assistant(text: "돈 관련 일반 답변 #\(index) 가 만 있고 두번째 글자는 없음", isStreaming: false)
+            )
+            batch.append(ConversationArchiveProjection.record(from: entry))
+        }
+
+        _ = try await store.syncItems(
+            taskID: taskID,
+            items: batch,
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(1_200)
+        )
+
+        let filteredKindHits = try await store.search(ConversationArchiveSearchQuery(
+            query: "돈",
+            scope: .task(taskID),
+            limit: 10,
+            kinds: [.userMessage]
+        ))
+        XCTAssertEqual(filteredKindHits.map(\.itemKey), [targetUser.id.uuidString])
+
+        let multiSingleCharHits = try await store.search(ConversationArchiveSearchQuery(
+            query: "가 나",
+            scope: .task(taskID),
+            limit: 10
+        ))
+        XCTAssertEqual(multiSingleCharHits.map(\.itemKey), [targetUser.id.uuidString])
+
+        let emptyKinds = try await store.search(ConversationArchiveSearchQuery(
+            query: "돈",
+            scope: .task(taskID),
+            limit: 10,
+            kinds: []
+        ))
+        XCTAssertTrue(emptyKinds.isEmpty)
+
+        var taskIDs: [UUID] = []
+        taskIDs.reserveCapacity(450)
+        for _ in 0..<450 {
+            taskIDs.append(UUID())
+        }
+        let sortedIDs = taskIDs.sorted { $0.uuidString < $1.uuidString }
+        let lateChunkTask = try XCTUnwrap(sortedIDs.last)
+
+        for (index, id) in sortedIDs.enumerated() {
+            try await store.enrollTask(ConversationArchiveTaskIdentity(
+                taskID: id,
+                harness: HarnessKind.codex.rawValue,
+                enrolledReason: .started
+            ))
+            let ts = id == lateChunkTask
+                ? base.addingTimeInterval(50_000)
+                : base.addingTimeInterval(Double(index))
+            let entry = TranscriptEntry(
+                id: UUID(),
+                createdAt: ts,
+                content: .user(text: "별 \(index)")
+            )
+            _ = try await store.syncItems(
+                taskID: id,
+                items: [ConversationArchiveProjection.record(from: entry)],
+                anchorKey: nil,
+                droppedFromHead: 0,
+                isFullSnapshot: true,
+                timestamp: ts
+            )
+        }
+
+        let across450 = try await store.search(ConversationArchiveSearchQuery(
+            query: "별",
+            scope: .allowedTasks(Set(sortedIDs)),
+            limit: 5
+        ))
+        XCTAssertEqual(across450.count, 5)
+        XCTAssertEqual(across450.first?.taskID, lateChunkTask)
+    }
+
+    func testPureTailTruncationReopenHasNoDuplicateRewindAndSingleEditRevision() async throws {
+        let dbURL = makeTempDatabaseURL()
+        let store = SQLiteConversationArchiveStore(databaseURL: dbURL)
+        let taskID = UUID()
+        try await store.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: taskID,
+            harness: HarnessKind.claudeCode.rawValue,
+            enrolledReason: .started
+        ))
+
+        let base = Date(timeIntervalSince1970: 1_750_950_000)
+        let e1 = TranscriptEntry(id: UUID(), createdAt: base, content: .user(text: "Turn one prompt"))
+        let e2 = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(1), content: .assistant(text: "Turn one reply", isStreaming: false))
+        let e3 = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(2), content: .user(text: "Turn two prompt"))
+        let e4 = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(3), content: .assistant(text: "Turn two reply", isStreaming: false))
+
+        _ = try await store.syncItems(
+            taskID: taskID,
+            items: ConversationArchiveProjection.records(from: [e1, e2, e3, e4]),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(4)
+        )
+
+        let truncationResult = try await store.syncItems(
+            taskID: taskID,
+            items: [],
+            anchorKey: e2.id.uuidString,
+            droppedFromHead: 0,
+            isFullSnapshot: false,
+            timestamp: base.addingTimeInterval(5)
+        )
+        XCTAssertEqual(truncationResult.revisionCount, 1)
+
+        let reopened = SQLiteConversationArchiveStore(databaseURL: dbURL)
+        let resyncAfterReopen = try await reopened.syncItems(
+            taskID: taskID,
+            items: ConversationArchiveProjection.records(from: [e1, e2]),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(6)
+        )
+        XCTAssertEqual(resyncAfterReopen.revisionCount, 0)
+        XCTAssertEqual(resyncAfterReopen.insertedCount, 0)
+
+        let logAfterReopen = try await reopened.loadLog(for: taskID)
+        XCTAssertEqual(logAfterReopen.filter { $0.kind == .revision }.count, 1)
+        XCTAssertEqual(logAfterReopen.filter { $0.itemKey == e3.id.uuidString }.count, 1)
+        XCTAssertEqual(logAfterReopen.filter { $0.itemKey == e4.id.uuidString }.count, 1)
+
+        let editTaskID = UUID()
+        try await reopened.enrollTask(ConversationArchiveTaskIdentity(
+            taskID: editTaskID,
+            harness: HarnessKind.claudeCode.rawValue,
+            enrolledReason: .started
+        ))
+        _ = try await reopened.syncItems(
+            taskID: editTaskID,
+            items: ConversationArchiveProjection.records(from: [e1, e2, e3, e4]),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(10)
+        )
+        try await reopened.recordRevision(
+            taskID: editTaskID,
+            revision: ConversationArchiveRevision(
+                kind: .edit,
+                affectedItemKey: e3.id.uuidString,
+                droppedCount: 2,
+                detail: "Edited message"
+            ),
+            timestamp: base.addingTimeInterval(11),
+            rewoundToKey: e2.id.uuidString
+        )
+        let e3Edited = TranscriptEntry(id: UUID(), createdAt: base.addingTimeInterval(12), content: .user(text: "Turn two edited"))
+        let afterEditSync = try await reopened.syncItems(
+            taskID: editTaskID,
+            items: ConversationArchiveProjection.records(from: [e1, e2, e3Edited]),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(13)
+        )
+        XCTAssertEqual(afterEditSync.revisionCount, 0)
+        XCTAssertEqual(afterEditSync.insertedCount, 1)
+
+        let reopenedEdit = SQLiteConversationArchiveStore(databaseURL: dbURL)
+        let editAfterRestart = try await reopenedEdit.syncItems(
+            taskID: editTaskID,
+            items: ConversationArchiveProjection.records(from: [e1, e2, e3Edited]),
+            anchorKey: nil,
+            droppedFromHead: 0,
+            isFullSnapshot: true,
+            timestamp: base.addingTimeInterval(14)
+        )
+        XCTAssertEqual(editAfterRestart.revisionCount, 0)
+        let editLog = try await reopenedEdit.loadLog(for: editTaskID)
+        let editRevisions = editLog.filter { $0.kind == .revision }
+        XCTAssertEqual(editRevisions.count, 1)
+        XCTAssertEqual(editRevisions[0].payload.revision?.kind, .edit)
+    }
+
+    @MainActor
+    func testStreamingSyncsCoalesceUnenrolledFastPathAndCodexHydration() async throws {
+        final class SpyArchiveStore: ConversationArchiveStore, @unchecked Sendable {
+            let base: SQLiteConversationArchiveStore
+            private let lock = NSLock()
+            private var _enrollProbeCount = 0
+            private var _syncCallCount = 0
+
+            var enrollProbeCount: Int { lock.withLock { _enrollProbeCount } }
+            var syncCallCount: Int { lock.withLock { _syncCallCount } }
+
+            init(base: SQLiteConversationArchiveStore) { self.base = base }
+
+            func enrollTask(_ identity: ConversationArchiveTaskIdentity) async throws {
+                try await base.enrollTask(identity)
+            }
+
+            func isTaskEnrolled(_ taskID: UUID) async throws -> Bool {
+                lock.withLock { _enrollProbeCount += 1 }
+                return try await base.isTaskEnrolled(taskID)
+            }
+
+            func syncItems(
+                taskID: UUID,
+                items: [ConversationArchiveRecordInput],
+                anchorKey: String?,
+                droppedFromHead: Int,
+                isFullSnapshot: Bool,
+                timestamp: Date
+            ) async throws -> ConversationArchiveSyncResult {
+                lock.withLock { _syncCallCount += 1 }
+                return try await base.syncItems(
+                    taskID: taskID,
+                    items: items,
+                    anchorKey: anchorKey,
+                    droppedFromHead: droppedFromHead,
+                    isFullSnapshot: isFullSnapshot,
+                    timestamp: timestamp
+                )
+            }
+
+            func recordRevision(taskID: UUID, revision: ConversationArchiveRevision, timestamp: Date, rewoundToKey: String?) async throws {
+                try await base.recordRevision(taskID: taskID, revision: revision, timestamp: timestamp, rewoundToKey: rewoundToKey)
+            }
+
+            func deleteTask(_ taskID: UUID) async throws { try await base.deleteTask(taskID) }
+            func loadItems(for taskID: UUID, limit: Int?, afterSequence: Int64?) async throws -> [ConversationArchiveItem] {
+                try await base.loadItems(for: taskID, limit: limit, afterSequence: afterSequence)
+            }
+            func loadLog(for taskID: UUID) async throws -> [ConversationArchiveItem] { try await base.loadLog(for: taskID) }
+            func taskMetadata(for taskID: UUID) async throws -> ConversationArchiveTaskMetadata? { try await base.taskMetadata(for: taskID) }
+            func search(_ query: ConversationArchiveSearchQuery) async throws -> [ConversationArchiveSearchHit] { try await base.search(query) }
+            func flush() { base.flush() }
+            func flushed() async { await base.flushed() }
+        }
+
+        let spy = SpyArchiveStore(base: SQLiteConversationArchiveStore(databaseURL: makeTempDatabaseURL()))
+        let coordinator = ConversationArchiveCoordinator(store: spy, streamingDebounce: .milliseconds(250))
+
+        let unenrolledTask = UUID()
+        let entry = TranscriptEntry(content: .user(text: "Unenrolled message"))
+        for _ in 0..<20 {
+            coordinator.syncTranscript([entry], change: nil, for: unenrolledTask, forceCheckPersistedEnrollment: true)
+        }
+        await coordinator.flushed()
+        for _ in 0..<20 {
+            coordinator.syncTranscript([entry], change: nil, for: unenrolledTask, forceCheckPersistedEnrollment: true)
+        }
+        await coordinator.flushed()
+        XCTAssertEqual(spy.enrollProbeCount, 1)
+        XCTAssertEqual(spy.syncCallCount, 0)
+
+        let streamingTask = UUID()
+        coordinator.enroll(ConversationArchiveTaskIdentity(
+            taskID: streamingTask,
+            harness: HarnessKind.claudeCode.rawValue,
+            enrolledReason: .started
+        ))
+        let userEntry = TranscriptEntry(id: UUID(), createdAt: Date(), content: .user(text: "Stream test"))
+        let assistantID = UUID()
+        for step in 1...10 {
+            let assistant = TranscriptEntry(
+                id: assistantID,
+                createdAt: Date(),
+                content: .assistant(text: String(repeating: "a", count: step), isStreaming: true)
+            )
+            coordinator.syncTranscript(
+                [userEntry, assistant],
+                change: TranscriptChange(dropped: 0, kept: step == 1 ? 0 : 1),
+                for: streamingTask
+            )
+        }
+        let settled = TranscriptEntry(
+            id: assistantID,
+            createdAt: Date(),
+            content: .assistant(text: "final settled reply", isStreaming: false)
+        )
+        coordinator.syncTranscript([userEntry, settled], change: TranscriptChange(dropped: 0, kept: 1), for: streamingTask)
+        await coordinator.flushed()
+        XCTAssertEqual(spy.syncCallCount, 1)
+        let archivedStream = try await coordinator.loadItems(for: streamingTask)
+        XCTAssertEqual(archivedStream.count, 2)
+        XCTAssertEqual(archivedStream[1].payload.text, "final settled reply")
+        XCTAssertTrue(archivedStream[1].isFinal)
+
+        let codexTask = UUID()
+        coordinator.enroll(ConversationArchiveTaskIdentity(
+            taskID: codexTask,
+            harness: HarnessKind.codex.rawValue,
+            providerSessionID: "thread-hydrate",
+            enrolledReason: .opened
+        ))
+        let now = Date(timeIntervalSince1970: 1_750_960_000)
+        let turn0User = CodexItemState(
+            id: "u0",
+            lifecycle: .completed,
+            startedAt: now,
+            completedAt: now,
+            content: .userMessage(CodexUserMessageItem(content: [.object(["type": .string("text"), "text": .string("Earlier turn")])], clientID: nil)),
+            raw: .null
+        )
+        let turn1User = CodexItemState(
+            id: "u1",
+            lifecycle: .completed,
+            startedAt: now.addingTimeInterval(10),
+            completedAt: now.addingTimeInterval(10),
+            content: .userMessage(CodexUserMessageItem(content: [.object(["type": .string("text"), "text": .string("Second turn")])], clientID: nil)),
+            raw: .null
+        )
+        let initialCodex = CodexTaskState(thread: CodexThreadState(
+            id: "thread-hydrate",
+            preview: "Earlier turn",
+            status: .idle,
+            turns: [
+                CodexTurnState(id: "t0", status: .completed, startedAt: now, completedAt: now, itemsView: .summary, items: [turn0User], raw: .null),
+                CodexTurnState(id: "t1", status: .completed, startedAt: now.addingTimeInterval(10), completedAt: now.addingTimeInterval(10), itemsView: .full, items: [turn1User], raw: .null)
+            ],
+            raw: .null
+        ))
+        coordinator.syncCodexState(initialCodex, for: codexTask)
+        await coordinator.flushed()
+
+        let hydratedReply = CodexItemState(
+            id: "a0",
+            lifecycle: .completed,
+            startedAt: now.addingTimeInterval(2),
+            completedAt: now.addingTimeInterval(3),
+            content: .agentMessage(CodexAgentMessageItem(text: "Hydrated earlier 외주 answer", phase: .finalAnswer, memoryCitation: nil)),
+            raw: .null
+        )
+        let hydratedCodex = CodexTaskState(thread: CodexThreadState(
+            id: "thread-hydrate",
+            preview: "Earlier turn",
+            status: .idle,
+            turns: [
+                CodexTurnState(id: "t0", status: .completed, startedAt: now, completedAt: now.addingTimeInterval(3), itemsView: .full, items: [turn0User, hydratedReply], raw: .null),
+                CodexTurnState(id: "t1", status: .completed, startedAt: now.addingTimeInterval(10), completedAt: now.addingTimeInterval(10), itemsView: .full, items: [turn1User], raw: .null)
+            ],
+            raw: .null
+        ))
+        coordinator.syncCodexState(hydratedCodex, for: codexTask)
+        await coordinator.flushed()
+
+        let hydratedHits = try await coordinator.search(ConversationArchiveSearchQuery(query: "외주", scope: .task(codexTask)))
+        XCTAssertEqual(hydratedHits.count, 1)
+        XCTAssertTrue(hydratedHits[0].snippet.contains("Hydrated earlier"))
+    }
 }

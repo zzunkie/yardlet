@@ -211,10 +211,10 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         database = handle
         do {
             try executeLocked("""
+                PRAGMA busy_timeout = 5000;
                 PRAGMA journal_mode = WAL;
                 PRAGMA synchronous = NORMAL;
                 PRAGMA foreign_keys = ON;
-                PRAGMA busy_timeout = 5000;
                 """)
             try executeLocked("""
                 CREATE TABLE IF NOT EXISTS archive_tasks (
@@ -328,17 +328,20 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         let itemCount = Int(sqlite3_column_int64(headerStmt, 2))
 
         let itemsStmt = try prepareLocked("""
-            SELECT seq, item_key, version, order_key, is_final, content_hash, kind
+            SELECT seq, item_key, version, order_key, is_final, content_hash, kind, payload_json
             FROM archive_items
             WHERE task_id = ?
-            ORDER BY order_key ASC, seq ASC;
+            ORDER BY seq ASC;
             """)
         defer { sqlite3_finalize(itemsStmt) }
         bindText(taskKey, to: 1, in: itemsStmt)
 
+        let decoder = JSONDecoder()
         var latestByKey: [String: StoredItemMeta] = [:]
         var activeKeys: [String] = []
-        var seenInActive: Set<String> = []
+        var activeKeySet: Set<String> = []
+        var orderByKey: [String: Double] = [:]
+        var maxActiveOrderKey = -Double.greatestFiniteMagnitude
         while try stepRowLocked(itemsStmt) {
             let seq = sqlite3_column_int64(itemsStmt, 0)
             let key = columnText(itemsStmt, 1)
@@ -347,18 +350,55 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             let isFinal = sqlite3_column_int(itemsStmt, 4) != 0
             let hash = columnText(itemsStmt, 5)
             let kind = columnText(itemsStmt, 6)
-            if let existing = latestByKey[key], existing.version > version {
-                continue
+            if latestByKey[key].map({ $0.version <= version }) ?? true {
+                latestByKey[key] = StoredItemMeta(
+                    sequence: seq,
+                    version: version,
+                    orderKey: orderKey,
+                    isFinal: isFinal,
+                    contentHash: hash
+                )
             }
-            latestByKey[key] = StoredItemMeta(
-                sequence: seq,
-                version: version,
-                orderKey: orderKey,
-                isFinal: isFinal,
-                contentHash: hash
-            )
-            if kind != ConversationArchiveItemKind.revision.rawValue, seenInActive.insert(key).inserted {
-                activeKeys.append(key)
+            if kind == ConversationArchiveItemKind.revision.rawValue {
+                let payloadText = columnText(itemsStmt, 7)
+                if let payload = try? decoder.decode(ConversationArchivePayload.self, from: Data(payloadText.utf8)),
+                   let revision = payload.revision {
+                    if let target = revision.rewoundToKey {
+                        if target.isEmpty {
+                            activeKeys.removeAll()
+                            activeKeySet.removeAll()
+                            maxActiveOrderKey = -Double.greatestFiniteMagnitude
+                        } else if let idx = activeKeys.lastIndex(of: target) {
+                            for dropped in activeKeys[(idx + 1)...] { activeKeySet.remove(dropped) }
+                            activeKeys.removeSubrange((idx + 1)...)
+                            maxActiveOrderKey = activeKeys.last.flatMap { orderByKey[$0] } ?? -Double.greatestFiniteMagnitude
+                        }
+                    } else if revision.kind == .rewind || revision.kind == .truncation {
+                        if let affected = revision.affectedItemKey,
+                           let idx = activeKeys.lastIndex(of: affected) {
+                            for dropped in activeKeys[(idx + 1)...] { activeKeySet.remove(dropped) }
+                            activeKeys.removeSubrange((idx + 1)...)
+                            maxActiveOrderKey = activeKeys.last.flatMap { orderByKey[$0] } ?? -Double.greatestFiniteMagnitude
+                        } else {
+                            activeKeys.removeAll()
+                            activeKeySet.removeAll()
+                            maxActiveOrderKey = -Double.greatestFiniteMagnitude
+                        }
+                    }
+                }
+            } else {
+                orderByKey[key] = orderKey
+                if activeKeySet.insert(key).inserted {
+                    if activeKeys.isEmpty || orderKey >= maxActiveOrderKey {
+                        activeKeys.append(key)
+                        maxActiveOrderKey = orderKey
+                    } else if let insertAt = activeKeys.firstIndex(where: { (orderByKey[$0] ?? .greatestFiniteMagnitude) > orderKey }) {
+                        activeKeys.insert(key, at: insertAt)
+                    } else {
+                        activeKeys.append(key)
+                        maxActiveOrderKey = orderKey
+                    }
+                }
             }
         }
 
@@ -385,7 +425,8 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         guard var state = try loadTaskStateLocked(taskID), state.enrolled else {
             return ConversationArchiveSyncResult(insertedCount: 0, updatedInFlightCount: 0, revisionCount: 0, skippedUnchangedCount: 0)
         }
-        guard !items.isEmpty else {
+        let isPureTailTruncationCheck = items.isEmpty && !isFullSnapshot && anchorKey != nil
+        guard !items.isEmpty || isPureTailTruncationCheck else {
             return ConversationArchiveSyncResult(insertedCount: 0, updatedInFlightCount: 0, revisionCount: 0, skippedUnchangedCount: 0)
         }
 
@@ -518,11 +559,12 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                 if !missingFinalized.isEmpty {
                     let prevSeq = tailDroppedKeys.last.flatMap { state.latestByKey[$0]?.sequence }
                     try appendRevisionRow(ConversationArchiveRevision(
-                        kind: .rewind,
+                        kind: items.isEmpty ? .truncation : .rewind,
                         affectedItemKey: anchorKey,
                         previousSequence: prevSeq,
                         droppedCount: missingFinalized.count,
-                        detail: "Conversation rewound"
+                        detail: items.isEmpty ? "Conversation truncated" : "Conversation rewound",
+                        rewoundToKey: anchorKey
                     ))
                     state.activeKeys.removeSubrange((anchorPos + 1)...)
                 }
@@ -539,7 +581,8 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                             affectedItemKey: boundaryKey,
                             previousSequence: prevSeq,
                             droppedCount: missingFinalized.count,
-                            detail: items.count < state.activeKeys.count ? "Conversation truncated" : "Conversation rewound"
+                            detail: items.count < state.activeKeys.count ? "Conversation truncated" : "Conversation rewound",
+                            rewoundToKey: boundaryKey
                         ))
                         state.activeKeys.removeSubrange((lastKeptActiveIdx + 1)...)
                     }
@@ -552,7 +595,8 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                             affectedItemKey: state.activeKeys.first,
                             previousSequence: prevSeq,
                             droppedCount: allFinalized.count,
-                            detail: items.isEmpty ? "Conversation truncated" : "Conversation rewound"
+                            detail: items.isEmpty ? "Conversation truncated" : "Conversation rewound",
+                            rewoundToKey: ""
                         ))
                         state.activeKeys.removeAll()
                     }
@@ -746,8 +790,16 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         guard var state = try loadTaskStateLocked(taskID), state.enrolled else { return }
         let taskKey = taskID.uuidString
         let revKey = "revision:\(UUID().uuidString)"
-        let detailText = revision.detail ?? revision.kind.rawValue
-        let payload = ConversationArchivePayload(text: detailText, revision: revision)
+        let storedRevision = ConversationArchiveRevision(
+            kind: revision.kind,
+            affectedItemKey: revision.affectedItemKey,
+            previousSequence: revision.previousSequence,
+            droppedCount: revision.droppedCount,
+            detail: revision.detail,
+            rewoundToKey: revision.rewoundToKey ?? rewoundToKey
+        )
+        let detailText = storedRevision.detail ?? storedRevision.kind.rawValue
+        let payload = ConversationArchivePayload(text: detailText, revision: storedRevision)
         let input = ConversationArchiveRecordInput(
             itemKey: revKey,
             kind: .revision,
@@ -881,13 +933,57 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
     ) throws -> [ConversationArchiveItem] {
         try ensureOpenLocked()
         let taskKey = taskID.uuidString
+
+        var cursorOrderKey: Double?
+        var startingPosition = 0
+        if let afterSequence {
+            if orderedByLog {
+                let countStmt = try prepareLocked("""
+                    SELECT COUNT(*) FROM archive_items WHERE task_id = ? AND seq <= ?;
+                    """)
+                defer { sqlite3_finalize(countStmt) }
+                bindText(taskKey, to: 1, in: countStmt)
+                sqlite3_bind_int64(countStmt, 2, afterSequence)
+                if try stepRowLocked(countStmt) {
+                    startingPosition = Int(sqlite3_column_int64(countStmt, 0))
+                }
+            } else {
+                let cursorStmt = try prepareLocked("""
+                    SELECT order_key FROM archive_items WHERE task_id = ? AND seq = ? LIMIT 1;
+                    """)
+                defer { sqlite3_finalize(cursorStmt) }
+                bindText(taskKey, to: 1, in: cursorStmt)
+                sqlite3_bind_int64(cursorStmt, 2, afterSequence)
+                guard try stepRowLocked(cursorStmt) else { return [] }
+                let resolvedOrderKey = sqlite3_column_double(cursorStmt, 0)
+                cursorOrderKey = resolvedOrderKey
+
+                let countStmt = try prepareLocked("""
+                    SELECT COUNT(*) FROM archive_items
+                    WHERE task_id = ? AND (order_key < ? OR (order_key = ? AND seq <= ?));
+                    """)
+                defer { sqlite3_finalize(countStmt) }
+                bindText(taskKey, to: 1, in: countStmt)
+                sqlite3_bind_double(countStmt, 2, resolvedOrderKey)
+                sqlite3_bind_double(countStmt, 3, resolvedOrderKey)
+                sqlite3_bind_int64(countStmt, 4, afterSequence)
+                if try stepRowLocked(countStmt) {
+                    startingPosition = Int(sqlite3_column_int64(countStmt, 0))
+                }
+            }
+        }
+
         var sql = """
             SELECT seq, item_key, version, order_key, kind, timestamp, is_final, payload_json
             FROM archive_items
             WHERE task_id = ?
             """
         if afterSequence != nil {
-            sql += " AND seq > ?"
+            if orderedByLog {
+                sql += " AND seq > ?"
+            } else {
+                sql += " AND (order_key > ? OR (order_key = ? AND seq > ?))"
+            }
         }
         sql += orderedByLog ? " ORDER BY seq ASC" : " ORDER BY order_key ASC, seq ASC"
         if limit != nil {
@@ -901,8 +997,17 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         bindText(taskKey, to: bindIndex, in: statement)
         bindIndex += 1
         if let afterSequence {
-            sqlite3_bind_int64(statement, bindIndex, afterSequence)
-            bindIndex += 1
+            if orderedByLog {
+                sqlite3_bind_int64(statement, bindIndex, afterSequence)
+                bindIndex += 1
+            } else if let cursorOrderKey {
+                sqlite3_bind_double(statement, bindIndex, cursorOrderKey)
+                bindIndex += 1
+                sqlite3_bind_double(statement, bindIndex, cursorOrderKey)
+                bindIndex += 1
+                sqlite3_bind_int64(statement, bindIndex, afterSequence)
+                bindIndex += 1
+            }
         }
         if let limit {
             sqlite3_bind_int64(statement, bindIndex, Int64(max(0, limit)))
@@ -910,7 +1015,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
 
         let decoder = JSONDecoder()
         var items: [ConversationArchiveItem] = []
-        var position = 0
+        var position = startingPosition
         while try stepRowLocked(statement) {
             let seq = sqlite3_column_int64(statement, 0)
             let itemKey = columnText(statement, 1)
@@ -973,6 +1078,7 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
         let terms = ConversationArchiveSearchTokenizer.terms(in: normalizedQuery)
         let allowedIDs = query.scope.taskIDs
         guard !terms.isEmpty, !allowedIDs.isEmpty else { return [] }
+        if let kinds = query.kinds, kinds.isEmpty { return [] }
 
         try ensureOpenLocked()
         let allowedStrings = allowedIDs.map(\.uuidString)
@@ -1032,11 +1138,12 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                 beforeSeq = smallest
             }
         } else {
+            let perChunkLimit = max(query.limit * 4, 200)
             let rows = try scanSingleCharacterCandidatesLocked(
                 taskIDs: allowedStrings,
-                needle: terms[0],
+                terms: terms,
                 kinds: query.kinds,
-                limit: max(query.limit * 10, 1_000)
+                perChunkLimit: perChunkLimit
             )
             for row in rows where seenSeqs.insert(row.seq).inserted {
                 let check = ConversationArchiveSearchTokenizer.matches(
@@ -1184,6 +1291,12 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
 
     private func fetchSearchRowsLocked(sequences: [Int64], kinds: Set<ConversationArchiveItemKind>?) throws -> [RawSearchRow] {
         var rows: [RawSearchRow] = []
+        let sortedKinds = kinds.map { $0.map(\.rawValue).sorted() }
+        let kindClause: String = if let sortedKinds, !sortedKinds.isEmpty {
+            " AND kind IN (\(Array(repeating: "?", count: sortedKinds.count).joined(separator: ",")))"
+        } else {
+            ""
+        }
         var offset = 0
         while offset < sequences.count {
             let end = min(offset + Self.taskIDChunkSize, sequences.count)
@@ -1192,12 +1305,20 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
             let sql = """
                 SELECT seq, task_id, item_key, version, order_key, kind, timestamp, searchable_text, searchable_norm
                 FROM archive_items
-                WHERE seq IN (\(placeholders));
+                WHERE seq IN (\(placeholders))\(kindClause);
                 """
             let statement = try prepareLocked(sql)
             defer { sqlite3_finalize(statement) }
-            for (idx, seq) in chunk.enumerated() {
-                sqlite3_bind_int64(statement, Int32(idx + 1), seq)
+            var bindIndex: Int32 = 1
+            for seq in chunk {
+                sqlite3_bind_int64(statement, bindIndex, seq)
+                bindIndex += 1
+            }
+            if let sortedKinds {
+                for kindRaw in sortedKinds {
+                    bindText(kindRaw, to: bindIndex, in: statement)
+                    bindIndex += 1
+                }
             }
             while try stepRowLocked(statement) {
                 guard let row = decodeRawSearchRow(statement, kinds: kinds) else { continue }
@@ -1210,27 +1331,37 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
 
     private func scanSingleCharacterCandidatesLocked(
         taskIDs: [String],
-        needle: String,
+        terms: [String],
         kinds: Set<ConversationArchiveItemKind>?,
-        limit: Int
+        perChunkLimit: Int
     ) throws -> [RawSearchRow] {
         var rows: [RawSearchRow] = []
-        let escaped = needle
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "%", with: "\\%")
-            .replacingOccurrences(of: "_", with: "\\_")
-        let pattern = "%\(escaped)%"
+        let patterns = terms.map { term in
+            let escaped = term
+                .replacingOccurrences(of: "\\", with: "\\\\")
+                .replacingOccurrences(of: "%", with: "\\%")
+                .replacingOccurrences(of: "_", with: "\\_")
+            return "%\(escaped)%"
+        }
+        let likeClauses = Array(repeating: "searchable_norm LIKE ? ESCAPE '\\'", count: patterns.count)
+            .joined(separator: " AND ")
+        let sortedKinds = kinds.map { $0.map(\.rawValue).sorted() }
+        let kindClause: String = if let sortedKinds, !sortedKinds.isEmpty {
+            " AND kind IN (\(Array(repeating: "?", count: sortedKinds.count).joined(separator: ",")))"
+        } else {
+            ""
+        }
 
         var offset = 0
-        while offset < taskIDs.count && rows.count < limit {
+        while offset < taskIDs.count {
             let end = min(offset + Self.taskIDChunkSize, taskIDs.count)
             let chunk = Array(taskIDs[offset..<end])
             let placeholders = Array(repeating: "?", count: chunk.count).joined(separator: ",")
             let sql = """
                 SELECT seq, task_id, item_key, version, order_key, kind, timestamp, searchable_text, searchable_norm
                 FROM archive_items
-                WHERE task_id IN (\(placeholders)) AND searchable_norm LIKE ? ESCAPE '\\'
-                ORDER BY seq DESC
+                WHERE task_id IN (\(placeholders))\(kindClause) AND \(likeClauses)
+                ORDER BY timestamp DESC, seq DESC
                 LIMIT ?;
                 """
             let statement = try prepareLocked(sql)
@@ -1240,9 +1371,17 @@ final class SQLiteConversationArchiveStore: ConversationArchiveStore, @unchecked
                 bindText(id, to: bindIndex, in: statement)
                 bindIndex += 1
             }
-            bindText(pattern, to: bindIndex, in: statement)
-            bindIndex += 1
-            sqlite3_bind_int64(statement, bindIndex, Int64(limit - rows.count))
+            if let sortedKinds {
+                for kindRaw in sortedKinds {
+                    bindText(kindRaw, to: bindIndex, in: statement)
+                    bindIndex += 1
+                }
+            }
+            for pattern in patterns {
+                bindText(pattern, to: bindIndex, in: statement)
+                bindIndex += 1
+            }
+            sqlite3_bind_int64(statement, bindIndex, Int64(perChunkLimit))
             while try stepRowLocked(statement) {
                 guard let row = decodeRawSearchRow(statement, kinds: kinds) else { continue }
                 rows.append(row)

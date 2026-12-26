@@ -113,19 +113,22 @@ struct ConversationArchiveRevision: Codable, Equatable, Hashable, Sendable {
     let previousSequence: Int64?
     let droppedCount: Int?
     let detail: String?
+    let rewoundToKey: String?
 
     init(
         kind: ConversationArchiveRevisionKind,
         affectedItemKey: String? = nil,
         previousSequence: Int64? = nil,
         droppedCount: Int? = nil,
-        detail: String? = nil
+        detail: String? = nil,
+        rewoundToKey: String? = nil
     ) {
         self.kind = kind
         self.affectedItemKey = affectedItemKey
         self.previousSequence = previousSequence
         self.droppedCount = droppedCount
         self.detail = detail
+        self.rewoundToKey = rewoundToKey
     }
 }
 

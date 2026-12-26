@@ -7131,7 +7131,7 @@ final class AppModel {
         }
     }
 
-    private func publishTranscript(for sessionID: UUID) {
+    private func publishTranscript(for sessionID: UUID, archivesChange: Bool = true) {
 #if DEBUG
         let eventStart = EventCostLog.start()
         defer { EventCostLog.record(.transcriptPublication, since: eventStart) }
@@ -7158,7 +7158,9 @@ final class AppModel {
         }
         guard !store.isTemporary(sessionID) else { return }
         transcriptSnapshots.scheduleSave(entries, for: sessionID)
-        syncTranscriptToArchive(entries, change: takenChange, for: sessionID)
+        if archivesChange {
+            syncTranscriptToArchive(entries, change: takenChange, for: sessionID)
+        }
     }
 
     func conversationSearch() -> ConversationSearchMemo {
@@ -7880,7 +7882,7 @@ extension AppModel {
                         setProviderSessionID: true, inheritedContext: context, setInheritedContext: true)
                     await detachRuntime(of: session.id, reason: .conversationEdit)?.value
                     transcriptBuilders[session.id] = TranscriptBuilder(entries: point.precedingEntries)
-                    publishTranscript(for: session.id)
+                    publishTranscript(for: session.id, archivesChange: false)
                     edit.preparedProviderSessionID = newID
                     guard let fresh = store.sessions.first(where: { $0.id == session.id }) else { return }
                     session = fresh
