@@ -12,6 +12,15 @@ final class WindowsLocaleTests: XCTestCase {
         XCTAssertEqual(WindowsLocale.identifier(computer: "de-DE", shown: nil), "de-DE")
     }
 
+    func testSimplifiedChineseIsKeptOnATraditionalChineseComputer() {
+        XCTAssertEqual(WindowsLocale.identifier(computer: "zh-TW", shown: "zh-Hans"), "zh-Hans-TW")
+        XCTAssertEqual(WindowsLocale.identifier(computer: "zh-HK", shown: "zh-hans"), "zh-hans-HK")
+        XCTAssertEqual(WindowsLocale.identifier(computer: "zh-CN", shown: "zh-Hans"), "zh-CN")
+        XCTAssertEqual(WindowsLocale.identifier(computer: "zh-SG", shown: "zh-Hans"), "zh-SG")
+        XCTAssertEqual(WindowsLocale.identifier(computer: "zh-TW", shown: "ko"), "ko-TW")
+        XCTAssertEqual(WindowsLocale.identifier(computer: "en-GB", shown: "en"), "en-GB")
+    }
+
     func testAClockChosenInWindowsIsKept() {
         func identifier(_ computer: String, _ shortTime: String, shown: String? = nil) -> String {
             WindowsLocale.identifier(computer: computer, shown: shown, shortTime: shortTime)
