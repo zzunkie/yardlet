@@ -188,6 +188,10 @@ enum MarkdownReviewDiff {
     }
 
     static func blocks(_ source: String) -> [String] {
+        TranscriptNesting.read(source, plain: [source]) { parsedBlocks(source) }
+    }
+
+    private static func parsedBlocks(_ source: String) -> [String] {
         let document = Document(parsing: source, options: [.disableSmartOpts])
         let lines = source.split(omittingEmptySubsequences: false) { $0 == "\r" || $0 == "\n" || $0 == "\r\n" }
         func text(_ range: SourceRange?) -> String? {

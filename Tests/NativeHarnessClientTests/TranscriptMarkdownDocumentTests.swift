@@ -28,6 +28,36 @@ final class TranscriptMarkdownDocumentTests: XCTestCase {
         ])
     }
 
+    func testTextThatNestsVeryDeeplyIsReadOnASmallStackToo() async {
+        let quotes = String(repeating: ">", count: 3_000) + " x"
+        let lists = String(repeating: "- ", count: 2_000) + "x"
+        let emphasis = String(repeating: "*a ", count: 3_000) + String(repeating: "b* ", count: 3_000)
+        let endless = String(repeating: ">", count: 200_000)
+        let read = await Task.detached {
+            [quotes, lists, emphasis, endless].map { TranscriptMarkdownDocument($0).blocks.count }
+        }.value
+        XCTAssertEqual(read, [1, 1, 1, 1])
+        let line = await Task.detached { TranscriptInlineContent(line: emphasis).plainText }.value
+        XCTAssertTrue(line.hasPrefix("a a a"))
+        XCTAssertEqual(TranscriptMarkdownDocument(endless).blocks, [.paragraph(TranscriptInlineContent(plainText: endless))])
+    }
+
+    func testTheDepthOfOrdinaryTextStaysSmall() {
+        let text = """
+        # Title
+
+        1. One
+           - Two **words** and `code_with_names`
+        > > Quoted
+        ----------------------------------------------------------------------------------------------------------------
+        """
+        XCTAssertLessThan(TranscriptNesting.depth(of: text).blocks, 5)
+        XCTAssertLessThan(TranscriptNesting.depth(of: text).inlines, 5)
+        XCTAssertGreaterThanOrEqual(TranscriptNesting.depth(of: "> - 1. > x").blocks, 4)
+        XCTAssertEqual(TranscriptNesting.depth(of: "**a**\r\n\r\n**b**").inlines, 2)
+        XCTAssertEqual(TranscriptNesting.depth(of: "").blocks, 0)
+    }
+
     func testEmphasisBesidePunctuationClosesAndOpensNextToCJKWords() throws {
         func styled(_ source: String) throws -> (text: String, strong: [String], struck: [String], code: [String]) {
             guard case let .paragraph(content)? = TranscriptMarkdownDocument(source).blocks.first else {
