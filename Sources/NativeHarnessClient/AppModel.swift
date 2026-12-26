@@ -6345,22 +6345,42 @@ final class AppModel {
                 }
                 try await configurable.setSessionForkSource(pendingSource, for: session.id)
             }
-            if session.harness == .claudeCode, session.inheritedContext?.nativeForkSource == nil,
-               let origin = session.inheritedContext?.nativeConversationOrigin,
-               origin.connection == session.connection, origin.environmentScope == session.environmentScope,
-               origin.workspaceURL == session.workspaceURL, let plannedID = session.providerSessionID,
-               plannedID != origin.providerSessionID {
-                guard let configurable = adapter as? any HarnessNewSessionConfiguring else {
-                    throw HarnessAdapterError.capabilityUnavailable("New native session preparation is unavailable")
+            if session.harness == .claudeCode, session.inheritedContext?.nativeForkSource == nil {
+                if let origin = session.inheritedContext?.nativeConversationOrigin,
+                   origin.connection == session.connection, origin.environmentScope == session.environmentScope,
+                   origin.workspaceURL == session.workspaceURL, let plannedID = session.providerSessionID,
+                   plannedID != origin.providerSessionID {
+                    guard let configurable = adapter as? any HarnessNewSessionConfiguring else {
+                        throw HarnessAdapterError.capabilityUnavailable("New native session preparation is unavailable")
+                    }
+                    let reader = claudeSessionReader(for: session)
+                    let exists = try await Task.detached(priority: .utility) {
+                        try reader.hasSavedTranscript(sessionID: plannedID)
+                    }.value
+                    guard matchingSession(session) != nil else {
+                        throw HarnessAdapterError.invalidProviderEvent("Task changed during native session preparation")
+                    }
+                    try await configurable.setNewSessionID(exists ? nil : plannedID, for: session.id)
+                } else if resumesExistingSession, let providerSessionID = session.providerSessionID,
+                          let configurable = adapter as? any HarnessNewSessionConfiguring {
+                    let startsFresh: Bool
+                    if store.isTemporary(session.id) {
+                        startsFresh = UUID(uuidString: providerSessionID) != nil
+                    } else if UUID(uuidString: providerSessionID) != nil, !hasPriorClaudeConversation(for: session) {
+                        let reader = claudeSessionReader(for: session)
+                        let workspaceURL = session.workspaceURL
+                        let state = await Task.detached(priority: .utility) {
+                            reader.transcriptFileState(sessionID: providerSessionID, workspaceURL: workspaceURL)
+                        }.value
+                        guard matchingSession(session) != nil else {
+                            throw HarnessAdapterError.invalidProviderEvent("Task changed during native session preparation")
+                        }
+                        startsFresh = state == .absent
+                    } else {
+                        startsFresh = false
+                    }
+                    try await configurable.setNewSessionID(startsFresh ? providerSessionID : nil, for: session.id)
                 }
-                let reader = claudeSessionReader(for: session)
-                let exists = try await Task.detached(priority: .utility) {
-                    try reader.readSession(sessionID: plannedID) != nil
-                }.value
-                guard matchingSession(session) != nil else {
-                    throw HarnessAdapterError.invalidProviderEvent("Task changed during native session preparation")
-                }
-                try await configurable.setNewSessionID(exists ? nil : plannedID, for: session.id)
             }
             let withoutSuggestions = session.harness == .claudeCode && !asksForSuggestionsAtLaunch(session.id)
             if let launchConfigurable = adapter as? any HarnessLaunchOptionConfiguring {
@@ -6383,12 +6403,37 @@ final class AppModel {
                     let codex = adapter as? CodexAdapter ?? (adapter as? YHPCodexCompatibilityAdapter)?.codexAdapter
                     await codex?.resumeTransferredThread(for: session.id)
                 }
-                handle = try await adapter.resumeSession(
-                    providerSessionID: providerSessionID,
-                    localSessionID: session.id,
-                    workspaceURL: session.workspaceURL
-                )
+                do {
+                    handle = try await adapter.resumeSession(
+                        providerSessionID: providerSessionID,
+                        localSessionID: session.id,
+                        workspaceURL: session.workspaceURL
+                    )
+                } catch where session.harness == .claudeCode
+                    && session.inheritedContext?.nativeForkSource == nil
+                    && session.inheritedContext?.nativeConversationOrigin == nil
+                    && ClaudeSessionNotFound.explains(error)
+                    && (store.isTemporary(session.id) || !hasPriorClaudeConversation(for: session)) {
+                    guard matchingSession(session) != nil else {
+                        throw HarnessAdapterError.invalidProviderEvent(
+                            L10n.string("Task was deleted during harness attach")
+                        )
+                    }
+                    if let configurable = adapter as? any HarnessNewSessionConfiguring {
+                        try await configurable.setNewSessionID(nil, for: session.id)
+                    }
+                    handle = try await adapter.createSession(
+                        CreateHarnessSessionRequest(
+                            localSessionID: session.id,
+                            workspaceURL: session.workspaceURL,
+                            initialPrompt: nil
+                        )
+                    )
+                }
             } else {
+                if session.harness == .claudeCode, let configurable = adapter as? any HarnessNewSessionConfiguring {
+                    try await configurable.setNewSessionID(nil, for: session.id)
+                }
                 handle = try await adapter.createSession(
                     CreateHarnessSessionRequest(
                         localSessionID: session.id,
@@ -6531,6 +6576,25 @@ final class AppModel {
                 await registry.invalidate(adapter)
             }
             throw error
+        }
+    }
+
+    private func hasPriorClaudeConversation(for session: SessionRecord) -> Bool {
+        if session.inheritedContext?.isDelivered == false,
+           session.inheritedContext?.nativeForkSource == nil,
+           session.inheritedContext?.nativeConversationOrigin == nil {
+            return false
+        }
+        if session.titleOrigin == .provider || session.completionState == .completed
+            || !session.idleCompactions.isEmpty {
+            return true
+        }
+        let entries = transcriptBuilders[session.id]?.entries ?? transcriptBySessionID[session.id] ?? []
+        return entries.contains { entry in
+            switch entry.content {
+            case .user, .error, .usageLimit: false
+            case .assistant, .reasoning, .activity, .permission, .plan, .compaction: true
+            }
         }
     }
 

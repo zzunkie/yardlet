@@ -346,6 +346,22 @@ use stable native UUIDs, and the reading anchor moves only on a unique content m
 preserved, and on failure the cache and ID stay. There is no automatic import, session move or model input, and no copy
 of credentials or homes.
 
+Claude Code creates a conversation's JSONL file only when a turn is written, not on `initialize`, and never creates one
+for a temporary (`--no-session-persistence`) session. When a detached Claude task with a stored provider ID attaches again
+without a native fork source:
+
+- A temporary session starts with `--session-id` and `--no-session-persistence` rather than `--resume`.
+- A task with no prior persisted conversation (no assistant, reasoning, activity, permission, plan or compaction entries
+  in its transcript, no provider title, no completed turn and no idle compactions) checks whether `<id>.jsonl` exists in
+  the task's Claude `projects` folder (`ClaudeSubagentTranscriptReader.transcriptFileState`). Only when the file is
+  positively absent does Yardlet prepare `--session-id` with that same ID; any existing file, link, FIFO or unreadable
+  scan keeps `--resume`.
+- If `--resume` still exits with `No conversation found with session ID` (or `startup_failure_reason`
+  `resume_target_not_found`, as when an aborted first turn left an empty file), `ClaudeAdapter` reports
+  `ClaudeSessionNotFound`. A task with no prior persisted conversation (and no `nativeConversationOrigin` edit binding)
+  recovers by starting a fresh Claude session; a task that previously had a conversation keeps its transcript and draft
+  and shows the error instead of starting a blank session.
+
 A conversation Claude Code ran in its experimental Code Mode (`CLAUDE_CODE_EXPERIMENTAL_CODE_MODE`) reads the same way.
 Each script is a `REPL` call, which reads as its code. Each call the script made follows it as a record of its own,
 which CLI 2.1.327 saves with an empty result and with what the call returned in its typed result (`toolUseResult`);

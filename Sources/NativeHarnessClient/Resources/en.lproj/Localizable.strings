@@ -5015,3 +5015,4 @@
 "Review this plan on the PC." = "Review this plan on the PC.";
 "Only on the PC: %@" = "Only on the PC: %@";
 "Turn off “Hide keys and tokens” on the PC itself." = "Turn off “Hide keys and tokens” on the PC itself.";
+"Claude Code could not find this saved conversation, so it cannot continue here. Start a new task to continue." = "Claude Code could not find this saved conversation, so it cannot continue here. Start a new task to continue.";
