@@ -1890,6 +1890,7 @@ final class AppModelTests: XCTestCase {
         XCTAssertEqual(detachedResumeCount, 0)
 
         await detachedModel.delete(restored)
+        detachedModel.transcriptSnapshots.flush()
         XCTAssertTrue(transcriptRepository.load(for: restored.id).isEmpty)
         await detachedModel.shutdown()
     }

@@ -123,12 +123,6 @@ final class TranscriptSnapshotWriter {
     func remove(for sessionID: UUID) {
         cancelPending(for: sessionID)
         let repository = repository
-        queue.sync { repository.base.remove(for: sessionID) }
-    }
-
-    func removeSoon(for sessionID: UUID) {
-        cancelPending(for: sessionID)
-        let repository = repository
         queue.async { repository.base.remove(for: sessionID) }
     }
 

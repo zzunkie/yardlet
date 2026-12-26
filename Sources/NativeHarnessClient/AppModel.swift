@@ -5555,7 +5555,7 @@ final class AppModel {
                 .mapValues { CodexTranscriptSnapshotProjection.entries(from: $0) }
         }.value
         for (id, entries) in codexSnapshots {
-            if entries.isEmpty { transcriptSnapshots.removeSoon(for: id) } else { transcriptSnapshots.saveSoon(entries, for: id) }
+            if entries.isEmpty { transcriptSnapshots.remove(for: id) } else { transcriptSnapshots.saveSoon(entries, for: id) }
         }
         await transcriptSnapshots.flushed()
 
