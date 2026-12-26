@@ -57,6 +57,7 @@ final class FeedbackDialog {
 
     private func show(in owner: FrameworkElement) {
         dialog.place(over: owner.xamlRoot)
+        editor.width = ContentDialog.width(Self.width, over: owner.xamlRoot)
         dialog.primaryButtonClick.addHandler { [weak self] _, args in self?.primaryPressed(args) }
         dialog.closing.addHandler { [weak self] _, args in
             if self?.mayClose() == false { args?.cancel = true }
@@ -72,7 +73,6 @@ final class FeedbackDialog {
     }
 
     private func makeEditor() {
-        editor.width = Self.width
         editor.spacing = 8
         let question = L10n.string("Where did you get stuck, or what bothered you?")
         note.placeholderText = question
@@ -207,7 +207,7 @@ final class FeedbackDialog {
         }
         showsEditor = false
         let line = form.state == .sent ? Self.sentLine(words) : ConversationStyle.text(words)
-        line.width = Self.width
+        line.width = editor.width
         dialog.content = line
     }
 

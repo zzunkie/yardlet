@@ -23,6 +23,7 @@ enum CalendarParts {
     }
 
     static let sideWidth: Double = 280
+    static let quietCheck = ThemeColor(light: .gray(1), dark: .gray(1))
     static let nowLine = ThemeColor(light: .rgb(1.00, 0.23, 0.19), dark: .rgb(1.00, 0.27, 0.23))
 
     static func color(_ hex: String?) -> ThemeRGB {

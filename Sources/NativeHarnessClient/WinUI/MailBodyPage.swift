@@ -13,7 +13,8 @@ final class MailBodyPage {
 
     private static let shortest = 40.0
     private static let tallest = 40_000.0
-    private static let ink = ThemeColor(light: .ink(0.85), dark: .ink(0.85))
+    static let paper = ThemeColor(light: .gray(1), dark: .gray(1))
+    static let ink = ThemeColor(light: .ink(0.85), dark: .ink(0.85))
 
     let view = Border()
     fileprivate let doors: Doors
@@ -28,7 +29,7 @@ final class MailBodyPage {
         self.html = html
         self.text = text
         self.doors = doors
-        view.background = ComposerParts.white.brush
+        view.background = Self.paper.brush
         view.cornerRadius = ConversationStyle.corners(6)
         view.padding = Thickness(left: 12, top: 10, right: 12, bottom: 10)
         slot.height = Self.shortest

@@ -36,14 +36,13 @@ final class SplitPaneFrame {
     private var shownHeading: FrameworkElement?
     private var headingButtons: @MainActor () -> [FrameworkElement] = { [] }
     private static let washFill = ThemeColor(light: .ink(0.018), dark: .paper(0.015))
-    private static let height: Double = 36
     private static let closeSize: Double = 18
     private static let inset: Double = 8
 
     var titleEdge: SplitTitleRow.Edge? {
         didSet {
             guard titleEdge != oldValue else { return }
-            barRow.height = SidebarStyle.pixels(titleEdge == nil ? Self.height : WindowChrome.titleBarHeight)
+            fitBar()
             header.isBelowTabs = titleEdge == nil
             header.isCompact = titleEdge == nil
             bar.margin = Thickness(left: titleEdge?.leading ?? 0, top: 0, right: titleEdge?.trailing ?? 0, bottom: 0)
@@ -56,7 +55,8 @@ final class SplitPaneFrame {
         header.isBelowTabs = true
         header.isCompact = true
         header.view.padding = Thickness(left: 0, top: 0, right: Self.inset, bottom: 0)
-        barRow.height = SidebarStyle.pixels(Self.height)
+        fitBar()
+        TextScale.shared.follow(self) { [weak self] in self?.fitBar() }
         view.rowDefinitions.append(barRow)
         view.rowDefinitions.append(RowDefinition())
         slot.background = SidebarStyle.clear
@@ -73,6 +73,10 @@ final class SplitPaneFrame {
             guard let args, args.focusState == .pointer || (args.focusState == .keyboard && args.direction != .none) else { return }
             self?.focusIfNeeded(givesKeyboard: false)
         }
+    }
+
+    private func fitBar() {
+        barRow.height = SidebarStyle.pixels(titleEdge == nil ? TaskHeader.heightBelowTabs : WindowChrome.titleBarHeight)
     }
 
     static func maximizeTitle(_ isMaximized: Bool) -> String {

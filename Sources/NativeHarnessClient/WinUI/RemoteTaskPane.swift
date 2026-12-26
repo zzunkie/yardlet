@@ -129,6 +129,7 @@ final class RemoteTaskPane {
         view.children.append(composer.view)
 
         timeline.docksPlan = true
+        timeline.speaks = true
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
         timeline.stillAsks = { [model] id, byRequest in
             guard let task = model.task(id) else { return false }
@@ -285,6 +286,7 @@ final class RemoteTaskPane {
             }
         }
         timeline.notices = shown.limit
+        timeline.problem = task?.notices?.error ?? error
         timeline.show(presentation.withoutShowTab(), conversationID: taskID,
                       isLoading: !conversation.isLoaded)
         showNotices(task?.notices, harness: conversation.harness)

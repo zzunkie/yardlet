@@ -54,7 +54,7 @@ final class PasswordItemDialog {
         guard let root = owner.xamlRoot else { return }
         build()
         let content = ConnectorSetupParts.column(spacing: 12)
-        content.width = Self.width
+        content.width = ContentDialog.width(Self.width, over: root)
         let scroller = ScrollViewer()
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled

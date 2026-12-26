@@ -23,7 +23,6 @@ final class ScheduleImportPane {
         self.log = log
         arrival = ListArrival(of: list, in: stack)
         stack.spacing = 12
-        stack.width = 660
         stack.children.append(ImportListParts.introduction(L10n.string(
             "Scheduled tasks in the Claude app and Codex automations. Importing copies them; the originals stay as they are.")))
         ImportListParts.place(list, in: scroller, named: L10n.string("Import Schedules from Other Apps"))
@@ -44,6 +43,7 @@ final class ScheduleImportPane {
         dialog.closeButtonText = L10n.string("Done")
         dialog.defaultButton = .primary
         dialog.place(over: root)
+        stack.width = ContentDialog.width(660, over: root)
         scroller.height = min(360, max(160, Double(root.size.height) - 330))
         _ = dialog.resources?.insert("ContentDialogMaxWidth", 760.0)
         dialog.content = stack

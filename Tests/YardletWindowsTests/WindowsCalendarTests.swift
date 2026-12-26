@@ -32,6 +32,13 @@ final class WindowsCalendarTests: XCTestCase {
                        opensSchedules: opensSchedules)
     }
 
+    func testTheGridIsToldHowMuchLargerWordsAre() {
+        var large = blocks()
+        XCTAssertEqual(large.grid([at(0)], today: at(0), events: [], slots: [], now: at(12)).scale, 1)
+        large.scale = 2
+        XCTAssertEqual(large.grid([at(0)], today: at(0), events: [], slots: [], now: at(12)).scale, 2)
+    }
+
     func testADayHoldsItsEventsSideBySideAndItsOneOffRuns() throws {
         let long = event("long", from: at(9), to: at(11))
         let short = event("short", from: at(10), to: at(10.25), response: .needsAction)

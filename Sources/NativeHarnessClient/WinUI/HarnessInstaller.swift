@@ -86,7 +86,7 @@ enum HarnessInstallDialog {
         try? AutomationProperties.setName(dialog, title)
         let content = StackPanel()
         content.spacing = 14
-        content.width = width
+        content.width = ContentDialog.width(width, over: owner.xamlRoot)
         content.children.append(AccountDialogs.words(options.isEmpty
             ? L10n.format("Install %@ by following its official guide.", descriptor.displayName)
             : L10n.string("Yardlet runs this official command in a terminal window. You can answer its questions there, and closing the window stops it.")))

@@ -1066,6 +1066,7 @@
 "Hide side panel" = "사이드 패널 숨기기";
 "Show terminal" = "터미널 보기";
 "Hide terminal" = "터미널 숨기기";
+"Press %@ to hide the terminal and return to the message." = "%@ 키를 누르면 터미널을 숨기고 메시지 칸으로 돌아갑니다.";
 "Review, browser, files and side chat beside the conversation." = "대화 옆의 검토·브라우저·파일·사이드 채팅 패널입니다.";
 "A shell in the task's folder below the conversation." = "대화 아래에서 작업 폴더의 셸을 엽니다.";
 "Environment" = "환경";

@@ -45,7 +45,7 @@ final class CalendarBlock {
     private let time = ComposerParts.label("", size: 11, weight: 400)
     private var drawn: State?
 
-    init(kind: Kind) {
+    init(kind: Kind, scale: Double = 1) {
         self.kind = kind
         let isRun = kind == .run || kind == .recurring
         words = isRun ? Grid() : StackPanel()
@@ -58,7 +58,7 @@ final class CalendarBlock {
         view.horizontalAlignment = .stretch
         view.horizontalContentAlignment = .stretch
         view.verticalContentAlignment = .stretch
-        if kind == .allDay || kind == .recurring { view.height = 20 }
+        if kind == .allDay || kind == .recurring { view.height = CalendarDaysGrid.lineHeight * scale }
         layOut(isRun: isRun)
         view.click.addHandler { [weak self] _, _ in self?.onChoose() }
     }

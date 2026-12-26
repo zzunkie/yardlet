@@ -7,23 +7,13 @@ import WinUI
 final class CodeFont {
     static let shared = CodeFont()
 
-    private struct Follower {
-        weak var owner: AnyObject?
-        let changed: @MainActor () -> Void
-    }
-
-    private static let settling: Swift.Duration = .milliseconds(500)
     private(set) var value = WindowsCodeFont.current()
     private var characterShare: Double?
-    private var followers: [Follower] = []
+    private let followers = Followers()
     private var changes: (any NSObjectProtocol)?
-    private let settings = UWP.UISettings()
-    private var measuring: Task<Void, Never>?
 
     private init() {
-        settings.textScaleFactorChanged.addHandler { @Sendable _, _ in
-            Task { @MainActor in CodeFont.shared.textSizeChanged() }
-        }
+        TextScale.shared.follow(self) { [weak self] in self?.tellFollowers() }
         changes = NotificationCenter.default.addObserver(
             forName: UserDefaults.didChangeNotification, object: UserDefaults.yardlet, queue: nil
         ) { _ in
@@ -32,8 +22,7 @@ final class CodeFont {
     }
 
     func follow(_ owner: AnyObject, changed: @escaping @MainActor () -> Void) {
-        followers.removeAll { $0.owner == nil }
-        followers.append(Follower(owner: owner, changed: changed))
+        followers.add(owner, changed: changed)
     }
 
     func choose(name: String) {
@@ -48,6 +37,10 @@ final class CodeFont {
 
     func size(_ standard: Double) -> Double { value.size(standard) }
 
+    func shownSize(_ standard: Double) -> Double { TextScale.shared.value.size(size(standard)) }
+
+    func height(_ standard: Double) -> Double { size(standard) * TextScale.shared.value.ratio(size(12)) }
+
     func family() -> FontFamily { FontFamily(value.families) }
 
     func apply(to block: TextBlock, size standard: Double) {
@@ -58,13 +51,14 @@ final class CodeFont {
     func characterWidth(_ standard: Double) -> Double {
         let share = characterShare ?? measuredShare()
         characterShare = share
-        return size(standard) * share
+        return shownSize(standard) * share
     }
 
     private func measuredShare() -> Double {
         let block = TextBlock()
         block.fontFamily = family()
         block.fontSize = 100
+        block.isTextScaleFactorEnabled = false
         block.text = String(repeating: "0", count: 20)
         try? block.measure(.init(width: .infinity, height: .infinity))
         let share = Double(block.desiredSize.width) / 2_000
@@ -79,19 +73,8 @@ final class CodeFont {
         tellFollowers()
     }
 
-    private func textSizeChanged() {
-        measuring?.cancel()
-        measuring = Task {
-            try? await Task.sleep(for: Self.settling)
-            guard !Task.isCancelled else { return }
-            QAEventLog.shared.write("code font: measured again for a text size of \(Int((settings.textScaleFactor * 100).rounded()))%")
-            tellFollowers()
-        }
-    }
-
     private func tellFollowers() {
         characterShare = nil
-        followers.removeAll { $0.owner == nil }
-        for follower in followers { follower.changed() }
+        followers.tell()
     }
 }

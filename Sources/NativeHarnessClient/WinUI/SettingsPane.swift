@@ -750,6 +750,7 @@ final class SettingsGroup {
             item.click.addHandler { sender, _ in
                 (sender as? RadioMenuFlyoutItem)?.isChecked = true
                 title?.text = option.title
+                if let control = button(around: title) { ComposerParts.showValue(option.title, of: control) }
                 pick(option.value)
             }
             menu.items.append(item)
@@ -771,7 +772,17 @@ final class SettingsGroup {
               let title = (control.content as? StackPanel)?.children.getAt(0) as? TextBlock else { return false }
         item.isChecked = true
         title.text = item.text
+        ComposerParts.showValue(item.text, of: control)
         return true
+    }
+
+    private static func button(around element: DependencyObject?) -> Button? {
+        var above = element
+        while let part = above {
+            if let button = part as? Button { return button }
+            above = try? VisualTreeHelper.getParent(part)
+        }
+        return nil
     }
 
     static func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {

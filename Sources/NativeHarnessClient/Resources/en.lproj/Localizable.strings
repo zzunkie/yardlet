@@ -1088,6 +1088,7 @@
 "Hide side panel" = "Hide side panel";
 "Show terminal" = "Show terminal";
 "Hide terminal" = "Hide terminal";
+"Press %@ to hide the terminal and return to the message." = "Press %@ to hide the terminal and return to the message.";
 "Review, browser, files and side chat beside the conversation." = "Review, browser, files and side chat beside the conversation.";
 "A shell in the task's folder below the conversation." = "A shell in the task's folder below the conversation.";
 

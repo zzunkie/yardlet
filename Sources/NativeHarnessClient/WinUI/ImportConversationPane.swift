@@ -62,7 +62,6 @@ final class ImportConversationPane {
 
     private func make() {
         stack.spacing = 14
-        stack.width = 612
         stack.children.append(ImportListParts.introduction(L10n.string(
             "Continue a conversation started in another app or CLI. Its history stays where it is.")))
         segments.background = WindowsTheme.subtleFill.brush
@@ -141,6 +140,7 @@ final class ImportConversationPane {
         dialog.title = L10n.string("Import conversation")
         dialog.closeButtonText = L10n.string("Done")
         dialog.place(over: root)
+        stack.width = ContentDialog.width(612, over: root)
         scroller.height = min(300, max(140, Double(root.size.height) - 420))
         _ = dialog.resources?.insert("ContentDialogMaxWidth", 700.0)
         dialog.content = stack

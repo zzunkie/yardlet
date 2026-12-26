@@ -88,6 +88,7 @@ final class ScheduleEditorDialog {
 
     func show(in root: XamlRoot?) {
         dialog.place(over: root)
+        (scroller.content as? StackPanel)?.width = ContentDialog.width(480, over: root)
         scroller.maxHeight = root.map { min(560, max(220, Double($0.size.height) - 280)) } ?? 560
         log.write("schedule editor: shown")
         Task { [weak self] in
@@ -152,7 +153,6 @@ final class ScheduleEditorDialog {
         scroller.horizontalScrollBarVisibility = .disabled
         let stack = StackPanel()
         stack.spacing = 16
-        stack.width = 480
         stack.padding = Thickness(left: 0, top: 0, right: 12, bottom: 0)
 
         name.text = draft.name

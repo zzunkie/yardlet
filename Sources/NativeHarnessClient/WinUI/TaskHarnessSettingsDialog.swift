@@ -25,7 +25,7 @@ final class TaskHarnessSettingsDialog {
     private var content = HarnessSettingsSheetContent()
     private var drawn: Page?
     private var drawnSections: Sections?
-    private var labels: [String: TextBlock] = [:]
+    private var selectors: [String: (button: Button, title: TextBlock)] = [:]
     private var switches: [HarnessSwitchRow] = []
     private var isOpen = true
     private var generation = 0
@@ -60,7 +60,7 @@ final class TaskHarnessSettingsDialog {
 
     func show(in owner: FrameworkElement) {
         let window = owner.xamlRoot?.size
-        let width = min(Self.width, max(280, Double(window?.width ?? 0) - 96))
+        let width = ContentDialog.width(Self.width, over: owner.xamlRoot)
         let frame = StackPanel()
         frame.spacing = 12
         frame.width = width
@@ -183,15 +183,16 @@ final class TaskHarnessSettingsDialog {
             let isNewSection = drawn?.section != visible
             drawn = next
             page.children.clear()
-            labels = [:]
+            selectors = [:]
             switches = []
             if visible == .controls { addControls(next) } else { addItems(items, in: next) }
             if isNewSection { _ = try? scroller.changeView(nil, 0, nil, true) }
             write(visible, items: items)
         }
         for control in content.controls {
-            guard case let .selector(currentTitle, _) = control.kind, let label = labels[control.id] else { continue }
-            label.text = currentTitle
+            guard case let .selector(currentTitle, _) = control.kind, let selector = selectors[control.id] else { continue }
+            selector.title.text = currentTitle
+            ComposerParts.showValue(currentTitle, of: selector.button)
         }
         for (row, item) in zip(switches, items.filter { $0.switchState != nil }) { row.show(item.switchState?.isOn == true) }
     }
@@ -229,7 +230,7 @@ final class TaskHarnessSettingsDialog {
         button.background = WindowsTheme.subtleFill.brush
         _ = button.resources?.insert("ButtonBackground", WindowsTheme.subtleFill.brush)
         label?.title.maxWidth = 220
-        labels[control.id] = label?.title
+        selectors[control.id] = label.map { (button, $0.title) }
         let menu = MenuFlyout()
         fill(menu, for: control.id)
         menu.opening.addHandler { [weak self] sender, _ in

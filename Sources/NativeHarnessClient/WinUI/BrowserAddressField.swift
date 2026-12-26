@@ -195,7 +195,7 @@ final class BrowserAddressField {
 
     private func element(_ row: BrowserAddressSuggestion, at index: Int, isSelected: Bool, typed: String) -> UIElement {
         let line = Grid()
-        line.height = 30
+        line.minHeight = 30
         line.columnSpacing = 9
         line.padding = Thickness(left: 8, top: 0, right: 4, bottom: 0)
         line.cornerRadius = ComposerParts.corners(6)

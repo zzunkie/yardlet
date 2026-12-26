@@ -41,7 +41,7 @@ final class CommandPalettePane {
         let search = Grid()
         search.columnSpacing = 8
         search.padding = Thickness(left: 14, top: 0, right: 14, bottom: 0)
-        search.height = 52
+        search.minHeight = 52
         SidebarStyle.columns(search, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         let glass = ConversationStyle.icon("\u{E721}", size: 14)
         glass.verticalAlignment = .center
@@ -102,10 +102,9 @@ final class CommandPalettePane {
             try? Grid.setRow(content, 2)
             card.children.append(content)
         }
-        card.width = Self.width
-        card.height = Self.height
-        card.horizontalAlignment = .center
-        card.verticalAlignment = .center
+        card.maxWidth = Self.width
+        card.maxHeight = Self.height
+        card.margin = Thickness(left: 12, top: 12, right: 12, bottom: 12)
         card.tabFocusNavigation = .cycle
         card.tapped.addHandler { _, args in args?.handled = true }
         try? AutomationProperties.setName(card, L10n.string("Command palette"))

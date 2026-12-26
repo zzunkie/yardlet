@@ -90,7 +90,7 @@ final class SettingsNavigation {
         let heading = SidebarStyle.label(L10n.string("Settings"), size: SettingsStyle.controlFontSize,
                                          color: WindowsTheme.text, semibold: true)
         let head = Border()
-        head.height = SettingsStyle.titleHeight
+        head.minHeight = SettingsStyle.titleHeight
         head.margin = Thickness(left: SettingsStyle.listInset + SettingsStyle.listRowInset, top: SettingsStyle.pageInset,
                                 right: SettingsStyle.listInset, bottom: 0)
         head.child = heading
