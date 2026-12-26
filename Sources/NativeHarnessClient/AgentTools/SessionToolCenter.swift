@@ -693,6 +693,7 @@ final class SessionToolCenter {
         }
         if let folder = runDirectory?.appending(path: taskID.uuidString.lowercased(), directoryHint: .isDirectory) {
             keptRunWriter.flush()
+            keptRunWriter.giveUp(in: folder)
             try? FileManager.default.removeItem(at: folder)
         }
     }

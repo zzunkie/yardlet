@@ -1,0 +1,223 @@
+import XCTest
+import YardletRemote
+@testable import NativeHarnessClient
+
+@MainActor
+final class WindowsHostBrowserTests: XCTestCase {
+    private func name(_ key: Int32, control: Bool = false, shift: Bool = false, inField: Bool = true) -> String? {
+        let press = TerminalKeys.Press(key: key, control: control, shift: shift)
+        guard case let .press(name)? = RemotePageKeys.action(for: press, inField: inField) else { return nil }
+        return name
+    }
+
+    func testWindowsKeysBecomeTheKeysAHostTakes() {
+        XCTAssertEqual(name(0x41, control: true), "Meta+a")
+        XCTAssertEqual(name(0x5A, control: true), "Meta+z")
+        XCTAssertEqual(name(0x59, control: true), "Shift+Meta+z")
+        XCTAssertEqual(name(0x5A, control: true, shift: true), "Shift+Meta+z")
+        XCTAssertEqual(name(0x08, control: true), "Alt+Backspace")
+        XCTAssertEqual(name(0x2E, control: true), "Alt+Delete")
+        XCTAssertEqual(name(0x25, control: true, shift: true), "Shift+Alt+ArrowLeft")
+        XCTAssertEqual(name(0x24), "Meta+ArrowLeft")
+        XCTAssertEqual(name(0x23, shift: true), "Shift+Meta+ArrowRight")
+        XCTAssertEqual(name(0x24, control: true), "Meta+ArrowUp")
+        XCTAssertEqual(name(0x24, inField: false), "Home")
+        XCTAssertEqual(name(0x23, control: true, inField: false), "End")
+        XCTAssertEqual(name(0x0D, shift: true), "Shift+Enter")
+        XCTAssertNil(name(0x0D, control: true))
+        XCTAssertNil(name(0x42))
+        XCTAssertNil(RemotePageKeys.action(for: .init(key: 0x25, alt: true), inField: true))
+    }
+
+    func testAPageShownInTwoWindowsEndsWithTheLastOne() {
+        let browser = RemoteBrowserModel(), first = UUID(), second = UUID(), other = UUID()
+        var ended = 0, fitted: [String] = []
+        browser.send = { request, _ in
+            if case .unwatchTab = request { ended += 1 }
+        }
+        browser.enter(first, taskID: "task") { fitted.append("first") }
+        browser.enter(second, taskID: "task") { fitted.append("second") }
+        browser.enter(other, taskID: "another task") { fitted.append("other") }
+        browser.show(taskID: "task")
+        browser.leave(first)
+        XCTAssertEqual(browser.taskID, "task")
+        XCTAssertEqual(fitted, ["second"], "the page takes the size of the window that is left")
+        browser.leave(other)
+        XCTAssertEqual(browser.taskID, "task", "another task's window doesn't end this one")
+        XCTAssertEqual(ended, 0)
+        browser.leave(second)
+        XCTAssertNil(browser.taskID)
+        XCTAssertEqual(ended, 1)
+        browser.leave(second)
+        XCTAssertEqual(ended, 1)
+    }
+
+    func testAPageStaysWhenTheHostsOwnWindowMovesOn() {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let main = UUID()
+        model.select(.task("first"))
+        model.showTask("first", in: main)
+        model.browser.show(taskID: "first")
+        model.select(.newTask)
+        XCTAssertEqual(model.browser.taskID, "first", "the main window still shows it")
+        model.select(.task("second"))
+        XCTAssertEqual(model.browser.taskID, "first")
+        model.hideTasks(in: main)
+        XCTAssertNil(model.browser.taskID)
+        model.browser.show(taskID: "second")
+        model.select(.task("third"))
+        XCTAssertEqual(model.browser.taskID, "third", "a page nobody else shows goes along")
+        model.select(.newTask)
+        XCTAssertNil(model.browser.taskID)
+    }
+
+    func testCopyCutAndPasteAreTheirOwnActions() {
+        func action(_ key: Int32, control: Bool = false, shift: Bool = false) -> RemotePageKeys.Action? {
+            RemotePageKeys.action(for: .init(key: key, control: control, shift: shift), inField: true)
+        }
+        XCTAssertEqual(action(0x43, control: true), .copy)
+        XCTAssertEqual(action(0x2D, control: true), .copy)
+        XCTAssertEqual(action(0x58, control: true), .cut)
+        XCTAssertEqual(action(0x2E, shift: true), .cut)
+        XCTAssertEqual(action(0x56, control: true), .paste)
+        XCTAssertEqual(action(0x2D, shift: true), .paste)
+        XCTAssertNil(action(0x43))
+    }
+
+    func testAHostAcceptsEveryKeyThisPCSends() throws {
+        let named: [Int32] = [0x08, 0x09, 0x0D, 0x1B, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x2E, 0x41, 0x59, 0x5A]
+        var count = 0
+        for key in named {
+            for (control, shift, inField) in [(false, false, true), (false, false, false), (true, false, true), (false, true, true),
+                                              (true, true, true), (true, true, false)] {
+                guard let name = name(key, control: control, shift: shift, inField: inField) else { continue }
+                let press = try XCTUnwrap(BrowserAgentKeyPress.parse(name), name)
+                XCTAssertTrue(RemoteTabBridge.allows(press), name)
+                if name.contains("Meta+") || name.contains("Alt+") { XCTAssertFalse(press.macEditingCommands.isEmpty, name) }
+                count += 1
+            }
+        }
+        XCTAssertGreaterThan(count, 40)
+    }
+
+    func testClicksCloseTogetherCountUp() {
+        var clicks = RemotePageClicks()
+        let start = ContinuousClock.now
+        func click(_ x: Double, after pause: Int) -> Int {
+            clicks.count(x: x, y: 10, at: start + .milliseconds(pause), within: .milliseconds(500))
+        }
+        XCTAssertEqual(click(10, after: 0), 1)
+        XCTAssertEqual(click(12, after: 200), 2)
+        XCTAssertEqual(click(12, after: 400), 3)
+        XCTAssertEqual(click(12, after: 600), 1)
+        XCTAssertEqual(click(40, after: 700), 1)
+        XCTAssertEqual(click(40, after: 1_500), 1)
+    }
+
+    func testAPageIsShownWholeAtTheTop() throws {
+        let wide = try XCTUnwrap(RemotePageFit(width: 1_280, height: 800, area: (640, 900)))
+        XCTAssertEqual([wide.left, wide.width, wide.height], [0, 640, 400])
+        XCTAssertNil(wide.point(x: 10, y: 401))
+        let tall = try XCTUnwrap(RemotePageFit(width: 400, height: 800, area: (640, 400)))
+        XCTAssertEqual([tall.left, tall.width, tall.height], [220, 200, 400])
+        XCTAssertEqual(tall.point(x: 230, y: 20)?.x, 10)
+        XCTAssertNil(tall.point(x: 100, y: 20))
+        XCTAssertNil(RemotePageFit(width: 0, height: 800, area: (640, 400)))
+    }
+
+    private func browser(_ tabs: [RemoteBrowserTab], task: String) -> RemoteBrowserModel {
+        let browser = RemoteBrowserModel()
+        var event = RemoteEvent(.browserTabsChanged)
+        event.taskId = task
+        event.tabs = tabs
+        browser.receive(event)
+        return browser
+    }
+
+    func testThePanelKeepsTheTabsOfItsHost() {
+        let task = UUID().uuidString, first = UUID().uuidString, second = UUID().uuidString, gone = UUID().uuidString
+        let browser = browser([.init(tabId: first, title: "One"), .init(tabId: second, title: "Two", active: true)], task: task)
+        let before = TaskSurfaceNavigationProjection.PanelState(
+            trailingSurfaceID: "browser:" + gone, trailingTabs: ["files", "browser:" + gone],
+            recentTrailingTabs: ["browser:" + gone, "files"])
+        let after = browser.panels(before, holdingTabsOf: task)
+        XCTAssertEqual(after.trailingTabs, ["files", "browser:" + second, "browser:" + first])
+        XCTAssertEqual(after.trailingSurfaceID, "files")
+        XCTAssertEqual(browser.panels(after, holdingTabsOf: task), after)
+        XCTAssertEqual(browser.surfaceTabs(for: task).map(\.title), ["One", "Two"])
+        XCTAssertNil(browser.watchedSurface(in: task))
+    }
+
+    func testATabIsAskedForInItsOwnTask() {
+        let task = UUID().uuidString, tab = UUID().uuidString
+        let browser = browser([.init(tabId: tab, title: "One")], task: task)
+        var asked: [RemoteRequest] = []
+        browser.send = { request, _ in asked.append(request) }
+        browser.selectSurfaceTab("browser:" + tab, taskID: task)
+        XCTAssertEqual(browser.watchedSurface(in: task), "browser:" + tab)
+        XCTAssertNil(browser.watchedSurface(in: UUID().uuidString))
+        browser.selectSurfaceTab("files", taskID: task)
+        XCTAssertEqual(asked.count, 1)
+    }
+
+    func testAHostsCopyNeedsThePersonsInputOnThatPageAMomentAgo() {
+        let task = UUID().uuidString, tab = UUID().uuidString
+        let browser = browser([.init(tabId: tab, title: "One")], task: task)
+        browser.copiesFromPage = true
+        browser.selectSurfaceTab("browser:" + tab, taskID: task)
+        var copied: [String] = []
+        browser.copyText = { copied.append($0) }
+        func copy(_ text: String, tab: String, after pause: Duration = .zero) {
+            var event = RemoteEvent(.tabCopied)
+            event.taskId = task
+            event.tabId = tab
+            event.text = text
+            browser.receive(event, at: .now + pause)
+        }
+        copy("unasked", tab: tab)
+        browser.input(RemoteTabInput(kind: .mouse, x: 1, y: 1, button: "left", action: "move"))
+        browser.scroll(x: 1, y: 1, deltaX: 0, deltaY: 10)
+        copy("only looked at", tab: tab)
+        browser.copy()
+        copy("another tab", tab: UUID().uuidString)
+        copy("late", tab: tab, after: .seconds(60))
+        XCTAssertEqual(copied, [])
+        copy("the selection", tab: tab)
+        browser.input(.click(x: 1, y: 1))
+        copy("the page's Copy button", tab: tab, after: .seconds(3))
+        XCTAssertEqual(copied, ["the selection", "the page's Copy button"])
+    }
+
+    func testAPictureOfAnImpossibleSizeIsNotShown() {
+        let task = UUID().uuidString, tab = UUID().uuidString
+        let browser = browser([.init(tabId: tab, title: "One")], task: task)
+        browser.selectSurfaceTab("browser:" + tab, taskID: task)
+        func frame(_ number: Int, width: Double, height: Double) -> Int? {
+            var event = RemoteEvent(.tabFrame)
+            event.taskId = task
+            event.tabId = tab
+            event.frame = number
+            event.image = Data([1])
+            event.viewportWidth = width
+            event.viewportHeight = height
+            browser.receive(event)
+            return browser.frame?.number
+        }
+        XCTAssertNil(frame(1, width: 1e300, height: 800))
+        XCTAssertNil(frame(2, width: 1_280, height: .infinity))
+        XCTAssertNil(frame(3, width: .nan, height: 800))
+        XCTAssertNil(frame(4, width: -1, height: 800))
+        XCTAssertEqual(frame(5, width: 1_280, height: 800), 5)
+        XCTAssertEqual(frame(6, width: 1e300, height: 800), 5)
+    }
+
+    func testTheLastSyllableGoesBeforeTheKeyThatEndsIt() {
+        var typing = TerminalTyping()
+        typing.compose(at: 1, count: 1)
+        XCTAssertEqual(typing.take(from: "가나"), "가")
+        typing.endComposition()
+        XCTAssertEqual(typing.take(from: "가나"), "나")
+        XCTAssertEqual(typing.take(from: "가나"), "")
+    }
+}

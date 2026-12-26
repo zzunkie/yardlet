@@ -256,7 +256,9 @@ built into the server (`builtInTools`) either.
   OpenSSH and PGP private key blocks, JSON Web Tokens (`eyJ…`, in three parts), bearer tokens (`Bearer ` and 20
   characters or more with a digit), and a value of 16 characters or more with letters and digits given to a name that
   ends in key, token, secret or password (`OPENAI_API_KEY=…`, `"apiKey": "…"`, `password: …`, also inside JSON's
-  escaped quotes), whose name stays; a UUID given to such a name is an identifier and stays. A tool that cuts a page's text (a snapshot's names and values, `browser_wait_for`,
+  escaped quotes), whose name stays; a UUID given to such a name is an identifier and stays. A key starts where no ASCII
+  letter, digit or underscore comes before it, with or without a combining or format character beside its prefix, and
+  the expressions read text the same way in Swift and in the page. A tool that cuts a page's text (a snapshot's names and values, `browser_wait_for`,
   `browser_console_messages`, `browser_network_requests`, `browser_evaluate`) takes them out first (`BrowserAgentTools.scrub(_:)`). A picture leaves
   them out too: `browser_screenshot` and the picture of an element the person picks are taken with the keys made
   transparent and the page put back right after (`CredentialText.covering`). In Yardlet's isolated world of each frame
@@ -320,7 +322,7 @@ its tool search; only `antigravity/alwaysLoad` is set, so Antigravity lists it d
 
 | Tool | Arguments | Behavior |
 |---|---|---|
-| `show_widget` | `title`, `widget_code` (both required) | An error when `widget_code` is empty or over 1 MB. Otherwise, on the Mac, it draws the view once off screen (within about 3 seconds) and answers with Yardlet's words ("Shown to the person in Yardlet's conversation, drawn from this call's widget_code."), the drawn size and theme, the page's first script errors and a JPEG of the view; where it cannot draw it, or on other platforms, it answers "… They see it and you do not, so say in words what matters." It saves nothing: the conversation draws the view from the call's arguments, which the harness keeps (docs/CONVERSATION_MEDIA.md, "Views from other harnesses") |
+| `show_widget` | `title`, `widget_code` (both required) | An error when `widget_code` is empty or over 1 MB. Otherwise, on the Mac and on Windows, it draws the view once off screen (within about 3 seconds) and answers with Yardlet's words ("Shown to the person in Yardlet's conversation, drawn from this call's widget_code."), the drawn size and theme, the page's first script errors and a JPEG of the view; where it cannot draw it, or on other platforms, it answers "… They see it and you do not, so say in words what matters." It saves nothing: the conversation draws the view from the call's arguments, which the harness keeps (docs/CONVERSATION_MEDIA.md, "Views from other harnesses") |
 
 - The view is recognized by the words only Yardlet's answer has, so the Claude app's own `show_widget` in a
   conversation imported from it stays a tool line. An Antigravity `call_mcp_tool` call draws the view from its

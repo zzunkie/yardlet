@@ -4,6 +4,11 @@ import UWP
 import WinUI
 
 @MainActor
+protocol RailSource: AnyObject {
+    func follow(_ id: SessionRecord.ID?)
+}
+
+@MainActor
 final class RailFrame {
     struct State: Equatable {
         var taskID: UUID?
@@ -14,26 +19,25 @@ final class RailFrame {
     var onState: @MainActor () -> Void = {}
     var isPanelOpen: @MainActor () -> Bool = { false }
     var onToggle: @MainActor () -> Void = {}
+    var onPlace: @MainActor () -> Void = {}
     private(set) var state = State()
 
     private enum Place { case hidden, beside, raised }
 
     private static let shownKey = "Yardlet.sessionRailShown"
-    private static let raisedInset: Double = 8
     private let window: SessionRailWindowState
     private let workspaces: TaskWorkspaceStore
     private let pane: RailPane
-    private let feed: RailFeed
+    private let feed: any RailSource
     private let log: QAEventLog
     private let column = ColumnDefinition()
     private let besideSlot = Border()
-    private let raisedLayer = Grid()
-    private let raisedSlot = Border()
+    private let raised = RaisedRail()
     private var taskID: UUID?
     private var place = Place.hidden
     private var isPaused = false
 
-    init(conversation: UIElement, pane: RailPane, feed: RailFeed, workspaces: TaskWorkspaceStore, log: QAEventLog) {
+    init(conversation: UIElement, pane: RailPane, feed: any RailSource, workspaces: TaskWorkspaceStore, log: QAEventLog) {
         self.pane = pane
         self.feed = feed
         self.log = log
@@ -46,7 +50,9 @@ final class RailFrame {
         view.children.append(conversation)
         try? Grid.setColumn(besideSlot, 1)
         view.children.append(besideSlot)
-        makeRaisedLayer()
+        raised.onDismiss = { [weak self] in self?.dismiss() }
+        try? Grid.setColumnSpan(raised.view, 2)
+        view.children.append(raised.view)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
         view.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args, args.key == .escape, self.place == .raised else { return }
@@ -57,6 +63,7 @@ final class RailFrame {
 
     var toggleTitle: String { window.toggleTitle(for: taskID) }
     var isWanted: Bool { taskID.map(window.isShown) ?? false }
+    var isOnScreen: Bool { place != .hidden }
 
     func show(_ id: UUID?) {
         guard id != taskID else { return }
@@ -66,10 +73,20 @@ final class RailFrame {
         fit()
     }
 
+    func takeSwitch(of other: RailFrame) {
+        window.visibility.defaultShown = other.window.visibility.defaultShown
+    }
+
     func setPaused(_ paused: Bool) {
         guard paused != isPaused else { return }
         isPaused = paused
-        followTask()
+        pane.isPaused = paused
+        if paused { followTask() } else { fit() }
+    }
+
+    func leaveTask() {
+        if let taskID { window.forget(taskID) }
+        setPaused(true)
     }
 
     func toggle() {
@@ -106,38 +123,14 @@ final class RailFrame {
     private func put(_ next: Place) {
         place = next
         besideSlot.child = nil
-        raisedSlot.child = nil
+        raised.show(nil)
         switch next {
         case .hidden: break
         case .beside: besideSlot.child = pane.view
-        case .raised: raisedSlot.child = pane.view
+        case .raised: raised.show(pane.view)
         }
         pane.isRaised = next == .raised
         column.width = SidebarStyle.pixels(next == .beside ? Double(SessionRailPlacement.width) : 0)
-        raisedLayer.visibility = next == .raised ? .visible : .collapsed
-    }
-
-    private func makeRaisedLayer() {
-        let behind = Border()
-        behind.background = SidebarStyle.clear
-        behind.tapped.addHandler { [weak self] _, args in
-            args?.handled = true
-            self?.dismiss()
-        }
-        raisedLayer.children.append(behind)
-        let card = Grid()
-        card.width = Double(SessionRailPlacement.width)
-        card.horizontalAlignment = .right
-        card.margin = Thickness(left: 0, top: Self.raisedInset, right: Self.raisedInset, bottom: Self.raisedInset)
-        card.children.append(CardShadow(cornerRadius: WindowsTheme.panelCornerRadius, fill: WindowsTheme.elevated).view)
-        raisedSlot.background = WindowsTheme.elevated.brush
-        raisedSlot.borderBrush = WindowsTheme.separator.brush
-        raisedSlot.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        raisedSlot.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
-        card.children.append(raisedSlot)
-        raisedLayer.children.append(card)
-        raisedLayer.visibility = .collapsed
-        try? Grid.setColumnSpan(raisedLayer, 2)
-        view.children.append(raisedLayer)
+        onPlace()
     }
 }

@@ -76,6 +76,7 @@ private final class SplitBranch {
     private var columns: [ColumnDefinition] = []
     private var rows: [RowDefinition] = []
     private var fractions: [Double] = []
+    private var sliders: [DividerSlider] = []
     private var drag: Drag?
 
     init(axis: SplitAxis, children: [FrameworkElement]) {
@@ -88,6 +89,7 @@ private final class SplitBranch {
             addTrack(SidebarStyle.star)
             place(child, at: 2 * index)
         }
+        view.sizeChanged.addHandler { [weak self] _, _ in self?.followSizes() }
     }
 
     func clear() {
@@ -97,6 +99,14 @@ private final class SplitBranch {
     func size(_ next: [Double]) {
         fractions = next
         if drag == nil { apply(next) }
+        followSizes()
+    }
+
+    private func followSizes() {
+        guard available > 0 else { return }
+        for (index, slider) in sliders.enumerated() where fractions.indices.contains(index + 1) {
+            slider.follow(fractions[index] * available, in: 0...(fractions[index] + fractions[index + 1]) * available)
+        }
     }
 
     private var isHorizontal: Bool { axis == .horizontal }
@@ -153,8 +163,19 @@ private final class SplitBranch {
             line.verticalAlignment = .center
         }
         line.isHitTestVisible = false
-        grip.child = line
-        try? AutomationProperties.setName(grip, L10n.string("Resize panes"))
+        let slider = DividerSlider(axis, name: L10n.string("Resize panes"), growsForward: true)
+        slider.onMove = { [weak self] in
+            guard let self, self.fractions.indices.contains(boundary + 1) else { return }
+            let change = $0 / max(self.available, 1) - self.fractions[boundary]
+            self.onCommit(self.moved(self.fractions, boundary: boundary, by: change))
+        }
+        slider.onFocus = {
+            line.background = ($0 ? WindowsTheme.accent : WindowsTheme.separator).brush
+        }
+        sliders.append(slider)
+        let parts = Grid()
+        for part in [line, slider.view] as [FrameworkElement] { parts.children.append(part) }
+        grip.child = parts
         grip.pointerEntered.addHandler { [weak self] _, _ in
             guard let self else { return }
             SidebarSplitter.showResizeCursor(self.axis)

@@ -58,7 +58,7 @@ struct AccountRemovalSheet: View {
             }
             .pickerStyle(.radioGroup).labelsHidden()
             if movesTasks {
-                VStack(alignment: .leading, spacing: 8) {
+                VStack(alignment: .leading, spacing: ParitySpace.s8) {
                     if request.targets.count > 1 {
                         Picker(L10n.string("Move to"), selection: $targetID) {
                             ForEach(request.targets) { Text($0.title).tag($0.id) }
@@ -72,7 +72,7 @@ struct AccountRemovalSheet: View {
                             .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                .font(.callout).padding(.leading, 20)
+                .font(.callout).padding(.leading, ParitySpace.s20)
             }
             HStack {
                 Spacer()

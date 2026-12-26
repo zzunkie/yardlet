@@ -17,6 +17,8 @@ struct ImportableConversation: Identifiable, Equatable, Sendable {
 }
 
 extension ImportableConversation {
+    static func canBeOpenElsewhere(_ harness: HarnessKind) -> Bool { harness == .claudeCode }
+
     init(codex thread: CodexThreadSummary, snippet: String? = nil) {
         self.init(harness: .codex, providerSessionID: thread.id,
                   title: thread.title.isEmpty

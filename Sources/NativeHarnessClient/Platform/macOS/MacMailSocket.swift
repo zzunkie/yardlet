@@ -1,5 +1,4 @@
 import Foundation
-import os
 
 struct LiveMailSockets: MailSocketOpening {
     static let isSupported = true
@@ -58,68 +57,5 @@ final class StreamMailSocket: MailSocket, @unchecked Sendable {
         case .networkConnectionLost?, .cancelled?: MailSocketFailure.closed
         default: MailSocketFailure.unreachable(error.localizedDescription)
         }
-    }
-}
-
-final class MailStreamCalls: Sendable {
-    private struct State {
-        var closed = false
-        var nextID = 0
-        var pending: [Int: @Sendable (Error) -> Void] = [:]
-    }
-
-    private let state = OSAllocatedUnfairLock(initialState: State())
-
-    func perform<Value: Sendable>(
-        onCancel: @escaping @Sendable () -> Void,
-        _ start: (@escaping @Sendable (Result<Value, Error>) -> Void) -> Void
-    ) async throws -> Value {
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { continuation in
-                let once = OnceContinuation(continuation)
-                let id = state.withLock { state -> Int? in
-                    guard !state.closed else { return nil }
-                    let id = state.nextID
-                    state.nextID += 1
-                    state.pending[id] = { once.resume(with: .failure($0)) }
-                    return id
-                }
-                guard let id else {
-                    once.resume(with: .failure(MailSocketFailure.closed))
-                    return
-                }
-                start { [state] result in
-                    _ = state.withLock { $0.pending.removeValue(forKey: id) }
-                    once.resume(with: result)
-                }
-                if Task.isCancelled { onCancel() }
-            }
-        } onCancel: {
-            onCancel()
-        }
-    }
-
-    func close() {
-        let failures = state.withLock { state in
-            state.closed = true
-            defer { state.pending = [:] }
-            return Array(state.pending.values)
-        }
-        for fail in failures { fail(MailSocketFailure.closed) }
-    }
-}
-
-final class OnceContinuation<Value: Sendable>: Sendable {
-    private let continuation: OSAllocatedUnfairLock<CheckedContinuation<Value, Error>?>
-
-    init(_ continuation: CheckedContinuation<Value, Error>) {
-        self.continuation = OSAllocatedUnfairLock(initialState: continuation)
-    }
-
-    func resume(with result: Result<Value, Error>) {
-        continuation.withLock { continuation in
-            defer { continuation = nil }
-            return continuation
-        }?.resume(with: result)
     }
 }

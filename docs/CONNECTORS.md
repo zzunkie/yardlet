@@ -96,7 +96,8 @@ OAuth steps (the MCP authorization spec):
    (`error=access_denied`) is the same as "Cancel" in Yardlet and is not kept as an error
    (`ConnectorOAuthError.declined`).
    On Windows the listener is a Winsock socket on `127.0.0.1` (`WindowsOAuthLoopback`), the authorization page opens
-   through `ShellExecuteW`, and a sign-in on another site asks in a dialog in the main window.
+   through `ShellExecuteW`, and a sign-in on another site asks in a dialog in the main window. Google,
+   Microsoft, Slack and Zoom share one fixed port, so a second sign-in says that another one still waits.
 7. A token request gets the access and refresh tokens, which are stored in Keychain, and then `initialize` and
    `tools/list` are sent again.
 
@@ -121,10 +122,12 @@ do not get tangled (`ConnectorSession`).
   stored only over the value it was made from (it is not stored if a newer value arrived in the meantime or the
   connector was removed).
 - On a refusal (`invalid_grant`, or another 4xx such as an unknown client), Keychain is read again at once and once more
-  1 second later. If another copy has just changed the token, that one is used; only if not does the call become a tool
+  1 second later. Slack answers a refused refresh with HTTP 200 and `{"ok": false, "error": …}`, so `invalid_grant`,
+  `invalid_refresh_token`, `token_revoked`, `token_expired`, `invalid_auth` and `account_inactive` are refusals with a
+  2xx status too. If another copy has just changed the token, that one is used; only if not does the call become a tool
   error saying to sign in again. The connector becomes "Needs sign-in".
 - Temporary failures (transport errors such as no network or a time-out, 5xx, 408, 429, `temporarily_unavailable` and
-  `server_error`, a 2xx without a token) are retried after 1 and 2 seconds (three tries in all). If it still fails, only
+  `server_error`, a 2xx with neither a token nor one of the refusal codes above) are retried after 1 and 2 seconds (three tries in all). If it still fails, only
   that call becomes a tool error saying the sign-in could not be renewed just now, and the connector stays connected.
   The next call refreshes again. This keeps a temporary error right after sleep from turning into "Needs sign-in".
 
@@ -323,6 +326,17 @@ own server found on this Mac (below).
   locale, `TMPDIR`, `SHELL`, `TERM`, a `PATH` that reaches its runtime, npm's and uv's caches in that folder, and the
   person's values; nothing else of Yardlet's environment. A first `npx` or `uvx` downloads the package, so connecting
   waits up to 3 minutes. A missing runtime says what to install (Node.js, uv or Docker Desktop).
+- On Windows: `ConnectorPrograms.locate` looks for a program with Windows' endings (`uvx.exe`, `npx.cmd`) in the package
+  managers' folders and the machine's current `Path`. npm's own `npx.cmd` and `npm.cmd` start as what they run, Node.js on
+  the `npx-cli.js` beside them (`NPMCommandShim`); a newer npm installed globally has an `npx.cmd` of its own in
+  `%APPDATA%\npm`, which is found first. Any other batch file is refused. The folder is
+  `%LOCALAPPDATA%\Yardlet\ConnectorPrograms\<connector ID>\`, and the environment is the one Windows programs expect
+  (`SystemRoot`, `ComSpec`, `PATHEXT`, `TEMP`, `USERPROFILE`, `APPDATA`, `ProgramFiles` and the like,
+  `ConnectorPrograms.windowsNames`), `Path`, the caches and the person's values. The arguments and values are sealed with
+  DPAPI. Other apps' settings on Windows often start a server as `cmd /c npx …`: Yardlet reads that as `npx …`
+  (`ExecutableLookup.withoutCommandPrompt`), so the page shows the program itself, and the same package counts as the same
+  server. It leaves a command the prompt has to expand (`%APPDATA%`, `&`) as it is. Windows keeps the folder of a program
+  that still runs, so Remove tries again until the program has ended (`ConnectorPrograms.removeFolder`).
 - Lifetime: it runs while Yardlet runs and stops when Yardlet quits (its standard input closes), on Disconnect or on
   Remove. Disconnect and Remove close its standard input too, and if it is still running a second later, end it with
   everything it started, such as the server that `npx` or `uvx` runs. Removing the connector deletes what npx and uv
@@ -533,7 +547,8 @@ not kept.
   `~/.gemini/antigravity/mcp_config.json` and `~/.gemini/config/mcp_config.json`, and three apps that are not harnesses:
   the Claude app (`~/Library/Application Support/Claude/claude_desktop_config.json`, `mcpServers`), Cursor
   (`~/.cursor/mcp.json`, `mcpServers`) and VS Code (`~/Library/Application Support/Code/User/mcp.json` and
-  `Code - Insiders`, `servers`, read with its comments and trailing commas). Read only.
+  `Code - Insiders`, `servers`, read with its comments and trailing commas); on Windows the Claude app's and VS Code's
+  are under `%APPDATA%` (`OtherAppFolders`). Read only.
 - Sources: `claudeAiMcpEverConnected` in each account's `.claude.json` ("claude.ai · account", where the account is the
   address that folder's `oauthAccount` gives, or "address (organization)" for a team organization), plugins in Codex
   homes ("Codex plugin") and ChatGPT apps ("Codex app": the names in the cache Codex left, minus apps its settings
@@ -559,7 +574,7 @@ not kept.
 
 ### Connecting from a remote desktop
 
-Settings → Connectors in a remote desktop window offers Add connector and Reconnect when the host
+Settings → Connectors in a remote desktop window, on macOS and Windows, offers Add connector and Reconnect when the host
 supports connector setup and the paired device has Change settings permission. A row's `…` menu has
 Reconnect for a connected sign-in, and Disconnect and Remove… when the host lists them for that connector
 (`ConnectorSettingsProjection.remoteMenu`); Remove… asks first with the same words as on the host. Nothing
@@ -570,6 +585,9 @@ server, accepts an access token or a registered OAuth client, and can add Google
 Account providers reuse the host's configured OAuth app when the app fields are left blank. After a
 failed attempt, corrected credentials update the same connector; leaving them blank retries the
 saved sign-in. An omitted token header preserves the saved header when correcting a token.
+Both apps take the form's rules from `RemoteConnectorForm`; on Windows the page is the app's own
+(`ConnectorSettings` over the host's list) and the form a dialog (`WinUI/RemoteConnectorDialog.swift`),
+which asks about an unexpected sign-in page in place, since only one dialog can be open.
 
 The remote desktop opens its own default browser and loopback listener. The host still performs
 discovery, client registration, PKCE, token exchange and secure storage. Browser instructions and
@@ -614,6 +632,8 @@ Yardlet run, and any stale `yardlet-mcp` server restored by `agy` from a previou
 no longer running) or a released token omits duplicate instructions, returns an empty `tools/list`, and exits cleanly.
 
 ### MCP Code Mode
+
+The Windows app has neither the setting nor these tools: a Windows task gets its connector tools as with `Off`.
 
 Settings › General › Tasks › MCP Code Mode (`CodeModePreference`) is `Auto` (the default) or `Off`. Where it is on
 for a task, `AgentToolBroker` lists a five-gate structure (`CodeModeToolCatalog`) in place of the task's connector
@@ -689,7 +709,8 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
     client ID `digits.digits`; Slack secret (optional) is 32 hex digits.
 - **What a setup page has added:** the Slack page's sign-in step, each product on the Zoom page, each App Store Connect
   key and each mail account have Disconnect (when the row's `…` menu has it) and Remove…, which asks first with the
-  row's words (`ConnectorManageButtons`).
+  row's words (`ConnectorManageButtons`). On Windows the question stands under the row, as the page is a dialog itself
+  (`ConnectorManageRow`).
 - **The composer's "+" menu (`ComposerPlusMenu`, `ComposerMenuList`):** Add files or photos ("Add files" for a harness
   that cannot take images) · Add folder | Slash commands ▸ · Connectors ▸ (with the number that need reconnecting as a
   hint). A submenu opens in the same popover with a title and back, like "‹ Connectors". Keys: ↑↓ highlight, Return or
@@ -712,10 +733,21 @@ three-value picker (`Auto`/`On`/`Off`) before: a saved `true` or `"on"` reads as
 - **Windows:** Settings › Connectors (`WinUI/ConnectorSettings.swift`) draws the same list, rows, state words, switch,
   action and `…` menu from `ConnectorSettingsProjection`, and the claude.ai account connectors switch. Its Add connector
   dialog (`WinUI/ConnectorAddDialog.swift`) has the search, "Connect in one click" (without the Mac's three data
-  services and Xcode), "Paste a key or token" (without App Store Connect and mail) and "Another MCP server". The composer's
+  services and Xcode), "Paste a key or token", "Needs an OAuth app of your own" and "Another MCP server".
+  Google, Microsoft 365, Slack, Zoom, App Store Connect and Mail (IMAP) open a page of their own in it, with "All
+  services" and Escape to go back: the same steps, checks of what is typed, services per account and sign-in as the Mac's
+  (`WinUI/AccountConnectorPages.swift`, `SignInAppConnectorPages.swift`, `AppStoreConnectPage.swift`,
+  `MailConnectorPage.swift`, `ConnectorSetupParts.swift`, `ConnectorAccountList.swift`). A connector's "Set up…" and "accounts and services…" open
+  that page too. Two questions the Mac asks in a sheet or a dialog are asked in the page, because Windows shows one dialog
+  at a time: an account's OAuth client and its removal. The steps, their progress, the account rows' rules and what
+  the pages do are shared (`Presentation/ConnectorSetupAssistant.swift`, `ConnectorSetupProgress`, `ServiceAccountRow`,
+  `ConnectorSetupActions`). "You use these elsewhere" and "Set up in one go" are on the page (`WinUI/ConnectorOffers.swift`),
+  "Agents on this PC" and "From MCP registries" in the dialog (`WinUI/ConnectorRegistryList.swift`: 30 rows at a time, more
+  as the person scrolls, and the registry's next page at the end), and a program opens a page of its own there
+  (`WinUI/ConnectorProgramPage.swift`), with the Mac's rules and texts (`ConnectorRegistryRules`, `ConnectorProgramWords`,
+  `ConnectorSetupTile`). The composer's
   "+" has "Connectors" with Manage connectors, Add connectors, the per-task switches, Reconnect or Connect, and the
-  harness's own servers, read-only (`WinUI/ComposerAttachments.swift`, from `AppModel.composerConnectorList`). Not there
-  yet: "You use these elsewhere", the Google, Microsoft 365, Slack and Zoom pages, registries, program pages and icons.
+  harness's own servers, read-only (`WinUI/ComposerAttachments.swift`, from `AppModel.composerConnectorList`).
 
 What the person does (per service):
 
@@ -925,9 +957,9 @@ server, and the per-task switch and tool row labels work as for other connectors
 - **Tokens** (Apple's "Generating Tokens for API Requests"): header `alg: ES256`, `kid` (key ID) and `typ: JWT`; payload
   `aud: appstoreconnect-v1`, `iat` and `exp`; `iss` (issuer ID) for a team key, and `sub: "user"` without `iss` for an
   individual key. Apple's lifetime limit is 20 minutes, so tokens are made for 15 minutes, and a new one is made 1
-  minute before the old one ends. The signature is P-256's R‖S (64 bytes). The engine has only the contract
-  (`ES256Signing`), and the CryptoKit implementation (`MacES256Signer`) is in the macOS layer. A build that cannot sign
-  has no App Store Connect in the directory.
+  minute before the old one ends. The signature is P-256's R‖S (64 bytes), made by
+  `AppStoreConnectSigner` behind the contract `ES256Signing`, with CryptoKit on the Mac and swift-crypto on Windows. A build
+  that cannot sign has no App Store Connect in the directory.
 - **Refusal:** on a 401, the request is sent once more with a new token. Another 401 means the key was revoked or an ID
   is wrong, so the connector becomes "Needs sign-in", and the row's action is "Set up…", which opens the page to enter
   the key again.
@@ -1126,7 +1158,9 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 
 - **App:** the client ID of a GitHub OAuth app (Redirect URI `http://127.0.0.1/callback`, **Enable Device Flow** on) is
   in `YardletGitHubOAuthClientID` of `Packaging/Info.plist`. A client ID is a public value and the device flow needs no
-  secret, so the build holds no secrets. To build with your own app, change this value.
+  secret, so the build holds no secrets. To build with your own app, change this value. A Windows app has no Info.plist:
+  `Windows/scripts/place-sign-ins.ps1` writes this ID, and Google's and Microsoft's when the build has them, into
+  `YardletSignIns.json` beside the executable (`WindowsBuiltInSignIns`).
 - **Flow (`GitHubDeviceSignIn`):** `POST github.com/login/device/code` (`client_id`, `scope=repo read:org workflow`,
   `Accept: application/json`) → the code (shaped like `WDJB-MJHT`) goes on the clipboard and shows in the connector row,
   and `github.com/login/device` opens in the default browser → `POST github.com/login/oauth/access_token`
@@ -1164,13 +1198,17 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
   `file://` addresses (`/System/Applications/Calendar.app` and others, `/Applications/Xcode.app`), and
   `ConnectorIconStore` draws the icon macOS gives that app (`NSWorkspace.icon(forFile:)`). It does not use the network,
   and without the app it is the symbol.
-- **Fetching and cache (`ConnectorIconStore`):** an ephemeral `URLSession` without cookies, URL cache or credential
-  storage fetches `https` only, within 15 seconds, up to 1 MB and only images that `NSImage` reads (PNG, ICO, SVG,
-  JPEG). They are kept at `~/Library/Caches/<bundle ID>/ConnectorIcons/<FNV-1a 64>` and read from disk from the next
-  launch. On failure, a marker is kept and the icon is not asked for again for a day. Clearing the cache fetches them
+- **Fetching and cache (`ConnectorIconFiles`, `ConnectorIconLoader`):** an ephemeral `URLSession` without cookies, URL
+  cache or credential storage fetches `https` only, within 15 seconds, up to 1 MB and only images that `NSImage` reads
+  (PNG, ICO, SVG, JPEG). They are kept at `~/Library/Caches/<bundle ID>/ConnectorIcons/<FNV-1a 64>` and read from disk
+  from the next launch. On failure, a marker is kept and the icon is not asked for again for a day. Clearing the cache fetches them
   again (nothing is written to the settings file). The app store in test processes does not use the network.
 - **Drawing (`ConnectorIcon`):** at 20 pt or more, the image at 2/3 of the box's size in a pale box; in tool rows (16
   pt), the image only. Before fetching and on failure, the symbol or first letter.
+- **Windows (`WinUI/ConnectorIcon.swift`):** the same sources, sizes and rules, kept at `%LOCALAPPDATA%\Yardlet\ConnectorIcons`,
+  in Settings › Connectors, the Add connector dialog, the composer's "+", the session rail and tool rows. WinUI reads the
+  first picture of an ICO, so the largest one is taken out first (`WindowsIconFile`), and a drawing (SVG) goes to
+  `SvgImageSource`. Without a picture it is the first letter, since Windows has none of the Mac's symbols.
 
 ## 14. Security and limits
 
@@ -1194,7 +1232,7 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
   runs nothing a registry or another app's settings say on their own (the "Programs on this Mac" section). A remote
   server is still the simpler choice where a service has one, and the list shows remotes first.
 - Registry text is someone else's: it is shown as plain text and never reaches a model (the "Registries" section).
-- The loopback listener, Keychain, opening the browser, SHA-256, App Store Connect's ES256 signing (CryptoKit), EventKit
+- The loopback listener, Keychain, opening the browser, SHA-256, EventKit
   and Contacts, and the addresses of the privacy panes in System Settings belong to the macOS platform layer. Windows
   needs its own Credential Manager store and loopback listener under the same contract, and has no Mac data or Xcode
   connectors.
@@ -1220,31 +1258,32 @@ registered OAuth app can offer a sign-in button. Yardlet signs in with the devic
 | `Sources/NativeHarnessClient/Connectors/MicrosoftOAuth.swift`, `GraphAPI.swift` | Microsoft's endpoints per tenant, the app in the build, the person's app, permissions and grant checks, sign-in errors; the Graph client (headers, page links only into Graph, uploads) and shared shapes (`GraphShape`) | engine |
 | `Sources/NativeHarnessClient/Connectors/OutlookMailToolCatalog.swift`, `OutlookMailToolRunner.swift`, `OutlookCalendarToolCatalog.swift`, `OutlookCalendarToolRunner.swift`, `OutlookCalendarTransport.swift`, `OneDriveToolCatalog.swift`, `OneDriveToolRunner.swift`, `TeamsToolCatalog.swift`, `TeamsToolRunner.swift` | The Microsoft 365 tools, permissions and tools that ask; Graph requests and answers | engine |
 | `Sources/NativeHarnessClient/Connectors/MailServerPreset.swift`, `MailAccountTools.swift`, `IMAPMailTransport.swift` | Mail (IMAP): the services' servers and steps, the five tools and the one that asks, and the account's IMAP connection the tools and the mailbox share | engine |
-| `Sources/NativeHarnessClient/Connectors/AppStoreConnectAPI.swift`, `AppStoreConnectToolCatalog.swift`, `AppStoreConnectToolRunner.swift` | `.p8` keys and ES256 tokens (the `ES256Signing` contract), the key session (a new token after a 401), JSON:API requests, the 14 tools and those that ask | engine |
+| `Sources/NativeHarnessClient/Connectors/AppStoreConnectAPI.swift`, `AppStoreConnectToolCatalog.swift`, `AppStoreConnectToolRunner.swift` | `.p8` keys and ES256 tokens (the `ES256Signing` contract and `AppStoreConnectSigner`), the key session (a new token after a 401), JSON:API requests, the 14 tools and those that ask | engine |
 | `Sources/NativeHarnessClient/Connectors/MacDataStore.swift`, `MacDataToolCatalog.swift`, `MacDataToolRunner.swift`, `MacCalendarTransport.swift` | The Mac data store contract (`MacDataStoring`), permission states and error text; calendar, reminder and contact tools and running them; the Mac's calendars for the calendar | engine |
 | `Sources/NativeHarnessClient/Connectors/MCPStdioClient.swift`, `XcodeBridge.swift` | stdio MCP client (matching request IDs, cancellation, the reason from standard error), the child process channel, finding `mcpbridge` and the Xcode version | engine |
 | `Sources/NativeHarnessClient/Connectors/SlackAppManifest.swift` | The Slack app manifest and its create link | engine |
 | `Sources/NativeHarnessClient/Connectors/GitHubDeviceSignIn.swift` | GitHub device code sign-in, the client ID in Info.plist | engine |
 | `Sources/NativeHarnessClient/Connectors/ConnectorIcons.swift` | `MCPServerIcon` (`serverInfo.icons`), icon source order (`ConnectorIconSources`), own-site check (`ConnectorIconSite`), directory icon addresses | engine |
-| `Sources/NativeHarnessClient/Connectors/MCPAppViews.swift`, `MCPAppBridge.swift`, `ConnectorViewHost.swift` | MCP Apps: a tool's view and who may call it (`MCPAppTool`), the checked view (`MCPAppView`) and its policy (`MCPAppCSP`), the kept results (`ConnectorAppCalls`), a row's view (`ConversationConnectorView`), the JSON-RPC a view speaks (`MCPAppBridge`, `MCPAppHostContext`), one task's views (`ConnectorViewHost`) | engine |
+| `Sources/NativeHarnessClient/Connectors/MCPAppViews.swift`, `MCPAppBridge.swift`, `MCPAppPages.swift`, `ConnectorViewHost.swift` | MCP Apps: a tool's view and who may call it (`MCPAppTool`), the checked view (`MCPAppView`) and its policy (`MCPAppCSP`), the outer page and the view's own (`MCPAppPages`), the kept results (`ConnectorAppCalls`), a row's view (`ConversationConnectorView`), the JSON-RPC a view speaks (`MCPAppBridge`, `MCPAppHostContext`), one task's views (`ConnectorViewHost`) | engine |
 | `Sources/NativeHarnessClient/AgentTools/AgentToolBroker.swift` | `tools/list` and the connector call path, per-task scope, injection conditions, `tools/watch` | engine |
 | `Sources/NativeHarnessClient/AgentTools/LocalConnectorApproval.swift`, `MicrosoftToolApproval.swift`, `AppleToolApproval.swift`, `MailDraftApproval.swift` | Approval cards for local connector actions, including Microsoft and Apple tools and draft previews for Outlook and IMAP | engine |
 | `Sources/NativeHarnessClient/AgentTools/AgentToolInjection.swift` | Injection documents, the `deniedMcpServers` setting, `ClaudeAIConnectorPreference` | engine |
 | `Sources/YardletAgentTools/MCPServer.swift` | `listChanged: true`, the list the client got (`MCPToolListing`), watching the list and `notifications/tools/list_changed` (`watchToolList`) | engine |
 | `Sources/NativeHarnessClient/Adapters/Claude/ClaudeProcessTransport.swift` | `ENABLE_CLAUDEAI_MCP_SERVERS=false` | engine |
 | `Sources/NativeHarnessClient/Presentation/ConnectorSetupAssistant.swift` | "Set up in one go" step state, console links, values to copy, field checks | presentation |
-| `Sources/NativeHarnessClient/Presentation/Connectors/` | What Settings › Connectors shows, for the Mac and Windows: a connector's state word and order (`ConnectorSettingsState`), its row's detail, action, sign-in step and `…` menu, whether a service is added, and the address check for adding by URL (`ConnectorSettingsProjection`), and the Add connector directory's kinds, search and summaries (`ConnectorSetupGuide`) | engine |
+| `Sources/NativeHarnessClient/Presentation/Connectors/` | What Settings › Connectors shows, for the Mac and Windows: a connector's state word and order (`ConnectorSettingsState`), its row's detail, action, sign-in step and `…` menu, whether a service is added, and the address check for adding by URL (`ConnectorSettingsProjection`), the Add connector directory's kinds, search and summaries (`ConnectorSetupGuide`), which setup steps were opened (`ConnectorSetupProgress`), an account's row (`ServiceAccountRow`), what the Slack, Zoom and App Store Connect pages do (`ConnectorSetupActions`), what a registry server asks and adding it (`ConnectorRegistryRules`), a program page's texts (`ConnectorProgramWords`), and the "Set up in one go" rows (`ConnectorSetupTile`) | engine |
 | `Sources/NativeHarnessClient/Connectors/OAuthLoopbackRequest.swift` | What the loopback listener answers: the callback path, the redirect URI for a port, reading a request's head, the 404 and the "Connected to Yardlet" page | engine |
-| `Sources/NativeHarnessClient/Platform/macOS/Connectors/` | Keychain store, loopback listener (Network.framework, fixed port choice), opening the browser, SHA-256, icon fetching and cache (`ConnectorIconStore`, including icons of apps on this Mac), the EventKit and Contacts implementation (`MacEventKitStore`; it does not ask without usage descriptions; addresses of the privacy panes in System Settings), CryptoKit ES256 (`MacES256Signer`) | macOS |
+| `Sources/NativeHarnessClient/Platform/macOS/Connectors/` | Keychain store, loopback listener (Network.framework, fixed port choice), opening the browser, SHA-256, icons as `NSImage` (`ConnectorIconStore`, including those of apps on this Mac), the EventKit and Contacts implementation (`MacEventKitStore`; it does not ask without usage descriptions; addresses of the privacy panes in System Settings) | macOS |
 | `Sources/NativeHarnessClient/Platform/Windows/WindowsConnectorCredentialStore.swift`, `WindowsOAuthUserAgent.swift` | DPAPI store, Winsock loopback listener, opening the browser, SHA-256 (swift-crypto) | Windows |
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorSettingsView.swift` | Settings → Connectors, the one-word state (`ConnectorSettingsState`), the "Set up in one go" cards | views |
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorAddSheet.swift` | The "Add connector" sheet, steps and links per service (`ConnectorSetupGuide`) | views |
 | `Sources/NativeHarnessClient/Views/AppShell/ConnectorRegistryViews.swift` | "From MCP registries" (`ConnectorRegistrySection`) and a program's page (`ConnectorProgramPage`) | views |
 | `Sources/NativeHarnessClient/Views/AppShell/GoogleSetupPage.swift`, `MicrosoftSetupPage.swift`, `SlackSetupPage.swift`, `ZoomSetupPage.swift`, `ServiceAccountList.swift`, `GoogleMailboxAppPasswordSheet.swift`, `ConnectorSetupAssistantViews.swift` | Google agent client setup and separate Calendar sign-in, a Google account's app password for Mail, Microsoft 365 and Zoom setup, the Slack setup steps, and the shared Google and Microsoft account list | views |
 | `Sources/NativeHarnessClient/Views/AppShell/AppStoreConnectSetupPage.swift` | The App Store Connect page (steps, key type, choosing the `.p8`, ID fields, key list, the Trash question) | views |
-| `Sources/NativeHarnessClient/Views/AppShell/MailAccountSetupPage.swift` | The Mail (IMAP) page (the service from the address, its steps, the app password, other servers, the account list) | views |
+| `Sources/NativeHarnessClient/Views/AppShell/MailAccountSetupPage.swift`, `WinUI/MailConnectorPage.swift` | The Mail (IMAP) page (the service from the address, its steps, the app password, other servers, the account list) | views, Windows |
 | `Sources/NativeHarnessClient/Views/Composer/ComposerPlusMenu.swift` | Rows and keys of the composer "+" menu (`ComposerMenuList`), the "+" order (`ComposerPlusMenu`), the connector list (`ComposerConnectorsMenu`) | views |
-| `Sources/NativeHarnessClient/Views/Conversation/Cards/ConnectorViewCard.swift`, `ConnectorViewWeb.swift`, `AppModel+ConnectorViews.swift` | A row's view (`ConnectorViewCard`), its web view, documents, bridge script and policy (`MCPAppViewController`, `MCPAppSchemeHandler`), the views live at once (`MCPAppViewPool`), the request card for a view's write | views |
+| `Sources/NativeHarnessClient/Views/Conversation/Cards/ConnectorViewCard.swift`, `ConnectorViewWeb.swift`, `AppModel+ConnectorViews.swift` | A row's view (`ConnectorViewCard`), its web view, bridge script and policy (`MCPAppViewController`, `MCPAppSchemeHandler`), the views live at once (`MCPAppViewPool`), the request card for a view's write | views |
+| `Sources/NativeHarnessClient/WinUI/EmbeddedPageBlock.swift`, `EmbeddedPage.swift`, `EmbeddedPageScript.swift` | The same on Windows: a row's view, its WebView2 page and the outer page's script (`EmbeddedPage`), the pages live at once (`EmbeddedPages`) | Windows |
 | `Sources/NativeHarnessClient/Views/Composer/ComposerConnectorsMenu.swift`, `Presentation/Composer/ComposerConnectorList.swift` | The connector environment, `ConnectorIcon`, session rail rows, list state | views |
 
 Tests:
@@ -1292,6 +1331,8 @@ Tests:
 - A debug build of the Windows app reads the same `YARDLET_CONNECTOR_QA_ADD`, `YARDLET_CONNECTOR_QA_FOLLOW_SIGN_IN`,
   `YARDLET_CONNECTOR_QA_MEMORY_CREDENTIALS` and `YARDLET_CONNECTOR_QA_REMOVE_ALL` (`ConnectorCenter+QA.swift`), so the
   mock server, run where Windows can reach it on `127.0.0.1`, checks its sign-in and calls the same way.
+  `YARDLET_CONNECTOR_QA_LIST=<file>` keeps the connector list in that file there, since a temporary home does not move
+  `~/.yardlet` on Windows.
 - `drive-codex.py`: puts the server into the Codex app-server of an empty temporary `CODEX_HOME` through the `config` of
   an ephemeral `thread/start`, and sends `mcpServerStatus/list` and `mcpServer/tool/call`.
 
@@ -1483,7 +1524,8 @@ Live and MSN addresses use the Microsoft 365 connector. Each Mail (IMAP) connect
 read and sent, and its servers per service, are in docs/MAILBOX.md ("Mail accounts over IMAP"); this section covers
 what belongs to connectors.
 
-- **Adding.** Add connector › Mail (IMAP) › Set up… opens the setup page (`MailAccountSetupPage`): the address picks
+- **Adding.** Add connector › Mail (IMAP) › Set up… opens the setup page (`MailAccountSetupPage`, on Windows
+  `MailConnectorPage`; what is typed and what it means is `MailAccountDraft` in both): the address picks
   the service and its steps, the app password goes in a secure field, and Connect signs in to IMAP and SMTP once
   (`ConnectorCenter.addMailAccount`). Nothing is stored until both servers accept it. The same address added again
   replaces its password and servers. Every account shares the `mail_…` tools, each call naming its address in
@@ -1535,7 +1577,7 @@ not part of this. The design record is [MCP_APPS_CONNECTORS](design/MCP_APPS_CON
   have a view opens on it. It joins no group of calls, and a folded turn keeps it in view. A running or failed call is an
   ordinary row. The view is as tall as it reports (`ui/notifications/size-changed`), up to 600 points, then scrolls
   inside; scrolling over a view that fits scrolls the conversation. `prefersBorder` true or absent draws a hairline
-  frame. The Windows app and the phone remote show the row's text.
+  frame. The phone remote shows the row's text.
 - **Hosting** (`MCPAppViewController`). One `WKWebView` per drawn view, in its own non-persistent data store, so it
   shares no cookies or storage with the browser, other views or tasks, and Yardlet's files are not reachable. Two
   documents come from Yardlet's scheme `yardlet-mcp-view` at two random hosts, so two origins: the outer page holds
@@ -1550,6 +1592,18 @@ not part of this. The design record is [MCP_APPS_CONNECTORS](design/MCP_APPS_CON
   is cancelled; `window.open` makes nothing, downloads are cancelled, camera and microphone are refused, and dialogs
   answer at once. A link the person clicks in a view opens as the view's `ui/open-link` does. A web process that ends,
   or a view that does not send `ui/initialize` within ten seconds, leaves the row's text with "Show view again".
+- **Hosting on Windows** (`EmbeddedPage`). One WebView2 control per drawn view, in an InPrivate profile of its own
+  ("Views"), so it shares nothing with the browser panel's pages, and what it stores goes when the last view closes. The
+  same two documents come from `https://host-<random>.invalid` and `https://view-<random>.invalid`, answered inside the
+  app (`webResourceRequested`); a request for any other `.invalid` name gets 404, and none reaches the network. WebView2
+  has no isolated content world, so the outer page's script is part of that page, let in by a nonce, and the app takes
+  messages from the outer page only; the view cannot reach it, being another origin in a sandboxed frame. With each
+  message goes whether the person is clicking in the page (`navigator.userActivation`), which following up, opening a
+  link and copying need. Every other navigation, window, download, permission, dialog and app link is refused, host
+  objects and DevTools are off, and the right-click menu holds only editing and the row's own commands. The wheel
+  goes to the page under the pointer and the keys to the page clicked last, so a page that cannot scroll further hands the
+  wheel's distance, the arrow keys, Page Up, Page Down, Space, Home and End to the conversation (`PageScroll`), unless it
+  used them itself or the key belongs to a field. A mail's page does the same.
 - **The bridge** (`MCPAppBridge`). `ui/initialize` answers with the supported protocol version, `hostInfo` Yardlet, the capabilities
   `openLinks`, `serverTools`, `serverResources` and `logging`, and `hostContext`: the tool as its server listed it,
   `theme`, style variables as `light-dark()` pairs, `displayMode` `inline`, `maxHeight` 600, locale, time zone and

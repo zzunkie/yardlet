@@ -15,11 +15,15 @@ final class RailCard {
     let ticks = RailTicks()
     var onToggle: (_ all: Bool) -> Void = { _ in }
     var fillMenu: (MenuFlyout) -> Void = { _ in }
+    var isRaised = false {
+        didSet { view.background = isRaised ? WindowsTheme.raisedCardFill.brush : SidebarStyle.clear }
+    }
 
     private let stack = StackPanel()
     private let header = Button()
     private let rollup = ComposerParts.label("", size: 12, weight: 400)
     private let meter = Border()
+    private let grip = ComposerParts.glyph("\u{E700}", size: 9, color: WindowsTheme.tertiaryText)
     private let caret = ConversationStyle.caret(isOpen: true)
     private let body = Border()
     private var shown: Heading?
@@ -36,18 +40,20 @@ final class RailCard {
 
         let line = Grid()
         line.columnSpacing = 8
-        SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto,
+                                    SidebarStyle.auto])
         line.children.append(ComposerParts.label(kind.title, size: 12, color: WindowsTheme.text, weight: 600))
         rollup.horizontalAlignment = .right
         meter.width = 28
         meter.verticalAlignment = .center
-        for (index, element) in ([rollup, meter, caret] as [FrameworkElement]).enumerated() {
+        grip.visibility = .collapsed
+        for (index, element) in ([rollup, meter, grip, caret] as [FrameworkElement]).enumerated() {
             try? Grid.setColumn(element, Int32(index + 1))
             line.children.append(element)
         }
         header.content = line
-        ComposerParts.styleFlat(header, radius: 8)
-        header.height = 34
+        ComposerParts.styleFlat(header, pointerOver: ComposerParts.clear, pressed: ComposerParts.clear, radius: 8)
+        SidebarStyle.least(34, of: header)
         header.padding = Thickness(left: 12, top: 0, right: 12, bottom: 0)
         header.horizontalAlignment = .stretch
         header.horizontalContentAlignment = .stretch
@@ -64,6 +70,13 @@ final class RailCard {
         stack.children.append(header)
         body.padding = Thickness(left: 12, top: 0, right: 12, bottom: 12)
         stack.children.append(body)
+    }
+
+    func offer(_ drag: TaskDrag, start: @escaping @MainActor () -> TaskDrag.Start?) {
+        grip.visibility = .visible
+        try? ToolTipService.setToolTip(grip, L10n.format("Reorder %@", kind.title))
+        ConversationStyle.revealOnHover(grip, in: header)
+        drag.offer(on: view, handle: .init(button: header) { [weak self] in self?.view }, start: start)
     }
 
     func show(_ heading: Heading) {
@@ -85,6 +98,12 @@ final class RailCard {
         drawn = reading
         if element == nil { ticks.clear() }
     }
+
+    func forget() { drawn = nil }
+
+    func heldKeyboard() -> KeptKeyboard? { KeptKeyboard(in: body) }
+
+    func restore(_ held: KeptKeyboard?) { held?.restore(in: body, or: header) }
 }
 
 @MainActor

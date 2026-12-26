@@ -10,41 +10,92 @@ struct ConversationTurnContext {
     var questionCard: ((ConversationTurn, [CodexAsyncQuestion], [String: ConversationQuestionAnswer]?,
                         (@MainActor (String) -> Void)?) -> CodexQuestionCard)? = nil
     let retry: (@MainActor (String) -> Void)?
-    let signIn: HarnessSignIn?
+    let signIn: ConversationSignInDoor?
     var restoreRequest: (@MainActor (CodexComposerDraft) -> Void)? = nil
     var editMessage: (@MainActor (ConversationTurn) -> Void)? = nil
+    var fork: (@MainActor (ConversationTurn) -> Void)? = nil
+    var restoreFiles: (@MainActor () -> Void)? = nil
     var answerQuestion: (@MainActor (String, String) -> Void)? = nil
     var answerQuestionWhileWorking: (@MainActor (String, String) -> Void)? = nil
+    var implementPlan: (@MainActor (String, String) -> Void)? = nil
     var showHarnessSettings: (@MainActor () -> Void)? = nil
     var notices: TaskProviderNotices? = nil
     var limitCardEntryID: UUID? = nil
+    var chooseLimitAccount: (@MainActor () -> Void)? = nil
+    var dockedPlanTurnID: String? = nil
     var suggestions: TaskSuggestionActions? = nil
     var agents: ConversationAgentActions? = nil
+    var shellRun: (@MainActor (UUID) -> ClaudeShellCommandRun?)? = nil
+    var keepEnd: @MainActor (() -> Void) -> Void = { $0() }
+    var wholeTurn: @MainActor (ConversationTurn) -> ConversationTurn = { $0 }
+    var redraw: @MainActor (ConversationTurnElement) -> ConversationTurnElement = { element in
+        element.draw()
+        return element
+    }
+    var holdKeyboard: @MainActor () -> Void = {}
     var loadMoreItems: (@MainActor (String) -> Void)? = nil
+    var loadLineDetail: (@MainActor (String) -> Void)? = nil
     var links = ConversationLinks()
+    var answers = ConversationDisclosureChoices()
+    var selection: ConversationTextSelection?
+    var connectorViews: ConnectorViewHost?
+    var surface = PrivateFeedbackContext.Surface.localTask
+    var codeFont = CodeFont.shared.value
 }
 
 private extension ConversationTurnContext {
     struct Surroundings: Equatable {
         let harness: HarnessKind
         let workspaceURL: URL?
+        let codeFont: WindowsCodeFont
+        let doors: ConversationLinks.Doors
     }
 
-    var surroundings: Surroundings { Surroundings(harness: harness, workspaceURL: workspaceURL) }
+    var surroundings: Surroundings {
+        Surroundings(harness: harness, workspaceURL: workspaceURL, codeFont: codeFont, doors: links.doors)
+    }
+}
+
+@MainActor
+final class ConversationTurnMemory {
+    struct Moving {
+        var pieces: [String: ConversationPieces.Piece] = [:]
+        var folds: [String: ConversationWorkFold] = [:]
+        var suggestionCards: [String: TaskSuggestionCard] = [:]
+        var agentCards: [String: ConversationAgentCard] = [:]
+        var shellRows: [String: ShellCommandRow] = [:]
+        var scheduleRows: [String: ScheduleCreatedRow] = [:]
+        var planCards: [String: ProposedPlanCard] = [:]
+    }
+
+    let choices = ConversationDisclosureChoices()
+    let firstObservedAt = Date()
+    var showsWork = false
+    var openedStretches: Set<String> = []
+    var moving: Moving?
+    weak var end: ConversationTurnElement?
 }
 
 @MainActor
 final class ConversationTurnElement {
+    struct Part: Equatable {
+        var kind = ConversationRowPart.whole
+        var folded: ConversationFoldedPart?
+    }
+
     let view = StackPanel()
     private(set) var turn: ConversationTurn
+    private(set) var part: Part
     private var context: ConversationTurnContext
-    private var showsWorkDetails = false
-    private var openedStretches: Set<String> = []
-    private let choices = ConversationDisclosureChoices()
-    private let firstObservedAt = Date()
+    private let memory: ConversationTurnMemory
     private let pieces = ConversationPieces()
-    private var liveShown: LiveShown?
+    private var folds: [String: ConversationWorkFold] = [:]
+    private var drawnFolds: Set<String> = []
+    private var foldToggles: [String: ToggleButton] = [:]
+    private var liveActivity: ConversationLiveWork.Activity?
+    private var liveWords = TextBlock()
     private var liveDetail: (text: TextBlock, steps: Int)?
+    private var liveShimmer: TextShimmer?
     private var ticker: Task<Void, Never>?
     private var limitReset: Task<Void, Never>?
     private var usageResets: [UsageResetButton] = []
@@ -56,96 +107,217 @@ final class ConversationTurnElement {
     private var drawnSuggestions: Set<String> = []
     private var agentCards: [String: ConversationAgentCard] = [:]
     private var drawnAgents: Set<String> = []
+    private var shellRows: [String: ShellCommandRow] = [:]
+    private var drawnShellRows: Set<String> = []
+    private var scheduleRows: [String: ScheduleCreatedRow] = [:]
+    private var drawnScheduleRows: Set<String> = []
+    private var planCards: [String: ProposedPlanCard] = [:]
+    private var drawnPlanCards: Set<String> = []
+    private var historyMarks: [@MainActor () -> Void] = []
     private var findable: [String: FindableTexts] = [:]
+    private(set) var texts: [FindableTexts] = []
     private var found: (query: String?, active: ConversationFindMatch?) = (nil, nil)
 
-    init(turn: ConversationTurn, context: ConversationTurnContext) {
+    init(turn: ConversationTurn, part: Part, memory: ConversationTurnMemory, context: ConversationTurnContext) {
         self.turn = turn
+        self.part = part
         self.context = context
+        self.memory = memory
         view.spacing = ConversationStyle.itemSpacing
         draw()
     }
 
-    func update(_ turn: ConversationTurn, context: ConversationTurnContext) {
+    func update(_ turn: ConversationTurn, part: Part, context: ConversationTurnContext) {
         if context.surroundings != self.context.surroundings {
             pieces.forget()
-            liveShown = nil
+            folds = [:]
+            agentCards = [:]
+            shellRows = [:]
+            scheduleRows = [:]
+            planCards = [:]
+            if memory.moving != nil { memory.moving = .init() }
         }
         self.turn = turn
+        self.part = part
         self.context = context
         draw()
     }
 
-    private var lineContext: ConversationLineContext {
-        ConversationLineContext(harness: context.harness, workspaceURL: context.workspaceURL, choices: choices)
-    }
-
-    private func draw() {
-        nextChildren = []
-        heldFocus = []
+    func leaveRow() {
+        view.children.clear()
+        shownChildren = []
+        drawnFolds = []
         drawnSuggestions = []
         drawnAgents = []
+        drawnShellRows = []
+        drawnScheduleRows = []
+        drawnPlanCards = []
+        for unmark in historyMarks { unmark() }
+        historyMarks = []
+        letMove()
+        pieces.forget()
+    }
+
+    private func letMove() {
+        guard var moving = memory.moving else { return }
+        moving.pieces.merge(pieces.left()) { _, left in left }
+        moving.folds.merge(folds.filter { !drawnFolds.contains($0.key) && !$0.key.hasPrefix("live:") }) { _, left in left }
+        moving.suggestionCards.merge(suggestionCards.filter { !drawnSuggestions.contains($0.key) }) { _, left in left }
+        moving.agentCards.merge(agentCards.filter { !drawnAgents.contains($0.key) }) { _, left in left }
+        moving.shellRows.merge(shellRows.filter { !drawnShellRows.contains($0.key) }) { _, left in left }
+        moving.scheduleRows.merge(scheduleRows.filter { !drawnScheduleRows.contains($0.key) }) { _, left in left }
+        moving.planCards.merge(planCards.filter { !drawnPlanCards.contains($0.key) }) { _, left in left }
+        memory.moving = moving
+    }
+
+    private func takeMoving() {
+        guard let moving = memory.moving else { return }
+        memory.moving = .init()
+        pieces.take(moving.pieces)
+        folds.merge(moving.folds) { own, _ in own }
+        suggestionCards.merge(moving.suggestionCards) { own, _ in own }
+        agentCards.merge(moving.agentCards) { own, _ in own }
+        shellRows.merge(moving.shellRows) { own, _ in own }
+        scheduleRows.merge(moving.scheduleRows) { own, _ in own }
+        planCards.merge(moving.planCards) { own, _ in own }
+    }
+
+    func holds(_ block: FrameworkElement) -> Bool {
+        shownChildren.contains { $0 === block } || textBlocks.contains { $0 === block }
+    }
+
+    var blocks: [FrameworkElement] { shownChildren.compactMap { $0 as? FrameworkElement } }
+
+    var textBlocks: [TextBlock] { texts.flatMap { texts in texts.selectable().compactMap(texts.block(at:)) } }
+
+    private var choices: ConversationDisclosureChoices { memory.choices }
+
+    private var turnID: String { ConversationTurnRows.turnID(ofPart: turn.id) ?? turn.id }
+
+    private var foldsWork: Bool { part.folded != nil || (part.kind == .whole && turn.foldsWork) }
+
+    private var wholeTurn: ConversationTurn { part.kind == .whole ? turn : context.wholeTurn(turn) }
+
+    private var live: ConversationLiveWork? {
+        let stepsBefore: Int
+        switch part.kind {
+        case .whole: stepsBefore = 0
+        case let .tail(steps): stepsBefore = steps
+        case .head, .middle: return nil
+        }
+        return ConversationLiveWork.make(turn, harness: context.harness, workspaceURL: context.workspaceURL,
+                                         stepsBefore: stepsBefore)
+    }
+
+    private var lineContext: ConversationLineContext {
+        ConversationLineContext(harness: context.harness, workspaceURL: context.workspaceURL, choices: choices, links: context.links,
+                                connectorViews: context.connectorViews, agents: context.agents,
+                                loadDetail: context.loadLineDetail)
+    }
+
+    func draw() {
+        takeMoving()
+        if part.kind.drawsEnd { memory.end = self }
+        nextChildren = []
+        heldFocus = []
+        drawnFolds = []
+        drawnSuggestions = []
+        drawnAgents = []
+        drawnShellRows = []
+        drawnScheduleRows = []
+        drawnPlanCards = []
         findable = [:]
+        texts = []
+        for unmark in historyMarks { unmark() }
+        historyMarks = []
         liveDetail = nil
         limitReset?.cancel()
         limitReset = nil
-        let foldsWork = turn.foldsWork
-        let workShows = !foldsWork || showsWorkDetails
-        let live = ConversationLiveWork.make(turn, harness: context.harness, workspaceURL: context.workspaceURL)
+        view.margin = Thickness(left: 0, top: part.kind.continuesTurn ? ConversationStyle.itemSpacing - ConversationStyle.turnSpacing : 0,
+                                right: 0, bottom: 0)
+        let foldsWork = foldsWork, live = live
+        let workShows = !foldsWork || memory.showsWork, opensWork = part.folded?.opensWork ?? turn.opensFoldedWork
+        let isDocked = turn.status == .running && turn.id == context.dockedPlanTurnID
+        let plan = isDocked ? nil : turn.plan
 
-        for item in turn.prompt { add(item, offersEdit: true) }
+        for item in turn.prompt { add(item, offersEdit: wholeTurn.place(of: item).isRequest) }
         for item in turn.notices { add(item) }
-        if turn.drawsHeader(foldsWork: foldsWork) { putHeader(foldsWork: foldsWork) }
+        if turn.showsHeader, turn.showsWorkTime || (foldsWork && opensWork) { putHeader(canExpand: foldsWork && opensWork) }
         if workShows {
-            if let plan = turn.plan { put("plan", from: plan) { planCard(plan) } }
-            for run in ConversationLiveWork.listedRuns(turn) { add(run, foldsWork: foldsWork, stretchWasOpened: false) }
+            if let plan { put("plan", from: plan) { planCard(plan) } }
+            let runs = part.kind.drawsEnd ? ConversationLiveWork.listedRuns(turn) : ConversationWorkGrouping.runs(turn.work)
+            for run in runs { add(run, foldsWork: foldsWork, stretchWasOpened: false) }
         } else {
-            if turn.status == .running, let plan = turn.plan { put("plan", from: plan) { planCard(plan) } }
-            for stretch in ConversationWorkGrouping.stretchesWhenFolded(turn, live: live) { add(stretch, foldsWork: foldsWork) }
+            if turn.status == .running, let plan { put("plan", from: plan) { planCard(plan) } }
+            for stretch in ConversationWorkGrouping.stretchesWhenFolded(turn, in: part.folded, live: live) {
+                add(stretch, foldsWork: foldsWork)
+            }
         }
         for item in turn.answers { add(item) }
+        if let plan = turn.actions.planToImplement, context.implementPlan != nil {
+            put("implement", from: plan) { planPrompt(plan) }
+        }
         if let answered = turn.actions.answeredQuestions, let make = context.questionCard {
             place(make(turn, answered.questions, answered.answers, nil))
         } else if turn.status.isTerminal, case let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer),
                   !waiting.isEmpty, let make = context.questionCard {
-            let turnID = turn.id
+            let turnID = turnID
             var send: (@MainActor (String) -> Void)?
             if let answer = context.answerQuestion { send = { text in answer(turnID, text) } }
             place(make(turn, waiting, nil, send))
         }
         if let live {
-            put(liveLine(live))
-        } else {
-            liveShown = nil
-            if workShows { put("progress", from: turn.progress) { statusLine(turn.progress) } }
+            put(live)
+        } else if workShows, part.kind.drawsEnd {
+            put("progress", from: turn.progress) { statusLine(turn.progress) }
         }
         if workShows, turn.hasMoreItems, let loadMoreItems = context.loadMoreItems {
-            put("more", from: turn.id) { Self.moreItems(turn.id, load: loadMoreItems) }
+            put("more", from: turnID) { Self.moreItems(turnID, load: loadMoreItems) }
         }
-        if let outcome = turn.outcome { put(outcomeCard(outcome, isTurnOutcome: true)) }
+        if let outcome = turn.outcome { put(outcome, id: "outcome", isTurnOutcome: true) }
         if !turn.status.isTerminal, case let waiting = CodexQuestionSkips.shared.unskipped(turn.actions.questionsToAnswer),
            !waiting.isEmpty, let make = context.questionCard {
-            let turnID = turn.id
+            let turnID = turnID
             var send: (@MainActor (String) -> Void)?
             if let answer = context.answerQuestionWhileWorking { send = { text in answer(turnID, text) } }
             place(make(turn, waiting, nil, send))
         }
+        letMove()
         pieces.finishDrawing()
         view.keepChildren(nextChildren, shown: shownChildren)
         shownChildren = nextChildren
         nextChildren = []
         for held in heldFocus { held.restore() }
         heldFocus = []
+        folds = folds.filter { drawnFolds.contains($0.key) }
         suggestionCards = suggestionCards.filter { drawnSuggestions.contains($0.key) }
         agentCards = agentCards.filter { drawnAgents.contains($0.key) }
+        shellRows = shellRows.filter { drawnShellRows.contains($0.key) }
+        scheduleRows = scheduleRows.filter { drawnScheduleRows.contains($0.key) }
+        planCards = planCards.filter { drawnPlanCards.contains($0.key) }
         markFound()
         followTime()
+    }
+
+    private func planPrompt(_ plan: String) -> UIElement {
+        let stack = StackPanel()
+        stack.spacing = 8
+        let question = ConversationStyle.text(L10n.string("Implement this plan?"), size: 13)
+        question.fontWeight = UWP.FontWeight(weight: 500)
+        stack.children.append(question)
+        let button = ConversationStyle.prominentButton(L10n.string("Yes, implement this plan")) { [weak self] in
+            guard let self else { return }
+            self.context.implementPlan?(self.turnID, plan)
+        }
+        button.horizontalAlignment = .left
+        stack.children.append(button)
+        return stack
     }
 
     private static func moreItems(_ turnID: String, load: @escaping @MainActor (String) -> Void) -> UIElement {
         let words = ConversationStyle.text(L10n.string("Load more items"), size: ConversationStyle.captionSize,
                                            selectable: false, wraps: false)
-        words.foreground = WindowsTheme.accent.brush
+        words.foreground = WindowsTheme.accentText.brush
         let more = HyperlinkButton()
         more.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         more.content = words
@@ -166,12 +338,12 @@ final class ConversationTurnElement {
         }
     }
 
+    func hides(_ match: ConversationFindMatch) -> Bool {
+        foldsWork && !memory.showsWork && findable[match.unitID] == nil
+    }
+
     func place(of match: ConversationFindMatch) -> (block: TextBlock, fraction: Double)? {
-        if match.revealID != nil, turn.foldsWork, !showsWorkDetails, findable[match.unitID] == nil {
-            showsWorkDetails = true
-            draw()
-        }
-        return findable[match.unitID]?.place(of: match.location)
+        findable[match.unitID]?.place(of: match.location)
     }
 
     private func put(_ element: UIElement) {
@@ -182,17 +354,30 @@ final class ConversationTurnElement {
         if let piece = pieces.element(id, from: source, make: { _ in make() }) { put(piece.element) }
     }
 
-    private func put<Source: Equatable>(_ item: ConversationItem, from source: Source, make: (FindableTexts) -> UIElement?) {
-        guard let piece = pieces.element("item:" + item.id, from: source, make: make) else { return }
-        findable[item.id] = piece.texts
+    private func put<Source: Equatable>(_ item: ConversationItem, message: String, from source: Source,
+                                        make: (FindableTexts) -> UIElement?) {
+        let piece = pieces.element("item:" + item.id, from: source) { texts in
+            texts.menu = MessageTextMenu(details: item.copyDetails) { message }
+            return make(texts)
+        }
+        guard let piece else { return }
+        register(piece.texts, of: item)
         put(piece.element)
     }
 
     private func put(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool) {
         let message = pieces.message(item, text: text, isCommentary: isCommentary, isStreaming: isStreaming,
-                                     harness: context.harness, links: context.links)
-        findable[item.id] = message.texts
+                                     harness: context.harness, links: context.links, answers: context.answers)
+        message.details = item.copyDetails
+        message.offer(isCommentary ? .init() : buttons(on: item), sentAt: item.recordedAt, make: views(of:))
+        register(message.texts, of: item)
         put(message.view)
+    }
+
+    private func register(_ texts: FindableTexts, of item: ConversationItem) {
+        findable[item.id] = texts
+        self.texts.append(texts)
+        texts.menu?.selection = context.selection
     }
 
     private func place(_ card: CodexQuestionCard) {
@@ -207,20 +392,34 @@ final class ConversationTurnElement {
 
     private func add(_ item: ConversationItem, offersEdit: Bool = false) {
         guard !item.isReadByQuestionCard else { return }
+        let drawnBefore = nextChildren.count
+        draw(item, offersEdit: offersEdit)
+        guard item.isHistoryMatch, nextChildren.count > drawnBefore, let element = nextChildren.last,
+              let unmark = ConversationStyle.markHistoryMatch(element) else { return }
+        historyMarks.append(unmark)
+    }
+
+    private func draw(_ item: ConversationItem, offersEdit: Bool) {
         switch item.kind {
         case let .request(request):
             place(context.card(request, turn))
         case let .outcome(outcome):
-            put(outcomeCard(outcome, isTurnOutcome: false))
+            put(outcome, id: "outcome:" + item.id, isTurnOutcome: false)
         case let .userMessage(text, images):
-            let edit = offersEdit ? editMessage : nil
-            put(item, from: SentSource(item: item, offersEdit: edit != nil)) { texts in
-                ConversationMessages.sent(item, text: text, images: images, edit: edit, texts: texts)
+            let edit = offersEdit ? editMessage : nil, buttons = self.buttons(on: item), sender = sender(of: item)
+            let source = SentSource(item: item, offersEdit: edit != nil, buttons: buttons, opensSender: sender != nil)
+            let links = context.links, answers = context.answers
+            put(item, message: text, from: source) { texts in
+                ConversationMessages.sent(item, text: text, images: images, edit: edit, more: views(of: buttons), texts: texts,
+                                          sender: sender, links: links, choices: answers)
             }
         case let .compaction(compaction):
             put("item:" + item.id, from: item) { ConversationNotices.compaction(compaction) }
         case let .scheduledTaskMessage(message):
-            put(item, from: item) { texts in ConversationMessages.scheduled(message, texts: texts) }
+            let answers = context.answers
+            put(item, message: message.instructions, from: item) { texts in
+                ConversationMessages.scheduled(message, id: item.id, sentAt: item.recordedAt, texts: texts, choices: answers)
+            }
         case let .answer(text, isStreaming):
             put(item, text: text, isCommentary: false, isStreaming: isStreaming)
         case let .commentary(text, isStreaming):
@@ -229,11 +428,19 @@ final class ConversationTurnElement {
             offer(.suggestions([item]))
         case let .subagent(subagent):
             show(subagent, of: item)
-        case let .proposedPlan(text, _):
-            put("item:" + item.id, from: item) {
-                MarkdownView.element(text, dialect: TranscriptMarkdownDialect(messagesOf: context.harness),
-                                     links: context.links)
-            }
+        case let .shellCommand(message, entryID):
+            show(message, entryID: entryID, of: item)
+        case let .proposedPlan(text, isWriting):
+            show(plan: text, isWriting: isWriting, of: item)
+        case let .scheduleCreated(creation):
+            drawnScheduleRows.insert(item.id)
+            let row = scheduleRows[item.id] ?? ScheduleCreatedRow(creation, doors: context.links.schedules)
+            scheduleRows[item.id] = row
+            put(row.view)
+        case let .settingChanged(change):
+            put("item:" + item.id, from: item) { ConversationResultRow.setting(change, links: context.links) }
+        case let .notice(notice):
+            put("item:" + item.id, from: item) { ConversationNotices.provider(notice) }
         default:
             put("item:" + item.id, from: item) { ConversationWorkLines.line(for: item, context: lineContext) }
         }
@@ -251,6 +458,38 @@ final class ConversationTurnElement {
         }
     }
 
+    private func show(plan text: String, isWriting: Bool, of item: ConversationItem) {
+        drawnPlanCards.insert(item.id)
+        if let card = planCards[item.id] {
+            card.show(text, isWriting: isWriting)
+            register(card.texts, of: item)
+            put(card.view)
+        } else {
+            let card = ProposedPlanCard(text, id: item.id, isWriting: isWriting,
+                                        dialect: TranscriptMarkdownDialect(messagesOf: context.harness), links: context.links,
+                                        answers: context.answers)
+            planCards[item.id] = card
+            register(card.texts, of: item)
+            put(card.view)
+        }
+    }
+
+    private func sender(of item: ConversationItem) -> ConversationMessages.Sender? {
+        guard let message = item.taskMessage, let id = UUID(uuidString: message.senderID),
+              context.suggestions?.canOpenTask(id) == true, context.links.openTask != nil else { return nil }
+        let links = context.links
+        return .init(link: TaskLink.url(id), links: links)
+    }
+
+    private func show(_ message: ClaudeBashMessage, entryID: UUID, of item: ConversationItem) {
+        drawnShellRows.insert(item.id)
+        let row = shellRows[item.id] ?? ShellCommandRow(message, entryID: entryID, run: context.shellRun, links: context.links,
+                                                        keepEnd: context.keepEnd)
+        row.update(message)
+        shellRows[item.id] = row
+        put(row.view)
+    }
+
     private func offer(_ run: ConversationWorkGrouping.Run) {
         guard case let .suggestions(items) = run else { return }
         let suggestions = items.compactMap { item -> ConversationTaskSuggestion? in
@@ -259,10 +498,10 @@ final class ConversationTurnElement {
         }
         drawnSuggestions.insert(run.id)
         if let card = suggestionCards[run.id] {
-            card.update(suggestions, actions: context.suggestions)
+            card.update(suggestions, actions: context.suggestions, links: context.links)
             put(card.view)
         } else {
-            let card = TaskSuggestionCard(suggestions, actions: context.suggestions)
+            let card = TaskSuggestionCard(suggestions, actions: context.suggestions, links: context.links)
             suggestionCards[run.id] = card
             put(card.view)
         }
@@ -274,41 +513,67 @@ final class ConversationTurnElement {
             add(item)
         case let .group(items):
             let key = ConversationDisclosureChoices.runKey(items)
-            let choices = self.choices
-            let startsOpen = { [turn, showsWorkDetails] (choice: Bool?) in
+            let choices = self.choices, context = lineContext
+            let showsWork = memory.showsWork
+            let startsOpen = { [turn] (choice: Bool?) in
                 ConversationWorkDisclosure.groupStartsOpen(
                     items, turnIsRunning: !turn.status.isTerminal,
-                    workWasOpened: foldsWork && (showsWorkDetails || stretchWasOpened), choice: choice
+                    workWasOpened: foldsWork && (showsWork || stretchWasOpened), choice: choice
                 )
             }
-            put(key ?? "run", from: GroupSource(items: items, opens: startsOpen(nil))) {
-                ConversationWorkLines.group(items, context: lineContext, startsOpen: startsOpen(choices.choice(key))) { open in
-                    choices.record(key, isOpen: open)
-                }
+            let fold = fold(key ?? "run", isRaised: true), opensItself = startsOpen(nil)
+            fold.onToggle = { open in choices.record(key, isOpen: open) }
+            if !fold.shows(items, opensItself: opensItself) {
+                let face = ConversationWorkLines.GroupFace(items, context: context)
+                fold.show(items, context: context, source: face, opensItself: opensItself,
+                          startsOpen: startsOpen(choices.choice(key))) { ConversationWorkLines.groupHead(face) }
             }
+            put(fold.view)
         case .suggestions:
             offer(run)
         }
     }
 
+    private func fold(_ id: String, isRaised: Bool) -> ConversationWorkFold {
+        var id = id
+        while drawnFolds.contains(id) { id += "+" }
+        drawnFolds.insert(id)
+        let fold = folds[id] ?? ConversationWorkFold(context: lineContext, isRaised: isRaised)
+        folds[id] = fold
+        return fold
+    }
+
     private func add(_ stretch: ConversationWorkStretch, foldsWork: Bool) {
         let folds = stretch.message != nil && stretch.hidesWork
-        let isOpen = folds && openedStretches.contains(stretch.id)
+        let isOpen = folds && memory.openedStretches.contains(stretch.id)
         if let message = stretch.message { add(message) }
         if folds {
-            let id = stretch.id
-            let title = stretch.foldTitle(harness: context.harness)
-            put("fold:" + id, from: FoldSource(title: title, isOpen: isOpen, isInset: stretch.opensWithAnswer)) {
+            let id = stretch.id, foldID = "fold:" + id, hidden = stretch.hidden
+            let title = ConversationWorkStretch.foldTitle(hiding: hidden, harness: context.harness)
+            let pictures = isOpen ? [] : hidden.flatMap { $0.toolPictures(in: context.links.workspace) }
+            put(foldID, from: FoldSource(title: title, isOpen: isOpen, isInset: stretch.opensWithAnswer,
+                                         pictures: pictures.map(\.key))) {
                 let fold = workDetailsFold(title: title, isOpen: isOpen) { [weak self] open in
-                    guard let self else { return }
-                    if open { self.openedStretches.insert(id) } else { self.openedStretches.remove(id) }
-                    self.draw()
+                    self?.redraw(foldID) { element in
+                        if open { element.memory.openedStretches.insert(id) } else { element.memory.openedStretches.remove(id) }
+                        element.draw()
+                        return element
+                    }
+                }
+                foldToggles[foldID] = fold
+                let line = Grid()
+                SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
+                line.children.append(fold)
+                if let thumbnails = ConversationImages.thumbnails(pictures) {
+                    thumbnails.margin = Thickness(left: 2, top: 0, right: 0, bottom: 0)
+                    try? Grid.setColumn(thumbnails, 1)
+                    line.children.append(thumbnails)
                 }
                 if stretch.opensWithAnswer {
                     let inset = -ConversationStyle.itemSpacing / 2
-                    fold.margin = Thickness(left: 0, top: inset, right: 0, bottom: inset)
+                    line.margin = Thickness(left: 0, top: inset, right: 0, bottom: inset)
                 }
-                return fold
+                return line
             }
         }
         for run in ConversationWorkGrouping.runs(isOpen ? Array(stretch.work) : stretch.kept) {
@@ -316,18 +581,19 @@ final class ConversationTurnElement {
         }
     }
 
-    private func putHeader(foldsWork: Bool) {
-        let canExpand = foldsWork && turn.opensFoldedWork
+    private func putHeader(canExpand: Bool) {
         let time = turn.showsWorkTime ? turn.workTimeTitle : nil
-        put("header", from: FoldSource(title: time, isOpen: showsWorkDetails, canExpand: canExpand)) {
+        put("header", from: FoldSource(title: time, isOpen: memory.showsWork, canExpand: canExpand)) {
             header(time: time, canExpand: canExpand)
         }
     }
 
     private func header(time: String?, canExpand: Bool) -> UIElement {
-        let isOpen = showsWorkDetails
+        let isOpen = memory.showsWork
         guard let time else {
-            return workDetailsFold(isOpen: isOpen) { [weak self] open in self?.showWork(open) }
+            let fold = workDetailsFold(isOpen: isOpen) { [weak self] open in self?.showWork(open) }
+            foldToggles["header"] = fold
+            return fold
         }
         let title = ConversationStyle.text(time, size: ConversationStyle.captionSize, tone: .secondary,
                                            selectable: false, wraps: false)
@@ -336,11 +602,13 @@ final class ConversationTurnElement {
             title.margin = Thickness(left: 2, top: 0, right: 2, bottom: 0)
             return title
         }
-        let label = ConversationStyle.row([title, ConversationStyle.caret(isOpen: isOpen)])
+        let label = ConversationStyle.row([title, ConversationStyle.caret(isOpen: isOpen)], shortening: 0)
         label.minHeight = 20
-        return ConversationStyle.disclosure(label, name: time, isOpen: isOpen) { [weak self] open in
+        let fold = ConversationStyle.disclosure(label, name: time, isOpen: isOpen) { [weak self] open in
             self?.showWork(open)
         }
+        foldToggles["header"] = fold
+        return fold
     }
 
     private func workDetailsFold(title: String? = nil, isOpen: Bool,
@@ -350,42 +618,67 @@ final class ConversationTurnElement {
                                            selectable: false, wraps: false)
         words.verticalAlignment = .center
         let label = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.list, size: 11), words,
-                                           ConversationStyle.caret(isOpen: isOpen)])
+                                           ConversationStyle.caret(isOpen: isOpen)], shortening: 1)
         label.minHeight = 20
         return ConversationStyle.disclosure(label, name: title, isOpen: isOpen, toggle: toggle)
     }
 
     private func showWork(_ open: Bool) {
-        showsWorkDetails = open
-        draw()
-    }
-
-    private func liveLine(_ live: ConversationLiveWork) -> UIElement {
-        let shown = if let liveShown, liveShown.shows(live) { liveShown } else { makeLiveLine(live) }
-        liveShown = shown
-        liveDetail = (shown.detail, live.steps)
-        showLiveDetail()
-        return shown.element
-    }
-
-    private func makeLiveLine(_ live: ConversationLiveWork) -> LiveShown {
-        let detail = TextBlock()
-        let key = ConversationDisclosureChoices.runKey(live.items)
-        let choices = self.choices
-        let single = live.items.count == 1 ? live.items[0].id : nil
-        let element = ConversationWorkLines.liveLine(
-            live, detail: detail, context: lineContext,
-            startsOpen: ConversationWorkDisclosure.liveLineStartsOpen(live.items, choice: choices.choice(key))
-        ) { open in
-            choices.record(key, isOpen: open)
-            if let single { choices.record(single, isOpen: open) }
+        redraw("header") { element in
+            element.memory.showsWork = open
+            return element.context.redraw(element)
         }
-        return LiveShown(activity: live.activity, items: live.items, detail: detail, element: element)
+    }
+
+    private func redraw(_ foldID: String, change: (ConversationTurnElement) -> ConversationTurnElement) {
+        let focus = foldToggles[foldID]?.focusState ?? .unfocused
+        if focus != .unfocused { context.holdKeyboard() }
+        let element = change(self)
+        guard focus != .unfocused, let fold = element.foldToggles[foldID] else { return }
+        try? element.view.updateLayout()
+        fold.focusInPlace(focus)
+    }
+
+    private func put(_ live: ConversationLiveWork) {
+        let context = lineContext
+        let head = {
+            self.liveWords = TextBlock()
+            self.liveShimmer = nil
+            return ConversationWorkLines.liveHead(.init(live, context: context), detail: self.liveWords) { words in
+                self.liveShimmer = TextShimmer(words)
+            }
+        }
+        if let key = ConversationDisclosureChoices.runKey(live.items) {
+            let fold = fold("live:" + key, isRaised: false), choices = self.choices
+            let single = live.items.count == 1 ? live.items[0].id : nil
+            fold.onToggle = { open in
+                choices.record(key, isOpen: open)
+                if let single { choices.record(single, isOpen: open) }
+            }
+            let hasFailure = ConversationWorkDisclosure.groupHasFailure(live.items)
+            if liveActivity != live.activity || !fold.shows(live.items, opensItself: hasFailure) {
+                let startsOpen = ConversationWorkDisclosure.liveLineStartsOpen(live.items, choice: choices.choice(key))
+                fold.surround(with: live)
+                fold.show(live.items, context: context, source: ConversationWorkLines.LiveFace(live, context: context),
+                          opensItself: hasFailure, startsOpen: startsOpen, head: head)
+            }
+            put(fold.view)
+        } else {
+            put("live", from: live.activity) {
+                let label = head().label
+                label.margin = Thickness(left: 2, top: 0, right: 2, bottom: 0)
+                try? AutomationProperties.setName(label, live.activity.text)
+                return label
+            }
+        }
+        liveActivity = live.activity
+        liveDetail = (liveWords, live.steps)
+        showLiveDetail()
     }
 
     private func showLiveDetail() {
         guard let liveDetail else { return }
-        let elapsed = BackgroundTasksProjection.elapsedText(since: turn.timing.startedAt ?? firstObservedAt, now: Date())
+        let elapsed = BackgroundTasksProjection.elapsedText(since: turn.timing.startedAt ?? memory.firstObservedAt, now: Date())
         let detail = ConversationLiveWork.detail(steps: liveDetail.steps, elapsed: elapsed)
         let words = detail.isEmpty ? "" : "· " + detail
         if liveDetail.text.text != words { liveDetail.text.text = words }
@@ -398,6 +691,7 @@ final class ConversationTurnElement {
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, self.liveDetail != nil else { break }
                 self.showLiveDetail()
+                self.liveShimmer?.tick()
             }
             self?.ticker = nil
         }
@@ -406,10 +700,10 @@ final class ConversationTurnElement {
     private func statusLine(_ progress: ConversationTurnProgress) -> UIElement? {
         switch progress {
         case let .reconnecting(status):
-            return ConversationStyle.row([
+            return ConversationStyle.line(
                 ConversationStyle.icon(ConversationStyle.Glyph.sync, size: 11),
-                ConversationStyle.text(status, size: ConversationStyle.captionSize, tone: .secondary)
-            ], spacing: 5)
+                ConversationStyle.text(status, size: ConversationStyle.captionSize, tone: .secondary), spacing: 5
+            )
         case .thinking:
             return ConversationStyle.text(L10n.string("Thinking"), size: ConversationStyle.captionSize, tone: .tertiary)
         case .none:
@@ -417,88 +711,156 @@ final class ConversationTurnElement {
         }
     }
 
-    private func outcomeCard(_ outcome: ConversationTurnOutcome, isTurnOutcome: Bool) -> UIElement {
+    private func put(_ outcome: ConversationTurnOutcome, id: String, isTurnOutcome: Bool) {
         switch outcome {
         case let .error(error):
-            let turnID = turn.id
-            var retry: (@MainActor () -> Void)?
-            if isTurnOutcome, turn.actions.canRetry, let retryTurn = context.retry { retry = { retryTurn(turnID) } }
+            let harness = context.harness, canRetry = isTurnOutcome && turn.actions.canRetry
             var row: SignInRow?
-            if isTurnOutcome, let signIn = context.signIn, ProviderSignIn.asksToSignIn(error.message),
-               !ProviderSignIn.needsSubscriptionPayment(error.message, harness: context.harness) {
-                let kept = signInRow ?? SignInRow(signIn: signIn, offersAlways: true)
+            if isTurnOutcome, let signIn = context.signIn, SignInRow.isOffered(for: error.message, harness: harness) {
+                let kept = signInRow ?? SignInRow(signIn: signIn.signIn, taskID: signIn.taskID)
                 signInRow = kept
                 kept.show(context.harness)
                 row = kept
             }
-            var editRequest: (@MainActor () -> Void)?
-            if isTurnOutcome, turn.status.isTerminal, let draft = turn.actions.failedRequestDraft,
-               let restore = context.restoreRequest {
-                editRequest = { restore(draft) }
-            }
-            return ConversationMessages.errorCard(error, harness: context.harness, retry: retry, editRequest: editRequest,
-                                                  showHarnessSettings: error.entryID == nil ? nil : context.showHarnessSettings,
-                                                  signIn: row, notices: isTurnOutcome && turn.actions.canRetry ? context.notices : nil)
+            let editsRequest = isTurnOutcome && turn.status.isTerminal && context.restoreRequest != nil
+            let source = ErrorSource(
+                error: error, retries: canRetry && context.retry != nil,
+                draft: editsRequest ? turn.actions.failedRequestDraft : nil,
+                otherAccount: canRetry ? context.notices?.paymentRecovery(for: error.message, harness: harness)?.name : nil,
+                switchError: canRetry && ProviderSignIn.needsSubscriptionPayment(error.message, harness: harness)
+                    ? context.notices?.switchError : nil,
+                isArchived: isTurnOutcome && context.notices?.unarchive != nil && CodexThreadArchived.explains(error.message),
+                opensSettings: error.entryID != nil && context.showHarnessSettings != nil, asksToSignIn: row != nil)
+            put(id, from: source) { errorCard(source, signIn: row) }
         case let .usageLimit(limit, entryID):
             let made = ConversationNotices.limitCard(limit, entryID: entryID, isLatest: entryID == context.limitCardEntryID,
-                                                     notices: context.notices)
+                                                     notices: context.notices, chooseAccount: context.chooseLimitAccount)
             usageResets = made.resets
             if let resetsAt = made.resetsAt {
                 limitReset = Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .seconds(max(1, resetsAt.timeIntervalSinceNow)))
+                    await UsageLimitAutoContinue.wait(until: resetsAt)
                     guard !Task.isCancelled, let self else { return }
                     self.draw()
                 }
             }
-            return made.card
+            put(made.card)
         }
+    }
+
+    private func errorCard(_ source: ErrorSource, signIn: SignInRow?) -> UIElement {
+        let turnID = turnID, error = source.error, harness = context.harness
+        let retry: @MainActor () -> Void = { [weak self] in self?.context.retry?(turnID) }
+        let settings: @MainActor () -> Void = { [weak self] in self?.context.showHarnessSettings?() }
+        let continueElsewhere: @MainActor () -> Void = { [weak self] in
+            self?.context.notices?.paymentRecovery(for: error.message, harness: harness)?.resume()
+        }
+        let unarchive: @MainActor () async -> Void = { [weak self] in await self?.context.notices?.unarchive?() }
+        let editRequest = source.draft.map { draft -> @MainActor () -> Void in
+            { [weak self] in self?.context.restoreRequest?(draft) }
+        }
+        return ConversationMessages.errorCard(error, harness: harness, retry: source.retries ? retry : nil,
+                                              editRequest: editRequest,
+                                              showHarnessSettings: source.opensSettings ? settings : nil, signIn: signIn,
+                                              continueElsewhere: source.otherAccount == nil ? nil : continueElsewhere,
+                                              otherAccount: source.otherAccount,
+                                              switchError: source.switchError,
+                                              unarchive: source.isArchived ? unarchive : nil, links: context.links,
+                                              surface: context.surface)
     }
 
     private var editMessage: (@MainActor () -> Void)? {
         let actions = turn.actions
         guard (actions.editsTurnInComposer && actions.canEdit) || actions.editLatest != nil,
               context.editMessage != nil else { return nil }
-        return { [weak self] in
-            guard let self else { return }
-            self.context.editMessage?(self.turn)
+        return { [memory] in
+            if let end = memory.end { end.context.editMessage?(end.wholeTurn) }
         }
+    }
+
+    private func buttons(on item: ConversationItem) -> ConversationMessageButtons {
+        let place = wholeTurn.place(of: item)
+        return ConversationMessageButtons(
+            copiesFullResponse: place.copiesFullResponse,
+            forks: place.endsTurn && turn.actions.canFork && context.fork != nil,
+            restoresFiles: place.isRequest && turn.actions.restoreFiles != nil && context.restoreFiles != nil)
+    }
+
+    private func views(of buttons: ConversationMessageButtons) -> [UIElement] {
+        var views: [UIElement] = []
+        if buttons.copiesFullResponse {
+            let dialect = TranscriptMarkdownDialect(messagesOf: context.harness)
+            views.append(ConversationStyle.copyButton(L10n.string("Copy full response")) { [memory] in
+                memory.end?.wholeTurn.fullResponseText.map { dialect.copyText($0) }
+            })
+        }
+        if buttons.forks {
+            views.append(ConversationStyle.actionButton(L10n.string("Fork from here"),
+                                                        glyph: ConversationStyle.Glyph.branch) { [memory] in
+                if let end = memory.end { end.context.fork?(end.wholeTurn) }
+            })
+        }
+        if buttons.restoresFiles {
+            views.append(ConversationStyle.actionButton(L10n.string("Restore files…"),
+                                                        glyph: ConversationStyle.Glyph.undo) { [memory] in
+                memory.end?.context.restoreFiles?()
+            })
+        }
+        return views
     }
 
     private func planCard(_ plan: ConversationPlan) -> UIElement {
         let stack = StackPanel()
-        stack.spacing = 6
+        stack.spacing = 7
+        stack.children.append(ConversationStyle.row([
+            ConversationStyle.icon(ConversationStyle.Glyph.list, size: 11),
+            ConversationStyle.text(L10n.string("Plan"), size: ConversationStyle.captionSize, tone: .secondary, semibold: true,
+                                   selectable: false, wraps: false)
+        ]))
         if let explanation = plan.explanation, !explanation.isEmpty {
             stack.children.append(ConversationStyle.text(explanation, size: ConversationStyle.calloutSize, tone: .secondary))
         }
-        for step in plan.steps {
-            let (glyph, tone): (String, ConversationStyle.Tone) = switch step.status {
-            case .completed: (ConversationStyle.Glyph.check, .tertiary)
-            case .inProgress: (ConversationStyle.Glyph.circleFill, .primary)
-            case .pending, .unknown: (ConversationStyle.Glyph.circle, .secondary)
-            }
-            let words = ConversationStyle.text(step.text, size: ConversationStyle.calloutSize, tone: tone)
-            if step.status == .completed { words.textDecorations = .strikethrough }
-            stack.children.append(ConversationStyle.row([ConversationStyle.icon(glyph, size: 11), words], spacing: 8))
-        }
+        for step in plan.steps { stack.children.append(Self.planStep(step)) }
         let frame = Border()
         frame.background = WindowsTheme.elevated.brush
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        frame.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
-        frame.padding = Thickness(left: 12, top: 10, right: 12, bottom: 10)
+        frame.cornerRadius = ConversationStyle.corners(ConversationStyle.cardCornerRadius)
+        frame.padding = Thickness(left: 12, top: 12, right: 12, bottom: 12)
         frame.child = stack
         try? AutomationProperties.setName(frame, L10n.string("Plan"))
         return frame
     }
 
+    private static func planStep(_ step: ConversationPlan.Step) -> UIElement {
+        let (glyph, color, opacity, state): (String, ThemeColor, Double, String) = switch step.status {
+        case .completed: ("\u{EC61}", ConversationStyle.green.solid, 1, "Completed")
+        case .inProgress: (ConversationStyle.Glyph.circleFill, WindowsTheme.accent, 1, "In progress")
+        case .pending, .unknown: (ConversationStyle.Glyph.circle, WindowsTheme.secondaryText, 0.55, "Pending")
+        }
+        let icon = ConversationStyle.icon(glyph, size: 11, brush: color.brush)
+        icon.width = 14
+        icon.opacity = opacity
+        let words = ConversationStyle.text(step.text, size: ConversationStyle.calloutSize)
+        try? AutomationProperties.setItemStatus(words, L10n.string(state))
+        return ConversationStyle.line(icon, words, spacing: 7)
+    }
+
     private struct SentSource: Equatable {
         let item: ConversationItem
         let offersEdit: Bool
+        let buttons: ConversationMessageButtons
+        let opensSender: Bool
     }
 
-    private struct GroupSource: Equatable {
-        let items: [ConversationItem]
-        let opens: Bool
+    private struct ErrorSource: Equatable {
+        let error: ConversationTurnError
+        let retries: Bool
+        let draft: CodexComposerDraft?
+        let otherAccount: String?
+        let switchError: String?
+        let isArchived: Bool
+        let opensSettings: Bool
+        let asksToSignIn: Bool
     }
 
     private struct FoldSource: Equatable {
@@ -506,16 +868,6 @@ final class ConversationTurnElement {
         let isOpen: Bool
         var isInset = false
         var canExpand = true
-    }
-
-    private struct LiveShown {
-        let activity: ConversationLiveWork.Activity
-        let items: [ConversationItem]
-        let detail: TextBlock
-        let element: UIElement
-
-        func shows(_ live: ConversationLiveWork) -> Bool {
-            activity == live.activity && items == live.items
-        }
+        var pictures: [String] = []
     }
 }

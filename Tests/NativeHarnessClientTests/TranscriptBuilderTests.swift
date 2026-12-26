@@ -34,6 +34,79 @@ final class TranscriptBuilderTests: XCTestCase {
         XCTAssertEqual(builder.entries[1].content, .permission(pending, state: .expired))
     }
 
+    func testTrackedEntriesMatchAScanAfterEveryKindOfEdit() {
+        var random = SystemRandomNumberGenerator()
+        let seed = UInt64.random(in: .min ... .max, using: &random)
+        var state = seed
+        func next(_ bound: Int) -> Int {
+            state = state &* 6_364_136_223_846_793_005 &+ 1_442_695_040_888_963_407
+            return Int((state >> 33) % UInt64(bound))
+        }
+        func entry() -> TranscriptEntry {
+            let id = "activity-\(next(12))"
+            let content: TranscriptEntryContent = switch next(7) {
+            case 0: .permission(PermissionRequest(id: id, title: "Run", detail: nil, command: nil), state: .pending)
+            case 1: .permission(PermissionRequest(id: id, title: "Run", detail: nil, command: nil), state: .expired)
+            case 2: .activity(HarnessActivity(id: id, kind: "Bash", title: "Build"), state: .running)
+            case 3: .activity(HarnessActivity(id: id, kind: "Bash", title: "Build"), state: .completed)
+            case 4: .compaction(HarnessContextCompaction(phase: .started))
+            case 5: .compaction(HarnessContextCompaction(phase: .completed))
+            default: .user(text: "Message")
+            }
+            return TranscriptEntry(content: content)
+        }
+        var list = TranscriptEntryList((0..<20).map { _ in entry() })
+        var expected = list.elements
+        for step in 0..<3_000 {
+            let position = next(expected.count + 1)
+            switch next(6) {
+            case 0, 1:
+                let added = entry()
+                list.append(added)
+                expected.append(added)
+            case 2 where position < expected.count:
+                let changed = entry()
+                list[position] = changed
+                expected[position] = changed
+            case 3:
+                let count = min(next(4), expected.count)
+                list.removeFirst(count)
+                expected.removeFirst(count)
+            case 4 where position < expected.count:
+                list.remove(at: position)
+                expected.remove(at: position)
+            default:
+                let range = position..<min(expected.count, position + next(4))
+                let added = (0..<next(5)).map { _ in entry() }
+                list.replaceSubrange(range, with: added)
+                expected.replaceSubrange(range, with: added)
+            }
+            func indices(_ matches: (TranscriptEntryContent) -> Bool) -> IndexSet {
+                IndexSet(expected.indices.filter { matches(expected[$0].content) })
+            }
+            let place = "seed \(seed), step \(step)"
+            XCTAssertEqual(list.elements, expected, place)
+            XCTAssertEqual(list.pendingPermissionIndices, indices {
+                if case .permission(_, .pending) = $0 { true } else { false }
+            }, place)
+            XCTAssertEqual(list.runningActivityIndices, indices {
+                if case .activity(_, .running) = $0 { true } else { false }
+            }, place)
+            XCTAssertEqual(list.runningCompactionIndices, indices {
+                if case let .compaction(compaction) = $0 { compaction.phase == .started } else { false }
+            }, place)
+            for id in (0..<12).map({ "activity-\($0)" }) {
+                XCTAssertEqual(list.lastActivityIndex(of: id), expected.lastIndex { $0.activityID == id }, place)
+            }
+        }
+        list.append(entry())
+        _ = list.takeChange()
+        let count = list.count
+        list.removeAll()
+        XCTAssertTrue(list.hasUntakenChange)
+        XCTAssertEqual(list.takeChange(), TranscriptChange(dropped: count, kept: 0))
+    }
+
     func testRestoredTranscriptClosesStreamingAndOmitsUnauthoritativeRuntimeCards() {
         let activity = HarnessActivity(
             id: "activity",

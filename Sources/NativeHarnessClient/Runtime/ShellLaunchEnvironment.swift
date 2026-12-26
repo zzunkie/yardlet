@@ -44,8 +44,6 @@ struct ShellLaunchEnvironment: Equatable, Sendable {
     }
 
     static func directoryPath(_ url: URL) -> String {
-        var path = url.standardizedFileURL.path(percentEncoded: false)
-        if path.count > 1, path.hasSuffix("/") { path.removeLast() }
-        return path
+        PathRules.current.withoutTrailingSlash(url.standardizedFileURL.path(percentEncoded: false))
     }
 }

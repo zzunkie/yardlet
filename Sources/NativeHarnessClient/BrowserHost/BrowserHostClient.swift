@@ -33,6 +33,7 @@ final class BrowserHostClient {
         return "\(scheme)://\(host)" + (url.port.map { ":\($0)" } ?? "")
     }
     private var sessionObservers: [UUID: [UUID: () -> Void]] = [:]
+    private var downloadObservers: [UUID: [UUID: (BrowserTab, BrowserDownload) -> Void]] = [:]
     private var cookieImports: [Int: CheckedContinuation<Int, Never>] = [:]
     private var nextCookieImport = 1
 
@@ -455,6 +456,17 @@ final class BrowserHostClient {
         if sessionObservers[session]?.isEmpty == true { sessionObservers[session] = nil }
     }
 
+    func addDownloadObserver(forSession session: UUID, _ observer: @escaping (BrowserTab, BrowserDownload) -> Void) -> UUID {
+        let token = UUID()
+        downloadObservers[session, default: [:]][token] = observer
+        return token
+    }
+
+    func removeDownloadObserver(_ token: UUID, forSession session: UUID) {
+        downloadObservers[session]?[token] = nil
+        if downloadObservers[session]?.isEmpty == true { downloadObservers[session] = nil }
+    }
+
     func attachPanel(to tab: BrowserTab, occluded: Bool = false) {
         guard tabs[tab.id] === tab else { return }
         tab.panelCount += 1
@@ -502,6 +514,7 @@ final class BrowserHostClient {
     func setRemotelyWatched(_ watched: Bool, tab: BrowserTab) {
         guard tabs[tab.id] === tab, tab.isRemotelyWatched != watched else { return }
         tab.isRemotelyWatched = watched
+        connection?.watch(tab.id, isWatched: watched)
         if watched {
             tab.releaseAfterScheduledRun = false
             wake(tab)
@@ -1139,6 +1152,9 @@ final class BrowserHostClient {
             guard let tab = tabs[id] else { return }
             tab.receive(event)
             onDownload?(tab, download)
+            if let session = tab.session {
+                for observer in (downloadObservers[session] ?? [:]).values { observer(tab, download) }
+            }
             if ![.started, .inProgress].contains(download.state), tab.lastPageURL == nil,
                let opener = tabs.values.first(where: { $0.openedTabs.contains(tab.id) }) {
                 select(opener)

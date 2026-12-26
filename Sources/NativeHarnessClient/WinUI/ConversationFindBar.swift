@@ -5,11 +5,16 @@ import WinUI
 
 @MainActor
 final class ConversationFindBar {
-    let view = Border()
+    let view = Grid()
+    private static let width: Double = 340
+    private static let radius: Double = 18
+    private let shadow = CardShadow(cornerRadius: radius, fill: WindowsTheme.elevated)
     private let field = TextBox()
     private let results = Grid()
     private let status = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary,
                                                 selectable: false, wraps: false)
+    private let glass = ConversationStyle.icon("\u{E721}", size: 12)
+    private let searching = ConversationStyle.spinner()
     private let previous: Button
     private let next: Button
     private var find: ConversationFindModel?
@@ -31,13 +36,15 @@ final class ConversationFindBar {
         }
 
         let top = Grid()
-        top.height = 40
+        top.minHeight = 40
         top.columnSpacing = 8
         top.padding = Thickness(left: 14, top: 0, right: 8, bottom: 0)
-        SidebarStyle.columns(top, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        let glass = ConversationStyle.icon("\u{E721}", size: 12)
+        SidebarStyle.columns(top, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         glass.verticalAlignment = .center
         top.children.append(glass)
+        ConnectorSetupParts.show(searching, when: false)
+        try? AutomationProperties.setName(searching, L10n.string("Searching"))
+        top.children.append(searching)
         SidebarStyle.styleSearch(field, cornerRadius: 6, fill: WindowsTheme.elevated)
         for state in ["", "PointerOver", "Focused"] {
             _ = field.resources?.insert("TextControlBackground\(state)", ComposerParts.clear)
@@ -48,16 +55,21 @@ final class ConversationFindBar {
         field.placeholderText = L10n.string("Search chat…")
         field.verticalAlignment = .center
         try? AutomationProperties.setName(field, L10n.string("Find in chat"))
-        field.textChanged.addHandler { [weak self] _, _ in
-            guard let self, let find = self.find, find.query != self.field.text else { return }
-            find.query = self.field.text
-        }
+        field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
+        HeldKeys.repeats(in: field)
         try? Grid.setColumn(field, 1)
         top.children.append(field)
-        try? Grid.setColumn(close, 2)
+        let line = Border()
+        line.width = 1
+        line.height = 16
+        line.margin = Thickness(left: 2, top: 0, right: 2, bottom: 0)
+        line.background = WindowsTheme.strongSeparator.brush
+        try? Grid.setColumn(line, 2)
+        top.children.append(line)
+        try? Grid.setColumn(close, 3)
         top.children.append(close)
 
-        results.height = 34
+        results.minHeight = 34
         results.columnSpacing = 6
         results.padding = Thickness(left: 9, top: 0, right: 14, bottom: 0)
         results.borderBrush = WindowsTheme.separator.brush
@@ -68,22 +80,26 @@ final class ConversationFindBar {
         results.children.append(next)
         status.horizontalAlignment = .right
         status.verticalAlignment = .center
-        try? AutomationProperties.setLiveSetting(status, .polite)
         try? Grid.setColumn(status, 2)
         results.children.append(status)
 
-        let card = StackPanel()
-        card.children.append(top)
-        card.children.append(results)
-        view.child = card
-        view.width = 340
-        view.horizontalAlignment = .right
+        let rows = StackPanel()
+        rows.children.append(top)
+        rows.children.append(results)
+        let card = Border()
+        card.child = rows
+        card.background = WindowsTheme.elevated.brush
+        card.borderBrush = WindowsTheme.strongSeparator.brush
+        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        card.cornerRadius = ConversationStyle.corners(Self.radius)
+        SidebarStyle.columns(view, [SidebarStyle.star, GridLength(value: 1_000, gridUnitType: .star)])
+        view.columnDefinitions.getAt(1)?.maxWidth = Self.width
+        for part in [shadow.view, card] as [FrameworkElement] {
+            try? Grid.setColumn(part, 1)
+            view.children.append(part)
+        }
         view.verticalAlignment = .top
         view.margin = Thickness(left: 16, top: 8, right: 16, bottom: 0)
-        view.background = WindowsTheme.elevated.brush
-        view.borderBrush = WindowsTheme.strongSeparator.brush
-        view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        view.cornerRadius = ConversationStyle.corners(18)
         view.visibility = .collapsed
         try? AutomationProperties.setName(view, L10n.string("Find in chat"))
         view.previewKeyDown.addHandler { [weak self] _, args in
@@ -99,13 +115,21 @@ final class ConversationFindBar {
         follow()
     }
 
+    private func typed() {
+        guard let find, find.query != field.text else { return }
+        find.query = field.text
+    }
+
     private func take(_ key: UWP.VirtualKey) -> Bool {
         guard let find else { return false }
-        switch key {
-        case .escape: find.close()
-        case .enter where field.focusState != .unfocused: find.submit(backward: ComposerKeys.isShiftDown)
-        default: return false
+        if key == .escape {
+            find.close()
+            return true
         }
+        let goesBack = TaskKeys.command(key, in: .findBar) == .previousFindMatch
+        guard goesBack || key == .enter, field.focusState != .unfocused else { return false }
+        typed()
+        find.submit(backward: goesBack)
         return true
     }
 
@@ -113,8 +137,8 @@ final class ConversationFindBar {
         guard let find else { return }
         generation += 1
         let current = generation
-        let (isPresented, query, words, hasMatches, focus) = withObservationTracking {
-            (find.isPresented, find.query, find.statusText, find.hasMatches, find.focusRequest)
+        let (isPresented, query, words, hasMatches, focus, isSearching) = withObservationTracking {
+            (find.isPresented, find.query, find.statusText, find.hasMatches, find.focusRequest, find.isSearching)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -123,8 +147,13 @@ final class ConversationFindBar {
         }
         view.visibility = isPresented ? .visible : .collapsed
         if field.text != query { field.text = query }
+        glass.visibility = isSearching ? .collapsed : .visible
+        ConnectorSetupParts.show(searching, when: isSearching)
         results.visibility = find.normalizedQuery.isEmpty ? .collapsed : .visible
-        if status.text != words { status.text = words }
+        if status.text != words {
+            status.text = words
+            ScreenReader.say(words, from: field)
+        }
         previous.isEnabled = hasMatches
         next.isEnabled = hasMatches
         guard isPresented, focus != focused else { return }

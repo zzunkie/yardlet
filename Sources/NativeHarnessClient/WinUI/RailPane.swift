@@ -6,7 +6,11 @@ import WinUI
 final class RailPane {
     let view = ScrollViewer()
     var isRaised = false {
-        didSet { if isRaised != oldValue { inset() } }
+        didSet {
+            guard isRaised != oldValue else { return }
+            inset()
+            for card in cards.values { card.isRaised = isRaised }
+        }
     }
 
     static let drawnKinds: Set<SessionRailCardKind> = [
@@ -14,6 +18,7 @@ final class RailPane {
         .backgroundTasks, .preview
     ]
 
+    var drag: TaskDrag?
     private let preferences: SessionRailPreferenceStore
     private let workspaces: TaskWorkspaceStore
     private let log: QAEventLog
@@ -24,7 +29,10 @@ final class RailPane {
     private var reading: RailFeed.Reading?
     private var showsAll: Set<SessionRailCardKind> = []
     private let requestCards = RailRequestCards()
+    private let browserPicture = RailBrowserPicture()
+    private let pullRequestParts = RailPullRequestParts()
     private var clock: (eachSecond: Bool, task: Task<Void, Never>)?
+    private var connectors: (list: ComposerConnectorList, task: Task<Void, Never>)?
 
     init(preferences: SessionRailPreferenceStore, workspaces: TaskWorkspaceStore, log: QAEventLog,
          actions: @escaping @MainActor (RailFeed.Reading) -> RailActions) {
@@ -36,8 +44,14 @@ final class RailPane {
         view.content = stack
         view.verticalScrollBarVisibility = .auto
         view.horizontalScrollBarVisibility = .disabled
-        view.unloaded.addHandler { [weak self] _, _ in self?.stopClock() }
-        view.loaded.addHandler { [weak self] _, _ in self?.runClock() }
+        view.onLeavingPage { [weak self] in
+            self?.stopClock()
+            self?.followConnectors(nil)
+        }
+        view.loaded.addHandler { [weak self] _, _ in
+            self?.runClock()
+            self?.followConnectors()
+        }
         try? AutomationProperties.setName(view, L10n.string("Session details"))
         inset()
     }
@@ -46,6 +60,8 @@ final class RailPane {
         if next.session.id != reading?.session.id {
             showsAll = []
             for card in cards.values { card.put(nil, drawing: nil) }
+            followConnectors(nil)
+            makeActions(next).chips.leaveTask()
             _ = try? view.changeView(nil, 0, nil, true)
         }
         let isNew = reading?.session.id != next.session.id
@@ -74,21 +90,46 @@ final class RailPane {
             let card = cards[kind] ?? make(kind)
             let isFolded = folds.isFolded(kind)
             card.show(.init(rollup: content.rollup(kind), meter: content.meter(kind), isFolded: isFolded))
+            defer { if kind == .changes { pullRequestParts.showLoading(content.changes, glyph: RailPullRequest.Glyph.refresh) } }
             guard !isFolded, card.drawn.map({ !RailCards.isSame(kind, $0, reading) }) ?? true else { continue }
+            if kind == .settings, actions.chips.holdsForMenu(), card.drawn != nil { continue }
+            if kind == .preview { card.put(nil, drawing: nil) }
             card.ticks.clear()
             var body = RailCards(reading: reading, actions: actions, ticks: card.ticks, showsAll: showsAll.contains(kind))
             body.showAll = { [weak self] in self?.showAll(kind, $0) }
             body.requestCards = requestCards
+            body.browserPicture = browserPicture
+            body.pullRequestParts = pullRequestParts
             let held = kind == .agents ? requestCards.heldFocus : []
+            let place = kind == .changes ? pullRequestParts.leave() : nil
+            let kept = kind == .changes || !held.isEmpty ? nil : card.heldKeyboard()
             card.put(body.element(kind), drawing: reading)
             for focus in held { focus.restore() }
+            card.restore(kept)
+            if kind == .changes { pullRequestParts.restore(place) }
         }
+        if !kinds.contains(.preview) || folds.isFolded(.preview) { browserPicture.hide() }
         if kinds != order {
+            let shown = order.compactMap { cards[$0]?.view }, held = KeptKeyboard(in: stack)
             order = kinds
-            stack.children.clear()
-            for kind in kinds { if let card = cards[kind] { stack.children.append(card.view) } }
+            stack.keepChildren(kinds.compactMap { cards[$0]?.view }, shown: shown)
+            held?.restore(in: stack)
         }
         runClock()
+        followConnectors()
+    }
+
+    private func followConnectors() {
+        let isShown = view.isLoaded && !isPaused && order.contains(.connectors) && !folds.isFolded(.connectors)
+        followConnectors(isShown ? reading?.content.connectors : nil)
+    }
+
+    private func followConnectors(_ list: ComposerConnectorList?) {
+        guard list != connectors?.list else { return }
+        connectors?.task.cancel()
+        connectors = nil
+        guard let list, let reading, let refresh = makeActions(reading).refreshConnectors else { return }
+        connectors = (list, Task { await list.follow(refresh: refresh) { try await Task.sleep(for: $0) } })
     }
 
     func redraw(_ kind: SessionRailCardKind) {
@@ -98,15 +139,36 @@ final class RailPane {
 
     private func showAll(_ kind: SessionRailCardKind, _ all: Bool) {
         if all { showsAll.insert(kind) } else { showsAll.remove(kind) }
-        redraw(kind)
+        cards[kind]?.forget()
+        draw()
     }
 
     private func make(_ kind: SessionRailCardKind) -> RailCard {
         let card = RailCard(kind)
+        card.isRaised = isRaised
         card.onToggle = { [weak self] all in self?.toggle(kind, all: all) }
         card.fillMenu = { [weak self] menu in self?.fill(menu, for: kind) }
+        if let drag { card.offer(drag) { [weak self] in self?.dragStart(of: kind) } }
         cards[kind] = card
         return card
+    }
+
+    private func dragStart(of kind: SessionRailCardKind) -> TaskDrag.Start? {
+        guard order.count > 1 else { return nil }
+        let inside = TaskDrag.Inside(spot: { [weak self] in self?.spot(of: kind, at: $0, in: $1) }, drop: { [weak self] in
+            guard let self, case let .railCard(target) = $0 else { return }
+            self.change { $0.move(kind, before: target) }
+        })
+        return .init(subject: nil, preview: .init(title: kind.title), inside: inside)
+    }
+
+    private func spot(of kind: SessionRailCardKind, at point: CGPoint, in root: UIElement) -> TaskDrag.Spot? {
+        guard TaskDrag.frame(of: view, in: root)?.contains(point) == true else { return nil }
+        for other in order where other != kind {
+            guard let card = cards[other]?.view, let frame = TaskDrag.frame(of: card, in: root), frame.contains(point) else { continue }
+            return .init(place: .railCard(other), frame: frame, shape: .area(radius: 8))
+        }
+        return nil
     }
 
     private func toggle(_ kind: SessionRailCardKind, all: Bool) {
@@ -152,10 +214,19 @@ final class RailPane {
         draw()
     }
 
+    var isPaused = false {
+        didSet {
+            guard isPaused != oldValue else { return }
+            runClock()
+            followConnectors()
+            if !isPaused { tick(halfMinute: true) }
+        }
+    }
+
     private func runClock() {
         let ticks = order.compactMap { cards[$0]?.ticks }
         let eachSecond = ticks.contains { !$0.everySecond.isEmpty }
-        guard view.isLoaded, eachSecond || ticks.contains(where: { !$0.everyHalfMinute.isEmpty }) else { return stopClock() }
+        guard view.isLoaded, !isPaused, eachSecond || ticks.contains(where: { !$0.everyHalfMinute.isEmpty }) else { return stopClock() }
         guard clock?.eachSecond != eachSecond else { return }
         stopClock()
         clock = (eachSecond, Task { [weak self] in

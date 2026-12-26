@@ -6,6 +6,13 @@ extension AppModel {
         UsageResetContext(store: connections, runtimeSelections: runtimeSelections)
     }
 
+    func errorNotice(for session: SessionRecord) -> String? {
+        errorBySessionID[session.id].flatMap { error in
+            TaskErrorNotice.message(error, harness: session.harness, entries: transcriptBySessionID[session.id] ?? [],
+                                    codexTaskState: codexPresentationBySessionID[session.id])
+        }
+    }
+
     func providerNotices(for session: SessionRecord) -> TaskProviderNotices? {
         let resumedAfterRestart = restartResumeNoticeSessionIDs.contains(session.id)
         let reconnecting = connectionResumes[session.id]?.isWaiting == true
@@ -15,6 +22,8 @@ extension AppModel {
             (connections.choice(for: session.harness, connection: session.connection), usageResetContext)
         }
         if session.harness == .codex {
+            let isArchived = errorBySessionID[session.id].map { CodexThreadArchived.explains($0) } == true
+            let unarchive: @MainActor () async -> Void = { [self] in await unarchiveInCodex(session.id) }
             return TaskProviderNotices(
                 resumedAfterRestart: resumedAfterRestart, reconnecting: reconnecting, canContinue: canContinue,
                 switchError: usageLimitSwitchErrorBySessionID[session.id],
@@ -27,7 +36,8 @@ extension AppModel {
                 continueWithAccount: { [self] connection in
                     Task { await continueAfterUsageLimit(using: connection, for: session) }
                 },
-                usageReset: usageReset)
+                usageReset: usageReset,
+                unarchive: isArchived ? unarchive : nil)
         }
         guard session.harness == .claudeCode else {
             return resumedAfterRestart || reconnecting

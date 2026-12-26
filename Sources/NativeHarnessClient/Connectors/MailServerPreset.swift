@@ -169,6 +169,6 @@ struct MailServerPreset: Identifiable, Hashable, Sendable {
             smtp: Server(host: "127.0.0.1", port: 1025, security: .startTLS),
             steps: [step("Install Proton Mail Bridge and sign in to it (paid Proton plans).", "https://proton.me/mail/bridge"),
                     step("Use the address and the password Bridge shows for your account, not your Proton password."),
-                    step("In Bridge's settings, export its TLS certificate and add it to Keychain Access as trusted.")]),
+                    step(MailAccountWords.bridgeCertificate)]),
     ]
 }

@@ -190,6 +190,7 @@ final class RemoteHostCache {
     nonisolated static func remove(_ folder: URL) {
         disk.async {
             StateFileWriter.shared.flush()
+            StateFileWriter.shared.giveUp(in: folder)
             try? FileManager.default.removeItem(at: folder)
             removeIfEmpty(folder.deletingLastPathComponent())
         }

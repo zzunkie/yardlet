@@ -22,7 +22,6 @@ final class SplitTitle {
         view.cornerRadius = ConversationStyle.corners(6)
         view.padding = Thickness(left: 8, top: 4, right: 6, bottom: 4)
         view.margin = Thickness(left: 4, top: 0, right: 12, bottom: 0)
-        view.maxWidth = 560
         view.flyout = menu
         view.visibility = .collapsed
     }

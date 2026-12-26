@@ -6,8 +6,9 @@ requests are both welcome.
 ## Issues
 
 - **Bugs:** open a [bug report](../../issues/new?template=bug_report.yml), or choose Help > Report a Problem… in
-  Yardlet, which fills in the versions. Include the Yardlet version (Yardlet > About Yardlet), your macOS version, the
-  agent and its CLI version, and the steps that lead to the problem.
+  Yardlet (on Windows, press Ctrl+K and choose it there), which fills in the versions. Include the Yardlet version
+  (Yardlet > About Yardlet, or Settings > General on Windows), your macOS or Windows version, the agent and its CLI
+  version, and the steps that lead to the problem.
 - **Ideas:** open a [feature request](../../issues/new?template=feature_request.yml) and describe the problem first,
   then what you would like Yardlet to do.
 - **Questions:** ask in [Discussions](../../discussions).
@@ -36,7 +37,8 @@ changes land on `main` through pull requests.
    ```
 
    Building needs Xcode 27.1 or later. The default build system also compiles SwiftTerm's Metal
-   shaders and stops when the Metal toolchain is missing, so use `--build-system native`.
+   shaders and stops when the Metal toolchain is missing, so use `--build-system native`. The Windows app
+   builds on Windows only; its commands are in [Windows/README.md](Windows/README.md#building-and-testing).
 3. CI runs the same build and tests on every pull request that changes more than documents, and they
    must pass before it is merged.
    The run's summary lists failed and skipped tests (with the reason given) and the slowest ones; the
@@ -126,8 +128,8 @@ These come up most often in review, and checking them first saves a round trip:
   (`scripts/product-warnings.sh`).
 - **macOS-only code in the engine.** An `import AppKit`, `SwiftUI`, `Darwin` or similar outside `Views/`,
   `WinUI/`, `Browser/`, `Development/` and `Platform/` fails `EnginePortabilityTests` and the engine-only build
-  ([PLATFORM_PORTABILITY](docs/PLATFORM_PORTABILITY.md)). Put the platform part in `Platform/macOS/` under a
-  name the engine calls.
+  ([PLATFORM_PORTABILITY](docs/PLATFORM_PORTABILITY.md)). Put the platform part in `Platform/macOS/` and
+  `Platform/Windows/` under a name the engine calls.
 - **Edits to non-English `.lproj` catalogs.** Feature pull requests change `en.lproj/Localizable.strings` only.
 - **A visible change without light and dark screenshots.**
 - **Behavior changed without the document that describes it.** The documents in `docs/` describe how Yardlet
@@ -143,6 +145,7 @@ These come up most often in review, and checking them first saves a round trip:
 | Engine code | `YARDLET_ENGINE_ONLY=1 swift build --build-system native --target NativeHarnessClient --force-resolved-versions` |
 | A view | `swift test --build-system native --filter WindowlessRenderTests`, or a render of your view with `WindowlessRender`; images go to `.build/windowless-render-qa` |
 | User-visible strings | `python3 -B scripts/l10n.py check` |
+| The Windows app (`WinUI/`, `Platform/Windows/`) | On Windows, the build and tests in [Windows/README.md](Windows/README.md#building-and-testing) |
 | The relay | `cd relay && npm ci && npm run typecheck && npm test` |
 | The iPhone app | The `xcodebuild` command in [Apps/iOS/README.md](Apps/iOS/README.md) |
 
@@ -151,7 +154,8 @@ A test that waits for something to happen uses `waitUntil`
 
 ## Building from source
 
-See [Development](README.md#development) in the README.
+See [Development](README.md#development) in the README for the Mac app and
+[Windows/README.md](Windows/README.md#building-and-testing) for the Windows app.
 
 ## Code of conduct
 

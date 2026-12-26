@@ -47,6 +47,12 @@ enum AccountHomeDiscovery {
                              ".config/fish/config.fish"]
     static let sessionSwitchAccounts = "Library/Application Support/Session Switch/accounts"
 
+    static func searchedHome(_ homeURL: URL, environment: [String: String]) -> URL {
+        guard environment["YARDLET_QA_BACKGROUND"] == "1" else { return homeURL }
+        let folder = ["CLAUDE_CONFIG_DIR", "CODEX_HOME"].lazy.compactMap { environment[$0] }.first { !$0.isEmpty }
+        return folder.map { URL(filePath: $0, directoryHint: .isDirectory).deletingLastPathComponent() } ?? homeURL
+    }
+
     static func find(saved: [ProviderConnection], defaults: [HarnessKind: URL], environment: [String: String],
                      homeURL: URL) -> [DiscoveredAccountHome] {
         var candidates: [(HarnessKind, URL, DiscoveredAccountHome.Source)] = []

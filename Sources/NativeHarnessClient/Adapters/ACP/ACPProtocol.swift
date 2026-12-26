@@ -410,7 +410,7 @@ struct ACPEventProjector: Sendable {
         let locations = update["locations"]?.arrayValue?.compactMap { location -> String? in
             guard let path = location["path"]?.stringValue else { return nil }
             guard let line = location["line"]?.doubleValue else { return path }
-            return "\(path):\(Int(line))"
+            return "\(path):\(Int(saturating: line))"
         } ?? []
         if !locations.isEmpty { sections.append(locations.joined(separator: "\n")) }
         return sections.isEmpty ? nil : sections.joined(separator: "\n\n")
@@ -524,11 +524,7 @@ struct ACPEventProjector: Sendable {
     }
 
     private func unsigned(_ value: JSONValue?) -> UInt64? {
-        guard let number = value?.doubleValue,
-              number.isFinite,
-              number >= 0,
-              number <= Double(UInt64.max) else { return nil }
-        return UInt64(number)
+        value?.unsignedCount
     }
 }
 

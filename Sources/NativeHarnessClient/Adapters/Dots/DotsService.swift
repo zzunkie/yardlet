@@ -2,6 +2,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if os(Windows)
+import YardletRemote
+#endif
 
 private final class DotsRedirectPolicy: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -17,6 +20,7 @@ actor DotsService: PersonalAgentClient {
     private let transport: any CodexTransport
     private let session: URLSession
     private let uploadSession: URLSession
+    private let uploads: (any ConnectorHTTPTransport)?
     let streamSession: URLSession
     let liveTiming: DotsLiveTiming
     private let makeSocket: @Sendable (URL, URLSession) -> any DotsEventSocket
@@ -41,11 +45,13 @@ actor DotsService: PersonalAgentClient {
 
     init(executable: URL, environmentManager: CodexEnvironmentManager?, connection: ProviderConnection?,
          transport: (any CodexTransport)? = nil, configuration: URLSessionConfiguration? = nil,
+         uploads: (any ConnectorHTTPTransport)? = nil,
          mayReadLogin: (@Sendable (Bool) async -> Bool)? = nil,
          liveTiming: DotsLiveTiming = .init(),
          socket: (@Sendable (URL, URLSession) -> any DotsEventSocket)? = nil,
          durableSocket: (@Sendable (URLRequest, URLSession) -> any DotsEventSocket)? = nil) {
         self.mayReadLogin = mayReadLogin
+        self.uploads = uploads
         self.transport = transport ?? CodexProcessTransport(executableURL: executable,
             environmentManager: connection?.codexEnvironmentManager() ?? environmentManager
                 ?? CodexEnvironmentManager(paths: .live()), environmentScope: .native,
@@ -69,14 +75,22 @@ actor DotsService: PersonalAgentClient {
         streamSession = URLSession(configuration: stream, delegate: redirectPolicy, delegateQueue: nil)
         self.liveTiming = liveTiming
         makeSocket = socket ?? { url, session in
+#if os(Windows)
+            RemoteRequestWebSocket(URLRequest(url: url), maximumMessageSize: 512 * 1024)
+#else
             let task = session.webSocketTask(with: url)
             task.maximumMessageSize = 512 * 1024
             return task
+#endif
         }
         makeDurableSocket = durableSocket ?? { request, session in
+#if os(Windows)
+            RemoteRequestWebSocket(request, maximumMessageSize: DotsDurableFiles.maximumMessageBytes)
+#else
             let task = session.webSocketTask(with: request)
             task.maximumMessageSize = DotsDurableFiles.maximumMessageBytes
             return task
+#endif
         }
     }
 
@@ -491,7 +505,7 @@ actor DotsService: PersonalAgentClient {
 
     func outputFile(_ file: PersonalAgentRemoteFile, for agent: PersonalAgent) async throws -> PersonalAgentDownload {
         try await verifyOutput(file.threadID, for: agent)
-        guard file.path.hasPrefix("/"), PersonalAgentOutputScan.normalized(file.path) == file.path else {
+        guard PersonalAgentOutputScan.normalized(file.path) == file.path else {
             throw PersonalAgentFailure.remoteFile
         }
         var current = file.threadID, visited = Set<String>()
@@ -702,8 +716,8 @@ actor DotsService: PersonalAgentClient {
             request.setValue(auth.identity.account, forHTTPHeaderField: "ChatGPT-Account-Id")
             if let product { request.setValue(product, forHTTPHeaderField: "X-OpenAI-Product-Sku") }
             let data: Data, response: URLResponse
-            let transfer = if case .multipart? = body { uploadSession } else { session }
-            do { (data, response) = try await transfer.data(for: request) }
+            let isUpload = if case .multipart? = body { true } else { false }
+            do { (data, response) = try await answer(to: request, isUpload: isUpload) }
             catch {
                 if writing { throw PersonalAgentFailure.deliveryUnknown }
                 if Task.isCancelled { throw CancellationError() }
@@ -737,6 +751,11 @@ actor DotsService: PersonalAgentClient {
             return value
         }
         throw PersonalAgentFailure.signInRequired
+    }
+
+    private func answer(to request: URLRequest, isUpload: Bool) async throws -> (Data, URLResponse) {
+        if isUpload, let uploads { return try await uploads.send(request) }
+        return try await (isUpload ? uploadSession : session).data(for: request)
     }
 
     private func watch(_ identity: PersonalAgentIdentity, rooms: Set<String>, id: UUID,

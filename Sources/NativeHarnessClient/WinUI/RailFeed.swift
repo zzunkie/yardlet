@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 @MainActor
-final class RailFeed {
+final class RailFeed: RailSource {
     struct Reading {
         let session: SessionRecord
         let options: ComposerSessionOptions
@@ -11,17 +11,22 @@ final class RailFeed {
         let isAttached: Bool
         let suggestionProgress: [String: TaskSuggestionStore.Progress]
         let stopping: Set<String>
+        let modelNames: HarnessModelNames
     }
 
     var onRead: (Reading) -> Void = { _ in }
     var suggestions: TaskSuggestionActions?
+    var isUnseen = false
 
-    private static let pause = Duration.milliseconds(500)
+    nonisolated static let shortestPause = Duration.milliseconds(500)
+    nonisolated static let longestPause = Duration.seconds(3)
+    private static var found: [SessionRecord.ID: (git: SessionRailGitInfo, sources: TaskInstructionSources)] = [:]
     private let model: AppModel
     private let controls: TaskAgentControls
     private var id: SessionRecord.ID?
     private var generation = 0
     private var readAt: ContinuousClock.Instant?
+    private var pause = RailFeed.shortestPause
     private var waiting: Task<Void, Never>?
     private var git: SessionRailGitInfo?
     private var sources = TaskInstructionSources(origin: .detected, paths: [])
@@ -32,7 +37,8 @@ final class RailFeed {
     private var workKey: String?
     private var work: Task<Void, Never>?
     private var agentCalls = SessionRailAgents.Calls()
-    private var followedPullRequest: URL?
+    private let codexChanges = CodexChangeList()
+    private var followedPullRequest: [URL]?
 
     init(model: AppModel, controls: TaskAgentControls) {
         self.model = model
@@ -47,8 +53,9 @@ final class RailFeed {
         generation += 1
         for task in [waiting, gitRead, work] { task?.cancel() }
         (waiting, gitRead, work) = (nil, nil, nil)
-        (git, gitKey, workKey, readAt) = (nil, nil, nil, nil)
-        sources = TaskInstructionSources(origin: .detected, paths: [])
+        (gitKey, workKey, readAt) = (nil, nil, nil)
+        let known = id.flatMap { Self.found[$0] }
+        (git, sources) = (known?.git, known?.sources ?? TaskInstructionSources(origin: .detected, paths: []))
         terminals = []
         subagents = []
         agentCalls = SessionRailAgents.Calls()
@@ -67,7 +74,12 @@ final class RailFeed {
         guard let id else { return }
         generation += 1
         let current = generation
-        readAt = .now
+        let began = ContinuousClock.now
+        defer {
+            let ended = ContinuousClock.now
+            pause = RedrawPace.pause(after: ended - began, from: Self.shortestPause, to: Self.longestPause)
+            readAt = ended
+        }
         let reading = withObservationTracking { make(id) } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -83,7 +95,7 @@ final class RailFeed {
 
     private func readSoon() {
         guard waiting == nil else { return }
-        let left = readAt.map { Self.pause - (ContinuousClock.now - $0) } ?? .zero
+        let left = readAt.map { pause - (ContinuousClock.now - $0) } ?? .zero
         guard left > .zero else { return read() }
         waiting = Task { [weak self] in
             try? await Task.sleep(for: left)
@@ -116,26 +128,39 @@ final class RailFeed {
             pullRequest: model.pullRequests.pullRequest(for: id),
             pullRequestState: model.pullRequestDetails.state(for: id), autoFix: model.pullRequestDetails.autoFix.record(for: id),
             autoFixPrompt: .current(),
-            codexChanges: codex.map { CodexWorkSurfaceProjection.changes(from: $0, workspaceURL: session.workspaceURL) } ?? [],
+            codexChanges: codex.map { codexChanges.changes(from: $0, workspaceURL: session.workspaceURL) } ?? [],
             codexState: codex, antigravitySubagents: subagents,
             generatedFiles: model.generatedFilesBySessionID[id] ?? [],
             agentRuns: model.railAgentRuns(hostedBy: id), agentCalls: agentCalls,
             childTasks: model.railChildTasks(of: id), backgroundTerminals: terminals,
             sessionJobs: model.sessionJobs(of: id),
             schedules: model.scheduledTasks.schedules(continuing: id),
-            preview: frame.map { SessionRailPreview(source: .computer($0), caption: L10n.string("Computer use")) },
+            preview: browserPreview(of: id, isRunning: isRunning)
+                ?? frame.map { SessionRailPreview(source: .computer($0), caption: L10n.string("Computer use")) },
             suggestionResolution: resolution.map { read in { id in MainActor.assumeIsolated { read(id) } } })
+        let names = HarnessModelNames(
+            harness: session.harness, claude: model.modelCatalogs.claudeModels(for: session.connection),
+            codex: model.modelCatalogs.codexModels(for: session.connection),
+            threadModel: model.modelCatalogs.codexThreads[session.id]?.model)
         var progress: [String: TaskSuggestionStore.Progress] = [:]
         for suggestion in content.suggestions { progress[suggestion.id] = suggestions?.progress(suggestion.id) }
         return Reading(session: session, options: options, content: content,
                        preferences: model.sessionRailPreferences.preferences, isAttached: model.isAttached(id),
-                       suggestionProgress: progress, stopping: controls.state(in: id.uuidString).stopping)
+                       suggestionProgress: progress, stopping: controls.state(in: id.uuidString).stopping,
+                       modelNames: names)
+    }
+
+    private func browserPreview(of id: SessionRecord.ID, isRunning: Bool) -> SessionRailPreview? {
+        guard AppBrowser.isAvailable, let tab = AppBrowser.shared.agentTab(of: id) else { return nil }
+        let shown = TaskSurfaceNavigationProjection.browserKey(inTab: model.taskWorkspaces.state(for: id).panels.trailingSurfaceID)
+        return .browser(tab: tab.id, title: tab.title, isTurnRunning: isRunning, panelShowsBrowser: shown == tab.key)
     }
 
     private func followPullRequest(of session: SessionRecord) {
         let pullRequest = model.pullRequests.pullRequest(for: session.id)
-        guard pullRequest?.url != followedPullRequest else { return }
-        followedPullRequest = pullRequest?.url
+        let followed = pullRequest.map { [$0.url, session.workspaceURL] }
+        guard followed != followedPullRequest else { return }
+        followedPullRequest = followed
         if let pullRequest {
             model.pullRequestDetails.show(taskID: session.id, pullRequest: pullRequest, folder: session.workspaceURL)
         } else {
@@ -149,9 +174,11 @@ final class RailFeed {
         gitKey = key
         gitRead?.cancel()
         gitRead = Task { [weak self] in
-            guard let sources = self?.model.instructionSources(for: session) else { return }
+            guard let sources = await self?.model.readInstructionSources(for: session) else { return }
             let git = await SessionRailGitInfo.read(folder: session.workspaceURL, knownBranch: session.branch)
-            guard !Task.isCancelled, let self, git != self.git || sources != self.sources else { return }
+            guard !Task.isCancelled, let self else { return }
+            Self.found[session.id] = (git, sources)
+            guard git != self.git || sources != self.sources else { return }
             self.git = git
             self.sources = sources
             self.read()
@@ -168,6 +195,11 @@ final class RailFeed {
         let isRunning = session.status == .running || session.status == .waitingForApproval
         work = Task { [weak self] in
             while !Task.isCancelled {
+                guard let isUnseen = self?.isUnseen else { return }
+                guard !isUnseen else {
+                    try? await Task.sleep(for: .seconds(5))
+                    continue
+                }
                 guard let hasWork = await self?.readWork(of: session) else { return }
                 try? await Task.sleep(for: isRunning || hasWork ? .seconds(5) : .seconds(30))
             }

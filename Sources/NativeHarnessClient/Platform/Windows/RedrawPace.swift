@@ -9,7 +9,8 @@ final class RedrawPace {
     private var pause = RedrawPace.shortest
     private var waiting: Task<Void, Never>?
 
-    nonisolated static func pause(after drawing: Duration) -> Duration {
+    nonisolated static func pause(after drawing: Duration, from shortest: Duration = shortest,
+                                  to longest: Duration = longest) -> Duration {
         min(longest, max(shortest, drawing * 3))
     }
 

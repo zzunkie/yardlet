@@ -7,8 +7,9 @@ import WinUI
 enum PackagedImage {
     private static var bitmaps: [String: BitmapImage?] = [:]
     private static var icons: [Data: BitmapImage] = [:]
+    private static var pairs: [(bitmap: BitmapImage, light: URL, dark: URL, showsDark: Bool)] = []
 
-    static func bitmap(named name: String, subdirectory: String? = nil) -> BitmapImage? {
+    static func bitmap(named name: String, dark darkName: String? = nil, subdirectory: String? = nil) -> BitmapImage? {
         let key = (subdirectory.map { $0 + "/" } ?? "") + name
         if let known = bitmaps[key] { return known }
         guard let file = file(named: name, subdirectory: subdirectory) else {
@@ -17,15 +18,41 @@ enum PackagedImage {
         }
         let bitmap = BitmapImage()
         bitmaps[key] = bitmap
-        Task { await read(file, into: bitmap) }
+        let dark = darkName.flatMap { self.file(named: $0, subdirectory: subdirectory) }
+        let isDark = WindowsTheme.isDark
+        if let dark { pairs.append((bitmap, file, dark, isDark)) }
+        let first = isDark ? dark ?? file : file
+        Task { await read(first, into: bitmap) }
         return bitmap
     }
 
-    static func thumbnail(of file: URL, height: Int32) -> BitmapImage {
+    static func showTheme(dark isDark: Bool) {
+        for index in pairs.indices where pairs[index].showsDark != isDark {
+            pairs[index].showsDark = isDark
+            let pair = pairs[index]
+            Task {
+                guard WindowsTheme.isDark == isDark else { return }
+                await read(isDark ? pair.dark : pair.light, into: pair.bitmap)
+            }
+        }
+    }
+
+    static func thumbnail(of file: URL, width: Int32, height: Int32) -> BitmapImage {
         let bitmap = BitmapImage()
-        bitmap.decodePixelHeight = height
-        Task { await read(file, into: bitmap) }
+        bitmap.autoPlay = false
+        Task {
+            decode(bitmap, await AnswerPictureReading.size(ofFile: file), toCover: width, by: height)
+            await read(file, into: bitmap)
+        }
         return bitmap
+    }
+
+    static func decode(_ bitmap: BitmapImage, _ size: ImagePixelSize?, toCover width: Int32, by height: Int32) {
+        if let size, size.width * Int(height) < size.height * Int(width) {
+            bitmap.decodePixelWidth = Int32(min(size.width, Int(width)))
+        } else {
+            bitmap.decodePixelHeight = height
+        }
     }
 
     static func element(_ png: Data, size: Double) -> Image {
@@ -45,18 +72,28 @@ enum PackagedImage {
         return bitmap
     }
 
-    static func read(_ data: Data, into bitmap: BitmapImage) async {
+    @discardableResult
+    static func read(_ data: Data, into bitmap: BitmapImage) async -> Bool {
         do {
-            let stream = InMemoryRandomAccessStream()
-            let writer = DataWriter(try stream.getOutputStreamAt(0))
-            try writer.writeBytes([UInt8](data))
-            _ = try await writer.storeAsync()?.get()
-            _ = try writer.detachStream()
-            try stream.seek(0)
-            try await bitmap.setSourceAsync(stream)?.get()
+            try await bitmap.setSourceAsync(WindowsStreams.stream(data))?.get()
+            return true
         } catch {
-            QAEventLog.shared.write("image not read: \(data.count) bytes: \(error)")
+            QAEventLog.shared.write("image not read: \(data.count) bytes: \(QAEventLog.masked(error))")
+            return false
         }
+    }
+
+    static func icon(_ data: Data) async -> ImageSource? {
+        guard WindowsIconFile.isDrawing(data) else {
+            let bitmap = BitmapImage()
+            return await read(WindowsIconFile.largestPicture(in: data), into: bitmap) ? bitmap : nil
+        }
+        let drawing = SvgImageSource()
+        drawing.rasterizePixelWidth = 96
+        drawing.rasterizePixelHeight = 96
+        guard let stream = try? await WindowsStreams.stream(data),
+              let status = try? await drawing.setSourceAsync(stream)?.get(), status == .success else { return nil }
+        return drawing
     }
 
     private static func file(named name: String, subdirectory: String?) -> URL? {
@@ -66,13 +103,16 @@ enum PackagedImage {
         }.first
     }
 
-    private static func read(_ file: URL, into bitmap: BitmapImage) async {
+    @discardableResult
+    static func read(_ file: URL, into bitmap: BitmapImage) async -> Bool {
         do {
             guard let opened = try await StorageFile.getFileFromPathAsync(file.nativePath)?.get(),
-                  let stream = try await opened.openAsync(.read)?.get() else { return }
+                  let stream = try await opened.openAsync(.read)?.get() else { return false }
             try await bitmap.setSourceAsync(stream)?.get()
+            return true
         } catch {
-            QAEventLog.shared.write("image not read: \(file.lastPathComponent): \(error)")
+            QAEventLog.shared.write("image not read: \(QAEventLog.masked(file.lastPathComponent)): \(QAEventLog.masked(error))")
+            return false
         }
     }
 }

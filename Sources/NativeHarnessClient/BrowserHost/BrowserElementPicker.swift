@@ -98,9 +98,9 @@ final class BrowserElementPicker {
                       let style = pair[1].stringValue else { return nil }
                 return BrowserComment.Style(name: name, value: scrub(style))
             },
-            x: Int(((box?.x ?? 0) + (box?.width ?? 0) / 2).rounded()),
-            y: Int(((box?.y ?? 0) + (box?.height ?? 0) / 2).rounded()),
-            viewportWidth: Int(viewport.width.rounded()), viewportHeight: Int(viewport.height.rounded()))
+            x: Int(saturating: ((box?.x ?? 0) + (box?.width ?? 0) / 2).rounded()),
+            y: Int(saturating: ((box?.y ?? 0) + (box?.height ?? 0) / 2).rounded()),
+            viewportWidth: Int(saturating: viewport.width.rounded()), viewportHeight: Int(saturating: viewport.height.rounded()))
         let png = try? await CredentialText.covering(devTools, when: hidesCredentials, wait: .seconds(30)) {
             try await capture(box, viewport: viewport, metrics: metrics, on: devTools)
         }

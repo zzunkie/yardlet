@@ -224,6 +224,8 @@ struct CodexThreadSummary: Equatable, Identifiable, Sendable {
     var recencyAt: Date? = nil
 
     var lastActivityAt: Date { recencyAt ?? updatedAt }
+
+    func isIn(_ folder: URL) -> Bool { Project.isSamePath(workspaceURL, folder) }
 }
 
 struct CodexThreadSearchMatch: Equatable, Identifiable, Sendable {

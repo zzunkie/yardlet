@@ -1408,7 +1408,7 @@ private final class BrowserHostQARunner {
         func bytes(_ value: JSONValue?) -> Int64 {
             switch value {
             case let .integer(count)?: count
-            case let .number(count)?: Int64(count)
+            case let .number(count)?: Int64(saturating: count)
             default: 0
             }
         }
@@ -3913,7 +3913,7 @@ extension BrowserHostQARunner {
                 model.drag(from: CGPoint(x: size.width * 0.15, y: size.height * 0.75), to: CGPoint(x: x, y: size.height * (0.75 + 0.08 * sin(Double(step)))))
             }
             model.endDrag()
-            let host = NSHostingView(rootView: ImageMarkupEditor(model: model) { _ in })
+            let host = NSHostingView(rootView: ImageMarkupEditor(image: image, model: model) { _ in })
             let window = NSWindow(contentRect: NSRect(origin: .zero, size: ImageMarkupEditor.windowSize(for: image)),
                                   styleMask: [.borderless], backing: .buffered, defer: false)
             window.isReleasedWhenClosed = false

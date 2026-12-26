@@ -328,6 +328,36 @@ final class ConnectorDirectoryTests: XCTestCase {
         XCTAssertNil(server.requests.last { $0.url?.path() == "/token" }?.value(forHTTPHeaderField: "Authorization"))
     }
 
+    func testSlackAndZoomSignInOnTheEntriesTheyHaveWithTheGivenClient() async throws {
+        let server = FakeConnectorServer(supportsRegistration: false, authMethods: ["client_secret_post"])
+        let agent = FakeUserAgent()
+        let center = makeCenter(server: server, agent: agent)
+        func clients() -> [String?] { center.connectors.map(\.oauthClientID) }
+        try await center.signInToSlack(clientID: " ", secret: "")
+        XCTAssertTrue(center.connectors.isEmpty, "Without a client there is nothing to add")
+
+        let slack = try await center.add(name: "Slack", serverURL: FakeConnectorServer.mcpURL,
+                                         preset: try XCTUnwrap(ConnectorPreset.preset(id: "slack")))
+        try await center.signInToSlack(clientID: " 123.456\n", secret: " ")
+        await center.waitForConnection(slack.id)
+        XCTAssertEqual(center.record(slack.id)?.status, .connected)
+        XCTAssertEqual(clients(), ["123.456"])
+        try await center.signInToSlack(clientID: "", secret: "")
+        await center.waitForConnection(slack.id)
+        XCTAssertEqual(agent.opened.count, 2, "Without a new client the kept one signs in again")
+        XCTAssertEqual(clients(), ["123.456"])
+
+        let products = Array(ConnectorSetupAssistant.zoomPresets.prefix(2))
+        for product in products {
+            _ = try await center.add(name: product.name, serverURL: FakeConnectorServer.mcpURL, preset: product)
+        }
+        try await center.connectZoom(products, clientID: " zoom ", secret: " hidden ")
+        XCTAssertEqual(clients(), ["123.456", "zoom", "zoom"])
+        XCTAssertEqual(center.zoomConnectors.map(\.status), [.connected, .connected])
+        let form = FakeConnectorServer.form(try XCTUnwrap(server.requests.last { $0.url?.path() == "/token" }))
+        XCTAssertEqual([form["client_id"], form["client_secret"]], ["zoom", "hidden"])
+    }
+
     func testAKeyInTheAddressStaysOutOfTheRecord() async throws {
         let server = FakeConnectorServer(queryTokenName: "browserbaseApiKey")
         server.validTokens.insert("bb-key-1")

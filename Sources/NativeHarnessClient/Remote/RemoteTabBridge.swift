@@ -12,6 +12,7 @@ final class RemoteTabBridge {
     struct Environment {
         var client: @MainActor () -> BrowserHostClient?
         var usesMacEditingCommands = false
+        var commandClick = BrowserAgentKeyPress.Modifier.meta
         var marksTypedSecrets: @MainActor () -> Bool = { false }
         #if canImport(IOSurface) && canImport(CoreImage) && canImport(ImageIO)
         var latestSurface: @MainActor (BrowserTabID) -> (frame: BrowserFrame, surface: IOSurfaceRef)? = { _ in nil }
@@ -109,7 +110,7 @@ final class RemoteTabBridge {
 
     func tabs(taskID: String, opening: Bool = true) async -> Result<[RemoteBrowserTab], RemoteError> {
         guard let (session, client) = resolve(taskID) else {
-            return .failure(isAvailable ? RemoteError(.notFound) : RemoteError(.unavailable, "This Mac has no browser engine"))
+            return .failure(isAvailable ? RemoteError(.notFound) : RemoteError(.unavailable, "This \(HostWords.kind) has no browser engine"))
         }
         listTold.remove(session)
         let saved = client.tabs(forSession: session).isEmpty ? client.rememberedTabs(forSession: session) : nil
@@ -800,7 +801,7 @@ final class RemoteTabBridge {
         if let refusal = await scope.check(tab, bridge: self) { return refusal }
         if let refusal = heldFrom(tab, input) { return refusal }
         let point: [String: JSONValue] = [
-            "x": .number(input.x ?? 0), "y": .number(input.y ?? 0), "modifiers": .integer(Self.modifierBits(input.modifiers))
+            "x": .number(input.x ?? 0), "y": .number(input.y ?? 0), "modifiers": .integer(modifierBits(input.modifiers))
         ]
         let button = input.button ?? "left"
         let buttonMask: Int64 = button == "left" ? 1 : button == "right" ? 2 : 4
@@ -962,10 +963,10 @@ final class RemoteTabBridge {
 
     private func blocked(_ tab: BrowserTab) -> RemoteError? {
         if tab.isClosed { return RemoteError(.notFound, "The task has no such tab") }
-        if tab.javaScriptDialog != nil { return RemoteError(.notAllowed, "The page's dialog waits on the Mac") }
+        if tab.javaScriptDialog != nil { return RemoteError(.notAllowed, "The page's dialog waits on the \(HostWords.kind)") }
         let windows = environment.client()?.chromiumWindows ?? []
         if let window = windows.first(where: { $0.kind != .print && ($0.tab == tab.id || $0.tab == nil) }) {
-            return RemoteError(.notAllowed, "A \(window.kind.rawValue) window is open on the Mac")
+            return RemoteError(.notAllowed, "A \(window.kind.rawValue) window is open on the \(HostWords.kind)")
         }
         return nil
     }
@@ -1012,12 +1013,12 @@ final class RemoteTabBridge {
         return !(key == "Delete" && modifiers.contains(.shift))
     }
 
-    private static func modifierBits(_ names: [String]?) -> Int64 {
+    private func modifierBits(_ names: [String]?) -> Int64 {
         Int64((names ?? []).reduce(0) { bits, name in
             switch name {
             case "alt": bits | BrowserAgentKeyPress.Modifier.alt.bit
             case "control": bits | BrowserAgentKeyPress.Modifier.control.bit
-            case "meta": bits | BrowserAgentKeyPress.Modifier.meta.bit
+            case "meta": bits | environment.commandClick.bit
             case "shift": bits | BrowserAgentKeyPress.Modifier.shift.bit
             default: bits
             }

@@ -7,8 +7,34 @@ import WinUI
 @MainActor
 final class CardShadow {
     let view = Grid()
-    var isRaised = false {
-        didSet { if isRaised != oldValue { draw() } }
+    var look: Look {
+        didSet { if look != oldValue { draw() } }
+    }
+
+    var isRaised: Bool {
+        get { look == .raised }
+        set { look = newValue ? .raised : .resting }
+    }
+
+    struct Look: Equatable {
+        struct Layer: Equatable {
+            var light: Double, dark: Double, blur: Float, drop: Float
+
+            static let none = Layer(light: 0, dark: 0, blur: 0, drop: 0)
+        }
+
+        var edge = Layer(light: 0.045, dark: 0.28, blur: 3, drop: 1)
+        var soft = Layer(light: 0.065, dark: 0.30, blur: 22, drop: 4)
+
+        static let resting = Look()
+        static let raised = Look(soft: Layer(light: 0.095, dark: 0.42, blur: 28, drop: 5))
+        static let floating = Look(edge: Layer(light: 0.06, dark: 0.30, blur: 4, drop: 1),
+                                   soft: Layer(light: 0.14, dark: 0.45, blur: 36, drop: 8))
+        static let request = Look(edge: .none, soft: Layer(light: 0.06, dark: 0.28, blur: 24, drop: 4))
+        static let menu = Look(edge: .none, soft: Layer(light: 0.14, dark: 0.14, blur: 20, drop: 4))
+        static let dialog = Look(edge: .none, soft: Layer(light: 0.18, dark: 0.18, blur: 24, drop: 4))
+        static let pill = Look(edge: Layer(light: 0.06, dark: 0.30, blur: 4, drop: 1),
+                               soft: Layer(light: 0.14, dark: 0.45, blur: 28, drop: 6))
     }
 
     private struct Layer {
@@ -16,13 +42,11 @@ final class CardShadow {
         let shadow: WinAppSDK.DropShadow
     }
 
-    private static let edgeBlur: Float = 3
-    private static let restingBlur: Float = 22
-    private static let raisedBlur: Float = 28
     private let outline = WinUI.Rectangle()
     private var layers: (edge: Layer, soft: Layer)?
 
-    init(cornerRadius: Double, fill: ThemeColor) {
+    init(cornerRadius: Double, fill: ThemeColor, look: Look = .resting) {
+        self.look = look
         view.isHitTestVisible = false
         outline.radiusX = cornerRadius
         outline.radiusY = cornerRadius
@@ -62,12 +86,11 @@ final class CardShadow {
     private func draw() {
         guard let layers else { return }
         let isDark = view.actualTheme == .dark
-        layers.edge.shadow.color = Self.black(isDark ? 0.28 : 0.045)
-        layers.edge.shadow.blurRadius = Self.edgeBlur
-        layers.edge.shadow.offset = Vector3(x: 0, y: 1, z: 0)
-        layers.soft.shadow.color = Self.black(isDark ? (isRaised ? 0.42 : 0.30) : (isRaised ? 0.095 : 0.065))
-        layers.soft.shadow.blurRadius = isRaised ? Self.raisedBlur : Self.restingBlur
-        layers.soft.shadow.offset = Vector3(x: 0, y: isRaised ? 5 : 4, z: 0)
+        for (shadow, layer) in [(layers.edge.shadow, look.edge), (layers.soft.shadow, look.soft)] {
+            shadow.color = Self.black(isDark ? layer.dark : layer.light)
+            shadow.blurRadius = layer.blur
+            shadow.offset = Vector3(x: 0, y: layer.drop, z: 0)
+        }
     }
 
     private static func black(_ alpha: Double) -> UWP.Color {

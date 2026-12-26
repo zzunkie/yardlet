@@ -211,11 +211,12 @@ actor ScrcpySession {
 
 final class AdbShellServer: ScrcpyServerProcess, @unchecked Sendable {
     private let process = Process()
+    private var exit: ProcessExit?
     private let lock = NSLock()
     private var kept = Data()
 
     init(adb: URL, arguments: [String]) throws {
-        let output = Pipe()
+        let output = Pipe.childOutput()
         process.executableURL = adb
         process.arguments = arguments
         process.standardInput = FileHandle.childNullDevice()
@@ -227,7 +228,7 @@ final class AdbShellServer: ScrcpyServerProcess, @unchecked Sendable {
             guard !bytes.isEmpty else { return handle.readabilityHandler = nil }
             self?.keep(bytes)
         }
-        try NativeProcessTree.run(process)
+        exit = try ProcessExit(running: process)
     }
 
     private func keep(_ bytes: Data) {
@@ -237,7 +238,7 @@ final class AdbShellServer: ScrcpyServerProcess, @unchecked Sendable {
         }
     }
 
-    var isRunning: Bool { process.isRunning }
+    var isRunning: Bool { exit?.hasEnded == false }
     var output: String {
         lock.withLock { String(decoding: kept, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) }
     }

@@ -232,7 +232,7 @@ private struct CloseCommandFixture: View {
             }
         }
         .environment(\.taskKeyboardFocus, workspace.keyboardFocus)
-        .onChange(of: closeFileTab != nil, initial: true) { _, _ in probe.fileAction = closeFileTab }
+        .onChange(of: closeFileTab != nil, initial: true) { _, _ in probe.fileAction = closeFileTab?.perform }
     }
 
     private struct OutsideEditor: NSViewRepresentable {

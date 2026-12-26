@@ -9,6 +9,8 @@ final class HistoryButtons {
         var canGoForward = false
     }
 
+    static let width: Double = 66
+
     let view = StackPanel()
     var goBack: @MainActor () -> Void = {}
     var goForward: @MainActor () -> Void = {}
@@ -31,6 +33,15 @@ final class HistoryButtons {
             try? ToolTipService.setToolTip(self.back, WindowsShortcut.back.named(L10n.string("Back")))
             try? ToolTipService.setToolTip(self.forward, WindowsShortcut.forward.named(L10n.string("Forward")))
             return true
+        }
+    }
+
+    func takeMouseButtons(on root: UIElement) {
+        root.pointerPressed.addHandler { [weak self] sender, args in
+            guard let self, let args, let buttons = try? args.getCurrentPoint(sender as? UIElement)?.properties,
+                  buttons.isXButton1Pressed || buttons.isXButton2Pressed else { return }
+            args.handled = true
+            if buttons.isXButton1Pressed { self.goBack() } else { self.goForward() }
         }
     }
 

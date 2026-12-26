@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UWP
+import WindowsFoundation
 import WinUI
 
 enum SidebarPlace: Equatable {
@@ -11,12 +12,16 @@ enum SidebarPlace: Equatable {
     case settings
     case archived
     case schedules
+    case mail
+    case calendar
+    case personalAgent(PersonalAgentIdentity)
 
     init?(_ item: WindowItem) {
         switch item {
         case let .session(id): self = .task(id)
         case let .split(id): self = .split(id)
-        case .home, .personalAgent, .remoteTask: return nil
+        case let .personalAgent(identity): self = .personalAgent(identity)
+        case .home, .remoteTask: return nil
         }
     }
 
@@ -24,7 +29,8 @@ enum SidebarPlace: Equatable {
         switch self {
         case let .task(id): .session(id)
         case let .split(id): .split(id)
-        case .home, .remoteTask, .settings, .archived, .schedules: nil
+        case let .personalAgent(identity): .personalAgent(identity)
+        case .home, .remoteTask, .settings, .archived, .schedules, .mail, .calendar: nil
         }
     }
 }
@@ -58,17 +64,32 @@ final class TaskSidebar {
     private(set) var layout = SidebarProjection.Layout()
 
     private let source: TaskSource
+    private let splits: SplitStore?
     private let actions: TaskActions
     private let disclosure: SidebarDisclosureStore
     private let hosts: SidebarHostSource?
     private var query: String?
+    private var searching: Task<Void, Never>?
+    private static let searchPause = Swift.Duration.milliseconds(120)
+    private let conversationSearch: ConversationSearchMemo?
+    private var pullRequests: SidebarPullRequestLooks?
     private(set) var chosen: SidebarPlace?
     private var generation = 0
+    private var isEnded = false
+    private let agents: SidebarAgents?
 
     private let places = SidebarList()
+    private let mailRow = SidebarMailRow()
     private let search = TextBox()
     private let scroller = ScrollViewer()
     private let lists = StackPanel()
+    private var shownPin: (key: String, isPinned: Bool)?
+    private var restoredRow: ListViewItem?
+    private var placeKeeping: Task<Void, Never>?
+    private lazy var dragScroll = SidebarDragScroll(in: scroller)
+    private lazy var reveal = SidebarReveal(in: scroller, content: lists) { [weak self] in
+        self?.visibleLists.first { $0.chosenRow != nil }
+    }
     private let status = TextBlock()
     private let statusLine = StackPanel()
     private let restoring = ProgressRing()
@@ -82,37 +103,51 @@ final class TaskSidebar {
     private let groupingButton = SidebarGroupingButton()
     private let activityList = SidebarActivityList()
     private(set) var isShowingActivity = false
+    weak var column: SidebarColumn?
+    var showsActivity: Bool { isShowingActivity && column?.page == nil }
     private var activityPlaces: [UUID: TaskAttentionPlace] = [:]
     var onActivityChange: () -> Void = {}
     private let orderHold = SidebarOrderHold()
     private var isPointerOverList = false
     private var isListAtTop = true
-    private let searchList = SidebarList()
-    private var searchRows: [String: SidebarTaskRow] = [:]
     private let localHeader = SidebarHostHeader()
     private let hostsPanel = StackPanel()
     private var hostSections: [String: SidebarHostSection] = [:]
     private var hostDisclosures: [String: SidebarDisclosureStore] = [:]
-    private var shownHostIDs: [String] = []
+    private var shownHosts: [SidebarHostSection] = []
     private let connectAnother = Button()
     private var collapsedHosts: [String: Bool]
     private static let collapsedHostsKey = "Yardlet.sidebar.collapsedHosts"
 
-    init(source: TaskSource, actions: TaskActions, footer: FrameworkElement, hosts: SidebarHostSource? = nil) {
+    init(source: TaskSource, splits: SplitStore? = nil, actions: TaskActions, footer: FrameworkElement,
+         hosts: SidebarHostSource? = nil, agents: SidebarAgents? = nil) {
         self.source = source
+        self.splits = splits
         self.actions = actions
         self.hosts = hosts
+        self.agents = agents
+        conversationSearch = source.conversationSearch()
         disclosure = source.managesProjects ? SidebarDisclosureStore() : SidebarDisclosureStore(defaults: nil)
         local = SidebarTaskBody(actions: actions, disclosure: disclosure, managesProjects: source.managesProjects)
         collapsedHosts = hosts == nil ? [:]
             : (UserDefaults.yardlet.dictionary(forKey: Self.collapsedHostsKey) as? [String: Bool] ?? [:])
         make(footer: footer)
+        if case let .local(model) = source {
+            pullRequests = SidebarPullRequestLooks(model: model) { [weak self] in self?.tasksInView() ?? [] }
+#if DEBUG
+            QASidebarHover.start { [weak self] in
+                guard let self else { return [] }
+                return Array(self.pinnedRows.values) + Array(self.local.rows.values)
+            }
+#endif
+        }
         follow()
     }
 
-    convenience init(source: TaskSource, actions: TaskActions, account: SidebarAccountSource, hosts: SidebarHostSource) {
+    convenience init(source: TaskSource, splits: SplitStore, actions: TaskActions, account: SidebarAccountSource,
+                     hosts: SidebarHostSource, agents: SidebarAgents?) {
         let footer = SidebarAccountFooter(source: account)
-        self.init(source: source, actions: actions, footer: footer.view, hosts: hosts)
+        self.init(source: source, splits: splits, actions: actions, footer: footer.view, hosts: hosts, agents: agents)
         self.footer = footer
     }
 
@@ -122,13 +157,32 @@ final class TaskSidebar {
     }
 
     func toggleActivity(in splitter: SidebarSplitter) {
-        let shows = !(splitter.isShown && isShowingActivity)
+        let shows = !(splitter.isShown && showsActivity)
+        if shows { column?.page?.onBack() }
         activityPlaces = shows ? attentionPlaces(kept: isShowingActivity ? activityPlaces : [:]) : [:]
         isShowingActivity = shows
         if shows { splitter.show() }
         QAEventLog.shared.write("activity view: \(shows ? "on" : "off")")
         follow()
         onActivityChange()
+    }
+
+    func columnChanged() {
+        actions.hoverCard?.dismiss()
+        agents?.fitMotion()
+        if isShowingActivity, column?.page?.place == .schedules {
+            isShowingActivity = false
+            activityPlaces = [:]
+            follow()
+        }
+        onActivityChange()
+    }
+
+    func focusRow(of place: SidebarPlace? = nil) {
+        try? view.updateLayout()
+        let rows = [place, chosen].compactMap { place in placeRows.first { $0.place == place }?.item.view }
+        let row = place == .schedules ? rows.first ?? chosenRow : chosenRow ?? rows.first
+        _ = try? row?.focus(.programmatic)
     }
 
     private func attentionPlaces(of ids: Set<UUID>? = nil, kept: [UUID: TaskAttentionPlace]) -> [UUID: TaskAttentionPlace] {
@@ -143,6 +197,29 @@ final class TaskSidebar {
     }
 
     func choose(_ place: SidebarPlace?) {
+        guard place != chosen else { return take(place) }
+        take(place)
+        guard chosenKey != nil else { return reveal.stop() }
+        if chosenRow == nil { follow() }
+        reveal.start()
+    }
+
+    private var chosenKey: String? {
+        if case let .remoteTask(hostID, id) = chosen { return Self.remoteKey(hostID, id) }
+        return chosen?.item.flatMap(SidebarRowKey.key)
+    }
+
+    private var chosenRow: ListViewItem? { visibleLists.lazy.compactMap(\.chosenRow).first }
+
+    private var visibleLists: [SidebarList] {
+        guard !isShowingActivity else { return [activityList.list] }
+        var shown = pinned.view.visibility == .visible ? [pinned] : []
+        if local.view.visibility == .visible { shown += local.visibleLists }
+        if hostsPanel.visibility == .visible { shown += shownHosts.flatMap(\.visibleLists) }
+        return shown
+    }
+
+    private func take(_ place: SidebarPlace?) {
         let isNew = place != chosen
         chosen = place
         if isShowingActivity, case let .task(id) = place, activityPlaces[id] == nil {
@@ -156,21 +233,25 @@ final class TaskSidebar {
         case let .remoteTask(hostID, id): hostSections[hostID]?.body.reveal(.session(id))
         default: break
         }
+        notePin()
     }
 
     func focusSearch() {
+        if let page = column?.page {
+            guard page.search == nil else { return page.focusSearch() }
+            page.onBack()
+        }
         try? view.updateLayout()
         _ = try? search.focus(.programmatic)
         try? search.selectAll()
     }
 
     private func markChosen() {
-        places.choose(chosen == .home ? Self.homeKey : chosen == .schedules ? Self.schedulesKey : nil)
-        let rowKey: String? = if case let .remoteTask(hostID, id) = chosen { Self.remoteKey(hostID, id) }
-            else { chosen?.item.flatMap(SidebarRowKey.key) }
+        places.choose(placeRows.first { $0.place == chosen }?.key)
+        agents?.choose(chosen?.item?.personalAgent)
+        let rowKey = chosenKey
         pinned.choose(rowKey)
         activityList.list.choose(rowKey)
-        searchList.choose(rowKey)
         local.choose(chosen?.item)
         for (hostID, section) in hostSections {
             if case let .remoteTask(chosenHost, id) = chosen, chosenHost == hostID {
@@ -184,17 +265,15 @@ final class TaskSidebar {
 
     private func pick(_ place: SidebarPlace) {
         guard place != chosen else { return }
-        choose(place)
+        take(place)
+        reveal.stop()
         onChoose(place)
     }
 
-    private static let homeKey = "home"
-    private static let schedulesKey = "schedules"
     private static func remoteKey(_ hostID: String, _ id: UUID) -> String { "remote:\(hostID)|\(id.uuidString)" }
 
     private func make(footer: FrameworkElement) {
-        for height in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 0, gridUnitType: .auto),
-                       GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto)] {
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto] {
             let row = RowDefinition()
             row.height = height
             view.rowDefinitions.append(row)
@@ -202,17 +281,33 @@ final class TaskSidebar {
 
         let home = SidebarList.actionRow(glyph: "\u{E80F}", title: L10n.string("Home"),
                                          height: SidebarStyle.homeRowHeight, weight: 500, glyphSize: 12,
-                                         glyphColor: WindowsTheme.secondaryText)
+                                         glyphColor: WindowsTheme.secondaryText, chosenGlyph: "\u{EA8A}")
         let schedules = SidebarList.actionRow(glyph: "\u{E823}", title: L10n.string("Scheduled tasks"),
                                               height: SidebarStyle.homeRowHeight, glyphSize: 12,
                                               glyphColor: WindowsTheme.secondaryText)
-        places.fill([(key: Self.homeKey, item: home), (key: Self.schedulesKey, item: schedules)])
-        places.onPick = { [weak self] key in self?.pick(key == Self.schedulesKey ? .schedules : .home) }
+        let calendar = SidebarList.actionRow(glyph: CalendarParts.Glyph.calendar, title: L10n.string("Calendar"),
+                                             height: SidebarStyle.homeRowHeight, glyphSize: 12,
+                                             glyphColor: WindowsTheme.secondaryText)
+        placeRows = [PlaceRow(key: "home", place: .home, item: home),
+                     PlaceRow(key: "schedules", place: .schedules, item: schedules),
+                     PlaceRow(key: "mail", place: .mail, item: mailRow.entry),
+                     PlaceRow(key: "calendar", place: .calendar, item: calendar)]
+        places.stepsPast = ["schedules"]
+        places.onPick = { [weak self] key in
+            guard let self, let row = self.placeRows.first(where: { $0.key == key }) else { return }
+            self.pick(row.place)
+        }
+        SidebarRowSteps.follow(places.view) { [weak self] in self.map { [$0.places] } ?? [] }
         places.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         view.children.append(places.view)
 
+        if let agents {
+            try? Grid.setRow(agents.view, 1)
+            view.children.append(agents.view)
+        }
+
         let searchRow = makeSearch()
-        try? Grid.setRow(searchRow, 1)
+        try? Grid.setRow(searchRow, 2)
         view.children.append(searchRow)
 
         lists.padding = Thickness(left: 0, top: 0, right: 0, bottom: 12)
@@ -228,16 +323,15 @@ final class TaskSidebar {
         statusLine.visibility = .collapsed
         statusLine.children.append(restoring)
         statusLine.children.append(status)
-        lists.children.append(statusLine)
         pinnedTitle.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: 8, bottom: 2)
+        try? AutomationProperties.setHeadingLevel(pinnedTitle, .level2)
         lists.children.append(activityList.view)
         lists.children.append(pinnedTitle)
         lists.children.append(pinned.view)
-        searchList.view.visibility = .collapsed
-        lists.children.append(searchList.view)
         localHeader.view.visibility = .collapsed
         lists.children.append(localHeader.view)
         lists.children.append(local.view)
+        lists.children.append(statusLine)
         hostsPanel.visibility = .collapsed
         lists.children.append(hostsPanel)
         makeConnectAnother()
@@ -245,7 +339,6 @@ final class TaskSidebar {
         activityList.list.onPick = { [weak self] key in self?.pickRow(key) }
         activityList.onMarkAllRead = { [weak self] in self?.markActivityRead() }
         pinned.onPick = { [weak self] key in self?.pickRow(key) }
-        searchList.onPick = { [weak self] key in self?.pickRow(key) }
         local.onPick = { [weak self] item in
             if let place = SidebarPlace(item) { self?.pick(place) }
         }
@@ -256,11 +349,16 @@ final class TaskSidebar {
         localHeader.fillMenu = { [weak self] menu, _ in
             menu.items.append(TaskActions.item(L10n.string("Settings")) { self?.hostEvents.settings() })
         }
+        lists.bringIntoViewRequested.addHandler { [weak self] _, args in
+            guard let row = self?.restoredRow, row.focusState != .unfocused else { return }
+            args?.handled = true
+        }
         scroller.content = lists
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
         followPointer()
-        try? Grid.setRow(scroller, 2)
+        SidebarRowSteps.follow(lists) { [weak self] in self?.visibleLists ?? [] }
+        try? Grid.setRow(scroller, 3)
         view.children.append(scroller)
 
         let footerFrame = Border()
@@ -268,7 +366,7 @@ final class TaskSidebar {
         footerFrame.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
         footerFrame.padding = Thickness(left: 0, top: 4, right: 0, bottom: 4)
         footerFrame.child = footer
-        try? Grid.setRow(footerFrame, 3)
+        try? Grid.setRow(footerFrame, 4)
         view.children.append(footerFrame)
     }
 
@@ -277,7 +375,9 @@ final class TaskSidebar {
             event.addHandler { [weak self] _, _ in self?.pointerIsOverList(isOver) }
         }
         scroller.unloaded.addHandler { [weak self] _, _ in self?.pointerIsOverList(false) }
-        scroller.viewChanged.addHandler { [weak self] _, _ in
+        scroller.viewChanged.addHandler { [weak self] _, args in
+            self?.actions.hoverCard?.scrolled()
+            if args?.isIntermediate == false { self?.pullRequests?.rowsChanged() }
             guard let self, self.isListAtTop != (self.scroller.verticalOffset <= 1) else { return }
             self.isListAtTop.toggle()
             self.holdOrder()
@@ -295,7 +395,7 @@ final class TaskSidebar {
         let state = SidebarGroupingStore.shared.grouping == .state ? source.attention : nil
         let shown: Set<UUID> = switch chosen?.item {
         case let .session(id): [id]
-        case let .split(id): source.members(ofSplit: id)
+        case let .split(id): source.members(ofSplit: id, in: splits)
         default: []
         }
         if isPointerOverList {
@@ -308,7 +408,7 @@ final class TaskSidebar {
     private func makeConnectAnother() {
         SidebarStyle.stylePlain(connectAnother)
         connectAnother.margin = Thickness(left: SidebarStyle.rowInset, top: SidebarHostStyle.gap, right: SidebarStyle.rowInset, bottom: 0)
-        connectAnother.height = SidebarStyle.headerHeight
+        SidebarStyle.least(SidebarStyle.headerHeight, of: connectAnother)
         connectAnother.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         let row = Grid()
         SidebarStyle.columns(row, [SidebarStyle.pixels(SidebarHostStyle.titleLeading), SidebarStyle.star])
@@ -350,9 +450,12 @@ final class TaskSidebar {
             guard let self else { return }
             let words = self.search.text.trimmingCharacters(in: .whitespacesAndNewlines)
             let query = words.isEmpty ? nil : words
-            guard query != self.query else { return }
-            self.query = query
-            self.follow()
+            self.searching?.cancel()
+            guard query != nil else { return self.find(nil) }
+            self.searching = Task { [weak self] in
+                try? await Task.sleep(for: Self.searchPause)
+                if !Task.isCancelled { self?.find(query) }
+            }
         }
         row.children.append(search)
         let magnifier = SidebarStyle.glyph("\u{E721}", size: 12, color: WindowsTheme.secondaryText)
@@ -361,16 +464,27 @@ final class TaskSidebar {
         magnifier.verticalAlignment = .center
         magnifier.isHitTestVisible = false
         row.children.append(magnifier)
+        SearchRow.offerClear(of: search, in: row)
         try? Grid.setColumn(groupingButton.view, 1)
         row.children.append(groupingButton.view)
         return row
+    }
+
+    private func find(_ query: String?) {
+        guard query != self.query else { return }
+        self.query = query
+        if query == nil { conversationSearch?.clear() }
+        follow()
+        guard chosenRow == nil else { return reveal.start() }
+        reveal.stop()
+        _ = try? scroller.changeView(nil, 0, nil, true)
     }
 
     static func showMore(in button: Button) {
         let words = SidebarStyle.label(L10n.string("Show more"), size: SidebarStyle.titleFontSize)
         SidebarStyle.stylePlain(button)
         _ = button.resources?.insert("ButtonBackgroundPointerOver", SidebarStyle.clear)
-        button.height = SidebarStyle.secondaryLineHeight
+        SidebarStyle.least(SidebarStyle.secondaryLineHeight, of: button)
         button.padding = Thickness(left: SidebarStyle.gutterWidth, top: 0, right: 0, bottom: 0)
         button.content = words
         button.pointerEntered.addHandler { _, _ in words.foreground = WindowsTheme.text.brush }
@@ -394,6 +508,7 @@ final class TaskSidebar {
     }
 
     private func toggleHost(_ host: DesktopHostID) {
+        reveal.stop()
         let key = host.disclosureKey
         let isCollapsed = host == .local ? localHeader.drawn?.isCollapsed ?? false
             : hostSections[host.remoteID ?? ""]?.header.drawn?.isCollapsed ?? false
@@ -409,6 +524,14 @@ final class TaskSidebar {
         return store
     }
 
+    private struct PlaceRow {
+        let key: String
+        let place: SidebarPlace
+        let item: SidebarItem
+    }
+
+    private var placeRows: [PlaceRow] = []
+
     private struct RemoteHostDrawing {
         let id: String
         let header: SidebarHostHeader.State
@@ -421,16 +544,27 @@ final class TaskSidebar {
         var local = SidebarTaskBody.Drawing()
         var isRestoring = false
         var showsHome = true
+        var showsSchedules = true
+        var showsMail = false
+        var showsCalendar = false
+        var hasUnseenMail = false
         var localHost: SidebarHostHeader.State?
         var remoteHosts: [RemoteHostDrawing] = []
         var remotePinned: [(key: String, host: String, id: UUID, state: SidebarTaskRow.State)] = []
-        var search: [(key: String, host: String?, id: UUID, state: SidebarTaskRow.State)]?
         var activity: SidebarActivityList.Drawing?
 
         var showsHosts: Bool { localHost != nil }
     }
 
+    func end() {
+        isEnded = true
+        generation += 1
+        pullRequests?.end()
+        agents?.fitMotion()
+    }
+
     private func follow() {
+        guard !isEnded else { return }
         generation += 1
         let generation = generation
         holdOrder()
@@ -442,11 +576,23 @@ final class TaskSidebar {
                 self.follow()
             }
         }
+        let held = SidebarHeldRow(in: [places] + visibleLists)
         draw(drawing)
+        if let row = held?.restore(in: [places] + visibleLists) { keepPlace(of: row) }
+    }
+
+    private func keepPlace(of row: ListViewItem) {
+        guard !SidebarRowSteps.hasJustStepped else { return }
+        restoredRow = row
+        placeKeeping?.cancel()
+        placeKeeping = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            if !Task.isCancelled { self?.restoredRow = nil }
+        }
     }
 
     private func read() -> Drawing {
-        let lists = source.lists(in: orderHold)
+        let lists = source.lists(in: orderHold, splits: splits)
         let held = orderHold.heldStates, attention = source.attention
         let state: ((SessionRecord) -> TaskAttentionState)? = SidebarGroupingStore.shared.grouping == .state
             ? { held[$0.id] ?? attention($0) } : nil
@@ -455,13 +601,12 @@ final class TaskSidebar {
         let details = lists.details
         let shellBusy = lists.shellBusy
         let listed = groups.flatMap(\.sessions) + allChats
-        let noConversation: (SessionRecord.ID, String) -> Bool = { _, _ in false }
         let visibleGroups = query.map {
             TaskNavigationProjection.filteredGroups(in: groups, query: $0, projectNames: lists.projectNames,
-                                                    conversationMatches: noConversation)
+                                                    conversationMatches: conversationMatches)
         } ?? groups
         let visibleChats = query.map {
-            TaskNavigationProjection.filteredSessions(allChats, query: $0, conversationMatches: noConversation)
+            TaskNavigationProjection.filteredSessions(allChats, query: $0, conversationMatches: conversationMatches)
         } ?? allChats
         let waiting = Set(listed.lazy.filter {
             TaskAttentionProjection.waitingRequest(of: $0, detail: details[$0.id]) != nil
@@ -473,29 +618,39 @@ final class TaskSidebar {
             archivedParents: lists.archivedParents, state: state)
 
         var drawing = Drawing(layout: layout, isRestoring: lists.isRestoring, showsHome: source.startsTasks)
+        if case let .remote(host) = source { drawing.showsSchedules = host.offersSchedules }
+        drawing.showsMail = source.mailbox.isEnabled
+        drawing.showsCalendar = source.calendar.isEnabled
+        drawing.hasUnseenMail = drawing.showsMail && source.mailbox.hasUnseenMail
         if isShowingActivity {
             let active = TaskAttentionProjection.activityList(in: listed, details: details, shellBusy: shellBusy,
                                                               kept: activityPlaces)
             let shown = query.map {
-                TaskNavigationProjection.filteredSessions(active, query: $0, conversationMatches: noConversation)
+                TaskNavigationProjection.filteredSessions(active, query: $0, conversationMatches: conversationMatches)
             } ?? active
             drawing.activity = SidebarActivityList.Drawing(shown, in: groups, places: source.placeNames(),
                                                            details: details, shellBusy: shellBusy)
         }
-        drawing.pinned = SidebarTaskBody.entries(layout.pinned, details: details, shellBusy: shellBusy, title: \.title)
-        drawing.local = SidebarTaskBody.drawing(layout, details: details, shellBusy: shellBusy, groups: groups)
+        drawing.pinned = SidebarTaskBody.entries(layout.pinned, details: details, shellBusy: shellBusy,
+                                                 folds: disclosure, title: \.title)
+        drawing.local = SidebarTaskBody.drawing(layout, details: details, shellBusy: shellBusy, folds: disclosure,
+                                                groups: groups)
         if let hosts {
             let remotes = hosts.directory.sidebarHosts
             if !remotes.isEmpty {
-                readHosts(remotes, into: &drawing, shellBusy: shellBusy, local: MultiHostSidebarProjection.LocalHost(
+                readHosts(remotes, into: &drawing, local: MultiHostSidebarProjection.LocalHost(
                     name: hosts.localName, os: .windows, layout: layout, sessions: listed, details: details))
             }
         }
         return drawing
     }
 
+    private func conversationMatches(_ id: SessionRecord.ID, _ query: String) -> Bool {
+        conversationSearch?.matches(id, query: query) == true
+    }
+
     private func readHosts(_ remotes: [MultiHostSidebarProjection.RemoteHost], into drawing: inout Drawing,
-                           shellBusy: Set<SessionRecord.ID>, local: MultiHostSidebarProjection.LocalHost) {
+                           local: MultiHostSidebarProjection.LocalHost) {
         let remotes = remotes.map { remote in
             var remote = remote
             remote.disclosure = hostDisclosure(remote.id).disclosure
@@ -503,7 +658,7 @@ final class TaskSidebar {
         }
         let details = Dictionary(remotes.map { ($0.id, $0.connection == .connected ? $0.sidebar.details : [:]) },
                                  uniquingKeysWith: { first, _ in first })
-        let multi = MultiHostSidebarProjection.layout(local: local, remotes: remotes, collapsed: collapsedHosts)
+        let multi = MultiHostSidebarProjection.layout(local: local, remotes: remotes, collapsed: collapsedHosts, matching: query)
         for section in multi.sections {
             switch section.host {
             case .local:
@@ -512,46 +667,39 @@ final class TaskSidebar {
                     isCollapsed: section.isCollapsed, offersNewTask: section.offersNewTask)
             case let .remote(id):
                 let header = SidebarHostHeader.State(
-                    host: section.host, title: section.name, subtitle: nil, os: section.os,
+                    host: section.host, title: section.name, subtitle: section.connectionNote, os: section.os,
                     connection: section.connection, unread: section.unreadCount, attention: section.attentionCount,
                     isCollapsed: section.isCollapsed, offersNewTask: section.offersNewTask,
                     autoConnect: section.autoConnect)
                 drawing.remoteHosts.append(RemoteHostDrawing(
                     id: id, header: header,
-                    body: SidebarTaskBody.drawing(section.layout, details: details[id] ?? [:], shellBusy: [])))
+                    body: SidebarTaskBody.drawing(section.layout, details: details[id] ?? [:], shellBusy: [],
+                                                  folds: hostDisclosure(id),
+                                                  hostGroups: remotes.first { $0.id == id }?.sidebar.groups ?? [])))
             }
         }
-        func state(_ row: MultiHostSidebarProjection.TaskRow, hostID: String?) -> SidebarTaskRow.State {
-            let detail = hostID.flatMap { details[$0]?[row.session.id] } ?? (hostID == nil ? local.details[row.session.id] : nil)
-            return SidebarTaskRow.State(
-                title: row.session.title, mark: .harness(row.session.harness), isUnread: row.session.hasUnreadUpdate,
-                status: SidebarTaskIndicatorProjection.status(
-                    of: row.session, detail: detail, isShellBusy: hostID == nil && shellBusy.contains(row.session.id)),
-                place: nil, hostBadge: row.hostBadge, isOffline: row.isOffline)
-        }
+        let mirrors = Dictionary(remotes.map { ($0.id, $0.sidebar) }, uniquingKeysWith: { first, _ in first })
         drawing.remotePinned = []
         for row in multi.pinnedRows {
             guard case let .remote(hostID) = row.key.host else { continue }
+            let place = [row.hostBadge, mirrors[hostID]?.place(of: row.session)].compactMap(\.self).joined(separator: " · ")
+            let state = SidebarTaskRow.State(
+                title: row.session.title, subtitle: place, mark: .harness(row.session.harness),
+                isUnread: row.session.hasUnreadUpdate,
+                status: SidebarTaskIndicatorProjection.status(of: row.session, detail: details[hostID]?[row.session.id],
+                                                              isShellBusy: false),
+                isOffline: row.isOffline)
             drawing.remotePinned.append((key: Self.remoteKey(hostID, row.session.id), host: hostID, id: row.session.id,
-                                         state: state(row, hostID: hostID)))
-        }
-        if let query {
-            var found: [(key: String, host: String?, id: UUID, state: SidebarTaskRow.State)] = []
-            for row in multi.searchRows(matching: query) {
-                let hostID = row.key.host.remoteID
-                let key = hostID.map { Self.remoteKey($0, row.session.id) } ?? SidebarRowKey.task(row.session.id)
-                found.append((key: key, host: hostID, id: row.session.id, state: state(row, hostID: hostID)))
-            }
-            drawing.search = found
+                                         state: state))
         }
     }
 
     private func draw(_ drawing: Drawing) {
         let showsActivity = drawing.activity != nil
         layout = drawing.activity?.layout ?? drawing.layout
-        places.view.visibility = drawing.showsHome ? .visible : .collapsed
-        let searching = drawing.search != nil
-        activityList.show(drawing.activity, actions: actions)
+        showPlaces(drawing)
+        let isSearching = query != nil
+        activityList.show(drawing.activity, isSearching: isSearching, actions: actions)
         groupingButton.isAvailable = !showsActivity
 
         var listedPinned = Set<String>()
@@ -584,7 +732,6 @@ final class TaskSidebar {
             row.show(remote.state)
             pinnedItems.append((key: remote.key, item: row.entry))
         }
-        if searching { pinnedItems = [] }
         if pinned.differs(pinnedItems.map(\.key)) {
             pinned.empty()
             pinned.fill(pinnedItems)
@@ -592,59 +739,120 @@ final class TaskSidebar {
         pinnedRows = pinnedRows.filter { listedPinned.contains($0.key) }
         summaries = summaries.filter { summarized.contains($0.key) }
 
-        var searchItems: [(key: String, item: SidebarItem)] = []
-        var listedSearch = Set<String>()
-        for found in drawing.search ?? [] {
-            let rowActions: TaskActions? = if let host = found.host { hosts?.actions(host) } else { actions }
-            listedSearch.insert(found.key)
-            let row = searchRows[found.key] ?? SidebarTaskRow(id: found.id, actions: nil) { nil }
-            searchRows[found.key] = row
-            row.offerMenu(rowActions, id: found.id)
-            row.show(found.state)
-            searchItems.append((key: found.key, item: row.entry))
-        }
-        if searchList.differs(searchItems.map(\.key)) {
-            searchList.empty()
-            searchList.fill(searchItems)
-        }
-        searchRows = searchRows.filter { listedSearch.contains($0.key) }
-
         localHeader.isFirst = pinnedItems.isEmpty
         local.followsHeader = drawing.showsHosts
-        local.draw(drawing.local, filtering: query != nil)
-        drawHosts(drawing)
+        local.followsPinned = !pinnedItems.isEmpty
+        local.draw(drawing.local, filtering: isSearching)
+        drawHosts(drawing, isSearching: isSearching)
 
         func set(_ element: UIElement, shown: Bool) {
             element.visibility = shown && !showsActivity ? .visible : .collapsed
         }
-        set(local.view, shown: !drawing.showsHosts || (!searching && drawing.localHost?.isCollapsed != true))
-        for part in [localHeader.view, hostsPanel, connectAnother] as [UIElement] {
-            set(part, shown: drawing.showsHosts && !searching)
-        }
-        set(searchList.view, shown: searching)
+        let isLocalOpen = drawing.localHost?.isCollapsed != true
+        set(local.view, shown: isLocalOpen || (isSearching && !drawing.layout.rows.isEmpty))
+        for part in [localHeader.view, hostsPanel, connectAnother] as [UIElement] { set(part, shown: drawing.showsHosts) }
         set(pinnedTitle, shown: !pinnedItems.isEmpty)
         set(pinned.view, shown: !pinnedItems.isEmpty)
-        let isEmpty = drawing.activity.map(\.rows.isEmpty)
-            ?? (searching ? searchItems.isEmpty : pinnedItems.isEmpty && drawing.local.isEmpty)
-        let note = drawing.isRestoring && isEmpty && !searching ? L10n.string("Restoring tasks…")
-            : query != nil && isEmpty ? L10n.string("No matching tasks.")
-            : showsActivity && isEmpty ? L10n.string("Nothing needs attention") : ""
-        showStatus(note, isRestoring: drawing.isRestoring && !searching)
+        let isEmpty = !showsActivity && isLocalOpen && drawing.pinned.isEmpty && drawing.local.isEmpty
+        let isRestoring = drawing.isRestoring && !(isSearching && drawing.showsHosts)
+        let note = !isEmpty ? "" : isRestoring ? L10n.string("Restoring tasks…")
+            : isSearching ? L10n.string("No matching tasks.") : ""
+        showStatus(note, isRestoring: isRestoring, isUnderHeader: drawing.showsHosts)
         markChosen()
+        followPin()
+        reveal.rowsChanged()
+        pullRequests?.rowsChanged()
     }
 
-    private func showStatus(_ note: String, isRestoring: Bool) {
+    private func followPin() {
+        let before = shownPin
+        notePin()
+        guard let before, let shownPin, before.key == shownPin.key, before.isPinned != shownPin.isPinned else { return }
+        reveal.start()
+    }
+
+    private func notePin() {
+        shownPin = chosenRow == nil ? nil : chosenKey.map { (key: $0, isPinned: pinned.keys.contains($0)) }
+    }
+
+    var managesProjects: Bool { source.managesProjects }
+
+    func session(_ id: UUID) -> SessionRecord? { source.listedSessions.first { $0.id == id } }
+
+    func projectMoves(of session: SessionRecord) -> TaskProjectMove.Options { source.projectMoves(of: session) }
+
+    var drops: SidebarDrops {
+        var drops = SidebarDrops(viewport: scroller, layout: layout)
+        guard source.managesTasks, column?.page == nil else { return drops }
+        guard !isShowingActivity else {
+            if splits != nil { drops.combining = Array(activityList.rows.values) }
+            return drops
+        }
+        drops.rows = pinnedRows.values.filter { $0.actions === actions }
+        guard local.view.visibility == .visible else { return drops }
+        if layout.states.isEmpty {
+            drops.rows += local.rows.values
+        } else if splits != nil {
+            drops.combining = Array(local.rows.values)
+        }
+        drops.projects = local.projectHeaders
+        drops.projectsTitle = local.projectsTitleRow
+        return drops
+    }
+
+    func carry(_ task: UUID?) {
+        let row = managesProjects ? task.flatMap { session($0) } : nil
+        local.isMakingProject = row.map { projectMoves(of: $0).canMakeProject } ?? false
+    }
+
+    func scroll(withDragAt point: CGPoint, in root: UIElement, seconds: Double) -> Bool {
+        source.managesTasks && column?.page == nil && dragScroll.move(at: point, in: root, seconds: seconds)
+    }
+
+    private func tasksInView() -> [UUID] {
+        guard column?.page == nil else { return [] }
+        let height = scroller.viewportHeight
+        let rows: [SidebarTaskRow] = if isShowingActivity {
+            Array(activityList.rows.values)
+        } else {
+            Array(pinnedRows.values) + (local.view.visibility == .visible ? Array(local.rows.values) : [])
+        }
+        return rows.filter { row in
+            guard !row.isSplit, row.entry.view.actualHeight > 0,
+                  let top = try? row.entry.view.transformToVisual(scroller)?.transformPoint(Point(x: 0, y: 0)).y
+            else { return false }
+            return Double(top) < height && Double(top) + row.entry.view.actualHeight > 0
+        }.map(\.id)
+    }
+
+    private func showPlaces(_ drawing: Drawing) {
+        let rows = placeRows.filter { row in
+            switch row.place {
+            case .schedules: drawing.showsSchedules
+            case .mail: drawing.showsMail
+            case .calendar: drawing.showsCalendar
+            default: drawing.showsHome
+            }
+        }
+        if places.differs(rows.map(\.key)) {
+            places.empty()
+            places.fill(rows.map { (key: $0.key, item: $0.item) })
+        }
+        places.view.visibility = rows.isEmpty ? .collapsed : .visible
+        mailRow.show(hasUnseenMail: drawing.hasUnseenMail)
+    }
+
+    private func showStatus(_ note: String, isRestoring: Bool, isUnderHeader: Bool) {
         status.text = note
-        status.fontSize = isRestoring ? SidebarStyle.sectionFontSize : SidebarStyle.titleFontSize
-        statusLine.margin = Thickness(
-            left: isRestoring ? SidebarStyle.labelLeading : SidebarStyle.rowInset + SidebarStyle.gutterWidth,
-            top: isRestoring ? SidebarStyle.sectionGap : 8, right: 8, bottom: 8)
+        status.fontSize = isRestoring ? SidebarStyle.sectionFontSize : SidebarStyle.labelFontSize
+        let top = isRestoring ? 2 : isUnderHeader ? 6 : SidebarStyle.sectionGap
+        statusLine.margin = Thickness(left: SidebarStyle.labelLeading, top: top, right: 8, bottom: 8)
         statusLine.visibility = note.isEmpty ? .collapsed : .visible
         restoring.isActive = isRestoring && !note.isEmpty
         restoring.visibility = restoring.isActive ? .visible : .collapsed
     }
 
-    private func drawHosts(_ drawing: Drawing) {
+    private func drawHosts(_ drawing: Drawing, isSearching: Bool) {
         if let state = drawing.localHost { localHeader.show(state) }
         var kept = Set<String>()
         var ordered: [SidebarHostSection] = []
@@ -657,14 +865,13 @@ final class TaskSidebar {
             }
             guard let section else { continue }
             kept.insert(remote.id)
-            section.show(remote.header, body: remote.body)
+            section.show(remote.header, body: remote.body, isSearching: isSearching)
             ordered.append(section)
         }
         hostSections = hostSections.filter { kept.contains($0.key) }
         hostDisclosures = hostDisclosures.filter { kept.contains($0.key) }
-        let ids = ordered.map { String(describing: ObjectIdentifier($0)) }
-        if ids != shownHostIDs {
-            shownHostIDs = ids
+        if ordered.map(ObjectIdentifier.init) != shownHosts.map(ObjectIdentifier.init) {
+            shownHosts = ordered
             hostsPanel.children.clear()
             for section in ordered { hostsPanel.children.append(section.view) }
         }
@@ -693,6 +900,16 @@ final class TaskSidebar {
 
     private func fillHostMenu(_ menu: MenuFlyout, hostID: String, state: SidebarHostHeader.State) {
         guard let directory = hosts?.directory else { return }
+        if state.connection == .connected, directory.liveModel(hostID)?.offersHostSettings == true {
+            menu.items.append(TaskActions.item(L10n.string("Host settings…")) { [weak self] in
+                self?.hostEvents.openSettings(hostID)
+            })
+        }
+        if state.connection == .connected, directory.liveModel(hostID)?.taskActions == true {
+            menu.items.append(TaskActions.item(L10n.string("Archived tasks")) { [weak self] in
+                self?.hostEvents.openArchived(hostID)
+            })
+        }
         menu.items.append(TaskActions.item(L10n.string("Open in new window")) { [weak self] in
             self?.hostEvents.openWindow(hostID)
         })
@@ -727,6 +944,9 @@ final class SidebarTaskBody {
         let hiddenRowCount: Int
         let showsEmptyState: Bool
         let status: SidebarTaskStatus?
+        var summary: String?
+        var folders: [URL] = []
+        var foldedTasks: [UUID] = []
     }
 
     struct Group {
@@ -784,17 +1004,23 @@ final class SidebarTaskBody {
     private var chosen: WindowItem?
     private let isUnderHost: Bool
     var followsHeader = false
+    var followsPinned = false
     private let chatsTitle: TextBlock
     private let chats = SidebarList()
     private let chatsMore = Button()
     private let projectsTitle = Grid()
+    private var listsProjects: Bool?
+    var isMakingProject = false {
+        didSet { if isMakingProject != oldValue { showProjectsTitle() } }
+    }
     private let projectsPanel = StackPanel()
     private var projects: [String: SidebarProjectSection] = [:]
+    private var projectGroups: [String: WorkspaceGroup] = [:]
     private var shownProjectKeys: [String] = []
     private let groupsPanel = StackPanel()
     private var groups: [String: SidebarStateGroup] = [:]
     private var shownGroupKeys: [String] = []
-    private var rows: [UUID: SidebarTaskRow] = [:]
+    private(set) var rows: [UUID: SidebarTaskRow] = [:]
     private var summaries: [UUID: SidebarFamilySummaryRow] = [:]
 
     init(actions: TaskActions?, disclosure: SidebarDisclosureStore, managesProjects: Bool, isUnderHost: Bool = false) {
@@ -818,11 +1044,25 @@ final class SidebarTaskBody {
         chats.onPick = { [weak self] key in self?.pickRow(key) }
     }
 
+    var visibleLists: [SidebarList] {
+        let sections = shownProjectKeys.compactMap { projects[$0]?.list } + shownGroupKeys.compactMap { groups[$0]?.list }
+        return ([chats] + sections).filter { $0.view.visibility == .visible }
+    }
+
     func choose(_ item: WindowItem?) {
         chosen = item
         let key = item.flatMap(SidebarRowKey.key)
         for list in [chats] + projects.values.map(\.list) + groups.values.map(\.list) { list.choose(key) }
     }
+
+    var projectHeaders: [SidebarDrops.Header] {
+        layout.sections.compactMap { section in
+            guard let project = section.group.project, let shown = projects[section.disclosureKey] else { return nil }
+            return .init(project: project, view: shown.header)
+        }
+    }
+
+    var projectsTitleRow: FrameworkElement? { projectsTitle.visibility == .visible ? projectsTitle : nil }
 
     func reveal(_ item: WindowItem) {
         if let key = SidebarProjection.disclosureKey(holding: item, in: layout), disclosure.isCollapsed(key) {
@@ -858,8 +1098,9 @@ final class SidebarTaskBody {
                                          right: SidebarStyle.labelLeading, bottom: 0)
         SidebarStyle.columns(projectsTitle, [SidebarStyle.star, SidebarStyle.auto])
         projectsTitle.minHeight = 22
-        projectsTitle.children.append(
-            SidebarStyle.label(L10n.string("Projects"), size: SidebarStyle.sectionFontSize, semibold: true))
+        let title = SidebarStyle.label(L10n.string("Projects"), size: SidebarStyle.sectionFontSize, semibold: true)
+        try? AutomationProperties.setHeadingLevel(title, .level2)
+        projectsTitle.children.append(title)
         let add = Button()
         SidebarStyle.stylePlain(add)
         _ = add.resources?.insert("ButtonBackgroundPointerOver", SidebarStyle.clear)
@@ -890,7 +1131,8 @@ final class SidebarTaskBody {
     }
 
     private static func entry(_ row: SidebarRow, title: String, subtitle: String? = nil,
-                              details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>) -> Entry {
+                              details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>,
+                              folds: SidebarDisclosureStore?) -> Entry {
         func status(_ session: SessionRecord) -> SidebarTaskStatus? {
             SidebarTaskIndicatorProjection.status(of: session, detail: details[session.id],
                                                   isShellBusy: shellBusy.contains(session.id))
@@ -899,24 +1141,27 @@ final class SidebarTaskBody {
         case let .session(session):
             return .task(session.id, SidebarTaskRow.State(
                 title: title, subtitle: subtitle, mark: .harness(session.harness), isUnread: session.hasUnreadUpdate,
-                status: status(session), place: row.familyPlace))
+                status: status(session), place: row.familyPlace,
+                isFamilyFolded: row.hasFamily ? folds?.isCollapsed(SidebarProjection.familyKey(for: session.id)) : nil,
+                worktree: SidebarWorktreeProjection.detail(for: session)))
         case let .split(split, members):
             return .split(split.id, SidebarTaskRow.State(
                 title: title, mark: .split(isVertical: split.isVertical), isUnread: members.contains(where: \.hasUnreadUpdate),
                 status: SidebarTaskIndicatorProjection.summary(of: members, details: details, shellBusy: shellBusy),
                 members: members.map { member in
                     let words = [member.title, member.harness.displayName, status(member)?.accessibilityName]
-                    return .init(title: member.title, help: words.compactMap { $0 }.joined(separator: " · "))
+                    return .init(id: member.id, title: member.title, help: words.compactMap { $0 }.joined(separator: " · "))
                 }))
         }
     }
 
     static func entries(_ rows: [SidebarRow], details: [UUID: TaskAttentionDetail], shellBusy: Set<UUID>,
+                        folds: SidebarDisclosureStore? = nil,
                         subtitle: (SidebarRow) -> String? = { _ in nil }, title: (SidebarRow) -> String) -> [Entry] {
         rows.flatMap { family -> [Entry] in
             var entries = family.rowsWithChildren.map { row in
                 entry(row, title: title(row), subtitle: row.isNestedChild ? nil : subtitle(row), details: details,
-                      shellBusy: shellBusy)
+                      shellBusy: shellBusy, folds: folds)
             }
             if !family.hiddenChildren.isEmpty, case let .session(top) = family.content {
                 entries.append(.familySummary(top.id, SidebarFamilySummaryRow.State(
@@ -929,7 +1174,8 @@ final class SidebarTaskBody {
     }
 
     static func drawing(_ layout: SidebarProjection.Layout, details: [UUID: TaskAttentionDetail],
-                        shellBusy: Set<UUID>, groups: [WorkspaceGroup] = []) -> Drawing {
+                        shellBusy: Set<UUID>, folds: SidebarDisclosureStore? = nil,
+                        groups: [WorkspaceGroup] = [], hostGroups: [WorkspaceGroup] = []) -> Drawing {
         var drawing = Drawing(layout: layout)
         if !layout.states.isEmpty {
             drawing.groups = layout.states.map { section in
@@ -938,32 +1184,40 @@ final class SidebarTaskBody {
                 })
                 return Group(
                     key: section.disclosureKey, title: section.title, isCollapsed: section.isCollapsed,
-                    rows: entries(section.rows, details: details, shellBusy: shellBusy,
+                    rows: entries(section.rows, details: details, shellBusy: shellBusy, folds: folds,
                                   subtitle: { places[$0.id]?.subtitle }) { places[$0.id]?.title ?? $0.title },
                     hiddenRowCount: section.hiddenRowCount)
             }
             return drawing
         }
         if let chats = layout.chats {
-            drawing.chats = entries(chats.rows, details: details, shellBusy: shellBusy,
+            drawing.chats = entries(chats.rows, details: details, shellBusy: shellBusy, folds: folds,
                                     title: SidebarProjection.chatRowTitle)
             drawing.chatsHidden = chats.hiddenRowCount
         }
+        let complete = Dictionary(groups.map { ($0.workspaceURL, $0) }, uniquingKeysWith: { first, _ in first })
+        let onHost = Dictionary(hostGroups.map { ($0.workspaceURL, $0) }, uniquingKeysWith: { first, _ in first })
         drawing.projects = layout.sections.map { section in
-            Project(
-                key: section.disclosureKey, group: section.group, isCollapsed: section.isCollapsed,
-                rows: entries(section.rows, details: details, shellBusy: shellBusy) { row in
-                    SidebarProjection.rowTitle(for: row, under: section.group)
+            let complete = complete[section.group.workspaceURL]
+            let group = complete ?? onHost[section.group.workspaceURL] ?? section.group
+            return Project(
+                key: section.disclosureKey, group: group, isCollapsed: section.isCollapsed,
+                rows: entries(section.rows, details: details, shellBusy: shellBusy, folds: folds) { row in
+                    SidebarProjection.rowTitle(for: row, under: group)
                 },
                 hiddenRowCount: section.hiddenRowCount, showsEmptyState: section.showsEmptyState,
                 status: section.isCollapsed ? SidebarTaskIndicatorProjection.summary(
-                    of: section.allRows.flatMap(\.familySessions), details: details, shellBusy: shellBusy) : nil)
+                    of: section.allRows.flatMap(\.familySessions), details: details, shellBusy: shellBusy) : nil,
+                summary: complete.map { ProjectSidebarPresentation.taskSummary(of: $0.sessions, shellBusy: shellBusy) },
+                folders: complete?.roots ?? [],
+                foldedTasks: section.isCollapsed ? section.allRows.flatMap(\.familySessions).map(\.id) : [])
         }
         return drawing
     }
 
     func draw(_ drawing: Drawing, filtering: Bool = false) {
         layout = drawing.layout
+        projectGroups = Dictionary(drawing.projects.map { ($0.key, $0.group) }) { first, _ in first }
         var listed = Set<UUID>()
         var summarized = Set<UUID>()
         func items(_ entries: [Entry]) -> [(key: String, item: SidebarItem)] {
@@ -994,8 +1248,10 @@ final class SidebarTaskBody {
             let section = projects[project.key] ?? makeProject(project.key)
             projects[project.key] = section
             keptKeys.insert(project.key)
-            section.show(group: project.group, isCollapsed: project.isCollapsed, hiddenRowCount: project.hiddenRowCount,
-                         showsEmptyState: project.showsEmptyState, status: project.status)
+            section.show(.init(name: project.group.displayName, summary: project.summary, folders: project.folders,
+                               isCollapsed: project.isCollapsed, showsMore: project.hiddenRowCount > 0,
+                               showsEmptyState: project.showsEmptyState, status: project.status),
+                         foldedTasks: project.foldedTasks)
             plans.append((section.list, items(project.rows)))
             sections.append(section)
         }
@@ -1031,16 +1287,25 @@ final class SidebarTaskBody {
             groupsPanel.children.clear()
             for group in shownGroups { groupsPanel.children.append(group.view) }
         }
-        groupsPanel.margin = Thickness(left: 0, top: followsHeader ? 0 : SidebarStyle.sectionGap - 4, right: 0, bottom: 0)
+        let gap = followsHeader || followsPinned ? 0 : SidebarStyle.sectionGap - 4
+        groupsPanel.margin = Thickness(left: 0, top: gap, right: 0, bottom: 0)
         groupsPanel.visibility = shownGroups.isEmpty ? .collapsed : .visible
 
         chatsTitle.visibility = drawing.chats.isEmpty ? .collapsed : .visible
         chats.view.visibility = drawing.chats.isEmpty ? .collapsed : .visible
         chatsMore.visibility = drawing.chatsHidden > 0 ? .visible : .collapsed
-        projectsTitle.visibility = isUnderHost || drawing.groups != nil || (filtering && drawing.projects.isEmpty)
-            ? .collapsed : .visible
+        listsProjects = isUnderHost || drawing.groups != nil ? nil : Self.listsProjects(drawing, filtering: filtering)
+        showProjectsTitle()
         spaceTitles(hasChats: !drawing.chats.isEmpty)
         choose(chosen)
+    }
+
+    static func listsProjects(_ drawing: Drawing, filtering: Bool) -> Bool {
+        !drawing.projects.isEmpty || (!filtering && drawing.layout.pinned.isEmpty && drawing.chats.isEmpty)
+    }
+
+    private func showProjectsTitle() {
+        projectsTitle.visibility = listsProjects.map { $0 || isMakingProject } == true ? .visible : .collapsed
     }
 
     private func makeGroup(_ key: String) -> SidebarStateGroup {
@@ -1052,13 +1317,13 @@ final class SidebarTaskBody {
     }
 
     private func makeProject(_ key: String) -> SidebarProjectSection {
-        let section = SidebarProjectSection(key: key, isUnderHost: isUnderHost)
+        let section = SidebarProjectSection(key: key, isUnderHost: isUnderHost) { [weak actions] tasks in
+            actions?.rowFacts(of: tasks, isTask: false) ?? SidebarRowFacts()
+        }
         section.onToggle = { [weak self] in self?.disclosure.toggle(key) }
         section.onShowMore = { [weak self] in self?.disclosure.showMore(key) }
         section.list.onPick = { [weak self] picked in self?.pickRow(picked) }
-        let group: @MainActor () -> WorkspaceGroup? = { [weak self] in
-            self?.layout.sections.first { $0.disclosureKey == key }?.group
-        }
+        let group: @MainActor () -> WorkspaceGroup? = { [weak self] in self?.projectGroups[key] }
         section.newTask.visibility = offersNewTask ? .visible : .collapsed
         let newTask: @MainActor () -> Void = { [weak self] in
             guard let self, self.offersNewTask, let folder = group()?.workspaceURL else { return }
@@ -1077,6 +1342,31 @@ final class SidebarTaskBody {
 
 @MainActor
 final class SidebarProjectSection {
+    struct State: Equatable {
+        var name: String
+        var summary: String?
+        var folders: [URL] = []
+        var isCollapsed = false
+        var showsMore = false
+        var showsEmptyState = false
+        var status: SidebarTaskStatus?
+
+        func help(_ facts: SidebarRowFacts) -> String {
+            let folders = folders.map { folder in
+                let isWindows = PathRules.windows.isAbsolute(ProjectSidebarPresentation.normalizedPath(for: folder))
+                return ProjectSidebarPresentation.displayPath(for: folder, rules: isWindows ? .windows : .posix)
+            }
+            let fold = L10n.string(isCollapsed ? "Expand folder" : "Collapse folder")
+            return ([name, summary].compactMap(\.self) + folders + [fold] + [status?.help].compactMap(\.self)
+                + facts.help(worktree: nil)).joined(separator: "\n")
+        }
+
+        func spoken(_ facts: SidebarRowFacts) -> String {
+            ([L10n.string(isCollapsed ? "Collapsed" : "Expanded"), summary, status?.accessibilityName].compactMap(\.self)
+                + facts.spoken(worktree: nil)).joined(separator: ", ")
+        }
+    }
+
     let key: String
     let view = StackPanel()
     let header = Button()
@@ -1089,35 +1379,46 @@ final class SidebarProjectSection {
     private let headerRow = Grid()
     private let hoverButtons = StackPanel()
     private let name: TextBlock
-    private var isCollapsed = false
     private var isHovering = false
     private let caret = SidebarStyle.glyph("\u{E76C}", size: 8, color: WindowsTheme.secondaryText)
-    private let end = Grid()
+    private let facts: @MainActor ([UUID]) -> SidebarRowFacts
+    private lazy var end = SidebarRowEnd { [weak self] in
+        guard let self, !self.foldedTasks.isEmpty else { return SidebarRowFacts() }
+        return self.facts(self.foldedTasks)
+    }
+    private var foldedTasks: [UUID] = []
+    private let isUnderHost: Bool
     private let more = Button()
     private let empty = SidebarStyle.label(L10n.string("No chats"), size: SidebarStyle.titleFontSize,
                                            color: WindowsTheme.tertiaryText)
-    private var drawn: String?
+    private var drawn: State?
 
-    init(key: String, isUnderHost: Bool = false) {
+    init(key: String, isUnderHost: Bool = false, facts: @escaping @MainActor ([UUID]) -> SidebarRowFacts) {
         self.key = key
+        self.isUnderHost = isUnderHost
+        self.facts = facts
         name = SidebarStyle.label("", semibold: !isUnderHost)
         let words = Grid()
-        words.height = SidebarStyle.headerHeight
-        SidebarStyle.columns(words, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        words.children.append(name)
+        SidebarStyle.least(SidebarStyle.headerHeight, of: words)
+        SidebarStyle.columns(words, [SidebarStyle.star, SidebarStyle.auto])
+        let top = Grid()
+        top.horizontalAlignment = .left
+        SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto])
+        top.children.append(name)
         caret.margin = Thickness(left: 4, top: 1, right: 0, bottom: 0)
         caret.verticalAlignment = .center
         try? Grid.setColumn(caret, 1)
-        words.children.append(caret)
-        end.width = 14
-        end.height = 14
-        end.verticalAlignment = .center
-        try? Grid.setColumn(end, 3)
-        words.children.append(end)
+        top.children.append(caret)
+        words.children.append(top)
+        try? Grid.setColumn(end.view, 1)
+        words.children.append(end.view)
+        end.onFacts = { [weak self] in self?.describe() }
         SidebarStyle.stylePlain(header)
+        if isUnderHost { _ = header.resources?.insert("ButtonBackgroundPointerOver", SidebarStyle.clear) }
         header.padding = Thickness(left: SidebarStyle.labelLeading - SidebarStyle.rowInset, top: 0,
                                    right: SidebarStyle.rowTrailingPadding, bottom: 0)
         header.content = words
+        try? AutomationProperties.setHeadingLevel(header, .level3)
         header.click.addHandler { [weak self] _, _ in self?.onToggle() }
         headerRow.margin = Thickness(left: SidebarStyle.rowInset, top: 4, right: SidebarStyle.rowInset, bottom: 0)
         headerRow.children.append(header)
@@ -1153,33 +1454,38 @@ final class SidebarProjectSection {
         view.children.append(more)
         empty.margin = Thickness(left: SidebarStyle.rowInset + SidebarStyle.gutterWidth, top: 6, right: 8, bottom: 6)
         view.children.append(empty)
-        view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 8)
     }
 
     private func showHoverButtons(_ shown: Bool) {
         isHovering = shown
         hoverButtons.opacity = shown ? 1 : 0
-        end.opacity = shown ? 0 : 1
+        end.view.visibility = shown ? .collapsed : .visible
+        header.padding.right = shown ? SidebarStyle.hoverButtonsRoom : SidebarStyle.rowTrailingPadding
         name.foreground = (shown ? WindowsTheme.text : WindowsTheme.secondaryText).brush
-        SidebarStyle.showCaret(caret, isCollapsed: isCollapsed, isHovering: shown)
+        SidebarStyle.showCaret(caret, isCollapsed: drawn?.isCollapsed == true, isHovering: shown)
     }
 
-    func show(group: WorkspaceGroup, isCollapsed: Bool, hiddenRowCount: Int, showsEmptyState: Bool,
-              status: SidebarTaskStatus?) {
-        let drawing = "\(group.displayName)|\(isCollapsed)|\(hiddenRowCount > 0)|\(showsEmptyState)|\(String(describing: status))"
-        guard drawing != drawn else { return }
-        drawn = drawing
-        name.text = group.displayName
-        self.isCollapsed = isCollapsed
-        SidebarStyle.showCaret(caret, isCollapsed: isCollapsed, isHovering: isHovering)
-        list.view.visibility = isCollapsed ? .collapsed : .visible
-        more.visibility = hiddenRowCount > 0 ? .visible : .collapsed
-        empty.visibility = showsEmptyState ? .visible : .collapsed
-        end.children.clear()
-        if let status { end.children.append(SidebarStatusMark.view(status)) }
-        try? AutomationProperties.setName(header, L10n.format("Project %@", group.displayName))
-        let help = [group.displayName, L10n.string(isCollapsed ? "Expand folder" : "Collapse folder")]
-            + (status.map { [$0.help] } ?? [])
-        try? ToolTipService.setToolTip(header, help.joined(separator: "\n"))
+    func show(_ state: State, foldedTasks: [UUID]) {
+        if foldedTasks != self.foldedTasks {
+            self.foldedTasks = foldedTasks
+            end.follow()
+        }
+        guard state != drawn else { return }
+        drawn = state
+        name.text = state.name
+        SidebarStyle.showCaret(caret, isCollapsed: state.isCollapsed, isHovering: isHovering)
+        list.view.visibility = state.isCollapsed ? .collapsed : .visible
+        view.padding = Thickness(left: 0, top: 0, right: 0, bottom: state.isCollapsed || isUnderHost ? 0 : 8)
+        more.visibility = state.showsMore ? .visible : .collapsed
+        empty.visibility = state.showsEmptyState ? .visible : .collapsed
+        end.show(status: state.status)
+        try? AutomationProperties.setName(header, L10n.format("Project %@", state.name))
+        describe()
+    }
+
+    private func describe() {
+        guard let drawn else { return }
+        try? ToolTipService.setToolTip(header, drawn.help(end.facts))
+        try? AutomationProperties.setItemStatus(header, drawn.spoken(end.facts))
     }
 }

@@ -23,6 +23,9 @@ the `.pictures` block of `TranscriptMarkdownDocument`). Images separated only by
   response whose type is an image other than SVG, at most 20 MB. The bytes stay in memory
   (`TranscriptMemoryImages`, read by the picture path as a file is) while the conversation's view is kept, and are
   never written to disk or Yardlet's index. A load that fails says so, with "Try again". Plain `http` stays a link.
+  The Windows app does the same through WinHTTP (`WindowsWebImageFetch`): each redirect is checked and followed by
+  Yardlet. It goes through the proxy `HTTPS_PROXY` or else Windows' settings name, where only the resolved host can be
+  checked, and connects directly without one.
 - **Size.** One image is as wide as the message at most, never larger than its own size (its DPI counted, so a
   Retina screenshot is half its pixels) and at most 480 points tall. Several share rows: each row's images take one
   height that fills the width together, at most 240 points, and a row wraps where they would be under 140 points.
@@ -30,12 +33,12 @@ the `.pictures` block of `TranscriptMarkdownDocument`). Images separated only by
   image's (`ImageContextMenu`): View the image, Copy Image and Save Image…, and for a file on disk Open in its app,
   Show in Finder and Copy path; a linked image adds Open Link. A sent message's thumbnails, a call's images, the
   session rail's screen preview and an image in the Files panel have the same menu, and the preview's own canvas
-  answers Edit › Copy.
+  answers Edit › Copy. On Windows the preview is `ImageViewer` and the menu's actions are `ImageActions`; Copy Image
+  offers the picture as a bitmap and, for a PNG, the file's own bytes.
 - **Cost.** The size comes from the file's header (a small cache), so the row has its height before the image is
   read. The bitmap is decoded off the main thread at up to 1,600 pixels on its long side only while it is on
   screen, and let go when it leaves; decoded images share the 48 MB image cache. A long conversation holds only the
   pictures in view.
-- The Windows app shows the alt text.
 
 ## Videos and sounds
 
@@ -50,6 +53,9 @@ it in place (`TranscriptPictureMovie`, `TranscriptPictureSound`).
   a side-panel tab for that file. Opening the same file again selects its tab. The explorer stays available from
   the panel's + menu. Each task can keep up to nine file tabs alongside its browser pages. Command-W closes the
   file tab while the file has keyboard focus. Directory links in conversations and Markdown previews open in Finder.
+- On Windows (`AnswerMedia`) a film's size, length and still come from the file's own properties and the system's
+  thumbnail, and pressing it puts a `MediaPlayerElement` in its place. Leaving the conversation ends it. A file Windows
+  can't read, or without a size, is a chip that opens in the Files panel.
 
 ## Mermaid diagrams
 
@@ -61,7 +67,7 @@ draw one (the `.mermaid` block of `TranscriptMarkdownDocument`, `TranscriptMerma
   one.
 - **Drawing** (`MermaidDiagrams`). Yardlet ships Mermaid 11.17.2 unchanged
   (`Sources/NativeHarnessClient/Resources/Mermaid/mermaid.min.js`, 3,572,661 bytes; its notices are in
-  THIRD_PARTY_NOTICES.md); only the Mac app carries it. It runs in one offscreen web view with nothing of Yardlet's:
+  THIRD_PARTY_NOTICES.md); the Mac and Windows apps carry it. It runs in one offscreen web view with nothing of Yardlet's:
   its own non-persistent data store, one document from Yardlet's scheme under the policy `default-src 'none';
   script-src 'none'; style-src 'unsafe-inline'; img-src data:`, so nothing is fetched and the page runs no script of
   its own, and Mermaid in an isolated content world, read from the app's resources as text. It navigates nowhere else
@@ -84,8 +90,12 @@ draw one (the `.mermaid` block of `TranscriptMarkdownDocument`, `TranscriptMerma
   diagram" in its header to go back. The context menu adds Copy Image. Find searches the source; while find's
   current match is in a diagram, the block shows its code with the match marked.
 - **When it is not drawn.** Until its diagram is drawn, and when Mermaid cannot draw it (a syntax error, a source
-  past 50,000 characters, a diagram it does not finish), the block is the code block it was, without an error. The
-  Windows app shows the code block.
+  past 50,000 characters, a diagram it does not finish), the block is the code block it was, without an error.
+- **On Windows** the same queue (`MermaidDiagrams`) draws with a WebView2 page (`DiagramPage`) in the window that
+  holds pages no panel shows, off every screen. It shares the browser's WebView2 processes but has an InPrivate profile
+  of its own. The document states its policy itself, Mermaid runs in an isolated world made through DevTools, and
+  Chromium's own screenshot gives the picture. `DiagramBlock` asks for a diagram a little before it comes into view and
+  lets go of the bitmap once it is out of it. Without the WebView2 Runtime the code block stays.
 - **Leaving nothing behind.** There is no setting. The pictures are in memory only, and the web view is gone once
   no diagram is being drawn.
 
@@ -139,8 +149,12 @@ teaches; the Codex app reads that into `::codex-inline-vis{path=…}`, and Yardl
   chose in the page stays; "Done" or Esc puts it back in its row. The pool does not park a view while it is expanded.
   The message column is already about as wide as the skill's regular layout, so `"mode": "wide"` draws the same.
 - **When it cannot be drawn.** A file that is not allowed or not readable, or a page that does not report its height
-  within ten seconds, leaves a card with the title, "Show view again" and "Open file". The Windows app leaves the
-  visualization out.
+  within ten seconds, leaves a card with the title, "Show view again" and "Open file".
+- **On Windows** the page, its policy, bridge, sizes, card and expanding are the same (`EmbeddedPageBlock`), drawn by a
+  WebView2 control in its row (`EmbeddedPage`) with what [CONNECTORS](CONNECTORS.md), "19. MCP Apps", says of hosting
+  there. A file is named with either separator, and one on another computer is refused unless the task's folder is there
+  too. "Expand visualization" moves the same page into a dialog. A page that has been out of sight for two minutes is
+  taken down even when fewer than four are live, since each keeps a browser process.
 - **Leaving nothing behind.** There is no setting. The page, its state and its height are in memory only; the
   folders Yardlet made keep what the model wrote until the thread is deleted.
 
@@ -167,7 +181,7 @@ search, so it adds little to a turn's prompt.
   `y-kpi`, `y-badge`, `y-muted` and `y-num`. Every default is inside `:where(…)`, so the widget's own rules win, and
   the page stays transparent over the conversation. A whole document keeps its own head and gets none of it; a Codex
   visualization keeps the skill's kit, or the plain fallback without one.
-- **What the model sees.** On the Mac, before answering, Yardlet draws the view once off screen as the conversation
+- **What the model sees.** Before answering, Yardlet draws the view once off screen as the conversation
   draws it (`WidgetSnapshotRenderer`): the same page, theme, policy, sandbox and two documents, in the theme Settings ›
   Appearance chooses (the system's when it follows the system) and on its canvas color, at the conversation's column width (704 pt) in a window that is never ordered on screen. Once the page
   has loaded and its height has stayed put for 250 ms (or at the 3-second limit, as it is then), Yardlet pictures it at
@@ -179,7 +193,10 @@ search, so it adds little to a turn's prompt.
   is bounded before it is used. A view that does not load or tell its height in time gets
   the words alone with a line saying no preview was drawn, and the call still succeeds; arguments that cannot be drawn
   (empty, over 1 MB) are refused before anything is drawn. The conversation draws the view, not the picture, which is
-  for the model. Other platforms answer with the words alone.
+  for the model. On Windows `WinUI/WidgetSnapshot.swift` does the same with WebView2, in a page of a private profile
+  that never comes on screen: the 3 seconds start once the page's process is there, DevTools' screenshot makes the JPEG,
+  and one view is drawn at a time. The readings and limits are shared (`WidgetReadings`). Other platforms, and Windows
+  without the WebView2 runtime, have no such tool or answer with the words alone.
 - **Menu and clipboard.** The page's right-click menu replaces WebKit's (whose Back, Forward, Reload and downloads have
   nothing to do in the sandbox) with Copy, Paste and Select All, the row's Expand visualization, Copy HTML (the
   widget's code), Open file (a Codex visualization's file, in the Files panel as its card opens it) and a Reload that

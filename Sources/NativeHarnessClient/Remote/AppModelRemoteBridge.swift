@@ -562,7 +562,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             guard let request = pendingRequest(requestID, in: session) else { return RemoteError(.requestNotFound) }
             guard let route = RemoteApprovalPolicy.route(for: answer, to: request) else {
-                return RemoteError(.notAllowed, "Answer this request on the Mac", reason: .hostOnly)
+                return RemoteError(.notAllowed, "Answer this request on the \(HostWords.kind)", reason: .hostOnly)
             }
             if let refusal = Self.answerRefusal(request, in: session, model: model) { return refusal }
             if let note, case .transcript = request.source, model.readsDenialNote(request.id, in: session) {
@@ -607,7 +607,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             guard let session = session(taskID) else { return RemoteError(.notFound) }
             guard let request = pendingRequest(requestID, in: session) else { return RemoteError(.requestNotFound) }
             guard !RemoteApprovalPolicy.formAnswers(for: request).isEmpty, case .planReview = request.form else {
-                return RemoteError(.notAllowed, "Review this plan on the Mac", reason: .hostOnly)
+                return RemoteError(.notAllowed, "Review this plan on the \(HostWords.kind)", reason: .hostOnly)
             }
             let route: ConversationRequestRoute?
             switch decision {
@@ -745,7 +745,7 @@ final class AppModelRemoteBridge: RemoteBridge {
                 return RemoteError(.notFound)
             }
             if enabled, !schedule.isEnabled, !schedule.canResume {
-                return RemoteError(.notAllowed, "A one-off that ran or whose time passed runs again once edited on the Mac",
+                return RemoteError(.notAllowed, "A one-off that ran or whose time passed runs again once edited on the \(HostWords.kind)",
                                    reason: .hostOnly)
             }
             if enabled, !schedule.isEnabled, !mayElevate, Self.startsElevated(schedule, in: model) { return Self.needsTerminal }
@@ -758,10 +758,10 @@ final class AppModelRemoteBridge: RemoteBridge {
 
     static func composerRefusal(of session: SessionRecord, in model: AppModel) -> RemoteError? {
         if model.composerDrafts.tasks.existingDraft(for: session.id)?.editState != nil {
-            return RemoteError(.busy, "A message is being edited on the Mac", reason: .editing)
+            return RemoteError(.busy, "A message is being edited on the \(HostWords.kind)", reason: .editing)
         }
         if model.isHeld(session, by: TaskBlocker.holdingOffActions) {
-            return RemoteError(.busy, "The task is changing on the Mac", reason: .changing)
+            return RemoteError(.busy, "The task is changing on the \(HostWords.kind)", reason: .changing)
         }
         switch model.sendRefusal(for: session) {
         case .heldElsewhere?: return RemoteError(.busy, "Another app holds this conversation", reason: .otherApp)
@@ -861,14 +861,13 @@ final class AppModelRemoteBridge: RemoteBridge {
         return input
     }
 
-    func place(_ projectID: String, in model: AppModel) -> Result<(folder: URL?, project: Project?), RemoteError> {
+    func place(_ projectID: String, in model: AppModel) async -> Result<(folder: URL?, project: Project?), RemoteError> {
         guard projectID != RemoteTaskProjection.chatsProjectID else { return .success((nil, nil)) }
         guard let group = model.projects.visibleGroups(sessions: model.store.sessions)
             .first(where: { RemoteTaskProjection.projectID(for: $0) == projectID }) else { return .failure(RemoteError(.notFound)) }
         let folder = group.project?.primaryRoot ?? group.workspaceURL
-        var isDirectory: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isDirectory),
-              isDirectory.boolValue else {
+        await RememberedFolders.shared.refresh(folder)
+        guard RememberedFolders.shared.isFolder(folder) else {
             return .failure(RemoteError(.unavailable, "The project's folder no longer exists", reason: .folderMissing))
         }
         return .success((folder, group.project))
@@ -878,7 +877,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         let offered = model.runtimeSelections.newTaskDescriptors.map(\.id)
         if let named {
             guard let harness = offered.first(where: { $0.rawValue == named }) else {
-                return .failure(RemoteError(.notAllowed, "The Mac does not offer \(named)", reason: .harness))
+                return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer \(named)", reason: .harness))
             }
             return .success(harness)
         }
@@ -977,7 +976,7 @@ final class AppModelRemoteBridge: RemoteBridge {
                                 accountID: String?, composer: Bool, readCommands: Bool) async -> Result<RemoteNewTaskOptions, RemoteError> {
         guard let model else { return .failure(RemoteError(.unavailable, "Yardlet is closing")) }
         let place: (folder: URL?, project: Project?)
-        switch self.place(projectID ?? RemoteTaskProjection.chatsProjectID, in: model) {
+        switch await self.place(projectID ?? RemoteTaskProjection.chatsProjectID, in: model) {
         case let .success(found): place = found
         case let .failure(error): return .failure(error)
         }
@@ -1016,7 +1015,7 @@ final class AppModelRemoteBridge: RemoteBridge {
             choice = Self.unconfirmed(choice, harness: harness, model: model, connection: binding, folder: place.folder)
         }
         let worktree = place.project.flatMap { project in
-            place.folder.map(SuggestedTaskPlace.isInRepository) == true
+            place.folder.map { RememberedFolders.shared.isInRepository($0) } == true
                 ? model.composerDrafts.home.startsInNewWorktree(projectID: project.id) : nil
         }
         var result = RemoteNewTaskOptions(
@@ -1080,7 +1079,7 @@ final class AppModelRemoteBridge: RemoteBridge {
     func createTask(_ start: RemoteTaskStart) async -> Result<String, RemoteError> {
         guard let model else { return .failure(RemoteError(.unavailable, "Yardlet is closing")) }
         let place: (folder: URL?, project: Project?)
-        switch self.place(start.projectID, in: model) {
+        switch await self.place(start.projectID, in: model) {
         case let .success(found): place = found
         case let .failure(error): return .failure(error)
         }
@@ -1124,7 +1123,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         }
         var worktree = folder != nil && draft.startsInNewWorktree(projectID: project?.id)
         if let asked = start.worktree {
-            guard !asked || (project != nil && folder.map(SuggestedTaskPlace.isInRepository) == true) else {
+            guard !asked || (project != nil && folder.map { RememberedFolders.shared.isInRepository($0) } == true) else {
                 return .failure(RemoteError(.notAllowed, "The project is not in a Git repository", reason: .worktree))
             }
             worktree = asked
@@ -1174,8 +1173,13 @@ final class AppModelRemoteBridge: RemoteBridge {
             return .failure(RemoteError(.notAllowed, signIn.localizedDescription, reason: .signIn))
         } catch {
             Self.discard(stored)
-            return .failure(RemoteError(.internal, error.localizedDescription, reason: .failed))
+            return .failure(Self.startFailure(error))
         }
+    }
+
+    nonisolated static func startFailure(_ error: any Error) -> RemoteError {
+        if let refusal = error as? GitDiffServiceError, case .anotherOwner = refusal { return RemoteReviewReader.failure(refusal) }
+        return RemoteError(.internal, error.localizedDescription, reason: .failed)
     }
 
     func scheduledTasks() async -> Result<[RemoteSchedule], RemoteError> {
@@ -1317,16 +1321,7 @@ final class AppModelRemoteBridge: RemoteBridge {
         if query.operation == .lastTurn {
             await prepareConversation(of: taskID)
             guard let model, let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
-            let last: ReviewLastTurn
-            if HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline {
-                last = .offered(Self.codexState(of: session, in: model).flatMap {
-                    CodexWorkSurfaceProjection.lastTurnDiff(from: $0, workspaceURL: session.workspaceURL)
-                })
-            } else {
-                last = .transcript(model.transcriptBySessionID[session.id] ?? [], harness: session.harness,
-                                   isRunning: session.status == .running || session.status == .waitingForApproval,
-                                   workspaceURL: session.workspaceURL)
-            }
+            let last = Self.lastTurn(of: session, in: model)
             var result = RemoteReviewResult()
             result.lastTurnOffered = last.isOffered
             if let diff = last.diff {
@@ -1361,7 +1356,7 @@ final class AppModelRemoteBridge: RemoteBridge {
 
     func projectFileScope(projectID: String) async -> Result<RemoteFileScope, RemoteError> {
         guard let model else { return .failure(RemoteError(.unavailable)) }
-        switch place(projectID, in: model) {
+        switch await place(projectID, in: model) {
         case let .success(place):
             guard let folder = place.folder else { return .failure(RemoteError(.notAllowed)) }
             return .success(RemoteFileScope(folder: folder, otherFolders: [], outputs: []))
@@ -1510,6 +1505,17 @@ final class AppModelRemoteBridge: RemoteBridge {
         return cache.transcript(
             model.transcript(for: session.id), harness: session.harness, status: session.status,
             latestTurnIsComplete: session.completionState == .completed)
+    }
+
+    static func lastTurn(of session: SessionRecord, in model: AppModel) -> ReviewLastTurn {
+        if HarnessPresentationPolicy(harness: session.harness).usesCodexTimeline {
+            return .offered(codexState(of: session, in: model).flatMap {
+                CodexWorkSurfaceProjection.lastTurnDiff(from: $0, workspaceURL: session.workspaceURL)
+            })
+        }
+        return .transcript(model.transcriptBySessionID[session.id] ?? [], harness: session.harness,
+                           isRunning: session.status == .running || session.status == .waitingForApproval,
+                           workspaceURL: session.workspaceURL)
     }
 
     static func codexState(of session: SessionRecord, in model: AppModel) -> CodexTaskState? {

@@ -6,8 +6,6 @@ struct SidePanelTaskServices {
     let projectName: @MainActor (SessionRecord) -> String
     let tab: @MainActor (SessionRecord, _ onClose: @escaping () -> Void) -> AnyView
 
-    static let menuCount = 8
-
     @MainActor func choiceTabs(limit: Int? = nil) -> [WorkSurfaceTab] {
         let tasks = choices()
         return (limit.map { Array(tasks.prefix($0)) } ?? tasks).map {

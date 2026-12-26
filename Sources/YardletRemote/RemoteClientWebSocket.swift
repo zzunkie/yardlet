@@ -180,3 +180,9 @@ extension URLSessionWebSocketTask {
     }
 }
 #endif
+
+#if !os(Linux) && !os(Windows)
+extension RemoteClientWebSocket {
+    var closeNumber: Int? { closeCode == .invalid ? nil : closeCode.rawValue }
+}
+#endif

@@ -283,7 +283,7 @@ enum AccountGroupProjection {
                 metric.label,
                 metric.detail,
                 metric.usedFraction.map { String(format: "%.6f", $0) } ?? "",
-                metric.resetsAt.map { String(Int64($0.timeIntervalSince1970.rounded())) } ?? ""
+                metric.resetsAt.map { String(Int64(saturating: $0.timeIntervalSince1970.rounded())) } ?? ""
             ].joined(separator: "\u{1F}")
         }.joined(separator: "\u{1E}")
     }

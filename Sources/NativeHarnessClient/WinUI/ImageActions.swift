@@ -1,0 +1,87 @@
+import Foundation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinAppSDK
+import WinUI
+
+@MainActor
+enum ImageActions {
+    static func package(_ data: Data) async -> DataPackage? {
+        do {
+            let package = DataPackage()
+            package.requestedOperation = .copy
+            try package.setBitmap(RandomAccessStreamReference.createFromStream(try await WindowsStreams.stream(data)))
+            if ImageFileKind(head: data) == .png { try package.setData("PNG", try await WindowsStreams.stream(data)) }
+            return package
+        } catch {
+            QAEventLog.shared.write("image not copied: \(QAEventLog.masked(error))")
+            return nil
+        }
+    }
+
+    private static var saveTitle: String { L10n.string("Save Image…").trimmingCharacters(in: CharacterSet(charactersIn: "…")) }
+
+    @discardableResult
+    static func copy(_ data: Data) async -> Bool {
+        guard let package = await package(DrawingPictures.picture(of: data)?.png ?? data) else { return false }
+        return (try? Clipboard.setContentWithOptions(package, ClipboardContentOptions())) == true
+    }
+
+    @discardableResult
+    static func save(_ data: Data, name: String, over root: XamlRoot?) -> (any Swift.Error)? {
+        let window = root?.contentIslandEnvironment?.appWindowId.value ?? 0
+        guard let file = WindowsFolderPicker.chooseSavePlace(window: window, title: saveTitle,
+                                                             name: ImageFileKind.fileName(for: name, data: data)) else { return nil }
+        do {
+            try data.write(to: file, options: .atomic)
+            QAEventLog.shared.write("image saved: \(data.count) bytes")
+            return nil
+        } catch {
+            QAEventLog.shared.write("image not saved: \(QAEventLog.masked(error))")
+            return error
+        }
+    }
+
+    static func root(of menu: MenuFlyout) -> @MainActor () -> XamlRoot? {
+        final class Place { var root: XamlRoot? }
+        let place = Place()
+        menu.opening.addHandler { sender, _ in place.root = (sender as? FlyoutBase)?.target?.xamlRoot }
+        return { place.root }
+    }
+
+    static func add(to menu: MenuFlyout, name: String, root: @escaping @MainActor () -> XamlRoot?,
+                    data: @escaping @MainActor () async -> Data?) {
+        menu.items.append(TaskActions.item(L10n.string("Copy Image")) {
+            Task { if let data = await data() { await copy(data) } }
+        })
+        menu.items.append(TaskActions.item(L10n.string("Save Image…")) {
+            Task {
+                guard let data = await data(), let error = save(data, name: name, over: root()) else { return }
+                tell(error, over: root())
+            }
+        })
+    }
+
+    private static func tell(_ error: any Swift.Error, over root: XamlRoot?) {
+        guard let root else { return }
+        let dialog = ContentDialog()
+        dialog.title = saveTitle
+        dialog.content = error.localizedDescription
+        dialog.closeButtonText = L10n.string("Close")
+        dialog.place(over: root)
+        Task { _ = try? await dialog.showAsync()?.get() }
+    }
+}
+
+extension ConversationPicture {
+    @MainActor
+    func originalData() async -> Data? {
+        if let inlineData { return inlineData }
+        guard let file else { return nil }
+        return await Self.read(file)
+    }
+
+    @concurrent private nonisolated static func read(_ file: URL) async -> Data? {
+        try? Data(contentsOf: file, options: .mappedIfSafe)
+    }
+}

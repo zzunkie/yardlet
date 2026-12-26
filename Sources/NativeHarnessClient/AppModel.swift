@@ -15,7 +15,8 @@ final class AppModel {
     let modelCatalogs: HarnessModelCatalogStore
     let composerDrafts: ComposerDrafts
     let taskWorkspaces: TaskWorkspaceStore
-    let splits: SplitStore
+    let splitWindows: SplitWindows
+    var splits: SplitStore { splitWindows.front }
     let projects: ProjectStore
     let codexEnvironmentManager: CodexEnvironmentManager?
     let worktrees: TaskWorktreeService
@@ -319,7 +320,7 @@ final class AppModel {
         browserClient()?.currentTask = { [weak store] in store?.selectedSessionID }
         self.taskWorkspaces = TaskWorkspaceStore(repository: taskWorkspaceRepository, browserClient: browserClient)
         self.taskSuggestions = TaskSuggestionStore(repository: taskSuggestionRepository)
-        self.splits = SplitStore(repository: splitRepository)
+        self.splitWindows = SplitWindows(repository: splitRepository)
         self.projects = ProjectStore(
             repository: projectRepository,
             chatWorkspaceHome: chatWorkspaceHome ?? (isVisualFixture
@@ -376,6 +377,7 @@ final class AppModel {
             if self.taskWaits.isWaiting(on: id), !self.isRunning(id) { self.taskMayHaveSettled(id, urgent: false) }
         }
         codexPresentations.didSet = { [weak self] id in
+            self?.transcriptSnapshots.sourceChanged(for: id)
             for entry in self?.conversationSearches ?? [] { entry.search?.codexStateChanged(id) }
             self?.refreshCodexRailState(for: id)
             self?.refreshAttentionDetail(for: id)
@@ -415,14 +417,21 @@ final class AppModel {
             taskWorkspaces.restoreSelection(in: store)
             importFolderPreferencesIfNeeded(legacyProjectFolderPreferences)
         }
-        splits.adopt(
+        splitWindows.adopt(
             selection: store.selectedSessionID,
             knownSessionIDs: Set(store.sessions.map(\.id)),
             isFinal: !restoresIndexOnLaunch
         )
-        splits.onFocusedSessionChange = { [weak store] id in store?.selectedSessionID = id }
-        store.onSelectionChange = { [weak splits, weak self] id in
-            splits?.focusSession(id)
+        splitWindows.onFocusedSessionChange = { [weak store, weak self] id, isInFront in
+            guard !isInFront else {
+                store?.selectedSessionID = id
+                return
+            }
+            self?.continuations.taskOpened(id)
+            self?.noteMemorySaverScreen()
+        }
+        store.onSelectionChange = { [weak splitWindows, weak self] id in
+            splitWindows?.front.focusSession(id)
             self?.continuations.taskOpened(id)
             self?.noteMemorySaverScreen()
         }
@@ -474,16 +483,25 @@ final class AppModel {
         )
     }
 
+    func readInstructionSources(for session: SessionRecord) async -> TaskInstructionSources {
+        let reported = instructionSourcesBySessionID[session.id]
+        let folder = session.workspaceURL, roots = session.additionalRootURLs
+        return await DiskLook.wait(at: folder) {
+            InstructionSourceProjection.sources(providerReported: reported, cwd: folder, additionalRoots: roots)
+        }
+    }
+
     private(set) var hasRestoredIndex = false
 
-    func restoreIndex() async {
+    func restoreIndex(again: Bool = false) async {
         guard restoresIndexOnLaunch, !hasRestoredIndex else { return }
         isRestoringIndex = true
         do {
             try await store.restore()
+            if again { bootstrapError = nil }
             importFolderPreferencesIfNeeded(legacyFolderPreferences)
             taskWorkspaces.restoreSelection(in: store)
-            splits.restore(
+            splitWindows.restore(
                 knownSessionIDs: Set(store.sessions.map(\.id)),
                 fallbackSessionID: store.selectedSessionID
             )
@@ -572,7 +590,7 @@ final class AppModel {
                 titleOrigin: submission.titleOrigin,
                 initialPrompt: submission.prompt, initialAttachments: submission.attachments,
                 connection: submission.connection, providerOptions: submission.providerOptions,
-                selectsSession: submission.selectsTask, parentTaskID: submission.parentTaskID,
+                selectsSession: submission.selectsTask, windowID: submission.windowID, parentTaskID: submission.parentTaskID,
                 takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit
             )
             if created == nil, !store.sessions.contains(where: { Project.isSamePath($0.workspaceURL, chatFolder) }),
@@ -590,7 +608,7 @@ final class AppModel {
                 initialPrompt: submission.prompt, initialAttachments: submission.attachments,
                 connection: submission.connection, projectID: submission.projectID,
                 providerOptions: submission.providerOptions,
-                selectsSession: submission.selectsTask, parentTaskID: submission.parentTaskID,
+                selectsSession: submission.selectsTask, windowID: submission.windowID, parentTaskID: submission.parentTaskID,
                 takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit,
                 registersProject: submission.registersProject
             )
@@ -604,7 +622,7 @@ final class AppModel {
             initialPrompt: submission.prompt, initialAttachments: submission.attachments,
             connection: submission.connection, projectID: submission.projectID,
             sourceFolder: folder, providerOptions: submission.providerOptions,
-            selectsSession: submission.selectsTask, parentTaskID: submission.parentTaskID,
+            selectsSession: submission.selectsTask, windowID: submission.windowID, parentTaskID: submission.parentTaskID,
             takesDraftWorkspace: submission.takesDraftWorkspace, sentByPerson: submission.sentByPerson, approvedLimit: submission.approvedLimit,
             registersProject: submission.registersProject
         )
@@ -612,8 +630,7 @@ final class AppModel {
            !store.sessions.contains(where: { Project.isSamePath($0.workspaceURL, worktree.workspaceURL) }) {
             await worktrees.discard(worktree)
         } else if let created, worktree.largeFilesLeftAsPointers > 0 {
-            addWorktreeNotice(L10n.format("In the worktree of “%@”, %lld Git LFS files stay pointers: their content isn't on this Mac.",
-                                          created.title, worktree.largeFilesLeftAsPointers))
+            addWorktreeNotice(HostWords.largeFilesLeftAsPointers(worktree.largeFilesLeftAsPointers, in: created.title))
         }
         return created
     }
@@ -634,6 +651,7 @@ final class AppModel {
         sourceFolder: URL? = nil,
         providerOptions: [String: String] = [:],
         selectsSession: Bool = true,
+        windowID: UUID? = nil,
         parentTaskID: UUID? = nil,
         takesDraftWorkspace: Bool = false,
         holdsInitialPrompt: Bool = false,
@@ -679,7 +697,7 @@ final class AppModel {
                 titleOrigin: titleOrigin ?? (initialPrompt?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
                     ? .provisional
                     : .manual),
-                selectsSession: selectsSession,
+                selectsSession: false,
                 providerOptions: providerOptions,
                 connection: connection,
                 projectID: project?.id,
@@ -688,6 +706,7 @@ final class AppModel {
                 parentTaskID: parentTaskID
             )
             createdSessionID = session.id
+            if selectsSession, !splitWindows.takes(session.id, startedIn: windowID) { store.selectedSessionID = session.id }
             let marked = sentByPerson && startsAskingForSuggestions.insert(session.id).inserted
             defer { if marked { startsAskingForSuggestions.remove(session.id) } }
             if takesDraftWorkspace { handOffDraftWorkspace(to: session.id) }
@@ -728,12 +747,12 @@ final class AppModel {
         if let text, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             let draft = CodexComposerDraft(inputs: [.text(text)] + attachments)
             let input = HarnessUserInput.projecting(draft).input
+            var entryID: UUID?
             mutateTranscript(for: sessionID, publishImmediately: true) { builder in
-                builder.appendUser(input.promptText, images: input.transcriptImages)
+                entryID = builder.appendUser(input.promptText, images: input.transcriptImages)
             }
-            if store.sessions.first(where: { $0.id == sessionID })?.harness == .codex {
-                followUps.append(QueuedFollowUp(draft: draft, state: .failed, failureMessage: error), to: sessionID)
-            }
+            followUps.append(QueuedFollowUp(draft: draft, state: .failed, failureMessage: error, unstartedEntryID: entryID),
+                             to: sessionID)
         }
         recordLocalError(error, for: sessionID)
     }
@@ -921,15 +940,18 @@ final class AppModel {
     }
 
     func isSessionVisible(_ id: UUID) -> Bool {
-        guard !taskWindowIDs.isEmpty, let selected = store.selectedSessionID else { return false }
-        if selected == id { return true }
-        let workspace = taskWorkspaces.state(for: selected)
-        return workspace.panels.trailingSurfaceID == "sideChat" && workspace.sideChatSessionID == id
+        splitWindows.shown(in: taskWindowIDs).contains { window in
+            guard let selected = window === splits ? store.selectedSessionID : window.focusedSessionID else { return false }
+            if selected == id { return true }
+            let workspace = taskWorkspaces.state(for: selected)
+            return workspace.panels.trailingSurfaceID == "sideChat" && workspace.sideChatSessionID == id
+        }
     }
 
     func isSessionDrawn(_ id: UUID) -> Bool {
-        isSessionVisible(id) || (!taskWindowIDs.isEmpty && splits.maximizedPane == nil
-            && splits.activeSplit?.sessionIDs.contains(id) == true)
+        isSessionVisible(id) || splitWindows.shown(in: taskWindowIDs).contains {
+            $0.maximizedPane == nil && $0.activeSplit?.sessionIDs.contains(id) == true
+        }
     }
 
     private func contextualDraft(_ draft: CodexComposerDraft, for sessionID: UUID) throws -> CodexComposerDraft {
@@ -1478,10 +1500,16 @@ final class AppModel {
         if item.state == .sent {
             guard await withdrawFollowUp(item, in: session) else { return }
         }
-        if pendingStopAndSendItemBySessionID[session.id] == itemID {
-            pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
+        takeOutOfQueue(itemID, from: session.id)
+    }
+
+    private func takeOutOfQueue(_ itemID: UUID, from sessionID: UUID) {
+        if pendingStopAndSendItemBySessionID[sessionID] == itemID {
+            pendingStopAndSendItemBySessionID.removeValue(forKey: sessionID)
         }
-        followUps.remove(itemID, from: session.id)
+        if let entryID = followUps.remove(itemID, from: sessionID)?.unstartedEntryID {
+            mutateTranscript(for: sessionID, publishImmediately: true) { $0.removeUnstartedMessage(entryID) }
+        }
     }
 
     @discardableResult
@@ -1498,10 +1526,7 @@ final class AppModel {
             Task { await editHeldFollowUp(itemID, for: session) }
             return nil
         }
-        if pendingStopAndSendItemBySessionID[session.id] == itemID {
-            pendingStopAndSendItemBySessionID.removeValue(forKey: session.id)
-        }
-        followUps.remove(itemID, from: session.id)
+        takeOutOfQueue(itemID, from: session.id)
         composer.restoreUnsent(item.draft)
         composerDrafts.persistNow()
         return item.draft
@@ -1614,6 +1639,7 @@ final class AppModel {
             if !delivery.policy.recordsMessagesWhenQueued {
                 let input = HarnessUserInput.projecting(item.draft).input
                 mutateTranscript(for: session.id, publishImmediately: true) { builder in
+                    if let entryID = item.unstartedEntryID { builder.removeUnstartedMessage(entryID) }
                     builder.appendUser(input.promptText, images: input.transcriptImages)
                 }
             }
@@ -1679,7 +1705,7 @@ final class AppModel {
             composer.notice = L10n.string("Send or clear the current draft before editing a queued message.")
             return
         }
-        followUps.remove(itemID, from: session.id)
+        takeOutOfQueue(itemID, from: session.id)
         composer.restoreUnsent(item.draft)
         composerDrafts.persistNow()
     }
@@ -1722,6 +1748,7 @@ final class AppModel {
             let input = HarnessUserInput.projecting(item.draft).input
             let images = input.transcriptImages
             mutateTranscript(for: sessionID, publishImmediately: true) { builder in
+                if let entryID = item.unstartedEntryID { builder.removeUnstartedMessage(entryID) }
                 builder.appendUser(input.promptText.isEmpty && images.isEmpty
                     ? L10n.string("Attached context") : input.promptText, images: images,
                     joinsRunningTurn: delivery.joinsRunningTurn == true)
@@ -2188,7 +2215,9 @@ final class AppModel {
         case .initialize:
             guard !isRunning, draft.editState == nil else { return }
             let instructions = session.workspaceURL.appending(path: CodexInitPrompt.fileName)
-            guard !FileManager.default.fileExists(atPath: instructions.path(percentEncoded: false)) else {
+            guard await !DiskLook.answer(at: instructions, {
+                FileManager.default.fileExists(atPath: instructions.path(percentEncoded: false))
+            }) else {
                 draft.notice = L10n.string("AGENTS.md already exists here. Skipping /init to avoid overwriting it")
                 return
             }
@@ -2543,6 +2572,9 @@ final class AppModel {
             nil
         case .recreated:
             L10n.format("Recreated the worktree of “%@” from %@.", session.title, session.branch ?? "")
+        case let .recreatedBeside(leftovers):
+            L10n.format("Recreated the worktree of “%@” from %@. What was left in its old folder is now in %@.",
+                        session.title, session.branch ?? "", leftovers)
         case let .repositoryMissing(path):
             L10n.format("Couldn't recreate the worktree of “%@” because the repository at %@ no longer exists.",
                         session.title, path)
@@ -2568,7 +2600,29 @@ final class AppModel {
 
     @discardableResult
     func taskFolderMissing(_ session: SessionRecord) -> TaskFolderMissing? {
-        guard checksTaskFolders, var missing = TaskFolderMissing(workspaceURL: session.workspaceURL) else {
+        guard checksTaskFolders else { return noteTaskFolder(nil, of: session) }
+        guard DiskLook.isQuick(session.workspaceURL) else { return missingTaskFolders[session.id] }
+        return noteTaskFolder(TaskFolderMissing(workspaceURL: session.workspaceURL), of: session)
+    }
+
+    private static var taskFolderLooks: [URL: Task<TaskFolderMissing?, Never>] = [:]
+
+    @discardableResult
+    func lookForTaskFolder(_ session: SessionRecord) async -> TaskFolderMissing? {
+        let folder = session.workspaceURL
+        guard checksTaskFolders, !DiskLook.isQuick(folder) else { return taskFolderMissing(session) }
+        let look = Self.taskFolderLooks[folder] ?? Task {
+            await DiskLook.wait(at: folder) { TaskFolderMissing(workspaceURL: folder) }
+        }
+        Self.taskFolderLooks[folder] = look
+        let missing = await look.value
+        if Self.taskFolderLooks[folder] == look { Self.taskFolderLooks[folder] = nil }
+        guard store.sessions.first(where: { $0.id == session.id })?.workspaceURL == folder else { return missing }
+        return noteTaskFolder(missing, of: session)
+    }
+
+    private func noteTaskFolder(_ missing: TaskFolderMissing?, of session: SessionRecord) -> TaskFolderMissing? {
+        guard var missing else {
             if let previous = missingTaskFolders[session.id] {
                 missingTaskFolders.removeValue(forKey: session.id)
                 if let draft = composerDrafts.tasks.existingDraft(for: session.id),
@@ -2586,21 +2640,30 @@ final class AppModel {
     }
 
     func refreshTaskFolder(_ id: UUID) async {
-        guard let session = store.sessions.first(where: { $0.id == id }), taskFolderMissing(session) != nil
-        else { return }
+        guard let session = store.sessions.first(where: { $0.id == id }), await lookForTaskFolder(session) != nil,
+              await !followMovedClaudeFolder(of: session) else { return }
         let recovery = await worktrees.folderRecovery(
             workspaceURL: session.workspaceURL, repositoryURL: session.originWorkspaceURL, branch: session.branch,
             worktreeName: session.worktreeName
         )
-        guard matchingSession(session) != nil, var missing = taskFolderMissing(session) else { return }
+        let folder = session.workspaceURL
+        let canCreate = await DiskLook.answer(at: folder) { recovery == .emptyFolder && MissingTaskDirectory.canCreate(folder) }
+        var origin = session.originWorkspaceURL
+        if let place = origin, await !DiskLook.answer(at: place, { DiskLook.holdsFolder(place) }) { origin = nil }
+        guard var missing = await lookForTaskFolder(session), matchingSession(session) != nil else { return }
         missing.worktreeBranch = if case let .worktree(branch) = recovery { branch } else { nil }
-        missing.canRecreateEmptyFolder = recovery == .emptyFolder && MissingTaskDirectory.canCreate(session.workspaceURL)
-        missing.availableOrigin = session.originWorkspaceURL.flatMap { origin in
-            var isDirectory: ObjCBool = false
-            return FileManager.default.fileExists(atPath: origin.nativePath, isDirectory: &isDirectory)
-                && isDirectory.boolValue ? origin : nil
-        }
+        missing.canRecreateEmptyFolder = canCreate
+        missing.availableOrigin = origin
         if missingTaskFolders[id] != missing { missingTaskFolders[id] = missing }
+    }
+
+    func beginTaskFolderRecovery(_ id: UUID) -> Bool {
+        recoveringTaskFolders.insert(id).inserted
+    }
+
+    func endTaskFolderRecovery(_ id: UUID) {
+        recoveringTaskFolders.remove(id)
+        taskMayHaveSettled(id)
     }
 
     func recreateTaskWorktree(_ id: UUID) async {
@@ -2654,13 +2717,12 @@ final class AppModel {
               taskFolderMissing(source) != nil, recoveringTaskFolders.insert(id).inserted else { return nil }
         defer { recoveringTaskFolders.remove(id); taskMayHaveSettled(id) }
         let selection = store.selectedSessionID
-        func destinationExists() -> Bool {
-            var directory: ObjCBool = false
-            return folder.isFileURL && FileManager.default.fileExists(atPath: folder.nativePath, isDirectory: &directory)
-                && directory.boolValue
+        func destinationExists() async -> Bool {
+            guard folder.isFileURL else { return false }
+            return await DiskLook.answer(at: folder) { DiskLook.holdsFolder(folder) }
         }
         do {
-            guard destinationExists() else { throw CocoaError(.fileReadNoSuchFile) }
+            guard await destinationExists() else { throw CocoaError(.fileReadNoSuchFile) }
             if source.harness == .codex, let moved = try await continueCodexInFolder(source, to: folder) {
                 return moved
             }
@@ -2673,8 +2735,8 @@ final class AppModel {
                 default: await replayACPConversation(for: source)
                 }
             }
+            guard await destinationExists() else { throw CocoaError(.fileReadNoSuchFile) }
             guard let current = matchingSession(source), taskFolderMissing(current) != nil else { return nil }
-            guard destinationExists() else { throw CocoaError(.fileReadNoSuchFile) }
             flushTranscriptDeltas(for: id)
             var entries = transcriptBuilders[id]?.entries ?? []
             if let state = codexPresentationBySessionID[id], state.thread?.turns.isEmpty == false {
@@ -2718,7 +2780,7 @@ final class AppModel {
 
     func archiveTaskWithMissingFolder(_ id: UUID) async {
         guard let task = store.listedSessions.first(where: { $0.id == id }), !Self.isWorking(task),
-              taskFolderMissing(task) != nil, recoveringTaskFolders.insert(id).inserted else { return }
+              await lookForTaskFolder(task) != nil, recoveringTaskFolders.insert(id).inserted else { return }
         defer { recoveringTaskFolders.remove(id); taskMayHaveSettled(id) }
         await archiveTask(task, ifStillEligible: { current in
             current.workspaceURL == task.workspaceURL && !Self.isWorking(current)
@@ -2728,7 +2790,9 @@ final class AppModel {
 
     func sendRefusal(for session: SessionRecord) -> TaskSendRefusal? {
         if isHeldElsewhere(session) { return .heldElsewhere }
-        return taskFolderMissing(session).map(TaskSendRefusal.folderMissing)
+        guard let missing = taskFolderMissing(session) else { return nil }
+        if !DiskLook.isQuick(session.workspaceURL) { Task { await refreshTaskFolder(session.id) } }
+        return .folderMissing(missing)
     }
 
     private func keepUnsent(_ unsent: CodexComposerDraft, for sessionID: UUID, reason: String) {
@@ -2773,6 +2837,21 @@ final class AppModel {
         } catch {
             archivedTaskError = error.localizedDescription
         }
+    }
+
+    func unarchiveInCodex(_ id: UUID) async {
+        guard let session = store.sessions.first(where: { $0.id == id }), let shown = errorBySessionID[id],
+              CodexThreadArchived.explains(shown), unarchivingSessionIDs.insert(id).inserted else { return }
+        defer { unarchivingSessionIDs.remove(id); taskMayHaveSettled(id) }
+        var failure: String?
+        do {
+            guard let (provider, providerSessionID) = try await providerSessionLifecycle(for: session) else { return }
+            try await provider.unarchiveProviderSession(providerSessionID: providerSessionID)
+            if matchingSession(session) != nil { keepListedWhileSourceArchives(id) }
+        } catch {
+            failure = error.localizedDescription
+        }
+        if errorBySessionID[id] == shown { errorBySessionID[id] = failure }
     }
 
     struct TaskArchiveOutcome: Equatable {
@@ -2885,13 +2964,14 @@ final class AppModel {
         var archived = 0
         var firstFailure: String?
         for task in plan.tasks {
-            guard let current = store.sessions.first(where: { $0.id == task.id }),
-                  current.workspaceURL == task.workspaceURL, current.projectID == task.projectID,
-                  Self.folderIsAbsent(current.workspaceURL), canArchiveMissingFolderTask(current),
+            let folder = task.workspaceURL
+            guard await DiskLook.answer(at: folder, { Self.folderIsAbsent(folder) }),
+                  let current = store.sessions.first(where: { $0.id == task.id }),
+                  current.workspaceURL == folder, current.projectID == task.projectID, canArchiveMissingFolderTask(current),
                   await hasNoCodexBackgroundTerminals(current) else { continue }
             if await archiveTask(current, ifStillEligible: { listed in
-                listed.workspaceURL == task.workspaceURL && listed.projectID == task.projectID
-                    && Self.folderIsAbsent(listed.workspaceURL) && self.canArchiveMissingFolderTask(listed)
+                listed.workspaceURL == folder && listed.projectID == task.projectID
+                    && (!DiskLook.isQuick(folder) || Self.folderIsAbsent(folder)) && self.canArchiveMissingFolderTask(listed)
             }) != nil {
                 archived += 1
             } else if firstFailure == nil {
@@ -3031,7 +3111,7 @@ final class AppModel {
         agentTools?.releaseAgentTools(for: session.id)
         connectorScopeBySessionID.removeValue(forKey: session.id)
         await closing?.value
-        splits.removeSession(session.id)
+        splitWindows.removeSession(session.id)
         do {
             switch removal {
             case let .archive(providerArchived):
@@ -4372,9 +4452,11 @@ final class AppModel {
         shown: [URL],
         hidden: [URL]
     ) -> [URL] {
+        var seen = Set<[String]>()
         let candidates = conversations.compactMap { conversation -> URL? in
             let folder = ConversationImportPlacement.folder(of: conversation)
-            guard !projects.isChatFolder(conversation.workspaceURL),
+            guard seen.insert([conversation.workspaceURL, folder].map(ProjectSidebarPresentation.folderKey)).inserted,
+                  !projects.isChatFolder(conversation.workspaceURL),
                   !projects.isChatFolder(folder),
                   !hidden.contains(where: {
                       Project.isSamePath($0, folder) || Project.isSamePath($0, conversation.workspaceURL)
@@ -4400,9 +4482,15 @@ final class AppModel {
         let shown = shownProjectRoots()
         let hidden = hiddenProjectRoots()
         let enclosing = importEnclosingRoots(amongResolved: resolved, shown: shown, hidden: hidden)
+        var known: [[String]: ConversationImportDestination] = [:]
         return Dictionary(
-            resolved.map {
-                ($0.id, importDestination(forResolved: $0, shown: shown, enclosing: enclosing, hidden: hidden, origin: origin))
+            resolved.map { conversation in
+                let folders = [conversation.workspaceURL, ConversationImportPlacement.folder(of: conversation)]
+                    .map(ProjectSidebarPresentation.folderKey)
+                let destination = known[folders] ?? importDestination(
+                    forResolved: conversation, shown: shown, enclosing: enclosing, hidden: hidden, origin: origin)
+                known[folders] = destination
+                return (conversation.id, destination)
             },
             uniquingKeysWith: { first, _ in first }
         )
@@ -4566,6 +4654,9 @@ final class AppModel {
             sessionListFollowForget(keptListed.subtracting(store.sessions.map(\.id)))
             return
         }
+        for (id, folder) in plan.folders.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
+            if let task = store.sessions.first(where: { $0.id == id }) { await moveClaudeTask(task, to: folder) }
+        }
         for (id, date) in plan.activity.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
             _ = try? await store.moveLastActivity(id: id, forwardTo: date)
         }
@@ -4605,7 +4696,8 @@ final class AppModel {
             || runningShellCommandBySessionID[id] != nil
             || composerDrafts.tasks.existingDraft(for: id).map { !$0.snapshot.isEmpty } == true
             || !followUps.queue(for: id).isEmpty
-            || store.selectedSessionID == id || splits.focusedSessionID == id || splits.groupedSessionIDs.contains(id)
+            || store.selectedSessionID == id
+            || splitWindows.stores.contains { $0.focusedSessionID == id || $0.groupedSessionIDs.contains(id) }
             || isHeld(task, by: TaskBlocker.holdingOffActions) || unarchivingSessionIDs.contains(id)
     }
 
@@ -5415,7 +5507,7 @@ final class AppModel {
         pullRequestDetails.stop()
         composerDrafts.persistNow()
         taskWorkspaces.persistNow()
-        splits.persistNow()
+        splitWindows.persistNow()
         await StateFileWriter.shared.flushed()
         await simulators.stopForQuit()
         taskWorkspaces.persistNow()
@@ -5621,12 +5713,17 @@ final class AppModel {
                 mergePersistedCodexServerRequests(into: &state, for: id)
                 mergePersistedCodexTimelineItems(into: &state, for: id)
                 CodexTaskReducer().endRuntime(in: &state)
-                codexPresentations[id] = state
+                if codexPresentations.unobservedValue(for: id) != state {
+                    codexPresentations[id] = state
+                    publicationCounts.codexStates += 1
+                    if store.selectedSessionID != id { publicationCounts.backgroundCodexStates += 1 }
+                }
                 persistCodexServerRequests(state, for: id)
                 persistCodexTimelineItems(state, for: id)
-                persistCodexTranscriptSnapshot(state, for: id)
+                codexSnapshotCheckpointTasks.removeValue(forKey: id)?.cancel()
+                if !transcriptSnapshots.holdsSource(of: id) { persistCodexTranscriptSnapshot(state, for: id) }
             }
-            mutateTranscript(for: id, publishImmediately: true) { $0.endRuntime() }
+            endTranscriptRuntime(for: id)
         }
         runtimesWithoutSuggestions.remove(id)
         suggestionRestarts.remove(id)
@@ -5844,7 +5941,7 @@ final class AppModel {
         case .queuedMessages: !followUps.queue(for: id).isEmpty
         case .messageOnItsWay: followUps.queue(for: id).contains { $0.state == .sent || followUps.isClaimed($0.id) }
         case .shellOutput: pendingShellDeliveries[id]?.isEmpty == false
-        case .backgroundWork: !BackgroundTasksProjection(entries: transcriptBySessionID[id] ?? []).rows.isEmpty
+        case .backgroundWork: hasBackgroundTasks(id)
         case .sessionJobs: !sessionJobs(of: id).isEmpty
         case .processes: !resourceMonitor.servers(of: id).isEmpty || !resourceMonitor.busyCPU(of: [id]).isEmpty
         case .agents: sessionTools.runs(hostedBy: id).contains { !$0.state.isFinished }
@@ -6195,7 +6292,10 @@ final class AppModel {
             if isHeldElsewhere(session) { throw ConversationHeldElsewhere() }
         }
         if HarnessCatalog.retired.contains(session.harness) { throw UnsupportedHarnessAdapter.unavailable(session.harness) }
-        let missing = workspaceRecovery == nil ? taskFolderMissing(session) : TaskFolderMissing(workspaceURL: session.workspaceURL)
+        let folder = session.workspaceURL
+        let missing = if workspaceRecovery == nil { await lookForTaskFolder(session) } else {
+            await DiskLook.answer(at: folder) { TaskFolderMissing(workspaceURL: folder) }
+        }
         if let missing { throw missing }
         let session = workspaceRecovery == nil ? await sessionWithCurrentRuntime(session) : session
         if session.harness != .codex, await isSignedOut(session.harness, connection: session.connection) {
@@ -6570,7 +6670,7 @@ final class AppModel {
     func accept(_ event: HarnessEventEnvelope) async {
         guard store.sessions.contains(where: { $0.id == event.localSessionID }) else { return }
         publicationCounts.events += 1
-        eventsBySessionID[event.localSessionID, default: []].appendKeepingLast(event, limit: 1_000)
+        eventsBySessionID[event.localSessionID, default: []].appendKeepingLast(event, limit: 100)
         if Self.changesTranscript(event.payload) { noteProviderActivity(event.localSessionID, at: event.timestamp) }
         switch event.payload {
         case let .assistantDelta(delta):
@@ -6922,6 +7022,20 @@ final class AppModel {
         }
     }
 
+    private func endTranscriptRuntime(for sessionID: UUID) {
+        flushTranscriptDeltas(for: sessionID)
+        transcriptPublicationTasks.removeValue(forKey: sessionID)?.cancel()
+        transcriptBuilders[sessionID]?.endRuntime()
+        guard transcriptBuilders[sessionID]?.hasUnpublishedChange == true else { return }
+        publishTranscript(for: sessionID)
+    }
+
+    func hasBackgroundTasks(_ sessionID: UUID) -> Bool {
+        guard let entries = transcripts[sessionID] else { return false }
+        let running = transcriptTurns.runningActivities(in: entries, of: sessionID)
+        return !BackgroundTasksProjection(entries: running).rows.isEmpty
+    }
+
     private enum PendingTranscriptDelta {
         case answer(String)
         case reasoning(String)
@@ -7006,8 +7120,9 @@ final class AppModel {
         let entries = transcriptBuilders[sessionID]?.entries ?? []
         let hasLiveCodex = codexPresentationBySessionID[sessionID]?.activeTurnID != nil
         if !hasLiveCodex {
+            let running = transcriptBuilders[sessionID]?.runningActivityEntries
             if let change = transcriptBuilders[sessionID]?.takeChange() {
-                transcriptTurns.willPublish(change, for: sessionID)
+                transcriptTurns.willPublish(change, runningActivities: running, for: sessionID)
             }
             transcripts[sessionID] = entries
             publicationCounts.transcripts += 1
@@ -7056,8 +7171,9 @@ final class AppModel {
         }
         for session in store.sessions where transcriptBuilders[session.id] == nil {
             guard let builder = restored[session.id] else { continue }
-            transcriptBuilders[session.id] = builder
             transcripts[session.id] = builder.entries
+            transcriptBuilders[session.id] = builder
+            _ = transcriptBuilders[session.id]?.takeChange()
         }
     }
 
@@ -7341,31 +7457,22 @@ final class AppModel {
     private func checkpointCodexTranscript(_ state: CodexTaskState, for id: UUID, immediately: Bool) {
         if immediately || state.activeTurnID == nil {
             codexSnapshotCheckpointTasks.removeValue(forKey: id)?.cancel()
-            persistCodexTranscriptSnapshot(state, for: id, inBackground: true)
+            persistCodexTranscriptSnapshot(state, for: id)
         } else if codexSnapshotCheckpointTasks[id] == nil {
             codexSnapshotCheckpointTasks[id] = Task { [weak self] in
                 try? await Task.sleep(for: Self.codexTranscriptCheckpointInterval)
                 guard !Task.isCancelled, let self else { return }
                 self.codexSnapshotCheckpointTasks.removeValue(forKey: id)
                 if let latest = self.codexPresentationBySessionID[id] {
-                    self.persistCodexTranscriptSnapshot(latest, for: id, inBackground: true)
+                    self.persistCodexTranscriptSnapshot(latest, for: id)
                 }
             }
         }
     }
 
-    private func persistCodexTranscriptSnapshot(_ state: CodexTaskState, for sessionID: UUID, inBackground: Bool = false) {
+    private func persistCodexTranscriptSnapshot(_ state: CodexTaskState, for sessionID: UUID) {
         guard state.thread != nil, !store.isTemporary(sessionID) else { return }
-        if inBackground {
-            transcriptSnapshots.saveSoon(for: sessionID) { CodexTranscriptSnapshotProjection.entries(from: state) }
-            return
-        }
-        let entries = CodexTranscriptSnapshotProjection.entries(from: state)
-        if entries.isEmpty {
-            transcriptSnapshots.remove(for: sessionID)
-        } else {
-            transcriptSnapshots.saveNow(entries, for: sessionID)
-        }
+        transcriptSnapshots.saveSoon(for: sessionID) { CodexTranscriptSnapshotProjection.entries(from: state) }
     }
 
     private func loadPersistedFollowUps() {
@@ -7825,13 +7932,21 @@ extension AppModel {
         session = await sessionWithCurrentRuntime(session)
         if handlesBySessionID[session.id] == nil { try await attach(session, resumesExistingSession: true) }
         guard let adapter = adaptersBySessionID[session.id] as? any HarnessFileRewinding,
-              let handle = handlesBySessionID[session.id] else { throw HarnessAdapterError.capabilityUnavailable("File restore is unavailable") }
+              let handle = handlesBySessionID[session.id] else {
+            throw HarnessAdapterError.capabilityUnavailable(L10n.string("File restore is unavailable."))
+        }
         let result = try await adapter.previewFileRewind(userMessageID: point.id, in: handle)
         guard matchingSession(session) != nil else { throw HarnessAdapterError.invalidProviderEvent("Task changed during file preview") }
-        let hashes = try ClaudeSubagentTranscriptReader.fileFingerprints(result.canRewind ? result.filesChanged ?? [] : [], in: session)
+        let hashes = try await Self.fileFingerprints(result.canRewind ? result.filesChanged ?? [] : [], in: session)
         let preview = FileRewindPreview(id: UUID(), session: session, point: point, result: result, fileFingerprints: hashes)
         reviewedFileRewinds[preview.id] = preview
         return preview
+    }
+
+    private static func fileFingerprints(_ paths: [String], in session: SessionRecord) async throws -> [String: String] {
+        try await Task.detached(priority: .userInitiated) {
+            try ClaudeSubagentTranscriptReader.fileFingerprints(paths, in: session)
+        }.value
     }
 
     func restoreClaudeFiles(_ preview: FileRewindPreview, authorizing: HarnessFileRestoreAuthorization? = nil) async throws -> HarnessFileRewindResult {
@@ -7842,7 +7957,7 @@ extension AppModel {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("Review the file changes before restoring them."))
         }
         defer { endConversationChange(of: session.id); reviewedFileRewinds.removeValue(forKey: preview.id) }
-        guard try ClaudeSubagentTranscriptReader.fileFingerprints(files, in: session) == preview.fileFingerprints else {
+        guard try await Self.fileFingerprints(files, in: session) == preview.fileFingerprints else {
             throw HarnessAdapterError.capabilityUnavailable(L10n.string("The file changes have changed. Review them again."))
         }
         let points = try await loadClaudeFilePoints(in: session)

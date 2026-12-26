@@ -1,58 +1,6 @@
 import SwiftUI
 
-@MainActor @Observable
-final class AppearanceThemeDraft {
-    let defaults: UserDefaults
-    var draft: MacColorTheme
-    private(set) var saved: MacColorTheme
-    private(set) var failures: [ThemeContrast.Failure] = []
-
-    init(defaults: UserDefaults = .yardlet) {
-        self.defaults = defaults
-        let initial = MacColorTheme.current(in: defaults)
-        saved = initial
-        draft = initial
-    }
-
-    func refresh() {
-        let latest = MacColorTheme.current(in: defaults)
-        guard latest != saved else { return }
-        if draft.preset == saved.preset {
-            draft.preset = latest.preset
-            for mode in ThemeMode.allCases {
-                for field in ThemeField.allCases {
-                    let key = field.key
-                    if draft[overrides: mode][keyPath: key] == saved[overrides: mode][keyPath: key] {
-                        draft[overrides: mode][keyPath: key] = latest[overrides: mode][keyPath: key]
-                    }
-                }
-            }
-        }
-        if draft.font == saved.font { draft.font = latest.font }
-        saved = latest
-    }
-
-    func select(_ preset: YardletAccentPreference) {
-        refresh()
-        draft.usePreset(preset)
-        failures = []
-    }
-
-    func save() {
-        refresh()
-        failures = ThemeContrast.failures(for: draft)
-        guard failures.isEmpty else { return }
-        draft.persist(in: defaults)
-        saved = draft
-    }
-
-    func reset() {
-        draft = MacColorTheme()
-        draft.persist(in: defaults)
-        saved = draft
-        failures = []
-    }
-
+extension AppearanceThemeDraft {
     func color(_ field: ThemeField, in mode: ThemeMode) -> Color {
         var environment = EnvironmentValues()
         environment.colorScheme = mode.scheme
@@ -72,8 +20,7 @@ final class AppearanceThemeDraft {
     func set(_ color: Color, for field: ThemeField, in mode: ThemeMode) {
         var environment = EnvironmentValues()
         environment.colorScheme = mode.scheme
-        draft[overrides: mode][keyPath: field.key] = ThemeRGB(color.resolve(in: environment))
-        if !failures.isEmpty { failures = ThemeContrast.failures(for: draft) }
+        set(ThemeRGB(color.resolve(in: environment)), for: field, in: mode)
     }
 }
 

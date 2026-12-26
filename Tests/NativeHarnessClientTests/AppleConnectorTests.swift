@@ -20,7 +20,7 @@ final class AppleConnectorTests: XCTestCase {
             repository: repository, credentials: credentials, http: http, userAgent: nil,
             sha256: MacOAuthUserAgent.sha256, clientVersion: "9.9", now: now)
         environment.appStoreConnect = FakeAppStoreConnect.base
-        environment.es256 = MacES256Signer()
+        environment.es256 = AppStoreConnectSigner()
         environment.timeZone = { Self.seoul }
         environment.macData = macData
         if let bridge {
@@ -51,7 +51,7 @@ final class AppleConnectorTests: XCTestCase {
     func testTokensAreSignedForTeamAndIndividualKeys() throws {
         let privateKey = P256.Signing.PrivateKey()
         let now = Date(timeIntervalSince1970: 1_800_000_000)
-        let signer = MacES256Signer()
+        let signer = AppStoreConnectSigner()
         let team = try AppStoreConnectKey(id: "2x9r4hxf34", issuer: FakeAppStoreConnect.issuer.uppercased(),
                                           pem: privateKey.pemRepresentation, signer: signer)
         XCTAssertEqual(team.id, "2X9R4HXF34")
@@ -580,6 +580,26 @@ final class AppleConnectorTests: XCTestCase {
         await client.close()
     }
 
+    func testACancelledCallLeavesTheStartToTheOthers() async throws {
+        let server = FakeStdioServer()
+        server.startsSlowly = true
+        let client = MCPStdioClient(launcher: server, clientVersion: "9.9")
+        let first = Task { try await client.callTool(name: "BuildProject", arguments: .object([:])) }
+        try await waitUntil { !server.received.isEmpty }
+        let second = Task {
+            try await client.callTool(name: "BuildProject", arguments: .object(["tabIdentifier": .string("b")]))
+        }
+        try await Task.sleep(for: .milliseconds(50))
+        first.cancel()
+        await XCTAssertThrowsErrorAsync(try await first.value)
+        server.release()
+        let result = try await second.value
+        XCTAssertEqual(result["content"]?.arrayValue?.first?["text"], .string("Build succeeded for b"))
+        XCTAssertEqual(server.received.filter { $0["method"] == .string("initialize") }.count, 1)
+        XCTAssertFalse(server.received.contains { $0["method"] == .string("notifications/cancelled") })
+        await client.close()
+    }
+
     func testTheStdioClientSpeaksToARealProcess() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "stdio-\(UUID().uuidString)", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -803,6 +823,7 @@ final class FakeStdioServer: MCPStdioLaunching, @unchecked Sendable {
     private let lock = NSLock()
     private var started: [FakeStdioChannel] = []
     private var stopping: String?
+    private var slow = false
 
     var launches: Int { lock.withLock { started.count } }
     var channels: [FakeStdioChannel] { lock.withLock { started } }
@@ -811,9 +832,13 @@ final class FakeStdioServer: MCPStdioLaunching, @unchecked Sendable {
         get { lock.withLock { stopping } }
         set { lock.withLock { stopping = newValue } }
     }
+    var startsSlowly: Bool {
+        get { lock.withLock { slow } }
+        set { lock.withLock { slow = newValue } }
+    }
 
     func launch() throws -> any MCPStdioChannel {
-        let channel = FakeStdioChannel()
+        let channel = FakeStdioChannel(startsSlowly: startsSlowly)
         lock.withLock { started.append(channel) }
         if let reason = exitOnStart { channel.exit(saying: reason) }
         return channel
@@ -836,11 +861,13 @@ final class FakeStdioChannel: MCPStdioChannel, @unchecked Sendable {
     private var held: [ToolJSON] = []
     private var errors = ""
     private var ended = false
+    private let startsSlowly: Bool
 
-    init() {
+    init(startsSlowly: Bool = false) {
         let (stream, continuation) = AsyncStream.makeStream(of: String.self)
         lines = stream
         self.continuation = continuation
+        self.startsSlowly = startsSlowly
     }
 
     var received: [ToolJSON] { lock.withLock { messages } }
@@ -855,6 +882,8 @@ final class FakeStdioChannel: MCPStdioChannel, @unchecked Sendable {
         guard !closed else { throw URLError(.networkConnectionLost) }
         guard let id = value["id"], let method = value["method"]?.stringValue else { return }
         switch method {
+        case "initialize" where startsSlowly:
+            lock.withLock { held.append(id) }
         case "initialize":
             reply(id, .object(["protocolVersion": .string("2025-11-25"), "capabilities": .object(["tools": .object([:])]),
                                "serverInfo": .object(["name": .string("xcode-tools"), "version": .string("27.1")])]))

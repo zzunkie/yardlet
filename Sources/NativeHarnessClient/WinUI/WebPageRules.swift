@@ -1,6 +1,21 @@
 import Foundation
 @preconcurrency import WebView2Core
 
+final class InstalledRuntime: @unchecked Sendable {
+    private let lock = NSLock()
+    private let look: @Sendable () -> String?
+    private var found: String?
+
+    init(look: @escaping @Sendable () -> String?) { self.look = look }
+
+    var version: String? {
+        lock.withLock {
+            if found == nil, let version = look(), WebPageRules.isRecentEnough(runtime: version) { found = version }
+            return found
+        }
+    }
+}
+
 enum WebPageRules {
     private static let refusedSchemes: Set<String> = [
         "blob", "filesystem", "ws", "wss", "chrome", "chrome-extension", "chrome-untrusted", "chrome-error",
@@ -22,6 +37,19 @@ enum WebPageRules {
         return scheme.count >= 2 && !refusedSchemes.contains(scheme) ? .app : .refused
     }
 
+    static func share(of address: String) -> String? {
+        guard BrowserURLPolicy.scheme(of: address) == "file" else { return nil }
+        guard let url = URL(string: address) else { return address }
+        let path = PathRules.windows.path(of: url)
+        guard PathRules.windows.isNetworkOrDevice(path) else { return nil }
+        return PathRules.windows.names(path).filter { !$0.isEmpty }.prefix(2).joined(separator: "/").lowercased()
+    }
+
+    static func navigatedAddress(_ method: String, params: String) -> String? {
+        guard method == "Page.navigate" else { return nil }
+        return (try? JSONDecoder().decode(JSONValue.self, from: Data(params.utf8)))?["url"]?.stringValue
+    }
+
     static let oldestRuntimeBuild = 3719
 
     static func isRecentEnough(runtime version: String) -> Bool {
@@ -38,13 +66,36 @@ enum WebPageRules {
         }
     }
 
+    private static let folderPrefix = "wv2profile_"
+
+    static func dataFolder(in root: URL) -> URL { root.appending(path: "EBWebView", directoryHint: .isDirectory) }
+
+    static func profileFolders(in root: URL) -> [String] {
+        BrowserTaskProfiles.contents(of: dataFolder(in: root)).filter { $0.lowercased().hasPrefix(folderPrefix) }
+            .map { String($0.dropFirst(folderPrefix.count)) }
+    }
+
     static func leftProfileFolders(_ names: [String], keeping kept: Set<String>) -> [String] {
-        let prefix = "wv2profile_", kept = Set(kept.map { prefix + $0.lowercased() })
+        let prefix = folderPrefix, kept = Set(kept.map { prefix + $0.lowercased() })
         return names.filter { name in
             let name = name.lowercased()
             return name.hasPrefix(prefix + "temporary-")
                 || name.hasPrefix(prefix + BrowserTaskProfiles.namedFolderPrefix.lowercased()) && !kept.contains(name)
         }
+    }
+
+    static func keptProfileFolders(_ names: [String]) -> [String] {
+        names.filter { name in
+            name == BrowserTaskProfiles.defaultFolderName
+                || name.lowercased().hasPrefix(folderPrefix + BrowserTaskProfiles.namedFolderPrefix.lowercased())
+        }
+    }
+
+    static func cacheFolders(_ names: [String], openProfiles: Set<String>?) -> [String] {
+        let kept = keptProfileFolders(names)
+        guard let openProfiles else { return kept }
+        let open = Set(openProfiles.map { (folderPrefix + $0).lowercased() })
+        return kept.filter { $0 != BrowserTaskProfiles.defaultFolderName && !open.contains($0.lowercased()) }
     }
 
     static func loadError(_ status: CoreWebView2WebErrorStatus, httpStatus: Int) -> (code: Int, name: String) {
@@ -87,6 +138,13 @@ enum WebPageRules {
         }
     }
 
+    static func endsPage(_ kind: CoreWebView2ProcessFailedKind?) -> Bool {
+        switch kind {
+        case .browserProcessExited?, .renderProcessExited?, .frameRenderProcessExited?: true
+        default: false
+        }
+    }
+
     static func crash(_ reason: CoreWebView2ProcessFailedReason) -> (status: String, name: String) {
         switch reason {
         case .outOfMemory: ("oom", "OUT_OF_MEMORY")
@@ -123,9 +181,14 @@ enum WebPageRules {
         for index in stride(from: 0, to: words.count - 1, by: 2) { attributes[words[index].lowercased()] = words[index + 1] }
         let mode: BrowserFileDialog.Mode = attributes["webkitdirectory"] != nil ? .openFolder
             : attributes["multiple"] != nil ? .openMultiple : .open
-        let extensions = (attributes["accept"] ?? "").split(separator: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { $0.hasPrefix(".") }.map { String($0.dropFirst()) }
-        return BrowserFileDialog(id: id, mode: mode, title: "", defaultPath: "", extensions: extensions)
+        return BrowserFileDialog(id: id, mode: mode, title: "", defaultPath: "", extensions: acceptedKinds(attributes["accept"] ?? ""))
+    }
+
+    private static func acceptedKinds(_ accept: String) -> [String] {
+        let words = accept.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.filter { !$0.isEmpty }
+        let kinds = words.map { $0.hasPrefix(".") ? [String($0.dropFirst())] : FileTypes.extensions(ofMimeType: $0) }
+        guard !kinds.contains(where: \.isEmpty) else { return [] }
+        return kinds.joined().reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 
     static func fileInput(_ node: Int64, paths: [String]) -> String {

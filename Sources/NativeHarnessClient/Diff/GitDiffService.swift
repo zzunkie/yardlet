@@ -3,15 +3,23 @@ import Foundation
 actor GitDiffService {
     private let outputLimit = 2 * 1024 * 1024
     private let processTimeout: Duration
-    private let executableURL: URL
+    private var executableURL: URL
     private let arguments: [String]?
+    private let argumentLimit: Int
     private let parser = UnifiedDiffParser()
+    private static let changeTimeout = Duration.seconds(600)
+    private static let newFileLimit = 20_000
+    private static let plainDiff = ["-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false", "diff", "--no-ext-diff",
+                                    "--no-textconv", "--no-color", "--src-prefix=a/", "--dst-prefix=b/", "--submodule=short",
+                                    "--unified=3"]
 
     init(
-        processTimeout: Duration = .seconds(10),
+        processTimeout: Duration = PathRules.current.isWindows ? .seconds(30) : .seconds(10),
         executableURL: URL = GitExecutableLocator.preferredURL(),
-        arguments: [String]? = nil
+        arguments: [String]? = nil,
+        argumentLimit: Int = PathRules.current.isWindows ? 24_000 : 500_000
     ) {
+        self.argumentLimit = argumentLimit
         self.processTimeout = processTimeout
         self.executableURL = executableURL
         self.arguments = arguments
@@ -28,9 +36,9 @@ actor GitDiffService {
         let comparison: [String]
         switch target {
         case .unstaged:
-            comparison = []
+            comparison = ["--ours"]
         case .staged:
-            comparison = ["--cached"]
+            comparison = ["--cached", "--diff-filter=u"]
         case let .commit(hash):
             let parents = try await read(
                 workspaceURL: root,
@@ -42,26 +50,27 @@ actor GitDiffService {
             if let parent = parents.text.split(whereSeparator: \.isWhitespace).dropFirst().first {
                 base = String(parent)
             } else {
-                let emptyTree = try await read(
-                    workspaceURL: root,
-                    arguments: ["hash-object", "-t", "tree", "/dev/null"],
-                    deadline: deadline
-                )
-                try check(emptyTree, allowed: [0])
-                base = firstLine(emptyTree.text)
+                base = try await emptyTree(in: root, deadline: deadline)
             }
             comparison = ["--end-of-options", base, hash, "--"]
         case let .branch(base):
             comparison = ["--end-of-options", "\(base)...HEAD", "--"]
         }
-        let diff = try await read(
-            workspaceURL: root,
-            arguments: ["-c", "core.quotePath=false", "diff", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3"]
-                + comparison,
-            deadline: deadline
-        )
+        let diff: Output
+        var unreadable: [String] = []
+        if target == .unstaged {
+            (diff, unreadable) = try await workingDiff(Self.plainDiff, of: comparison, in: root, deadline: deadline)
+        } else {
+            diff = try await read(workspaceURL: root, arguments: Self.plainDiff + comparison, deadline: deadline,
+                                  keepsLines: true, stopsWhenFull: true)
+        }
         try check(diff, allowed: [0])
-        var text = diff.text
+        if target == .staged {
+            let read = parser.parse(diff.text, isTruncated: diff.isTruncated)
+            guard read.files.contains(where: { $0.newPath.map { isUnreadable($0, in: root) } ?? false }) else { return read }
+            return try await stagedDiff(comparison, in: root, deadline: deadline)
+        }
+        var text = diff.text + unreadable.map { UnifiedDiffParser.unreadable($0, isNew: false) }.joined()
         var truncated = diff.isTruncated
         if target == .unstaged && !truncated {
             let listing = try await read(
@@ -74,24 +83,101 @@ actor GitDiffService {
             if paths.last == "" { paths.removeLast() }
             else if listing.isTruncated { paths.removeLast() }
             var seen: Set<String> = []
-            paths = paths.filter { seen.insert($0).inserted }
-            truncated = listing.isTruncated || paths.count > 200
-            for path in paths.prefix(200) {
-                if text.utf8.count >= outputLimit { truncated = true; break }
-                try Task.checkCancellation()
-                let added = try await read(
-                    workspaceURL: root,
-                    arguments: ["-c", "core.quotePath=false", "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--no-color", "--unified=3", "--", "/dev/null", path],
-                    deadline: deadline
-                )
-                try check(added, allowed: [0, 1])
-                let remaining = outputLimit - text.utf8.count
-                let bytes = Array(added.text.utf8)
-                if bytes.count > remaining || added.isTruncated { truncated = true }
-                text += String(decoding: bytes.prefix(remaining), as: UTF8.self)
+            paths = paths.filter { !$0.isEmpty && !$0.hasSuffix("/") && seen.insert($0).inserted }
+            truncated = listing.isTruncated || paths.count > Self.newFileLimit
+            if !paths.isEmpty {
+                do {
+                    let listed = Array(paths.prefix(Self.newFileLimit))
+                    let (added, unreadable) = try await leavingOutUnreadable(in: root, among: { listed }) { left in
+                        try await newFiles(listed.filter { !left.contains($0) }, in: root, deadline: deadline)
+                    }
+                    try check(added, allowed: [0])
+                    let words = added.text + unreadable.map { UnifiedDiffParser.unreadable($0, isNew: true) }.joined()
+                    let remaining = max(0, outputLimit - text.utf8.count)
+                    if added.isTruncated || words.utf8.count > remaining { truncated = true }
+                    text += String(decoding: words.utf8.prefix(remaining), as: UTF8.self)
+                } catch GitDiffServiceError.timedOut {
+                    truncated = true
+                }
             }
+            if truncated, text.isEmpty { throw GitDiffServiceError.timedOut }
         }
         return parser.parse(text, isTruncated: truncated)
+    }
+
+    private func newFiles(_ paths: [String], in root: URL, deadline: ContinuousClock.Instant) async throws -> Output {
+        let index = FileManager.default.temporaryDirectory.appending(path: "nhc-index-\(UUID().uuidString)")
+        defer {
+            for file in [index, index.appendingPathExtension("lock")] { try? FileManager.default.removeItem(at: file) }
+        }
+        let tree = try await emptyTree(in: root, deadline: deadline)
+        let entries = paths.map { "100644 \(tree) 0\t\($0)\0" }.joined()
+        let own = ["-c", "core.splitIndex=false", "-c", "core.ignoreStat=false"]
+        let listed = try await read(workspaceURL: root, arguments: own + ["update-index", "-z", "--index-info"],
+                                    deadline: deadline, index: index, input: Data(entries.utf8))
+        try check(listed, allowed: [0])
+        return try await read(workspaceURL: root, arguments: own + Self.plainDiff + [tree, "--"], deadline: deadline,
+                              index: index, keepsLines: true, stopsWhenFull: true, keepsPart: true)
+    }
+
+    private func workingDiff(_ command: [String], of comparison: [String], in root: URL,
+                             deadline: ContinuousClock.Instant) async throws -> (Output, unreadable: [String]) {
+        try await leavingOutUnreadable(in: root, among: {
+            let names = ["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z"]
+            let named = try await read(workspaceURL: root, arguments: names + comparison + ["--"], deadline: deadline)
+            return named.status == 0 ? named.text.split(separator: "\0").map(String.init) : []
+        }, read: { left in
+            try await read(workspaceURL: root, arguments: command + comparison + ["--"], deadline: deadline,
+                           leavingOut: left, keepsLines: true)
+        })
+    }
+
+    private func leavingOutUnreadable(in root: URL, among candidates: () async throws -> [String],
+                                      read: ([String]) async throws -> Output) async throws -> (Output, unreadable: [String]) {
+        var output = try await read([]), unreadable: [String] = []
+        guard output.status == Self.fatal else { return (output, []) }
+        var others = try await candidates()
+        while output.status == Self.fatal {
+            let named = output.errorText.split(whereSeparator: \.isNewline).last { $0.hasPrefix(Self.cannotHash) }
+                .map { String($0.dropFirst(Self.cannotHash.count)) }
+            let found = others.filter { $0 == named || isUnreadable($0, in: root) }
+            guard !found.isEmpty else { break }
+            unreadable += found
+            others.removeAll(where: found.contains)
+            output = try await read(unreadable)
+        }
+        return (output, unreadable)
+    }
+
+    private func isUnreadable(_ path: String, in root: URL) -> Bool {
+        let file = root.appending(path: path)
+        var isFolder: ObjCBool = false
+        let isFound = FileManager.default.fileExists(atPath: file.nativePath, isDirectory: &isFolder)
+        guard !isFolder.boolValue else { return false }
+        do {
+            try FileHandle(forReadingFrom: file).close()
+            return false
+        } catch {
+            return isFound || (error as? CocoaError)?.code == .fileReadNoPermission
+        }
+    }
+
+    private func stagedDiff(_ comparison: [String], in root: URL, deadline: ContinuousClock.Instant) async throws -> DiffSnapshot {
+        let place = try await read(workspaceURL: root, arguments: ["rev-parse", "--absolute-git-dir"], deadline: deadline)
+        try check(place, allowed: [0])
+        let folder = FileManager.default.temporaryDirectory.appending(path: "nhc-empty-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: false)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let diff = try await read(workspaceURL: folder, arguments: ["--git-dir=" + firstLine(place.text), "--work-tree=."]
+            + Self.plainDiff + comparison, deadline: deadline, keepsLines: true, stopsWhenFull: true)
+        try check(diff, allowed: [0])
+        return parser.parse(diff.text, isTruncated: diff.isTruncated)
+    }
+
+    private func emptyTree(in root: URL, deadline: ContinuousClock.Instant) async throws -> String {
+        let tree = try await read(workspaceURL: root, arguments: ["hash-object", "-t", "tree", "/dev/null"], deadline: deadline)
+        try check(tree, allowed: [0])
+        return firstLine(tree.text)
     }
 
     func uncommittedFileCount(workspaceURL: URL) async throws -> Int {
@@ -244,9 +330,12 @@ actor GitDiffService {
         let target: GitDiffTarget = action == .unstage ? .staged : .unstaged
         let fresh = try await load(workspaceURL: workspaceURL, target: target)
         guard fresh == expected else { throw GitDiffServiceError.changedSinceReview }
-        let deadline = ContinuousClock.now + processTimeout
+        let deadline = ContinuousClock.now + max(processTimeout, Self.changeTimeout)
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
-        let paths = Array(Set(expected.files.flatMap { [$0.oldPath, $0.newPath].compactMap { $0 } })).sorted()
+        let conflicted = Set(expected.files.filter(\.isConflicted).map(\.path))
+        let paths = Set(expected.changeableFiles.flatMap { [$0.oldPath, $0.newPath].compactMap { $0 } })
+            .subtracting(conflicted).sorted()
+        guard !paths.isEmpty else { throw GitDiffServiceError.changedSinceReview }
         for path in paths {
             let parts = PathRules.current.names(path)
             guard PathRules.current.isRelative(path), !path.contains("\0"), !parts.isEmpty,
@@ -254,28 +343,48 @@ actor GitDiffService {
             var parent = root
             for part in parts.dropLast() {
                 parent.append(path: String(part))
-                if (try? parent.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true {
+                if (try? parent.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink) == true
+                    || action == .discard && FileLinks.destination(at: parent.nativePath) != nil {
                     throw GitDiffServiceError.changedSinceReview
                 }
             }
         }
         switch action {
         case .stage:
-            try authorize()
-            try check(try await read(workspaceURL: root, arguments: ["add", "--all", "--"] + paths, deadline: deadline), allowed: [0])
+            try await change(paths, with: ["add", "--all"], in: root, deadline: deadline, authorizing: authorize)
         case .unstage:
             let head = try await read(workspaceURL: root, arguments: ["rev-parse", "--verify", "HEAD"], deadline: deadline)
-            let args = head.status == 0 ? ["reset", "--quiet", "HEAD", "--"] : ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch", "--"]
-            try authorize()
-            try check(try await read(workspaceURL: root, arguments: args + paths, deadline: deadline), allowed: [0])
+            if head.status == 0 {
+                try await change(paths, with: ["reset", "--quiet"], at: "HEAD", in: root,
+                                 deadline: deadline, authorizing: authorize)
+            } else {
+                try await change(paths, with: ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch"], in: root,
+                                 deadline: deadline, authorizing: authorize)
+            }
         case .discard:
-            let indexed = try await read(workspaceURL: root, arguments: ["ls-files", "--cached", "-z", "--"] + paths, deadline: deadline)
-            try check(indexed, allowed: [0])
-            let tracked = Set(indexed.text.split(separator: "\0").map(String.init))
+            if let path = expected.changeableFiles.lazy.compactMap({ Self.pathNowAFolder($0, in: root) }).first {
+                throw GitDiffServiceError.commandFailed(code: 1, message: "\(path) is a directory")
+            }
+            var tracked: Set<String> = []
+            for portion in portions(of: paths) {
+                let indexed = try await read(workspaceURL: root, arguments: ["ls-files", "--cached", "-z", "--"] + portion,
+                                             deadline: deadline)
+                try check(indexed, allowed: [0])
+                tracked.formUnion(indexed.text.split(separator: "\0").map(String.init))
+            }
+            let named = try await read(workspaceURL: root, arguments: ["diff", "--no-ext-diff", "--no-renames", "--name-only",
+                                                                       "--diff-filter=A", "-z"], deadline: deadline)
+            try check(named, allowed: [0])
+            let announced = tracked.intersection(named.text.split(separator: "\0").map(String.init)).intersection(paths)
+            if !announced.isEmpty {
+                try await change(announced.sorted(), with: ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch"], in: root,
+                                 deadline: deadline, authorizing: authorize)
+                tracked.subtract(announced)
+            }
             let trackedPaths = paths.filter(tracked.contains)
             if !trackedPaths.isEmpty {
-                try authorize()
-                try check(try await read(workspaceURL: root, arguments: ["restore", "--worktree", "--"] + trackedPaths, deadline: deadline), allowed: [0])
+                try await change(trackedPaths, with: ["restore", "--worktree"], in: root,
+                                 deadline: deadline, authorizing: authorize)
             }
             for path in paths where !tracked.contains(path) {
                 let file = root.appending(path: path)
@@ -286,6 +395,53 @@ actor GitDiffService {
             }
         }
     }
+
+    private static func pathNowAFolder(_ file: DiffFile, in root: URL) -> String? {
+        guard let path = file.oldPath, path != file.newPath else { return nil }
+        let place = root.appending(path: path).nativePath
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: place, isDirectory: &isFolder), isFolder.boolValue,
+              PathRules.current.isWindows || FileLinks.destination(at: place) == nil else { return nil }
+        return path
+    }
+
+    private func portions(of paths: [String]) -> [[String]] {
+        var portions: [[String]] = [], length = 0
+        for path in paths {
+            let added = path.utf8.count + 3
+            if portions.isEmpty || length + added > argumentLimit {
+                portions.append([])
+                length = 0
+            }
+            portions[portions.count - 1].append(path)
+            length += added
+        }
+        return portions
+    }
+
+    private func change(_ paths: [String], with command: [String], at revision: String? = nil, in root: URL,
+                        deadline: ContinuousClock.Instant, authorizing authorize: @Sendable () throws -> Void) async throws {
+        let revision = revision.map { [$0] } ?? [], portions = portions(of: paths)
+        if portions.count > 1 {
+            let list = FileManager.default.temporaryDirectory.appending(path: "nhc-paths-\(UUID().uuidString).txt")
+            defer { try? FileManager.default.removeItem(at: list) }
+            try Data(paths.map { $0 + "\0" }.joined().utf8).write(to: list)
+            let listed = command + ["--pathspec-from-file=" + list.nativePath, "--pathspec-file-nul"]
+            try authorize()
+            let result = try await read(workspaceURL: root, arguments: listed + (revision.isEmpty ? [] : revision + ["--"]),
+                                        deadline: deadline)
+            guard result.status == Self.unknownOption else { return try check(result, allowed: [0]) }
+        }
+        for portion in portions {
+            try authorize()
+            try check(try await read(workspaceURL: root, arguments: command + revision + ["--"] + portion, deadline: deadline),
+                      allowed: [0])
+        }
+    }
+
+    private static let unknownOption: Int32 = 129
+    private static let fatal: Int32 = 128
+    private static let cannotHash = "fatal: cannot hash "
 
     private func branchName(_ ref: String) -> String {
         for prefix in ["refs/heads/", "refs/remotes/origin/"] where ref.hasPrefix(prefix) {
@@ -299,15 +455,16 @@ actor GitDiffService {
         let root = try await repositoryRoot(of: workspaceURL, deadline: deadline)
         let numstat = ["-c", "core.quotePath=false", "diff", "--numstat", "--no-ext-diff", "--no-textconv", "--no-color"]
         var summary: GitChangeSummary
-        let head = try await read(workspaceURL: root, arguments: numstat + ["HEAD", "--"], deadline: deadline)
+        let (head, unreadable) = try await workingDiff(numstat, of: ["HEAD"], in: root, deadline: deadline)
         if head.status == 0 {
             summary = GitChangeSummary(numstat: head.text)
+            summary.changedFiles += unreadable.count
         } else {
             let staged = try await read(workspaceURL: root, arguments: numstat + ["--cached", "--"], deadline: deadline)
             try check(staged, allowed: [0])
-            let unstaged = try await read(workspaceURL: root, arguments: numstat + ["--"], deadline: deadline)
+            let (unstaged, unreadable) = try await workingDiff(numstat, of: [], in: root, deadline: deadline)
             try check(unstaged, allowed: [0])
-            summary = GitChangeSummary(numstat: staged.text + "\n" + unstaged.text)
+            summary = GitChangeSummary(numstat: ([staged.text, unstaged.text] + unreadable.map { "-\t-\t" + $0 }).joined(separator: "\n"))
         }
         let listing = try await read(workspaceURL: root, arguments: ["ls-files", "--others", "--exclude-standard", "-z"],
                                      deadline: deadline)
@@ -332,9 +489,14 @@ actor GitDiffService {
 
     private func repositoryRoot(of workspaceURL: URL, deadline: ContinuousClock.Instant) async throws -> URL {
         let result = try await read(workspaceURL: workspaceURL, arguments: ["rev-parse", "--show-toplevel"], deadline: deadline)
-        if result.status == 128 { throw GitDiffServiceError.notARepository }
+        if result.status == 128 { throw Self.refusal(result.errorText) }
         try check(result, allowed: [0])
         return URL(filePath: result.text.hasSuffix("\n") ? String(result.text.dropLast()) : result.text)
+    }
+
+    static func refusal(_ words: String) -> GitDiffServiceError {
+        let allowing = words.split(whereSeparator: \.isNewline).first { $0.contains("--add safe.directory ") }
+        return allowing.map { .anotherOwner(allowing: $0.trimmingCharacters(in: .whitespaces)) } ?? .notARepository
     }
 
     private struct Output {
@@ -358,7 +520,9 @@ actor GitDiffService {
         String(text.prefix { !$0.isNewline })
     }
 
-    private func read(workspaceURL: URL, arguments: [String], deadline: ContinuousClock.Instant) async throws -> Output {
+    private func read(workspaceURL: URL, arguments: [String], deadline: ContinuousClock.Instant, index: URL? = nil,
+                      input: Data? = nil, leavingOut paths: [String] = [], keepsLines: Bool = false,
+                      stopsWhenFull: Bool = false, keepsPart: Bool = false) async throws -> Output {
         let temporaryURL = FileManager.default.temporaryDirectory
             .appending(path: "nhc-diff-\(UUID().uuidString).txt")
         FileManager.default.createFile(atPath: temporaryURL.path, contents: nil)
@@ -371,38 +535,60 @@ actor GitDiffService {
         defer { try? fileHandle.close() }
         let errorHandle = try FileHandle(forWritingTo: errorURL)
         defer { try? errorHandle.close() }
+        let reader = try FileHandle(forReadingFrom: temporaryURL)
+        defer { try? reader.close() }
+        executableURL = GitExecutableLocator.current(executableURL)
         let process = Process()
         process.executableURL = executableURL
         process.currentDirectoryURL = workspaceURL.standardizedFileURL
-        process.arguments = arguments
-        process.environment = GitExecutableLocator.environment(for: executableURL, overrides: [
-            "GIT_PAGER": "cat",
-            "PAGER": "cat"
-        ])
+        process.arguments = arguments + paths.map { ":(top,exclude,literal)" + $0 }
+        var settings = ["GIT_PAGER": "cat", "PAGER": "cat", "GIT_LITERAL_PATHSPECS": paths.isEmpty ? "1" : "0"]
+        if let index { settings["GIT_INDEX_FILE"] = index.nativePath }
+        process.environment = GitExecutableLocator.environment(for: executableURL, overrides: settings)
+        let inputURL = temporaryURL.deletingPathExtension().appendingPathExtension("in")
+        defer { if input != nil { try? FileManager.default.removeItem(at: inputURL) } }
+        var inputHandle: FileHandle?
+        defer { try? inputHandle?.close() }
+        if let input {
+            try input.write(to: inputURL)
+            inputHandle = try FileHandle(forReadingFrom: inputURL)
+            process.standardInput = inputHandle
+        }
         process.standardOutput = fileHandle
         process.standardError = errorHandle
-        try NativeProcessTree.run(process)
+        let exit: ProcessExit
+        do { exit = try ProcessExit(running: process) } catch {
+            guard DiskLook.holdsFolder(workspaceURL) else { throw UnreachableFolder(folder: workspaceURL) }
+            guard GitExecutableLocator.isMissing(executableURL) else { throw error }
+            throw Self.withoutGit(in: workspaceURL)
+        }
 
+        var isCut = false
         do {
-            while process.isRunning {
+            while !exit.hasEnded {
                 try Task.checkCancellation()
-                guard ContinuousClock.now < deadline else {
-                    terminate(process)
+                let isLate = ContinuousClock.now >= deadline
+                if isLate, !keepsPart {
+                    terminate(process, exit)
                     throw GitDiffServiceError.timedOut
+                }
+                if try isLate || (stopsWhenFull && reader.seekToEnd() > outputLimit) {
+                    terminate(process, exit)
+                    isCut = true
+                    break
                 }
                 try await Task.sleep(for: .milliseconds(10))
             }
         } catch {
-            terminate(process)
+            terminate(process, exit)
             throw error
         }
         try fileHandle.synchronize()
 
-        let attributes = try FileManager.default.attributesOfItem(atPath: temporaryURL.path)
-        let size = (attributes[.size] as? NSNumber)?.intValue ?? 0
-        let reader = try FileHandle(forReadingFrom: temporaryURL)
-        defer { try? reader.close() }
-        let data = try reader.read(upToCount: outputLimit) ?? Data()
+        let isTruncated = try reader.seekToEnd() > outputLimit || isCut
+        try reader.seek(toOffset: 0)
+        var data = try reader.read(upToCount: outputLimit) ?? Data()
+        if keepsLines, isTruncated { data = data.lastIndex(of: 0x0A).map { data[...$0] } ?? Data() }
         let text = String(decoding: data, as: UTF8.self)
         let errorReader = try FileHandle(forReadingFrom: errorURL)
         defer { try? errorReader.close() }
@@ -411,13 +597,17 @@ actor GitDiffService {
         return Output(
             text: text,
             errorText: errorText,
-            isTruncated: size > outputLimit,
-            status: process.terminationStatus
+            isTruncated: isTruncated,
+            status: isCut ? 0 : exit.status
         )
     }
 
-    private func terminate(_ process: Process) {
-        if process.isRunning { NativeProcessTree.terminate(process: process) }
+    static func withoutGit(in folder: URL) -> GitDiffServiceError {
+        GitWorktreeOriginResolver.isInRepository(folder) ? .gitMissing : .notARepository
+    }
+
+    private func terminate(_ process: Process, _ exit: ProcessExit) {
+        if !exit.hasEnded { NativeProcessTree.terminate(process: process) }
     }
 
 }
@@ -482,6 +672,8 @@ enum GitDiffServiceError: LocalizedError, Equatable, Sendable {
     case timedOut
     case changedSinceReview
     case notARepository
+    case gitMissing
+    case anotherOwner(allowing: String)
     case commandFailed(code: Int32, message: String)
 
     var errorDescription: String? {
@@ -492,6 +684,11 @@ enum GitDiffServiceError: LocalizedError, Equatable, Sendable {
             return L10n.string("Changes have changed. Refresh and review them again.")
         case .notARepository:
             return L10n.string("Changes need a Git repository")
+        case .gitMissing:
+            return HostWords.gitMissing
+        case let .anotherOwner(command):
+            return L10n.format("Git won’t open this repository because its folder belongs to another user. To allow it, run:\n%@",
+                               command)
         case let .commandFailed(code, message):
             return L10n.format("Git failed (%d): %@", code, message)
         }

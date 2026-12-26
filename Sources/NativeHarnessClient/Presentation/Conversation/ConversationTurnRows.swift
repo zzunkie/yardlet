@@ -27,12 +27,12 @@ struct ConversationTurnRows {
 
     let presentation: ConversationPresentation
     let turns: ConversationPresentation
-    private let partOf: [String: (turnID: String, part: ConversationRowPart)]
+    private let partOf: [String: (turnID: String, part: ConversationRowPart, folded: ConversationFoldedPart?)]
 
     init(turns: ConversationPresentation, split: (ConversationTurn) -> Split?) {
         self.turns = turns
         var rows: [ConversationTurn]?
-        var partOf: [String: (turnID: String, part: ConversationRowPart)] = [:]
+        var partOf: [String: (turnID: String, part: ConversationRowPart, folded: ConversationFoldedPart?)] = [:]
         for (index, turn) in turns.turns.enumerated() {
             guard let split = split(turn) else {
                 rows?.append(turn)
@@ -42,7 +42,7 @@ struct ConversationTurnRows {
             for (index, part) in split.parts.enumerated() {
                 let kind: ConversationRowPart = index == 0 ? .head
                     : index == split.parts.count - 1 ? .tail(stepsBefore: split.stepsBeforeTail) : .middle
-                partOf[part.id] = (turn.id, kind)
+                partOf[part.id] = (turn.id, kind, split.folded?[index])
                 rows?.append(part)
             }
         }
@@ -55,6 +55,7 @@ struct ConversationTurnRows {
     struct Split {
         var parts: [ConversationTurn]
         let stepsBeforeTail: Int
+        var folded: [ConversationFoldedPart]? = nil
 
         mutating func keepUnchangedParts(from previous: Self) {
             for index in 0..<min(parts.count, previous.parts.count) where parts[index] == previous.parts[index] {
@@ -67,9 +68,15 @@ struct ConversationTurnRows {
 
     func part(of rowID: String) -> ConversationRowPart { partOf[rowID]?.part ?? .whole }
 
+    func foldedPart(of rowID: String) -> ConversationFoldedPart? { partOf[rowID]?.folded }
+
     func turns(drawnIn rows: [ConversationTurn]) -> [ConversationTurn] {
         let drawn = Set(rows.map { turnID(of: $0.id) })
         return turns.turns.filter { drawn.contains($0.id) }
+    }
+
+    func recentTurns(with rows: [ConversationTurn]) -> [ConversationTurn] {
+        turns.turns.suffix(max(turns(drawnIn: rows).count, ConversationTurnWindow.initialTurnCount))
     }
 
     static func partID(turnID: String, index: Int) -> String { "\(turnID)#part\(index)" }
@@ -88,6 +95,10 @@ struct ConversationTurnRows {
             let last = min(first + runsPerPart, bounds.count) - 1
             return Array(turn.work[bounds[first].lowerBound..<bounds[last].upperBound])
         }
+        return split(turn, into: chunks)
+    }
+
+    static func split(_ turn: ConversationTurn, into chunks: [[ConversationItem]]) -> Split {
         let parts = chunks.enumerated().map { index, work in
             if index == 0 { return head(of: turn, work: work) }
             let id = partID(turnID: turn.id, index: index)
@@ -130,21 +141,43 @@ struct ConversationTurnRows {
 @MainActor
 final class ConversationTurnRowCache {
     private var splits: [String: (turn: ConversationTurn, split: ConversationTurnRows.Split?)] = [:]
+    private var last: (presentation: ConversationPresentation, rows: ConversationTurnRows)?
+    var splitsFolded: ((ConversationTurn) -> Bool)?
+
+    func forget(_ turnID: String) {
+        splits[turnID] = nil
+        last = nil
+    }
 
     func rows(of presentation: ConversationPresentation) -> ConversationTurnRows {
-        var kept: [String: (turn: ConversationTurn, split: ConversationTurnRows.Split?)] = [:]
+        if let last, last.presentation.turns.sharesStorage(with: presentation.turns),
+           last.presentation.harness == presentation.harness,
+           last.presentation.earlier == presentation.earlier,
+           last.presentation.pendingRequestIDs == presentation.pendingRequestIDs,
+           last.presentation.tokenUsage == presentation.tokenUsage,
+           last.presentation.limitCardEntryID == presentation.limitCardEntryID {
+            return last.rows
+        }
+        var visited = 0
         let rows = ConversationTurnRows(turns: presentation) { turn in
             guard turn.work.count > ConversationTurnRows.partsAbove else { return nil }
-            let cached = splits[turn.id]
-            var split = cached?.split
-            if cached.map({ turn.isUnchanged(from: $0.turn) }) != true {
-                split = ConversationTurnRows.split(turn)
-                if let previous = cached?.split { split?.keepUnchangedParts(from: previous) }
+            visited += 1
+            if let cached = splits[turn.id], turn.isUnchanged(from: cached.turn) {
+                return cached.split
             }
-            kept[turn.id] = (turn, split)
+            var split = ConversationTurnRows.split(turn)
+            if split == nil, splitsFolded?(turn) == true { split = ConversationTurnRows.splitFolded(turn) }
+            if let previous = splits[turn.id]?.split { split?.keepUnchangedParts(from: previous) }
+            splits[turn.id] = (turn, split)
             return split
         }
-        splits = kept
+        if splits.count > visited {
+            let activeIDs = Set(presentation.turns.compactMap {
+                $0.work.count > ConversationTurnRows.partsAbove ? $0.id : nil
+            })
+            for id in splits.keys where !activeIDs.contains(id) { splits[id] = nil }
+        }
+        last = (presentation, rows)
         return rows
     }
 }

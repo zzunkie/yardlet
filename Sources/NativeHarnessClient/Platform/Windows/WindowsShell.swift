@@ -17,3 +17,21 @@ extension ShellLaunchEnvironment {
         return values
     }
 }
+
+enum PowerShellText {
+    static func literal(_ text: String) -> String {
+        "'" + text.unicodeScalars.map { quotes.contains($0) ? "\($0)\($0)" : String($0) }.joined() + "'"
+    }
+
+    static func typed(_ text: String) -> String {
+        let quoted = literal(text)
+        guard quoted.unicodeScalars.contains(where: isKey) else { return quoted }
+        return "(" + quoted.unicodeScalars.map { isKey($0) ? "'+[char]\($0.value)+'" : String($0) }.joined() + ")"
+    }
+
+    static func isKey(_ scalar: Unicode.Scalar) -> Bool {
+        scalar.properties.generalCategory == .control && scalar != "\n" && scalar != "\r"
+    }
+
+    private static let quotes: [Unicode.Scalar] = ["'", "\u{2018}", "\u{2019}", "\u{201A}", "\u{201B}"]
+}

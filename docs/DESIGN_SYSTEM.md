@@ -5,11 +5,15 @@ consolidation target and maps it to today's implementation. The type, spacing an
 implemented in [`ParityDesignSystem.swift`](../Sources/NativeHarnessClient/Views/ParityDesignSystem.swift),
 the source of shared values: `ParityType` with `Font.parity(_:weight:scale:)`, `ParitySpace` and
 `ParityRadius`. The Settings window (its shell, rows and groups, General, Browser, Appearance,
-Notifications, Keyboard shortcuts, Accounts/Harnesses and Usage), the conversation's request cards,
-task headers and the session rail use them; remaining surfaces move onto the tokens surface by
-surface. The color
+Notifications, Keyboard shortcuts, Accounts/Harnesses, Usage, Connectors, Vault, Remote, CLI updates
+and Yardlet instructions), the diff views (the Changes pane, its comments and Markdown preview, and a
+turn's file change cards), the conversation's request cards, task headers and the session rail use them;
+remaining surfaces move onto the tokens surface by surface. In the Settings and diff views a value
+between two tokens stays a number until its role is consolidated, and `.callout` stays a text style, since
+it breaks Korean lines at other places than `type.caption` at the same 12 pt; `ViewSourceLintTests` keeps a value
+that a space or radius token holds from being written as a number there. The color
 presets' values and a person's own colors are in
-[`MacColorTheme.swift`](../Sources/NativeHarnessClient/Views/MacColorTheme.swift), which the same tokens read.
+[`ColorTheme.swift`](../Sources/NativeHarnessClient/Presentation/Appearance/ColorTheme.swift), which the same tokens read.
 
 ## Surface ownership
 
@@ -36,8 +40,11 @@ their system size. SF system text provides Korean fallback. Code (code blocks, d
 files and the terminal) uses the code font Settings › Appearance chooses, `yardletCodeFont`: a view
 keeps its size for the standard code font, the system monospaced face at 12 points, and takes its
 font and size from it (`YardletCodeFont.size(_:scale:)`), so the default draws as before. That function
-multiplies the code font's chosen size by the same scale, so code follows the zoom once too. The Connect to
-Mac and Task Resource Usage windows do not apply the interface size, so their scale stays 1.
+multiplies the code font's chosen size by the same scale, so code follows the zoom once too. On Windows the
+standard code font is the Cascadia Mono file the app brings along, then Consolas, at 12 pixels; `CodeFont` holds the choice there, gives each view
+its size (`CodeFont.shared.size(_:)`) and tells open conversations, diffs, files, output and terminals
+when it changes. Windows' own text size enlarges the words there by itself, so a row or chip with text takes a least
+height (`SidebarStyle.least`) instead of a fixed one. The Connect to Mac and Task Resource Usage windows do not apply the interface size, so their scale stays 1.
 
 | Type token | Size / weight | Current mapping and consolidation |
 | --- | --- | --- |
@@ -74,7 +81,7 @@ independent messages from grouped work.
 
 Keep `ParityTheme`'s adaptive surface palette. Accent follows the preference below.
 A color preset or a person's own colors do not form a second palette: they are inputs to these
-tokens (`MacColorTheme`, in the environment as `yardletColorTheme`). Their background shifts the
+tokens (`ColorTheme`, in the Mac's environment as `yardletColorTheme`). Their background shifts the
 surface rows together, their text color becomes the window's foreground color in place of the native
 label, and their accent is the Accent row; see Custom appearance. The table gives the defaults.
 The RGB figures below are the current default sRGB surface values from `ParityDesignSystem.swift`
@@ -109,9 +116,8 @@ on their actual composite background; the table alone does not establish contras
 The phone apps keep one quiet palette of their own rather than the Mac's canvas tones: a list stands
 on the canvas, and each step up the ladder (a field, a card, a control's fill) reads apart from the one
 under it. The values are the iPhone app's (`YardletPalette` in `Apps/iOS/Yardlet/Views/YardletTheme.swift`).
-`mobile-contract/tokens.json` holds them for both phone apps, and `scripts/check-mobile-parity.py` checks the iPhone
-app's against it. The Android app's `Theme.kt` still has the ladder these replaced (#161618 to #2E2E31 in dark) and is
-to take the same values. The Mac column
+`mobile-contract/tokens.json` holds them for both phone apps, and `scripts/check-mobile-parity.py` checks both phone
+apps against it (`YardletPalette` on iPhone and `Theme.kt` on Android). The Mac column
 names the nearest Mac role for comparison; the values are not meant to match it.
 
 | Role / `YardletPalette` | Mac nearest (light / dark) | Mobile light | Mobile dark | Use |
@@ -188,6 +194,14 @@ Latte and Mocha with their Mauve accents and lightens Latte's Base (`#EFF1F5`).
 Ember and Tidepool are Yardlet palettes. The third-party palette licenses are in
 [Third-party notices](../THIRD_PARTY_NOTICES.md).
 
+Windows has the same presets, columns and Save
+([`ColorThemeEditor.swift`](../Sources/NativeHarnessClient/WinUI/ColorThemeEditor.swift)). **System** there is
+Windows' own accent color. `WindowsColorTheme` works out every color from the choice and checks its contrast;
+`WindowsTheme` gives the results to the shared brushes, so open windows change in place (a view that keeps a copy of a
+color, such as an open file's text, asks for changes with `WindowsTheme.followColors`), and
+`WindowsControlColors` hands the accent to WinUI's own switches, check boxes, sliders and links. A window
+keeps Windows' Mica behind it until a background is chosen; the chosen background then covers it.
+
 Changing a color in either column shows **Custom** in the picker. Selecting a preset again
 replaces all six colors and keeps the interface font. System restores native colors in both
 columns. Save applies the choice. Searching Settings or the command palette for a preset name
@@ -199,6 +213,9 @@ interface font in a single action. It also clears a preset saved by an earlier v
 is stored in app preferences. The agent can set `light_accent_color`, `light_background_color`,
 `light_text_color` and their `dark_` counterparts to an opaque sRGB `#RRGGBB` or `default`.
 A color set to `default` inherits from the selected preset. The interface font setting is `ui_font`.
+Windows offers **System** and **Serif** (Cambria, with a serif for the language's own letters); it has no rounded
+font of its own. `InterfaceFonts` gives the font to each window's root and to WinUI's controls, so open windows
+change in place. Menus keep the system font, as on the Mac.
 
 The settings page and `update_setting` validate the same candidate palette before writing it.
 Primary text requires 4.5:1 against its background. Accent requires 3:1. These checks include the
@@ -246,7 +263,7 @@ These are consolidation targets; provider differences in meaning remain intact.
 | Task checklist | `ConversationPlanDock` keeps the latest turn's nonempty checklist in the composer's column in local tasks and remote Mac windows. It opens from a single row with the current step and completed count. The expanded steps scroll inside a 160 pt limit. A waiting request takes the dock, and an idle turn's fully completed checklist leaves it. While the running turn's plan is docked, its inline card yields. Finished turns keep their plans, and the session rail's Progress card starts folded. |
 | Chip | 13 pt control text, 24 pt minimum control height, 8 pt horizontal inset, 6 pt radius. Use `ParityComposerControl`; a chip is a control/reference, not decoration on every row. |
 | Popover | 12 pt surface radius, 8 pt outer content inset, shared rows. Width follows content within its existing bounds. Preserve dismissal, focus return and keyboard traversal. Render its content without opening it during QA. |
-| Floating surface | `floatingSurface()` (`TaskWorkspaceLayout.swift`): the side panel floating over the conversation's edge or as a sheet in a narrow area, and the session rail raised where the area has no room for it. A card 8 pt in from the area's top, trailing and bottom edges, with the surface radius, the elevated fill, a hairline edge (`strongSeparator` in dark) and a soft two-layer shadow drawn from a plain shape behind it. Below the area's header, the panel's own header leaves out the side panel toggle the area's header already shows right above it. Below the conversation's share and the panel's minimum (`SidePanelWidth.conversationInView`) the panel is a sheet: 48 pt of the conversation shows behind it, dimmed and not worked from, and a click there or Escape closes the panel. Only the panel's expand button puts it in the conversation's place, edge to edge. |
+| Floating surface | `floatingSurface()` (`TaskWorkspaceLayout.swift`): the side panel floating over the conversation's edge or as a sheet in a narrow area, and the session rail raised where the area has no room for it. A card 8 pt in from the area's top, trailing and bottom edges, with the surface radius, the elevated fill, a hairline edge (`strongSeparator` in dark) and a soft two-layer shadow drawn from a plain shape behind it. Below the area's header, the panel's own header leaves out the side panel toggle the area's header already shows right above it. Below the conversation's share and the panel's minimum (`SidePanelWidth.conversationInView`) the panel is a sheet: 48 pt of the conversation shows behind it, dimmed and not worked from, and a click there or Escape closes the panel. Only the panel's expand button puts it in the conversation's place, edge to edge. Both apps take the widths and the place from `SidePanelRoom`; on Windows `SidePanelFrame` draws them. |
 | Session rail | `SessionRailScrollView` (`SessionRailView.swift`) holds the session rail and a Dot's details panel: 280 pt wide, cards 10 pt apart, 12 pt above and 16 pt below, 4 pt from the leading edge (12 pt when raised) and 12 pt from the trailing edge. The cards take the width the scroll view gives them, never the rail's width less its insets: beside a legacy scroller (a connected mouse or "Show scroll bars: Always") that width is up to 17 pt narrower, and the trailing inset shrinks to 4 pt so the cards stay clear of the scroller without a wide gap beside it. |
 | Menu | Native menu when native behavior is needed; custom composer menus reuse `ComposerMenuList`/`ComposerMenuRow` and `IntelligencePickerRow` with `ComposerOptionChoiceLabel`. 13 pt labels, 12 pt descriptions, 8 pt row inset. Do not recreate menu semantics in a stack of unrelated buttons. |
 | Composer | `PromptComposer`, 14 pt editor, 13 pt controls, 12 pt corner, 28 pt send target, 24 pt auxiliary controls. The controls stay on one row while they can: when the trailing group (the context ring, the model control, the queue and send) does not fit beside the leading controls, the model control first drops its effort and then shortens its name from the end, as the Codex app drops the effort and both apps shorten the name (`ControlRowLayout`). Only when that would leave the group less than half its width does the row wrap, never leaving "+" alone on a row, and send always stays in view. A text field that wraps (`wrapsBetweenWords()`) and the conversation's prose break lines between words, as `Text` does: Korean at its spaces. Shared 32 pt outer conversation gutter; preserve provider-specific options. |
@@ -309,7 +326,7 @@ requirement to copy Claude's warm light palette or Codex's every theme override.
 ## Adding or changing a value
 
 1. Choose a semantic role and reuse its token/component first. Put shared values in
-   `ParityDesignSystem.swift` and a color preset's values in `MacColorTheme.swift`; keep provider
+   `ParityDesignSystem.swift` and a color preset's values in `ColorTheme.swift`; keep provider
    protocol data out of visual tokens.
 2. If no role fits, show the smallest new value with its purpose and reference selector, or explain
    the Yardlet-specific need. A one-off literal needs the same justification as a token.
@@ -322,6 +339,9 @@ requirement to copy Claude's warm light palette or Codex's every theme override.
    for one provider. Identity options require a separate choice before applying them to product UI.
 
 ## Mac keyboard shortcuts
+
+The Windows app has a table of its own (`WindowsShortcut`); its keys are in
+[WINDOWS_APP](WINDOWS_APP.md#keyboard-shortcuts).
 
 The Mac command registry (`MacShortcut`) gives each application shortcut a stable identifier,
 title, scope and default key. The existing menu, focused view or window monitor dispatches it.

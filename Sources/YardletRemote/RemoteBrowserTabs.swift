@@ -36,7 +36,7 @@ public struct RemoteTabViewport: Codable, Hashable, Sendable {
         -> (viewport: RemoteTabViewport, maxWidth: Int, maxHeight: Int)? {
         guard width.isFinite, height.isFinite, scale.isFinite, width >= 1, height >= 1, scale > 0 else { return nil }
         func within(_ value: Double, _ range: ClosedRange<Int>) -> Int {
-            min(max(Int(value.rounded()), range.lowerBound), range.upperBound)
+            Int(min(max(value.rounded(), Double(range.lowerBound)), Double(range.upperBound)))
         }
         let viewportWidth = within(width, RemoteProtocol.tabViewportWidths)
         let viewportHeight = within(height, RemoteProtocol.tabViewportHeights)
@@ -201,6 +201,32 @@ public struct RemoteTabFrame: Equatable, Sendable {
         self.height = height
         self.viewportWidth = viewportWidth
         self.viewportHeight = viewportHeight
+    }
+}
+
+public struct RemoteTabCopyPermit: Sendable {
+    public static let wait: Duration = .seconds(RemoteProtocol.tabCopyWindow * 2)
+
+    private var last: (taskID: String, tabID: String, at: ContinuousClock.Instant)?
+
+    public init() {}
+
+    public static func mayCopy(_ input: RemoteTabInput) -> Bool {
+        switch input.kind {
+        case .click, .text, .key: true
+        case .mouse: input.action != "move"
+        case .scroll, .navigate: false
+        }
+    }
+
+    public mutating func note(_ input: RemoteTabInput, taskID: String, tabID: String, at now: ContinuousClock.Instant = .now) {
+        if Self.mayCopy(input) { last = (taskID, tabID, now) }
+    }
+
+    public func text(of event: RemoteEvent, at now: ContinuousClock.Instant = .now) -> String? {
+        guard let last, last.taskID == event.taskId, last.tabID == event.tabId, now - last.at <= Self.wait,
+              let text = event.text, !text.isEmpty else { return nil }
+        return text
     }
 }
 

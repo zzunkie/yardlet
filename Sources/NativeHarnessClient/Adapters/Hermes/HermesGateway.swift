@@ -2,6 +2,9 @@ import Foundation
 #if canImport(FoundationNetworking)
 import FoundationNetworking
 #endif
+#if os(Windows)
+import YardletRemote
+#endif
 
 struct HermesGatewayEndpoint: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible {
     static let protocolName = "hermes-gateway-v1"
@@ -82,13 +85,13 @@ struct HermesGatewayCLIAttach: HermesGatewayAttaching {
 enum HermesCLIRun {
     private final class Running: @unchecked Sendable {
         let process = Process()
-        let output = Pipe()
+        let output = Pipe.childOutput()
         private let lock = NSLock()
         private let ended = DispatchSemaphore(value: 0)
         private var data = Data()
         private var stopped = false
 
-        func start() -> Bool {
+        func start() -> ProcessExit? {
             output.fileHandleForReading.readabilityHandler = { [weak self] handle in
                 let chunk = handle.availableData
                 guard let self else { return }
@@ -99,13 +102,12 @@ enum HermesCLIRun {
                 }
                 self.lock.withLock { if self.data.count < 64 * 1024 { self.data.append(chunk) } }
             }
-            let started = lock.withLock {
-                guard !stopped else { return false }
-                do { try process.run() } catch { return false }
-                return true
+            let exit = lock.withLock { () -> ProcessExit? in
+                guard !stopped else { return nil }
+                return try? ProcessExit(of: process) { try $0.runChild() }
             }
-            if !started { output.fileHandleForReading.readabilityHandler = nil }
-            return started
+            if exit == nil { output.fileHandleForReading.readabilityHandler = nil }
+            return exit
         }
 
         func stop() {
@@ -133,19 +135,15 @@ enum HermesCLIRun {
         process.environment = RuntimeProcessEnvironment.values(executableURL: executable, overrides: ["NO_COLOR": "1"])
         return await withTaskCancellationHandler {
             await withCheckedContinuation { (done: CheckedContinuation<(exitCode: Int32, stdout: String), Never>) in
-                let timer = Task.detached {
-                    try? await Task.sleep(for: timeout)
-                    if !Task.isCancelled { running.stop() }
-                }
                 DispatchQueue.global(qos: .utility).async {
-                    guard running.start() else {
-                        timer.cancel()
-                        return done.resume(returning: (-1, ""))
+                    guard let exit = running.start() else { return done.resume(returning: (-1, "")) }
+                    if !exit.waitBlockingThread(timeout: timeout) {
+                        running.stop()
+                        _ = exit.waitBlockingThread(timeout: .seconds(5))
                     }
-                    running.process.waitUntilExit()
-                    timer.cancel()
                     let data = running.collected()
-                    let status = running.process.terminationReason == .exit ? running.process.terminationStatus : -1
+                    if !running.process.isRunning { running.process.waitUntilExit() }
+                    let status = exit.end?.endedItself == true ? exit.status : -1
                     done.resume(returning: (status, String(decoding: data, as: UTF8.self)))
                 }
             }
@@ -184,6 +182,16 @@ protocol HermesGatewayDialing: Sendable {
 }
 
 struct HermesGatewayURLSessionDialer: HermesGatewayDialing {
+    static let maximumMessageBytes = 16 * 1024 * 1024
+
+#if os(Windows)
+    func dial(_ endpoint: HermesGatewayEndpoint) async throws -> any HermesGatewaySocket {
+        let socket = RemoteRequestWebSocket(URLRequest(url: endpoint.url), protocols: endpoint.protocols,
+                                            maximumMessageSize: Self.maximumMessageBytes)
+        socket.resume()
+        return HermesWindowsSocket(socket: socket)
+    }
+#else
     func dial(_ endpoint: HermesGatewayEndpoint) async throws -> any HermesGatewaySocket {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.httpCookieStorage = nil
@@ -192,11 +200,34 @@ struct HermesGatewayURLSessionDialer: HermesGatewayDialing {
         configuration.urlCache = nil
         let session = URLSession(configuration: configuration, delegate: HermesRedirectPolicy(), delegateQueue: nil)
         let task = session.webSocketTask(with: endpoint.url, protocols: endpoint.protocols)
-        task.maximumMessageSize = 16 * 1024 * 1024
+        task.maximumMessageSize = Self.maximumMessageBytes
         task.resume()
         return HermesURLSessionSocket(session: session, task: task)
     }
+#endif
 }
+
+#if os(Windows)
+private final class HermesWindowsSocket: HermesGatewaySocket {
+    private let socket: RemoteRequestWebSocket
+
+    init(socket: RemoteRequestWebSocket) { self.socket = socket }
+
+    var selectedProtocol: String? { socket.selectedProtocol }
+
+    func send(_ text: String) async throws { try await socket.send(.string(text)) }
+
+    func receive() async throws -> String {
+        switch try await socket.receive() {
+        case let .string(text): return text
+        case let .data(data): return String(decoding: data, as: UTF8.self)
+        @unknown default: throw HermesGatewayError.closed
+        }
+    }
+
+    func close() { socket.cancel(with: .normalClosure, reason: nil) }
+}
+#else
 
 private final class HermesRedirectPolicy: NSObject, URLSessionTaskDelegate {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
@@ -233,6 +264,7 @@ final class HermesURLSessionSocket: HermesGatewaySocket, @unchecked Sendable {
         session.invalidateAndCancel()
     }
 }
+#endif
 
 enum HermesGatewayError: Error, Equatable, Sendable {
     case closed

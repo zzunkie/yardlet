@@ -91,8 +91,9 @@ extension AppModel {
         let manager = codexEnvironmentManager
         let store = connections
         let selections = runtimeSelections
+        let uploads = personalAgentWatch.uploads
         return {
-            DotsService(executable: runtime, environmentManager: manager, connection: connection,
+            DotsService(executable: runtime, environmentManager: manager, connection: connection, uploads: uploads,
                 mayReadLogin: { @MainActor refreshing in
                     guard let connection else { return true }
                     await store.inspectRegistrations(for: .codex, runtimeSelections: selections, useRecent: !refreshing)

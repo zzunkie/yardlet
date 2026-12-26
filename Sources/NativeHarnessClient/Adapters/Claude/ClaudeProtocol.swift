@@ -556,6 +556,18 @@ enum ClaudeProtocol {
         mode == "default" ? "manual" : mode
     }
 
+    static func bypassRefusal(of request: JSONValue) -> String? {
+        guard request["classifier_approvable"]?.boolValue == false, request["matched_ask_rule"]?.objectValue == nil,
+              ["safetyCheck", "subcommandResults"].contains(request["decision_reason_type"]?.stringValue)
+        else { return nil }
+        let flagged = request["decision_reason"]?.stringValue ?? "a removal it could not rule out"
+        return "Claude Code's own safety check stopped this command, not the user, and Bypass permissions shows no "
+            + "prompt for it. The command was NOT run, so don't claim it did. What was flagged: \(flagged) If the command "
+            + "deletes nothing, send it again in plain syntax that bash and zsh both read. If it deletes anything, by rm "
+            + "or any other means, don't send that part again and don't get around the check another way: finish the "
+            + "rest, then tell the user what you wanted to delete and why, and leave the removal to them."
+    }
+
     static func permissionResponse(
         requestID: String,
         decision: PermissionDecision,
@@ -678,7 +690,7 @@ enum ClaudeProtocol {
             guard let path = input["file_path"]?.stringValue,
                   let content = input["content"]?.stringValue else { return nil }
             return .write(path: path, content: PermissionPreviewText(bounding: content))
-        case "Bash":
+        case "Bash", "PowerShell":
             guard let command = input["command"]?.stringValue, !command.isEmpty else { return nil }
             let description = input["description"]?.stringValue
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -952,11 +964,7 @@ struct ClaudeEventProjector: Sendable {
     }
 
     static func unsigned(_ value: JSONValue?) -> UInt64? {
-        guard let number = value?.doubleValue,
-              number.isFinite,
-              number >= 0,
-              number <= Double(UInt64.max) else { return nil }
-        return UInt64(number)
+        value?.unsignedCount.map { min($0, 1 << 50) }
     }
 
     static func rateLimit(from info: JSONValue?) -> HarnessRateLimit? {
@@ -1105,6 +1113,7 @@ struct ClaudeEventProjector: Sendable {
 
     static let toolInputFields: [String: [String]] = [
         "Bash": ["command", "description", "timeout", "run_in_background"],
+        "PowerShell": ["command", "description", "timeout", "run_in_background"],
         "Read": ["file_path", "offset", "limit", "pages"],
         "Write": ["file_path", "content"],
         "Edit": ["file_path", "old_string", "new_string", "replace_all"],

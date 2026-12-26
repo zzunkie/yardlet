@@ -65,15 +65,15 @@ enum ComposerFollowUps {
             button(ComposerParts.Glyph.retry, L10n.string("Retry"), retry)
             menuItem(L10n.string("Retry"), retry)
         } else if let send = chip.send, let sendNow = actions.sendNow {
-            let control = ComposerParts.control(title: send.label, glyph: ComposerParts.Glyph.steer, tint: WindowsTheme.text)
+            let control = rowChip(send.label, glyph: ComposerParts.Glyph.steer)
             try? ToolTipService.setToolTip(control, send.help)
-            control.click.addHandler { _, _ in sendNow() }
+            control.click.addHandler { _, _ in PressOnce.act(sendNow) }
             buttons.children.append(control)
             menuItem(send.label, sendNow)
         } else if chip.showsStopAndSendInline, let stop = chip.stopAndSend, let stopAndSend = actions.stopAndSend {
-            let control = ComposerParts.control(title: stop, glyph: ComposerParts.Glyph.stop, tint: WindowsTheme.text)
+            let control = rowChip(stop, glyph: ComposerParts.Glyph.stop)
             try? ToolTipService.setToolTip(control, stop)
-            control.click.addHandler { _, _ in stopAndSend() }
+            control.click.addHandler { _, _ in PressOnce.act(stopAndSend) }
             buttons.children.append(control)
         }
         if let stop = chip.stopAndSend, let stopAndSend = actions.stopAndSend {
@@ -84,7 +84,7 @@ enum ComposerFollowUps {
             menuItem(L10n.string("Edit message"), edit)
         }
         if let remove = actions.remove {
-            button(ComposerParts.Glyph.remove, chip.removeLabel, remove)
+            button(ComposerParts.Glyph.remove, chip.removeLabel) { PressOnce.act(remove) }
             menuItem(chip.removeLabel, remove)
         }
         try? Grid.setColumn(buttons, 3)
@@ -93,6 +93,13 @@ enum ComposerFollowUps {
         if let help = chip.help { try? ToolTipService.setToolTip(words, help) }
         try? AutomationProperties.setName(row, "\(L10n.string("Queue")), \(chip.status): \(title)")
         return row
+    }
+
+    private static func rowChip(_ title: String, glyph: String, weight: UInt16 = 500) -> Button {
+        ComposerParts.control(title: title, glyph: glyph) { label in
+            label.title.fontSize = 12
+            label.title.fontWeight = UWP.FontWeight(weight: weight)
+        }
     }
 
     private static func glyph(_ chip: ComposerQueueChip) -> String {
@@ -110,14 +117,12 @@ enum ComposerFollowUps {
             column.width = width
             row.columnDefinitions.append(column)
         }
-        let words = StackPanel()
-        words.orientation = .horizontal
-        words.spacing = 6
-        words.children.append(ComposerParts.glyph(ComposerParts.Glyph.pause, size: 11))
-        words.children.append(ComposerParts.label(L10n.string("Queue paused because you interrupted"), size: 12,
-                                                  weight: 400))
+        let paused = L10n.string("Queue paused because you interrupted")
+        let words = ConversationStyle.row([ComposerParts.glyph(ComposerParts.Glyph.pause, size: 11),
+                                           ComposerParts.label(paused, size: 12, weight: 400)], shortening: 1)
+        try? ToolTipService.setToolTip(words, paused)
         row.children.append(words)
-        let button = ComposerParts.control(title: L10n.string("Resume"), glyph: ComposerParts.Glyph.play)
+        let button = rowChip(L10n.string("Resume"), glyph: ComposerParts.Glyph.play, weight: 400)
         button.click.addHandler { _, _ in resume() }
         try? Grid.setColumn(button, 1)
         row.children.append(button)
@@ -193,7 +198,7 @@ final class ComposerEditBanner {
             column.width = width
             view.columnDefinitions.append(column)
         }
-        WindowsTheme.conversationColumn(view, inset: 15, top: 6)
+        WindowsTheme.conversationColumn(view, top: 6)
         view.visibility = .collapsed
         let label = ConversationStyle.row([
             ConversationStyle.icon(ConversationStyle.Glyph.edit, size: 12),

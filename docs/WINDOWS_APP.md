@@ -1,0 +1,142 @@
+# Yardlet on Windows
+
+The Windows app runs the same agents, tasks and sessions as the Mac app. Its engine is the Mac's and its screens are
+made with WinUI 3. This page is for the person who uses it: what it does, where it keeps data, its keys, and where it
+differs from the Mac. How it is built is in [PLATFORM_PORTABILITY](PLATFORM_PORTABILITY.md#the-windows-app), and how
+to build and test it in [Windows/README.md](../Windows/README.md#building-and-testing).
+
+## What it does
+
+What each feature does is in the document [FEATURES](FEATURES.md) names for it. On Windows:
+
+- **Agents** are found in `Path` and where their Windows installers and npm put them, and Settings › Harnesses
+  installs a missing one ([PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md#installing-on-windows)). They run as you.
+- **Tasks** open in tabs, split panes and more than one window, with the session rail, find, and a side panel of tabs
+  for review, files, browser pages, side chat, other tasks and the terminal.
+- **The terminal** runs PowerShell 7, or Windows PowerShell without it. In a task with bash mode, a command typed
+  after `!` runs in PowerShell too.
+- **The browser** runs on Microsoft's WebView2 Runtime. Without the runtime Yardlet has no browser and no Settings ›
+  Browser ([WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md)).
+- **Remote:** Settings › Remote serves this computer's tasks to a phone or another computer, and connects to another
+  computer's Yardlet. Windows Defender Firewall asks once whether Yardlet may take connections.
+- **Mailbox and Calendar** are off until you turn them on in Settings › General.
+
+### Notification area
+
+Closing the last window hides it, and Yardlet keeps working from its icon in the notification area: tasks go on, and
+schedules and the remote stay on. **Quit Yardlet** in the icon's menu ends it. With Settings › General › **Show in
+notification area** off, closing the last window quits. Starting Yardlet again brings the open one forward.
+
+Windows offers no notifications to a program that runs as administrator, so Yardlet run that way shows none.
+
+### Installing, updating and removing
+
+Yardlet is built for x64 and uses parts of Windows that came with Windows 10 version 1903.
+`YardletApp-win-Setup.exe` installs for one Windows user into `%LOCALAPPDATA%\YardletApp`, without administrator
+rights. It adds a Start menu shortcut and an entry in Windows' list of installed apps.
+
+An installed copy looks for an update when it opens and every four hours, unless Settings › General › **Automatically
+check for updates** is off. It downloads an update in the background and installs it when Yardlet quits. **Restart to
+update** above the account, in the account menu, in the notification area's menu and in Settings › General does it at
+once, and asks first while tasks run. A copy that was not installed says in Settings › General that it does not update
+itself. A release looks for updates among this repository's GitHub releases and checks a download against the SHA-256
+listed there ([details](PLATFORM_PORTABILITY.md#installing-and-updating-the-windows-app)).
+
+Removing Yardlet takes the app, its shortcut, its notifications, its link and browser registrations and its **Launch
+at login** entry. It leaves everything under [Where it keeps data](#where-it-keeps-data).
+
+### Default browser
+
+An installed copy can be chosen in Windows' Settings › Apps › Default apps for web links and HTML files. Yardlet never
+asks to be. A link then opens beside the task the front window shows, or beside New task. What Yardlet opens outside
+itself goes to your default browser, and to Edge or another installed browser when that is Yardlet itself.
+
+## Where it keeps data
+
+| Place | What is there |
+| --- | --- |
+| `%LOCALAPPDATA%\Yardlet` | The task index, drafts, projects, schedules, open tabs, account limits last read, token counts and reading caches |
+| `%LOCALAPPDATA%\Yardlet\preferences.plist` | Settings, with `preferences-copy.plist` beside it in case the file is cut off |
+| `%LOCALAPPDATA%\Yardlet\Browser` | The browser's profiles, visited addresses and what each site may do |
+| `%LOCALAPPDATA%\Yardlet\connector-credentials` | Connector sign-ins, sealed for your Windows account (DPAPI) |
+| `%LOCALAPPDATA%\Yardlet\remote` | Paired devices, paired computers and the remote's audit log |
+| `%LOCALAPPDATA%\Yardlet\logs` | Logs of account checks and of the tasks' turns, and `hangs.log` |
+| `%USERPROFILE%\.yardlet` | Folders of accounts added in Yardlet, the connector list, Yardlet Instructions, Git worktrees made for tasks and earlier versions of updated CLIs |
+| `%USERPROFILE%\Documents\Yardlet` | The folders of chats without a project, by date |
+| Credential Manager | The remote's keys and the Yardlet account's sign-in, under names that start with `com.zzunkie.yardlet.remote` |
+| `%LOCALAPPDATA%\velopack\velopack_YardletApp.log` | The log of installs, updates and removal |
+
+When Yardlet cannot make sense of one of its files, such as the settings, the drafts or a task's saved conversation, it
+goes on without it (the settings from their copy) and keeps it in the same folder, with `-unreadable-` in its name.
+
+Agents keep their own sign-ins and session histories in their own folders, such as `%USERPROFILE%\.claude` and
+`%USERPROFILE%\.codex`. Yardlet reads them there, and removing Yardlet does not touch them.
+
+`hangs.log` gets a line when the window did not answer for two seconds: the time, how long, and Yardlet's version.
+**Show Diagnostic Logs** in the command palette (Ctrl+K) opens the folder, and **Report a Problem…** there opens a bug
+report in your browser with the versions filled in. Yardlet does not send the logs. What the app does send is under
+[Privacy](../README.md#privacy) in the README.
+
+## Keyboard shortcuts
+
+Settings › Keyboard shortcuts lists the keys and changes them, except those marked fixed here. Keys Windows or a text
+box needs are refused. These are the defaults:
+
+| Window | Keys |
+| --- | --- |
+| New task · New Window | Ctrl+N · Ctrl+Shift+N |
+| Command palette · Settings · Yardlet Help | Ctrl+K · Ctrl+, · F1 |
+| Sidebar · Search tasks | Ctrl+\ or Ctrl+B · Ctrl+Shift+F |
+| Previous · next task · next needing attention | Ctrl+Shift+[ · Ctrl+Shift+] · Ctrl+Alt+A |
+| Pinned row 1 to 9 | Alt+1 to Alt+9 |
+| Pin · mark unread · rename · archive | Ctrl+Alt+P · Ctrl+Shift+U · F2 · Ctrl+Shift+A |
+| Activity view · session rail · side panel | Ctrl+Alt+U · Ctrl+Alt+I · Ctrl+Alt+B |
+| Chat · Review · Terminal · Browser | Ctrl+1 · Ctrl+2 · Ctrl+3 · Ctrl+4 |
+| Terminal | Ctrl+J or Ctrl+` |
+| Model menu | Ctrl+Shift+M |
+| New · close · reopen tab | Ctrl+T · Ctrl+W · Ctrl+Shift+T |
+| Next · previous tab | Ctrl+Tab or Ctrl+Page Down · Ctrl+Shift+Tab or Ctrl+Page Up |
+| Back · forward | Alt+Left · Alt+Right |
+| Split right · down | Ctrl+Shift+D · Ctrl+Alt+Shift+D |
+| Focus · maximize · close pane | Ctrl+Alt+arrow · Ctrl+Alt+Enter · Ctrl+Alt+W |
+| Find · next · previous result | Ctrl+F · F3 · Shift+F3 |
+| Zoom in · out · actual size | Ctrl++ · Ctrl+- · Ctrl+0 |
+| Save the open file | Ctrl+S (fixed) |
+
+| Elsewhere | Keys |
+| --- | --- |
+| Message box: send or allow once · new line | Enter · Shift+Enter |
+| Message box: send the other way (steer or queue) | Ctrl+Enter |
+| Message box: bold · italic · code | Ctrl+B · Ctrl+I · Ctrl+E (fixed) |
+| Terminal: copy · paste · attach the selection to the message | Ctrl+Shift+C · Ctrl+Shift+V (fixed) · Ctrl+Shift+L |
+| Browser: address · reload · reload without cache | Ctrl+L or Alt+D · Ctrl+R or F5 · Ctrl+Shift+R or Ctrl+F5 |
+| Browser: tab 1 to 8 · last tab | Ctrl+1 to Ctrl+8 · Ctrl+9 |
+| Browser: print · developer tools | Ctrl+P · F12 or Ctrl+Shift+I |
+| Mail: send | Ctrl+Enter |
+
+The nearest place takes a key first: with the keyboard in a page Ctrl+T opens a browser tab, in a message box Ctrl+B
+is bold, and in the terminal Ctrl with a letter goes to the shell, except the key that shows the terminal. Settings ›
+General › **Send shortcut** can make Ctrl+Enter send; Ctrl+Shift+Enter then sends the other way. Characters typed with
+AltGr are never taken as shortcuts.
+
+## Different from the Mac on purpose
+
+- Yardlet looks and behaves like a Windows app: Windows' own title bar buttons, window material, text fonts and accent
+  color, menus and file dialogs, File Explorer and the Recycle Bin.
+- The notification area stands for the menu bar, and a number on the taskbar button for the Dock badge. Notifications
+  and their sounds follow Windows' own settings.
+- Each main window has tabs of its own. The Mac's windows show the same tabs.
+- The side panel's tabs stand below the title bar, and text is never smaller than 12.
+- Another computer's settings open as a page in its window.
+- **Interface font** offers System and Serif.
+- Pages open in WebView2 instead of the Chromium the Mac app carries, and only Firefox's sign-ins can be brought in
+  ([BROWSER_SESSION_ISOLATION](BROWSER_SESSION_ISOLATION.md#10-importing-sign-ins-from-another-browser)).
+
+## Only on the Mac
+
+- Computer Use, and the iOS simulator and Android panel
+- Keeping tasks working with the lid closed
+- Connectors for the Mac's own calendars, reminders and contacts, and for Xcode
+- Passwords: saved sign-ins, passkeys and one-time codes, and filling them in
+- MCP Code Mode, and **Send now in Antigravity tasks**
+- Markdown shown styled while it is typed

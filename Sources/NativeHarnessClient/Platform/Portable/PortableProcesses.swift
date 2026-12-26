@@ -2,7 +2,7 @@ import Foundation
 
 enum NativeProcessTree {
     static func run(_ process: Process, asAgent: Bool = false) throws {
-        try process.run()
+        try process.runChild()
     }
 
     static func interrupt(process: Process) {

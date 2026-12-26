@@ -423,12 +423,12 @@ final class ComputerUseAgentTools: ComputerUseToolHandling {
     }
 
     private static func points(_ value: Double) -> String {
-        value == value.rounded() ? String(Int(value)) : String(format: "%.1f", value)
+        Int(exactly: value).map { String($0) } ?? String(format: "%.1f", value)
     }
 
     private static func factor(_ value: Double) -> String {
         let rounded = (value * 1_000).rounded() / 1_000
-        return rounded == rounded.rounded() ? String(Int(rounded)) : String(rounded)
+        return Int(exactly: rounded).map { String($0) } ?? String(rounded)
     }
 
     static func result(for failure: ComputerUseHelperFailure) -> AgentToolResult {

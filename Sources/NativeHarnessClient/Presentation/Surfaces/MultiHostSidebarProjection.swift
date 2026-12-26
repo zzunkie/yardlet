@@ -81,6 +81,14 @@ enum MultiHostSidebarProjection {
         var offersHostSettings: Bool { hasHostSettings && isConnected }
         var hostBadge: String? { host == .local ? nil : name }
 
+        var connectionNote: String? {
+            switch connection {
+            case .connected: nil
+            case .reconnecting: L10n.string("Reconnecting…")
+            case .offline: autoConnect ? L10n.string("Offline") : L10n.string("Offline · Auto-connect off")
+            }
+        }
+
         func key(for session: SessionRecord) -> DesktopTaskKey {
             DesktopTaskKey(host: host, sessionID: session.id)
         }
@@ -127,15 +135,6 @@ enum MultiHostSidebarProjection {
             }
         }
 
-        func searchRows(matching query: String) -> [TaskRow] {
-            guard !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return [] }
-            return sections.flatMap { section in
-                TaskNavigationProjection.filteredSessions(section.sessions, query: query)
-                    .sorted { $0.updatedAt > $1.updatedAt }
-                    .map { row($0, in: section) }
-            }
-        }
-
         var newTaskHosts: [HostChoice] {
             sections.map { section in
                 let unavailable: HostChoice.Unavailable? = switch section.connection {
@@ -153,7 +152,8 @@ enum MultiHostSidebarProjection {
         }
     }
 
-    static func layout(local: LocalHost, remotes: [RemoteHost], collapsed: [String: Bool] = [:]) -> Layout {
+    static func layout(local: LocalHost, remotes: [RemoteHost], collapsed: [String: Bool] = [:],
+                       matching query: String? = nil) -> Layout {
         let capabilities = DesktopHostCapabilities.local
         let localSection = Section(
             host: .local, name: local.name, os: local.os, connection: .connected, autoConnect: true,
@@ -162,14 +162,14 @@ enum MultiHostSidebarProjection {
             attentionCount: TaskAttentionProjection.count(in: local.sessions, details: local.details),
             canStartTasks: capabilities.canStartTasks, hasHostSettings: capabilities.offersHostSettings,
             layout: local.layout, sessions: local.sessions)
-        return Layout(sections: [localSection] + remotes.map { section(for: $0, collapsed: collapsed) })
+        return Layout(sections: [localSection] + remotes.map { section(for: $0, collapsed: collapsed, matching: query) })
     }
 
     private static func unreadCount(_ sessions: [SessionRecord], details: [UUID: TaskAttentionDetail]) -> Int {
         sessions.filter { TaskAttentionProjection.state(of: $0, detail: details[$0.id]) == .unread }.count
     }
 
-    static func section(for remote: RemoteHost, collapsed: [String: Bool]) -> Section {
+    static func section(for remote: RemoteHost, collapsed: [String: Bool], matching query: String? = nil) -> Section {
         let host = DesktopHostID.remote(remote.id)
         let sidebar = remote.sidebar
         let sessions = sidebar.sessions
@@ -177,9 +177,16 @@ enum MultiHostSidebarProjection {
         let waiting = Set(sessions.filter {
             TaskAttentionProjection.waitingRequest(of: $0, detail: sidebar.details[$0.id]) != nil
         }.map(\.id))
+        let names = Dictionary(sidebar.groups.map { ($0.workspaceURL, $0.displayName) },
+                               uniquingKeysWith: { first, _ in first })
         let layout = SidebarProjection.layout(
-            visibleGroups: sidebar.groups, allGroups: sidebar.groups, chats: sidebar.chats, allChats: sidebar.chats,
-            splits: [], isFiltering: false, disclosure: remote.disclosure, waiting: isLive ? waiting : [])
+            visibleGroups: query.map {
+                TaskNavigationProjection.filteredGroups(in: sidebar.groups, query: $0, projectNames: names)
+            } ?? sidebar.groups,
+            allGroups: sidebar.groups,
+            chats: query.map { TaskNavigationProjection.filteredSessions(sidebar.chats, query: $0) } ?? sidebar.chats,
+            allChats: sidebar.chats, splits: [], isFiltering: query != nil, disclosure: remote.disclosure,
+            waiting: isLive ? waiting : [])
         return Section(
             host: host, name: remote.name, os: remote.os, connection: remote.connection, autoConnect: remote.autoConnect,
             isCollapsed: collapsed[host.disclosureKey] ?? (remote.connection == .offline),

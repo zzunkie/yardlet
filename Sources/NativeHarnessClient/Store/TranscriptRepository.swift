@@ -1,9 +1,15 @@
 import Foundation
+import YardletRemote
 
 protocol TranscriptRepository {
     func load(for sessionID: UUID) -> [TranscriptEntry]
     func save(_ entries: [TranscriptEntry], for sessionID: UUID)
     func remove(for sessionID: UUID)
+    func isUnsaved(_ sessionID: UUID) -> Bool
+}
+
+extension TranscriptRepository {
+    func isUnsaved(_ sessionID: UUID) -> Bool { false }
 }
 
 struct UserDefaultsTranscriptRepository: TranscriptRepository {
@@ -48,6 +54,9 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
     private let fileManager: FileManager
     private let lock = NSLock()
     private var stored: [UUID: Stored] = [:]
+    private var unread: Set<UUID> = []
+    private var readLate: [UUID: [TranscriptEntry]] = [:]
+    private var unsaved: Set<UUID> = []
 
     private struct Stored {
         var entries: [TranscriptEntry]
@@ -69,13 +78,31 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
     func load(for sessionID: UUID) -> [TranscriptEntry] {
         lock.lock()
         defer { lock.unlock() }
+        readLate[sessionID] = nil
+        return read(sessionID) ?? []
+    }
+
+    private func read(_ sessionID: UUID) -> [TranscriptEntry]? {
         stored[sessionID] = nil
-        guard let snapshot = try? Data(contentsOf: snapshotURL(for: sessionID)),
-              var entries = try? JSONDecoder().decode([TranscriptEntry].self, from: snapshot) else {
+        let saved: (snapshot: Data?, changes: Data?)
+        do {
+            saved = (try StateFile.data(snapshotURL(for: sessionID)), try StateFile.data(changesURL(for: sessionID)))
+        } catch {
+            unread.insert(sessionID)
+            return nil
+        }
+        unread.remove(sessionID)
+        guard let snapshot = saved.snapshot else {
             removeChanges(for: sessionID)
             return []
         }
-        guard let changes = try? Data(contentsOf: changesURL(for: sessionID)) else {
+        guard var entries = try? JSONDecoder().decode([TranscriptEntry].self, from: snapshot) else {
+            StateFile.setAside(snapshotURL(for: sessionID))
+            if saved.changes != nil { KeptFile.setAside(changesURL(for: sessionID)) }
+            try? StateFile.remove(changesURL(for: sessionID))
+            return []
+        }
+        guard let changes = saved.changes else {
             stored[sessionID] = Stored(entries: entries, snapshotBytes: snapshot.count, changesBytes: 0)
             return entries
         }
@@ -90,8 +117,13 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
         }
         var index = Dictionary(entries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
         var readAll = isComplete
-        for line in lines.dropFirst() {
-            guard let change = try? decoder.decode(Change.self, from: line) else { readAll = false; break }
+        var isDamaged = false
+        for (position, line) in lines.enumerated().dropFirst() {
+            guard let change = try? decoder.decode(Change.self, from: line) else {
+                readAll = false
+                if isComplete || position < lines.count - 1 { isDamaged = true }
+                continue
+            }
             if let from = change.from, let start = index[from] {
                 entries.removeFirst(start)
                 index = Dictionary(entries.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { first, _ in first })
@@ -103,6 +135,7 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
                 }
             }
         }
+        if isDamaged { KeptFile.setAside(changesURL(for: sessionID)) }
         let result = Array(entries.suffix(Self.limit))
         if readAll {
             stored[sessionID] = Stored(entries: result, snapshotBytes: snapshot.count, changesBytes: changes.count)
@@ -111,16 +144,30 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
     }
 
     func save(_ entries: [TranscriptEntry], for sessionID: UUID) {
-        let bounded = Array(entries.suffix(Self.limit))
+        var bounded = Array(entries.suffix(Self.limit))
         guard !bounded.isEmpty else {
-            remove(for: sessionID)
+            if !lock.withLock({ unread.contains(sessionID) }) { remove(for: sessionID) }
             return
         }
         lock.lock()
         defer { lock.unlock() }
+        if unread.contains(sessionID) {
+            guard let earlier = read(sessionID) else {
+                note(sessionID, saved: false)
+                return
+            }
+            StateFile.settle(snapshotURL(for: sessionID))
+            StateFile.settle(changesURL(for: sessionID))
+            readLate[sessionID] = earlier
+        }
+        if let earlier = readLate[sessionID] {
+            let new = Set(bounded.map(\.id))
+            bounded = Array((earlier.filter { !new.contains($0.id) } + bounded).suffix(Self.limit))
+        }
         if let previous = stored[sessionID], let changes = Self.changes(from: previous.entries, to: bounded) {
             if changes.isEmpty {
                 stored[sessionID]?.entries = bounded
+                note(sessionID, saved: true)
                 return
             }
             let encoder = JSONEncoder()
@@ -135,6 +182,7 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
                appendChanges(data, creating: previous.changesBytes == 0, for: sessionID) {
                 stored[sessionID] = Stored(entries: bounded, snapshotBytes: previous.snapshotBytes,
                                            changesBytes: previous.changesBytes + data.count)
+                note(sessionID, saved: true)
                 return
             }
         }
@@ -145,10 +193,20 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
         lock.lock()
         defer { lock.unlock() }
         stored[sessionID] = nil
+        unread.remove(sessionID)
+        readLate[sessionID] = nil
+        StateFile.settle(snapshotURL(for: sessionID))
         removeChanges(for: sessionID)
-        let url = snapshotURL(for: sessionID)
-        guard fileManager.fileExists(atPath: url.path(percentEncoded: false)) else { return }
-        try? fileManager.removeItem(at: url)
+        try? StateFile.remove(snapshotURL(for: sessionID))
+        note(sessionID, saved: true)
+    }
+
+    func isUnsaved(_ sessionID: UUID) -> Bool { lock.withLock { unsaved.contains(sessionID) } }
+
+    private func note(_ sessionID: UUID, saved: Bool) {
+        guard unsaved.contains(sessionID) == saved else { return }
+        if saved { unsaved.remove(sessionID) } else { unsaved.insert(sessionID) }
+        StateFile.report(snapshotURL(for: sessionID), saved: saved)
     }
 
     private static func changes(from old: [TranscriptEntry], to new: [TranscriptEntry]) -> [Change]? {
@@ -170,10 +228,12 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
         do {
             try fileManager.createDirectory(at: directoryURL, withIntermediateDirectories: true,
                                             attributes: [.posixPermissions: 0o700])
+            try StateFile.write(data, to: snapshotURL(for: sessionID))
             removeChanges(for: sessionID)
-            try data.write(to: snapshotURL(for: sessionID), options: .atomic)
             stored[sessionID] = Stored(entries: entries, snapshotBytes: data.count, changesBytes: 0)
+            note(sessionID, saved: true)
         } catch {
+            note(sessionID, saved: false)
         }
     }
 
@@ -192,9 +252,9 @@ final class FileTranscriptRepository: TranscriptRepository, @unchecked Sendable 
     }
 
     private func removeChanges(for sessionID: UUID) {
-        let url = changesURL(for: sessionID)
-        guard fileManager.fileExists(atPath: url.path(percentEncoded: false)) else { return }
-        try? fileManager.removeItem(at: url)
+        let changes = changesURL(for: sessionID)
+        StateFile.settle(changes)
+        try? StateFile.remove(changes)
     }
 
     private func snapshotURL(for sessionID: UUID) -> URL {
@@ -230,4 +290,6 @@ struct MigratingTranscriptRepository: TranscriptRepository {
         primary.remove(for: sessionID)
         legacy.remove(for: sessionID)
     }
+
+    func isUnsaved(_ sessionID: UUID) -> Bool { primary.isUnsaved(sessionID) }
 }

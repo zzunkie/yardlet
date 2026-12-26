@@ -83,6 +83,7 @@ extension AppModel {
             )
             model.accountAssignments = AccountAssignmentLog(
                 fileURL: storageRootURL.appending(path: AccountAssignmentLog.fileName))
+            model.mailbox.writing.restore(from: storageRootURL.appending(path: "drafts"))
             model.personalAgentReadings = PersonalAgentReadings(cache: PersonalAgentCacheFiles.live)
             model.simulators = SimulatorCenter(
                 backends: [MacIOSSimulatorBackend(), AndroidEmulatorBackend(copiesHome: simulatorCopiesHome())],

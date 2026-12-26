@@ -43,14 +43,13 @@ struct TaskResourceUsageWindow: View {
             }
             .width(min: 80, ideal: 110)
             TableColumn(L10n.string("CPU %"), value: \.cpuSortValue) { row in
-                Text(verbatim: row.cpuPercent.map { $0.formatted(.number.precision(.fractionLength(1))) } ?? "–")
+                Text(verbatim: row.cpuText)
                     .monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }
             .width(min: 56, ideal: 64, max: 96)
             TableColumn(L10n.string("Memory"), value: \.memoryBytes) { row in
-                Text(verbatim: ByteCountFormatter.string(fromByteCount: Int64(clamping: row.memoryBytes),
-                                                         countStyle: .memory))
+                Text(verbatim: row.memoryText)
                     .monospacedDigit()
                     .frame(maxWidth: .infinity, alignment: .trailing)
             }

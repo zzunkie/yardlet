@@ -6,7 +6,7 @@ import WinUI
 @MainActor
 final class CLIUpdateSettings {
     let view = StackPanel()
-    private let model: AppModel
+    private let source: Source
     private let log: QAEventLog
     private let setting: CatalogSettingRows
     private let list = Border()
@@ -15,16 +15,54 @@ final class CLIUpdateSettings {
     private var isShown = false
     private var generation = 0
 
-    private struct State: Equatable {
+    struct State: Equatable {
         var isAutomatic: Bool
+        var isEditable = true
         var lastCheck: Date?
         var rows: [CLIUpdateEntry.State]
     }
 
-    init(model: AppModel, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
-        self.model = model
+    struct Source {
+        var state: @MainActor () -> State?
+        var appear: @MainActor () -> Void = {}
+        var check: @MainActor (HarnessKind) -> Void
+        var useNewest: @MainActor (HarnessKind) -> Void
+
+        @MainActor
+        static func app(_ model: AppModel) -> Self {
+            Self(state: { state(of: model) }, appear: { Task { await model.runtimeSelections.findNewest() } },
+                 check: { harness in
+                Task { await model.cliUpdates?.check(harness) }
+            }, useNewest: { harness in
+                model.runtimeSelections.useNewest(for: harness)
+                Task { await model.cliUpdates?.check(harness) }
+            })
+        }
+
+        @MainActor
+        private static func state(of model: AppModel) -> State? {
+            model.cliUpdates.map { center in
+                State(isAutomatic: center.isAutoUpdateEnabled, lastCheck: center.lastCheckAll, rows: center.rows.map { row in
+                    let text = CLIUpdateRowPresentation(row: row, held: center.heldVersion(for: row.harness))
+                    let newer = model.runtimeSelections.newerInstalls[row.harness]
+                    return CLIUpdateEntry.State(
+                        harness: row.harness, method: text.method, versions: text.versions, status: text.status,
+                        isWarning: text.isWarning, isWorking: row.phase != .idle && row.phase != .waitingForTasks,
+                        newerVersion: newer?.version,
+                        newerWords: newer.map { CLIUpdateRowPresentation.newerInstallText($0, harness: row.harness) })
+                })
+            }
+        }
+    }
+
+    convenience init(model: AppModel, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
+        self.init(source: .app(model), rows: .app(context), log: log)
+    }
+
+    init(source: Source, rows: SettingRowSource, log: QAEventLog) {
+        self.source = source
         self.log = log
-        setting = CatalogSettingRows([.cliAutomaticUpdates], log: log, context: context)
+        setting = CatalogSettingRows([.cliAutomaticUpdates], log: log, source: rows)
         view.spacing = SettingsStyle.groupSpacing
         view.children.append(setting.view)
         view.children.append(list)
@@ -41,7 +79,7 @@ final class CLIUpdateSettings {
         isShown = true
         shown = nil
         follow()
-        Task { await model.runtimeSelections.findNewest() }
+        source.appear()
     }
 
     private func disappear() {
@@ -53,7 +91,7 @@ final class CLIUpdateSettings {
         guard isShown else { return }
         generation += 1
         let current = generation
-        let state = withObservationTracking { self.state() } onChange: { [weak self] in
+        let state = withObservationTracking { source.state() } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
@@ -62,18 +100,6 @@ final class CLIUpdateSettings {
         guard state != shown else { return }
         shown = state
         draw(state)
-    }
-
-    private func state() -> State? {
-        model.cliUpdates.map { center in
-            State(isAutomatic: center.isAutoUpdateEnabled, lastCheck: center.lastCheckAll, rows: center.rows.map { row in
-                CLIUpdateEntry.State(
-                    harness: row.harness,
-                    text: CLIUpdateRowPresentation(row: row, held: center.heldVersion(for: row.harness)),
-                    isWorking: row.phase != .idle && row.phase != .waitingForTasks,
-                    newer: model.runtimeSelections.newerInstalls[row.harness])
-            })
-        }
     }
 
     private func draw(_ state: State?) {
@@ -85,7 +111,7 @@ final class CLIUpdateSettings {
             return
         }
         log.write("settings cli updates: " + state.rows.map {
-            "\($0.harness.rawValue) \($0.text.versions), \($0.text.method), \($0.text.status ?? "")"
+            "\($0.harness.rawValue) \($0.versions), \($0.method), \(QAEventLog.masked($0.status ?? ""))"
         }.joined(separator: "; "))
         guard !state.rows.isEmpty else {
             entries = []
@@ -100,18 +126,12 @@ final class CLIUpdateSettings {
             }
             list.child = group.view
         }
-        for (entry, row) in zip(entries, state.rows) { entry.show(row) }
+        for (entry, row) in zip(entries, state.rows) { entry.show(row, isEditable: state.isEditable) }
     }
 
     private func makeEntry(_ harness: HarnessKind) -> CLIUpdateEntry {
-        CLIUpdateEntry(harness, check: { [weak self] in
-            guard let center = self?.model.cliUpdates else { return }
-            Task { await center.check(harness) }
-        }, useNewest: { [weak self] in
-            guard let model = self?.model else { return }
-            model.runtimeSelections.useNewest(for: harness)
-            Task { await model.cliUpdates?.check(harness) }
-        })
+        CLIUpdateEntry(harness, check: { [weak self] in self?.source.check(harness) },
+                       useNewest: { [weak self] in self?.source.useNewest(harness) })
     }
 }
 
@@ -119,9 +139,13 @@ final class CLIUpdateSettings {
 final class CLIUpdateEntry {
     struct State: Equatable {
         var harness: HarnessKind
-        var text: CLIUpdateRowPresentation
+        var method: String
+        var versions: String
+        var status: String?
+        var isWarning: Bool
         var isWorking: Bool
-        var newer: RuntimeSelectionStore.Install?
+        var newerVersion: String?
+        var newerWords: String?
     }
 
     static let logoSize: Double = 28
@@ -135,18 +159,17 @@ final class CLIUpdateEntry {
     private let newerWords = SettingsGroup.text("")
     private let useButton: Button
     private let checkButton: Button
-    private let progress = Border()
+    private let progress = ConversationStyle.spinner()
 
     init(_ harness: HarnessKind, check: @escaping @MainActor () -> Void, useNewest: @escaping @MainActor () -> Void) {
         self.harness = harness
         useButton = Self.button(L10n.string("Use This Version"), action: useNewest)
         checkButton = Self.button(L10n.string("Check for Updates"), action: check)
         view.columnSpacing = Self.spacing
-        SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        if let logo = HarnessIcon.element(for: harness, size: Self.logoSize) {
-            logo.verticalAlignment = .top
-            view.children.append(logo)
-        }
+        SidebarStyle.columns(view, [SidebarStyle.auto, SidebarStyle.star])
+        let logo = HarnessIcon.tile(for: harness, size: Self.logoSize)
+        logo.verticalAlignment = .top
+        view.children.append(logo)
         let words = StackPanel()
         words.spacing = 3
         words.children.append(SettingsGroup.text(harness.displayName, isTitle: true))
@@ -157,40 +180,42 @@ final class CLIUpdateEntry {
         newer.children.append(newerWords)
         try? Grid.setColumn(useButton, 1)
         newer.children.append(useButton)
+        SettingsGroup.wrapControl(of: newer)
         words.children.append(newer)
-        try? Grid.setColumn(words, 1)
-        view.children.append(words)
-        progress.child = ConversationStyle.spinner()
         progress.verticalAlignment = .top
         progress.margin = Thickness(left: 0, top: 5, right: 0, bottom: 0)
-        try? Grid.setColumn(progress, 2)
-        view.children.append(progress)
         checkButton.verticalAlignment = .top
         try? AutomationProperties.setName(checkButton, L10n.format("Check %@ for updates", harness.displayName))
-        try? Grid.setColumn(checkButton, 3)
-        view.children.append(checkButton)
+        let checking = ConversationStyle.row([progress, checkButton], spacing: Self.spacing)
+        try? Grid.setColumn(checking, 1)
+        let main = Grid()
+        main.columnSpacing = Self.spacing
+        SidebarStyle.columns(main, [SidebarStyle.star, SidebarStyle.auto])
+        main.children.append(words)
+        main.children.append(checking)
+        SettingsGroup.wrapControl(of: main)
+        try? Grid.setColumn(main, 1)
+        view.children.append(main)
     }
 
-    func show(_ state: State) {
-        method.text = state.text.method
-        versions.text = state.text.versions
-        status.text = state.text.status ?? ""
-        status.visibility = state.text.status == nil ? .collapsed : .visible
-        status.foreground = (state.text.isWarning ? ComposerParts.orange : WindowsTheme.secondaryText).brush
-        newer.visibility = state.newer == nil ? .collapsed : .visible
-        if let install = state.newer {
-            newerWords.text = CLIUpdateRowPresentation.newerInstallText(install, harness: harness)
-            try? AutomationProperties.setName(useButton, L10n.format("Use %1$@ %2$@", harness.displayName, install.version))
+    func show(_ state: State, isEditable: Bool) {
+        method.text = state.method
+        versions.text = state.versions
+        status.text = state.status ?? ""
+        status.visibility = state.status == nil ? .collapsed : .visible
+        status.foreground = (state.isWarning ? ComposerParts.orange : WindowsTheme.secondaryText).brush
+        newer.visibility = state.newerWords == nil ? .collapsed : .visible
+        if let words = state.newerWords {
+            newerWords.text = words
+            try? AutomationProperties.setName(
+                useButton, L10n.format("Use %1$@ %2$@", harness.displayName, state.newerVersion ?? ""))
         }
-        progress.visibility = state.isWorking ? .visible : .collapsed
-        useButton.isEnabled = !state.isWorking
-        checkButton.isEnabled = !state.isWorking
+        ConnectorSetupParts.show(progress, when: state.isWorking)
+        useButton.isEnabled = !state.isWorking && isEditable
+        checkButton.isEnabled = !state.isWorking && isEditable
     }
 
     private static func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
-        let button = ConversationStyle.grayButton(title, action: action)
-        button.fontSize = SettingsStyle.detailFontSize
-        button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
-        return button
+        SettingsGroup.button(title, action: action)
     }
 }

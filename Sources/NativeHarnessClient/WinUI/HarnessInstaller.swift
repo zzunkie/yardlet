@@ -9,6 +9,7 @@ import WinUI
 final class HarnessInstaller {
     enum Phase: Equatable {
         case installing
+        case installed
         case failed
     }
 
@@ -16,9 +17,26 @@ final class HarnessInstaller {
     @ObservationIgnored private let model: AppModel
     @ObservationIgnored private let log: QAEventLog
 
-    init(model: AppModel, log: QAEventLog) {
+    private static var shared: HarnessInstaller?
+
+    static func shared(model: AppModel, log: QAEventLog) -> HarnessInstaller {
+        if let shared, shared.model === model { return shared }
+        let made = HarnessInstaller(model: model, log: log)
+        shared = made
+        return made
+    }
+
+    private init(model: AppModel, log: QAEventLog) {
         self.model = model
         self.log = log
+#if DEBUG
+        guard QABackground.isOn, let name = ProcessInfo.processInfo.environment["YARDLET_INSTALLED_QA"] else { return }
+        phases[HarnessKind(rawValue: name)] = .installed
+#endif
+    }
+
+    static func offersSignIn(_ phase: Phase?, _ snapshot: HarnessAccountSnapshot?) -> Bool {
+        phase == .installed && snapshot?.state != .signedIn && snapshot?.canLogin != false
     }
 
     func install(_ option: CLIInstallOption) {
@@ -33,6 +51,7 @@ final class HarnessInstaller {
             guard isInstalled else { return }
             await model.connections.check(defaultsOf: [harness], savedOf: [harness], policy: .restart,
                                           runtimeSelections: model.runtimeSelections)
+            phases[harness] = .installed
         }
     }
 
@@ -41,7 +60,7 @@ final class HarnessInstaller {
         do {
             console = try WindowsInstallConsole.open(option)
         } catch {
-            log.write("install window failed: \(error.localizedDescription)")
+            log.write("install window failed: \(QAEventLog.masked(error))")
             return false
         }
         while !console.hasEnded { try? await Task.sleep(for: .seconds(1)) }
@@ -54,11 +73,17 @@ final class HarnessInstaller {
 
 @MainActor
 enum HarnessInstallDialog {
-    private static let width: Double = 440
+    private static let width: Double = 476
 
     static func show(_ descriptor: HarnessDescriptor, options: [CLIInstallOption], in owner: FrameworkElement,
                      install: @escaping @MainActor (CLIInstallOption) -> Void) {
-        let dialog = AccountDialogs.dialog(title: L10n.format("Install %@", descriptor.displayName), in: owner)
+        let title = L10n.format("Install %@", descriptor.displayName)
+        let dialog = AccountDialogs.dialog(title: title, in: owner)
+        let heading = TextBlock()
+        heading.text = title
+        heading.verticalAlignment = .center
+        dialog.title = ConversationStyle.row([HarnessIcon.tile(for: descriptor.id, size: 32), heading], spacing: 12)
+        try? AutomationProperties.setName(dialog, title)
         let content = StackPanel()
         content.spacing = 14
         content.width = width
@@ -90,18 +115,13 @@ enum HarnessInstallDialog {
 
     private static func choices(_ options: [CLIInstallOption],
                                 choose: @escaping @MainActor (CLIInstallOption) -> Void) -> StackPanel {
-        let panel = StackPanel()
-        panel.children.append(SettingsGroup.text(L10n.string("Install with")))
-        let buttons = options.enumerated().map { index, option in
-            let button = RadioButton()
-            button.content = option.title
-            button.groupName = "harness-install"
-            button.isChecked = index == 0
-            button.checked.addHandler { _, _ in choose(option) }
-            return button
+        let label = SettingsGroup.text(L10n.string("Install with"))
+        label.verticalAlignment = .center
+        let tools = ChoiceSegments.make(named: L10n.string("Install with"), options: options.map { ($0.id, $0.title) },
+                                        selected: options.first?.id ?? "") { id in
+            if let option = options.first(where: { $0.id == id }) { choose(option) }
         }
-        panel.children.append(ConversationStyle.row(buttons, spacing: 16))
-        return panel
+        return ConversationStyle.row([label, tools], spacing: 12)
     }
 
     private static func commandBox(_ option: CLIInstallOption) -> (box: Border, command: TextBlock) {

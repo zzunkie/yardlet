@@ -1,5 +1,6 @@
 import Foundation
 import XCTest
+import YardletRemote
 @testable import NativeHarnessClient
 
 @MainActor
@@ -40,6 +41,14 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(subtitles, [L10n.string("Chats"), "yardlet"])
     }
 
+    func testAFoundTaskKeepsItsProject() {
+        let group = WorkspaceGroup(workspaceURL: folder, sessions: [session("Find me", minutesAgo: 5), session("Other", minutesAgo: 6)],
+                                   project: Project(name: "Site", primaryRoot: folder))
+        let found = TaskNavigationProjection.filteredGroups(in: [group], query: "find")
+        XCTAssertEqual(found.first?.sessions.map(\.title), ["Find me"])
+        XCTAssertEqual(found.first?.project, group.project)
+    }
+
     func testASubtaskHasNoSecondLine() throws {
         let top = session("Top", minutesAgo: 5), nested = session("Nested", minutesAgo: 6, parent: top.id)
         let rows = try XCTUnwrap(drawing([top, nested]).groups?.first?.rows)
@@ -47,6 +56,99 @@ final class WindowsSidebarTests: XCTestCase {
         guard case let .task(id, state) = rows[1] else { return XCTFail("no task") }
         XCTAssertEqual(id, nested.id)
         XCTAssertNil(state.subtitle)
+    }
+
+    func testATaskWithNestedOnesSaysWhetherTheyAreFolded() {
+        let top = session("Top", minutesAgo: 5), nested = session("Nested", minutesAgo: 6, parent: top.id)
+        let groups = [WorkspaceGroup(workspaceURL: folder, sessions: [top, nested, session("Alone", minutesAgo: 7)])]
+        let folds = SidebarDisclosureStore(defaults: nil)
+        func folded() -> [String: Bool?] {
+            let layout = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, chats: [], splits: [],
+                                                  isFiltering: false, disclosure: folds.disclosure)
+            let rows = SidebarTaskBody.drawing(layout, details: [:], shellBusy: [], folds: folds, groups: groups)
+                .projects.flatMap(\.rows)
+            return rows.reduce(into: [:]) { found, row in
+                if case let .task(_, state) = row { found[state.title] = .some(state.isFamilyFolded) }
+            }
+        }
+        XCTAssertEqual(folded(), ["Top": false, "Nested": nil, "Alone": nil])
+        folds.toggle(SidebarProjection.familyKey(for: top.id))
+        XCTAssertEqual(folded(), ["Top": true, "Alone": nil])
+        XCTAssertEqual(SidebarFamilyCaret.title(isFolded: true), L10n.string("Show nested sessions"))
+        XCTAssertEqual(SidebarFamilyCaret.title(isFolded: false), L10n.string("Hide nested sessions"))
+    }
+
+    func testTheSidebarGivesWayInANarrowWindow() {
+        XCTAssertEqual(DesktopSidebarWidth.fitting(400, windowWidth: 1200), 400)
+        XCTAssertEqual(DesktopSidebarWidth.fitting(520, windowWidth: 760), 439)
+        XCTAssertEqual(DesktopSidebarWidth.fitting(400, windowWidth: 507), 240, "it is never narrower than its least width")
+        XCTAssertEqual(DesktopSidebarWidth.fitting(400, windowWidth: 0), 400, "the window has no size yet")
+        XCTAssertEqual(DesktopSidebarWidth.fitting(900, windowWidth: 4000), 520)
+    }
+
+    func testAHostSaysUnderItsNameWhyItIsNotConnected() {
+        func note(_ connection: DesktopHostConnectionState, autoConnect: Bool = true) -> String? {
+            MultiHostSidebarProjection.Section(
+                host: .remote("studio"), name: "Studio", os: .mac, connection: connection, autoConnect: autoConnect,
+                isCollapsed: true, unreadCount: 0, attentionCount: 0, canStartTasks: true, hasHostSettings: true,
+                layout: .init(), sessions: []).connectionNote
+        }
+        XCTAssertNil(note(.connected, autoConnect: false))
+        XCTAssertEqual(note(.reconnecting), L10n.string("Reconnecting…"))
+        XCTAssertEqual(note(.offline), L10n.string("Offline"))
+        XCTAssertEqual(note(.offline, autoConnect: false), L10n.string("Offline · Auto-connect off"))
+    }
+
+    func testASearchKeepsTheProjectsOfOtherComputersWithTheirHits() {
+        func task(_ id: String, _ title: String, project: String? = nil) -> RemoteTask {
+            RemoteTask(id: id, title: title, harness: "codex", harnessName: "Codex", projectId: project, attention: .idle,
+                       unread: false, pinned: false, lastActivityAt: 1_800_000_000_000)
+        }
+        let mirror = RemoteSidebarMirror(
+            hostID: "studio", projects: [RemoteProject(id: "app", name: "App", kind: .project)],
+            tasks: [task("a", "Fix login", project: "app"), task("b", "Release notes", project: "app"), task("c", "Login words")])
+        let remote = MultiHostSidebarProjection.RemoteHost(
+            id: "studio", name: "Studio", connection: .connected, capabilities: DesktopHostCapabilities(canStartTasks: true),
+            sidebar: mirror)
+        func rows(_ query: String?) -> [String] {
+            MultiHostSidebarProjection.section(for: remote, collapsed: [:], matching: query).layout.rows.map(\.title).sorted()
+        }
+        XCTAssertEqual(rows(nil), ["Fix login", "Login words", "Release notes"])
+        XCTAssertEqual(rows("login"), ["Fix login", "Login words"])
+        XCTAssertEqual(rows("nothing"), [])
+    }
+
+    func testASearchedProjectKeepsItsNameAndAllItsTasks() throws {
+        let sessions = [session("Fix login", minutesAgo: 1), session("Release notes", minutesAgo: 2)]
+        let website = Project(name: "Website", primaryRoot: folder)
+        let all = [WorkspaceGroup(workspaceURL: folder, sessions: sessions, project: website)]
+        let layout = SidebarProjection.layout(visibleGroups: TaskNavigationProjection.filteredGroups(in: all, query: "login"),
+                                              allGroups: all, splits: [], isFiltering: true)
+        for drawn in [SidebarTaskBody.drawing(layout, details: [:], shellBusy: [], groups: all),
+                      SidebarTaskBody.drawing(layout, details: [:], shellBusy: [], hostGroups: all)] {
+            let project = try XCTUnwrap(drawn.projects.first)
+            XCTAssertEqual(project.rows.count, 1)
+            XCTAssertEqual(project.group.displayName, "Website")
+            XCTAssertEqual(project.group.sessions.map(\.id), sessions.map(\.id))
+        }
+    }
+
+    func testTheProjectsTitleGivesWayToChatsAndPinnedTasks() {
+        var pinned = session("Pinned", minutesAgo: 1)
+        pinned.isPinned = true
+        func lists(_ sessions: [SessionRecord], chats: [SessionRecord] = [], filtering: Bool = false) -> Bool {
+            let groups = sessions.isEmpty ? [] : [WorkspaceGroup(workspaceURL: folder, sessions: sessions)]
+            let layout = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, chats: chats, splits: [],
+                                                  isFiltering: filtering)
+            return SidebarTaskBody.listsProjects(SidebarTaskBody.drawing(layout, details: [:], shellBusy: [], groups: groups),
+                                                 filtering: filtering)
+        }
+        XCTAssertTrue(lists([]), "an empty sidebar offers to add a project")
+        XCTAssertFalse(lists([], filtering: true))
+        XCTAssertFalse(lists([], chats: [session("Question", minutesAgo: 1)]))
+        XCTAssertFalse(lists([], chats: [pinned]))
+        XCTAssertTrue(lists([session("Task", minutesAgo: 1)], chats: [pinned]))
+        XCTAssertTrue(lists([session("Task", minutesAgo: 1)], filtering: true))
     }
 
     func testTheActivityListNamesTheTaskAndItsPlace() throws {
@@ -61,6 +163,72 @@ final class WindowsSidebarTests: XCTestCase {
         XCTAssertEqual(drawing.rows.first?.state.title, "Read me")
         XCTAssertEqual(drawing.rows.first?.state.subtitle, "yardlet")
         XCTAssertEqual(drawing.rows.first?.state.isUnread, true)
+    }
+
+    func testAProjectHeaderCountsAllItsTasksAndNamesItsFolders() throws {
+        let running = session("Build", minutesAgo: 1, status: .running), old = session("Old", minutesAgo: 90)
+        let all = [WorkspaceGroup(workspaceURL: folder, sessions: [running, old])]
+        let layout = SidebarProjection.layout(
+            visibleGroups: [WorkspaceGroup(workspaceURL: folder, sessions: [running])], allGroups: all, chats: [],
+            splits: [], isFiltering: true)
+        let project = try XCTUnwrap(SidebarTaskBody.drawing(layout, details: [:], shellBusy: [], groups: all).projects.first)
+        let summary = L10n.format("%lld tasks · %lld active", 2, 1)
+        XCTAssertEqual(project.summary, summary)
+        XCTAssertEqual(project.folders, [folder])
+        XCTAssertNil(SidebarTaskBody.drawing(layout, details: [:], shellBusy: []).projects.first?.summary)
+
+        let mac = URL(filePath: "/Users/you/app", directoryHint: .isDirectory)
+        var state = SidebarProjectSection.State(name: "yardlet", summary: summary, folders: [folder, mac])
+        XCTAssertEqual(state.help(SidebarRowFacts()).split(separator: "\n").map(String.init),
+                       ["yardlet", summary, "C:\\work\\yardlet", "/Users/you/app", L10n.string("Collapse folder")])
+        state.isCollapsed = true
+        state.status = .running
+        XCTAssertEqual(state.spoken(SidebarRowFacts()), [
+            L10n.string("Collapsed"), summary, SidebarTaskStatus.running.accessibilityName,
+        ].joined(separator: ", "))
+    }
+
+    func testARowIsReadOutWithItsHarnessAndWhatItsMarksSay() {
+        var state = SidebarTaskRow.State(title: "Badges", subtitle: "yardlet", mark: .harness(.codex), isUnread: true,
+                                         status: .running, place: SidebarFamilyPlace(depth: 1))
+        XCTAssertEqual(state.spokenName, "Badges, " + HarnessKind.codex.displayName)
+        XCTAssertEqual(state.spokenStatus(SidebarRowFacts(isScheduledRun: true)), [
+            SidebarTaskStatus.running.accessibilityName, SidebarTaskStatus.unread.accessibilityName, "yardlet",
+            L10n.string("Nested session"), L10n.string("Scheduled task"),
+        ].joined(separator: ", "))
+        state = SidebarTaskRow.State(title: "Badges", mark: .harness(.codex), isUnread: true, status: .unread)
+        XCTAssertEqual(state.spokenStatus(SidebarRowFacts()), SidebarTaskStatus.unread.accessibilityName)
+        state = SidebarTaskRow.State(title: "Two", mark: .split(isVertical: false), isUnread: false,
+                                     members: [.init(id: UUID(), title: "One", help: ""), .init(id: UUID(), title: "Two", help: "")])
+        XCTAssertEqual(state.spokenName, L10n.format("Split view: %@", "One, Two"))
+        XCTAssertEqual(state.spokenStatus(SidebarRowFacts()), "")
+    }
+
+    func testTheArrowKeysGoThroughEverySectionAndSkipTheSummaries() {
+        let lists = [["task:a"], [], ["task:b", "family:b", "task:c"], ["family:d", "split:e"]]
+        func step(_ list: Int, _ row: Int, _ offset: Int) -> [Int]? {
+            SidebarRowSteps.target(from: .init(list: list, row: row), by: offset, in: lists).map { [$0.list, $0.row] }
+        }
+        XCTAssertEqual(step(0, 0, 1), [2, 0])
+        XCTAssertEqual(step(2, 0, 1), [2, 2])
+        XCTAssertEqual(step(2, 2, 1), [3, 1])
+        XCTAssertEqual(step(3, 1, 1), [0, 0])
+        XCTAssertEqual(step(0, 0, -1), [3, 1])
+        XCTAssertEqual(step(2, 0, -1), [0, 0])
+        XCTAssertEqual(step(2, 1, 1), [2, 2])
+        XCTAssertEqual(step(2, 1, -1), [2, 0])
+        XCTAssertNil(SidebarRowSteps.target(from: .init(list: 0, row: 0), by: 1, in: [["family:a"]]))
+    }
+
+    func testTheListMovesOnlyAsFarAsTheShownTaskNeeds() {
+        func offset(_ top: Double, from offset: Double) -> Double? {
+            SidebarReveal.offset(showing: top, height: 30, in: 300, from: offset)
+        }
+        XCTAssertNil(offset(100, from: 0))
+        XCTAssertNil(offset(270, from: 0))
+        XCTAssertEqual(offset(500, from: 0), 234)
+        XCTAssertEqual(offset(100, from: 400), 96)
+        XCTAssertEqual(offset(2, from: 400), 0)
     }
 
     func testTheGroupingIsKept() throws {

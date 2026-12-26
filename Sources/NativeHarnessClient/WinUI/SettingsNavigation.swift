@@ -15,28 +15,36 @@ enum SettingsStyle {
     static let iconSize: Double = 13
     static let iconWidth: Double = 18
     static let iconSpacing: Double = 8
+    static let accountRowHeight: Double = 46
+    static let accountRowInset: Double = 4
+    static let accountMarkSize: Double = 26
+    static let accountMarkWidth: Double = 30
     static let controlFontSize: Double = 13
     static let detailFontSize: Double = 12
     static let titleFontSize: Double = 18
     static let titleHeight: Double = 24
     static let headerSpacing: Double = 16
+    static let controlSpacing: Double = 36
     static let groupSpacing: Double = 24
     static let groupTitleSpacing: Double = 8
     static let pageInset: Double = 20
     static let searchHeight: Double = 28
+    static let headControlHeight: Double = 30
     static let searchCornerRadius: Double = 6
 
     static func glyph(_ section: SettingsSection) -> String {
         switch section {
-        case .appearance: "\u{E790}"
+        case .yardletAccount: "\u{EA8C}"
+        case .appearance: "\u{E793}"
         case .keyboardShortcuts: "\u{E765}"
         case .notifications: "\u{EA8F}"
-        case .accounts: "\u{E77B}"
+        case .accounts: "\u{E716}"
         case .harnesses: "\u{E81E}"
         case .cliUpdates: "\u{E895}"
-        case .usage: "\u{E9D9}"
+        case .usage: "\u{E9D2}"
         case .connectors: "\u{E71B}"
-        case .instructions: "\u{E8A5}"
+        case .browser: "\u{E774}"
+        case .instructions: "\u{E8E4}"
         case .remote: "\u{E703}"
         default: "\u{E713}"
         }
@@ -47,12 +55,13 @@ enum SettingsStyle {
 final class SettingsNavigation {
     let view = Border()
     var onOpen: (SettingsDestination) -> Void = { _ in }
-    private let sections: [SettingsSection]
+    private var sections: [SettingsSection]
     private let items: @MainActor () -> [SettingsSearchItem]
     private let search = TextBox()
     private let scroller = ScrollViewer()
     private let sectionPanel = StackPanel()
     private let resultPanel = StackPanel()
+    private let accountWords = SidebarStyle.label("", size: SettingsStyle.detailFontSize)
     private let noResults = SettingsGroup.text(L10n.string("No matching settings"))
     private let results = SidebarList()
     private var lists: [SidebarList] = []
@@ -68,6 +77,7 @@ final class SettingsNavigation {
         self.sections = sections
         self.section = section
         self.items = items
+        view.background = WindowsTheme.innerRail.brush
         view.borderBrush = WindowsTheme.separator.brush
         view.borderThickness = Thickness(left: 0, top: 0, right: 1, bottom: 0)
         let column = Grid()
@@ -88,6 +98,12 @@ final class SettingsNavigation {
         try? Grid.setRow(field, 1)
         column.children.append(field)
 
+        sectionPanel.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .down || args.key == .up else { return }
+            args.handled = true
+            self.moveSection(by: args.key == .down ? 1 : -1)
+            _ = try? self.rows[self.section]?.focus(.keyboard)
+        }
         makeSections()
         makeResults()
         let content = StackPanel()
@@ -106,6 +122,21 @@ final class SettingsNavigation {
         for list in lists { list.choose(list.keys.contains(section.rawValue) ? section.rawValue : nil) }
     }
 
+    func offer(_ sections: [SettingsSection]) {
+        guard sections != self.sections else { return }
+        self.sections = sections
+        sectionPanel.children.clear()
+        lists = []
+        rows = [:]
+        makeSections()
+        choose(section)
+    }
+
+    func showAccount(_ words: String) {
+        accountWords.text = words
+        if let row = rows[.yardletAccount] { try? AutomationProperties.setItemStatus(row, words) }
+    }
+
     func focusSearch() {
         try? view.updateLayout()
         _ = try? search.focus(.programmatic)
@@ -113,23 +144,15 @@ final class SettingsNavigation {
     }
 
     private func makeSearch() -> Grid {
-        let row = Grid()
+        let row = SearchRow.style(search, words: L10n.string("Search"), height: SettingsStyle.searchHeight,
+                                  cornerRadius: SettingsStyle.searchCornerRadius)
         row.margin = Thickness(left: SettingsStyle.listInset, top: SettingsStyle.listInset,
                                right: SettingsStyle.listInset, bottom: 0)
-        search.placeholderText = L10n.string("Search")
         try? AutomationProperties.setName(search, L10n.string("Search settings"))
-        search.fontSize = SettingsStyle.controlFontSize
-        search.minHeight = SettingsStyle.searchHeight
-        search.padding = Thickness(left: SettingsStyle.listRowInset + SettingsStyle.iconWidth, top: 4, right: 6, bottom: 4)
-        SidebarStyle.styleSearch(search, cornerRadius: SettingsStyle.searchCornerRadius, fill: WindowsTheme.input)
-        search.textChanged.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            let words = self.search.text.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard words != self.query else { return }
-            self.look(for: words)
-        }
+        search.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         search.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
+            self.typed()
             switch args.key {
             case .down: self.query.isEmpty ? self.moveSection(by: 1) : self.moveResult(by: 1)
             case .up: self.query.isEmpty ? self.moveSection(by: -1) : self.moveResult(by: -1)
@@ -143,18 +166,12 @@ final class SettingsNavigation {
             }
             args.handled = true
         }
-        row.children.append(search)
-        let magnifier = SidebarStyle.glyph("\u{E721}", size: 12, color: WindowsTheme.secondaryText)
-        magnifier.width = SettingsStyle.listRowInset + SettingsStyle.iconWidth
-        magnifier.horizontalAlignment = .left
-        magnifier.verticalAlignment = .center
-        magnifier.isHitTestVisible = false
-        row.children.append(magnifier)
         return row
     }
 
     private func makeSections() {
         sectionPanel.padding = Thickness(left: 0, top: SettingsStyle.listInset, right: 0, bottom: SettingsStyle.listInset)
+        if sections.contains(.yardletAccount) { list([.yardletAccount], named: SettingsSection.yardletAccount.title) }
         for group in SettingsSection.Group.allCases {
             let members = sections.filter { $0.group == group }
             guard !members.isEmpty else { continue }
@@ -163,26 +180,65 @@ final class SettingsNavigation {
                                      right: SettingsStyle.listInset, bottom: 6)
             try? AutomationProperties.setHeadingLevel(title, .level2)
             sectionPanel.children.append(title)
-            let list = SidebarList()
-            try? AutomationProperties.setName(list.view, group.title)
-            list.fill(members.map { member in
-                let item = Self.sectionRow(member)
-                rows[member] = item.view
-                return (key: member.rawValue, item: item)
-            })
-            list.onPick = { [weak self] key in
-                guard let picked = SettingsSection(rawValue: key) else { return }
-                self?.onOpen(SettingsDestination(picked))
-            }
-            lists.append(list)
-            sectionPanel.children.append(list.view)
+            list(members, named: group.title)
         }
-        sectionPanel.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, args.key == .down || args.key == .up else { return }
-            args.handled = true
-            self.moveSection(by: args.key == .down ? 1 : -1)
-            _ = try? self.rows[self.section]?.focus(.keyboard)
+    }
+
+    private func list(_ members: [SettingsSection], named name: String) {
+        let list = SidebarList()
+        try? AutomationProperties.setName(list.view, name)
+        list.fill(members.map { member in
+            let item = member == .yardletAccount ? accountRow() : Self.sectionRow(member)
+            rows[member] = item.view
+            return (key: member.rawValue, item: item)
+        })
+        list.onPick = { [weak self] key in
+            guard let picked = SettingsSection(rawValue: key) else { return }
+            self?.onOpen(SettingsDestination(picked))
         }
+        lists.append(list)
+        sectionPanel.children.append(list.view)
+    }
+
+    private func accountRow() -> SidebarItem {
+        let section = SettingsSection.yardletAccount
+        let grid = Grid()
+        SidebarStyle.least(SettingsStyle.accountRowHeight, of: grid)
+        SidebarStyle.columns(grid, [
+            SidebarStyle.pixels(SettingsStyle.accountRowInset + SettingsStyle.accountMarkWidth + SettingsStyle.iconSpacing),
+            SidebarStyle.star])
+        let item = ListViewItem()
+        let plate = SidebarList.shape(item, around: grid, cornerRadius: SettingsStyle.rowCornerRadius, isOutlined: false)
+        item.margin = Thickness(left: SettingsStyle.listInset, top: 0, right: SettingsStyle.listInset,
+                                bottom: SettingsStyle.listRowSpacing)
+        let mark = Border(), size = SettingsStyle.accountMarkSize
+        mark.width = size
+        mark.height = size
+        mark.cornerRadius = ConversationStyle.corners(size / 2)
+        mark.background = WindowsTheme.secondaryText.brush
+        mark.margin = Thickness(left: SettingsStyle.accountRowInset + (SettingsStyle.accountMarkWidth - size) / 2,
+                                top: 0, right: 0, bottom: 0)
+        mark.horizontalAlignment = .left
+        mark.verticalAlignment = .center
+        let person = SidebarStyle.glyph(SettingsStyle.glyph(section), size: 13, color: WindowsTheme.innerRail)
+        person.horizontalAlignment = .center
+        person.verticalAlignment = .center
+        mark.child = person
+        grid.children.append(mark)
+        let title = SidebarStyle.label(section.title, size: SettingsStyle.controlFontSize, color: WindowsTheme.text)
+        title.fontWeight = UWP.FontWeight(weight: 500)
+        (accountWords.parent as? StackPanel)?.children.clear()
+        let words = StackPanel()
+        words.spacing = 2
+        words.verticalAlignment = .center
+        words.children.append(title)
+        words.children.append(accountWords)
+        try? Grid.setColumn(words, 1)
+        grid.children.append(words)
+        item.content = grid
+        try? AutomationProperties.setName(item, section.title)
+        try? AutomationProperties.setItemStatus(item, accountWords.text)
+        return SidebarItem(view: item, plate: plate)
     }
 
     private func makeResults() {
@@ -199,11 +255,16 @@ final class SettingsNavigation {
         resultPanel.children.append(results.view)
     }
 
+    private func typed() {
+        let words = search.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if words != query { look(for: words) }
+    }
+
     private func look(for words: String) {
         if query.isEmpty { searched = items() }
         query = words
         opened = nil
-        found = SettingsSearch.results(words, in: searched)
+        found = SettingsSearch.listed(words, in: searched)
         results.empty()
         let shown = found.map { (key: $0.id, item: Self.resultRow($0)) }
         resultRows = Dictionary(shown.map { ($0.key, $0.item.view) }, uniquingKeysWith: { first, _ in first })
@@ -290,17 +351,18 @@ final class SettingsNavigation {
 @MainActor
 enum WindowsSettingsSearch {
     static let appVersion = "app_version"
-    static let yardletAccount = "yardlet_account"
     static let connectToMac = "connect_to_mac"
     static let windowsNotifications = "windows_notifications"
+    static let externalAgents = "external_agents_windows"
 
     static let pageItems = SettingsSearch.pageItems + [
         .pageItem(appVersion, in: .general, title: "Check for Updates", keywords: YardletSetting.checkForUpdates.keywords),
-        .pageItem(yardletAccount, in: .remote, title: "Yardlet Account", keywords: SettingsSection.yardletAccount.keywords),
-        .pageItem(connectToMac, in: .remote, title: "Connect to a Mac",
+        .pageItem(connectToMac, in: .remote, title: "Connect to another computer",
                   keywords: "another computer, connection link, paired Macs"),
         .pageItem(windowsNotifications, in: .notifications, title: "Windows notifications",
-                  keywords: "allow notifications, notification permission, Windows Settings")
+                  keywords: "allow notifications, notification permission, Windows Settings"),
+        .pageItem(externalAgents, in: .connectors, title: "Let agents on this PC use Yardlet",
+                  keywords: "external agents, MCP bridge, Claude Desktop, Hermes, OpenClaw, local agent")
     ]
 
     static func items(sections: [SettingsSection], places: Set<String>, context: YardletSettingsContext) -> [SettingsSearchItem] {
@@ -344,14 +406,16 @@ final class SettingsHighlight {
         mark.visibility = .collapsed
     }
 
-    func show(_ element: FrameworkElement, in scroller: ScrollViewer) {
+    func show(_ element: FrameworkElement, in scroller: ScrollViewer?) {
         hide()
         guard element.actualHeight > 0, let transform = try? element.transformToVisual(layer),
               let bounds = try? transform.transformBounds(Rect(x: 0, y: 0, width: Float(element.actualWidth),
                                                                height: Float(element.actualHeight))) else { return }
         let moves = settings.animationsEnabled
         let top = Double(bounds.y), height = Double(bounds.height)
-        _ = try? scroller.changeView(nil, max(0, top - max(0, scroller.viewportHeight - height) / 2), nil, !moves)
+        if let scroller {
+            _ = try? scroller.changeView(nil, max(0, top - max(0, scroller.viewportHeight - height) / 2), nil, !moves)
+        }
         mark.margin = Thickness(left: Double(bounds.x) - Self.overhang, top: top, right: 0, bottom: 0)
         mark.width = Double(bounds.width) + 2 * Self.overhang
         mark.height = height

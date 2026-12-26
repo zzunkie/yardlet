@@ -61,27 +61,12 @@ struct CalendarDayRunsList: View {
         .accessibilityLabel(L10n.string("Runs this day"))
     }
 
-    private enum Line: Identifiable {
-        case past(count: Int)
-        case run(CalendarScheduleSlot, isPast: Bool)
-
-        var id: String {
-            switch self {
-            case .past: "past"
-            case let .run(slot, _): slot.id
-            }
-        }
-    }
-
-    private func lines(now: Date) -> [Line] {
-        let past = slots.prefix { $0.at < now }
-        let toCome = slots.dropFirst(past.count).map { Line.run($0, isPast: false) }
-        guard !past.isEmpty else { return toCome }
-        return [.past(count: past.count)] + (showsPast ? past.map { .run($0, isPast: true) } : []) + toCome
+    private func lines(now: Date) -> [CalendarRunLine] {
+        CalendarRunLine.lines(slots, showsPast: showsPast, now: now)
     }
 
     @ViewBuilder
-    private func row(_ line: Line) -> some View {
+    private func row(_ line: CalendarRunLine) -> some View {
         let isHighlighted = isFocused && highlighted == line.id
         switch line {
         case let .past(count):

@@ -4,7 +4,7 @@ import WinUI
 
 @MainActor
 final class ConversationPieces {
-    private struct Piece {
+    struct Piece {
         let source: any Equatable
         let element: UIElement
         let texts: FindableTexts
@@ -28,7 +28,8 @@ final class ConversationPieces {
     }
 
     func message(_ item: ConversationItem, text: String, isCommentary: Bool, isStreaming: Bool,
-                 harness: HarnessKind, links: ConversationLinks) -> ConversationAgentMessage {
+                 harness: HarnessKind, links: ConversationLinks,
+                 answers: ConversationDisclosureChoices) -> ConversationAgentMessage {
         let id = unused("message:" + item.id)
         let label = ConversationAgentMessage.label(item, isCommentary: isCommentary)
         let message: ConversationAgentMessage
@@ -36,7 +37,8 @@ final class ConversationPieces {
             message = kept
             message.show(text, isStreaming: isStreaming)
         } else {
-            message = ConversationAgentMessage(text, label: label, isStreaming: isStreaming, harness: harness, links: links)
+            message = ConversationAgentMessage(text, id: item.id, label: label, isSummary: item.isSummary,
+                                               isStreaming: isStreaming, harness: harness, links: links, answers: answers)
         }
         used[id] = Piece(source: label, element: message.view, texts: message.texts, message: message)
         return message
@@ -45,6 +47,14 @@ final class ConversationPieces {
     func finishDrawing() {
         kept = used
         used = [:]
+    }
+
+    func left() -> [String: Piece] {
+        kept.filter { used[$0.key] == nil && ($0.key.hasPrefix("item:") || $0.key.hasPrefix("message:")) }
+    }
+
+    func take(_ pieces: [String: Piece]) {
+        kept.merge(pieces) { own, _ in own }
     }
 
     func forget() {
@@ -58,13 +68,26 @@ final class ConversationPieces {
     }
 }
 
+struct ConversationMessageButtons: Equatable {
+    var copiesFullResponse = false
+    var forks = false
+    var restoresFiles = false
+}
+
 @MainActor
 final class ConversationAgentMessage {
     let view = Grid()
     let texts: FindableTexts
-    private let copy: Button
+    var details: String? {
+        get { texts.menu?.details }
+        set { texts.menu?.details = newValue }
+    }
+    private let actions: StackPanel
+    private let time = MessageTimeLabel()
+    private var buttons = ConversationMessageButtons()
     private let markdown: GrowingMarkdown
     private let shown: Shown
+    private var isStreaming: Bool
 
     static func label(_ item: ConversationItem, isCommentary: Bool) -> String {
         var words: [String] = []
@@ -73,35 +96,55 @@ final class ConversationAgentMessage {
         return words.joined(separator: " · ")
     }
 
-    init(_ text: String, label: String, isStreaming: Bool, harness: HarnessKind, links: ConversationLinks) {
+    init(_ text: String, id: String, label: String, isSummary: Bool, isStreaming: Bool, harness: HarnessKind,
+         links: ConversationLinks, answers: ConversationDisclosureChoices) {
         let dialect = TranscriptMarkdownDialect(messagesOf: harness)
         let shown = Shown(text)
         self.shown = shown
+        self.isStreaming = isStreaming
         texts = FindableTexts()
-        markdown = GrowingMarkdown(text, dialect: dialect, texts: texts, links: links)
-        copy = ConversationStyle.copyButton(L10n.string("Copy response")) { dialect.copyText(shown.text) }
-        copy.visibility = isStreaming ? .collapsed : .visible
+        texts.menu = MessageTextMenu(details: nil) { dialect.copyText(shown.text) }
+        markdown = GrowingMarkdown(id: id, choices: answers, dialect: dialect, texts: texts, links: links)
+        markdown.show(text, isStreaming: isStreaming)
+        actions = ConversationStyle.row([ConversationStyle.copyButton(L10n.string("Copy response")) {
+            dialect.copyText(shown.text)
+        }, time.view], spacing: 12)
+        actions.visibility = isStreaming ? .collapsed : .visible
         let body = StackPanel()
         body.spacing = 4
         if !label.isEmpty {
-            body.children.append(ConversationStyle.text(label, size: ConversationStyle.captionSize, tone: .secondary))
+            let words = ConversationStyle.text(label, size: ConversationStyle.captionSize, tone: .secondary)
+            if isSummary {
+                try? ToolTipService.setToolTip(words, L10n.string(
+                    "A summary that came as thinking. Claude's own wording did not come through."))
+            }
+            body.children.append(words)
         }
         body.children.append(markdown.view)
         let stack = StackPanel()
         stack.spacing = 8
         stack.children.append(body)
-        stack.children.append(copy)
+        stack.children.append(actions)
         view.background = ConversationStyle.clear.brush
         view.children.append(stack)
-        ConversationStyle.revealOnHover(copy, in: view)
+        ConversationStyle.revealOnHover(actions, in: view, time: time)
         try? AutomationProperties.setName(view, harness.displayName)
     }
 
     func show(_ text: String, isStreaming: Bool) {
-        copy.visibility = isStreaming ? .collapsed : .visible
-        guard text != shown.text else { return }
+        actions.visibility = isStreaming ? .collapsed : .visible
+        guard text != shown.text || isStreaming != self.isStreaming else { return }
         shown.text = text
-        markdown.show(text)
+        self.isStreaming = isStreaming
+        markdown.show(text, isStreaming: isStreaming)
+    }
+
+    func offer(_ buttons: ConversationMessageButtons, sentAt: Date?, make: (ConversationMessageButtons) -> [UIElement]) {
+        time.show(sentAt)
+        guard buttons != self.buttons else { return }
+        self.buttons = buttons
+        while actions.children.size > 2 { actions.children.removeAt(1) }
+        for button in make(buttons) { actions.children.insertAt(actions.children.size - 1, button) }
     }
 
     private final class Shown {

@@ -8,6 +8,11 @@ enum TerminalKeys {
         var alt = false
     }
 
+    struct Requests: Equatable {
+        var keyReports = false
+        var keyRecords = false
+    }
+
     enum Action: Equatable {
         case send([UInt8])
         case copy, paste, selectAll, attachSelection
@@ -31,11 +36,12 @@ enum TerminalKeys {
         return !press.control && !press.alt && (0x70...0x7B).contains(press.key)
     }
 
-    static func action(for press: Press, hasSelection: Bool, applicationCursor: Bool,
+    static func action(for press: Press, hasSelection: Bool, applicationCursor: Bool, requests: Requests = Requests(),
                        table: WindowsShortcutTable = .standard) -> Action? {
         if table.commands(for: WindowsKeyChord(press), in: .terminal).contains(.attachSelection) { return .attachSelection }
         if press.control, !press.alt, let action = editing(press, hasSelection: hasSelection) { return action }
         if let action = scrolling(press) { return action }
+        if let bytes = exact(press, requests) { return .send(bytes) }
         if let bytes = named(press, applicationCursor: applicationCursor) { return .send(bytes) }
         return typed(press).map { .send($0) }
     }
@@ -65,8 +71,28 @@ enum TerminalKeys {
         }
     }
 
+    private static func modifier(of press: Press) -> Int {
+        1 + (press.shift ? 1 : 0) + (press.alt ? 2 : 0) + (press.control ? 4 : 0)
+    }
+
+    private static func exact(_ press: Press, _ requests: Requests) -> [UInt8]? {
+        let modifier = modifier(of: press)
+        guard modifier > 1 else { return nil }
+        let code: Int? = switch press.key {
+        case 0x0D: 13
+        case 0x08: 127
+        case 0x1B: 27
+        case 0x49 where press.control: 105
+        case 0x4D where press.control: 109
+        default: nil
+        }
+        if requests.keyReports { return code.map { Array("\u{1B}[\($0);\(modifier)u".utf8) } }
+        guard requests.keyRecords, press == Press(key: 0x0D, shift: true) else { return nil }
+        return [1, 0].flatMap { isDown in Array("\u{1B}[13;28;13;\(isDown);16;1_".utf8) }
+    }
+
     private static func named(_ press: Press, applicationCursor: Bool) -> [UInt8]? {
-        let modifier = 1 + (press.shift ? 1 : 0) + (press.alt ? 2 : 0) + (press.control ? 4 : 0)
+        let modifier = modifier(of: press)
         func letter(_ final: String, usesApplicationForm: Bool = true) -> [UInt8] {
             if modifier > 1 { return Array("\u{1B}[1;\(modifier)\(final)".utf8) }
             return Array("\u{1B}\(applicationCursor && usesApplicationForm ? "O" : "[")\(final)".utf8)

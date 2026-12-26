@@ -65,7 +65,7 @@ struct RoutingTaskSummary: Equatable, Sendable {
         return order.compactMap { id in
             guard let lines = grouped[id], let last = lines.last else { return nil }
             let seconds = lines.compactMap { line in line.startedAt.map { Int(line.endedAt.timeIntervalSince($0)) } }
-            let output = lines.compactMap { $0.tokens?.output }
+            let output = lines.compactMap { $0.tokens?.output }.map { min(max(0, $0), 1 << 50) }
             return RoutingTaskSummary(
                 taskID: id, title: titles[id] ?? titles[last.taskID] ?? "", harness: last.harness, model: last.model,
                 effort: last.effort, origin: last.origin, turns: lines.count,

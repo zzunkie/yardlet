@@ -22,7 +22,7 @@ enum WindowsInstallConsole {
         ].joined(separator: "; ")
     }
 
-    private static func quoted(_ words: String) -> String {
-        "'" + words.replacingOccurrences(of: "'", with: "''") + "'"
+    static func quoted(_ words: String) -> String {
+        PowerShellText.literal(words)
     }
 }

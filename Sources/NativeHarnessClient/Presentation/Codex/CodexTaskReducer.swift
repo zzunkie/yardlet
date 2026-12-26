@@ -694,21 +694,21 @@ struct CodexTaskReducer: Sendable {
         for request: CodexServerRequestState,
         in state: inout CodexTaskState
     ) {
-        guard let turnID = request.turnID, let itemID = request.itemID else { return }
-        mutateTurn(turnID, in: &state) { turn in
-            guard let index = turn.items.firstIndex(where: { $0.id == itemID }) else { return }
-            var item = turn.items[index]
-            guard case var .object(raw) = item.raw else { return }
-            raw["status"] = .string("declined")
-            item.raw = .object(raw)
-            item.content = CodexTaskDecoder().item(
-                from: item.raw,
-                fallbackID: item.id,
-                lifecycle: .completed
-            ).content
-            item.lifecycle = .completed
-            turn.items[index] = item
-        }
+        guard let turnID = request.turnID, let itemID = request.itemID,
+              let position = turnIndex(turnID, in: state), let turn = state.thread?.turns[position],
+              let index = turn.items.firstIndex(where: { $0.id == itemID }),
+              case var .object(raw) = turn.items[index].raw else { return }
+        var item = turn.items[index]
+        raw["status"] = .string("declined")
+        item.raw = .object(raw)
+        item.content = CodexTaskDecoder().item(
+            from: item.raw,
+            fallbackID: item.id,
+            lifecycle: .completed
+        ).content
+        item.lifecycle = .completed
+        guard item != turn.items[index] else { return }
+        state.thread?.turns[position].items[index] = item
     }
 
     func reconcileResolvedServerRequestItems(in state: inout CodexTaskState) {
@@ -822,8 +822,8 @@ struct CodexTaskReducer: Sendable {
         }
         if var turns = state.thread?.turns {
             let pageIDs = Set(page.turns.map(\.id))
-            let turnByID = Dictionary(uniqueKeysWithValues: turns.map { ($0.id, $0) })
-            let pageTurns = page.turns.compactMap { turnByID[$0.id] }
+            var turnByID = Dictionary(turns.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let pageTurns = page.turns.compactMap { turnByID.removeValue(forKey: $0.id) }
             turns.removeAll { pageIDs.contains($0.id) }
             state.thread?.turns = prepending ? pageTurns + turns : turns + pageTurns
         }

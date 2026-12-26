@@ -15,6 +15,7 @@ struct ConversationPicture: Equatable, Sendable {
         case let .data(data)?: data
         case let .url(url)? where url.scheme == "data":
             InlineImageInput.image(from: url).flatMap { Data(base64Encoded: $0.base64Data) }
+        case let .url(url)? where url.scheme == TranscriptMemoryImages.scheme: TranscriptMemoryImages.shared.data(for: url)
         default: nil
         }
     }
@@ -26,10 +27,11 @@ struct ConversationPicture: Equatable, Sendable {
 }
 
 extension ConversationTool {
-    var pictures: [ConversationPicture] {
+    func pictures(in workspace: URL?) -> [ConversationPicture] {
         let own = images.map { image in
-            ConversationPicture(key: image.url?.absoluteString ?? "", name: image.name ?? L10n.string("Image"),
-                                source: image.url.map { .url($0) })
+            let url = image.url.flatMap { !$0.isFileURL || TranscriptPictureTarget.isHere($0, workspace: workspace) ? $0 : nil }
+            return ConversationPicture(key: image.url?.absoluteString ?? "", name: image.name ?? L10n.string("Image"),
+                                       source: url.map { .url($0) })
         }
         return own + (mcpResult?.pictures ?? [])
     }
@@ -50,7 +52,7 @@ extension CodexMCPResultProjection {
 }
 
 extension ConversationItem {
-    var toolPictures: [ConversationPicture] {
-        if case let .tool(tool) = kind { tool.pictures } else { [] }
+    func toolPictures(in workspace: URL?) -> [ConversationPicture] {
+        if case let .tool(tool) = kind { tool.pictures(in: workspace) } else { [] }
     }
 }

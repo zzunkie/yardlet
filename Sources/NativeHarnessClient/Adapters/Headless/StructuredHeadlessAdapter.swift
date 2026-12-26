@@ -124,7 +124,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             )
         }
         if let finishing = processes[session.localSessionID], terminalSessionIDs.contains(session.localSessionID) {
-            for _ in 0..<100 where processes[session.localSessionID] === finishing {
+            for _ in 0..<250 where processes[session.localSessionID] === finishing {
                 try await Task.sleep(for: .milliseconds(20))
             }
         }
@@ -147,8 +147,8 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         }
 
         let process = Process()
-        let stdoutPipe = Pipe()
-        let stderrPipe = Pipe()
+        let stdoutPipe = Pipe.childOutput()
+        let stderrPipe = Pipe.childOutput()
         let providerSessionID = handles[session.localSessionID]?.providerSessionID
             ?? session.providerSessionID
         process.executableURL = executableURL
@@ -170,20 +170,14 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             ]
         )
 
-        let chunks = AsyncStream<Data>.makeStream()
-        let stderrChunks = AsyncStream<Data>.makeStream()
-        stdoutPipe.fileHandleForReading.readChunks(into: chunks.continuation)
-        stderrPipe.fileHandleForReading.readChunks(into: stderrChunks.continuation)
-        process.terminationHandler = { [weak self] process in
-            Task { await self?.processDidTerminate(process, for: session.localSessionID) }
-        }
-
-        try NativeProcessTree.run(process, asAgent: true)
+        let exit = try ProcessExit(running: process, asAgent: true)
+        let chunks = stdoutPipe.fileHandleForReading.chunks(until: exit)
+        let stderrChunks = stderrPipe.fileHandleForReading.chunks(until: exit)
         processes[session.localSessionID] = process
         emit(.sessionStatusChanged(.running), for: session.localSessionID)
         readerTasks[session.localSessionID] = Task { [weak self] in
             var buffer = Data()
-            for await chunk in chunks.stream {
+            for await chunk in chunks {
                 buffer.append(chunk)
                 while let newline = buffer.firstIndex(of: 0x0A) {
                     let line = Data(buffer[..<newline])
@@ -194,9 +188,12 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             if !buffer.isEmpty { await self?.accept(buffer, for: session.localSessionID) }
         }
         stderrReaderTasks[session.localSessionID] = Task { [weak self] in
-            for await chunk in stderrChunks.stream {
+            for await chunk in stderrChunks {
                 await self?.appendStderr(chunk, for: session.localSessionID)
             }
+        }
+        exit.whenEnded { [weak self] in
+            Task { await self?.processDidTerminate(process, status: exit.status, for: session.localSessionID) }
         }
     }
 
@@ -393,12 +390,9 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         }
     }
 
-    private func processDidTerminate(_ process: Process, for localSessionID: UUID) async {
-        processes.removeValue(forKey: localSessionID)
-        let readerTask = readerTasks.removeValue(forKey: localSessionID)
-        let stderrReaderTask = stderrReaderTasks.removeValue(forKey: localSessionID)
-        await readerTask?.value
-        await stderrReaderTask?.value
+    private func processDidTerminate(_ process: Process, status: Int32, for localSessionID: UUID) async {
+        await readerTasks[localSessionID]?.value
+        await stderrReaderTasks[localSessionID]?.value
         guard handles[localSessionID] != nil else {
             interruptedSessionIDs.remove(localSessionID)
             terminalSessionIDs.remove(localSessionID)
@@ -406,6 +400,10 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             activitiesBySessionID.removeValue(forKey: localSessionID)
             return
         }
+        guard processes[localSessionID] === process else { return }
+        processes.removeValue(forKey: localSessionID)
+        readerTasks.removeValue(forKey: localSessionID)
+        stderrReaderTasks.removeValue(forKey: localSessionID)
         completeOwnedActivities(for: localSessionID)
         if interruptedSessionIDs.remove(localSessionID) != nil {
             stderrBySessionID.removeValue(forKey: localSessionID)
@@ -416,7 +414,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             decoding: stderrBySessionID.removeValue(forKey: localSessionID) ?? Data(),
             as: UTF8.self
         ).trimmingCharacters(in: .whitespacesAndNewlines)
-        if process.terminationStatus == 0 {
+        if status == 0 {
             guard terminalSessionIDs.remove(localSessionID) == nil else { return }
             emit(
                 .error(
@@ -442,7 +440,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         emit(
             .error(
                 message: detail.isEmpty
-                    ? L10n.format("Harness process exited (%d)", process.terminationStatus)
+                    ? L10n.format("Harness process exited (%d)", status)
                     : detail,
                 recoverable: true
             ),
@@ -505,7 +503,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
     private func createCursorChat(in workspaceURL: URL) async throws -> String {
         await LoginShellPath.ready()
         let process = Process()
-        let pipe = Pipe()
+        let pipe = Pipe.childOutput()
         process.executableURL = executableURL
         process.currentDirectoryURL = workspaceURL.standardizedFileURL
         process.arguments = ["create-chat"]
@@ -520,24 +518,16 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             ]
         )
 
-        let chunks = AsyncStream<Data>.makeStream()
-        let exitStatus = AsyncStream<Int32>.makeStream()
-        process.terminationHandler = { process in
-            exitStatus.continuation.yield(process.terminationStatus)
-            exitStatus.continuation.finish()
-        }
-        try NativeProcessTree.run(process, asAgent: true)
-        pipe.fileHandleForReading.readChunks(into: chunks.continuation)
+        let exit = try ProcessExit(running: process, asAgent: true)
+        let chunks = pipe.fileHandleForReading.chunks(until: exit)
 
         let timeout = cursorChatTimeout
         let creation = await withTaskGroup(of: CursorChatCreation?.self) { group in
             group.addTask {
                 var output = Data()
-                for await chunk in chunks.stream { output.append(chunk) }
-                var status: Int32?
-                for await code in exitStatus.stream { status = code }
-                guard let status else { return nil }
-                return CursorChatCreation.exited(status: status, output: output)
+                for await chunk in chunks { output.append(chunk) }
+                guard await exit.wait(timeout: timeout) else { return nil }
+                return CursorChatCreation.exited(status: exit.status, output: output)
             }
             group.addTask {
                 do { try await Task.sleep(for: timeout) } catch { return nil }
@@ -550,8 +540,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
 
         switch creation {
         case .timedOut:
-            pipe.fileHandleForReading.readabilityHandler = nil
-            if process.isRunning { NativeProcessTree.terminate(process: process) }
+            if !exit.hasEnded { NativeProcessTree.terminate(process: process) }
             throw HarnessAdapterError.invalidProviderEvent(
                 L10n.string("Cursor did not create a chat in time")
             )
@@ -688,8 +677,8 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         _ executableURL: URL, _ arguments: [String], workspaceURL: URL, environment: [String: String] = [:]
     ) throws -> CatalogOutput {
         let process = Process()
-        let outputPipe = Pipe()
-        let errorPipe = Pipe()
+        let outputPipe = Pipe.childOutput()
+        let errorPipe = Pipe.childOutput()
         process.executableURL = executableURL
         process.currentDirectoryURL = workspaceURL.standardizedFileURL
         process.arguments = arguments
@@ -698,8 +687,10 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
         process.standardInput = FileHandle.childNullDevice()
         process.environment = RuntimeProcessEnvironment.values(executableURL: executableURL, overrides: environment)
         let exit = try ProcessExit(running: process, asAgent: true)
-        let outputData = outputPipe.fileHandleForReading.readDataToEndOfFile()
-        let errorData = errorPipe.fileHandleForReading.readDataToEndOfFile()
+        let standardOutput = PipeOutput(reading: outputPipe.fileHandleForReading, until: exit)
+        let standardError = PipeOutput(reading: errorPipe.fileHandleForReading, until: exit)
+        let outputData = standardOutput.wholeBlockingThread()
+        let errorData = standardError.wholeBlockingThread()
         let ended = exit.waitBlockingThread(timeout: .seconds(10))
         let output = String(decoding: outputData, as: UTF8.self)
         let error = String(decoding: errorData, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -707,9 +698,9 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             NativeProcessTree.terminate(process: process)
             throw HarnessAdapterError.processExited(code: -1, message: error.isEmpty ? output : error)
         }
-        guard process.terminationStatus == 0 else {
+        guard exit.status == 0 else {
             throw HarnessAdapterError.processExited(
-                code: process.terminationStatus,
+                code: exit.status,
                 message: error.isEmpty ? output : error
             )
         }

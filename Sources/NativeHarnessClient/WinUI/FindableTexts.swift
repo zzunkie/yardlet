@@ -6,22 +6,38 @@ import WinUI
 final class FindableTexts {
     static let match = ThemeColor(light: .rgba(1, 0.80, 0, 0.42), dark: .rgba(1, 0.84, 0.04, 0.34))
     static let activeMatch = ThemeColor(light: .rgba(1, 0.58, 0, 0.62), dark: .rgba(1, 0.62, 0.04, 0.78))
+    private static let selectedText = SolidColorBrush(UWP.Color(a: 255, r: 255, g: 255, b: 255))
+
+    struct Part {
+        var marker = ""
+        var whole: String?
+        var isShown: (@MainActor () -> Bool)?
+    }
 
     private struct Entry {
         let block: TextBlock
+        let part: Part
         let shown: @MainActor () -> String
         let unfold: (@MainActor () -> Void)?
         let byLine: Bool
+        let here: (@MainActor (Bool) -> Void)?
     }
 
     private var entries: [ConversationFindSegmentKey: Entry] = [:]
+    private var selected: [ConversationFindSegmentKey: NSRange] = [:]
     private var marked: Set<ConversationFindSegmentKey> = []
     private var query: String?
     private var active: ConversationFindLocation?
+    var menu: MessageTextMenu?
+    var openRest: (@MainActor () -> Void)?
 
     func add(_ block: TextBlock, at key: ConversationFindSegmentKey, showing shown: @autoclosure @escaping @MainActor () -> String,
-             byLine: Bool = false, unfold: (@MainActor () -> Void)? = nil) {
-        entries[key] = Entry(block: block, shown: shown, unfold: unfold, byLine: byLine)
+             byLine: Bool = false, links: [ConversationLinks.Placed] = [], actions: [TextMenu.Action] = [],
+             part: Part = Part(), unfold: (@MainActor () -> Void)? = nil, here: (@MainActor (Bool) -> Void)? = nil) {
+        block.tag = ShownText(key, in: self, links: links, actions: actions)
+        if let menu { block.contextFlyout = menu.flyout }
+        entries[key] = Entry(block: block, part: part, shown: shown, unfold: unfold, byLine: byLine, here: here)
+        here?(Self.isHere(key, query: query, active: active))
         marked.remove(key)
         draw(key)
     }
@@ -33,12 +49,39 @@ final class FindableTexts {
         }
     }
 
+    func selectable() -> [ConversationFindSegmentKey] {
+        entries.filter { $0.value.block.isTextSelectionEnabled && $0.value.part.isShown?() != false }
+            .map { ($0.key, $0.key.order) }
+            .sorted { $0.1.lexicographicallyPrecedes($1.1) }
+            .map(\.0)
+    }
+
+    func block(at key: ConversationFindSegmentKey) -> TextBlock? { entries[key]?.block }
+
+    func words(at key: ConversationFindSegmentKey) -> (text: String, marker: String)? {
+        entries[key].map { ($0.part.whole ?? $0.shown(), $0.part.marker) }
+    }
+
+    func select(_ ranges: [ConversationFindSegmentKey: NSRange]) {
+        guard ranges != selected else { return }
+        let changed = Set(ranges.keys).union(selected.keys).filter { ranges[$0] != selected[$0] }
+        selected = ranges
+        for key in changed { draw(key) }
+    }
+
     func mark(_ query: String?, active: ConversationFindLocation?) {
         guard query != self.query || active != self.active else { return }
         let changed = query == self.query ? [self.active?.key, active?.key].compactMap { $0 } : Array(entries.keys)
         self.query = query
         self.active = active
-        for key in Set(changed) { draw(key) }
+        for key in Set(changed) {
+            entries[key]?.here?(Self.isHere(key, query: query, active: active))
+            draw(key)
+        }
+    }
+
+    static func isHere(_ key: ConversationFindSegmentKey, query: String?, active: ConversationFindLocation?) -> Bool {
+        query?.isEmpty == false && active?.key == key
     }
 
     func redraw() {
@@ -46,7 +89,9 @@ final class FindableTexts {
     }
 
     func place(of location: ConversationFindLocation) -> (block: TextBlock, fraction: Double)? {
-        guard let query, let entry = entries[location.key] else { return nil }
+        guard let query else { return nil }
+        if !holds(location, of: query) { openRest?() }
+        guard let entry = entries[location.key] else { return nil }
         if let unfold = entry.unfold {
             unfold()
             draw(location.key)
@@ -58,27 +103,51 @@ final class FindableTexts {
                                                              byLine: entry.byLine))
     }
 
+    private func holds(_ location: ConversationFindLocation, of query: String) -> Bool {
+        guard let entry = entries[location.key] else { return false }
+        return ConversationFindEngine.occurrences(of: query, in: entry.shown()).count > location.occurrence
+    }
+
     private func draw(_ key: ConversationFindSegmentKey) {
         guard let entry = entries[key] else { return }
         if marked.remove(key) != nil { entry.block.textHighlighters?.clear() }
+        markFound(key, in: entry)
+        guard let range = selected[key], let text = words(at: key)?.text else { return }
+        let shown = NSIntersectionRange(range, NSRange(location: 0, length: text.utf16.count))
+        guard shown.length > 0 else { return }
+        marked.insert(key)
+        Self.highlight([shown], in: entry.block, background: entry.block.selectionHighlightColor, foreground: Self.selectedText)
+    }
+
+    private func markFound(_ key: ConversationFindSegmentKey, in entry: Entry) {
         guard let query, !query.isEmpty else { return }
         var others = ConversationFindEngine.occurrences(of: query, in: entry.shown())
         guard !others.isEmpty else { return }
         marked.insert(key)
         if active?.key == key, let occurrence = active?.occurrence, others.indices.contains(occurrence) {
-            Self.highlight([others.remove(at: occurrence)], in: entry.block, color: Self.activeMatch)
+            Self.highlight([others.remove(at: occurrence)], in: entry.block, background: Self.activeMatch.brush)
         }
-        Self.highlight(others, in: entry.block, color: Self.match)
+        Self.highlight(others, in: entry.block, background: Self.match.brush)
     }
 
-    private static func highlight(_ ranges: [NSRange], in block: TextBlock, color: ThemeColor) {
+    private static func highlight(_ ranges: [NSRange], in block: TextBlock, background: SolidColorBrush?,
+                                  foreground: SolidColorBrush = WindowsTheme.text.brush) {
         guard !ranges.isEmpty else { return }
+        block.textHighlighters?.append(highlighter(ranges, background: background, foreground: foreground))
+    }
+
+    static func highlighter(_ ranges: [NSRange], color: ThemeColor) -> TextHighlighter {
+        highlighter(ranges, background: color.brush, foreground: WindowsTheme.text.brush)
+    }
+
+    private static func highlighter(_ ranges: [NSRange], background: SolidColorBrush?,
+                                    foreground: SolidColorBrush) -> TextHighlighter {
         let highlighter = TextHighlighter()
-        highlighter.background = color.brush
-        highlighter.foreground = WindowsTheme.text.brush
+        highlighter.background = background ?? WindowsTheme.accent.brush
+        highlighter.foreground = foreground
         for range in ranges {
             highlighter.ranges.append(TextRange(startIndex: Int32(range.location), length: Int32(range.length)))
         }
-        block.textHighlighters?.append(highlighter)
+        return highlighter
     }
 }

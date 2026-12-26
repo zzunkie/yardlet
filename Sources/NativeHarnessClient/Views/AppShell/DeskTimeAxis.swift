@@ -20,32 +20,26 @@ struct DeskTimeAxis: View, @MainActor Equatable {
             && lhs.highlighted == rhs.highlighted
     }
 
-    static let hours = 9...23
-    static let minimumHourHeight: CGFloat = 44
-    static let fewestHours = 6
-    static let labelWidth: CGFloat = 38
-    private static let inset: CGFloat = 8
-
     var body: some View {
 #if DEBUG
         let _ = ViewBodyCensus.note(.deskAxis)
 #endif
-        let calendar = Calendar.current
-        let hours = shownHours(calendar: calendar)
-        let opening = openedOn ?? min(max(hours.lowerBound, Int(hour(of: minute, calendar: calendar)) - 1), hours.upperBound - 1)
+        let layout = DeskAxisLayout(items, day: day)
+        let hours = layout.hours
+        let opening = openedOn ?? layout.opening(at: minute)
         let rest = hours.upperBound - opening
         GeometryReader { geometry in
-            let hourHeight = Self.hourHeight(column: geometry.size.height, rest: rest)
+            let hourHeight = DeskAxisLayout.hourHeight(column: geometry.size.height, rest: rest)
             ScrollViewReader { proxy in
                 ScrollView(.vertical) {
                     VStack(spacing: 0) {
                         ForEach(hours.lowerBound..<hours.upperBound, id: \.self) { hour in
                             Color.clear.frame(height: hourHeight).id(hour)
                         }
-                        Color.clear.frame(height: max(Self.inset, geometry.size.height - CGFloat(rest) * hourHeight))
+                        Color.clear.frame(height: max(DeskAxisLayout.inset, geometry.size.height - CGFloat(rest) * hourHeight))
                     }
                     .overlay(alignment: .topLeading) {
-                        canvas(hours: hours, hourHeight: hourHeight, width: geometry.size.width, calendar: calendar)
+                        canvas(layout, hourHeight: hourHeight, width: geometry.size.width)
                     }
                 }
                 .scrollIndicators(.never)
@@ -53,7 +47,7 @@ struct DeskTimeAxis: View, @MainActor Equatable {
                     if old.column != new.column {
                         scroll(proxy, to: topHour ?? opening)
                     } else if pendingScrolls == 0 {
-                        let hourHeight = Self.hourHeight(column: new.column, rest: rest)
+                        let hourHeight = DeskAxisLayout.hourHeight(column: new.column, rest: rest)
                         topHour = hours.lowerBound + Int((new.offset / hourHeight).rounded())
                     }
                 }
@@ -77,24 +71,15 @@ struct DeskTimeAxis: View, @MainActor Equatable {
         }
     }
 
-    static func hourHeight(column: CGFloat, rest: Int) -> CGFloat {
-        max(minimumHourHeight, ((column - inset) / CGFloat(max(rest, fewestHours))).rounded(.down))
-    }
-
-    private func canvas(hours: ClosedRange<Int>, hourHeight: CGFloat, width: CGFloat, calendar: Calendar) -> some View {
-        let y = { (date: Date) -> CGFloat in
-            Self.inset + CGFloat(hour(of: date, calendar: calendar) - Double(hours.lowerBound)) * hourHeight
-        }
-        let placements = CalendarDayLayout.place(items.map { (key: $0.id, start: $0.start, end: $0.end) },
-                                                 minimumLength: CalendarScheduleSlot.drawnLength)
-        let blocksWidth = width - Self.labelWidth - 2
+    private func canvas(_ layout: DeskAxisLayout, hourHeight: CGFloat, width: CGFloat) -> some View {
+        let hours = layout.hours, labelWidth = DeskAxisLayout.labelWidth
         return ZStack(alignment: .topLeading) {
             ForEach(Array(hours), id: \.self) { hour in
-                let lineY = Self.inset + CGFloat(hour - hours.lowerBound) * hourHeight
+                let lineY = layout.line(at: hour, hourHeight: hourHeight)
                 Rectangle()
                     .fill(ParityTheme.separator)
-                    .frame(width: max(0, width - Self.labelWidth), height: 1)
-                    .offset(x: Self.labelWidth, y: lineY)
+                    .frame(width: max(0, width - labelWidth), height: 1)
+                    .offset(x: labelWidth, y: lineY)
                 if hour < hours.upperBound {
                     Text(String(format: "%02d:00", hour))
                         .font(.system(size: 11 * scale).monospacedDigit())
@@ -104,26 +89,23 @@ struct DeskTimeAxis: View, @MainActor Equatable {
                 }
             }
             ForEach(items) { item in
-                let placement = placements[item.id] ?? .init(column: 0, columns: 1)
-                let columnWidth = blocksWidth / CGFloat(max(1, placement.columns))
-                let top = y(max(item.start, day.start))
-                let height = max(18, y(min(max(item.end, item.start.addingTimeInterval(CalendarScheduleSlot.drawnLength)), day.end)) - top - 2)
-                block(item, height: height)
-                    .frame(width: max(0, columnWidth - 2), height: height)
-                    .offset(x: Self.labelWidth + 2 + CGFloat(placement.column) * columnWidth, y: top + 1)
+                let frame = layout.frame(of: item, width: width, hourHeight: hourHeight)
+                block(item, height: frame.height)
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
             }
             if day.contains(minute) {
-                let nowY = y(minute)
+                let nowY = layout.offset(of: minute, hourHeight: hourHeight)
                 HStack(spacing: 0) {
                     Circle().fill(Color.red).frame(width: 7, height: 7)
-                    Rectangle().fill(Color.red).frame(width: max(0, width - Self.labelWidth), height: 1.5)
+                    Rectangle().fill(Color.red).frame(width: max(0, width - labelWidth), height: 1.5)
                 }
-                .offset(x: Self.labelWidth - 5, y: nowY - 3.5)
+                .offset(x: labelWidth - 5, y: nowY - 3.5)
                 .accessibilityElement()
                 .accessibilityLabel(L10n.format("Time axis now %@", DeskDay.time(minute)))
             }
         }
-        .frame(width: width, height: Self.inset + hourHeight * CGFloat(hours.count - 1), alignment: .topLeading)
+        .frame(width: width, height: layout.length(hourHeight: hourHeight), alignment: .topLeading)
     }
 
     @ViewBuilder
@@ -229,22 +211,6 @@ struct DeskTimeAxis: View, @MainActor Equatable {
         if highlighted == item.id {
             RoundedRectangle(cornerRadius: 4).strokeBorder(ParityTheme.accent, lineWidth: 2)
         }
-    }
-
-    private func shownHours(calendar: Calendar) -> ClosedRange<Int> {
-        var first = Self.hours.lowerBound, last = Self.hours.upperBound
-        for item in items {
-            first = min(first, Int(hour(of: max(item.start, day.start), calendar: calendar)))
-            last = max(last, Int(hour(of: min(item.end, day.end), calendar: calendar).rounded(.up)))
-        }
-        return min(first, 23)...min(max(last, first + 1), 24)
-    }
-
-    private func hour(of date: Date, calendar: Calendar) -> Double {
-        if date >= day.end { return 24 }
-        if date <= day.start { return 0 }
-        let parts = calendar.dateComponents([.hour, .minute], from: date)
-        return Double(parts.hour ?? 0) + Double(parts.minute ?? 0) / 60
     }
 }
 

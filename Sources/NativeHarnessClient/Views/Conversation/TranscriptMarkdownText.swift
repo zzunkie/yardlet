@@ -351,6 +351,34 @@ private struct TranscriptMarkdownTable: View {
     @State private var isHovering = false
     @State private var showsExpanded = false
     @State private var focusBookmark: WindowFocusBookmark?
+    @State private var measuredWords = MeasuredWords()
+
+    private final class MeasuredWords {
+        private var headers: [TranscriptInlineContent] = []
+        private var rows: [[TranscriptInlineContent]] = []
+        private var scale: CGFloat = 0
+        private var values: [[CGFloat]] = []
+
+        func words(headers: [TranscriptInlineContent], rows: [[TranscriptInlineContent]],
+                   scale: CGFloat) -> [[CGFloat]] {
+            if self.scale == scale, self.headers == headers, self.rows == rows, !values.isEmpty {
+                return values
+            }
+            let columnCount = headers.count
+            let computed = ([headers] + rows).enumerated().map { row, cells in
+                (0..<columnCount).map { column in
+                    let cell: TranscriptInlineContent = cells.indices.contains(column) ? cells[column] : ""
+                    return TranscriptTableLayout.longestWord(in: cell.attributed, size: 13 * scale,
+                                                             weight: row == 0 ? .semibold : .regular)
+                }
+            }
+            self.headers = headers
+            self.rows = rows
+            self.scale = scale
+            values = computed
+            return computed
+        }
+    }
 
     var body: some View {
         if isExpanded {
@@ -461,12 +489,7 @@ private struct TranscriptMarkdownTable: View {
     }
 
     private var longestWords: [[CGFloat]] {
-        ([headers] + rows).enumerated().map { row, cells in
-            (0..<columnCount).map { column in
-                TranscriptTableLayout.longestWord(in: value(in: cells, at: column).attributed, size: 13 * interfaceScale,
-                                                  weight: row == 0 ? .semibold : .regular)
-            }
-        }
+        measuredWords.words(headers: headers, rows: rows, scale: interfaceScale)
     }
 
     private var columnCount: Int {
@@ -495,35 +518,6 @@ private struct TranscriptMarkdownTable: View {
 
     private func value(in row: [TranscriptInlineContent], at index: Int) -> TranscriptInlineContent {
         row.indices.contains(index) ? row[index] : ""
-    }
-}
-
-struct TranscriptRenderWindow: Equatable, Sendable {
-    static let chunkCharacterLimit = 32_000
-    static let chunkLineLimit = 80
-
-    let text: String
-    let hasMore: Bool
-    let isWindowed: Bool
-
-    init(text: String, characterLimit: Int, lineLimit: Int = Self.chunkLineLimit, showsAll: Bool = false) {
-        let boundedLimit = max(1, characterLimit)
-        var end = text.startIndex
-        var characterCount = 0
-        var lineCount = 1
-        while end < text.endIndex, characterCount < boundedLimit {
-            if text[end].isNewline {
-                if lineCount == max(1, lineLimit) { break }
-                lineCount += 1
-            }
-            characterCount += 1
-            text.formIndex(after: &end)
-        }
-        isWindowed = end != text.endIndex
-        hasMore = isWindowed && !showsAll
-        self.text = hasMore
-            ? String(text[..<end]) + "\n\n…"
-            : text
     }
 }
 
@@ -579,36 +573,7 @@ struct TranscriptBlockButton: View {
     }
 }
 
-enum TranscriptTableCopy {
-    static func markdown(headers: [TranscriptInlineContent], rows: [[TranscriptInlineContent]],
-                         alignments: [TranscriptTableAlignment]) -> String {
-        func cell(_ text: TranscriptInlineContent) -> String {
-            text.plainText.replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\n", with: " ")
-        }
-        func line(_ cells: [String]) -> String { "| " + cells.joined(separator: " | ") + " |" }
-        let rule = headers.indices.map { column -> String in
-            switch alignments.indices.contains(column) ? alignments[column] : .leading {
-            case .leading: "---"
-            case .center: ":---:"
-            case .trailing: "---:"
-            }
-        }
-        let body = rows.map { row in line(headers.indices.map { row.indices.contains($0) ? cell(row[$0]) : "" }) }
-        return ([line(headers.map(cell)), line(rule)] + body).joined(separator: "\n")
-    }
-
-    static func html(headers: [TranscriptInlineContent], rows: [[TranscriptInlineContent]]) -> String {
-        func escaped(_ text: TranscriptInlineContent) -> String {
-            text.plainText.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
-                .replacingOccurrences(of: ">", with: "&gt;")
-        }
-        let head = headers.map { "<th>\(escaped($0))</th>" }.joined()
-        let body = rows.map { row in
-            "<tr>" + headers.indices.map { "<td>\(row.indices.contains($0) ? escaped(row[$0]) : "")</td>" }.joined() + "</tr>"
-        }.joined()
-        return "<table><thead><tr>\(head)</tr></thead><tbody>\(body)</tbody></table>"
-    }
-
+extension TranscriptTableCopy {
     @MainActor
     static func copy(headers: [TranscriptInlineContent], rows: [[TranscriptInlineContent]],
                      alignments: [TranscriptTableAlignment], to pasteboard: NSPasteboard = TranscriptClipboard.pasteboard) {

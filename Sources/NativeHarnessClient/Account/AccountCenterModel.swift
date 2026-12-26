@@ -52,12 +52,7 @@ final class AccountCenterModel {
     private func prepareLogin(
         descriptor: HarnessDescriptor, connection: ProviderConnection?, email: String?, executableURL: URL
     ) async -> (command: AccountInteractiveCommand, connection: ProviderConnection?)? {
-        var connection = connection
-        if descriptor.id == .pi, connection?.providerID == nil,
-           let provider = HarnessAccountBroker.piConfiguredProvider(homePath: connection?.homePath) {
-            connection = ProviderConnection(id: connection?.id ?? "pi-configured", name: connection?.name ?? "Pi",
-                harness: .pi, providerID: provider, homePath: connection?.homePath, credentialSelector: nil)
-        }
+        let connection = AccountAddition.connection(signingInTo: nil, for: descriptor.id, connection)
         guard let command = await (connection.map { HarnessAccountBroker(connection: $0) } ?? broker)
             .loginCommand(for: descriptor.id, executableURL: executableURL, email: email) else { return nil }
         return (command, connection)

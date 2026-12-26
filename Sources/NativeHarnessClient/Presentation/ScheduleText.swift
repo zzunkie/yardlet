@@ -41,9 +41,8 @@ enum ScheduleText {
     static func moment(_ date: Date, relativeTo now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> String {
         let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now),
                                            to: calendar.startOfDay(for: date)).day ?? 0
-        let style: ScheduleDateFormatters.Style = if (-1...1).contains(days) {
-            .relativeDay
-        } else if (2...6).contains(days) {
+        if (-1...1).contains(days) { return relativeDay(date, days: days, calendar: calendar) }
+        let style: ScheduleDateFormatters.Style = if (2...6).contains(days) {
             .template("EEE jmm")
         } else if calendar.isDate(date, equalTo: now, toGranularity: .year) {
             .template("MMMd EEE jmm")
@@ -51,6 +50,19 @@ enum ScheduleText {
             .template("yMMMd jmm")
         }
         return ScheduleDateFormatters.shared.formatter(style, calendar: calendar).string(from: date)
+    }
+
+    private static func relativeDay(_ date: Date, days: Int, calendar: Calendar) -> String {
+#if os(Windows)
+        let time = ScheduleDateFormatters.shared.formatter(.time, calendar: calendar).string(from: date)
+        return switch days {
+        case ..<0: L10n.format("Yesterday %@", time)
+        case 0: L10n.format("Today %@", time)
+        default: L10n.format("Tomorrow %@", time)
+        }
+#else
+        return ScheduleDateFormatters.shared.formatter(.relativeDay, calendar: calendar).string(from: date)
+#endif
     }
 
     static func runTitle(_ name: String, at date: Date, calendar: Calendar = .autoupdatingCurrent) -> String {
@@ -137,7 +149,7 @@ enum ScheduleText {
     static func shortMoment(_ date: Date, relativeTo now: Date = Date(), calendar: Calendar = .autoupdatingCurrent) -> String {
         let day = ScheduleListSections.Day(date, now: now, calendar: calendar)
         guard day == .tomorrow else { return time(date, in: day, calendar: calendar) }
-        return ScheduleDateFormatters.shared.formatter(.relativeDay, calendar: calendar).string(from: date)
+        return relativeDay(date, days: 1, calendar: calendar)
     }
 
     static func title(of day: ScheduleListSections.Day) -> String {

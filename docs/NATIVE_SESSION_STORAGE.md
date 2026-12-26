@@ -34,10 +34,14 @@ every read of saved history use the values stored on the task; none of them look
 
 ## Continuing after a task folder is removed
 
-On the Mac, the composer keeps the unsent message when the task folder is missing. If Git can check out the recorded
+On the Mac and on Windows, the composer keeps the unsent message when the task folder is missing. If Git can check out the recorded
 worktree branch at the original path, the banner offers **Recreate worktree** first. For a plain folder or a worktree
 whose branch is gone, **Recreate empty folder** creates the directory inside its existing writable parent. The next
 message resumes the original provider session in that folder. Recovering the directory does not recover deleted files.
+On Windows the directory is made only on a local drive, never inside Windows' own folders or beside the users' folders.
+
+A Claude Code task whose session the Claude app has moved to another folder goes there on its own, without the banner
+("Following the session list" below).
 
 The banner also offers the recorded repository when it exists, a folder picker, and a button to archive this task.
 When Codex confirms it can resume the same thread in the chosen folder, the task keeps its ID, storage scope and account.
@@ -49,7 +53,7 @@ as context. The original task keeps its history and draft.
 **Archive tasks with missing folders** in the command palette checks all listed tasks. The same command in a project's
 sidebar menu checks that project. The confirmation shows the eligible and skipped counts. On approval Yardlet checks
 the candidates again and archives idle tasks whose folders are still missing. It skips folders on disconnected
-volumes. Tasks with active work or schedules stay listed. Archiving this way leaves any surviving part of a
+volumes, on Windows a drive or network share that is not there. Tasks with active work or schedules stay listed. Archiving this way leaves any surviving part of a
 worktree in place.
 
 <picture>
@@ -253,14 +257,15 @@ read nothing in it, whatever mode the files inside have.
   own feature flag enables the pause. A Codex task asks for a prediction after a turn only while it is on screen or was
   within the last three hours. The setting stays the switch for all of it.
 - Per-file drafts in Files are stored in app-owned workspace preferences.
-- **A task whose harness did not start:** a task that came to exist but whose harness did not start (a schedule's run,
-  a child task, a new task) keeps the message it was made with and the reason in its conversation, as a message that
-  could not be sent does, so they are in the read cache after Yardlet opens again. A Codex conversation is drawn from
-  the thread the task's next message starts, which never had that message, so a Codex task also keeps it in its
-  follow-up queue, failed with the reason, as a Codex message that could not be sent waits there. The composer lists a
-  failed message even when another task or a schedule sent it, with Retry and Remove but no Edit; Retry sends it at
-  once to a task with no runtime, so it opens the task's thread.
-- **Why a task lost its runtime, and what ended its turn:** `~/.yardlet/logs/task-coordination.log` (one JSON object a
+- **A task whose harness did not start:** the task keeps the first message and the startup error in the
+  conversation's read cache. Every harness also saves the original draft, including attachments, in the failed
+  follow-up queue. The queue item records the ID of the unsent message so the two stay linked across restarts. Retry
+  starts the harness and sends the draft. On success, the sent message replaces the unsent copy in the transcript;
+  Codex shows the new thread instead. If startup fails again, the message stays visible and queued. Remove takes the
+  unsent message out of both the queue and the conversation. The startup error stays visible without Retry, since the
+  agent has no request to continue. Messages from another task or a schedule also offer Retry and Remove, with no Edit.
+- **Why a task lost its runtime, and what ended its turn:** `~/.yardlet/logs/task-coordination.log`, on Windows
+  `%LOCALAPPDATA%\Yardlet\logs\task-coordination.log` (one JSON object a
   line, 0600, the newest half kept past 512 KiB) gets a line each time Yardlet takes a runtime off a task
   (`AppModel.detachRuntime`): the time, the task's ID, its harness and the reason (`RuntimeDetachReason`: the task was
   removed, its account changed, a context limit, the memory saver, next-message suggestions for a task back on screen, a
@@ -272,7 +277,8 @@ read nothing in it, whatever mode the files inside have.
 
 ## Runtime paths
 
-The Claude app keeps the Claude Code CLI at `claude-code/<version>/<package-hash>/claude.app/Contents/MacOS/claude`.
+The Claude app keeps the Claude Code CLI at `claude-code/<version>/<package-hash>/claude.app/Contents/MacOS/claude`,
+and on Windows at `claude-code\<version>\<package-hash>\claude.exe` under `%APPDATA%\Claude`.
 Discovery and the relocation of a missing runtime use the same helper (`RuntimeRelocation`) to find, in version order,
 the older flat path and completed packages that have a regular `.verified` marker. Incomplete packages, wrong markers and
 linked directories are excluded. The helper knows only the layouts of desktop apps that bundle a runtime (the Claude app
@@ -394,6 +400,8 @@ damaged or replaced file is not swapped for an empty conversation. Ordinary resu
 
 **Retry on a failed turn.** Codex retries capacity and connection errors with an empty continuation and the corresponding
 native trigger. Other retryable failures in Codex and transcript-based tasks send `Try again` in every app language.
+A first message saved after its task failed to start is retried from the failed follow-up queue instead, as described
+above.
 The original provider ID, scope, account, draft and retained history stay, and Yardlet checks the latest turn to reject
 duplicate or late actions.
 
@@ -639,9 +647,12 @@ homes, and stores the provider session ID, the `.native` scope and the account b
   Kimi Code, Grok Build, Hermes or OpenCode account's folder (`KIMI_CODE_HOME`, `GROK_HOME`, `HERMES_HOME`, OpenCode's
   XDG folders) is the environment the list is read in, and the imported task keeps that account's binding with the
   agent's session ID and the `.native` scope. Codex's search is not offered; nothing is copied into Yardlet's folders.
-- **Bulk import (File > Import Conversations from Other Apps…):**
+- **Bulk import (File > Import Conversations from Other Apps…; on Windows the account menu, New task and the command
+  palette, `WinUI/OtherAppImportPane.swift`):**
   - The Claude source is the Claude app's
-    `~/Library/Application Support/Claude/claude-code-sessions/<org>/<account>/local_*.json`. These are undocumented
+    `~/Library/Application Support/Claude/claude-code-sessions/<org>/<account>/local_*.json` (on Windows
+    `%APPDATA%\Claude` or the same folder inside the app's package, whichever changed last apart from
+    `claude_desktop_config.json`, which other programs write too, `OtherAppFolders`). These are undocumented
     files the Claude app owns, so they are only read (4 MiB per file, at most 2,000 files, links excluded), and a
     missing key or a value of another type counts only as that value being absent. Only sessions that are not archived
     and whose `cliSessionId` history is in the chosen Claude account's `projects/<folder name>/<id>.jsonl` show. The
@@ -681,7 +692,7 @@ homes, and stores the provider session ID, the `.native` scope and the account b
   for another app: before Yardlet continues that conversation, it sends the process SIGTERM (the CLI then ends its own
   commands and removes its registration) and ends what is still running a few seconds later. A process whose parent is
   alive, such as one a development build of Yardlet runs at the same time, is not touched and still holds its
-  conversation.
+  conversation. Windows ends such a process with Yardlet itself (a job object), so nothing is left there to end.
 - **Read-only following:** while a detached Claude or Codex task is visible, Yardlet checks the size and modification
   time of the native file (the Claude JSONL, or for Codex the rollout `path` the last `thread/read` reported) every 2
   seconds, and if they changed, reads it again with the same guards as the open path. Only the newest part is reread
@@ -939,6 +950,8 @@ below it, `ClaudeSubagentTranscriptReader.pullRequestLinkScan`).
   not the current one shows its badge and title only. Auto-fix for any of them writes to the task, and the choice stays
   with its pull request when another one becomes current: a new pull request starts with no choice. The question about
   auto-fix is asked for the current one only.
+- `gh` runs in the task's folder, or in the home folder when that one is gone (`LocalGitHubCLI.startFolder`), so a pull
+  request known by its link still updates.
 
 ## A task's parent link
 
@@ -1333,8 +1346,22 @@ the person chose, once; following adds and updates the rest, read-only (`Session
     stays `provider`, and this is not recent activity). Titles the person gave (`manual`), Yardlet's fallback titles
     (`automatic`, `provisional`) and `legacy` stay as they are. For Codex only the thread's `name` is followed (not the
     first request of an unnamed thread).
-  - The provider session ID, storage scope, account binding, project, additional roots, draft, read state, pin and
-    parent link do not change.
+  - The folder changes only for a Claude Code task whose own folder is gone while the Claude app's session is in one
+    that exists (`SessionListFollow.movedFolder`), as when the Claude app moves a session out of its scratch folder. The
+    same task then continues there (`AppModel.moveClaudeTask`), in the project it was in; if that project's folder was
+    the one that is gone, and no project has the new one, the project takes the new folder and keeps its name. It does
+    not take a linked Git worktree, a chat's folder or a folder inside a temporary folder, which may not last. A hidden
+    project keeps its folder, so that later tasks in the new one are not hidden with it, and so does a project whose
+    folder still places another task, by that task's own folder or its worktree's repository. The folder that is gone is
+    never one of the task's additional roots, also when its project keeps it (`SessionRecord.relocateWorkspace`). A task
+    in no project goes to the project that has the new folder, and one moved to Chats stays there, also when the person
+    moves it while this runs. It waits while the task works, or holds unsaved file edits or comments on changes. An
+    attached runtime that is idle is let go first, so the next message starts in the new folder. A task whose folder is
+    there is never moved.
+    `AppModel.refreshTaskFolder` makes the same check when a task with a missing folder is opened, without waiting for
+    the next round.
+  - The provider session ID, storage scope, account binding, draft, read state, pin and parent link do not change, nor
+    the project and additional roots other than by that move.
 - **Archive:** a task the source archived that is listed in Yardlet is archived in Yardlet's index (`archived = 1`,
   `provider_archived = 1`, since the source has it archived; restoring a Codex task unarchives its thread, "Archive and
   unarchive" above). It is skipped (and looked at again the next round) in these cases: running or waiting for
@@ -1357,8 +1384,9 @@ the person chose, once; following adds and updates the rest, read-only (`Session
 - **What it does not touch:** it does not write to Claude app files, Claude Code history, Codex rollouts or threads (no
   `thread/archive`, `thread/unarchive`, `thread/name/set`, `thread/resume`, `thread/read` or `turn/start`, only
   `thread/list`). There is no model turn, runtime attach, credential copy or account change. What changes is Yardlet's
-  index rows (new rows, `updated_at`, provider titles, `archived` and `provider_archived`), the projects that import
-  creates, and the one preference above.
+  index rows (new rows, `updated_at`, provider titles, `archived` and `provider_archived`, and the folder, project and
+  worktree columns of a task that follows its session out of a missing folder), the projects that import creates, the
+  folder of a project that such a task was in, and the one preference above.
 
 ## Cloud sessions
 

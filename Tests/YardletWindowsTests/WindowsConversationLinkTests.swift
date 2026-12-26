@@ -1,13 +1,15 @@
 import Foundation
 import XCTest
 @testable import NativeHarnessClient
+import WinSDK
 
 @MainActor
 final class WindowsConversationLinkTests: XCTestCase {
     private var workspace = URL(filePath: "/")
 
     override func setUp() async throws {
-        workspace = FileManager.default.temporaryDirectory.appending(path: "links-\(UUID())", directoryHint: .isDirectory)
+        workspace = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
+            .appending(path: "links-\(Foundation.UUID())", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: workspace.appending(path: "Sources"), withIntermediateDirectories: true)
         try Data("one\ntwo\nthree\n".utf8).write(to: workspace.appending(path: "Sources/a.swift"))
     }
@@ -37,6 +39,31 @@ final class WindowsConversationLinkTests: XCTestCase {
         XCTAssertEqual(links("`Sources/missing.swift` and `word`"), [])
     }
 
+    func testAMissingFileBelongsToItsFolderHoweverTheFolderIsNamed() throws {
+        var buffer = [WCHAR](repeating: 0, count: 1_024)
+        let count = workspace.nativePath.withCString(encodedAs: UTF16.self) { GetShortPathNameW($0, &buffer, 1_024) }
+        let name = String(decoding: buffer.prefix(Int(min(count, 1_024))), as: UTF16.self)
+        guard name.contains("~") else { throw XCTSkip("This drive keeps no short names.") }
+        let short = URL(filePath: name, directoryHint: .isDirectory)
+        for (folder, other) in [(short, short), (short, workspace), (workspace, short)] {
+            for path in ["Sources/a.swift", "Sources/gone.swift", "Gone/deeper/b.swift"] {
+                let place = try WorkspaceFileLocation.opening(folder.appending(path: path), in: other)
+                XCTAssertEqual(place.relativePath, path)
+            }
+            let beside = folder.deletingLastPathComponent().appending(path: "gone.swift")
+            XCTAssertTrue(try WorkspaceFileLocation.opening(beside, in: other).isOutsideWorkspace)
+        }
+    }
+
+    func testAMissingFileWhoseFolderIsMissingTooKeepsItsPath() throws {
+        let drive = try XCTUnwrap(DiskLook.root(of: workspace.nativePath))
+        let gone = "\(drive)\\yardlet-gone-\(Foundation.UUID())"
+        for path in [gone + "\\deeper\\a.txt", gone + "\\a.txt", gone + ".txt"] {
+            let place = try WorkspaceFileLocation.opening(URL(filePath: path), in: workspace)
+            XCTAssertEqual(place.relativePath, path)
+        }
+    }
+
     func testAFileOnAnotherComputerOrADeviceIsNotLookedAt() {
         for written in ["`\\\\server\\share\\a.txt`", "`//server/share/a.txt`", "`\\\\.\\pipe\\a.b`", "`Sources/NUL.txt`", "`CON.`"] {
             XCTAssertEqual(links(written), [], written)
@@ -46,17 +73,146 @@ final class WindowsConversationLinkTests: XCTestCase {
         }
         XCTAssertTrue(WorkspaceFileLocation.names(aFileHere: "//server/share/work/a.txt",
                                                   from: URL(filePath: "//server/share/work", directoryHint: .isDirectory)))
+        for path in ["//server/share/a.txt", "\\\\server\\share", "\\\\?\\UNC\\server\\share", "\\??\\UNC\\server\\share"] {
+            XCTAssertTrue(PathRules.current.isNetworkOrDevice(path), path)
+        }
+        for path in ["/", "/work/a.txt", "C:\\work", "a\\\\b", ""] {
+            XCTAssertFalse(PathRules.current.isNetworkOrDevice(path), path)
+        }
         XCTAssertThrowsError(try WorkspaceFileLocation.opening(URL(string: "file:////server/share/a.txt")!, in: workspace))
         XCTAssertThrowsError(try WorkspaceFileLocation.opening(URL(string: "file://server/share/a.txt")!, in: workspace))
     }
 
+    func testAFileOnAnotherComputerIsNeitherOpenedNorShown() throws {
+        func menu(_ url: URL, in workspace: URL) -> [[ConversationLinkMenu.Item]] {
+            ConversationLinkMenu.items(for: url, opensLocalFiles: true, places: ConversationLinkPlaces(), workspace: workspace,
+                                       runs: { _ in false })
+        }
+        for written in ["file:////server/share/a.txt", "file://server/share/a.txt", "file:////%3F/UNC/server/share/a.txt",
+                        "file:///%3F%3F/UNC/server/share/a.txt", "//server/share/a.txt"] {
+            XCTAssertEqual(menu(try XCTUnwrap(URL(string: written)), in: workspace), [[.copyPath]], written)
+        }
+        XCTAssertEqual(menu(URL(filePath: "\\\\server\\share\\a.txt"), in: workspace), [[.copyPath]])
+        let whole: [[ConversationLinkMenu.Item]] = [[.open, .openInItsApp, .revealInFinder], [.copyPath]]
+        XCTAssertEqual(menu(workspace.appending(path: "Sources/a.swift"), in: workspace), whole)
+        let share = URL(filePath: "//server/share/work", directoryHint: .isDirectory)
+        XCTAssertEqual(menu(share.appending(path: "a.swift"), in: share), whole)
+    }
+
+    func testAnOutputOnAnotherComputerIsNotListed() {
+        func outputs(_ path: String, in workspace: URL) -> [URL] {
+            let file = SessionRailContent.Output(url: URL(filePath: path), writtenAt: nil)
+            return SessionRailContent.outputs(entries: [], codexChanges: [], generatedFiles: [file], workspaceURL: workspace)
+                .map(\.url)
+        }
+        let share = URL(filePath: "//server/share/work", directoryHint: .isDirectory)
+        XCTAssertEqual(outputs("\\\\server\\share\\a.pdf", in: workspace), [])
+        XCTAssertEqual(outputs("C:\\work\\a.pdf", in: workspace).count, 1)
+        XCTAssertEqual(outputs("//server/share/work/a.pdf", in: share).count, 1)
+    }
+
+    func testAnAgentsPageOnAnotherComputerIsAskedFor() throws {
+        for (address, path) in [
+            "file://server/share/a.html": "//server/share/a.html", "file:////server/share/a.html": "//server/share/a.html",
+            "file:\\\\server\\share\\a.html": "//server/share/a.html",
+            "file:///%5C%5Cserver/share/a.html": "/\\\\server/share/a.html"
+        ] {
+            let found = try XCTUnwrap(BrowserAgentWorkspaceFile.realPath(ofFileAddress: address, lookingIn: [workspace]), address)
+            XCTAssertEqual(found, path, address)
+            XCTAssertFalse(BrowserAgentWorkspaceFile.isInside(found, roots: [workspace]), address)
+        }
+        let file = workspace.appending(path: "Sources/a.swift")
+        for address in [file.absoluteString, file.absoluteString.replacingOccurrences(of: "file:///", with: "file://"),
+                        file.absoluteString.replacingOccurrences(of: "file:///", with: "file://localhost/")] {
+            let found = try XCTUnwrap(BrowserAgentWorkspaceFile.realPath(ofFileAddress: address, lookingIn: [workspace]), address)
+            XCTAssertTrue(BrowserAgentWorkspaceFile.isInside(found, roots: [workspace]), address)
+        }
+        XCTAssertThrowsError(try BrowserAgentWorkspaceFile.resolve("\\\\server\\share\\a.txt", roots: [workspace], mode: .open))
+        XCTAssertThrowsError(try GmailAttachmentFiles.resolve("\\\\server\\share\\a.txt", roots: [workspace]))
+        XCTAssertEqual(GmailAttachmentFiles.describe(["\\\\server\\share\\a.txt"]).map(\.size), [nil])
+    }
+
     func testAFileThatRunsIsNotOpenedInItsApp() {
-        for name in ["a.exe", "a.bat", "a.cmd", "a.vbs", "a.msi"] {
+        for name in ["a.exe", "a.bat", "a.cmd", "a.vbs", "a.msi", "a.py", "a.pyw", "a.sh", "a.jar", "a.docm", "a.xll", "a.application",
+                     "a.diagcab", "a.exe.", "a.exe ", "a.txt.", "a.unknown", "a"] {
             XCTAssertTrue(WindowsFileExplorer.runs(workspace.appending(path: name)), name)
         }
-        for name in ["a.swift", "a.txt", "a.png", "a"] {
+        for name in ["a.swift", "a.txt", "a.PNG", "a.pdf", "a.docx", "a.json", "a.mp4"] {
             XCTAssertFalse(WindowsFileExplorer.runs(workspace.appending(path: name)), name)
         }
+        XCTAssertFalse(WindowsFileExplorer.runs(workspace), "A folder is shown, whatever its name")
+        XCTAssertTrue(PathRules.windows.isAbsolute(WindowsFileExplorer.program), WindowsFileExplorer.program)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: WindowsFileExplorer.program), WindowsFileExplorer.program)
+    }
+
+    func testOpeningANameNeverMeansTheProgramBesideIt() throws {
+        func opened(_ name: String) -> String? {
+            guard let item = WindowsFileExplorer.item(at: workspace.appending(path: name)) else { return nil }
+            defer { ILFree(item) }
+            var path = [WCHAR](repeating: 0, count: Int(MAX_PATH))
+            guard SHGetPathFromIDListW(item, &path) else { return nil }
+            return URL(filePath: String(decoding: path.prefix { $0 != 0 }, as: UTF16.self)).lastPathComponent
+        }
+        try FileManager.default.createDirectory(at: workspace.appending(path: "tool"), withIntermediateDirectories: true)
+        for name in ["tool.exe", "notes", "notes.cmd", "gone.exe"] { try Data().write(to: workspace.appending(path: name)) }
+        XCTAssertEqual(opened("tool"), "tool")
+        XCTAssertEqual(opened("notes"), "notes")
+        XCTAssertNil(opened("gone"))
+    }
+
+    func testAChangedFileOpensAtItsFirstChangedLine() throws {
+        let diff = HarnessActivityDiff(path: "Sources/a.swift", unified: "@@ -1,3 +1,3 @@\n one\n-two\n+2\n three\n")
+        let row = ConversationFileChangeProjection.row(for: diff, phase: .completed, workspaceURL: workspace)
+        let place = try WorkspaceFileLocation.opening(XCTUnwrap(row.location()), in: workspace)
+        XCTAssertEqual(place.relativePath, "Sources/a.swift")
+        XCTAssertEqual(place.line, 2)
+        XCTAssertNotNil(ConversationLinks(openFile: { _ in }).target(try XCTUnwrap(row.location())))
+        XCTAssertNil(ConversationFileChangeProjection.row(for: diff, phase: .completed, workspaceURL: nil).location())
+    }
+
+    @MainActor
+    func testACodexReviewCommentOpensItsFileAtTheLine() throws {
+        func comment(_ file: String, end: String) throws -> CodexReviewComment {
+            try XCTUnwrap(CodexReviewComment(attributes: ["title": "[P1] Check the end", "body": "It can be empty.",
+                                                          "file": file, "start": "12", "end": end]))
+        }
+        let local = ConversationLinks(workspace: workspace, openFile: { _ in })
+        let written = try comment("Sources/a.swift", end: "14")
+        XCTAssertEqual([written.priority, written.title], ["P1", "Check the end"])
+        let link = try XCTUnwrap(CodexAnswerCards.link(to: written, links: local).flatMap(local.target))
+        let place = try WorkspaceFileLocation.opening(link, in: workspace)
+        XCTAssertEqual([place.relativePath, place.line.map(String.init)], ["Sources/a.swift", "12"])
+        let whole = workspace.appending(path: "Sources/b c.swift").nativePath
+        let absolute = try XCTUnwrap(CodexAnswerCards.link(to: comment(whole, end: "12"), links: local).flatMap(local.target))
+        XCTAssertEqual(try WorkspaceFileLocation.opening(absolute, in: workspace).relativePath, "Sources/b c.swift")
+
+        let host = ConversationLinks(openFile: { _ in }, filesAreOnHost: true)
+        for file in ["Sources/b c.swift", "/Users/dana/work/b c.swift", "C:\\work\\b c.swift"] {
+            let link = try XCTUnwrap(CodexAnswerCards.link(to: comment(file, end: "12"), links: host), file)
+            let target = try XCTUnwrap(RemoteFileReference.location(link), file)
+            XCTAssertEqual([target.relativePath, target.line.map(String.init)],
+                           [file.replacingOccurrences(of: "\\", with: "/"), "12"])
+        }
+    }
+
+    func testAFileChipOfASentMessageOpensItsFileAtTheLine() throws {
+        let file = workspace.appending(path: "Sources/a.swift").nativePath
+        let gone = workspace.appending(path: "Sources/b c.png").nativePath
+        var carried = CodexPromptAttachments()
+        carried.files = [.init(label: "a.swift 2-3", path: file, startLine: 2, endLine: 3),
+                         .init(label: "b c.png", path: gone, isImage: true)]
+        carried.comments = [.init(path: "a.swift", lines: "7", body: "Rename this")]
+        carried.uploads = ["notes.txt"]
+        let chips = carried.chips(imagePaths: [])
+        XCTAssertEqual(chips.map(\.kind), [.file, .image, .file, .comments])
+
+        let links = ConversationLinks(workspace: workspace, openFile: { _ in })
+        let targets = chips.map { $0.link.flatMap(links.target) }
+        XCTAssertEqual(targets.map { $0 != nil }, [true, true, false, false])
+        let places = try targets.compactMap { $0 }.map { try WorkspaceFileLocation.opening($0, in: workspace) }
+        XCTAssertEqual(places.map(\.relativePath), ["Sources/a.swift", "Sources/b c.png"])
+        XCTAssertEqual(places.map(\.line), [2, nil])
+        XCTAssertEqual(chips.compactMap { $0.link.flatMap(ConversationLinks(workspace: workspace).target) }, [])
     }
 
     func testWhatALinksMenuOffers() {

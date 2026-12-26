@@ -95,8 +95,9 @@ enum ConversationWorkGrouping {
         return bounds
     }
 
-    static func stretchesWhenFolded(_ turn: ConversationTurn, live: ConversationLiveWork?) -> [ConversationWorkStretch] {
-        let stretches = turn.workStretches
+    static func stretchesWhenFolded(_ turn: ConversationTurn, in part: ConversationFoldedPart? = nil,
+                                    live: ConversationLiveWork?) -> [ConversationWorkStretch] {
+        let stretches = part.map(turn.workStretches(in:)) ?? turn.workStretches
         guard let first = live?.items.first, var last = stretches.last,
               let start = last.work.lastIndex(where: { $0.id == first.id }) else { return stretches }
         let liveIDs = Set(last.work[start...].map(\.id))

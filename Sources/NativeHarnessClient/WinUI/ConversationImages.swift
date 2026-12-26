@@ -11,27 +11,19 @@ enum ConversationImages {
                                 source: image.url.map { .url($0) })
         }
         let side = 80.0
-        let tiles: [UIElement] = pictures.map { picture in
-            guard let bitmap = bitmap(for: picture, decodeHeight: Int32(side * 2)) else { return nameChip(picture.name) }
+        let tiles: [FrameworkElement] = pictures.enumerated().map { index, picture in
+            guard let bitmap = bitmap(for: picture, width: Int32(side * 2), height: Int32(side * 2)) else { return nameChip(picture.name) }
             let image = Image()
             image.source = bitmap
             image.stretch = .uniformToFill
             Self.centerCrop(image)
-            let frame = framed(image, corner: 8, name: picture.name)
-            frame.width = side
-            frame.height = side
-            opensPreview(frame, picture)
-            return frame
+            image.width = side - 2
+            image.height = side - 2
+            let button = button(image, corner: 8, name: picture.name)
+            opensViewer(button, pictures, at: index)
+            return button
         }
-        let rows = StackPanel()
-        rows.spacing = 6
-        rows.horizontalAlignment = .right
-        for start in stride(from: 0, to: tiles.count, by: 5) {
-            let row = ConversationStyle.row(Array(tiles[start..<min(start + 5, tiles.count)]), spacing: 6)
-            row.horizontalAlignment = .right
-            rows.children.append(row)
-        }
-        return rows
+        return WrappingRow(spacing: 6, alignment: .right, tiles).view
     }
 
     static func thumbnails(_ pictures: [ConversationPicture]) -> FrameworkElement? {
@@ -46,8 +38,8 @@ enum ConversationImages {
             more.margin = Thickness(left: 0, top: 0, right: 4, bottom: 0)
             pieces.append(more)
         }
-        for picture in kept {
-            guard let bitmap = bitmap(for: picture, decodeHeight: 48) else { continue }
+        for (index, picture) in zip(shown.indices, shown).suffix(kept.count) {
+            guard let bitmap = bitmap(for: picture, width: 88, height: 48) else { continue }
             let image = Image()
             image.source = bitmap
             image.stretch = .uniformToFill
@@ -55,7 +47,9 @@ enum ConversationImages {
             image.height = 24
             image.minWidth = 12
             image.maxWidth = 44
-            pieces.append(framed(image, corner: 4, name: picture.name))
+            let button = button(image, corner: 4, name: picture.name)
+            opensViewer(button, shown, at: index)
+            pieces.append(button)
         }
         let row = ConversationStyle.row(pieces, spacing: 4)
         row.verticalAlignment = .center
@@ -64,67 +58,49 @@ enum ConversationImages {
 
     static func details(_ pictures: [ConversationPicture]) -> UIElement? {
         guard !pictures.isEmpty else { return nil }
-        let stack = StackPanel()
-        stack.spacing = 8
-        for picture in pictures { stack.children.append(tile(picture, isOneOfSeveral: pictures.count > 1)) }
-        return stack
+        return WrappingRow(spacing: 8, pictures.indices.map { tile(at: $0, of: pictures) }).view
     }
 
-    static func tile(_ picture: ConversationPicture, isOneOfSeveral: Bool) -> UIElement {
-        guard let bitmap = bitmap(for: picture, decodeHeight: nil) else { return nameChip(picture.name) }
+    static func tile(at index: Int, of pictures: [ConversationPicture]) -> FrameworkElement {
+        let picture = pictures[index]
+        let height: Int32 = pictures.count > 1 ? 240 : 320
+        guard let bitmap = bitmap(for: picture, upTo: height * 2) else { return nameChip(picture.name) }
         let image = Image()
         image.source = bitmap
         image.stretch = .uniform
-        image.maxHeight = isOneOfSeveral ? 240 : 320
+        image.maxHeight = Double(height)
         image.imageOpened.addHandler { sender, _ in
             guard let shown = sender as? Image, bitmap.pixelWidth > 0 else { return }
             shown.maxWidth = Double(bitmap.pixelWidth)
         }
-        let frame = framed(image, corner: 8, name: picture.name)
-        frame.horizontalAlignment = .left
-        opensPreview(frame, picture)
-        return frame
+        let button = button(image, corner: 8, name: picture.name)
+        opensViewer(button, pictures, at: index)
+        return button
     }
 
-    private static func opensPreview(_ frame: Border, _ picture: ConversationPicture) {
-        frame.tapped.addHandler { sender, args in
-            args?.handled = true
-            preview(picture, over: (sender as? UIElement)?.xamlRoot)
+    static func opensViewer(_ button: Button, _ pictures: [ConversationPicture], at index: Int,
+                            markUp: (@MainActor (XamlRoot) -> Void)? = nil) {
+        let picture = pictures[index]
+        button.click.addHandler { sender, _ in
+            view(pictures, at: index, over: (sender as? UIElement)?.xamlRoot, markUp: markUp)
         }
+        let menu = MenuFlyout()
+        let root = ImageActions.root(of: menu)
+        menu.items.append(TaskActions.item(L10n.string("View the image")) { view(pictures, at: index, over: root(), markUp: markUp) })
+        if let markUp {
+            menu.items.append(TaskActions.item(L10n.string("Mark Up")) { if let root = root() { markUp(root) } })
+        }
+        ImageActions.add(to: menu, name: picture.name, root: root) { await picture.originalData() }
+        button.contextFlyout = menu
     }
 
-    private static var isPreviewing = false
-
-    static func preview(_ picture: ConversationPicture, over root: XamlRoot?) {
-        guard !isPreviewing, let root, let bitmap = bitmap(for: picture, decodeHeight: nil) else { return }
-        isPreviewing = true
-        let width = Double(root.size.width), height = Double(root.size.height)
-        let scale = DisplayScale.atLeastOne(Double(root.rasterizationScale))
-        let image = Image()
-        image.source = bitmap
-        image.stretch = .uniform
-        image.horizontalAlignment = .center
-        image.verticalAlignment = .center
-        image.maxWidth = max(240, width - 160)
-        image.maxHeight = max(200, height - 220)
-        image.imageOpened.addHandler { sender, _ in
-            guard let shown = sender as? Image, bitmap.pixelWidth > 0, bitmap.pixelHeight > 0 else { return }
-            shown.maxWidth = min(shown.maxWidth, Double(bitmap.pixelWidth) / scale)
-            shown.maxHeight = min(shown.maxHeight, Double(bitmap.pixelHeight) / scale)
-        }
-        try? AutomationProperties.setName(image, picture.name)
-        let dialog = ContentDialog()
-        dialog.title = picture.name
-        dialog.content = image
-        dialog.closeButtonText = L10n.string("Close")
-        dialog.xamlRoot = root
-        _ = dialog.resources?.insert("ContentDialogMaxWidth", max(548, width - 96))
-        _ = dialog.resources?.insert("ContentDialogMaxHeight", max(400, height - 64))
-        QAEventLog.shared.write("image preview: \(picture.name)")
-        Task {
-            _ = try? await dialog.showAsync()?.get()
-            isPreviewing = false
-        }
+    private static func view(_ pictures: [ConversationPicture], at index: Int, over root: XamlRoot?,
+                             markUp: (@MainActor (XamlRoot) -> Void)?) {
+        let shown = pictures.indices.filter { pictures[$0].canShow }
+        guard let start = shown.firstIndex(of: index) else { return }
+        let items = shown.map { ImageViewer.Item(pictures[$0]) }
+        guard let root, let markUp else { return ImageViewer.open(items, at: start, over: root) }
+        ImageViewer.open(items, at: start, over: root) { markUp(root) }
     }
 
     private static func centerCrop(_ image: Image) {
@@ -132,26 +108,28 @@ enum ConversationImages {
         image.verticalAlignment = .center
     }
 
-    private static func framed(_ image: Image, corner: Double, name: String) -> Border {
+    private static func button(_ image: Image, corner: Double, name: String) -> Button {
         let frame = Border()
         frame.cornerRadius = ConversationStyle.corners(corner)
         frame.background = WindowsTheme.subtleFill.brush
         frame.borderBrush = WindowsTheme.separator.brush
         frame.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         frame.child = image
-        try? AutomationProperties.setName(frame, name)
-        try? ToolTipService.setToolTip(frame, name)
-        return frame
+        let button = ConversationStyle.plainButton(frame, name: name) {}
+        button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        button.cornerRadius = ConversationStyle.corners(corner)
+        try? ToolTipService.setToolTip(button, L10n.string("View the image"))
+        return button
     }
 
-    static func nameChip(_ name: String) -> UIElement {
+    static func nameChip(_ name: String) -> Border {
         let words = ConversationStyle.text(name, size: ConversationStyle.captionSize, tone: .secondary, wraps: false)
         words.maxWidth = 200
         let chip = Border()
         chip.background = WindowsTheme.subtleFill.brush
         chip.cornerRadius = ConversationStyle.corners(12)
         chip.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
-        chip.height = 24
+        SidebarStyle.least(24, of: chip)
         chip.horizontalAlignment = .right
         let row = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.picture, size: 12), words], spacing: 4)
         row.verticalAlignment = .center
@@ -161,35 +139,39 @@ enum ConversationImages {
         return chip
     }
 
-    private static func bitmap(for picture: ConversationPicture, decodeHeight: Int32?) -> BitmapImage? {
+    static func bitmap(for picture: ConversationPicture, width: Int32, height: Int32) -> BitmapImage? {
         if let file = picture.file {
-            guard picture.canShow else { return nil }
-            if let decodeHeight { return PackagedImage.thumbnail(of: file, height: decodeHeight) }
-            let bitmap = BitmapImage()
-            Task { await read(file, into: bitmap) }
-            return bitmap
+            return picture.canShow ? PackagedImage.thumbnail(of: file, width: width, height: height) : nil
         }
         guard let data = picture.inlineData, !data.isEmpty else { return nil }
         let bitmap = BitmapImage()
-        if let decodeHeight { bitmap.decodePixelHeight = decodeHeight }
+        bitmap.autoPlay = false
+        PackagedImage.decode(bitmap, ImagePixelSize(head: data), toCover: width, by: height)
         Task { await PackagedImage.read(data, into: bitmap) }
         return bitmap
     }
 
-    private static func read(_ file: URL, into bitmap: BitmapImage) async {
-        do {
-            guard let opened = try await StorageFile.getFileFromPathAsync(file.nativePath)?.get(),
-                  let stream = try await opened.openAsync(.read)?.get() else { return }
-            try await bitmap.setSourceAsync(stream)?.get()
-        } catch {
-            QAEventLog.shared.write("image not read: \(file.lastPathComponent): \(error)")
+    static func bitmap(for picture: ConversationPicture, upTo height: Int32) -> BitmapImage? {
+        guard picture.canShow else { return nil }
+        let bitmap = BitmapImage()
+        Task {
+            if let file = picture.file {
+                let size = await AnswerPictureReading.size(ofFile: file)
+                if let size, size.height > Int(height) { bitmap.decodePixelHeight = height }
+                await PackagedImage.read(file, into: bitmap)
+            } else if let data = picture.inlineData {
+                if let size = ImagePixelSize(head: data), size.height > Int(height) { bitmap.decodePixelHeight = height }
+                await PackagedImage.read(data, into: bitmap)
+            }
         }
+        return bitmap
     }
 }
 
 private extension ConversationPicture {
     var canShow: Bool {
-        if let file { return (try? file.checkResourceIsReachable()) == true }
-        return inlineData?.isEmpty == false
+        guard let file else { return inlineData?.isEmpty == false }
+        guard WorkspaceFileLocation.canLookQuickly(at: PathRules.current.path(of: file), from: nil) else { return true }
+        return (try? file.checkResourceIsReachable()) == true
     }
 }

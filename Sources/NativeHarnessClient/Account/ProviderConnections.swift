@@ -72,7 +72,8 @@ struct ProviderConnection: Identifiable, Codable, Hashable, Sendable {
     }
 
     var environment: [String: String] {
-        guard let homePath else { return [:] }
+        let rules = PathRules.current
+        guard let homePath = homePath.map({ rules.isWindows ? rules.nativePath($0) : $0 }) else { return [:] }
         var values: [String: String]
         switch harness {
         case .codex: values = ["CODEX_HOME": homePath, "YARDLET_NATIVE_CODEX_HOME": homePath]
@@ -316,7 +317,9 @@ final class ProviderConnectionStore {
                                           _ isFirstReading: Bool) -> Void)?
     @ObservationIgnored var accountsRoot = CodexEnvironmentPaths.live().yardletRootURL.appending(path: "connections")
     @ObservationIgnored var homeURL = FileManager.default.homeDirectoryForCurrentUser
-    @ObservationIgnored var moveToTrash: (URL) throws -> Void = { try Trash.move($0) }
+    @ObservationIgnored var moveToTrash: @MainActor (URL) async throws -> Void = { url in
+        try await Task.detached(priority: .userInitiated) { try Trash.move(url) }.value
+    }
     private(set) var discoveredHomes: [DiscoveredAccountHome] = []
     private(set) var taskMoves: [String: AccountTaskMove] = [:]
     @ObservationIgnored private var readFailed = false
@@ -354,12 +357,12 @@ final class ProviderConnectionStore {
         cache = AccountSnapshotCache(fileURL: snapshotCacheURL)
         if let fileURL {
             do {
-                let saved = try JSONDecoder().decode([ProviderConnection].self, from: Data(contentsOf: fileURL))
+                let saved = try StateFile.data(fileURL)
+                    .map { try JSONDecoder().decode([ProviderConnection].self, from: $0) } ?? []
                 connections = saved.filter { !HarnessCatalog.retired.contains($0.harness) }
                 guard Set(connections.map(\.id)).count == connections.count else { throw ProviderConnectionError.invalidBinding }
                 for connection in connections { try connection.validate(for: connection.harness) }
                 if connections.count != saved.count { try? Self.write(connections, to: fileURL) }
-            } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             } catch {
                 readFailed = true
                 connections = []
@@ -541,7 +544,7 @@ final class ProviderConnectionStore {
         let saved = connections
         let defaults: [HarnessKind: URL] = [.claudeCode: claudeDefaultHome, .codex: codexDefaultHome]
         let environment = defaultLoginEnvironment
-        let home = homeURL
+        let home = AccountHomeDiscovery.searchedHome(homeURL, environment: environment)
         let found = await Task.detached(priority: .utility) {
             AccountHomeDiscovery.find(saved: saved, defaults: defaults, environment: environment, homeURL: home)
         }.value
@@ -763,7 +766,7 @@ final class ProviderConnectionStore {
         try remove(connection)
         let home = URL(filePath: path)
         try ClaudeAccountHome.unlinkShared(home: home)
-        try moveToTrash(home.deletingLastPathComponent())
+        try await moveToTrash(home.deletingLastPathComponent())
     }
 
     private static func write(_ connections: [ProviderConnection], to fileURL: URL) throws {
@@ -871,6 +874,11 @@ final class ProviderConnectionStore {
 
     func startsNewTasksAutomatically(for harness: HarnessKind) -> Bool {
         offersAutomaticNewTaskAccount(for: harness) && !chosenNewTaskAccounts.contains(harness)
+    }
+
+    func canStartNewTask(on harness: HarnessKind) -> Bool {
+        startsNewTasksAutomatically(for: harness)
+            || choices(for: [harness]).first { $0.connection?.id == selection[harness] }?.canSelect == true
     }
 
     func chooseAutomaticNewTaskAccount(for harness: HarnessKind) {

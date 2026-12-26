@@ -10,6 +10,8 @@ enum AccountListStyle {
     static let textLeading: Double = markWidth + logoSize + 2 * columnSpacing
     static let rowHeight: Double = 54
     static let rowPadding: Double = 8
+    static let cardRowHeight: Double = 68
+    static let cardPadding: Double = 12
     static let detailSize: Double = 11
     static let noteSize: Double = 10.5
     static let trailingWidth: Double = 280
@@ -31,6 +33,7 @@ struct AccountRowState: Equatable {
     var showsBars = false
     var status: String
     var assignment: Bool?
+    var canAssign = false
     var move: AccountTaskMove?
     var moveTarget: String?
     var phase: HarnessSignIn.Phase?
@@ -44,7 +47,7 @@ struct AccountRowState: Equatable {
 
     var isExcluded: Bool { assignment == false && choice.snapshot?.state == .signedIn }
 
-    var isSigningIn: Bool { phase == .browser || phase == .console }
+    var isSigningIn: Bool { phase?.isRunning == true }
 
     var moveLine: String? {
         guard let move else { return nil }
@@ -54,15 +57,7 @@ struct AccountRowState: Equatable {
             : L10n.format("%lld tasks move to %@ when their turns end", Int64(move.waiting), target)
     }
 
-    var signInNote: String? {
-        let name = choice.harness.displayName
-        return switch phase {
-        case .browser?: L10n.format("Finish signing in to %@ in your browser.", name)
-        case .console?: L10n.format("Finish signing in to %@ in the window that opened.", name)
-        case let .notSignedIn(reason)?: reason ?? L10n.format("%@ is still not signed in.", name)
-        case .signedIn?, nil: nil
-        }
-    }
+    var signInNote: String? { phase?.note(for: choice.harness) }
 }
 
 struct AccountHeaderState: Equatable {
@@ -76,6 +71,8 @@ struct AccountHeaderState: Equatable {
     var showsBars = false
     var status: String
 }
+
+enum AccountListAccess { case manages, chooses, looks }
 
 enum AccountListEntry: Equatable {
     case header(AccountHeaderState)
@@ -92,7 +89,8 @@ enum AccountListEntry: Equatable {
 extension AccountListEntry {
     @MainActor
     static func entries(_ group: AccountGroup, mode: AccountListMode, store: ProviderConnectionStore,
-                        phases: [String: HarnessSignIn.Phase] = [:]) -> [AccountListEntry] {
+                        phases: [String: HarnessSignIn.Phase] = [:],
+                        access: AccountListAccess = .manages) -> [AccountListEntry] {
         let freshness = AccountFreshnessProjection.freshness(of: group.choices, status: store.readingStatus(for:),
                                                              isChecking: store.isChecking)
         let isShared = group.choices.count > 1
@@ -107,19 +105,23 @@ extension AccountListEntry {
                 line: isShared ? group.memberLine(choice) : AccountListProjection.accountLine(choice),
                 isSelected: AccountListProjection.isSelected(choice, mode: mode, store: store),
                 showsHarness: isManaged,
-                canChoose: AccountListProjection.canChoose(choice, mode: mode),
+                canChoose: access != .looks && AccountListProjection.canChoose(choice, mode: mode),
                 freshness: isShared ? nil : freshness,
                 usage: isShared ? [] : group.usageBlocks, resets: isShared ? [:] : resets, showsBars: !isManaged,
                 status: isShared || choice.duplicateOf != nil ? choice.status : group.usageUnavailableText)
             if mode.session != nil { row.selectedValue = L10n.string("Current account") }
+            if access == .manages {
+                row.phase = phases[choice.id]
+                row.connects = AccountListProjection.offersConnect(choice, mode: mode)
+            }
             guard isManaged else { return AccountListEntry.row(row) }
             if choice.duplicateOf == nil, ProviderConnectionStore.allowsAutomaticAssignment(choice.harness) {
                 row.assignment = store.isInAutomaticAssignment(choice)
+                row.canAssign = access != .looks
             }
             row.move = choice.connection.flatMap { store.taskMoves[$0.id] }
             row.moveTarget = row.move.map { store.displayName(of: $0.target) }
-            row.phase = phases[choice.id]
-            row.connects = AccountListProjection.offersConnect(choice, mode: mode)
+            guard access == .manages else { return .row(row) }
             row.renews = AccountListProjection.offersRenewal(choice, mode: mode)
             row.showsRenewal = AccountListProjection.offersRenewalOnRow(choice, mode: mode)
             row.loginActions = AccountListProjection.defaultLoginActions(choice, mode: mode)
@@ -137,15 +139,18 @@ extension AccountListEntry {
     }
 
     @MainActor
-    static func entry(_ account: RemoteAccount, harness: HarnessKind) -> AccountListEntry {
+    static func entry(_ account: RemoteAccount, harness: HarnessKind, isSelected: Bool? = nil,
+                      isChecking: Bool = false) -> AccountListEntry {
         let choice = account.choice(harness: harness)
         let group = AccountGroupProjection.groups(from: [choice]).first
         return .row(AccountRowState(
             choice: choice, title: choice.title, organization: choice.organizationTitle,
-            line: account.detail ?? AccountListProjection.accountLine(choice), isSelected: account.current == true,
-            selectedValue: L10n.string("Current account"), showsHarness: false, canChoose: account.canChooseForTask,
+            line: account.detail ?? AccountListProjection.accountLine(choice),
+            isSelected: isSelected ?? (account.current == true),
+            selectedValue: L10n.string(isSelected == nil ? "Current account" : "Selected for new tasks"),
+            showsHarness: false, canChoose: account.canChooseForTask,
             freshness: account.checkedAt.map {
-                AccountFreshness(checkedAt: Date(timeIntervalSince1970: Double($0) / 1000), status: nil, isChecking: false)
+                AccountFreshness(checkedAt: Date(timeIntervalSince1970: Double($0) / 1000), status: nil, isChecking: isChecking)
             },
             usage: group?.usageBlocks ?? [], showsBars: true, status: group?.usageUnavailableText ?? choice.status))
     }
@@ -153,7 +158,7 @@ extension AccountListEntry {
 
 enum AccountRowAction: Equatable {
     case choose
-    case connect
+    case connect(provider: String? = nil)
     case renew
     case cancelSignIn
     case assign(Bool)
@@ -171,20 +176,29 @@ final class AccountEntryView {
     private var controls: [Button] = []
     private var resetButtons: [UsageResetButton] = []
     private let resetContext: UsageResetContext?
+    private let isStacked: Bool
     private var titleLine: (block: TextBlock, leading: Double)?
     private var trailingColumn: StackPanel?
+    private var trailingLeading = 0.0
+    private var isTrailingBelow = false
     private var summaries: [UIElement] = []
     private var ideal: (account: Double, trailing: Double, least: Double, rest: Double)?
 
-    init(_ entry: AccountListEntry, resetContext: UsageResetContext?, onClosed: @escaping @MainActor () -> Void,
+    init(_ entry: AccountListEntry, resetContext: UsageResetContext?, isStacked: Bool, height: Double,
+         onClosed: @escaping @MainActor () -> Void,
          perform: @escaping @MainActor (AccountRowAction, AccountChoice) -> Void) {
         self.resetContext = resetContext
+        self.isStacked = isStacked
         self.onClosed = onClosed
         view.columnSpacing = AccountListStyle.columnSpacing
-        view.minHeight = AccountListStyle.rowHeight - 2 * AccountListStyle.rowPadding
+        view.minHeight = height
         view.background = SidebarStyle.clear
         SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto])
-        view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
+        if isStacked {
+            addRows()
+        } else {
+            view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
+        }
         switch entry {
         case let .header(state): draw(state)
         case let .row(state): draw(state, perform: perform)
@@ -221,16 +235,49 @@ final class AccountEntryView {
         }
         guard let ideal else { return }
         let room = max(0, view.actualWidth - view.columnSpacing - ideal.rest)
+        put(trailing, below: room - ideal.least < min(ideal.account, title.leading + Self.leastWords))
+        guard !isTrailingBelow else { return }
         let account = max(room - ideal.trailing, min(ideal.account, room - ideal.least))
         view.columnDefinitions.getAt(1)?.width = SidebarStyle.pixels(min(ideal.trailing, max(0, room - account)).rounded(.up))
     }
 
+    private func put(_ trailing: StackPanel, below: Bool) {
+        guard below != isTrailingBelow else { return }
+        isTrailingBelow = below
+        view.rowDefinitions.clear()
+        if below { addRows() }
+        view.columnDefinitions.getAt(1)?.width = SidebarStyle.auto
+        trailing.margin = Thickness(left: below ? trailingLeading : 0, top: below ? 4 : 0, right: 0, bottom: 0)
+        try? Grid.setRow(trailing, below ? 1 : 0)
+        try? Grid.setColumn(trailing, below ? 0 : 1)
+        try? Grid.setColumnSpan(trailing, below ? 4 : 1)
+    }
+
+    private func addRows() {
+        for _ in 0..<2 {
+            let height = RowDefinition()
+            height.height = SidebarStyle.auto
+            view.rowDefinitions.append(height)
+        }
+    }
+
     private static let usageInset: Double = 6
+    private static let leastWords: Double = 120
 
     private func place(_ element: FrameworkElement, column: Int32) {
         element.verticalAlignment = .center
         try? Grid.setColumn(element, column)
         view.children.append(element)
+    }
+
+    private func placeUsage(_ usage: StackPanel, leading: Double) {
+        trailingLeading = leading
+        guard isStacked else { return place(usage, column: 1) }
+        guard usage.children.size > 0 else { return }
+        usage.margin = Thickness(left: leading, top: 4, right: 0, bottom: 0)
+        try? Grid.setRow(usage, 1)
+        try? Grid.setColumnSpan(usage, 4)
+        view.children.append(usage)
     }
 
     private func draw(_ state: AccountHeaderState) {
@@ -245,8 +292,8 @@ final class AccountEntryView {
         try? AutomationProperties.setName(words, [state.title, state.organization, state.line].compactMap { $0 }
             .joined(separator: ", "))
         place(words, column: 0)
-        place(trailing(usage: state.usage, resets: state.resets, showsBars: state.showsBars, status: state.status,
-                       title: state.title, organization: state.organization), column: 1)
+        placeUsage(trailing(usage: state.usage, resets: state.resets, showsBars: state.showsBars, status: state.status,
+                            title: state.title, organization: state.organization), leading: 0)
     }
 
     private func draw(_ state: AccountRowState, perform: @escaping @MainActor (AccountRowAction, AccountChoice) -> Void) {
@@ -261,14 +308,22 @@ final class AccountEntryView {
             renew.horizontalAlignment = .right
             end.children.append(renew)
         }
-        place(end, column: 1)
+        placeUsage(end, leading: AccountListStyle.markWidth + AccountListStyle.columnSpacing)
 
         if state.phase == .browser {
             place(button(L10n.string("Cancel")) { perform(.cancelSignIn, choice) }, column: 2)
         } else if state.connects, !state.isSigningIn {
             let title = choice.needsProvider ? "Choose provider"
                 : AccountConnectionPresentation.usesProviderLanguage(choice.harness) ? "Connect" : "Sign in"
-            let connect = button(L10n.string(title)) { perform(.connect, choice) }
+            let providers = AccountAddition.providers(toConnect: choice)
+            let connect = button(L10n.string(title)) { if providers.isEmpty { perform(.connect(), choice) } }
+            if !providers.isEmpty {
+                let menu = ProviderMenu.make(providers, chosen: choice.snapshot?.providerID) {
+                    perform(.connect(provider: $0), choice)
+                }
+                follow(menu)
+                connect.flyout = menu
+            }
             try? AutomationProperties.setName(connect, L10n.format("Sign in with %@", choice.harness.displayName))
             place(connect, column: 2)
         }
@@ -284,8 +339,6 @@ final class AccountEntryView {
 
     private func button(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
         let button = ConversationStyle.grayButton(title, action: action)
-        button.fontSize = SettingsStyle.detailFontSize
-        button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
         controls.append(button)
         return button
     }
@@ -297,13 +350,11 @@ final class AccountEntryView {
         let wordsColumn: Int32 = state.showsHarness ? 2 : 1
         SidebarStyle.columns(grid, [SidebarStyle.pixels(AccountListStyle.markWidth)]
             + (state.showsHarness ? [SidebarStyle.pixels(AccountListStyle.logoSize)] : []) + [SidebarStyle.star])
-        let mark = SidebarStyle.glyph(state.isSelected ? "\u{EC61}" : "\u{EA3A}", size: 15,
-                                      color: state.isSelected ? WindowsTheme.accent : WindowsTheme.tertiaryText)
+        let mark = Self.mark(isSelected: state.isSelected)
         mark.opacity = state.isSelected || state.canChoose ? 1 : 0.5
-        mark.verticalAlignment = .center
         grid.children.append(mark)
-        if state.showsHarness, let logo = HarnessIcon.element(for: choice.harness, size: AccountListStyle.logoSize) {
-            logo.verticalAlignment = .center
+        if state.showsHarness {
+            let logo = HarnessIcon.tile(for: choice.harness, size: AccountListStyle.logoSize)
             try? Grid.setColumn(logo, 1)
             grid.children.append(logo)
         }
@@ -338,7 +389,8 @@ final class AccountEntryView {
         grid.children.append(words)
 
         let button = Button()
-        ComposerParts.styleFlat(button, radius: SettingsStyle.rowCornerRadius)
+        ComposerParts.styleFlat(button, pointerOver: SidebarStyle.clear, pressed: SidebarStyle.clear,
+                                radius: SettingsStyle.rowCornerRadius)
         button.content = grid
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
@@ -360,11 +412,14 @@ final class AccountEntryView {
         func add(_ title: String, _ action: AccountRowAction) {
             menu.items.append(ComposerParts.menuItem(title) { perform(action, choice) })
         }
-        if let assignment = state.assignment {
+        if let assignment = state.assignment, state.canAssign {
             let item = ToggleMenuFlyoutItem()
             item.text = L10n.string("Include in Automatic Assignment")
             item.isChecked = assignment
-            item.click.addHandler { _, _ in perform(.assign(!assignment), choice) }
+            item.click.addHandler { sender, _ in
+                (sender as? ToggleMenuFlyoutItem)?.isChecked = assignment
+                perform(.assign(!assignment), choice)
+            }
             menu.items.append(item)
         }
         if state.shares { add(L10n.string("Share With the Default Folder…"), .share) }
@@ -399,14 +454,16 @@ final class AccountEntryView {
     private func trailing(usage: [AccountUsageBlock], resets: [String: AccountChoice], showsBars: Bool, status: String,
                           title: String, organization: String?) -> StackPanel {
         let column = StackPanel()
-        column.spacing = 6
-        column.maxWidth = showsBars ? AccountListStyle.barsWidth : AccountListStyle.trailingWidth
-        column.horizontalAlignment = .right
+        column.spacing = 8
+        if !isStacked {
+            column.maxWidth = showsBars ? AccountListStyle.barsWidth : AccountListStyle.trailingWidth
+            column.horizontalAlignment = .right
+        }
         trailingColumn = column
         guard !usage.isEmpty else {
             guard !status.isEmpty else { return column }
             let words = Self.detail(status)
-            words.textAlignment = .right
+            words.textAlignment = isStacked ? .left : .right
             column.children.append(words)
             return column
         }
@@ -429,18 +486,18 @@ final class AccountEntryView {
         column.spacing = 2
         if let name = block.title {
             let words = Self.note(name)
-            words.textAlignment = .right
+            words.textAlignment = isStacked ? .left : .right
             column.children.append(words)
         }
         let button = Button()
-        ComposerParts.styleFlat(button)
+        ComposerParts.styleFlat(button, pointerOver: SidebarStyle.clear, pressed: SidebarStyle.clear)
         button.content = showsBars ? bars(block) : summary(block)
-        button.horizontalAlignment = .right
-        button.horizontalContentAlignment = .right
+        button.horizontalAlignment = isStacked ? .stretch : .right
+        button.horizontalContentAlignment = isStacked ? .stretch : .right
         button.padding = Thickness(left: Self.usageInset, top: 2, right: Self.usageInset, bottom: 2)
-        button.margin = Thickness(left: 0, top: 0, right: -Self.usageInset, bottom: 0)
+        button.margin = Thickness(left: isStacked ? -Self.usageInset : 0, top: 0, right: -Self.usageInset, bottom: 0)
         let flyout = Flyout()
-        flyout.content = AccountLimits.view(title: title, block: block)
+        InterfaceFonts.shared.fill(flyout, with: AccountLimits.view(title: title, block: block))
         follow(flyout)
         button.flyout = flyout
         controls.append(button)
@@ -459,7 +516,7 @@ final class AccountEntryView {
         let end = StackPanel()
         end.spacing = 5
         end.verticalAlignment = .center
-        end.children.append(ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 8))
+        end.children.append(ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 10))
         if block.metrics.count > shown.count { end.children.append(Self.note("+\(block.metrics.count - shown.count)")) }
         let row = Grid()
         row.columnSpacing = 10
@@ -487,7 +544,7 @@ final class AccountEntryView {
             more.verticalAlignment = .center
             pieces.append(more)
         }
-        pieces.append(ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 8))
+        pieces.append(ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 10))
 
         let resets = Self.note("")
         resets.textAlignment = .right
@@ -519,11 +576,18 @@ final class AccountEntryView {
         words.children.append(ConversationStyle.row([ConversationStyle.spinner(size: 10), line], spacing: 5))
     }
 
-    private static func run(_ words: String, _ color: ThemeColor) -> Run {
+    static func run(_ words: String, _ color: ThemeColor) -> Run {
         let run = Run()
         run.text = words
         run.foreground = color.brush
         return run
+    }
+
+    static func mark(isSelected: Bool) -> FontIcon {
+        let mark = SidebarStyle.glyph(isSelected ? "\u{EC61}" : "\u{EA3A}", size: 15,
+                                      color: isSelected ? WindowsTheme.accent : WindowsTheme.tertiaryText)
+        mark.verticalAlignment = .center
+        return mark
     }
 
     static func title(_ title: String, organization: String?, weight: UInt16) -> TextBlock {
@@ -552,7 +616,7 @@ final class AccountEntryView {
 
 @MainActor
 final class AccountListRows {
-    enum Style { case settings, cards }
+    enum Style { case settings, cards, narrowCards }
 
     let view = Border()
     private let style: Style
@@ -626,6 +690,7 @@ final class AccountListRows {
             slots = entries.indices.map {
                 Slot(place: places[$0], entry: entries[$0], holder: holders[$0], row: rows[$0])
             }
+            slots.forEach(showSelection)
             onDrawn(entries)
             return
         }
@@ -636,6 +701,7 @@ final class AccountListRows {
             slots[index].entry = entries[index]
             slots[index].row = row
             slots[index].holder.child = row.view
+            showSelection(slots[index])
             if let focused {
                 try? view.updateLayout()
                 row.focus(focused)
@@ -645,8 +711,17 @@ final class AccountListRows {
         if changed { onDrawn(entries) }
     }
 
+    private func showSelection(_ slot: Slot) {
+        guard style != .settings else { return }
+        let isSelected = if case let .row(state) = slot.entry { state.isSelected } else { false }
+        slot.holder.background = (isSelected ? WindowsTheme.selectedFill : ConversationStyle.clear).brush
+    }
+
     private func makeRow(_ entry: AccountListEntry) -> AccountEntryView {
-        AccountEntryView(entry, resetContext: resetContext, onClosed: onClosed, perform: perform)
+        AccountEntryView(entry, resetContext: resetContext, isStacked: style == .narrowCards,
+                         height: style == .settings ? AccountListStyle.rowHeight - 2 * AccountListStyle.rowPadding
+                            : AccountListStyle.cardRowHeight - 2 * AccountListStyle.cardPadding,
+                         onClosed: onClosed, perform: perform)
     }
 
     private func group(_ rows: [AccountEntryView], _ places: [Place]) -> [Border] {
@@ -672,129 +747,12 @@ final class AccountListRows {
                 column.children.append(frame)
             }
             let holder = Border()
-            holder.padding = Thickness(left: 12, top: 10, right: 12, bottom: 10)
+            let padding = AccountListStyle.cardPadding
+            holder.padding = Thickness(left: padding, top: padding, right: padding, bottom: padding)
+            holder.cornerRadius = ConversationStyle.corners(10)
             holder.child = row.view
             card.children.append(holder)
             return holder
         }
-    }
-}
-
-@MainActor
-enum AccountLimits {
-    private static let width: Double = 420
-
-    static func checked(_ date: Date) -> String {
-        L10n.format("Last checked: %@", date.formatted(date: .abbreviated, time: .shortened))
-    }
-
-    static func view(title: String, block: AccountUsageBlock) -> StackPanel {
-        let column = StackPanel()
-        column.width = width
-        column.spacing = 12
-        let heading = SettingsGroup.text(L10n.string("Account limits"), isTitle: true)
-        heading.fontWeight = UWP.FontWeight(weight: 600)
-        column.children.append(heading)
-        let name = SettingsGroup.text(title)
-        name.isTextSelectionEnabled = true
-        column.children.append(name)
-        let rows = StackPanel()
-        rows.spacing = 10
-        for metric in block.metrics { rows.children.append(row(metric)) }
-        let scroller = ScrollViewer()
-        scroller.content = rows
-        scroller.maxHeight = 390
-        scroller.verticalScrollBarVisibility = .auto
-        scroller.horizontalScrollBarVisibility = .disabled
-        column.children.append(scroller)
-        if let checkedAt = block.checkedAt { column.children.append(SettingsGroup.text(checked(checkedAt))) }
-        return column
-    }
-
-    private static func row(_ metric: AccountUsageMetric) -> UIElement {
-        let window = AccountLimitWindow(metric: metric)
-        let tint = window.isNearlySpent ? ComposerParts.orange : WindowsTheme.text
-        let names = Grid()
-        names.columnSpacing = 12
-        SidebarStyle.columns(names, [SidebarStyle.star, SidebarStyle.auto])
-        let name = SidebarStyle.label(window.name, size: SettingsStyle.detailFontSize)
-        names.children.append(name)
-        let value = SidebarStyle.label(metric.detail, size: SettingsStyle.detailFontSize, color: tint)
-        try? Grid.setColumn(value, 1)
-        names.children.append(value)
-
-        let row = StackPanel()
-        row.spacing = 4
-        row.children.append(names)
-        if let percent = window.remainingPercent { row.children.append(bar(percent / 100, tint: tint)) }
-        var words = [window.name, metric.detail]
-        if let date = window.resetsAt {
-            let reset = L10n.format("Resets %@", date.formatted(date: .abbreviated, time: .shortened))
-            words.append(reset)
-            let line = SettingsGroup.text(reset)
-            line.fontSize = AccountListStyle.detailSize
-            row.children.append(line)
-        }
-        try? AutomationProperties.setName(row, words.joined(separator: ", "))
-        return row
-    }
-
-    static func bars(_ metrics: [AccountUsageMetric]) -> Grid {
-        bars(metrics.map { metric in
-            let window = AccountLimitWindow(metric: metric)
-            return (window, metric.detail.isEmpty ? window.accountRemainingText : metric.detail)
-        })
-    }
-
-    static func bars(_ windows: [(window: AccountLimitWindow, value: String)], runsOut: [String: String] = [:]) -> Grid {
-        let grid = Grid()
-        grid.columnSpacing = 10
-        grid.rowSpacing = 4
-        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
-        for (index, entry) in windows.enumerated() {
-            let height = RowDefinition()
-            height.height = SidebarStyle.auto
-            grid.rowDefinitions.append(height)
-            let window = entry.window
-            let tint = window.isNearlySpent ? ComposerParts.orange : WindowsTheme.secondaryText
-            func place(_ element: FrameworkElement, _ column: Int32) {
-                element.verticalAlignment = .center
-                try? Grid.setColumn(element, column)
-                try? Grid.setRow(element, Int32(index))
-                grid.children.append(element)
-            }
-            func words(_ text: String, _ color: ThemeColor) -> TextBlock {
-                SidebarStyle.label(text, size: AccountListStyle.detailSize, color: color)
-            }
-            let name = words(window.name, WindowsTheme.secondaryText)
-            name.maxWidth = AccountListStyle.detailSize * 6
-            place(name, 0)
-            if let percent = window.remainingPercent {
-                let level = bar(percent / 100, tint: window.isNearlySpent ? tint : WindowsTheme.text)
-                level.minWidth = 56
-                place(level, 1)
-            }
-            place(words(entry.value, tint), 2)
-            if let warning = runsOut[window.id] {
-                place(words(warning, ComposerParts.orange), 3)
-            } else if let date = window.resetsAt {
-                place(words(L10n.format("Resets %@", ProviderNoticeText.resetTime(date)), WindowsTheme.secondaryText), 3)
-            }
-        }
-        return grid
-    }
-
-    static func bar(_ fraction: Double, tint: ThemeColor) -> Grid {
-        let filled = min(max(fraction, 0), 1)
-        let track = Grid()
-        track.height = 5
-        track.cornerRadius = ConversationStyle.corners(2.5)
-        track.background = WindowsTheme.selectedFill.brush
-        SidebarStyle.columns(track, [GridLength(value: filled, gridUnitType: .star),
-                                     GridLength(value: 1 - filled, gridUnitType: .star)])
-        let fill = Border()
-        fill.background = tint.brush
-        track.children.append(fill)
-        return track
     }
 }

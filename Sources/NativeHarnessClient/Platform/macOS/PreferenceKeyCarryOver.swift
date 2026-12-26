@@ -28,15 +28,21 @@ enum PreferenceKeyCarryOver {
         "Yardlet.movesTasksToAccountsWithRoom": AccountMovePreference.key,
         "Yardlet.tokenUsage": TokenUsagePreference.key,
         "Yardlet.claudeAIConnectors": ClaudeAIConnectorPreference.key,
-        "Yardlet.connectorImportDismissed": ConnectorSettingsView.importDismissedKey,
+        "Yardlet.connectorImportDismissed": ConnectorImportSuggestion.dismissedKey,
         "Yardlet.connectorSetup.opened": ConnectorSetupProgress.key,
     ]
 
-    static let retiredKeys = ["YardletDeskPreview", SimulatorApprovals.retiredKey]
+    static let retiredKeys = [
+        "YardletDeskPreview", SimulatorApprovals.retiredKey,
+        "Yardlet.browser.cookieStorage", "YardletBrowserCookieStorage",
+        "YardletConversationRowList", "Yardlet.debug.blankViewportLog",
+    ]
 
     static func run(in defaults: UserDefaults = .yardlet) {
-        for (earlier, key) in earlierKeys where defaults.object(forKey: key) == nil {
-            if let value = defaults.object(forKey: earlier) { defaults.set(value, forKey: key) }
+        for (earlier, key) in earlierKeys {
+            guard let value = defaults.object(forKey: earlier) else { continue }
+            if defaults.object(forKey: key) == nil { defaults.set(value, forKey: key) }
+            defaults.removeObject(forKey: earlier)
         }
         for key in retiredKeys { defaults.removeObject(forKey: key) }
     }

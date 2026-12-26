@@ -66,3 +66,17 @@ struct RemoteWorkspaceFiles: WorkspaceFiles {
         init(_ words: String) { errorDescription = words }
     }
 }
+
+extension RemoteHostModel {
+    func filesPanel(for taskID: String) -> WorkspaceFilesState {
+        if let state = files.openPanel(for: taskID) { return state }
+        let state = WorkspaceFilesState(preferences: files.panel(for: taskID),
+                                        provider: RemoteWorkspaceFiles(model: self, taskID: taskID))
+        state.onChange = { [weak files = self.files, weak state] in
+            guard let files, let state else { return }
+            files.keep(state.preferences, for: taskID)
+        }
+        files.note(openPanel: state, for: taskID)
+        return state
+    }
+}

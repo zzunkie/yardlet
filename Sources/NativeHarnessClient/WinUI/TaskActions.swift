@@ -7,20 +7,26 @@ import YardletRemote
 @MainActor
 final class TaskActions {
     private let source: TaskSource
+    private let ownSplits: SplitStore?
     private let log: QAEventLog
     private let host: () -> UIElement?
     private let windowHandle: () -> UInt64
+    private var editedFolders: ProjectFolderList?
     var onMovedToProject: (Project) -> Void = { _ in }
     var onNewNestedTask: (SessionRecord) -> Void = { _ in }
     var onBackToConversation: (UUID) -> Void = { _ in }
+    var manageAccounts: (@MainActor (HarnessKind) -> Void)?
     var openInNewTab: (@MainActor (UUID) -> Void)?
     var openSplitInNewTab: (@MainActor (UUID) -> Void)?
     var openInSplitView: (@MainActor (UUID) -> Void)?
     var canOpenInSplitView: @MainActor (UUID) -> Bool = { _ in true }
+    var openInSidePanel: (@MainActor (UUID) -> Void)?
+    var canOpenInSidePanel: @MainActor (UUID) -> Bool = { _ in true }
 
-    init(source: TaskSource, log: QAEventLog, host: @escaping () -> UIElement?,
+    init(source: TaskSource, splits: SplitStore? = nil, log: QAEventLog, host: @escaping () -> UIElement?,
          windowHandle: @escaping () -> UInt64) {
         self.source = source
+        ownSplits = splits
         self.log = log
         self.host = host
         self.windowHandle = windowHandle
@@ -30,8 +36,51 @@ final class TaskActions {
         source.session(id)
     }
 
+    func pullRequest(of id: UUID) -> TaskPullRequest? {
+        session(id).flatMap { source.pullRequest(of: $0) }
+    }
+
+    var startsNestedTasks: Bool { model != nil }
+
+    var managesWorkspace: Bool { model != nil }
+
+    func rowFacts(of ids: [UUID], isTask: Bool) -> SidebarRowFacts {
+        guard let model else { return SidebarRowFacts() }
+        var facts = SidebarRowFacts(cpuPercent: SidebarTaskIndicatorProjection.cpuPercent(
+            for: ids, busyCPU: model.resourceMonitor.busyCPU(of: ids)))
+        guard isTask, let id = ids.first else { return facts }
+        facts.isScheduledRun = model.scheduledTasks.scheduledTaskIDs.contains(id)
+        facts.isRenaming = model.renamingFromConversationIDs.contains(id)
+        facts.pullRequest = model.pullRequests.pullRequest(for: id).flatMap(TaskPullRequestRowMark.init)
+        return facts
+    }
+
+    func hoverContent(of id: UUID, status: SidebarTaskStatus?, facts: SidebarRowFacts) -> SidebarHoverCardContent? {
+        guard let model, let session = session(id) else { return nil }
+        let place = source.placeNames()(session)
+        return SidebarHoverCardContent(
+            session: session, projectName: place.isEmpty ? nil : place, status: status,
+            isScheduledRun: facts.isScheduledRun, cpuPercent: facts.cpuPercent, pullRequest: facts.pullRequest,
+            accountAssignment: model.accountAssignments.assignment(for: id))
+    }
+
+    var hoverCard: SidebarHoverCard?
+    var drag: TaskDrag?
+
+    func readAhead(_ id: UUID) { model?.prefetchSavedConversation(of: id) }
+
     private var model: AppModel? {
         if case let .local(model) = source { model } else { nil }
+    }
+
+    private var splits: SplitStore? { ownSplits ?? model?.splits }
+
+    private func show(_ next: UUID, startedFrom id: UUID, in model: AppModel) {
+        if model.store.selectedSessionID == next {
+            model.revealTask(next)
+        } else if let ownSplits, ownSplits !== model.splits, ownSplits.focusedSessionID == id {
+            ownSplits.activate(.session(next))
+        }
     }
 
     struct Family {
@@ -50,6 +99,11 @@ final class TaskActions {
             if let openInSplitView = self.openInSplitView {
                 let item = Self.item(L10n.string("Open in Split View")) { openInSplitView(id) }
                 item.isEnabled = self.canOpenInSplitView(id)
+                menu.items.append(item)
+            }
+            if let openInSidePanel = self.openInSidePanel {
+                let item = Self.item(L10n.string("Open in Side Panel")) { openInSidePanel(id) }
+                item.isEnabled = self.canOpenInSidePanel(id)
                 menu.items.append(item)
             }
             if self.model != nil {
@@ -157,9 +211,9 @@ final class TaskActions {
         }
     }
 
-    private func startNested(under id: UUID) {
+    func startNested(under id: UUID) {
         guard let session = session(id) else { return }
-        log.write("nested draft: under \(session.title)")
+        log.write("nested draft: under \(QAEventLog.masked(session.title))")
         onNewNestedTask(session)
     }
 
@@ -191,7 +245,7 @@ final class TaskActions {
         let id = session.id
         let item = Self.item(L10n.string("Rename from Recent Conversation")) { [weak self] in
             guard let self, let session = self.session(id) else { return }
-            self.log.write("rename from conversation: \(session.title)")
+            self.log.write("rename from conversation: \(QAEventLog.masked(session.title))")
             Task { await model.renameFromRecentConversation(session) }
         }
         item.isEnabled = !model.renamingFromConversationIDs.contains(id)
@@ -222,7 +276,7 @@ final class TaskActions {
 
     func move(_ id: UUID, to project: Project?) {
         guard let session = session(id) else { return }
-        log.write("moved: \(session.title) to \(project?.name ?? "chats")")
+        log.write("moved: \(QAEventLog.masked(session.title)) to \(project.map { QAEventLog.masked($0.name) } ?? "chats")")
         switch source {
         case let .local(model):
             Task {
@@ -237,7 +291,7 @@ final class TaskActions {
         guard let model, let session = session(id), let owner = host() as? FrameworkElement else { return }
         NewProjectDialog(request: model.newProjectRequest(for: session), windowHandle: windowHandle).show(in: owner) {
             [weak self] name, folders in
-            self?.log.write("made project: \(name)")
+            self?.log.write("made project: \(QAEventLog.masked(name))")
             Task {
                 guard let project = await model.makeProject(from: session, name: name, additionalRoots: folders) else { return }
                 self?.onMovedToProject(project)
@@ -254,7 +308,7 @@ final class TaskActions {
 
     func stop(_ id: UUID) {
         guard let session = session(id), session.status == .running || session.status == .waitingForApproval else { return }
-        log.write("stop: \(session.title)")
+        log.write("stop: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.interrupt(session) }
         case let .remote(model): model.send(.stopTurn(taskID: session.id.uuidString))
@@ -263,7 +317,7 @@ final class TaskActions {
 
     func resume(_ id: UUID) {
         guard let session = session(id) else { return }
-        log.write("resumed: \(session.title)")
+        log.write("resumed: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.resume(session) }
         case let .remote(model): model.taskAction(session, .init(.resume))
@@ -272,13 +326,12 @@ final class TaskActions {
 
     func openOriginal(_ id: UUID) {
         guard let session = session(id) else { return }
-        log.write("original conversation: \(session.title)")
+        log.write("original conversation: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model):
             Task {
-                guard let original = await model.openOriginalClaudeConversation(from: session),
-                      model.store.selectedSessionID == original.id else { return }
-                model.revealTask(original.id)
+                guard let original = await model.openOriginalClaudeConversation(from: session) else { return }
+                show(original.id, startedFrom: id, in: model)
             }
         case let .remote(model): Task { await model.openOriginalConversation(of: session) }
         }
@@ -304,7 +357,8 @@ final class TaskActions {
 
     func nest(_ id: UUID, under parent: UUID?) {
         guard let session = session(id) else { return }
-        log.write("nested: \(session.title) under \(parent.flatMap { self.session($0)?.title } ?? "top level")")
+        let above = parent.flatMap { self.session($0)?.title }
+        log.write("nested: \(QAEventLog.masked(session.title)) under \(above.map { QAEventLog.masked($0) } ?? "top level")")
         switch source {
         case let .local(model): Task { await model.nest(id, under: parent) }
         case let .remote(model): model.taskAction(session, .init(.nest, value: parent?.uuidString))
@@ -313,7 +367,7 @@ final class TaskActions {
 
     func togglePinned(_ id: UUID) {
         guard let session = session(id) else { return }
-        log.write("\(session.isPinned ? "unpinned" : "pinned"): \(session.title)")
+        log.write("\(session.isPinned ? "unpinned" : "pinned"): \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.togglePinned(session) }
         case let .remote(model): model.send(.setPinned(taskID: session.id.uuidString, pinned: !session.isPinned))
@@ -321,7 +375,7 @@ final class TaskActions {
     }
 
     func markRead(_ id: UUID) {
-        log.write("marked read: \(session(id)?.title ?? "")")
+        log.write("marked read: \(QAEventLog.masked(session(id)?.title ?? ""))")
         switch source {
         case let .local(model): Task { await model.store.markRead(id: id) }
         case let .remote(model): model.send(.markRead(taskID: id.uuidString))
@@ -330,7 +384,7 @@ final class TaskActions {
 
     func markUnread(_ id: UUID) {
         guard let session = session(id) else { return }
-        log.write("marked unread: \(session.title)")
+        log.write("marked unread: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.store.markUnread(id: id) }
         case let .remote(model): model.taskAction(session, .init(.markUnread))
@@ -339,7 +393,7 @@ final class TaskActions {
 
     func archive(_ id: UUID) {
         guard let session = session(id) else { return }
-        log.write("archived: \(session.title)")
+        log.write("archived: \(QAEventLog.masked(session.title))")
         switch source {
         case let .local(model): Task { await model.archive(session) }
         case let .remote(model): model.send(.archiveTask(taskID: session.id.uuidString))
@@ -356,7 +410,7 @@ final class TaskActions {
 
     func chooseAccount(_ id: UUID) {
         guard let session = session(id), let owner = host() as? FrameworkElement else { return }
-        TaskAccountDialog(source: source, task: session, log: log).show(in: owner)
+        TaskAccountDialog(source: source, task: session, log: log, manage: manageAccounts).show(in: owner)
     }
 
     func showHarnessSettings(_ id: UUID, section: HarnessSettingsSection = .controls) {
@@ -378,10 +432,18 @@ final class TaskActions {
         }
     }
 
+    func fork(_ id: UUID) {
+        guard let session = session(id) else { return }
+        switch source {
+        case .local: Task { await branch(id) }
+        case let .remote(model): model.fork(session.id.uuidString, turnID: nil)
+        }
+    }
+
     func branch(_ id: UUID, at point: BranchPoint = .latest) async {
         guard let model, let session = session(id), let child = await model.branch(session, at: point) else { return }
-        log.write("branched: \(session.title)")
-        if model.store.selectedSessionID == child.id { model.revealTask(child.id) }
+        log.write("branched: \(QAEventLog.masked(session.title))")
+        show(child.id, startedFrom: id, in: model)
     }
 
     func rename(_ id: UUID) {
@@ -399,7 +461,7 @@ final class TaskActions {
             isDefault: true) { [weak self] in
             let title = field.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard let self, !title.isEmpty, let session = self.session(id) else { return }
-            self.log.write("renamed: \(title)")
+            self.log.write("renamed: \(QAEventLog.masked(title))")
             switch self.source {
             case let .local(model): await model.rename(session, to: title)
             case let .remote(model): model.taskAction(session, .init(.rename, value: title))
@@ -420,7 +482,7 @@ final class TaskActions {
 
     func splitRowMenu(for id: UUID) -> MenuFlyout {
         menu { [weak self] menu in
-            guard let self, let split = self.model?.splits.splits.first(where: { $0.id == id }) else { return }
+            guard let self, let split = self.splits?.splits.first(where: { $0.id == id }) else { return }
             if let openSplitInNewTab = self.openSplitInNewTab {
                 menu.items.append(Self.item(L10n.string("Open in New Tab")) { openSplitInNewTab(id) })
                 menu.items.append(MenuFlyoutSeparator())
@@ -435,7 +497,7 @@ final class TaskActions {
 
     private func appendSplitEnding(_ split: SplitGroup, to menu: MenuFlyout) {
         menu.items.append(Self.item(L10n.string("End split view")) { [weak self] in
-            self?.model?.splits.dissolve(split.id)
+            self?.splits?.dissolve(split.id)
         })
         menu.items.append(MenuFlyoutSeparator())
         let archive = Self.item(L10n.string("Archive tasks…")) { [weak self] in self?.archive(split) }
@@ -444,7 +506,16 @@ final class TaskActions {
     }
 
     func togglePinnedSplit(_ id: UUID) {
-        model?.splits.togglePinned(id)
+        splits?.togglePinned(id)
+    }
+
+    func splitRowButtons(for id: UUID) -> SidebarRowEnd.SplitButtons {
+        let split: @MainActor () -> SplitGroup? = { [weak self] in self?.splits?.splits.first { $0.id == id } }
+        return .init(isPinned: { split()?.isPinned ?? false },
+                     togglePin: { [weak self] in self?.togglePinnedSplit(id) },
+                     archive: { [weak self] in
+                         if let split = split() { self?.archive(split) }
+                     })
     }
 
     func members(of split: SplitGroup) -> [SessionRecord] {
@@ -452,14 +523,14 @@ final class TaskActions {
     }
 
     func rename(_ split: SplitGroup) {
-        guard let model else { return }
+        guard let splits else { return }
         let field = TextBox()
         field.text = split.customName ?? ""
         field.header = Self.text(L10n.string("Leave the name empty to show the tasks' titles."))
         field.placeholderText = L10n.string("Split view name")
         try? AutomationProperties.setName(field, L10n.string("Split view name"))
         ask(title: L10n.string("Rename split view"), content: field, confirm: L10n.string("Save"), isDefault: true) {
-            model.splits.rename(split.id, to: field.text)
+            splits.rename(split.id, to: field.text)
         }
     }
 
@@ -480,7 +551,7 @@ final class TaskActions {
         ask(title: L10n.string("Delete task?"), content: Self.text(L10n.format(key, session.title)),
             confirm: L10n.string("Delete task")) { [weak self] in
             guard let self, let session = self.session(id) else { return }
-            self.log.write("deleted: \(session.title)")
+            self.log.write("deleted: \(QAEventLog.masked(session.title))")
             switch self.source {
             case let .local(model): await model.delete(session)
             case let .remote(model): model.taskAction(session, .init(.delete, confirmed: true))
@@ -546,7 +617,7 @@ final class TaskActions {
         ask(title: L10n.string("Archive project chats?"), content: content, confirm: L10n.string("Archive chats")) {
             [weak self] in
             guard let self else { return }
-            self.log.write("archived chats: \(group.displayName)")
+            self.log.write("archived chats: \(QAEventLog.masked(group.displayName))")
             switch self.source {
             case let .local(model): _ = await model.archive(group.sessions)
             case let .remote(model):
@@ -581,7 +652,7 @@ final class TaskActions {
             content: Self.text(L10n.format("Remove project confirmation", group.displayName)),
             confirm: L10n.string("Remove project")) { [weak self] in
             guard let self, let model = self.model, let id = group.project?.id else { return }
-            self.log.write("removed project: \(group.displayName)")
+            self.log.write("removed project: \(QAEventLog.masked(group.displayName))")
             model.projects.hide(id)
             let draft = model.composerDrafts.home
             if draft.workspaceURL?.standardizedFileURL == group.workspaceURL.standardizedFileURL {
@@ -595,94 +666,51 @@ final class TaskActions {
 
     func edit(_ group: WorkspaceGroup) {
         guard let model, let id = group.project?.id, let project = model.projects.project(id: id) else { return }
-        let content = StackPanel()
-        content.spacing = 12
-        content.minWidth = 420
         let name = TextBox()
-        name.header = L10n.string("Project name")
+        name.header = SettingsGroup.text(L10n.string("Project name"))
         name.text = project.name
         try? AutomationProperties.setName(name, L10n.string("Project name"))
-        content.children.append(name)
-        let foldersTitle = Self.text(L10n.string("Root folders"))
-        foldersTitle.fontWeight = UWP.FontWeight(weight: 600)
-        content.children.append(foldersTitle)
-        let folders = StackPanel()
-        folders.spacing = 4
-        content.children.append(folders)
-        let note = Self.text(L10n.string("A task runs in the primary folder. The other folders are passed to the harness."))
-        note.foreground = WindowsTheme.secondaryText.brush
-        note.fontSize = 12
-        content.children.append(note)
-        let add = Button()
-        add.content = L10n.string("Add folder…")
-        content.children.append(add)
-
-        func showFolders() {
-            folders.children.clear()
-            guard let project = model.projects.project(id: id) else { return }
-            for root in project.roots {
-                folders.children.append(folderRow(root, isPrimary: root == project.primaryRoot, project: id,
-                                                  changed: showFolders))
+        let folders = ProjectFolderList()
+        editedFolders = folders
+        let content = ConnectorSetupParts.column(spacing: ProjectFolderList.spacing, [name, folders.view])
+        content.width = ProjectFolderList.width
+        if let instructions = model.yardletInstructions {
+            content.children.append(ProjectInstructions.section(instructions, for: id))
+        }
+        folders.onChange = { [weak self] change in
+            switch change {
+            case .add:
+                Task { @MainActor in self?.addFolders(to: id) }
+            case let .makePrimary(folder):
+                _ = self?.model?.projects.setPrimaryRoot(folder, for: id)
+                self?.showFolders(of: id)
+            case let .remove(folder):
+                _ = self?.model?.projects.removeRoot(folder, from: id)
+                self?.showFolders(of: id)
             }
         }
-        add.click.addHandler { [weak self] _, _ in
-            Task { @MainActor in
-                guard let self, let folder = WindowsFolderPicker.chooseFolder(
-                    window: self.windowHandle(), title: L10n.string("Add folder")) else { return }
-                _ = model.projects.addRoot(folder.standardizedFileURL, to: id)
-                showFolders()
-            }
-        }
-        showFolders()
-        ask(title: L10n.string("Edit project"), content: content, confirm: L10n.string("Done"), isDefault: true,
-            cancels: false) {
+        showFolders(of: id)
+        ask(title: L10n.string("Edit project"), content: ConnectorSetupParts.scrolling(content), confirm: L10n.string("Done"),
+            isDefault: true, cancels: false) {
             let words = name.text.trimmingCharacters(in: .whitespacesAndNewlines)
             guard !words.isEmpty else { return }
             model.projects.rename(id, to: words)
         }
     }
 
-    private func folderRow(_ root: URL, isPrimary: Bool, project id: UUID, changed: @escaping @MainActor () -> Void)
-        -> UIElement {
-        let row = Grid()
-        row.columnSpacing = 8
-        for width in [GridLength(value: 1, gridUnitType: .star), GridLength(value: 0, gridUnitType: .auto),
-                      GridLength(value: 0, gridUnitType: .auto)] {
-            let column = ColumnDefinition()
-            column.width = width
-            row.columnDefinitions.append(column)
-        }
-        let path = Self.text(root.nativePath)
-        path.textWrapping = .noWrap
-        path.textTrimming = .characterEllipsis
-        path.verticalAlignment = .center
-        row.children.append(path)
-        if isPrimary {
-            let primary = Self.text(L10n.string("Primary folder"))
-            primary.foreground = WindowsTheme.secondaryText.brush
-            primary.fontSize = 12
-            primary.verticalAlignment = .center
-            try? Grid.setColumn(primary, 1)
-            row.children.append(primary)
-        } else {
-            let makePrimary = Button()
-            makePrimary.content = L10n.string("Make primary")
-            makePrimary.click.addHandler { [weak self] _, _ in
-                _ = self?.model?.projects.setPrimaryRoot(root, for: id)
-                changed()
-            }
-            try? Grid.setColumn(makePrimary, 1)
-            row.children.append(makePrimary)
-            let remove = Button()
-            remove.content = L10n.string("Remove folder")
-            remove.click.addHandler { [weak self] _, _ in
-                _ = self?.model?.projects.removeRoot(root, from: id)
-                changed()
-            }
-            try? Grid.setColumn(remove, 2)
-            row.children.append(remove)
-        }
-        return row
+    private func addFolders(to id: UUID) {
+        guard let model, let chosen = WindowsFolderPicker.chooseItems(
+            window: windowHandle(), title: L10n.string("Add folder"), folders: true) else { return }
+        for folder in chosen { _ = model.projects.addRoot(folder.standardizedFileURL, to: id) }
+        showFolders(of: id)
+    }
+
+    private func showFolders(of id: UUID) {
+        guard let project = model?.projects.project(id: id) else { return }
+        editedFolders?.show(project.roots.map { root in
+            let isPrimary = Project.isSamePath(root, project.primaryRoot)
+            return .init(folder: root, isPrimary: isPrimary, canMakePrimary: !isPrimary, canRemove: !isPrimary)
+        })
     }
 
     private func ask(title: String, content: UIElement, confirm: String, isDefault: Bool = false, cancels: Bool = true,
@@ -694,7 +722,7 @@ final class TaskActions {
         dialog.primaryButtonText = confirm
         if cancels { dialog.closeButtonText = L10n.string("Cancel") }
         dialog.defaultButton = isDefault ? .primary : .close
-        dialog.xamlRoot = root
+        dialog.place(over: root)
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
             await action()

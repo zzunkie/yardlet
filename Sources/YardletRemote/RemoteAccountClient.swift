@@ -66,14 +66,16 @@ public struct RemoteAccountClient: Sendable {
     }
 
     public let baseURL: URL
-    private let session: URLSession
+    private let load: Load
 
-    public init(baseURL: URL, session: URLSession = .shared) {
+    public typealias Load = @Sendable (URLRequest) async throws -> (Data, URLResponse)
+
+    public init(baseURL: URL, load: @escaping Load = { try await URLSession.shared.data(for: $0) }) {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
         if components?.scheme == "wss" { components?.scheme = "https" }
         if components?.scheme == "ws" { components?.scheme = "http" }
         self.baseURL = components?.url ?? baseURL
-        self.session = session
+        self.load = load
     }
 
     public func providers() async throws -> [String] {
@@ -145,6 +147,10 @@ public struct RemoteAccountClient: Sendable {
         try await send("v1/auth/logout", method: "POST", token: token)
     }
 
+    public func deleteAccount(token: String) async throws {
+        try await send("v1/account", method: "DELETE", token: token)
+    }
+
     public func registerPushTarget(room: String, provider: String, token: String, held: String?) async throws -> String? {
         struct Answer: Decodable { var target: String? }
         var body = ["provider": provider, "token": token]
@@ -164,7 +170,7 @@ public struct RemoteAccountClient: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await load(request)
         try Self.check(data, response)
     }
 
@@ -177,7 +183,7 @@ public struct RemoteAccountClient: Sendable {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
         }
-        let (data, response) = try await session.data(for: request)
+        let (data, response) = try await load(request)
         try Self.check(data, response)
         return try JSONDecoder().decode(Value.self, from: data)
     }

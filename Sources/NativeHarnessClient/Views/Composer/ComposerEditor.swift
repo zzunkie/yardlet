@@ -308,6 +308,7 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         fieldContext.composedReturn = nil
         let shortcut = MacShortcutEvent(event)
         if MacShortcut.composerEscape.matches(shortcut) {
+            if event.isARepeat { return true }
             if typedCommandQuery != nil { dismissedCommandText = draft.text }
             else if typedMention != nil { dismissedMentionText = draft.text }
             else { onEscape() }
@@ -315,7 +316,7 @@ struct ComposerEditor<Draft: ComposerDraftEditing, Header: View, Chips: View, Fo
         }
         if let chord = MacKeyChord(event: shortcut),
            let key = ComposerReturnKey.resolve(chord, send: sendShortcut, draft: draft.text) {
-            takeReturn(key)
+            if key == .newline || !event.isARepeat { takeReturn(key) }
             return true
         }
         if MacShortcut.previousSuggestion.matches(shortcut) { return moveHighlight(by: -1) }

@@ -40,7 +40,7 @@ struct RemoteReviewPane: View {
                         Task {
                             switch await model.files.copy(taskID: taskID, path: url.path) {
                             case let .success(copy): preview = copy
-                            case let .failure(error): model.commandError = RemoteFileOpening.message(error, host: model.name)
+                            case let .failure(error): model.commandError = error.message(host: model.name)
                             }
                         }
                         return .handled

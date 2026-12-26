@@ -67,7 +67,7 @@ final class BrowserUnresponsiveTests: XCTestCase {
         XCTAssertNil(stuck.unresponsive, "a late promise is no page that does not respond")
         connection.withholds = { _ in false }
         connection.answers = false
-        func event(_ json: String) { connection.eventHandler?(.devTools(tab: stuck.id, message: json)) }
+        func event(_ json: String) { connection.eventHandler?(.devTools(tab: stuck.id, message: .text(json))) }
         event(#"{"method":"Page.frameNavigated","params":{"frame":{"id":"M","url":"https://b.test/"}}}"#)
         event(#"{"method":"Page.frameStartedNavigating","params":{"frameId":"M","url":"https://b.test/slow"}}"#)
         connection.eventHandler?(.navigationRequest(tab: stuck.id))
@@ -112,15 +112,15 @@ final class BrowserUnresponsiveTests: XCTestCase {
         XCTAssertEqual(workspace.panels, panels)
         XCTAssertNil(try client.reopenClosedTab(forSession: task, viewport: .offscreenDefault))
 
-        typealias Pane = BrowserHostPaneController
-        XCTAssertEqual(Pane.status(isUnresponsive: true, isCrashed: true, hasError: true, isLoading: true, hasTab: true),
+        typealias Words = BrowserPanelText
+        XCTAssertEqual(Words.state(isUnresponsive: true, isCrashed: true, hasError: true, isLoading: true, hasTab: true),
                        L10n.string("Not responding"))
-        XCTAssertEqual(Pane.status(isUnresponsive: false, isCrashed: true, hasError: true, isLoading: true, hasTab: true),
+        XCTAssertEqual(Words.state(isUnresponsive: false, isCrashed: true, hasError: true, isLoading: true, hasTab: true),
                        L10n.string("Crashed"))
-        XCTAssertEqual(Pane.status(isUnresponsive: false, hasError: true, isLoading: true, hasTab: true), L10n.string("Unavailable"))
-        XCTAssertEqual(Pane.status(isUnresponsive: false, hasError: false, isLoading: true, hasTab: true), L10n.string("Loading"))
-        XCTAssertEqual(Pane.status(isUnresponsive: false, hasError: false, isLoading: false, hasTab: true), L10n.string("Ready"))
-        XCTAssertNil(Pane.status(isUnresponsive: false, hasError: false, isLoading: false, hasTab: false))
+        XCTAssertEqual(Words.state(isUnresponsive: false, hasError: true, isLoading: true, hasTab: true), L10n.string("Unavailable"))
+        XCTAssertEqual(Words.state(isUnresponsive: false, hasError: false, isLoading: true, hasTab: true), L10n.string("Loading"))
+        XCTAssertEqual(Words.state(isUnresponsive: false, hasError: false, isLoading: false, hasTab: true), L10n.string("Ready"))
+        XCTAssertNil(Words.state(isUnresponsive: false, hasError: false, isLoading: false, hasTab: false))
     }
 
     func testTheAgentHearsItsTabIsNotRespondingAndBrowserNavigateOpensItAgain() async throws {

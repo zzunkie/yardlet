@@ -43,25 +43,22 @@ extension RemoteHostModel {
             if case .childTask = agent.kind { return true }
             return false
         }, stop: { [weak self] agent in
-            guard let self, let wire = taskRailFacts[taskID]?.agents.first(where: { $0.id == agent.id }) else { return }
-            performRailAction(taskID, action: RemoteRailProjection.stopAction(wire.kind), targetID: wire.targetID)
+            self?.stopRailAgent(agent, in: taskID)
         }, isStopping: { [weak self] agent in
-            guard let self, let wire = taskRailFacts[taskID]?.agents.first(where: { $0.id == agent.id }) else { return false }
-            let action = RemoteRailProjection.stopAction(wire.kind)
-            return runningRailActions.contains(taskID + ":" + action + ":" + (wire.targetID ?? ""))
+            self?.isStoppingRailAgent(agent, in: taskID) == true
         })
         actions.backgroundTasks = HarnessActivityActions(open: { _ in }, stop: { [weak self] activity in
             self?.performRailAction(taskID, action: "stopBackground", targetID: activity.id)
         }, isStopping: { [weak self] id in
-            self?.runningRailActions.contains(taskID + ":stopBackground:" + id) == true
+            self?.isRunningRailAction("stopBackground", targetID: id, in: taskID) == true
         }, error: { _ in nil })
         actions.terminals = SessionRailTerminalActions(canOpen: false, stop: { [weak self] terminal in
             self?.performRailAction(taskID, action: "stopTerminal", targetID: terminal.processID)
         }, stopAll: { [weak self] in
             self?.performRailAction(taskID, action: "stopAllTerminals", confirmed: true)
         }, isStopping: { [weak self] id in
-            self?.runningRailActions.contains(taskID + ":stopTerminal:" + id) == true
-                || self?.runningRailActions.contains(taskID + ":stopAllTerminals:") == true
+            self?.isRunningRailAction("stopTerminal", targetID: id, in: taskID) == true
+                || self?.isRunningRailAction("stopAllTerminals", in: taskID) == true
         })
         actions.pullRequest = SessionRailPullRequestActions(
             refresh: { [weak self] in self?.performRailAction(taskID, action: "refreshPR") },

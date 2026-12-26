@@ -121,7 +121,13 @@ final class ToolRowWordingTests: XCTestCase {
             ("bash -lc git-status", "git-status"),
             (#"/bin/zsh -lc 'python3 - <<'"'"'PY'"'"'"# + "\nprint(1)\nPY'", "python3 - <<'PY'\nprint(1)\nPY"),
             (#"/bin/zsh -lc 'it'\''s'"#, "it's"),
-            (#"/bin/zsh -lc "echo \"hi\" \$HOME \\ \`date\`""#, #"echo "hi" $HOME \ `date`"#)
+            (#"/bin/zsh -lc "echo \"hi\" \$HOME \\ \`date\`""#, #"echo "hi" $HOME \ `date`"#),
+            (#"'C:\WINDOWS\System32\WindowsPowerShell\v1.0\powershell.exe' -Command 'Get-ChildItem $HOME'"#,
+             "Get-ChildItem $HOME"),
+            (#"'C:\Program Files\PowerShell\7\pwsh.exe' -NoLogo -NoProfile -Command "echo 'a b'""#, "echo 'a b'"),
+            ("pwsh -c Get-Date", "Get-Date"),
+            ("powershell.exe -Command 'try { [Console]::OutputEncoding=[System.Text.Encoding]::UTF8 } catch {}\nGet-Date'",
+             "Get-Date")
         ]
         for (command, inner) in wrapped {
             XCTAssertEqual(CodexShellCommand.innerScript(of: command), inner, command)
@@ -143,6 +149,13 @@ final class ToolRowWordingTests: XCTestCase {
             "/bin/zsh -lc ''",
             "/bin/zsh -lc ",
             "echo /bin/zsh -lc 'echo hi'",
+            "pwsh -File build.ps1",
+            "pwsh -Command",
+            "pwsh -Command 'Get-Date' extra",
+            "pwsh -Command 'Get-Date'; Remove-Item x",
+            "pwsh -EncodedCommand ZQ==",
+            #"C:\tools\pwsh.exe -Command Get-Date"#,
+            "my-pwsh -Command Get-Date",
             "swift test"
         ]
         for command in lookAlikes {
@@ -248,7 +261,7 @@ final class ToolRowWordingTests: XCTestCase {
         XCTAssertEqual(words(described, .stopped, en), "Run the tests Stopped")
         XCTAssertEqual(words(described, .stopped, ko), "Run the tests 중지됨")
         XCTAssertEqual(words(described, .failed, en), "Failed to run the tests")
-        XCTAssertEqual(words(described, .failed, ko), "run the tests 실패")
+        XCTAssertEqual(words(described, .failed, ko), "Run the tests 실패")
         let noun: [String: Any] = ["command": "git status", "description": "Git status check"]
         XCTAssertEqual(words(noun, .completed, en), "Git status check")
         XCTAssertEqual(words(noun, .failed, en), "Failed to run Git status check")

@@ -116,11 +116,13 @@ extension ConversationTurn {
         }
     }
 
-    var workStretches: [ConversationWorkStretch] {
-        let answered = finishedAnswerIndex
+    var workStretches: [ConversationWorkStretch] { workStretches(in: ConversationFoldedPart(whole: self)) }
+
+    func workStretches(in part: ConversationFoldedPart) -> [ConversationWorkStretch] {
         var stretches: [ConversationWorkStretch] = []
         var message: ConversationItem?, start = 0, kept: [ConversationItem] = []
-        for (index, item) in work.enumerated() where keepsInViewWhenFolded(item, at: index, answered: answered) {
+        for (index, item) in work.enumerated()
+        where keepsInViewWhenFolded(item, at: index, answered: part.answered, isAnswered: part.isAnswered) {
             if item.isSentIntoTurn || ConversationTurnLayout.isAnswer(item) {
                 stretches.append(ConversationWorkStretch(message: message, work: work[start..<index], kept: kept))
                 message = item
@@ -147,17 +149,31 @@ extension ConversationTurn {
         return nil
     }
 
+    struct MessagePlace: Equatable {
+        let isRequest: Bool
+        let endsTurn: Bool
+        let copiesFullResponse: Bool
+    }
+
+    func place(of item: ConversationItem) -> MessagePlace {
+        let answer = answers.last?.id, isRequest = item.id == prompt.first(where: \.isPersonMessage)?.id
+        let isAnswer = if case .answer = item.kind { true } else { false }
+        return MessagePlace(isRequest: isRequest, endsTurn: answer.map { $0 == item.id } ?? isRequest,
+                            copiesFullResponse: isAnswer && item.id == fullResponseAnswerID)
+    }
+
     var fullResponseText: String? {
         ConversationTurnLayout.answerText(work + answers, limit: .max)
     }
 
-    private var finishedAnswerIndex: Int {
+    var finishedAnswerIndex: Int {
         answers.contains(where: ConversationTurnLayout.isFinishedAnswer)
             ? work.count : work.lastIndex(where: ConversationTurnLayout.isFinishedAnswer) ?? -1
     }
 
-    private func keepsInViewWhenFolded(_ item: ConversationItem, at index: Int, answered: Int) -> Bool {
-        if status == .running, answered >= 0, index > answered { return true }
+    private func keepsInViewWhenFolded(_ item: ConversationItem, at index: Int, answered: Int,
+                                       isAnswered: Bool? = nil) -> Bool {
+        if status == .running, isAnswered ?? (answered >= 0), index > answered { return true }
         if status == .running, item.phase == .running, ConversationWorkSummary.category(of: item) != nil { return true }
         if item.wasRefusedForApproval { return true }
         if item.isReadByQuestionCard { return false }

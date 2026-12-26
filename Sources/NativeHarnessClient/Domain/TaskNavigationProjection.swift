@@ -98,7 +98,7 @@ enum TaskNavigationProjection {
             }
             let matches = filteredSessions(group.sessions, query: trimmed, conversationMatches: conversationMatches)
             guard !matches.isEmpty else { return nil }
-            return WorkspaceGroup(workspaceURL: group.workspaceURL, sessions: matches)
+            return WorkspaceGroup(workspaceURL: group.workspaceURL, sessions: matches, project: group.project)
         }
     }
 

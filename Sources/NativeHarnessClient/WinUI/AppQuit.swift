@@ -1,0 +1,176 @@
+import Foundation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+@MainActor
+final class AppQuit {
+    static let shutdownLimit: Swift.Duration = .seconds(5)
+    private static let pause: Swift.Duration = .milliseconds(500)
+    private static let tallest = 320.0
+    private enum Stage { case running, asking, leaving, ended }
+
+    private let model: AppModel
+    private let updater: WindowsUpdater?
+    private let owner: @MainActor () -> FrameworkElement?
+    private let log = QAEventLog.shared
+    private var stage = Stage.running
+    private var ending: CheckedContinuation<Bool, Never>?
+    private var asked: FrameworkElement?
+    var bringForward: @MainActor (FrameworkElement?) -> Void = { _ in }
+    var onLeave: @MainActor () -> Void = {}
+    var onEnd: @MainActor () -> Void = {}
+    private(set) var reopens = false
+    var isAsking: Bool { stage == .asking }
+    var isLeaving: Bool { stage == .leaving || stage == .ended }
+
+    init(model: AppModel, updater: WindowsUpdater?, owner: @escaping @MainActor () -> FrameworkElement?) {
+        self.model = model
+        self.updater = updater
+        self.owner = owner
+    }
+
+    func mayClose() -> Bool {
+        if stage != .ended { start() }
+        return stage == .ended
+    }
+
+    func start() {
+        ask({ await $0.askToQuit() }, else: { $0.leave() })
+    }
+
+    func restart() {
+        guard stage == .running else { return start() }
+        reopens = true
+        start()
+    }
+
+    func offerUpdate() {
+        guard updater?.line != nil, updater?.isWaiting == false else { return }
+        ask({ await $0.askToUpdate() }, else: { $0.leave(.whileWatched) })
+    }
+
+    private func ask(_ question: @escaping @MainActor (AppQuit) async -> Void, else leave: @MainActor (AppQuit) -> Void) {
+        switch stage {
+        case .leaving, .ended: return
+        case .asking: bringForward(asked)
+        case .running:
+            guard !model.activeLocalSessions.isEmpty else { return leave(self) }
+            stage = .asking
+            model.bringForwardFromMenuBar()
+            Task { await question(self) }
+        }
+    }
+
+    private func askToQuit() async {
+        let answer = await answer(naming: "quit", quitDialog)
+        guard answer == nil || answer == .primary else { return keepOpen() }
+        settle { self.leave() }
+    }
+
+    private func quitDialog(_ active: [SessionRecord]) -> ContentDialog {
+        let question = QuitConfirmation(active: active, continuing: model.tasksContinuingAfterRestart(),
+                                        enabledSchedules: model.scheduledTasks.enabledCount)
+        let dialog = Self.dialog(question.title, question.message)
+        dialog.primaryButtonText = question.quitButton
+        dialog.defaultButton = .close
+        return dialog
+    }
+
+    private func askToUpdate() async {
+        let answer = await answer(naming: "update", updateDialog)
+        guard let answer else { return settle { self.leave(.whileWatched) } }
+        switch answer {
+        case .primary: settle { self.waitForTasks() }
+        case .secondary: settle { self.leave(.whileWatched) }
+        default: keepOpen()
+        }
+    }
+
+    private func updateDialog(_ active: [SessionRecord]) -> ContentDialog {
+        let explanation = YardletUpdateOffer.explanation(active: active, continuing: model.tasksContinuingAfterRestart())
+        let dialog = Self.dialog(YardletUpdateOffer.question(version: updater?.downloaded), explanation)
+        dialog.primaryButtonText = YardletUpdateOffer.waitForTasks.title
+        dialog.secondaryButtonText = YardletUpdateOffer.installNow.title
+        dialog.defaultButton = .primary
+        return dialog
+    }
+
+    private func settle(_ next: @MainActor () -> Void) {
+        guard stage == .asking else { return }
+        stage = .running
+        next()
+    }
+
+    private func keepOpen() {
+        reopens = false
+        settle { log.write("quit: kept open") }
+    }
+
+    private func waitForTasks() {
+        updater?.waitForTasks(activeTasks: { [weak model] in model?.activeLocalSessions.count ?? 0 },
+                              restart: { [weak self] in self?.leave(.unattended) })
+    }
+
+    private func answer(naming name: String,
+                        _ make: @MainActor ([SessionRecord]) -> ContentDialog) async -> ContentDialogResult? {
+        defer { asked = nil }
+        while case let active = model.activeLocalSessions, !active.isEmpty, let owner = owner(), let root = owner.xamlRoot {
+            let dialog = make(active)
+            dialog.closeButtonText = L10n.string("Cancel")
+            dialog.place(over: root)
+            if let operation = try? dialog.showAsync() {
+                asked = owner
+                log.write("quit: asked, \(name)")
+                return (try? await operation.get()) ?? ContentDialogResult.none
+            }
+            try? await Task.sleep(for: Self.pause)
+        }
+        return nil
+    }
+
+    private static func dialog(_ title: String, _ message: String) -> ContentDialog {
+        let scroller = ScrollViewer()
+        scroller.maxHeight = tallest
+        scroller.horizontalScrollBarVisibility = .disabled
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.content = ConversationStyle.text(message, size: ConversationStyle.calloutSize)
+        let dialog = ContentDialog()
+        dialog.title = title
+        dialog.content = scroller
+        return dialog
+    }
+
+    private func leave(_ restart: AppUpdateRestart = .none) {
+        guard !isLeaving else { return }
+        stage = .leaving
+        let updates = reopens && updater?.downloaded != nil
+        updater?.restart = updates ? .whileWatched : restart
+        reopens = reopens && !updates
+        log.write("quit: leaving")
+        onLeave()
+        Task {
+            let finished = await withCheckedContinuation { continuation in
+                ending = continuation
+                Task {
+                    await model.remoteControl?.shutdown()
+                    await model.shutdown()
+                    end(finished: true)
+                }
+                Task {
+                    try? await Task.sleep(for: Self.shutdownLimit)
+                    end(finished: false)
+                }
+            }
+            log.write("quit: \(finished ? "finished" : "did not finish in time")")
+            model.finishSavesBeforeQuit()
+            stage = .ended
+            onEnd()
+        }
+    }
+
+    private func end(finished: Bool) {
+        ending?.resume(returning: finished)
+        ending = nil
+    }
+}

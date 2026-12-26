@@ -1201,7 +1201,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: folder) }
         let form = folder.appending(path: "launch-checklist.pdf")
         try Data("%PDF-1.4 synthetic".utf8).write(to: form)
-        let count = PersonalAgentReplyIndicator.title(2)
+        let count = PersonalAgentReplyWords.title(2)
         let close = L10n.string("Close replies")
         let directory = try WindowlessRender.directory("dots-replies-qa")
         defer { ViewBodyCensus.isEnabled = false; ViewBodyCensus.reset() }
@@ -1333,7 +1333,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 defer { host.close() }
                 host.settle()
                 await openDot(in: host)
-                let count = PersonalAgentReplyIndicator.title(3)
+                let count = PersonalAgentReplyWords.title(3)
                 let shows = { (text: String) in host.accessibilityElements().contains { $0.label == text || $0.value == text } }
                 await host.settle(until: { shows(count) && shows(time(9 * 60 + 5)) })
                 host.settle(passes: 12)
@@ -1379,8 +1379,8 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 try Self.assertTime(time(9 * 60 + 7), between: "I will draft the deposit question",
                                     and: "This reply came without a time.", in: rows, at: size)
                 XCTAssertFalse(rows.contains { $0.text == L10n.string("Reply") }, "No reply nests inside a thread")
-                XCTAssertEqual(PersonalAgentDayDivider.text(for: at(9 * 60), now: at(9 * 60 + 10)), L10n.string("Today"))
-                XCTAssertEqual(PersonalAgentDayDivider.text(for: at(-120), now: at(9 * 60 + 10)), L10n.string("Yesterday"))
+                XCTAssertEqual(MessageTimeText.day(at(9 * 60), now: at(9 * 60 + 10)), L10n.string("Today"))
+                XCTAssertEqual(MessageTimeText.day(at(-120), now: at(9 * 60 + 10)), L10n.string("Yesterday"))
             }
         }
     }
@@ -1417,15 +1417,9 @@ final class PersonalAgentRenderingTests: XCTestCase {
     func testADayStartsAfterAMessageWithoutATime() {
         let today = Calendar.current.startOfDay(for: Date()).addingTimeInterval(9 * 3600)
         let yesterday = today.addingTimeInterval(-86_400)
-        func messages(_ dates: [Date?]) -> [PersonalAgentMessage] {
-            dates.enumerated().map { index, date in
-                PersonalAgentMessage(id: "m\(index)", author: .agent, text: "Message \(index)", createdAt: date,
-                                     isDeleted: false, attachments: [])
-            }
-        }
-        XCTAssertEqual(PersonalAgentDayDivider.days(in: messages([yesterday, nil, today])), [yesterday, nil, today])
-        XCTAssertEqual(PersonalAgentDayDivider.days(in: messages([nil, today])), [nil, today])
-        XCTAssertEqual(PersonalAgentDayDivider.days(in: messages([today, nil, today.addingTimeInterval(60)])), [today, nil, nil])
+        XCTAssertEqual(MessageTimeText.newDays(in: [yesterday, nil, today]), [yesterday, nil, today])
+        XCTAssertEqual(MessageTimeText.newDays(in: [nil, today]), [nil, today])
+        XCTAssertEqual(MessageTimeText.newDays(in: [today, nil, today.addingTimeInterval(60)]), [today, nil, nil])
     }
 
     private static let actionWords: Set<String> = [L10n.string("Copy message"), L10n.string("Reply")]
@@ -1510,7 +1504,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
         await openDot(in: host)
         let labels = { host.accessibilityElements().map(\.label) }
         let shows = { (text: String) in host.accessibilityElements(visibleOnly: true).contains { $0.label.contains(text) || $0.value.contains(text) } }
-        let indicators = Set([PersonalAgentReplyIndicator.title(nil)] + (0...60).map { PersonalAgentReplyIndicator.title($0) })
+        let indicators = Set([PersonalAgentReplyWords.title(nil)] + (0...60).map { PersonalAgentReplyWords.title($0) })
         let openThread = { host.hosting.pressAccessibilityElement(labelled: try XCTUnwrap(labels().first { indicators.contains($0) })) }
         let close = L10n.string("Close replies")
         await host.settle(until: { labels().contains { indicators.contains($0) } })
@@ -2401,7 +2395,7 @@ final class PersonalAgentRenderingTests: XCTestCase {
                 let readBack = await reader.imageReads
                 XCTAssertEqual(readBack.count, reads.count, "A picture shown again is not read again: \(reads) then \(readBack)")
 
-                let count = PersonalAgentReplyIndicator.title(1)
+                let count = PersonalAgentReplyWords.title(1)
                 XCTAssertTrue(host.hosting.pressAccessibilityElement(labelled: count))
                 await host.settle(until: { shown("corner-closeup.png") })
                 host.settle(passes: 12)

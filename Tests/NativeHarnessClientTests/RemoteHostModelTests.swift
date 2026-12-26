@@ -11,6 +11,14 @@ import XCTest
 
 @MainActor
 final class RemoteHostModelTests: XCTestCase {
+    func testAnAnswerANewerHostWordsDifferentlyStillEndsItsRequest() throws {
+        let newer = Data(#"{"re":"c7","ok":false,"error":{"code":"fromALaterVersion","message":"Later"}}"#.utf8)
+        guard case let .response(response)? = RemoteHostConnection.decode(newer) else { return XCTFail("The request waits for ever") }
+        XCTAssertEqual(response.re, "c7")
+        XCTAssertFalse(response.ok)
+        XCTAssertEqual(response.error?.code, .internal)
+    }
+
     func testFollowingTheHostsSummaryEndsWhereItStarted() {
         let host = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
@@ -180,7 +188,9 @@ final class RemoteHostModelTests: XCTestCase {
         }
         XCTAssertNil(abandoned)
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            client.requestInOrder(.ping) { _ in continuation.resume() }
+            client.requestInOrder(.terminalStatus(taskID: task.id.uuidString, terminalID: "none")) { _ in
+                continuation.resume()
+            }
         }
         try await waitUntil { bridge.terminals.sessions.isEmpty }
         let pane = RemoteTerminalPane(model: client, taskID: task.id.uuidString, isInSidePanel: true, onClose: {})
@@ -731,6 +741,13 @@ final class RemoteHostModelTests: XCTestCase {
             _ = browser.taskID
         } onChange: { redrawn.record(.tasks) }
 
+        var unasked = RemoteEvent(.tabCopied)
+        unasked.taskId = ID.handoff
+        unasked.tabId = browser.tabID
+        unasked.text = "not asked for"
+        browser.receive(unasked)
+        XCTAssertTrue(clipboard.isEmpty, "a host's copy needs the person's input first")
+
         let field = try XCTUnwrap(browser.pagePoint(x: 100, y: 72.5, drawnWidth: 320))
         XCTAssertEqual(field.x, 200)
         browser.input(.click(x: field.x, y: field.y))
@@ -953,6 +970,8 @@ final class RemoteHostModelTests: XCTestCase {
         XCTAssertEqual(second.attentionBadgeCount, 0)
         XCTAssertEqual(directory.attentionBadgeCount, 0)
         XCTAssertTrue(withdrawnTaskIDs.contains(approval))
+        second.send(.markRead(taskID: idle))
+        try await waitUntil { second.commandError == RemoteHostModel.message(for: RemoteHostModel.notConnected, host: second.name) }
 
         let reconnected = RemoteSecureListener(server: stack.server, staticKey: stack.identity.noise, port: 0,
                                                advertisement: nil, loopbackOnly: true)
@@ -962,6 +981,7 @@ final class RemoteHostModelTests: XCTestCase {
         finder.report([reconnectedAddress])
         try await waitUntil { second.isConnected && second.attentionBadgeCount == connectedBadgeCount }
         XCTAssertEqual(directory.attentionBadgeCount, connectedBadgeCount)
+        XCTAssertNil(second.commandError)
 
         withdrawnTaskIDs.removeAll()
         let deviceID = try XCTUnwrap(directory.host(host.id)?.deviceID)
@@ -1321,6 +1341,44 @@ final class RemoteHostModelTests: XCTestCase {
         String(format: "0F1E%04X-0000-4000-8000-%012X", number, number)
     }
 
+    func testTheFocusedPaneKeepsTheBrowserTabsWhileAnotherPaneComesAndGoes() {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let focused = UUID(), other = UUID()
+        let first = Self.taskID(1), second = Self.taskID(2), third = Self.taskID(3)
+        model.showTask(first, in: focused)
+        XCTAssertEqual(model.browser.followedTaskID, first, "the only task shown is followed")
+        model.showTask(second, in: other)
+        XCTAssertEqual(model.browser.followedTaskID, first, "a second pane leaves the followed task alone")
+        model.showTask(third, in: focused)
+        XCTAssertEqual(model.browser.followedTaskID, third, "the pane that was followed takes its next task along")
+        model.browser.follow(second)
+        model.hideTasks(in: other)
+        XCTAssertEqual(model.browser.followedTaskID, third, "a pane that is still open is followed again")
+        model.hideTasks(in: focused)
+        XCTAssertNil(model.browser.followedTaskID)
+    }
+
+    func testAPaneThatMovesOnLeavesAnotherWindowsBrowserWhereItIs() {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let pane = UUID()
+        let first = Self.taskID(1), second = Self.taskID(2), third = Self.taskID(3)
+        model.select(.task(first))
+        model.browser.show(taskID: first)
+        model.showTask(first, in: pane)
+        model.showTask(second, in: pane)
+        XCTAssertEqual(model.browser.followedTaskID, first)
+        XCTAssertEqual(model.browser.taskID, first, "the window of the computer still shows this task's browser")
+        model.browser.show(taskID: second)
+        model.showTask(third, in: pane)
+        XCTAssertNil(model.browser.taskID, "a browser nobody else shows ends, and the next task's panel stays as it was left")
+        model.browser.show(taskID: third)
+        model.hideTasks(in: pane)
+        XCTAssertNil(model.browser.taskID)
+        XCTAssertEqual(model.browser.followedTaskID, first)
+    }
+
     func testBrowserSelectionSurvivesDelayedNavigationReplies() {
         let browser = RemoteBrowserModel()
         browser.canControlTabs = true
@@ -1587,6 +1645,9 @@ final class RemoteHostModelTests: XCTestCase {
         try await waitUntil { client.hostSettings != nil }
         XCTAssertEqual(client.hostSettings?.writable, false)
         XCTAssertEqual(client.hostSettings?.instructions?.text, "Initial host instructions")
+        client.unsavedInstructions = "Not allowed yet"
+        await client.saveHostInstructions("Not allowed yet")
+        XCTAssertNil(client.unsavedInstructions, "words the host refuses aren't sent again")
 
         let devices = await stack.server.devicesForSettings()
         let deviceID = try XCTUnwrap(devices.first?.id)
@@ -1601,11 +1662,24 @@ final class RemoteHostModelTests: XCTestCase {
         try await waitUntil { instructions.text == "Updated from client" }
         XCTAssertEqual(client.hostSettings?.instructions?.text, "Updated from client")
 
+        async let earlier = client.saveHostInstructions("Typed first")
+        client.scheduleHostInstructionsSave("Typed first, then more")
+        _ = await earlier
+        XCTAssertEqual(client.hostSettings?.instructions?.text, "Typed first, then more")
+        try await waitUntil { instructions.text == "Typed first, then more" }
+
         defaults.set("steer", forKey: FollowUpMode.preferenceKey)
         try await waitUntil { client.hostSettings?.values["follow_up_behavior"] == "steer" }
 
+        client.scheduleHostInstructionsSave("Typed just before closing")
         client.closeSettings()
         XCTAssertFalse(client.showsSettings)
+        try await waitUntil { instructions.text == "Typed just before closing" }
+
+        try await waitUntil { client.unsavedInstructions == nil }
+        client.unsavedInstructions = "Typed while away"
+        client.resumeHostInstructionsSave()
+        try await waitUntil { instructions.text == "Typed while away" }
         directory.close(paired.id)
     }
 

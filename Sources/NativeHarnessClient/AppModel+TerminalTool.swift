@@ -18,7 +18,7 @@ extension AppModel {
         let shown = tabs.firstIndex { $0 === workspace.shownTerminal } ?? 0
         let index: Int
         if let number = Self.integer(arguments["tab"]) {
-            guard tabs.indices.contains(number - 1) else {
+            guard (1...tabs.count).contains(number) else {
                 return .error("This task's terminal has \(tabs.count) tab\(tabs.count == 1 ? "" : "s"); tab \(number) "
                     + "is not one of them.")
             }
@@ -49,6 +49,9 @@ extension AppModel {
         if tab.isRunning { return "at its prompt" }
         if let signal = tab.terminationSignal { return "stopped by signal \(signal)" }
         if let code = tab.exitCode { return "exited (\(code))" }
+#if os(Windows)
+        if tab.isStarting { return "starting" }
+#endif
         return tab.hasShell ? "stopped" : "not started"
     }
 }

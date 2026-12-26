@@ -13,6 +13,7 @@ final class TaskSuggestionCard {
     private let content = StackPanel()
     private var suggestions: [ConversationTaskSuggestion]
     private var actions: TaskSuggestionActions?
+    private var links: ConversationLinks
     private var generation = 0
     private var shown: [Row]?
     private var options: TaskSuggestionOptionsFlyout?
@@ -27,9 +28,10 @@ final class TaskSuggestionCard {
         var canAct = false
     }
 
-    init(_ suggestions: [ConversationTaskSuggestion], actions: TaskSuggestionActions?) {
+    init(_ suggestions: [ConversationTaskSuggestion], actions: TaskSuggestionActions?, links: ConversationLinks) {
         self.suggestions = suggestions
         self.actions = actions
+        self.links = links
         view.maxWidth = Self.maximumWidth
         view.horizontalAlignment = .stretch
         view.margin = Thickness(left: 0, top: 6, right: 0, bottom: 6)
@@ -40,9 +42,10 @@ final class TaskSuggestionCard {
         follow()
     }
 
-    func update(_ suggestions: [ConversationTaskSuggestion], actions: TaskSuggestionActions?) {
+    func update(_ suggestions: [ConversationTaskSuggestion], actions: TaskSuggestionActions?, links: ConversationLinks) {
         self.suggestions = suggestions
         self.actions = actions
+        self.links = links
         follow()
     }
 
@@ -177,6 +180,7 @@ final class TaskSuggestionCard {
         button.horizontalContentAlignment = .stretch
         button.cornerRadius = ConversationStyle.corners(0)
         try? ToolTipService.setToolTip(button, L10n.format("Open session %@", name))
+        button.contextFlyout = links.menu(for: TaskLink.url(id), text: name)
         return button
     }
 
@@ -206,10 +210,10 @@ final class TaskSuggestionCard {
             self?.showOptions(for: suggestion, at: control)
         }
         ends.children.append(choices)
-        let here = ConversationStyle.grayButton(L10n.string("Do it here")) { actions.doHere(suggestion) }
+        let here = ConversationStyle.grayButton(L10n.string("Do it here")) { PressOnce.act { actions.doHere(suggestion) } }
         try? Grid.setColumn(here, 2)
         ends.children.append(here)
-        let start = ConversationStyle.prominentButton(L10n.string("Start")) { actions.start(suggestion) }
+        let start = ConversationStyle.prominentButton(L10n.string("Start")) { PressOnce.act { actions.start(suggestion) } }
         try? Grid.setColumn(start, 3)
         ends.children.append(start)
         for button in [here, start] {
@@ -251,7 +255,7 @@ final class TaskSuggestionCard {
             dismiss.width = 22
             dismiss.height = 22
             dismiss.verticalAlignment = .top
-            dismiss.click.addHandler { _, _ in actions.dismiss(suggestion.id) }
+            dismiss.click.addHandler { _, _ in PressOnce.act { actions.dismiss(suggestion.id) } }
             try? Grid.setColumn(dismiss, 1)
             heading.children.append(dismiss)
         }
@@ -297,7 +301,7 @@ final class TaskSuggestionCard {
         words.children.append(scroll)
         let flyout = Flyout()
         flyout.placement = .bottomEdgeAlignedLeft
-        flyout.content = words
+        InterfaceFonts.shared.fill(flyout, with: words)
         return flyout
     }
 

@@ -20,6 +20,14 @@ struct UsageLimitAutoContinue: Codable, Equatable, Sendable {
         return abs(one.timeIntervalSince(other)) < 60
     }
 
+    static func wait(until date: Date, isolation: isolated (any Actor)? = #isolation, now: () -> Date = { Date() },
+                     sleep: (Duration) async throws -> Void = { try await Task.sleep(for: $0) }) async {
+        while !Task.isCancelled {
+            let left = date.timeIntervalSince(now())
+            guard left > 0, (try? await sleep(min(.seconds(left), .seconds(60)))) != nil else { return }
+        }
+    }
+
     static let preferenceKey = "Yardlet.usageLimitAutoContinue"
 
     static func load(from defaults: UserDefaults) -> [UUID: Self] {

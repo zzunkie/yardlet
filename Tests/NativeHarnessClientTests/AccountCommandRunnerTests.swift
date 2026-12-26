@@ -22,6 +22,23 @@ final class AccountCommandRunnerTests: XCTestCase {
         XCTAssertEqual(result.output, "fixture account status\n")
     }
 
+    func testCommandsEndWithTheirProgramWhenAnotherKeepsTheOutputOpen() async throws {
+        let fixture = try makeExecutable("""
+        #!/bin/sh
+        printf '%s\\n' 'first'
+        sleep 60 &
+        """)
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+
+        let start = ContinuousClock.now
+        let account = try await AccountCommandRunner.run(executableURL: fixture.executable, arguments: [])
+        XCTAssertEqual(account.output, "first\n")
+        let command = await CLIProcess.run(CLICommand(executable: fixture.executable, arguments: [], timeout: .seconds(60)))
+        XCTAssertEqual(command.stdout, "first\n")
+        XCTAssertEqual(try HarnessRuntimeVersionProbe.output(executableURL: fixture.executable), "first")
+        XCTAssertLessThan(ContinuousClock.now - start, .seconds(45))
+    }
+
     func testTheUsageProbeLetsTheCLIFinishInsteadOfStoppingIt() async throws {
         let script = """
         #!/bin/sh

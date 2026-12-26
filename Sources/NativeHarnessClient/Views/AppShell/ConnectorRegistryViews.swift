@@ -23,12 +23,8 @@ struct ConnectorRegistrySection: View {
     private var registry: MCPRegistryDirectory { center.registry }
     private var searching: Bool { !query.trimmingCharacters(in: .whitespaces).isEmpty }
 
-    private var directoryAddresses: Set<String> {
-        Set(ConnectorPreset.all.map { MCPServerAddress.canonical($0.serverURL) })
-    }
-
     var body: some View {
-        let entries = registry.entries(query: query, excludingAddresses: directoryAddresses)
+        let entries = registry.entries(query: query, excludingAddresses: MCPRegistryDirectory.addressesInDirectory)
         let phase = searching ? registry.searchPhase : registry.browsePhase
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
@@ -36,9 +32,7 @@ struct ConnectorRegistrySection: View {
                 if phase == .loading { ProgressView().controlSize(.mini) }
                 Spacer(minLength: 0)
             }
-            Text(searching
-                 ? L10n.string("Matches in the GitHub MCP Registry and the official MCP Registry. A program that runs on this Mac shows what it runs before you add it.")
-                 : L10n.string("Servers listed in the GitHub MCP Registry that run at the service, those the service publishes itself first. Search to find more, including programs that run on this Mac."))
+            Text(searching ? ConnectorProgramWords.searchCaption : ConnectorProgramWords.browseCaption)
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -79,12 +73,6 @@ struct ConnectorRegistrySection: View {
         }
     }
 
-    private func isAdded(_ entry: MCPRegistryEntry) -> Bool {
-        guard let url = entry.remote?.url else { return false }
-        let address = MCPServerAddress.canonical(url)
-        return center.connectors.contains { MCPServerAddress.canonical($0.serverURL) == address }
-    }
-
     private func row(_ entry: MCPRegistryEntry) -> some View {
         let isOpen = expanded == entry.id
         return VStack(alignment: .leading, spacing: 8) {
@@ -108,10 +96,10 @@ struct ConnectorRegistrySection: View {
                             .lineLimit(1)
                             .help(entry.summary)
                     }
-                    if let need = Self.need(entry) {
+                    if let need = entry.need {
                         Text(need)
                             .font(.caption)
-                            .foregroundStyle(entry.reach.isUnavailable ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary))
+                            .foregroundStyle(entry.isOutOfReach ? AnyShapeStyle(.orange) : AnyShapeStyle(.tertiary))
                             .lineLimit(1)
                             .help(need)
                     }
@@ -136,7 +124,7 @@ struct ConnectorRegistrySection: View {
 
     @ViewBuilder
     private func action(_ entry: MCPRegistryEntry, isOpen: Bool) -> some View {
-        if isAdded(entry) {
+        if entry.isAdded(at: center.addedAddresses) {
             Text(L10n.string("Added")).font(.caption).foregroundStyle(.secondary)
         } else if busy == entry.id {
             ProgressView().controlSize(.small)
@@ -157,31 +145,6 @@ struct ConnectorRegistrySection: View {
                     .controlSize(.small)
             case .unavailable:
                 EmptyView()
-            }
-        }
-    }
-
-    static func need(_ entry: MCPRegistryEntry) -> String? {
-        switch entry.reach {
-        case .signIn:
-            return nil
-        case .key(_, let header):
-            return header.isBearer ? L10n.string("API key") : L10n.format("API key in the %@ header", header.name)
-        case .local(let package):
-            let runtime = switch package.kind {
-            case .npm: "npx"
-            case .pypi: "uvx"
-            case .oci: "Docker"
-            }
-            return L10n.format("Runs on this Mac with %@ · %@", runtime, package.identifier)
-        case .unavailable(let limitation):
-            return switch limitation {
-            case .oldTransport: L10n.string("Uses the old SSE transport, which Yardlet doesn't support")
-            case .addressPerAccount: L10n.string("Each account has its own address: add yours by URL below")
-            case .headers: L10n.string("Needs several headers: add it by URL below with a token")
-            case .packageKind: L10n.string("A kind of program Yardlet doesn't run; use it in its own app")
-            case .dockerOptions: L10n.string("Needs Docker options Yardlet doesn't use, such as mounting folders")
-            case .nothingToRun: L10n.string("The registry gives nothing Yardlet can connect")
             }
         }
     }
@@ -220,15 +183,12 @@ struct ConnectorRegistrySection: View {
     }
 
     private func add(_ entry: MCPRegistryEntry, url: URL, header: MCPRegistryEntry.KeyHeader? = nil) {
-        let token = header == nil ? nil : key.trimmingCharacters(in: .whitespacesAndNewlines)
-        if header != nil, token?.isEmpty != false { return }
+        guard header == nil || !key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         busy = entry.id
         error = nil
         Task {
             do {
-                let record = try await center.add(name: entry.title, serverURL: url, token: token,
-                                                  tokenHeader: header.flatMap { $0.isBearer ? nil : $0.name })
-                center.connect(record.id)
+                try await center.add(entry, at: url, header: header, key: key)
                 busy = nil
                 onAdded()
             } catch {
@@ -236,13 +196,6 @@ struct ConnectorRegistrySection: View {
                 self.error = (entry.id, error.localizedDescription)
             }
         }
-    }
-}
-
-private extension MCPRegistryEntry.Reach {
-    var isUnavailable: Bool {
-        if case .unavailable = self { return true }
-        return false
     }
 }
 
@@ -274,7 +227,7 @@ struct ConnectorProgramPage: View {
             HStack(alignment: .top, spacing: 12) {
                 ConnectorIcon(name: draft.name, sources: registryIcons, size: 34)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(L10n.format("Run %@ on this Mac?", draft.name))
+                    Text(ConnectorProgramWords.question(draft.name))
                         .font(.title3.weight(.semibold))
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
@@ -295,7 +248,7 @@ struct ConnectorProgramPage: View {
                     }
                 }
             }
-            Text(L10n.string("This is a program, not a server at the service. It runs on this Mac with your access to files, the network, and other apps, so add only one you trust."))
+            Text(ConnectorProgramWords.trust)
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
             VStack(alignment: .leading, spacing: 6) {
@@ -315,12 +268,12 @@ struct ConnectorProgramPage: View {
                     ForEach(draft.inputs) { input in
                         inputField(input)
                     }
-                    Text(L10n.string("Kept in your keychain. Yardlet gives them to this program only."))
+                    Text(ConnectorProgramWords.valuesKept)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            Text(lifetime)
+            Text(ConnectorProgramWords.lifetime(draft.runtime))
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -333,7 +286,7 @@ struct ConnectorProgramPage: View {
                 if busy {
                     ProgressView().controlSize(.small)
                 } else {
-                    Button(L10n.string("Run on this Mac"), action: run)
+                    Button(ConnectorProgramWords.run, action: run)
                         .keyboardShortcut(MacShortcut.confirmDialog.binding)
                         .disabled(!draft.isReady(values))
                 }
@@ -350,17 +303,6 @@ struct ConnectorProgramPage: View {
     private var registryIcons: ConnectorIconSources? {
         guard case .registry(let entry, _) = draft.source else { return nil }
         return .make(serverURL: entry.website, serverIcons: entry.icons, preset: nil)
-    }
-
-    private var lifetime: String {
-        switch draft.runtime {
-        case .docker:
-            L10n.string("Yardlet starts it when a task first uses one of its tools and stops it when Yardlet quits. Docker keeps the image after you remove the connector; remove it in Docker if you no longer want it.")
-        case .npx, .uvx:
-            L10n.string("Yardlet starts it when a task first uses one of its tools and stops it when Yardlet quits. Removing the connector also deletes what was downloaded for it.")
-        case .command:
-            L10n.string("Yardlet starts it when a task first uses one of its tools and stops it when Yardlet quits. The settings it came from stay as they are.")
-        }
     }
 
     private func inputField(_ input: MCPRegistryEntry.Input) -> some View {

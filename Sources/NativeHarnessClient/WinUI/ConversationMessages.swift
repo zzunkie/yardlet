@@ -4,21 +4,28 @@ import WinUI
 
 @MainActor
 enum ConversationMessages {
+    struct Sender {
+        let link: URL
+        let links: ConversationLinks
+    }
 
     static func sent(_ item: ConversationItem, text: String, images: [TranscriptImageAttachment],
-                     edit: (@MainActor () -> Void)? = nil, texts: FindableTexts? = nil) -> UIElement {
+                     edit: (@MainActor () -> Void)? = nil, more: [UIElement] = [],
+                     texts: FindableTexts? = nil, sender: Sender? = nil,
+                     links: ConversationLinks = ConversationLinks(), choices: ConversationDisclosureChoices? = nil) -> UIElement {
+        let fold = Fold(choices: choices, key: "sent:" + item.id)
         if let notice = item.backgroundTaskNotice {
-            let line = ConversationStyle.row([
+            let line = ConversationStyle.line(
                 ConversationStyle.icon(ConversationStyle.Glyph.gear, size: 12),
                 ConversationStyle.text(notice.summary, size: ConversationStyle.calloutSize, tone: .secondary)
-            ])
+            )
             try? AutomationProperties.setName(line, L10n.string("Background task"))
             return line
         }
         if item.isSystemNotice {
             let words = ConversationStyle.text(text, size: ConversationStyle.calloutSize, tone: .secondary)
             texts?.add(words, at: .text, showing: text)
-            let line = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.info, size: 12), words])
+            let line = ConversationStyle.line(ConversationStyle.icon(ConversationStyle.Glyph.info, size: 12), words)
             try? AutomationProperties.setName(line, L10n.string("Yardlet notice"))
             return line
         }
@@ -28,42 +35,61 @@ enum ConversationMessages {
             let label = ConversationStyle.row([
                 ConversationStyle.icon(ConversationStyle.Glyph.message, size: 11),
                 ConversationStyle.text(message.senderLabel, size: ConversationStyle.captionSize, tone: .secondary,
-                                       wraps: false)
-            ], spacing: 4)
-            label.margin = Thickness(left: 4, top: 2, right: 4, bottom: 2)
-            stack.children.append(label)
-            stack.children.append(received(text, clip: .sentMessage, texts: texts))
+                                       selectable: sender == nil, wraps: false)
+            ], shortening: 1, spacing: 4)
+            if let sender {
+                stack.children.append(senderButton(label, of: message, to: sender))
+            } else {
+                label.margin = Thickness(left: 4, top: 2, right: 4, bottom: 2)
+                stack.children.append(label)
+            }
+            stack.children.append(received(text, clip: .sentMessage, texts: texts, fold: fold))
             for quote in message.quotes { stack.children.append(quoted(quote)) }
             try? AutomationProperties.setName(stack, message.senderLabel)
             return stack
         }
         return bubble(text, images: images, attachments: item.promptAttachments, clip: .sentMessage, label: nil,
-                      accessibleName: L10n.string("You"), edit: edit, texts: texts)
+                      accessibleName: L10n.string("You"), sentAt: item.recordedAt, edit: edit, more: more, texts: texts,
+                      links: links, fold: fold)
     }
 
-    static func scheduled(_ message: ConversationScheduledTaskMessage, texts: FindableTexts? = nil) -> UIElement {
+    private static func senderButton(_ label: UIElement, of message: TaskMessage, to sender: Sender) -> Button {
+        let (link, links) = (sender.link, sender.links)
+        let button = ConversationStyle.plainButton(label, name: message.senderLabel) { links.open(link) }
+        button.padding = Thickness(left: 4, top: 2, right: 4, bottom: 2)
+        try? ToolTipService.setToolTip(button, L10n.string("Open the task that sent this message"))
+        try? AutomationProperties.setHelpText(button, L10n.string("Opens the task that sent this message"))
+        button.contextFlyout = links.menu(for: link, text: message.senderName ?? "")
+        return button
+    }
+
+    static func scheduled(_ message: ConversationScheduledTaskMessage, id: String, sentAt: Date? = nil,
+                          texts: FindableTexts? = nil, choices: ConversationDisclosureChoices? = nil) -> UIElement {
+        let fold = Fold(choices: choices, key: "sent:" + id)
         if let kind = message.claudeSchedule {
             let stack = StackPanel()
             stack.spacing = 4
             stack.children.append(scheduleLabel(kind.label))
             if !message.instructions.isEmpty {
-                stack.children.append(received(message.instructions, clip: .scheduledTaskMessage, texts: texts))
+                stack.children.append(received(message.instructions, clip: .scheduledTaskMessage, texts: texts,
+                                               fold: fold))
             }
             try? AutomationProperties.setName(stack, kind.label)
             return stack
         }
         return bubble(message.instructions, images: [], clip: .scheduledTaskMessage,
                       label: scheduleLabel(L10n.string("Sent by scheduled task")),
-                      accessibleName: L10n.string("Scheduled task"), texts: texts)
+                      accessibleName: L10n.string("Scheduled task"), sentAt: sentAt, texts: texts, fold: fold)
     }
 
     private static func bubble(_ text: String, images: [TranscriptImageAttachment],
                                attachments: CodexPromptAttachments? = nil, clip: ConversationMessageClip,
-                               label: UIElement?, accessibleName: String,
-                               edit: (@MainActor () -> Void)? = nil, texts: FindableTexts? = nil) -> UIElement {
+                               label: UIElement?, accessibleName: String, sentAt: Date?,
+                               edit: (@MainActor () -> Void)? = nil, more: [UIElement] = [],
+                               texts: FindableTexts? = nil, links: ConversationLinks = ConversationLinks(),
+                               fold: Fold) -> UIElement {
         let column = StackPanel()
         column.spacing = 6
-        column.horizontalAlignment = .right
         column.margin = Thickness(left: ConversationStyle.sentMessageLeadingSpace, top: 0, right: 0, bottom: 0)
         if let label {
             if let element = label as? FrameworkElement { element.horizontalAlignment = .right }
@@ -73,8 +99,8 @@ enum ConversationMessages {
         let chips = attachments?.chips(imagePaths: images.compactMap { image in
             image.url.flatMap { $0.isFileURL ? $0.path(percentEncoded: false) : nil }
         }) ?? []
-        if !chips.isEmpty { column.children.append(SentAttachmentChips.view(chips)) }
-        if !text.isEmpty || images.isEmpty && chips.isEmpty {
+        if !chips.isEmpty { column.children.append(SentAttachmentChips.view(chips, links: links)) }
+        if !text.isEmpty || images.isEmpty && chips.isEmpty && clip != .scheduledTaskMessage {
             let bubble = Border()
             bubble.background = WindowsTheme.userBubbleFill.brush
             bubble.borderBrush = WindowsTheme.separator.brush
@@ -83,41 +109,44 @@ enum ConversationMessages {
             bubble.padding = ConversationStyle.sentBubblePadding
             bubble.maxWidth = ConversationStyle.sentBubbleMaximumWidth
             bubble.horizontalAlignment = .right
-            bubble.child = clipped(text, clip: clip, texts: texts)
+            bubble.child = clipped(text, clip: clip, texts: texts, choice: fold)
             column.children.append(bubble)
         }
         if let modes = attachments?.modeTitles, !modes.isEmpty { column.children.append(SentAttachmentChips.modes(modes)) }
         let area = Grid()
         area.background = ConversationStyle.clear.brush
         area.children.append(column)
-        var actions: [UIElement] = []
+        let time = sentAt.map { MessageTimeLabel($0) }
+        var actions: [UIElement] = time.map { [$0.view] } ?? []
         if !text.isEmpty { actions.append(ConversationStyle.copyButton(L10n.string("Copy message")) { text }) }
         if let edit {
-            actions.append(ConversationStyle.plainButton(ConversationStyle.row([
-                ConversationStyle.icon(ConversationStyle.Glyph.edit, size: 12),
-                ConversationStyle.text(L10n.string("Edit message"), size: ConversationStyle.captionSize, tone: .secondary,
-                                       selectable: false, wraps: false)
-            ], spacing: 5), name: L10n.string("Edit message"), action: edit))
+            actions.append(ConversationStyle.actionButton(L10n.string("Edit message"), glyph: ConversationStyle.Glyph.edit,
+                                                          action: edit))
         }
+        actions += more
         if !actions.isEmpty {
             let row = ConversationStyle.row(actions, spacing: 12)
             row.horizontalAlignment = .right
             column.children.append(row)
-            ConversationStyle.revealOnHover(row, in: area)
+            ConversationStyle.fitLabels(of: row, in: area, beside: ConversationStyle.sentMessageLeadingSpace)
+            ConversationStyle.revealOnHover(row, in: area, time: time)
         }
         try? AutomationProperties.setName(area, accessibleName)
         return area
     }
 
-    private static func received(_ text: String, clip: ConversationMessageClip, texts: FindableTexts?) -> UIElement {
+    private static let receivedFill = ThemeColor(light: .ink(0.021), dark: .paper(0.021))
+
+    private static func received(_ text: String, clip: ConversationMessageClip, texts: FindableTexts?,
+                                 fold: Fold) -> UIElement {
         let box = Border()
-        box.background = WindowsTheme.subtleFill.brush
+        box.background = receivedFill.brush
         box.borderBrush = WindowsTheme.separator.brush
         box.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
         box.cornerRadius = ConversationStyle.corners(ConversationStyle.sentBubbleCornerRadius)
         box.padding = ConversationStyle.sentBubblePadding
-        box.child = clipped(text, clip: clip, texts: texts)
-        return box
+        box.child = clipped(text, clip: clip, texts: texts, choice: fold)
+        return HoverCopy.over(box, [HoverCopy(title: L10n.string("Copy message")) { text }])
     }
 
     private static func quoted(_ quote: TaskMessage.Quote) -> UIElement {
@@ -138,24 +167,26 @@ enum ConversationMessages {
         let label = ConversationStyle.row([
             ConversationStyle.icon(ConversationStyle.Glyph.clock, size: 11),
             ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary, wraps: false)
-        ], spacing: 4)
+        ], shortening: 1, spacing: 4)
         label.margin = Thickness(left: 4, top: 2, right: 4, bottom: 2)
         return label
     }
 
-    private static func clipped(_ text: String, clip: ConversationMessageClip, texts: FindableTexts?) -> UIElement {
+    private static func clipped(_ text: String, clip: ConversationMessageClip, texts: FindableTexts?,
+                                choice: Fold) -> UIElement {
         let words = ConversationStyle.text(text)
         words.lineHeight = ConversationStyle.proseLineHeight(ConversationStyle.bodySize)
         let prefix = clip.prefix(of: text)
         let stack = StackPanel()
-        stack.spacing = 4
+        stack.spacing = 6
         stack.children.append(words)
-        let label = ConversationStyle.text("", size: ConversationStyle.captionSize, selectable: false, wraps: false)
-        label.foreground = WindowsTheme.accent.brush
+        let label = ConversationStyle.text("", tone: .secondary, selectable: false, wraps: false)
+        let chevron = ConversationStyle.icon(ConversationStyle.Glyph.chevronDown, size: 9)
         let toggle = HyperlinkButton()
         toggle.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        toggle.content = label
-        toggle.visibility = prefix.isWhole ? .collapsed : .visible
+        toggle.content = ConversationStyle.row([label, chevron], shortening: 0, spacing: 4)
+        try? AutomationProperties.setLabeledBy(toggle, label)
+        toggle.visibility = prefix.isWhole && !choice.isOpen ? .collapsed : .visible
         stack.children.append(toggle)
         let state = ClipState()
         let fold = { (folded: Bool) in
@@ -163,20 +194,25 @@ enum ConversationMessages {
             words.text = folded ? prefix.text : text
             words.maxLines = folded ? Int32(clip.lineCount) : 0
             words.textTrimming = folded ? .characterEllipsis : .none
-            label.text = L10n.string(folded ? "Show more" : "Show less")
+            label.text = folded ? L10n.string("Show more") : L10n.string("Show less of a sent message")
+            chevron.glyph = folded ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronUp
         }
-        fold(true)
+        fold(!choice.isOpen)
         texts?.add(words, at: .text, showing: state.isFolded ? prefix.text : text) {
-            if state.isFolded, !prefix.isWhole || words.isTextTrimmed { fold(false) }
+            if state.isFolded, !prefix.isWhole || words.isTextTrimmed {
+                fold(false)
+                choice.record(isOpen: true)
+            }
         }
         let redraw = { [weak texts] in texts?.redraw() }
         toggle.click.addHandler { _, _ in
             fold(!state.isFolded)
+            choice.record(isOpen: !state.isFolded)
             _ = redraw()
         }
         words.isTextTrimmedChanged.addHandler { sender, _ in
             guard let sender, state.isFolded, prefix.isWhole else { return }
-            toggle.visibility = sender.isTextTrimmed ? .visible : .collapsed
+            (sender.parent as? StackPanel)?.children.getAt(1)?.visibility = sender.isTextTrimmed ? .visible : .collapsed
         }
         return stack
     }
@@ -185,9 +221,23 @@ enum ConversationMessages {
         var isFolded = true
     }
 
+    @MainActor
+    private struct Fold {
+        let choices: ConversationDisclosureChoices?
+        let key: String
+
+        var isOpen: Bool { choices?.choice(key) == true }
+
+        func record(isOpen: Bool) { choices?.record(key, isOpen: isOpen) }
+    }
+
     static func errorCard(_ error: ConversationTurnError, harness: HarnessKind, retry: (@MainActor () -> Void)?,
                           editRequest: (@MainActor () -> Void)? = nil, showHarnessSettings: (@MainActor () -> Void)? = nil,
-                          signIn: SignInRow?, notices: TaskProviderNotices? = nil) -> UIElement {
+                          signIn: SignInRow?, continueElsewhere: (@MainActor () -> Void)? = nil,
+                          otherAccount: String? = nil, switchError: String? = nil,
+                          unarchive: (@MainActor () async -> Void)? = nil,
+                          links: ConversationLinks = ConversationLinks(),
+                          surface: PrivateFeedbackContext.Surface = .localTask) -> UIElement {
         let heading = ConversationStyle.text(
             TranscriptRecoveryProjection.errorCardTitle(error.title, message: error.message, harness: harness),
             size: ConversationStyle.calloutSize, semibold: true
@@ -199,38 +249,56 @@ enum ConversationMessages {
         words.children.append(heading)
         words.children.append(summary)
         let mark = ConversationStyle.icon(ConversationStyle.Glyph.warning, size: 15, brush: ConversationStyle.red.solid.brush)
-        mark.verticalAlignment = .top
         mark.margin = Thickness(left: 0, top: 1, right: 0, bottom: 0)
-        let top = Grid()
-        top.columnSpacing = 10
-        for width in [GridLength(value: 0, gridUnitType: .auto), GridLength(value: 1, gridUnitType: .star)] {
-            let column = ColumnDefinition()
-            column.width = width
-            top.columnDefinitions.append(column)
-        }
-        top.children.append(mark)
-        try? Grid.setColumn(words, 1)
-        top.children.append(words)
-
         let card = StackPanel()
         card.spacing = 10
-        card.children.append(top)
-        if let signIn { signIn.place(in: card) }
-        var buttons: [UIElement] = []
-        if let recovery = notices?.paymentRecovery(for: error.message, harness: harness) {
-            buttons.append(ConversationStyle.grayButton(L10n.string("Continue with another account"), action: recovery.resume))
+        card.children.append(ConversationStyle.marked(mark, words))
+        let settings = showHarnessSettings.map { ConversationStyle.grayButton(L10n.string("Harness settings"), action: $0) }
+        let signInButtons = signIn?.place(in: card, insteadOf: settings) ?? []
+        var buttons: [FrameworkElement] = []
+        if let continueElsewhere {
+            let button = ConversationStyle.grayButton(L10n.string("Continue with another account"), action: continueElsewhere)
+            if let otherAccount { try? ToolTipService.setToolTip(button, L10n.format("Continue with %@", otherAccount)) }
+            buttons.append(button)
         }
+        if let unarchive {
+            let button = ConversationStyle.grayButton(L10n.string("Unarchive")) {}
+            button.click.addHandler { sender, _ in
+                guard let button = sender as? Button else { return }
+                button.isEnabled = false
+                Task { @MainActor in
+                    await unarchive()
+                    button.isEnabled = true
+                }
+            }
+            buttons.append(button)
+        }
+        buttons += signInButtons
         if let retry { buttons.append(ConversationStyle.grayButton(L10n.string("Retry"), action: retry)) }
         if let editRequest {
             let edit = ConversationStyle.grayButton(L10n.string("Edit request"), action: editRequest)
             try? ToolTipService.setToolTip(edit, L10n.string("Restore this request to the composer without sending"))
             buttons.append(edit)
         }
-        if let showHarnessSettings, signIn == nil {
-            buttons.append(ConversationStyle.grayButton(L10n.string("Harness settings"), action: showHarnessSettings))
+        if let settings { buttons.append(settings) }
+        let report = ConversationStyle.grayButton(L10n.string("Send problem report")) {}
+        report.click.addHandler { sender, _ in
+            guard let button = sender as? Button else { return }
+            let kind = PrivateFeedbackContext.failureKind(of: error.message, isRecoverable: error.isRecoverable, harness: harness)
+            FeedbackDialog.open(.problem(surface: surface, harness: harness, failure: .init(kind: kind), message: error.message),
+                                from: button)
         }
-        if !buttons.isEmpty { card.children.append(ConversationStyle.row(buttons, spacing: 8)) }
-        card.children.append(errorDetails(error))
+        try? ToolTipService.setToolTip(report, L10n.string("Tell the Yardlet team privately what happened"))
+        buttons.append(report)
+        card.children.append(WrappingRow(spacing: 8, buttons).view)
+        if let page = ProviderSignIn.billingPage(in: error.message, harness: harness) {
+            card.children.append(links.text("claude.ai/settings/billing", to: page, size: ConversationStyle.calloutSize,
+                                            color: WindowsTheme.accentText))
+        }
+        if let switchError, ProviderSignIn.needsSubscriptionPayment(error.message, harness: harness) {
+            card.children.append(ConversationStyle.text(switchError, size: ConversationStyle.captionSize, tone: .secondary))
+        }
+        card.children.append(errorDetails(error, harness: [.home, .localTask].contains(surface) ? harness : nil))
 
         let frame = Border()
         frame.padding = Thickness(left: 14, top: 14, right: 14, bottom: 14)
@@ -243,7 +311,7 @@ enum ConversationMessages {
         return frame
     }
 
-    private static func errorDetails(_ error: ConversationTurnError) -> UIElement {
+    private static func errorDetails(_ error: ConversationTurnError, harness: HarnessKind?) -> UIElement {
         let title = L10n.string("Error details")
         let message = error.message
         let recoverable = error.isRecoverable
@@ -258,8 +326,18 @@ enum ConversationMessages {
                     L10n.string(recoverable ? "Action failed" : "Session failed"),
                     size: ConversationStyle.captionSize, tone: .secondary, semibold: true
                 ))
-                stack.children.append(ConversationWorkLines.outputBox(message))
-                stack.children.append(ConversationStyle.copyButton(L10n.string("Copy error details")) { message })
+                let scroller = ScrollViewer()
+                scroller.maxHeight = 180
+                scroller.content = ConversationWorkLines.outputWords(message)
+                stack.children.append(scroller)
+                var buttons: [FrameworkElement] = [ConversationStyle.copyButton(L10n.string("Copy error details")) { message }]
+                if let harness {
+                    buttons.append(ConversationStyle.actionButton(L10n.string("Report a Problem…"),
+                                                                  glyph: ConversationStyle.Glyph.report) {
+                        WindowsProblemReport.open(harness: harness, message: message)
+                    })
+                }
+                stack.children.append(WrappingRow(spacing: 14, buttons).view)
                 return stack
             }
         )

@@ -51,7 +51,6 @@ enum DesktopSurfaceState: Equatable, Sendable {
     case adapterOnly
     case capabilityGated
     case parallelLegacy(files: [String])
-    case pendingWinUI
 }
 
 enum DesktopSurfaceRegistry {
@@ -93,21 +92,19 @@ enum DesktopSurfaceRegistry {
                 windowsRemote: .parallelLegacy(files: ["WinUI/RemoteComposer.swift"]))
         case .sidePanelFiles, .sidePanelReview:
             Row(macOSRemote: .capabilityGated, windowsLocal: .unified, windowsRemote: .capabilityGated)
-        case .sessionRail:
-            Row(macOSRemote: .capabilityGated, windowsLocal: .unified, windowsRemote: .pendingWinUI)
-        case .sidePanelTerminal, .mail, .calendar:
-            Row(macOSRemote: .capabilityGated, windowsLocal: .pendingWinUI, windowsRemote: .pendingWinUI)
+        case .sidePanelTerminal:
+            Row(macOSRemote: .capabilityGated, windowsLocal: .unified, windowsRemote: .capabilityGated)
+        case .sessionRail, .mail, .calendar, .windowTabsAndSplits:
+            Row(macOSRemote: .capabilityGated, windowsLocal: .unified, windowsRemote: .adapterOnly)
         case .sidePanelBrowser:
             Row(macOSRemote: .parallelLegacy(files: ["Views/Remote/RemoteBrowserPanel.swift"]),
-                windowsLocal: .pendingWinUI, windowsRemote: .pendingWinUI)
-        case .windowTabsAndSplits:
-            Row(macOSRemote: .capabilityGated, windowsLocal: .pendingWinUI, windowsRemote: .pendingWinUI)
+                windowsLocal: .unified, windowsRemote: .capabilityGated)
         case .schedules:
             Row(macOSRemote: .parallelLegacy(files: ["Views/Remote/RemoteSchedules.swift"]),
-                windowsLocal: .unified, windowsRemote: .pendingWinUI)
+                windowsLocal: .unified, windowsRemote: .capabilityGated)
         case .settings:
             Row(macOSRemote: .parallelLegacy(files: ["Views/Remote/RemoteConnectorAddSheet.swift"]),
-                windowsLocal: .unified, windowsRemote: .pendingWinUI)
+                windowsLocal: .unified, windowsRemote: .capabilityGated)
         case .commandPalette:
             Row(macOSRemote: .parallelLegacy(files: ["Views/Remote/RemoteCommandPalette.swift"]),
                 windowsLocal: .unified, windowsRemote: .unified)

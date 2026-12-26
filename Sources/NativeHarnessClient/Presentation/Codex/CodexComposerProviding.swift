@@ -527,8 +527,9 @@ struct FileCodexTimelineItemRepository: CodexTimelineItemRepository {
     }
 
     func load(for sessionID: UUID) -> [CodexPersistedTimelineItem] {
-        guard let data = try? Data(contentsOf: fileURL(for: sessionID)) else { return [] }
-        return (try? JSONDecoder().decode([CodexPersistedTimelineItem].self, from: data)) ?? []
+        (try? StateFile.readOrSetAside(fileURL(for: sessionID)) {
+            try JSONDecoder().decode([CodexPersistedTimelineItem].self, from: $0)
+        }) ?? []
     }
 
     func save(_ items: [CodexPersistedTimelineItem], for sessionID: UUID) {
@@ -538,9 +539,7 @@ struct FileCodexTimelineItemRepository: CodexTimelineItemRepository {
 
     func remove(for sessionID: UUID) {
         encoded.forget(sessionID)
-        let url = fileURL(for: sessionID)
-        guard FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) else { return }
-        try? FileManager.default.removeItem(at: url)
+        try? StateFile.remove(fileURL(for: sessionID))
     }
 
     func moveCards(from legacy: UserDefaultsCodexTimelineItemRepository) {
@@ -556,13 +555,7 @@ struct FileCodexTimelineItemRepository: CodexTimelineItemRepository {
 
     @discardableResult
     private func write(_ data: Data, for sessionID: UUID) -> Bool {
-        do {
-            try FileManager.default.createDirectory(at: directoryURL, withIntermediateDirectories: true)
-            try data.write(to: fileURL(for: sessionID), options: .atomic)
-            return true
-        } catch {
-            return false
-        }
+        (try? StateFile.write(data, to: fileURL(for: sessionID))) != nil
     }
 
     private func fileURL(for sessionID: UUID) -> URL {

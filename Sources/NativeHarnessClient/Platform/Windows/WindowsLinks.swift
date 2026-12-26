@@ -8,59 +8,28 @@ enum WindowsLinkProtocol {
     private static let commandKey = classKey + "\\shell\\open\\command"
 
     static func link(in arguments: [String]) -> URL? {
-        arguments.dropFirst().lazy.compactMap { URL(string: $0) }
+        guard !WindowsOutsideLink.isStart(arguments) else { return WindowsOutsideLink.link(in: arguments) }
+        return arguments.dropFirst().lazy.compactMap { URL(string: $0) }
             .first { $0.scheme?.lowercased() == scheme }
     }
 
     static func register(executable: URL?, replacing: Bool) -> String {
         guard let executable else { return "links: no executable" }
         let command = "\"\(executable.nativePath)\" \"%1\""
-        let current = read(commandKey)
+        let current = WindowsRegistry.text(commandKey)
         if current == command { return "links: registered" }
         if current != nil, !replacing { return "links: kept another registration" }
-        guard write(classKey, name: nil, value: "URL:\(YardletProduct.name)"),
-              write(classKey, name: "URL Protocol", value: ""),
-              write(commandKey, name: nil, value: command) else { return "links: not registered" }
+        guard WindowsRegistry.set("URL:\(YardletProduct.name)", of: classKey),
+              WindowsRegistry.set("", of: classKey, name: "URL Protocol"),
+              WindowsRegistry.set(command, of: commandKey) else { return "links: not registered" }
         return "links: registered now"
     }
 
     static func remove(executableFolder: URL?) -> String {
-        guard let current = read(commandKey) else { return "links: none" }
-        guard let path = executableFolder?.nativePath, !path.isEmpty else { return "links: left, no folder" }
-        let folder = path.hasSuffix("\\") ? path : path + "\\"
-        guard current.lowercased().hasPrefix(("\"" + folder).lowercased()) else {
-            return "links: left another registration"
-        }
-        let removed = classKey.withCString(encodedAs: UTF16.self) { RegDeleteTreeW(HKEY_CURRENT_USER, $0) }
+        guard let current = WindowsRegistry.text(commandKey) else { return "links: none" }
+        guard WindowsRegistry.runs(current, from: executableFolder) else { return "links: left another registration" }
+        let removed = WindowsRegistry.remove(classKey)
         return removed == ERROR_SUCCESS ? "links: removed" : "links: not removed (\(removed))"
-    }
-
-    private static func read(_ key: String) -> String? {
-        key.withCString(encodedAs: UTF16.self) { key -> String? in
-            var size: DWORD = 0
-            guard RegGetValueW(HKEY_CURRENT_USER, key, nil, DWORD(RRF_RT_REG_SZ), nil, nil, &size) == ERROR_SUCCESS,
-                  size > 0 else { return nil }
-            var buffer = [WCHAR](repeating: 0, count: Int(size) / 2 + 1)
-            guard RegGetValueW(HKEY_CURRENT_USER, key, nil, DWORD(RRF_RT_REG_SZ), nil, &buffer, &size) == ERROR_SUCCESS
-            else { return nil }
-            return String(decoding: buffer.prefix { $0 != 0 }, as: UTF16.self)
-        }
-    }
-
-    private static func write(_ key: String, name: String?, value: String) -> Bool {
-        var words = Array(value.utf16) + [0]
-        let size = DWORD(words.count * 2)
-        let status = key.withCString(encodedAs: UTF16.self) { key -> LSTATUS in
-            words.withUnsafeMutableBytes { bytes -> LSTATUS in
-                guard let name else {
-                    return RegSetKeyValueW(HKEY_CURRENT_USER, key, nil, DWORD(REG_SZ), bytes.baseAddress, size)
-                }
-                return name.withCString(encodedAs: UTF16.self) { name -> LSTATUS in
-                    RegSetKeyValueW(HKEY_CURRENT_USER, key, name, DWORD(REG_SZ), bytes.baseAddress, size)
-                }
-            }
-        }
-        return status == ERROR_SUCCESS
     }
 }
 
@@ -150,9 +119,10 @@ final class WindowsLinkReceiver {
               data.cbData <= 64 * 1024, data.cbData % 2 == 0 else { return false }
         var words = [UInt16](repeating: 0, count: Int(data.cbData) / 2)
         words.withUnsafeMutableBytes { $0.copyMemory(from: UnsafeRawBufferPointer(start: bytes, count: Int(data.cbData))) }
-        guard let link = URL(string: String(decoding: words, as: UTF16.self)),
-              link.scheme?.lowercased() == WindowsLinkProtocol.scheme else { return false }
-        QAEventLog.shared.write("links: received \(link.host ?? "")")
+        guard let link = URL(string: String(decoding: words, as: UTF16.self)) else { return false }
+        let isOutside = WindowsOutsideLink.accepts(link)
+        guard isOutside || link.scheme?.lowercased() == WindowsLinkProtocol.scheme else { return false }
+        QAEventLog.shared.write("links: received \(isOutside ? "a page" : link.host ?? "")")
         Task { @MainActor [weak self] in self?.receive(link) }
         return true
     }

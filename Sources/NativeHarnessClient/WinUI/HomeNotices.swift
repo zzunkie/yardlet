@@ -46,18 +46,20 @@ final class HomeNotices {
             words.text = texts.joined(separator: " · ")
             line.visibility = texts.isEmpty ? .collapsed : .visible
             try? ToolTipService.setToolTip(line, texts.joined(separator: "\n"))
-            if !texts.isEmpty { log.write("home notices: \(words.text)") }
+            if !texts.isEmpty { log.write("home notices: \(QAEventLog.masked(words.text))") }
         }
         if reading.folderRows != old.folderRows {
+            let held = KeptKeyboard(in: rows)
             rows.children.clear()
             for row in reading.folderRows { rows.children.append(folderRow(row)) }
             rows.visibility = reading.folderRows.isEmpty ? .collapsed : .visible
+            held?.restore(in: rows)
         }
     }
 
     private static func mark(_ row: NewTaskFolderRow) -> (glyph: String, color: ThemeColor) {
         switch row {
-        case .waiting: ("\u{E7C9}", SidebarStyle.orange)
+        case let .waiting(_, kind): ("\u{E7C9}", kind == .approval ? SidebarStyle.green : SidebarStyle.orange)
         case .runningHere: (ComposerParts.Glyph.warning, SidebarStyle.orange)
         case .failingChecks: (HomeRows.Glyph.checksFailed, SidebarStyle.red)
         case .continueBranch: (ComposerParts.Glyph.edit, WindowsTheme.secondaryText)
@@ -75,7 +77,8 @@ final class HomeNotices {
             leading: [HomeRows.mark(HomeRows.smallGlyph(mark.glyph, color: mark.color))],
             title: ComposerParts.label(row.title, size: 13, color: WindowsTheme.text, weight: 400),
             place: row.detail.map { ComposerParts.label($0, size: 12, weight: 400) }, trailing: Grid()))
-        let chevron = HomeRows.chevron(replies: false, isAnswering: false)
+        let chevron = HomeRows.chevron()
+        HomeRows.reveal(chevron, in: button)
         try? Grid.setColumn(chevron, 1)
         content.children.append(chevron)
         button.content = content
@@ -112,8 +115,8 @@ final class HomeUsageBand {
         let row = Grid()
         row.columnSpacing = 8
         SidebarStyle.columns(row, [SidebarStyle.pixels(16), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        let title = ComposerParts.label(L10n.string("Usage"), size: 14.5, color: WindowsTheme.text, weight: 600)
-        let chevron = HomeRows.chevron(replies: false, isAnswering: false)
+        let title = ComposerParts.label(L10n.string("Usage"), size: 14, color: WindowsTheme.text, weight: 600)
+        let chevron = ComposerParts.glyph(HomeRows.Glyph.chevron, size: 10, color: WindowsTheme.tertiaryText)
         for (index, element) in [HomeRows.smallGlyph("\u{E9D9}"), title, summary, chevron].enumerated() {
             try? Grid.setColumn(element, Int32(index))
             row.children.append(element)
@@ -184,7 +187,6 @@ final class HomeUsageBand {
             let bar = Border()
             bar.height = max(2, scale.share(day) * 33)
             bar.verticalAlignment = .bottom
-            bar.margin = Thickness(left: 2, top: 0, right: 2, bottom: 0)
             bar.cornerRadius = CornerRadius(topLeft: 3, topRight: 3, bottomRight: 0, bottomLeft: 0)
             bar.background = WindowsTheme.accent.brush
             bar.opacity = index == days.count - 1 ? 1 : 0.28
@@ -192,6 +194,12 @@ final class HomeUsageBand {
             try? ToolTipService.setToolTip(slot, day.line)
             try? Grid.setColumn(slot, Int32(index))
             bars.children.append(slot)
+        }
+        let count = Double(days.count)
+        bars.sizeChanged.addHandler { sender, change in
+            guard let bars = sender as? Grid, let width = change.map({ Double($0.newSize.width) }), width > 0 else { return }
+            let gap = max(2, (width / count * 0.28).rounded())
+            if bars.columnSpacing != gap { bars.columnSpacing = gap }
         }
         try? AutomationProperties.setName(bars, L10n.string("Daily usage") + ": " + (days.last?.line ?? ""))
         column.children.append(bars)
@@ -228,16 +236,20 @@ final class HomeUsageBand {
             try? ToolTipService.setToolTip(name, limit.name)
             place(ConversationStyle.row([HarnessIcon.element(for: limit.line.harness, size: 12), name].compactMap { $0 }, spacing: 4), 0)
             if let percent = window.remainingPercent {
-                let level = AccountLimits.bar(percent / 100, tint: isSpent ? ComposerParts.orange : WindowsTheme.text)
+                let level = LimitBar.make(percent / 100, tint: isSpent ? ComposerParts.orange : WindowsTheme.text)
                 level.minWidth = 56
                 place(level, 1)
             }
-            var value = window.remainingPercent.map { L10n.format("%.0f%% remaining", $0) } ?? "—"
+            let value = ComposerParts.label("", size: 12, weight: 400)
+            value.inlines.append(AccountEntryView.run(window.remainingPercent.map { L10n.format("%.0f%% remaining", $0) } ?? "—",
+                                                      isSpent ? ComposerParts.orange : WindowsTheme.text))
             if let runsOut = limit.runsOutAt {
-                value += " · " + L10n.format("runs out in %@", TokenUsageFormat.duration(runsOut.timeIntervalSince(now)))
+                let left = TokenUsageFormat.duration(runsOut.timeIntervalSince(now))
+                value.inlines.append(AccountEntryView.run(" · " + L10n.format("runs out in %@", left), ComposerParts.orange))
             }
-            place(ComposerParts.label(value, size: 12, color: isSpent || limit.runsOutAt != nil ? ComposerParts.orange
-                                      : WindowsTheme.text, weight: 400), 2)
+            let times = AccountLimits.pace(window, runsOutAt: limit.runsOutAt)
+            if !times.isEmpty { try? ToolTipService.setToolTip(value, times) }
+            place(value, 2)
         }
         return grid
     }

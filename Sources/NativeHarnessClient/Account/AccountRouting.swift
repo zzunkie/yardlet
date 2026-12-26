@@ -287,7 +287,7 @@ struct AccountAssignment: Codable, Equatable, Sendable {
             }
         }
         if let windowLabel, let usedFraction {
-            parts.append(L10n.format("%@ %lld%% used", windowLabel, Int64((usedFraction * 100).rounded())))
+            parts.append(L10n.format("%@ %lld%% used", windowLabel, Int64(saturating: (usedFraction * 100).rounded())))
             if let resetsAt { parts.append(L10n.format("Resets %@", ProviderNoticeText.resetTime(resetsAt, now: now))) }
         }
         if basis == .nearlySpent, let freesUpAt {
@@ -301,7 +301,7 @@ struct AccountAssignment: Codable, Equatable, Sendable {
     }
 
     static func usedLine(_ label: String, _ usedFraction: Double) -> String {
-        "\(label) \(Int((usedFraction * 100).rounded()))% used"
+        "\(label) \(Int(saturating: (usedFraction * 100).rounded()))% used"
     }
 
     static func iso(_ date: Date) -> String {

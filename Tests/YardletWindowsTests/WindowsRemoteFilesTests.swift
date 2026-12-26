@@ -71,6 +71,17 @@ final class WindowsRemoteFilesTests: XCTestCase {
         }
     }
 
+    @MainActor
+    func testAPairedDeviceIsToldThatARepositoryBelongsToAnotherUser() {
+        let refusal = GitDiffServiceError.anotherOwner(allowing: "git config --global --add safe.directory C:/work")
+        let told = RemoteReviewReader.failure(refusal)
+        XCTAssertEqual(RemoteHostModel.message(for: told, host: "PC"), RemoteReviewReader.anotherOwner)
+        XCTAssertFalse(RemoteReviewReader.anotherOwner.contains("C:/work"))
+        XCTAssertEqual(AppModelRemoteBridge.startFailure(refusal), told)
+        XCTAssertEqual(RemoteReviewReader.failure(.notARepository), RemoteError(.notFound))
+        XCTAssertEqual(RemoteReviewReader.failure(.timedOut), RemoteError(.unavailable))
+    }
+
     func testRefusesPathsOutsideTheWorkspace() throws {
         let scope = RemoteFileScope(folder: workspace)
         let native = PathRules.windows.nativePath(of: workspace)
@@ -296,6 +307,228 @@ final class WindowsRemoteFilesTests: XCTestCase {
         var count: DWORD = 0
         XCTAssertTrue(ReadFile(handle, &buffer, DWORD(buffer.count), &count, nil))
         return Data(buffer.prefix(Int(count)))
+    }
+
+    func testAFileOfAnotherComputerIsMarkedAsDownloaded() throws {
+        let file = workspace.appending(path: "notes.txt")
+        func isMarked() -> Bool {
+            (file.nativePath + ":Zone.Identifier").withCString(encodedAs: UTF16.self) { GetFileAttributesW($0) } != INVALID_FILE_ATTRIBUTES
+        }
+        XCTAssertFalse(isMarked())
+        DownloadMark.set(on: file)
+        XCTAssertTrue(isMarked())
+        XCTAssertEqual(try Data(contentsOf: file), Data("notes\n".utf8))
+    }
+
+    @MainActor
+    func testACopyOfAHostsFileIsMarkedBeforeItIsFilled() throws {
+        let files = RemoteHostFiles(hostID: UUID().uuidString, temporaryFolder: workspace)
+        defer { files.removeAll() }
+        for (name, kept) in [("report.pdf", "report.pdf"), ("setup.exe.", "setup.exe"), ("setup.exe ", "setup.exe"),
+                             ("10:30.md", "10_30.md")] {
+            let copy = try XCTUnwrap(files.makeCopy(named: name), name)
+            try copy.handle.write(contentsOf: Data("%PDF".utf8))
+            try copy.handle.close()
+            let folder = copy.url.deletingLastPathComponent()
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath), [kept])
+            let mark = String(decoding: try readStream(copy.url, stream: "Zone.Identifier"), as: UTF8.self)
+            XCTAssertTrue(mark.contains("ZoneId=3"), name)
+            XCTAssertEqual(try Data(contentsOf: copy.url), Data("%PDF".utf8), name)
+        }
+    }
+
+    @MainActor
+    func testTwoWindowsShareOneSetOfAHostsOpenFiles() {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let draft = WorkspaceFileDraft(text: "mine", originalText: "theirs", digest: "1", encoding: .utf8)
+        var first: WorkspaceFilesState? = model.filesPanel(for: "task")
+        let second = model.filesPanel(for: "task"), other = model.filesPanel(for: "another task")
+        XCTAssertTrue(first === second)
+        XCTAssertFalse(first === other)
+        first?.preferences.drafts = ["notes.txt": draft]
+        XCTAssertEqual(second.preferences.drafts?["notes.txt"], draft)
+        XCTAssertNil(other.preferences.drafts)
+        first = nil
+        XCTAssertEqual(model.files.panel(for: "task").drafts?["notes.txt"], draft)
+    }
+
+    @MainActor
+    func testFilesStillBeingListedStayWhenTheOtherWindowCloses() async {
+        let host = ListingHost(), state = WorkspaceFilesState(provider: host), root = URL(filePath: "/work")
+        let first = Task { await state.loadIndex(in: root) }
+        await host.waitForRequests(1)
+        let second = Task { await state.loadIndex(in: root) }
+        await host.waitForRequests(2)
+        second.cancel()
+        host.answer(1, ["second.txt"])
+        await second.value
+        XCTAssertEqual(state.index.paths, [])
+        XCTAssertTrue(state.isIndexing, "the window that stays is still reading")
+        host.answer(0, ["first.txt"])
+        await first.value
+        XCTAssertEqual(state.index.paths, ["first.txt"])
+        XCTAssertFalse(state.isIndexing)
+    }
+
+    @MainActor
+    func testAnOlderListOfFilesNeverReplacesANewerOne() async {
+        let host = ListingHost(), state = WorkspaceFilesState(provider: host), root = URL(filePath: "/work")
+        let older = Task { await state.loadIndex(in: root) }
+        await host.waitForRequests(1)
+        let newer = Task { await state.loadIndex(in: root, force: true) }
+        await host.waitForRequests(2)
+        host.answer(1, ["newer.txt"])
+        await newer.value
+        XCTAssertFalse(state.isIndexing)
+        host.answer(0, ["older.txt"])
+        await older.value
+        XCTAssertEqual(state.index.paths, ["newer.txt"])
+
+        let left = Task { await state.loadIndex(in: root, force: true) }
+        await host.waitForRequests(3)
+        let moved = Task { await state.loadIndex(in: URL(filePath: "/moved")) }
+        await host.waitForRequests(4)
+        host.answer(2, ["left.txt"])
+        await left.value
+        XCTAssertEqual(state.index.paths, ["newer.txt"], "the files of a folder that was left aren't shown")
+        XCTAssertTrue(state.isIndexing)
+        host.answer(3, ["moved.txt"])
+        await moved.value
+        XCTAssertEqual(state.index.paths, ["moved.txt"])
+        XCTAssertFalse(state.isIndexing)
+    }
+
+    @MainActor
+    private final class ListingHost: WorkspaceFiles {
+        let isLocal = false
+        private var requests: [CheckedContinuation<[String], Never>] = []
+        private var waiting: (count: Int, continuation: CheckedContinuation<Void, Never>)?
+
+        func waitForRequests(_ count: Int) async {
+            guard requests.count < count else { return }
+            await withCheckedContinuation { waiting = (count, $0) }
+        }
+
+        func answer(_ request: Int, _ paths: [String]) { requests[request].resume(returning: paths) }
+
+        func index(in workspace: URL) async throws -> WorkspaceFileIndex {
+            let paths = await withCheckedContinuation { continuation in
+                requests.append(continuation)
+                if let waiting, requests.count >= waiting.count {
+                    self.waiting = nil
+                    waiting.continuation.resume()
+                }
+            }
+            return WorkspaceFileIndex(paths: paths, isLimited: false)
+        }
+
+        func read(_ location: WorkspaceFileLocation, in workspace: URL) async throws -> WorkspaceFileContent {
+            throw WorkspaceFileError.notAFile
+        }
+
+        func save(path: String, text: String, expectedDigest: String, encoding: WorkspaceFileEncoding,
+                  in workspace: URL) async throws -> WorkspaceFileDocument {
+            throw WorkspaceFileError.notWritable
+        }
+    }
+
+    @MainActor
+    func testAHostsClosedFilesAreLetGoButKeepWhatWasTyped() {
+        let model = RemoteHostModel(host: RemoteSavedHost(name: "Host", hostKey: Data(repeating: 7, count: 32), direct: []),
+                                    clientKey: .generate(), hello: RemoteHandshakeHello(name: "Client"), store: nil)
+        let draft = WorkspaceFileDraft(text: "mine", originalText: "theirs", digest: "1", encoding: .utf8)
+        weak var closed: WorkspaceFilesState?
+        do {
+            let panel = model.filesPanel(for: "task")
+            panel.preferences.drafts = ["notes.txt": draft]
+            closed = panel
+        }
+        XCTAssertNil(closed)
+        XCTAssertEqual(model.filesPanel(for: "task").preferences.drafts?["notes.txt"], draft)
+    }
+
+    func testAnAgentsFileIsMarkedInItsPreview() throws {
+        let file = try PersonalAgentPreviewFile(download: .init(data: Data("%PDF".utf8), name: "report.pdf"))
+        let mark = String(decoding: try readStream(file.url, stream: "Zone.Identifier"), as: UTF8.self)
+        XCTAssertTrue(mark.contains("ZoneId=3"), mark)
+        XCTAssertEqual(try Data(contentsOf: file.url), Data("%PDF".utf8))
+    }
+
+    func testADeviceSeesNoPathOfThisPCOutsideTheProject() {
+        let root = URL(filePath: #"C:\work\shop"#, directoryHint: .isDirectory)
+        func text(_ text: String) -> String { AppModelRemoteBridge.scheduleText(text, root: root) }
+        XCTAssertEqual(text(#"No C:\Users\dana\a.txt here"#), "No ••• here")
+        XCTAssertEqual(text(#"C:/Users/dana/a.txt \\nas\team\a.txt /c/Users/dana ~/a.txt"#), "••• ••• ••• •••")
+        XCTAssertEqual(text(#"Read ~\Documents\a.txt and C:\PROGRA~1\b.txt"#), "Read ••• and •••")
+        XCTAssertEqual(text(#"C:\work\shop\out\a.txt and https://example.com/a"#), #"C:\work\shop\out\a.txt and https://example.com/a"#)
+    }
+
+    @MainActor
+    func testTheRailShowsADeviceOnlyTheNameOfAFileElsewhereOnThisPC() {
+        let root = URL(filePath: #"C:\work\shop"#, directoryHint: .isDirectory)
+        let text = AppModelRemoteBridge.safeRailText(#"tool C:\Users\dana\a.txt C:\work\shop\b.txt C:/Users/dana/c.txt"#, roots: [root])
+        XCTAssertEqual(text, #"tool …/a.txt C:\work\shop\b.txt …/c.txt"#)
+        XCTAssertEqual(AppModelRemoteBridge.safeRailText(#"tool ~\notes\d.txt"#, roots: [root]), "tool …/d.txt")
+    }
+
+    func testAPathInAHomeWithASpaceIsFoundWhole() {
+        let home = URL(filePath: #"C:\Users\Jane Doe"#, directoryHint: .isDirectory)
+        let paths = AppModelRemoteBridge.paths(startingWith: "(?<![:/A-Za-z0-9])/", without: #"\s"'<>"#, home: home)
+        func hidden(_ text: String) -> String {
+            paths.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "•••")
+        }
+        XCTAssertEqual(hidden(#"open C:\Users\Jane Doe\notes\d.txt now"#), "open ••• now")
+        XCTAssertEqual(hidden("open c:/users/jane doe/notes/d.txt now"), "open ••• now")
+        XCTAssertEqual(hidden(#"open D:\a.txt now"#), "open ••• now")
+        XCTAssertEqual(hidden(#"open C:\Users\Jane Doe.OFFICE\plan.txt now"#), "open ••• now")
+        XCTAssertEqual(hidden(#"open C:\Users\Jane Doe-old\plan.txt now"#), "open ••• now")
+        XCTAssertEqual(hidden(#"cd "/c/Users/Jane Doe/notes" now"#), #"cd "•••" now"#)
+        XCTAssertEqual(hidden(#""C:\\Users\\Jane Doe\\notes""#), #""•••""#)
+        XCTAssertEqual(hidden(#"in "C:\Users\Jane Doe""#), #"in "•••""#)
+    }
+
+    func testAnUploadsNameMayHaveAnEndingOfManyBytes() {
+        let marks = String(repeating: "\u{0301}", count: 200)
+        for name in ["photo.a" + marks, "." + marks, "e" + marks + ".a" + marks, String(repeating: "각", count: 100) + ".각각"] {
+            let safe = RemoteUploadStore.safeName(name)
+            XCTAssertFalse(safe.isEmpty)
+            XCTAssertLessThanOrEqual(safe.utf8.count, 200)
+        }
+    }
+
+    func testAnUploadsNameIsOneWindowsCanHold() throws {
+        for (name, expected) in [("What is this?.png", "What is this_.png"), (#"a "b" <c>|*.txt"#, "a _b_ _c___.txt"),
+                                 ("CON.png", "file-CON.png"), ("nul", "file-nul"), ("Report. .", "Report"),
+                                 ("a b (1).pdf", "a b (1).pdf"), ("???", "___")] {
+            XCTAssertEqual(RemoteUploadStore.safeName(name), expected)
+        }
+        var store = RemoteUploadStore(directory: folder.appending(path: "uploads", directoryHint: .isDirectory))
+        store.freeSpace = { _ in .max }
+        let part = RemoteUploadPart(uploadID: UUID().uuidString, name: "What?.txt", size: 2, offset: 0, data: Data("hi".utf8))
+        XCTAssertEqual(try store.receive(part, from: "phone", now: Date()).get(), 2)
+        XCTAssertEqual(store.uploads.values.first.flatMap { try? Data(contentsOf: $0.file) }, Data("hi".utf8))
+    }
+
+    func testAFileSentFromADeviceIsMarkedAsDownloadedUnderANameWindowsKeeps() throws {
+        var store = RemoteUploadStore(directory: workspace.appending(path: "uploads", directoryHint: .isDirectory))
+        store.freeSpace = { _ in nil }
+        for (name, kept) in [("setup.exe", "setup.exe"), ("Why?.pdf", "Why_.pdf"), ("a|b<c>.txt", "a_b_c_.txt"),
+                             ("notes.", "notes"), ("con.txt", "file-con.txt"), ("각.png", "각.png")] {
+            let id = Foundation.UUID().uuidString
+            let first = store.receive(RemoteUploadPart(uploadID: id, name: name, size: 4, offset: 0, data: Data("%P".utf8)),
+                                      from: "phone", now: Date())
+            XCTAssertEqual(try first.get(), 2, name)
+            let last = store.receive(RemoteUploadPart(uploadID: id, offset: 2, data: Data("DF".utf8)), from: "phone", now: Date())
+            XCTAssertEqual(try last.get(), 4, name)
+            let file = try store.claim([id], from: "phone").get()[0]
+            XCTAssertEqual(file.name, kept)
+            let folder = file.url.deletingLastPathComponent()
+            XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.nativePath), [kept])
+            XCTAssertEqual(try Data(contentsOf: file.url), Data("%PDF".utf8), name)
+            let mark = String(decoding: try readStream(file.url, stream: "Zone.Identifier"), as: UTF8.self)
+            XCTAssertTrue(mark.contains("ZoneId=3"), name)
+        }
     }
 
     private func makeJunction(_ link: URL, to target: URL) throws {

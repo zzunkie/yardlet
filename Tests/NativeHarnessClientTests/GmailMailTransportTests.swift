@@ -172,6 +172,7 @@ final class GmailMailTransportTests: XCTestCase {
 
         var edited = try await center.composition(editing: draft, in: thread)
         XCTAssertEqual(edited.draftID, "d-q3")
+        XCTAssertEqual(edited.kind, .reply)
         XCTAssertEqual(edited.bcc, "boss@example.com")
         XCTAssertTrue(edited.keepsDraftFiles)
         edited.body = "금요일까지 회신드리겠습니다."
@@ -199,6 +200,12 @@ final class GmailMailTransportTests: XCTestCase {
                                 MailAddress(address: "plain@example.com"),
                                 MailAddress(address: "a@example.com")])
         XCTAssertEqual(MailAddressList.parse("undisclosed-recipients:;"), [])
+    }
+
+    func testAPastedListOfAddressesIsReadWhole() {
+        XCTAssertEqual(MailAddressList.joined("ana@example.com\nben@example.com;\n\n"), "ana@example.com, ben@example.com")
+        XCTAssertEqual(MailComposition.recipients("ana@example.com\nBen Oh <ben@example.com>"),
+                       ["ana@example.com", "Ben Oh <ben@example.com>"])
     }
 }
 

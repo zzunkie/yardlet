@@ -38,6 +38,15 @@ final class WindowsProcessTableTests: XCTestCase {
         XCTAssertEqual(NativeProcessTree.contained[process.processIdentifier]?.contains(try XCTUnwrap(ping).processID), true)
     }
 
+    func testAProcessComesFromItselfAndFromWhatStartedIt() throws {
+        let parent = try XCTUnwrap(LiveProcessTable().entries().first { $0.processID == own }).parentID
+        XCTAssertTrue(WindowsProcessAncestry.process(own, descendsFromAnyOf: [own]))
+        XCTAssertTrue(WindowsProcessAncestry.process(own, descendsFromAnyOf: [parent]))
+        XCTAssertFalse(WindowsProcessAncestry.process(own, descendsFromAnyOf: []))
+        XCTAssertFalse(WindowsProcessAncestry.process(parent, descendsFromAnyOf: [own]))
+        XCTAssertFalse(WindowsProcessAncestry.process(own, descendsFromAnyOf: [.max]))
+    }
+
     func testAProcessLeftBehindBelongsToTheOneItWasStartedUnder() {
         typealias Found = LiveProcessTable.Found
         let found = [Found(processID: 100, parentID: 4, start: 10), Found(processID: 200, parentID: 150, start: 30),

@@ -48,7 +48,7 @@ struct BackgroundTasksProjection: Equatable {
     }
 
     static func elapsedText(since start: Date, now: Date) -> String {
-        let seconds = max(0, Int64(now.timeIntervalSince(start)))
+        let seconds = max(0, Int64(saturating: now.timeIntervalSince(start)))
         if seconds < 60 { return L10n.format("%llds", seconds) }
         if seconds < 3_600 { return L10n.format("%lldm %llds", seconds / 60, seconds % 60) }
         return L10n.format("%lldh %lldm", seconds / 3_600, seconds % 3_600 / 60)

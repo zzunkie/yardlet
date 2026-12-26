@@ -40,7 +40,7 @@ struct GoogleAnalyticsToolRunner {
     private func property(_ arguments: [String: ToolJSON]) throws -> String {
         let value = try Arguments.required(arguments, "property_id")
         let number = value.hasPrefix("properties/") ? String(value.dropFirst("properties/".count)) : value
-        guard !number.isEmpty, number.allSatisfy(\.isNumber) else {
+        guard !number.isEmpty, number.allSatisfy({ $0.isASCII && $0.isNumber }) else {
             throw Problem.invalid("property_id is a number such as 123456789, or properties/123456789.")
         }
         return "properties/\(number)"

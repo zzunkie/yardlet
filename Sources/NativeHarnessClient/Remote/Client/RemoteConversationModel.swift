@@ -21,6 +21,7 @@ final class RemoteConversationModel {
     @ObservationIgnored private var items = RemoteConversationItems()
     @ObservationIgnored private var projected: [ObjectIdentifier: Projected] = [:]
     @ObservationIgnored private var loadingDetails: Set<String> = []
+    @ObservationIgnored private var missedDetails: Set<String> = []
     @ObservationIgnored var hostName: String
     @ObservationIgnored private(set) var projectedTurnCount = 0
     @ObservationIgnored private(set) var revision = 0
@@ -68,6 +69,12 @@ final class RemoteConversationModel {
 
     func cancelLoadingDetail(_ itemID: String) {
         loadingDetails.remove(itemID)
+        missedDetails.insert(itemID)
+    }
+
+    func takeMissedDetails() -> Set<String> {
+        defer { missedDetails = [] }
+        return missedDetails
     }
 
     func setDetail(_ detail: RemoteItemDetail?, for itemID: String) {

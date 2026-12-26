@@ -1,4 +1,5 @@
 import Foundation
+import YardletRemote
 
 extension TranscriptMarkdownDialect {
     init(messagesOf harness: HarnessKind) {
@@ -89,8 +90,9 @@ struct CodexDirectiveSyntax: Equatable, Sendable {
                 while index < text.endIndex {
                     let character = text[index]
                     if character == "\n" { break }
-                    if character == "\\", text.index(after: index) < text.endIndex {
-                        index = text.index(after: index)
+                    let next = text.index(after: index)
+                    if character == "\\", next < text.endIndex, text[next] == quote || text[next] == "\\" {
+                        index = next
                         value.append(text[index])
                     } else if character == quote {
                         closed = true
@@ -305,7 +307,7 @@ struct CodexReviewComment: Equatable, Sendable {
         }
         func integer(_ key: String) -> Int? {
             guard let value = text(key), let number = Double(value), number.isFinite else { return nil }
-            return Int(number.rounded(.towardZero))
+            return Int(exactly: number.rounded(.towardZero))
         }
         guard let title = text("title"), let body = text("body"), let file = text("file") else { return nil }
         let start = max(1, integer("start") ?? 1)
@@ -386,7 +388,7 @@ struct CodexVisualization: Equatable, Sendable {
     static func title(_ title: String?, file: String) -> String {
         let written = title?.trimmingCharacters(in: .whitespaces) ?? ""
         if !written.isEmpty { return written }
-        let name = file.split(separator: "/").last.map(String.init) ?? file
+        let name = PathRules.current.names(file).last { !$0.isEmpty } ?? file
         return name.hasSuffix(".html") ? String(name.dropLast(5)) : name
     }
 

@@ -254,6 +254,7 @@ final class SessionListFollowTests: XCTestCase {
         print("follow dry run: entries", entries.count, "open", entries.filter { !$0.isArchived }.count,
               "imports", plan.imports.count, Dictionary(grouping: places, by: { $0 }).mapValues(\.count),
               "activity", plan.activity.count, "titles", plan.titles.count,
+              "folders", plan.folders.count,
               "archived in the app and listed", archivedListed, "archives", plan.archives.count,
               "kept by newer Yardlet activity", archivedListed - plan.archives.count)
     }
@@ -430,6 +431,180 @@ final class SessionListFollowTests: XCTestCase {
         XCTAssertEqual(claudeCalls, [], "Nothing is written for the Claude session")
     }
 
+    func testAClaudeTaskFollowsItsSessionOutOfAFolderThatIsGone() async throws {
+        let fixture = try makeFixture(checksTaskFolders: true)
+        let model = fixture.model
+        let left = Project.canonical(root.appending(path: "left"))
+        let elsewhere = Project.canonical(root.appending(path: "elsewhere"))
+        for folder in [left, elsewhere] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let named = model.projects.ensureProject(forRoot: left, name: "Acme")
+        func make(_ id: String, in folder: URL, project: UUID? = nil) async throws -> SessionRecord {
+            try await model.store.createSession(
+                harness: .claudeCode, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/bin/echo"),
+                title: "Imported", titleOrigin: .provider, providerSessionID: id, selectsSession: false,
+                connection: fixture.claudeAccount, projectID: project, lastActivityAt: Date(timeIntervalSince1970: 1_000))
+        }
+        let opened = try await make(Self.ids[0], in: left, project: named.id)
+        let stays = try await make(Self.ids[1], in: elsewhere)
+        let unsent = try await make(Self.ids[2], in: root.appending(path: "gone"))
+        let lost = try await make(Self.ids[3], in: root.appending(path: "gone"))
+        model.store.selectedSessionID = opened.id
+        model.composerDrafts.tasks.draft(for: opened.id).text = "Words not sent yet"
+        model.composerDrafts.tasks.draft(for: unsent.id).diffComments = [
+            DiffComment(path: "a.swift", workspaceRoot: nil, start: .init(side: .right, line: 1),
+                        end: .init(side: .right, line: 1), diffHunk: nil, body: "Look here")]
+        for id in Self.ids[0...2] {
+            try writeSession(fixture.desktop, sessionFile(id: id, cwd: fixture.project, title: "Imported", activity: 900_000))
+            try transcript(fixture.config, fixture.project, id)
+        }
+        try writeSession(fixture.desktop, sessionFile(id: Self.ids[3], cwd: root.appending(path: "nowhere"),
+                                                      title: "Imported", activity: 900_000))
+        try transcript(fixture.config, root.appending(path: "nowhere"), Self.ids[3])
+        let filesBefore = try desktopFiles(fixture.desktop)
+        func current(_ task: SessionRecord) throws -> SessionRecord {
+            try XCTUnwrap(model.store.sessions.first { $0.id == task.id })
+        }
+
+        await model.refreshTaskFolder(opened.id)
+        XCTAssertEqual(try current(opened).workspaceURL, opened.workspaceURL, "A folder that is there is never left")
+
+        try FileManager.default.removeItem(at: left)
+        await model.refreshTaskFolder(opened.id)
+        let moved = try current(opened)
+        XCTAssertTrue(Project.isSamePath(moved.workspaceURL, fixture.project), "Opening it follows at once")
+        XCTAssertNil(model.missingTaskFolders[opened.id])
+        XCTAssertEqual(moved.providerSessionID, opened.providerSessionID)
+        XCTAssertEqual(moved.connection, opened.connection)
+        XCTAssertEqual(moved.updatedAt, opened.updatedAt)
+        XCTAssertEqual(moved.projectID, named.id, "It stays in its project")
+        XCTAssertEqual(moved.additionalRoots, [])
+        let project = try XCTUnwrap(model.projects.project(id: named.id))
+        XCTAssertEqual(project.name, "Acme")
+        XCTAssertEqual(project.roots, [fixture.project], "The project's folder was the one that moved")
+        XCTAssertEqual(project.primaryRoot, fixture.project)
+        XCTAssertEqual(model.composerDrafts.tasks.existingDraft(for: opened.id)?.text, "Words not sent yet")
+
+        await model.followSessionLists()
+        XCTAssertEqual(try current(stays).workspaceURL, stays.workspaceURL)
+        XCTAssertEqual(try current(unsent).workspaceURL, unsent.workspaceURL, "Comments on the old folder's changes hold it")
+        XCTAssertEqual(try current(lost).workspaceURL, lost.workspaceURL, "Nowhere to go")
+        model.composerDrafts.tasks.draft(for: unsent.id).diffComments = []
+        await model.followSessionLists()
+        XCTAssertTrue(Project.isSamePath(try current(unsent).workspaceURL, fixture.project), "The list's pass follows too")
+        XCTAssertEqual(try desktopFiles(fixture.desktop), filesBefore)
+        let claudeCalls = await fixture.claude.calls
+        XCTAssertEqual(claudeCalls, [])
+    }
+
+    func testAProjectKeepsItsFolderWhenItsTaskMovesToOneItCannotTake() async throws {
+        let home = root.appending(path: "home")
+        let fixture = try makeFixture(checksTaskFolders: true, chatWorkspaceHome: home)
+        let model = fixture.model
+        func folder(_ path: String) throws -> URL {
+            let folder = root.appending(path: path)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            return Project.canonical(folder)
+        }
+        func write(_ text: String, to path: String) throws {
+            try Data(text.utf8).write(to: root.appending(path: path))
+        }
+        let shared = try folder("shared")
+        let kept = try folder("kept")
+        let taken = try folder("taken")
+        model.projects.ensureProject(forRoot: taken, name: "Other")
+        let metadata = try folder("repository/.git/worktrees/branch")
+        let worktree = try folder("repository/.claude/worktrees/branch")
+        try write("gitdir: \(metadata.path(percentEncoded: false))\n", to: "repository/.claude/worktrees/branch/.git")
+        try write("ref: refs/heads/branch\n", to: "repository/.git/worktrees/branch/HEAD")
+        try write("../..\n", to: "repository/.git/worktrees/branch/commondir")
+        let chat = try folder("home/Documents/Yardlet/chat")
+        let temporary = try folder("scratch/session")
+        let besideHidden = try folder("beside-hidden")
+        let besideWorktree = try folder("beside-worktree")
+
+        for (index, destination) in [shared, taken, worktree, chat, temporary, besideHidden, besideWorktree].enumerated() {
+            let left = try folder("left-\(index)")
+            let own = model.projects.ensureProject(forRoot: left, name: "Acme \(index)")
+            if destination == shared {
+                model.projects.addRoot(shared, to: own.id)
+                model.projects.addRoot(kept, to: own.id)
+            }
+            if destination == besideHidden { model.projects.hide(own.id) }
+            var sibling: SessionRecord?
+            if destination == besideWorktree {
+                sibling = try await model.store.createSession(
+                    harness: .claudeCode, workspaceURL: folder("sibling"), runtimeExecutableURL: URL(filePath: "/bin/echo"),
+                    title: "Sibling", selectsSession: false,
+                    workspaceOrigin: WorkspaceGitOrigin(originWorkspacePath: left.path(percentEncoded: false)))
+            }
+            let before = try XCTUnwrap(model.projects.project(id: own.id))
+            let task = try await model.store.createSession(
+                harness: .claudeCode, workspaceURL: left, runtimeExecutableURL: URL(filePath: "/bin/echo"),
+                title: "Imported", titleOrigin: .provider, providerSessionID: Self.ids[index], selectsSession: false,
+                connection: fixture.claudeAccount, projectID: own.id, lastActivityAt: Date(timeIntervalSince1970: 1_000))
+            try FileManager.default.removeItem(at: left)
+
+            let moved = await model.moveClaudeTask(task, to: destination)
+            XCTAssertTrue(moved, destination.path)
+            let current = try XCTUnwrap(model.store.sessions.first { $0.id == task.id })
+            XCTAssertTrue(Project.isSamePath(current.workspaceURL, destination))
+            XCTAssertEqual(current.projectID, own.id)
+            XCTAssertEqual(current.additionalRoots.map { URL(filePath: $0).lastPathComponent },
+                           destination == shared ? ["kept"] : [], "The folder that is gone is not given to the agent")
+            let after = try XCTUnwrap(model.projects.project(id: own.id))
+            XCTAssertEqual(after.roots, before.roots, destination.path)
+            XCTAssertEqual(after.primaryRoot, before.primaryRoot, destination.path)
+            XCTAssertEqual(after.isHidden, before.isHidden, destination.path)
+            if let sibling {
+                XCTAssertEqual(model.projects.project(for: sibling)?.id, own.id, "Its worktree task stays in the project")
+            }
+        }
+        XCTAssertEqual(model.store.sessions.first { Project.isSamePath($0.workspaceURL, worktree) }?.worktreeName, "branch")
+    }
+
+    func testAMoveToChatsWhileATaskFollowsItsFolderIsKept() async throws {
+        let left = Project.canonical(root.appending(path: "left"))
+        let destination = Project.canonical(root.appending(path: "destination"))
+        for folder in [left, destination] {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        let started = expectation(description: "The folder's origin is being read")
+        started.assertForOverFulfill = false
+        let release = DispatchSemaphore(value: 0)
+        let fixture = try makeFixture(checksTaskFolders: true, workspaceOrigin: { folder in
+            if Project.isSamePath(folder, destination) {
+                started.fulfill()
+                release.wait()
+                release.signal()
+            }
+            return .none
+        })
+        defer { release.signal() }
+        let model = fixture.model
+        let own = model.projects.ensureProject(forRoot: left, name: "Acme")
+        let task = try await model.store.createSession(
+            harness: .claudeCode, workspaceURL: left, runtimeExecutableURL: URL(filePath: "/bin/echo"),
+            title: "Imported", titleOrigin: .provider, providerSessionID: Self.ids[0], selectsSession: false,
+            connection: fixture.claudeAccount, projectID: own.id)
+        try FileManager.default.removeItem(at: left)
+
+        let move = Task { await model.moveClaudeTask(task, to: destination) }
+        await fulfillment(of: [started], timeout: testWaitLimitSeconds)
+        let inChats = await model.moveTask(task, to: nil)
+        XCTAssertEqual(inChats?.isMovedToChats, true)
+        release.signal()
+        let moved = await move.value
+
+        XCTAssertTrue(moved)
+        let current = try XCTUnwrap(model.store.sessions.first { $0.id == task.id })
+        XCTAssertTrue(Project.isSamePath(current.workspaceURL, destination))
+        XCTAssertTrue(current.isMovedToChats)
+        XCTAssertNil(current.projectID)
+        XCTAssertEqual(model.projects.project(id: own.id)?.roots, [left])
+    }
+
     func testAYardletCreatedClaudeSessionIsNotImportedASecondTime() async throws {
         let fixture = try makeFixture()
         let model = fixture.model
@@ -590,7 +765,10 @@ final class SessionListFollowTests: XCTestCase {
         let project: URL
     }
 
-    private func makeFixture() throws -> Fixture {
+    private func makeFixture(checksTaskFolders: Bool = false, chatWorkspaceHome: URL? = nil,
+                             workspaceOrigin: @escaping @Sendable (URL) -> WorkspaceGitOrigin = {
+                                 GitWorktreeOriginResolver.resolve(workspaceURL: $0)
+                             }) throws -> Fixture {
         let project = Project.canonical(root.appending(path: "project"))
         let config = root.appending(path: "config")
         let desktop = root.appending(path: "claude-code-sessions")
@@ -610,9 +788,10 @@ final class SessionListFollowTests: XCTestCase {
         let claude = FollowClaudeRecorder()
         let suite = testDefaultsSuite("NativeHarnessClientTests.SessionListFollow")
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository()),
+        let model = AppModel(store: SessionStore(repository: InMemorySessionRepository(), workspaceOrigin: workspaceOrigin),
             runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
-            registry: HarnessRegistry { harness, _ in harness == .codex ? codex as any HarnessAdapter : claude },
+            registry: HarnessRegistry(factory: { harness, _ in harness == .codex ? codex as any HarnessAdapter : claude },
+                                      startsHarnessesInTaskFolders: checksTaskFolders),
             modelCatalogs: HarnessModelCatalogStore(locations: HarnessModelSettingsLocations(
                 claudeConfigDirectory: config, codexHome: root.appending(path: "codex-home"),
                 codexYardletHome: root.appending(path: "codex-yardlet")), environment: [:]),
@@ -622,6 +801,7 @@ final class SessionListFollowTests: XCTestCase {
             codexTimelineItemRepository: UserDefaultsCodexTimelineItemRepository(defaults: defaults),
             codexHistorySelectionRepository: UserDefaultsCodexHistorySelectionRepository(defaults: defaults),
             transcriptRepository: UserDefaultsTranscriptRepository(defaults: defaults),
+            chatWorkspaceHome: chatWorkspaceHome,
             sessionTitleResolver: { _ in nil },
             restoresIndexOnLaunch: false)
         addTeardownBlock { await model.shutdown() }

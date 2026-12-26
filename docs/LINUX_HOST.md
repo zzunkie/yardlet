@@ -96,7 +96,7 @@ person can open, with connections from another account dropped unread. `status` 
 code (half blocks, black on white whatever the terminal's colours) and its link; it waits until a device pairs or the
 pairing ends, and Control-C closes it. Output to a file or a pipe gets the link alone, and `--no-wait` leaves the
 pairing open without waiting. The Yardlet app on a phone scans the code; the Mac and Windows apps pair from the link
-(Connect to a Mac).
+(Connect to a Mac, or on Windows Connect to another computer).
 
 A device starts tasks in a project or as a chat, as it does on a Mac. A headless host has no folder picker, so
 `yardlet host project add` names the folders that are projects.
@@ -207,7 +207,7 @@ distribution the host runs on.
 
 ## What it does not have yet
 
-As on Windows, there is no Yardlet MCP server (so no connectors or session tools), terminal panel, browser panel or
+There is no Yardlet MCP server (so no connectors or session tools), terminal panel, browser panel or
 vault.
 
 ## Where it is built

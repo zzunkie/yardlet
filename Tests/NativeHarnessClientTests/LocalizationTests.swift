@@ -444,6 +444,12 @@ final class LocalizationTests: XCTestCase {
         XCTAssertNotNil(formatSpecifierParityError(english: "Value %f", translated: "Value %.*f"))
     }
 
+    func testChineseTellsASignInCodeFromSourceCode() throws {
+        let chinese = try loadPropertyListStrings(at: resourcesDirectory.appending(path: "zh-Hans.lproj/Localizable.strings"))
+        XCTAssertEqual(chinese["Copy code"], "复制代码")
+        XCTAssertEqual(chinese["Copy sign-in code"], "复制验证码")
+    }
+
     func testMissingKeysFallBackToEnglishCatalogValue() throws {
         let bundleURL = FileManager.default.temporaryDirectory
             .appending(path: "YardletL10nFallback-\(UUID().uuidString).bundle")

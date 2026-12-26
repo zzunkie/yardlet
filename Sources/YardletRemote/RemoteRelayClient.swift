@@ -48,6 +48,7 @@ public final class RemoteRelayClient: @unchecked Sendable {
 
     public static let pingInterval: TimeInterval = 15
     public static let silenceLimit: TimeInterval = 45
+    public static let proxyWantsSignIn = "The proxy wants a sign-in"
     static let stableAfter: TimeInterval = 10
 
     public init(server: RemoteServer, identity: RemoteIdentity, baseURL: URL, alternateURL: URL? = nil,

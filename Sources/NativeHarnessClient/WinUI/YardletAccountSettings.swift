@@ -9,6 +9,8 @@ import YardletRemote
 final class YardletAccountSettings {
     let view = StackPanel()
     var onOpen: (String) -> Void = { _ in }
+    var onSummary: (String) -> Void = { _ in }
+    private(set) var summary = ""
     private let service: RemoteControlService
     private let directory: RemoteHostDirectory
     private let log: QAEventLog
@@ -24,6 +26,9 @@ final class YardletAccountSettings {
     private var attempt: Task<Void, Never>?
     private var loadedAccountID: String?
     private var copied: URL?
+    private let copiedWords = SettingsGroup.text(L10n.string("Copied"))
+    private var copies = 0
+    private var drawn: State?
     private var generation = 0
 
     init(service: RemoteControlService, directory: RemoteHostDirectory, log: QAEventLog) {
@@ -32,16 +37,18 @@ final class YardletAccountSettings {
         self.log = log
         accessory.orientation = .horizontal
         accessory.spacing = 6
+        copiedWords.verticalAlignment = .center
         let (row, detail) = SettingsGroup.row(title: L10n.string("Account"), control: accessory)
         self.detail = detail
         let content = StackPanel()
         content.spacing = 8
         content.children.append(row)
-        notes.spacing = 6
-        content.children.append(notes)
+        notes.spacing = 2
+        (row.children.getAt(0) as? StackPanel)?.children.append(notes)
         macsPanel.spacing = 8
         content.children.append(macsPanel)
         view.children.append(SettingsGroup([content]).view)
+        view.onLeavingPage { [weak self] in self?.attempt?.cancel() }
         follow()
     }
 
@@ -59,6 +66,7 @@ final class YardletAccountSettings {
         var providersRead: Bool?
         var signingIn: Bool
         var error: String?
+        var errorCode: String?
         var browserURL: URL?
         var isEnabled: Bool
         var paired: [String]
@@ -70,7 +78,8 @@ final class YardletAccountSettings {
         let state = withObservationTracking {
             State(accountID: service.account?.id, accountName: service.account.map(Self.name(of:)),
                   providers: service.accountProviders, providersRead: service.accountProvidersRead,
-                  signingIn: service.isSigningIn, error: service.accountError, browserURL: service.browserSignInURL,
+                  signingIn: service.isSigningIn, error: service.accountError,
+                  errorCode: service.accountErrorCode, browserURL: service.browserSignInURL,
                   isEnabled: service.isEnabled, paired: directory.hosts.map(\.id))
         } onChange: { [weak self] in
             Task { @MainActor in
@@ -78,7 +87,15 @@ final class YardletAccountSettings {
                 self.follow()
             }
         }
-        draw(state)
+        if state != drawn {
+            drawn = state
+            draw(state)
+        }
+        let summary = state.accountName ?? L10n.string("Not signed in")
+        if summary != self.summary {
+            self.summary = summary
+            onSummary(summary)
+        }
         if state.accountID != loadedAccountID {
             loadedAccountID = state.accountID
             attempt?.cancel()
@@ -116,18 +133,23 @@ final class YardletAccountSettings {
             ring.height = 16
             accessory.children.append(ring)
         }
+        (copiedWords.parent as? StackPanel)?.children.clear()
         notes.children.clear()
         if let url = state.browserURL {
             let row = StackPanel()
             row.orientation = .horizontal
             row.spacing = 8
+            row.margin = Thickness(left: 0, top: 4, right: 0, bottom: 0)
             row.children.append(SettingsGroup.button(L10n.string("Copy link")) { [weak self] in self?.copy(url) })
-            if copied == url {
-                let words = SettingsGroup.text(L10n.string("Copied"))
-                words.verticalAlignment = .center
-                row.children.append(words)
-            }
+            ConnectorSetupParts.show(copiedWords, when: copied == url)
+            row.children.append(copiedWords)
             notes.children.append(row)
+        }
+        if let error = state.error {
+            let failure = PrivateFeedbackContext.Failure(kind: "yardletSignIn", code: state.errorCode)
+            notes.children.append(FeedbackDialog.link {
+                FeedbackDialog.open(.problem(surface: .settings, harness: nil, failure: failure, message: error), from: $0)
+            })
         }
         if state.accountID != nil, state.isEnabled {
             notes.children.append(SettingsGroup.text(L10n.string("Computers signed in to this account can connect to this one.")))
@@ -172,12 +194,14 @@ final class YardletAccountSettings {
         options.isRoamable = false
         guard (try? Clipboard.setContentWithOptions(package, options)) == true else { return }
         copied = url
-        follow()
+        ConnectorSetupParts.show(copiedWords, when: true)
+        copies += 1
+        let current = copies
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(2))
-            guard let self, self.copied == url else { return }
+            guard let self, self.copies == current else { return }
             self.copied = nil
-            self.follow()
+            ConnectorSetupParts.show(self.copiedWords, when: false)
         }
     }
 
@@ -204,6 +228,8 @@ final class YardletAccountSettings {
     }
 
     private func drawMacs() {
+        let held = KeptKeyboard(in: macsPanel)
+        defer { held?.restore(in: macsPanel) }
         macsPanel.children.clear()
         guard service.account != nil else {
             macsPanel.visibility = .collapsed
@@ -216,7 +242,9 @@ final class YardletAccountSettings {
         let title = SettingsGroup.text(L10n.string("Computers on your account"), isTitle: true)
         title.verticalAlignment = .center
         header.children.append(title)
-        let refresh = SettingsGroup.button(L10n.string("Refresh")) { [weak self] in Task { await self?.loadMacs() } }
+        let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh"), size: 13,
+                                               foreground: WindowsTheme.text, fill: nil, radius: 6)
+        refresh.click.addHandler { [weak self] _, _ in Task { await self?.loadMacs() } }
         refresh.isEnabled = !loadingMacs && connectingRoom == nil
         try? Grid.setColumn(refresh, 1)
         header.children.append(refresh)
@@ -224,7 +252,10 @@ final class YardletAccountSettings {
         let paired = Set(directory.hosts.map(\.hostKey))
         let available = macs.filter { !paired.contains($0.macKey) }
         if loadingMacs {
-            macsPanel.children.append(SettingsGroup.text(L10n.string("Loading…")))
+            let spinner = ConversationStyle.spinner(size: 16)
+            spinner.horizontalAlignment = .left
+            try? AutomationProperties.setName(spinner, L10n.string("Loading…"))
+            macsPanel.children.append(spinner)
         } else if available.isEmpty, macError == nil {
             macsPanel.children.append(SettingsGroup.text(L10n.string("No more computers to connect on this account.")))
         }
@@ -237,8 +268,12 @@ final class YardletAccountSettings {
                 control.isEnabled = connectingRoom == nil
                 try? AutomationProperties.setName(control, L10n.format("Connect to %@", mac.name))
             }
-            let detail = connectingRoom == mac.room ? L10n.string("Connecting…") : nil
-            macsPanel.children.append(SettingsGroup.row(title: mac.name, description: detail, control: control).row)
+            KeptKeyboard.name(control, "connect \(mac.room)")
+            let isConnecting = connectingRoom == mac.room
+            let parts: [UIElement] = isConnecting ? [ConversationStyle.spinner(size: 16), control] : [control]
+            let row = SettingsGroup.row(title: mac.name, description: isConnecting ? L10n.string("Connecting…") : nil,
+                                        control: ConversationStyle.row(parts, spacing: 8)).row
+            macsPanel.children.append(RemoteDeviceMark.beside(row, RemoteDeviceMark.computer))
         }
         if let number {
             macsPanel.children.append(SettingsGroup.text(
@@ -253,7 +288,7 @@ final class YardletAccountSettings {
         number = nil
         macError = nil
         drawMacs()
-        log.write("yardlet account: connecting to \(mac.name)")
+        log.write("yardlet account: connecting to \(QAEventLog.masked(mac.name))")
         attempt = Task { @MainActor [weak self] in
             guard let self else { return }
             defer {
@@ -270,7 +305,7 @@ final class YardletAccountSettings {
                     }
                 }
                 guard !Task.isCancelled else { return }
-                self.log.write("yardlet account: connected to \(mac.name)")
+                self.log.write("yardlet account: connected to \(QAEventLog.masked(mac.name))")
                 self.onOpen(host.id)
             } catch let failure as RemoteHostDirectory.PairingFailure {
                 if !Task.isCancelled { self.macError = failure.message }
@@ -283,7 +318,7 @@ final class YardletAccountSettings {
                 case .expired?: L10n.string("The connection request expired. Try again.")
                 default: L10n.format("Can't reach %@. Check that it's awake and that remote connections are on.", mac.name)
                 }
-                self.log.write("yardlet account: connection failed: \(self.macError ?? "")")
+                self.log.write("yardlet account: connection failed: \(QAEventLog.masked(self.macError ?? ""))")
             }
         }
     }

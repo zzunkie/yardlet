@@ -7,14 +7,14 @@ enum ChatWorkspaces {
 
     static func roots(home: URL = FileManager.default.homeDirectoryForCurrentUser) -> [URL] {
         [yardletRoot(home: home),
-         home.appending(path: "Documents/Codex", directoryHint: .isDirectory),
-         home.appending(path: "Library/Application Support/Claude/scratch-workspaces", directoryHint: .isDirectory)]
+         home.appending(path: "Documents/Codex", directoryHint: .isDirectory)] + OtherAppFolders.claudeChats(home: home)
     }
 
     static func isChat(_ workspace: URL, home: URL = FileManager.default.homeDirectoryForCurrentUser) -> Bool {
         let key = home.path(percentEncoded: false) + "\u{0}" + workspace.path(percentEncoded: false)
         if let known = answers.value(for: key) { return known }
         let folder = workspace.standardizedFileURL
+        guard DiskLook.isQuick(folder) else { return roots(home: home).contains { contains($0.standardizedFileURL, folder) } }
         let resolved = folder.resolvingSymlinksInPath()
         let isChat = roots(home: home).contains { root in
             let root = root.standardizedFileURL

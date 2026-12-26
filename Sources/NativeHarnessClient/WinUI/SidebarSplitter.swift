@@ -10,8 +10,14 @@ final class SidebarSplitter {
     private let chrome: WindowChrome
     private let grip = Border()
     private let line = Border()
+    private let slider = DividerSlider(.horizontal, name: L10n.string("Resize sidebar"), growsForward: true)
+    private var hasKeyboard = false
     private var isDragging = false
+    private var width = DesktopSidebarWidth.saved()
+    private var sidebarHasKeyboard = false
     private(set) var isShown = true
+    var onLeave: @MainActor () -> Void = {}
+    var onApply: @MainActor () -> Void = {}
     var isAvailable = true {
         didSet { apply() }
     }
@@ -21,8 +27,10 @@ final class SidebarSplitter {
         self.sidebar = sidebar
         self.chrome = chrome
         SidebarStyle.columns(root, [SidebarStyle.auto, SidebarStyle.star])
-        sidebar.width = DesktopSidebarWidth.saved()
+        sidebar.width = width
         root.children.append(sidebar)
+        sidebar.gotFocus.addHandler { [weak self] _, _ in self?.sidebarHasKeyboard = true }
+        sidebar.lostFocus.addHandler { [weak self] _, _ in self?.sidebarHasKeyboard = false }
         try? Grid.setColumn(content, 1)
         root.children.append(content)
 
@@ -33,11 +41,19 @@ final class SidebarSplitter {
         grip.margin = Thickness(left: 0, top: WindowChrome.titleBarHeight, right: 0, bottom: 0)
         grip.horizontalAlignment = .left
         grip.background = SidebarStyle.clear
-        grip.child = line
-        try? AutomationProperties.setName(grip, L10n.string("Resize sidebar"))
+        let parts = Grid()
+        for part in [line, slider.view] as [FrameworkElement] { parts.children.append(part) }
+        grip.child = parts
+        slider.onMove = { [weak self] in self?.step(to: $0) }
+        slider.onFocus = { [weak self] in
+            self?.hasKeyboard = $0
+            self?.drawLine()
+        }
+        followWidth()
         try? Grid.setColumn(grip, 1)
         root.children.append(grip)
         handlePointer()
+        root.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
     }
 
     func toggle() {
@@ -52,10 +68,38 @@ final class SidebarSplitter {
     }
 
     private func apply() {
-        let visible = isAvailable && isShown
+        let visible = isAvailable && isShown, leaves = !visible && (sidebarHasKeyboard || hasKeyboard)
         sidebar.visibility = visible ? .visible : .collapsed
         grip.visibility = visible ? .visible : .collapsed
-        chrome.follow(sidebarWidth: sidebar.width, isShown: visible)
+        chrome.follow(sidebarWidth: sidebar.width, isShown: visible, isOffered: isAvailable)
+        onApply()
+        if leaves { onLeave() }
+    }
+
+    private func drawLine() {
+        line.background = hasKeyboard ? WindowsTheme.accent.brush : SidebarStyle.clear
+    }
+
+    private func followWidth() {
+        slider.follow(sidebar.width, in: DesktopSidebarWidth.minimum...DesktopSidebarWidth.maximum)
+    }
+
+    private func fit() {
+        let next = DesktopSidebarWidth.fitting(width, windowWidth: root.actualWidth)
+        guard next != sidebar.width else { return }
+        sidebar.width = next
+        apply()
+        followWidth()
+    }
+
+    private func choose(_ next: Double) {
+        width = DesktopSidebarWidth.clamped(next)
+        fit()
+    }
+
+    private func step(to next: Double) {
+        choose(next)
+        DesktopSidebarWidth.save(width)
     }
 
     private func handlePointer() {
@@ -65,7 +109,7 @@ final class SidebarSplitter {
         }
         grip.pointerExited.addHandler { [weak self] _, _ in
             guard let self, !self.isDragging else { return }
-            self.line.background = SidebarStyle.clear
+            self.drawLine()
         }
         grip.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args, let point = try? args.getCurrentPoint(self.grip),
@@ -77,8 +121,7 @@ final class SidebarSplitter {
             guard let self, let args else { return }
             Self.showResizeCursor(.horizontal)
             guard self.isDragging, let point = try? args.getCurrentPoint(self.root) else { return }
-            self.sidebar.width = DesktopSidebarWidth.clamped(Double(point.position.x))
-            self.chrome.follow(sidebarWidth: self.sidebar.width, isShown: true)
+            self.choose(Double(point.position.x))
             args.handled = true
         }
         grip.pointerReleased.addHandler { [weak self] _, args in
@@ -88,13 +131,19 @@ final class SidebarSplitter {
             args.handled = true
         }
         grip.pointerCaptureLost.addHandler { [weak self] _, _ in self?.finishDragging() }
+        grip.doubleTapped.addHandler { [weak self] _, args in
+            guard let self else { return }
+            args?.handled = true
+            self.finishDragging()
+            self.step(to: DesktopSidebarWidth.standard)
+        }
     }
 
     private func finishDragging() {
         guard isDragging else { return }
         isDragging = false
-        line.background = SidebarStyle.clear
-        DesktopSidebarWidth.save(sidebar.width)
+        drawLine()
+        DesktopSidebarWidth.save(width)
     }
 
     static func showResizeCursor(_ axis: SplitAxis) {

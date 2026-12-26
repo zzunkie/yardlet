@@ -1,0 +1,157 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class CalendarBlock {
+    enum Kind: Equatable {
+        case event
+        case allDay
+        case run
+        case recurring
+    }
+
+    enum Ink: Equatable {
+        case quiet
+        case plain
+        case failed
+    }
+
+    struct State: Equatable {
+        var kind: Kind
+        var title: String
+        var time: String?
+        var name: String
+        var hint: String?
+        var color: ThemeRGB
+        var isSelected = false
+        var awaitsAnswer = false
+        var isLow = false
+        var isPast = false
+        var ink = Ink.quiet
+        var lines: Int32?
+        var isDark: Bool
+    }
+
+    let view = Button()
+    var onChoose: @MainActor () -> Void = {}
+    private let kind: Kind
+    private let plate = WinUI.Rectangle()
+    private let stripes = WinUI.Rectangle()
+    private let bar = WinUI.Rectangle()
+    private let words: WinUI.Panel
+    private let mark: FontIcon
+    private let title: TextBlock
+    private let time = ComposerParts.label("", size: 11, weight: 400)
+    private var drawn: State?
+
+    init(kind: Kind) {
+        self.kind = kind
+        let isRun = kind == .run || kind == .recurring
+        words = isRun ? Grid() : StackPanel()
+        mark = ComposerParts.glyph(kind == .run ? CalendarParts.Glyph.clock : CalendarParts.Glyph.recurring,
+                                   size: kind == .run ? 9 : 10)
+        title = ComposerParts.label("", size: kind == .event ? 12 : kind == .allDay ? 11.5 : kind == .run ? 10.5 : 11,
+                                    color: isRun ? WindowsTheme.secondaryText : WindowsTheme.text, weight: isRun ? 500 : 600)
+        ComposerParts.styleFlat(view, pointerOver: ComposerParts.clear, pressed: ComposerParts.clear)
+        view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        view.horizontalAlignment = .stretch
+        view.horizontalContentAlignment = .stretch
+        view.verticalContentAlignment = .stretch
+        if kind == .allDay || kind == .recurring { view.height = 20 }
+        layOut(isRun: isRun)
+        view.click.addHandler { [weak self] _, _ in self?.onChoose() }
+    }
+
+    private func layOut(isRun: Bool) {
+        let layers = Grid()
+        for shape in [plate, stripes] {
+            shape.radiusX = 6
+            shape.radiusY = 6
+            shape.isHitTestVisible = false
+            layers.children.append(shape)
+        }
+        bar.width = 3
+        bar.horizontalAlignment = .left
+        bar.isHitTestVisible = false
+        bar.visibility = isRun ? .collapsed : .visible
+        layers.children.append(bar)
+        stripes.visibility = isRun ? .visible : .collapsed
+        if let row = words as? Grid {
+            row.columnSpacing = kind == .run ? 3 : 4
+            SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
+            row.children.append(mark)
+            try? Grid.setColumn(title, 1)
+        }
+        words.children.append(title)
+        if kind == .event {
+            title.textWrapping = .wrap
+            words.children.append(time)
+        }
+        words.verticalAlignment = kind == .allDay || kind == .recurring ? .center : .top
+        layers.children.append(words)
+        let clip = Border()
+        clip.cornerRadius = ConversationStyle.corners(6)
+        clip.child = layers
+        view.content = clip
+    }
+
+    func show(_ state: State) {
+        guard state != drawn else { return }
+        drawn = state
+        title.text = state.title
+        title.maxLines = state.lines ?? (state.time == nil ? 1 : 2)
+        view.opacity = state.isPast ? 0.62 : 1
+        time.text = state.time ?? ""
+        time.visibility = state.time == nil ? .collapsed : .visible
+        let top: Double = kind == .allDay || kind == .recurring ? 0 : kind == .run ? (state.isLow ? 1 : 2) : (state.isLow ? 0 : 3)
+        words.margin = Thickness(left: kind == .run || kind == .recurring ? 6 : 8, top: top, right: kind == .run ? 3 : 5, bottom: 0)
+        paint(state)
+        try? AutomationProperties.setName(view, state.name)
+        try? AutomationProperties.setHelpText(view, state.hint ?? "")
+        try? ToolTipService.setToolTip(view, state.hint)
+        let status = [state.awaitsAnswer ? L10n.string("Not replied") : nil, state.isSelected ? L10n.string("Selected") : nil]
+        try? AutomationProperties.setItemStatus(view, status.compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private func paint(_ state: State) {
+        let color = state.color, isDark = state.isDark
+        func share(_ light: Double, _ dark: Double) -> SolidColorBrush { CalendarParts.brush(color, isDark ? dark : light) }
+        bar.fill = CalendarParts.brush(color, state.isPast ? 0.5 : 1)
+        var dashes: [Double] = []
+        switch kind {
+        case .run, .recurring:
+            let words = state.ink == .failed ? SidebarStyle.red
+                : state.ink == .plain ? WindowsTheme.text : WindowsTheme.secondaryText
+            mark.foreground = words.brush
+            title.foreground = words.brush
+            let ink = ThemeRGB(red: isDark ? 255 : 0, green: isDark ? 255 : 0, blue: isDark ? 255 : 0)
+            plate.fill = WindowsTheme.subtleFill.brush
+            plate.stroke = WindowsTheme.separator.brush
+            plate.strokeThickness = 1
+            stripes.fill = CalendarParts.stripes(ink, kind == .run ? 0.055 : 0.05, spacing: 7)
+        case .event where state.awaitsAnswer:
+            plate.fill = state.isSelected ? share(0.22, 0.30) : share(0.08, 0.14)
+            plate.stroke = CalendarParts.brush(color, 1)
+            plate.strokeThickness = state.isSelected ? 2 : 1.25
+            if !state.isSelected { dashes = [3.2, 1.6] }
+            stripes.fill = CalendarParts.stripes(color, isDark ? 0.24 : 0.16, spacing: 8)
+        case .event:
+            plate.fill = state.isSelected ? share(0.32, 0.40) : state.isPast ? share(0.10, 0.14) : share(0.17, 0.26)
+            plate.stroke = CalendarParts.brush(color, state.isSelected ? 0.65 : state.isPast ? 0.18 : 0.30)
+            plate.strokeThickness = 0.5
+        case .allDay:
+            plate.fill = state.isSelected ? share(0.32, 0.40) : share(0.18, 0.26)
+            plate.stroke = state.awaitsAnswer ? CalendarParts.brush(color, 1) : ComposerParts.clear
+            plate.strokeThickness = state.awaitsAnswer ? 1 : 0
+            if state.awaitsAnswer { dashes = [4, 2] }
+        }
+        let dash = DoubleCollection()
+        for length in dashes { dash.append(length) }
+        plate.strokeDashArray = dash
+        if kind == .event {
+            stripes.visibility = state.awaitsAnswer ? .visible : .collapsed
+            bar.visibility = state.awaitsAnswer ? .collapsed : .visible
+        }
+    }
+}

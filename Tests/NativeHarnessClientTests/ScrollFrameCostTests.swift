@@ -84,15 +84,14 @@ final class ScrollFrameCostTests: XCTestCase {
         }
         let round = rounds.sorted { $0.total < $1.total }[rounds.count / 2]
         PerfBenchRecord.write("scroll-conversation", [
-            "turnPlacesAStepCount": round.perStep(.conversationTurnPlaced),
             "turnsDrawnAgainCount": Double(round.counts[.conversationTurn] ?? 0),
             "rowsLaidOutCount": Double(round.counts[.conversationRowLaidOut] ?? 0),
             "stepMedianMs": round.median, "stepP95Ms": round.p95, "totalMs": round.total
         ])
         for round in rounds {
-            print(String(format: "[scroll-cost] conversation, %.0f pt of %.0f: %.2f turn places a step, %d timeline bodies, "
+            print(String(format: "[scroll-cost] conversation, %.0f pt of %.0f: %d timeline bodies, "
                           + "%d turns drawn again, %d rows laid out; %@", round.moved, height,
-                          round.perStep(.conversationTurnPlaced), round.counts[.conversationTimeline] ?? 0,
+                          round.counts[.conversationTimeline] ?? 0,
                           round.counts[.conversationTurn] ?? 0, round.counts[.conversationRowLaidOut] ?? 0, round.time))
         }
     }

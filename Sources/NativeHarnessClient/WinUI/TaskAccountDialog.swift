@@ -12,10 +12,14 @@ final class TaskAccountDialog {
     private let source: TaskSource
     private let task: SessionRecord
     private let log: QAEventLog
+    private let continuing: (@MainActor (ProviderConnection) -> Void)?
+    private let manage: (@MainActor (HarnessKind) -> Void)?
     private let dialog = ContentDialog()
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh usage"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
     private let problem = SettingsGroup.text("")
+    private lazy var report = FeedbackDialog.link { [weak self] _ in self?.reportProblem() }
+    private var feedback: PrivateFeedbackContext?
     private let empty = SettingsGroup.text("")
     private let loading = ConversationStyle.spinner(size: 20)
     private lazy var list = AccountListRows(.cards, resetContext: source.usageResetContext,
@@ -36,10 +40,14 @@ final class TaskAccountDialog {
         var isLoading = false
     }
 
-    init(source: TaskSource, task: SessionRecord, log: QAEventLog) {
+    init(source: TaskSource, task: SessionRecord, log: QAEventLog,
+         continuing: (@MainActor (ProviderConnection) -> Void)? = nil,
+         manage: (@MainActor (HarnessKind) -> Void)? = nil) {
         self.source = source
         self.task = task
         self.log = log
+        self.continuing = continuing
+        self.manage = source.showsAccountSettings ? manage : nil
     }
 
     func show(in owner: FrameworkElement) {
@@ -67,23 +75,29 @@ final class TaskAccountDialog {
         scroller.maxHeight = Self.maxListHeight
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
-        for element in [header, problem, empty, loading, scroller] as [UIElement] { content.children.append(element) }
+        for element in [header, problem, report, empty, loading, scroller] as [UIElement] { content.children.append(element) }
 
         _ = dialog.resources?.insert("ContentDialogMaxWidth", width + 48)
-        dialog.title = L10n.string("Choose account")
+        dialog.title = L10n.string(continuing == nil ? "Choose account" : "Continue with another account")
         dialog.content = content
         dialog.closeButtonText = L10n.string("Done")
-        dialog.xamlRoot = owner.xamlRoot
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: owner.xamlRoot)
         dialog.opened.addHandler { [weak self] _, _ in self?.list.focusFirstChoice() }
         follow()
         check(.ifStale)
         log.write("task account: shown")
         Task {
-            _ = try? await dialog.showAsync()?.get()
+            let result = try? await dialog.showAsync()?.get()
             isOpen = false
             generation += 1
+            if let feedback { return FeedbackDialog.open(feedback, from: owner) }
+            if result == .primary { manage?(task.harness) }
         }
+    }
+
+    private func reportProblem() {
+        feedback = .problem(surface: .localTask, harness: nil, failure: .init(kind: "accountCheck"), message: problem.text)
+        try? dialog.hide()
     }
 
     private func follow() {
@@ -97,10 +111,12 @@ final class TaskAccountDialog {
             }
         }
         refresh.isEnabled = !state.isChecking
-        loading.visibility = state.isLoading ? .visible : .collapsed
+        ConnectorSetupParts.show(loading, when: state.isLoading)
         Self.show(state.problem, in: problem)
+        report.visibility = isLocal ? problem.visibility : .collapsed
         Self.show(state.empty, in: empty)
         list.show(state.sections)
+        dialog.primaryButtonText = state.empty != nil && manage != nil ? L10n.string("Manage accounts") : ""
     }
 
     private static func show(_ words: String?, in block: TextBlock) {
@@ -108,13 +124,18 @@ final class TaskAccountDialog {
         block.visibility = words == nil ? .collapsed : .visible
     }
 
+    private var isLocal: Bool {
+        if case .local = source { true } else { false }
+    }
+
     private var session: SessionRecord { source.session(task.id) ?? task }
+
+    private var mode: AccountListMode { continuing == nil ? .switchTask(session) : .continueAfterLimit(session) }
 
     private func read() -> State {
         switch source {
         case let .local(model):
-            let mode = AccountListMode.switchTask(session)
-            let store = model.connections
+            let mode = mode, store = model.connections
             let choices = AccountListProjection.choices(mode, store: store)
             return State(sections: AccountListProjection.groups(choices).map {
                              AccountListEntry.entries($0, mode: mode, store: store)
@@ -134,7 +155,7 @@ final class TaskAccountDialog {
     private func check(_ policy: AccountCheckPolicy) {
         switch source {
         case let .local(model):
-            let mode = AccountListMode.switchTask(session)
+            let mode = mode
             let choices = AccountListProjection.choices(mode, store: model.connections)
             Task {
                 await model.connections.checkList(mode, choices: choices, policy: policy,
@@ -174,6 +195,7 @@ final class TaskAccountDialog {
             log.write("task account: chosen")
             let session = session
             try? dialog.hide()
+            if let continuing { return continuing(connection) }
             Task { await model.chooseAccount(connection, for: session) }
         case let .remote(model):
             guard let account = hostAccounts?.first(where: { $0.id == choice.snapshot?.id }) else { return }

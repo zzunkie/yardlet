@@ -18,6 +18,19 @@ enum TranscriptMarkdownBlock: Equatable, Sendable {
     case visualization(CodexVisualization)
 }
 
+extension [TranscriptMarkdownBlock] {
+    var allPictures: [TranscriptMarkdownPicture] {
+        flatMap { block -> [TranscriptMarkdownPicture] in
+            switch block {
+            case let .pictures(pictures): pictures
+            case let .blockQuote(blocks), let .details(_, _, blocks): blocks.allPictures
+            case let .unorderedList(items, _), let .orderedList(_, items, _): items.flatMap(\.blocks.allPictures)
+            default: []
+            }
+        }
+    }
+}
+
 enum TranscriptMarkdownDialect: Equatable, Sendable {
     case standard
     case codex
@@ -439,5 +452,11 @@ extension TranscriptMarkdownPicture {
               var picture = TranscriptMarkdownPicture(inner) else { return nil }
         picture.link = link.destination.flatMap { $0.isEmpty ? nil : $0 }
         self = picture
+    }
+
+    func target(in workspace: URL?) -> URL? {
+        guard let link else { return nil }
+        let content = TranscriptInlineContent(markup: Document(parsing: "[link](<\(link)>)"))
+        return content.resolved(relativeTo: workspace).runs.compactMap(\.link).first
     }
 }

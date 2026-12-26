@@ -144,7 +144,8 @@ enum TranscriptConversationProjection {
         return approved.intersection(activityIDs)
     }
 
-    static func turn(_ input: TurnInput) -> ConversationTurn {
+    static func turn(_ input: TurnInput, items: TranscriptItemMemo? = nil) -> ConversationTurn {
+        let turnID = input.entries[0].id
         let approved = input.approvedToolCallIDs
         func isDrawn(_ entry: TranscriptEntry) -> Bool {
             if case let .activity(activity, _) = entry.content, activity.subtask?.isSubagentWork == true { return false }
@@ -181,91 +182,98 @@ enum TranscriptConversationProjection {
             }
         }
 
+        let turnMemo = items?.turn(for: turnID)
+        let priorMemoCount = turnMemo?.entries.count ?? 0
+        var touchedPriorCount = 0
+        var memoSlotCount = 0
+        let openingID = input.entries[0].id
+
+        func dropMemoEntry(_ id: UUID) {
+            if turnMemo?.entries.removeValue(forKey: id) != nil { touchedPriorCount += 1 }
+        }
+
         for entry in shown {
             switch entry.content {
-            case .user where entry.origin == .provider:
-                continue
-            case let .user(text, _) where entry.origin == .scheduled:
-                let schedule = ClaudeScheduledPrompt.reading(text)
-                let sent = item(entry, .scheduledTaskMessage(ConversationScheduledTaskMessage(
-                    instructions: schedule.instructions, automationID: nil,
-                    currentTimeISO: entry.recordedAt?.ISO8601Format() ?? "", claudeSchedule: schedule.kind
-                )), .completed)
-                if entry.id == input.entries[0].id, !input.isHead { prompt.append(sent) } else { work.append(sent) }
-            case let .user(text, _) where input.harness == .codex && CodexAsyncQuestionReply.isSkip(text):
-                continue
-            case let .user(text, images):
-                let fromTask = TaskMessage.parse(text)
-                let notice = fromTask == nil && input.harness == .claudeCode ? ClaudeTaskNotification.parse(text) : nil
-                let scheduled = fromTask == nil && notice == nil ? ConversationScheduledTaskMessage.parse(text) : nil
-                let yardlet = fromTask == nil && notice == nil && scheduled == nil ? YardletSystemNotice.parse(text) : nil
-                let request = scheduled == nil && fromTask == nil && notice == nil && yardlet == nil
-                    ? CodexUserPrompt.parse(text, harness: input.harness) : nil
-                let message: ConversationItemKind = scheduled.map(ConversationItemKind.scheduledTaskMessage)
-                    ?? .userMessage(text: fromTask?.body ?? notice?.summary ?? yardlet?.label ?? request?.request ?? text,
-                                    images: images ?? [])
-                var sent = item(entry, message, .completed)
-                sent.taskMessage = fromTask
-                sent.backgroundTaskNotice = notice
-                sent.isSystemNotice = yardlet != nil
-                if let attachments = request?.attachments, !attachments.isEmpty { sent.promptAttachments = attachments }
-                if input.harness == .claudeCode, let command = ClaudeBashMessage.parse(text) {
-                    prompt.append(item(entry, .shellCommand(command, entryID: entry.id), .completed))
-                } else if entry.id == input.entries[0].id, !input.isHead {
-                    prompt.append(sent)
-                } else {
-                    work.append(sent)
-                }
-            case .assistant,
-                 .reasoning where entry.isProgressUpdate == true:
-                guard let words = words(entry), let text = ConversationAutomationText.agentMessage(
-                    words.text, harness: input.harness, inHeartbeatTurn: inHeartbeatTurn, isStreaming: words.isStreaming
-                ) else { continue }
-                var said = item(entry, .answer(text: text, isStreaming: words.isStreaming),
-                                words.isStreaming ? .running : .completed)
-                said.isSummary = entry.isProgressUpdate == true
-                work.append(said)
-            case let .reasoning(text, isStreaming):
-                work.append(item(entry, .reasoning(summary: nil, detail: text, isStreaming: isStreaming),
-                                 isStreaming ? .running : .completed))
-            case let .activity(activity, _) where activity.answeredQuestions != nil:
-                let request = answeredQuestions(activity, asked: answeredQuestionRequests[activity.id], entry: entry)
-                work.append(item(entry, .request(request), .completed))
-            case let .activity(activity, state):
-                let kind = ConversationActivityProjection.kind(
-                    activity, harness: input.harness, phase: phase(of: state), isApproved: approved.contains(activity.id)
-                )
-                var activityItem = item(entry, kind, phase(of: state))
-                activityItem.copyDetails = ConversationActivityProjection.copyDetails(activity)
-                work.append(activityItem)
             case let .permission(request, .pending):
+                dropMemoEntry(entry.id)
                 requests.append(conversationRequest(request, state: .pending, entry: entry))
+                continue
             case let .permission(request, _) where request.toolCallID.map(recordedQuestionCalls.contains) == true
                 && answeredQuestionRequests[request.toolCallID ?? ""]?.id == request.id:
+                dropMemoEntry(entry.id)
                 continue
-            case let .permission(request, state):
-                work.append(item(entry, .request(conversationRequest(request, state: state, entry: entry)),
-                                 state == .expired ? .stopped : .completed))
             case let .plan(text):
+                dropMemoEntry(entry.id)
                 var parsed = ConversationPlan.parse(text, stepIDPrefix: entry.id.uuidString)
                 parsed.source = .transcript(entry)
                 plan = parsed
-            case let .error(message, recoverable, _):
-                let error = ConversationTurnOutcome.error(ConversationTurnError(
+                continue
+            case let .error(message, recoverable, _) where entry.id == outcomeID:
+                dropMemoEntry(entry.id)
+                outcome = .error(ConversationTurnError(
                     title: nil, message: message, isRecoverable: recoverable, entryID: entry.id
                 ))
-                if entry.id == outcomeID { outcome = error } else { work.append(item(entry, .outcome(error), .failed)) }
-            case let .usageLimit(limit):
-                let stop = ConversationTurnOutcome.usageLimit(limit, entryID: entry.id)
-                if entry.id == outcomeID { outcome = stop } else { work.append(item(entry, .outcome(stop), .failed)) }
-            case let .compaction(compaction):
-                let phase: ConversationItemPhase = switch compaction.phase {
-                case .started: .running
-                case .completed: .completed
-                case .failed: .failed
-                }
-                work.append(item(entry, .compaction(compaction), phase))
+                continue
+            case let .usageLimit(limit) where entry.id == outcomeID:
+                dropMemoEntry(entry.id)
+                outcome = .usageLimit(limit, entryID: entry.id)
+                continue
+            default:
+                break
             }
+
+            let isApproved: Bool
+            let askedRequest: PermissionRequest?
+            if case let .activity(activity, _) = entry.content {
+                isApproved = approved.contains(activity.id)
+                askedRequest = activity.answeredQuestions != nil ? answeredQuestionRequests[activity.id] : nil
+            } else {
+                isApproved = false
+                askedRequest = nil
+            }
+            let isPromptSlot = entry.id == openingID && !input.isHead
+            let slot: TranscriptItemMemo.Slot
+            if let turnMemo {
+                memoSlotCount += 1
+                if let existing = turnMemo.entries[entry.id] {
+                    touchedPriorCount += 1
+                    if existing.matches(entry: entry, harness: input.harness, isApproved: isApproved,
+                                        isPromptSlot: isPromptSlot, inHeartbeatTurn: inHeartbeatTurn,
+                                        askedRequest: askedRequest) {
+                        slot = existing.slot
+                    } else {
+                        slot = projectEntry(entry, harness: input.harness, isApproved: isApproved,
+                                            isPromptSlot: isPromptSlot, inHeartbeatTurn: inHeartbeatTurn,
+                                            askedRequest: askedRequest)
+                        items?.projected += 1
+                        turnMemo.entries[entry.id] = TranscriptItemMemo.Entry(
+                            entry: entry, harness: input.harness, isApproved: isApproved, isPromptSlot: isPromptSlot,
+                            inHeartbeatTurn: inHeartbeatTurn, askedRequest: askedRequest, slot: slot
+                        )
+                    }
+                } else {
+                    slot = projectEntry(entry, harness: input.harness, isApproved: isApproved,
+                                        isPromptSlot: isPromptSlot, inHeartbeatTurn: inHeartbeatTurn,
+                                        askedRequest: askedRequest)
+                    items?.projected += 1
+                    turnMemo.entries[entry.id] = TranscriptItemMemo.Entry(
+                        entry: entry, harness: input.harness, isApproved: isApproved, isPromptSlot: isPromptSlot,
+                        inHeartbeatTurn: inHeartbeatTurn, askedRequest: askedRequest, slot: slot
+                    )
+                }
+            } else {
+                slot = projectEntry(entry, harness: input.harness, isApproved: isApproved, isPromptSlot: isPromptSlot,
+                                    inHeartbeatTurn: inHeartbeatTurn, askedRequest: askedRequest)
+            }
+            switch slot {
+            case .none: break
+            case let .prompt(projected): prompt.append(projected)
+            case let .work(projected): work.append(projected)
+            }
+        }
+        if let turnMemo, touchedPriorCount < priorMemoCount || turnMemo.entries.count > memoSlotCount {
+            let live = Set(shown.map(\.id))
+            for id in turnMemo.entries.keys where !live.contains(id) { turnMemo.entries[id] = nil }
         }
 
         let status: ConversationTurnStatus = if input.isLast, isBusy {
@@ -306,6 +314,90 @@ enum TranscriptConversationProjection {
         return result
     }
 
+    private static func projectEntry(
+        _ entry: TranscriptEntry,
+        harness: HarnessKind,
+        isApproved: Bool,
+        isPromptSlot: Bool,
+        inHeartbeatTurn: Bool,
+        askedRequest: PermissionRequest?
+    ) -> TranscriptItemMemo.Slot {
+        switch entry.content {
+        case .user where entry.origin == .provider:
+            return .none
+        case let .user(text, _) where entry.origin == .scheduled:
+            let schedule = ClaudeScheduledPrompt.reading(text)
+            let sent = item(entry, .scheduledTaskMessage(ConversationScheduledTaskMessage(
+                instructions: schedule.instructions, automationID: nil,
+                currentTimeISO: entry.recordedAt?.ISO8601Format() ?? "", claudeSchedule: schedule.kind
+            )), .completed)
+            return isPromptSlot ? .prompt(sent) : .work(sent)
+        case let .user(text, _) where harness == .codex && CodexAsyncQuestionReply.isSkip(text):
+            return .none
+        case let .user(text, images):
+            let fromTask = TaskMessage.parse(text)
+            let notice = fromTask == nil && harness == .claudeCode ? ClaudeTaskNotification.parse(text) : nil
+            let scheduled = fromTask == nil && notice == nil ? ConversationScheduledTaskMessage.parse(text) : nil
+            let yardlet = fromTask == nil && notice == nil && scheduled == nil ? YardletSystemNotice.parse(text) : nil
+            let request = scheduled == nil && fromTask == nil && notice == nil && yardlet == nil
+                ? CodexUserPrompt.parse(text, harness: harness) : nil
+            let message: ConversationItemKind = scheduled.map(ConversationItemKind.scheduledTaskMessage)
+                ?? .userMessage(text: fromTask?.body ?? notice?.summary ?? yardlet?.label ?? request?.request ?? text,
+                                images: images ?? [])
+            var sent = item(entry, message, .completed)
+            sent.taskMessage = fromTask
+            sent.backgroundTaskNotice = notice
+            sent.isSystemNotice = yardlet != nil
+            if let attachments = request?.attachments, !attachments.isEmpty { sent.promptAttachments = attachments }
+            if harness == .claudeCode, let command = ClaudeBashMessage.parse(text) {
+                return .prompt(item(entry, .shellCommand(command, entryID: entry.id), .completed))
+            }
+            return isPromptSlot ? .prompt(sent) : .work(sent)
+        case .assistant,
+             .reasoning where entry.isProgressUpdate == true:
+            guard let words = words(entry), let text = ConversationAutomationText.agentMessage(
+                words.text, harness: harness, inHeartbeatTurn: inHeartbeatTurn, isStreaming: words.isStreaming
+            ) else { return .none }
+            var said = item(entry, .answer(text: text, isStreaming: words.isStreaming),
+                            words.isStreaming ? .running : .completed)
+            said.isSummary = entry.isProgressUpdate == true
+            return .work(said)
+        case let .reasoning(text, isStreaming):
+            return .work(item(entry, .reasoning(summary: nil, detail: text, isStreaming: isStreaming),
+                              isStreaming ? .running : .completed))
+        case let .activity(activity, _) where activity.answeredQuestions != nil:
+            let request = answeredQuestions(activity, asked: askedRequest, entry: entry)
+            return .work(item(entry, .request(request), .completed))
+        case let .activity(activity, state):
+            let kind = ConversationActivityProjection.kind(
+                activity, harness: harness, phase: phase(of: state), isApproved: isApproved
+            )
+            var activityItem = item(entry, kind, phase(of: state))
+            activityItem.copyDetails = ConversationActivityProjection.copyDetails(activity)
+            return .work(activityItem)
+        case let .permission(request, state):
+            return .work(item(entry, .request(conversationRequest(request, state: state, entry: entry)),
+                              state == .expired ? .stopped : .completed))
+        case let .error(message, recoverable, _):
+            let error = ConversationTurnOutcome.error(ConversationTurnError(
+                title: nil, message: message, isRecoverable: recoverable, entryID: entry.id
+            ))
+            return .work(item(entry, .outcome(error), .failed))
+        case let .usageLimit(limit):
+            let stop = ConversationTurnOutcome.usageLimit(limit, entryID: entry.id)
+            return .work(item(entry, .outcome(stop), .failed))
+        case let .compaction(compaction):
+            let phase: ConversationItemPhase = switch compaction.phase {
+            case .started: .running
+            case .completed: .completed
+            case .failed: .failed
+            }
+            return .work(item(entry, .compaction(compaction), phase))
+        case .plan:
+            return .none
+        }
+    }
+
     private static func timing(_ entries: [TranscriptEntry], status: ConversationTurnStatus,
                                stoppedAt: Date?) -> ConversationTurnTiming {
         let startedAt = entries.first?.recordedAt
@@ -318,7 +410,7 @@ enum TranscriptConversationProjection {
         let milliseconds = max(0, endedAt.timeIntervalSince(startedAt) * 1_000)
         return ConversationTurnTiming(
             startedAt: startedAt, completedAt: endedAt,
-            durationMilliseconds: Int64(milliseconds.rounded()), isApproximate: true
+            durationMilliseconds: Int64(saturating: milliseconds.rounded()), isApproximate: true
         )
     }
 
@@ -495,11 +587,12 @@ extension ConversationProjectionCache {
            last.connectorLabels == connectorLabels, last.transcript == transcript {
             return keptWhole(last.presentation)
         }
+        let items = transcriptItems
         let presentation = TranscriptConversationProjection.presentation(
             from: transcript, harness: harness, status: status, latestTurnIsComplete: latestTurnIsComplete,
             latestTurnWasCutOff: latestTurnWasCutOff, requests: &transcriptRequests
         ) { inputs in
-            turns(of: inputs, project: TranscriptConversationProjection.turn)
+            turns(of: inputs, project: { TranscriptConversationProjection.turn($0, items: items) }, forgotten: items.forget)
         }
         lastTranscript = (transcript, harness, status, latestTurnIsComplete, latestTurnWasCutOff, connectorLabels,
                           presentation)
@@ -515,6 +608,61 @@ extension ConversationProjectionCache {
     ) -> ConversationPresentation {
         transcript(TranscriptTurns(entries), harness: harness, status: status,
                    latestTurnIsComplete: latestTurnIsComplete, latestTurnWasCutOff: latestTurnWasCutOff)
+    }
+}
+
+final class TranscriptItemMemo {
+    struct Entry {
+        let entry: TranscriptEntry
+        let harness: HarnessKind
+        let isApproved: Bool
+        let isPromptSlot: Bool
+        let inHeartbeatTurn: Bool
+        let askedRequest: PermissionRequest?
+        let slot: Slot
+
+        func matches(
+            entry: TranscriptEntry,
+            harness: HarnessKind,
+            isApproved: Bool,
+            isPromptSlot: Bool,
+            inHeartbeatTurn: Bool,
+            askedRequest: PermissionRequest?
+        ) -> Bool {
+            self.isApproved == isApproved && self.isPromptSlot == isPromptSlot
+                && self.inHeartbeatTurn == inHeartbeatTurn && self.harness == harness
+                && self.askedRequest == askedRequest && self.entry == entry
+        }
+    }
+
+    enum Slot {
+        case none
+        case prompt(ConversationItem)
+        case work(ConversationItem)
+    }
+
+    final class Turn {
+        var entries: [UUID: Entry] = [:]
+    }
+
+    private var turns: [UUID: Turn] = [:]
+    var projected = 0
+    private var connectorLabels = ConnectorToolLabels.shared.generation
+
+    func turn(for turnID: UUID) -> Turn {
+        let labels = ConnectorToolLabels.shared.generation
+        if labels != connectorLabels {
+            connectorLabels = labels
+            turns = [:]
+        }
+        if let existing = turns[turnID] { return existing }
+        let created = Turn()
+        turns[turnID] = created
+        return created
+    }
+
+    func forget(_ turnIDs: [UUID]) {
+        for id in turnIDs { turns[id] = nil }
     }
 }
 

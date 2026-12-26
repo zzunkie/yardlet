@@ -116,7 +116,7 @@ struct CLIUpdateSettingsView: View {
                         harnessRow(row)
                             .settingsAnchor(row.id == rows.first?.id ? SettingsSearch.Anchor.cliVersions : nil)
                         if row.id != rows.last?.id {
-                            Divider().padding(.leading, 28 + 12)
+                            Divider().padding(.leading, 28 + ParitySpace.s12)
                         }
                     }
                 }
@@ -128,7 +128,7 @@ struct CLIUpdateSettingsView: View {
     }
 
     private func harnessRow(_ row: DisplayRow) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .top, spacing: ParitySpace.s12) {
             if let descriptor = HarnessCatalog.descriptor(for: row.harness) {
                 HarnessLogoView(descriptor: descriptor, size: 28)
             }
@@ -146,7 +146,7 @@ struct CLIUpdateSettingsView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if let newerVersion = row.newerVersion, let newerText = row.newerText {
-                    HStack(spacing: 8) {
+                    HStack(spacing: ParitySpace.s8) {
                         Text(newerText)
                             .font(SettingsMetrics.detailFont)
                             .foregroundStyle(.secondary)
@@ -183,7 +183,7 @@ struct CLIUpdateSettingsView: View {
             .parityPointer()
             .accessibilityLabel(L10n.format("Check %@ for updates", row.harness.displayName))
         }
-        .padding(.vertical, 12)
+        .padding(.vertical, ParitySpace.s12)
         .accessibilityElement(children: .contain)
     }
 }

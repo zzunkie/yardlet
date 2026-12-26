@@ -9,40 +9,42 @@ enum WebPageHostError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noRuntime: "The Microsoft Edge WebView2 Runtime is missing or too old"
-        case .noPage: "WebView2 gave no page"
+        case .noRuntime: L10n.string("Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC.")
+        case .noPage: L10n.string("WebView2 gave no page")
         }
     }
 }
 
 @MainActor
 final class WebPageHost: BrowserHostConnection {
-    nonisolated static let installedRuntime: String? = {
-        guard let version = try? CoreWebView2Environment.getAvailableBrowserVersionString(),
-              WebPageRules.isRecentEnough(runtime: version) else { return nil }
-        return version
-    }()
+    static let runtimePage = URL(string: "https://developer.microsoft.com/microsoft-edge/webview2/")
+    nonisolated private static let runtime = InstalledRuntime {
+        try? CoreWebView2Environment.getAvailableBrowserVersionString()
+    }
+    nonisolated static var installedRuntime: String? { runtime.version }
 
     var eventHandler: ((BrowserHostEvent) -> Void)?
     let choices: WebPageSiteChoices
     let downloadFolder: String?
     private(set) var isDark = WindowsTheme.isDark
-    private let folder: String
+    private let folder: URL
     private let parking = WebPageParking()
     private var environment: CoreWebView2Environment?
     private var environmentFailure: String?
     private var opening: [(page: WebPage, address: String)] = []
     private var pages: [BrowserTabID: WebPage] = [:]
     private var zooms: [String: Int] = [:]
+    private var watched: Set<BrowserTabID> = []
     private var lastID = 0
     private var lastPopup: BrowserTabID = 1 << 30
     private var isReadyTold = false
     private var hasEnded = false
+    private static let cookieWriteTime: Duration = .seconds(40)
 
     init(folder: URL, choices: WebPageSiteChoices, downloads: URL? = nil) throws {
         guard Self.installedRuntime != nil else { throw WebPageHostError.noRuntime }
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        self.folder = folder.nativePath
+        self.folder = folder
         self.choices = choices
         downloadFolder = downloads?.nativePath
         WindowsTheme.onChange = { [weak self] in self?.themeChanged() }
@@ -51,7 +53,11 @@ final class WebPageHost: BrowserHostConnection {
 
     func view(of tab: BrowserTabID) -> WebView2? { pages[tab]?.view }
 
-    func show(_ tab: BrowserTabID, in panel: Panel, use: @escaping (WebPage.Use) -> Void) {
+    func wheel(of tab: BrowserTabID) -> WebPageWheel? { pages[tab]?.wheel }
+
+    func menu(of tab: BrowserTabID) -> WebPageMenu? { pages[tab]?.menu }
+
+    func show(_ tab: BrowserTabID, in panel: WinUI.Panel, use: @escaping (WebPage.Use) -> Void) {
         pages[tab]?.show(in: panel, use: use)
     }
 
@@ -59,7 +65,7 @@ final class WebPageHost: BrowserHostConnection {
         pages.values.first { WebPageRules.profileName(of: $0.profile) == name }?.deleteProfile()
     }
 
-    func park(_ tab: BrowserTabID, from panel: Panel) {
+    func park(_ tab: BrowserTabID, from panel: WinUI.Panel) {
         guard let page = pages[tab], page.holder === panel else { return }
         page.park(in: parking.opened())
     }
@@ -77,8 +83,11 @@ final class WebPageHost: BrowserHostConnection {
             open(tab, url, viewport, profile)
         case .openBlockedPopup(let tab, let popup):
             openBlockedPopup(popup, from: tab)
-        case .importCookies(let request, _, _, _):
-            received(.cookiesImported(request: request, count: -1))
+        case .importCookies(let request, let profile, let sites, let cookies):
+            Task {
+                let count = try? await importCookies(cookies, sites: sites, into: profile)
+                received(.cookiesImported(request: request, count: count ?? -1))
+            }
         case .close(let tab), .releaseBrowser(let tab):
             pages.removeValue(forKey: tab)?.close()
             opening.removeAll { $0.page.tab == tab }
@@ -89,6 +98,11 @@ final class WebPageHost: BrowserHostConnection {
             guard let tab = command.page else { return }
             pages[tab]?.perform(command)
         }
+    }
+
+    func watch(_ tab: BrowserTabID, isWatched: Bool) {
+        if isWatched { watched.insert(tab) } else { watched.remove(tab) }
+        pages[tab]?.isWatched = isWatched
     }
 
     func terminate() { end("terminated") }
@@ -107,15 +121,22 @@ final class WebPageHost: BrowserHostConnection {
         eventHandler?(.terminated(reason: reason))
     }
 
+    static func environment(in folder: URL) async throws -> CoreWebView2Environment {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let options = CoreWebView2EnvironmentOptions()
+        options.language = L10n.cefBrowserLocale().locale
+        options.enableTrackingPrevention = false
+        guard let environment = try await CoreWebView2Environment.createWithOptionsAsync("", folder.nativePath, options)?.get() else {
+            throw WebPageHostError.noPage
+        }
+        return environment
+    }
+
     private func makeEnvironment() async {
         do {
-            let options = CoreWebView2EnvironmentOptions()
-            options.language = L10n.cefBrowserLocale().locale
-            options.enableTrackingPrevention = false
-            environment = try await CoreWebView2Environment.createWithOptionsAsync("", folder, options)?.get()
-            if environment == nil { environmentFailure = "\(WebPageHostError.noPage.localizedDescription)" }
+            environment = try await Self.environment(in: folder)
         } catch {
-            environmentFailure = "\(error)"
+            environmentFailure = (error as? WebPageHostError)?.localizedDescription ?? "\(error)"
         }
         guard !hasEnded else { return }
         let waiting = opening
@@ -136,6 +157,7 @@ final class WebPageHost: BrowserHostConnection {
     private func makePage(_ tab: BrowserTabID, _ viewport: BrowserViewport, _ profile: BrowserTabProfile?) -> WebPage {
         let page = WebPage(tab: tab, profile: profile, viewport: viewport, owner: self)
         pages[tab] = page
+        page.isWatched = watched.contains(tab)
         page.park(in: parking.opened())
         return page
     }
@@ -152,19 +174,46 @@ final class WebPageHost: BrowserHostConnection {
         do {
             guard let environment else { throw WebPageHostError.noPage }
             try await page.prepare(in: environment)
+            guard pages[page.tab] === page, let core = page.core else { return false }
+            if !isReadyTold {
+                let ready = try WebViewCalls.ready(core, in: environment)
+                isReadyTold = true
+                received(.ready(processID: ready.processID, engine: "WebView2 \(ready.version)", acceleratedPaint: false))
+            }
         } catch {
             guard pages[page.tab] === page else { return false }
-            received(.failed(message: environmentFailure ?? "\(error)", tab: page.tab))
+            let message = environmentFailure ?? (error as? WebPageHostError)?.localizedDescription ?? "\(error)"
+            received(.failed(message: message, tab: page.tab))
             return false
-        }
-        guard pages[page.tab] === page, let core = page.core else { return false }
-        if !isReadyTold {
-            isReadyTold = true
-            received(.ready(processID: Int(core.browserProcessId), engine: "WebView2 \(environment?.browserVersionString ?? "")",
-                            acceleratedPaint: false))
         }
         received(.opened(tab: page.tab))
         return true
+    }
+
+    private func importCookies(_ cookies: [BrowserImportedCookie], sites: [String],
+                               into profile: BrowserTabProfile?) async throws -> Int {
+        let name = WebPageRules.profileName(of: profile)
+        let open = pages.values.first { $0.core != nil && WebPageRules.profileName(of: $0.profile) == name }
+        let page = if let open { open } else { try await openForCookies(of: profile) }
+        guard let core = page.core, let manager = try WebViewCalls.cookies(of: core) else { throw WebPageHostError.noPage }
+        return try await WebPageCookies.replace(sites, with: cookies, in: manager)
+    }
+
+    private func openForCookies(of profile: BrowserTabProfile?) async throws -> WebPage {
+        while environment == nil, environmentFailure == nil, !hasEnded { try await Task.sleep(for: .milliseconds(50)) }
+        guard let environment, !hasEnded else { throw WebPageHostError.noPage }
+        let page = makePage(nextPopupTab(), .offscreenDefault, profile), tab = page.tab
+        do {
+            try await page.prepare(in: environment)
+        } catch {
+            pages.removeValue(forKey: tab)?.close()
+            throw error
+        }
+        Task { [weak self] in
+            try? await Task.sleep(for: Self.cookieWriteTime)
+            self?.pages.removeValue(forKey: tab)?.close()
+        }
+        return page
     }
 
     private func openBlockedPopup(_ popup: BrowserTabID, from tab: BrowserTabID) {
@@ -196,15 +245,25 @@ extension WebPageHost: WebPageOwner {
         let deferral = try? request.getDeferral()
         Task {
             defer {
-                request.handled = true
+                try? WebViewCalls.setHandled(request)
                 try? deferral?.complete()
             }
-            guard await make(page) else { return }
+            page.openedFor = (opener.tab, address)
+            page.takeShares(of: opener)
             received(.popupOpened(tab: popup, opener: opener.tab, url: address, background: background))
-            guard pages[popup] === page, let core = page.core else { return }
-            request.newWindow = core
+            guard pages[popup] === page, await make(page), pages[popup] === page, let core = page.core else { return }
+            do {
+                guard pages[opener.tab] === opener else { throw WebPageHostError.noPage }
+                try WebViewCalls.open(core, for: request)
+            } catch {
+                page.perform(.navigate(tab: popup, url: address))
+            }
             page.start()
         }
+    }
+
+    func page(for download: String, startedIn page: WebPage) -> WebPage {
+        pages.values.first { $0.openedFor.map { $0 == (page.tab, download) } ?? false } ?? page
     }
 
     func zoomPercent(of address: String, profile: BrowserTabProfile?) -> Int {

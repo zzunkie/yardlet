@@ -18,6 +18,15 @@ enum AccountCheckLog {
         var loginExpiresAt: Date?
         var usageProbeFailed: Bool?
         var failure: String?
+
+        var redacted: Entry {
+            let redaction = ProblemReport.Redaction.current
+            var entry = self
+            entry.runtime = runtime.map(redaction.apply)
+            entry.configHome = redaction.apply(configHome)
+            entry.failure = failure.map(redaction.apply)
+            return entry
+        }
     }
 
     private struct Line: Encodable {
@@ -68,12 +77,13 @@ enum AccountCheckLog {
             }
             encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
             let time = ISO8601DateFormatter().string(from: date)
-            guard var data = try? encoder.encode(Line(time: time, entry: entry)) else { return }
+            guard var data = try? encoder.encode(Line(time: time, entry: entry.redacted)) else { return }
             data.append(0x0A)
             let manager = FileManager.default
             try? manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
                 attributes: [.posixPermissions: 0o700])
-            var kept = (try? Data(contentsOf: file)) ?? Data()
+            var kept: Data
+            do { kept = try StateFile.data(file) ?? Data() } catch { return }
             if kept.count + data.count > limit {
                 kept = Data(kept.suffix(limit / 2))
                 if let line = kept.firstIndex(of: 0x0A) { kept = Data(kept[kept.index(after: line)...]) }

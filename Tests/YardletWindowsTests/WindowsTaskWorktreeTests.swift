@@ -1,0 +1,211 @@
+import Foundation
+import WinSDK
+import XCTest
+@testable import NativeHarnessClient
+
+final class WindowsTaskWorktreeTests: XCTestCase {
+    private var root = FileManager.default.temporaryDirectory
+    private var service: TaskWorktreeService!
+
+    private static let environment = [
+        "GIT_CONFIG_GLOBAL": "NUL", "GIT_CONFIG_NOSYSTEM": "1",
+        "GIT_AUTHOR_NAME": "Fixture", "GIT_AUTHOR_EMAIL": "fixture@example.test",
+        "GIT_COMMITTER_NAME": "Fixture", "GIT_COMMITTER_EMAIL": "fixture@example.test",
+    ]
+
+    override func setUpWithError() throws {
+        root = FileManager.default.temporaryDirectory
+            .appending(path: "yardlet-worktree-\(Foundation.UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        service = TaskWorktreeService(
+            layout: TaskWorktreeLayout(rootURL: root.appending(path: "worktrees", directoryHint: .isDirectory)),
+            environment: Self.environment)
+    }
+
+    override func tearDown() { try? FileManager.default.removeItem(at: root) }
+
+    private func git(_ arguments: [String], in folder: URL) throws {
+        let process = Process()
+        process.executableURL = GitExecutableLocator.preferredURL()
+        process.arguments = ["-c", "commit.gpgsign=false"] + arguments
+        process.currentDirectoryURL = folder
+        process.environment = ProcessInfo.processInfo.environment.merging(Self.environment) { _, new in new }
+        process.standardInput = FileHandle.nullDevice
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        XCTAssertEqual(process.terminationStatus, 0, arguments.joined(separator: " "))
+    }
+
+    private func write(_ text: String, to path: String, in folder: URL) throws {
+        try Data(text.utf8).write(to: folder.appending(path: path))
+    }
+
+    private func repository(named name: String = "가게 앱") throws -> URL {
+        let folder = root.appending(path: name, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder.appending(path: "앱"), withIntermediateDirectories: true)
+        try git(["init", "-q", "-b", "main"], in: folder)
+        try write("seed\n", to: "README.md", in: folder)
+        try write("app\n", to: "앱/main.txt", in: folder)
+        try git(["add", "-A"], in: folder)
+        try git(["commit", "-q", "-m", "Seed"], in: folder)
+        return folder
+    }
+
+    private func exists(_ url: URL) -> Bool { FileManager.default.fileExists(atPath: url.nativePath) }
+
+    func testATasksWorktreeIsMadeClearedAwayAndMadeAgain() async throws {
+        let repository = try repository()
+        let worktree = try await service.create(from: repository.appending(path: "앱"), prompt: "Fix the login")
+        XCTAssertEqual(worktree.branch, "yardlet/fix-the-login")
+        XCTAssertTrue(exists(worktree.workspaceURL.appending(path: "main.txt")))
+        XCTAssertTrue(GitWorktreeOriginResolver.isInRepository(worktree.workspaceURL))
+
+        let removed = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+        XCTAssertEqual(removed, .removed)
+        XCTAssertFalse(exists(worktree.worktreeURL))
+
+        let recovery = await service.folderRecovery(workspaceURL: worktree.workspaceURL, repositoryURL: repository,
+                                                    branch: worktree.branch, worktreeName: nil)
+        XCTAssertEqual(recovery, .worktree(worktree.branch))
+        let restored = await service.restore(workspaceURL: worktree.workspaceURL, repositoryURL: repository,
+                                             branch: worktree.branch)
+        XCTAssertEqual(restored, .recreated)
+        XCTAssertTrue(exists(worktree.workspaceURL.appending(path: "main.txt")))
+    }
+
+    func testAWorktreeOfAnotherUsersRepositoryNamesTheWayIn() async throws {
+        let repository = try repository()
+        let service = TaskWorktreeService(
+            layout: TaskWorktreeLayout(rootURL: root.appending(path: "worktrees", directoryHint: .isDirectory)),
+            environment: Self.environment.merging(["GIT_TEST_ASSUME_DIFFERENT_OWNER": "1"]) { $1 })
+        do {
+            _ = try await service.create(from: repository, prompt: "Fix the login")
+            XCTFail("Git doesn't open a repository of another user")
+        } catch let GitDiffServiceError.anotherOwner(command) {
+            XCTAssertTrue(command.hasPrefix("git config --global --add safe.directory "), command)
+        }
+        do {
+            _ = try await service.create(from: root, prompt: "Fix the login")
+            XCTFail("There is no repository here")
+        } catch { XCTAssertEqual(error as? TaskWorktreeError, .notARepository) }
+    }
+
+    func testAWorktreeOfABareRepositoryIsRemovedWhereGitWantsItNamed() async throws {
+        _ = try repository(named: "shop")
+        let bare = root.appending(path: "shop.git", directoryHint: .isDirectory)
+        try git(["clone", "-q", "--bare", "shop", "shop.git"], in: root)
+        try git(["worktree", "add", "-q", "../main", "main"], in: bare)
+        let explicit = ["GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "safe.bareRepository", "GIT_CONFIG_VALUE_0": "explicit"]
+        let service = TaskWorktreeService(
+            layout: TaskWorktreeLayout(rootURL: root.appending(path: "worktrees", directoryHint: .isDirectory)),
+            environment: Self.environment.merging(explicit) { $1 })
+        let main = root.appending(path: "main", directoryHint: .isDirectory)
+        let worktree = try await service.create(from: main, prompt: "Fix the login")
+        XCTAssertTrue(exists(worktree.worktreeURL))
+        let removed = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+        XCTAssertEqual(removed, .removed)
+        XCTAssertFalse(exists(worktree.worktreeURL))
+    }
+
+    func testUnsavedWorkKeepsTheWorktree() async throws {
+        let repository = try repository()
+        let worktree = try await service.create(from: repository, prompt: "Unsaved")
+        try write("new\n", to: "메모.txt", in: worktree.worktreeURL)
+        let kept = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+        XCTAssertEqual(kept, .keptUncommittedChanges)
+        XCTAssertTrue(exists(worktree.worktreeURL.appending(path: "메모.txt")))
+    }
+
+    func testAProgramStillInTheFolderDoesNotKeepTheTaskFromComingBack() async throws {
+        let repository = try repository()
+        let worktree = try await service.create(from: repository, prompt: "Held")
+        let holder = Process()
+        holder.executableURL = URL(filePath: "C:\\Windows\\System32\\PING.EXE")
+        holder.arguments = ["-n", "60", "127.0.0.1"]
+        holder.currentDirectoryURL = worktree.worktreeURL
+        holder.standardOutput = FileHandle.nullDevice
+        try holder.run()
+        defer { holder.terminate() }
+
+        let removed = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+        XCTAssertEqual(removed, .removed)
+        XCTAssertFalse(exists(worktree.worktreeURL.appending(path: "README.md")))
+        let restored = await service.restore(workspaceURL: worktree.workspaceURL, repositoryURL: repository,
+                                             branch: worktree.branch)
+        XCTAssertEqual(restored, .recreated)
+        XCTAssertTrue(exists(worktree.worktreeURL.appending(path: "README.md")))
+    }
+
+    private func worktreeWithIgnoredFile(in repository: URL) async throws -> TaskWorktree {
+        try write("modules/\n", to: ".gitignore", in: repository)
+        try git(["add", ".gitignore"], in: repository)
+        try git(["commit", "-q", "-m", "Ignore"], in: repository)
+        let worktree = try await service.create(from: repository, prompt: "Busy")
+        try FileManager.default.createDirectory(at: worktree.worktreeURL.appending(path: "modules/도구"),
+                                                withIntermediateDirectories: true)
+        try write("kept\n", to: "modules/도구/held.txt", in: worktree.worktreeURL)
+        return worktree
+    }
+
+    func testAFileInUseKeepsTheWholeWorktree() async throws {
+        let repository = try repository()
+        let worktree = try await worktreeWithIgnoredFile(in: repository)
+        let held = worktree.worktreeURL.appending(path: "modules/도구/held.txt")
+        let opened = held.nativePath.withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, DWORD(GENERIC_READ), DWORD(FILE_SHARE_READ), nil, DWORD(OPEN_EXISTING),
+                        DWORD(FILE_ATTRIBUTE_NORMAL), nil)
+        }
+        let handle = try XCTUnwrap(opened)
+        XCTAssertNotEqual(handle, INVALID_HANDLE_VALUE)
+        let kept = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+        CloseHandle(handle)
+
+        XCTAssertEqual(kept, .failed(L10n.format("“%@” can't be deleted. A program may still be using it.",
+                                                 "modules\\도구\\held.txt")))
+        for path in ["README.md", "앱/main.txt", ".git", "modules/도구/held.txt"] {
+            XCTAssertTrue(exists(worktree.worktreeURL.appending(path: path)), path)
+        }
+        let untouched = await service.restore(workspaceURL: worktree.workspaceURL, repositoryURL: repository,
+                                              branch: worktree.branch)
+        XCTAssertEqual(untouched, .notNeeded)
+        let removed = await service.cleanUp(workspaceURL: worktree.workspaceURL, recordedBranch: worktree.branch)
+        XCTAssertEqual(removed, .removed)
+        XCTAssertFalse(exists(worktree.worktreeURL))
+    }
+
+    func testAHalfRemovedWorktreeComesBackBesideWhatWasLeft() async throws {
+        let repository = try repository()
+        let worktree = try await worktreeWithIgnoredFile(in: repository)
+        for path in ["README.md", ".git"] {
+            try FileManager.default.removeItem(at: worktree.worktreeURL.appending(path: path))
+        }
+        try git(["worktree", "prune"], in: repository)
+
+        let restored = await service.restore(workspaceURL: worktree.workspaceURL, repositoryURL: repository,
+                                             branch: worktree.branch)
+        let leftovers = worktree.worktreeURL.deletingLastPathComponent().appending(path: "busy-leftover")
+        XCTAssertEqual(restored, .recreatedBeside(leftovers: leftovers.nativePath))
+        XCTAssertTrue(exists(worktree.worktreeURL.appending(path: "README.md")))
+        XCTAssertFalse(exists(worktree.worktreeURL.appending(path: "modules")))
+        XCTAssertTrue(exists(leftovers.appending(path: "modules/도구/held.txt")))
+        let again = await service.restore(workspaceURL: worktree.workspaceURL, repositoryURL: repository,
+                                          branch: worktree.branch)
+        XCTAssertEqual(again, .notNeeded)
+    }
+
+    func testLeftoversGoBackWhenTheWorktreeCannotBeMade() async throws {
+        let repository = try repository()
+        let worktree = try await worktreeWithIgnoredFile(in: repository)
+        try FileManager.default.removeItem(at: worktree.worktreeURL.appending(path: ".git"))
+        try git(["worktree", "prune"], in: repository)
+        try git(["switch", "-q", worktree.branch], in: repository)
+
+        let restored = await service.restore(workspaceURL: worktree.workspaceURL, repositoryURL: repository,
+                                             branch: worktree.branch)
+        guard case .failed = restored else { return XCTFail("\(restored)") }
+        XCTAssertTrue(exists(worktree.worktreeURL.appending(path: "modules/도구/held.txt")))
+        XCTAssertFalse(exists(worktree.worktreeURL.deletingLastPathComponent().appending(path: "busy-leftover")))
+    }
+}

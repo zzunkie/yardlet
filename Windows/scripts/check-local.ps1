@@ -184,19 +184,22 @@ function Use-GitForEdit {
 
 function Check-SidePanels($root) {
     $script:summary.reviewRepository = Use-GitForEdit
+    $panel = Wait-For { Find-Named $root 'Show side panel' $Types::Button } 10
+    if (-not $panel) { return 'no side panel button in the header' }
+    Invoke-Element $panel
+    if (-not (Wait-For { (Read-Events) -contains 'side panel: new tab' } 10)) { return 'the side panel did not open' }
+    Start-Sleep -Milliseconds 500
+    Save-Screen 'side-panel'
     $review = Wait-For { Find-Named $root 'Review' $Types::Button } 10
-    if (-not $review) { return 'no Review button in the header' }
+    if (-not $review) { return 'no Review in the side panel' }
     Invoke-Element $review
     if (-not (Wait-For { (Read-Events) -contains 'side panel: review' } 10)) { return 'Review did not open' }
     $script:summary.reviewPanel = "$(Wait-For { Read-Events | Where-Object { $_ -like 'review: *' } | Select-Object -Last 1 } 30)"
-    if ($script:summary.reviewPanel -ne 'review: 1 files') { return "Review read $($script:summary.reviewPanel)" }
+    if ($script:summary.reviewPanel -ne 'review: 1 files, unstaged') { return "Review read $($script:summary.reviewPanel)" }
     Start-Sleep -Seconds 1
     Save-Screen 'review-panel'
-    $files = Find-Named $root 'Files' $Types::Button
-    if (-not $files) { return 'no Files button in the header' }
-    Invoke-Element $files
-    if (-not (Wait-For { (Read-Events) -contains 'side panel: files' } 10)) { return 'Files did not open' }
-    $script:summary.filesPanel = "$(Wait-For { Read-Events | Where-Object { $_ -like 'files: *' } | Select-Object -Last 1 } 30)"
+    if (-not (Choose-FromMenu $root 'Open panel' 'Files' 'side panel: files')) { return 'Files did not open from the add menu' }
+    $script:summary.filesPanel = "$(Wait-For { Read-Events | Where-Object { $_ -match '^files: \d+$' } | Select-Object -Last 1 } 30)"
     Start-Sleep -Seconds 1
     Save-Screen 'files-panel'
     $readme = Wait-For { Find-Named $root 'README.md' $Types::Button } 10
@@ -216,8 +219,10 @@ function Check-SidePanels($root) {
     } catch {
         $script:summary.sidePanelResize = "$_"
     }
-    Invoke-Element (Find-Named $root 'Files' $Types::Button)
-    if (-not (Wait-For { (Read-Events) -contains 'side panel: closed' } 10)) { return 'Files did not close' }
+    $close = Wait-For { Find-Named $root 'Close panel' $Types::Button } 10
+    if (-not $close) { return 'no Close panel in the side panel' }
+    Invoke-Element $close
+    if (-not (Wait-For { (Read-Events) -contains 'side panel: closed' } 10)) { return 'the side panel did not close' }
     $gone = Wait-For { -not (Find-Named $root 'Close panel' $Types::Button) } 10
     Start-Sleep -Seconds 1
     Save-Screen 'side-panel-closed'
@@ -228,6 +233,7 @@ function Check-SidePanels($root) {
 function Open-App([string] $label) {
     $script:eventLog = Join-Path $OutDirectory "$Name-$label-events.log"
     $env:YARDLET_QA_EVENT_LOG = $script:eventLog
+    $env:YARDLET_QA_LOG_CONTENTS = '1'
     $script:process = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path $Executable) -PassThru `
         -RedirectStandardError (Join-Path $OutDirectory "$Name-$label-stderr.txt") `
         -RedirectStandardOutput (Join-Path $OutDirectory "$Name-$label-stdout.txt")

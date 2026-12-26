@@ -30,17 +30,13 @@ struct RemoteHostWindow: View {
             }
         }
         .frame(minWidth: 760, minHeight: 520)
-        .focusedSceneValue(\.yardletSettingsPresented, Binding(get: { model?.showsSettings ?? false }, set: { requested in
-            if requested {
-                if let model, model.offersHostSettings {
-                    model.openSettings()
-                } else {
-                    onOpenLocalSettings?()
-                }
+        .focusedSceneValue(\.yardletPresentSettings, WindowCommand(owner: hostID) {
+            if let model, model.offersHostSettings {
+                model.openSettings()
             } else {
-                model?.closeSettings()
+                onOpenLocalSettings?()
             }
-        }))
+        })
         .background(RemoteHostWindowTag(hostID: hostID))
         .task(id: hostID) {
             model = hostID.flatMap(directory.model(for:))
@@ -247,7 +243,10 @@ struct RemoteHostView: View {
         .environment(\.calendarCenter, model.calendar)
         .environment(\.mailbox, model.mailbox)
         .onChange(of: showsMail, initial: true) { _, shown in model.mailbox.setVisible(shown, window: shell.id) }
-        .onDisappear { model.mailbox.setVisible(false, window: shell.id) }
+        .onDisappear {
+            model.mailbox.setVisible(false, window: shell.id)
+            shell.mailWindow.leave(model.mailbox)
+        }
         .onChange(of: model.mailbox.accounts) { _, accounts in
             shell.mailWindow.forgetAccounts(keeping: Set(accounts.map(\.id)))
         }
@@ -287,10 +286,12 @@ struct RemoteHostView: View {
         }
         .focusedSceneValue(\.yardletTaskCommands, taskCommands)
         .focusedSceneValue(\.yardletSplitCommands, splitCommands)
-        .focusedSceneValue(\.yardletCommandPalettePresented, model.showsSettings ? nil : $isPresentingCommandPalette)
+        .focusedSceneValue(\.yardletPresentCommandPalette, model.showsSettings ? nil : WindowCommand(owner: commandOwner) {
+            isPresentingCommandPalette = true
+        })
         .onChange(of: windowSelection) { old, new in
-            shell.follow(new, from: old)
-            shell.noteVisit(new, from: old)
+            shell.tabs.noteShown(new, from: old)
+            shell.tabs.removeGone(shown: new, isThere: isVisitable)
             holdSidebarOrder()
         }
         .background(MouseNavigationMonitor(goBack: hasPresentedSheet ? nil : goBack,
@@ -558,17 +559,16 @@ struct RemoteHostView: View {
 
     private var goBack: (() -> Void)? {
         guard !showsMail, !showsCalendar else { return nil }
-        let closesSchedules = model.showsSchedules
-        guard closesSchedules || shell.canGoBack(from: windowSelection, isVisitable: isVisitable) else { return nil }
+        guard model.showsSchedules || shell.tabs.canGoBack(from: windowSelection, isVisitable: isVisitable) else { return nil }
         return {
-            if closesSchedules {
+            if model.showsSchedules {
                 model.showsSchedules = false
                 switch model.selection {
                 case .task, .newTask: return
                 case .none, .schedule: break
                 }
             }
-            if let item = shell.goBack(from: windowSelection, isVisitable: isVisitable) {
+            if let item = shell.tabs.goBack(from: windowSelection, isVisitable: isVisitable) {
                 activate(item)
             } else {
                 showNewTask()
@@ -577,10 +577,10 @@ struct RemoteHostView: View {
     }
 
     private var goForward: (() -> Void)? {
-        guard !showsMail, !showsCalendar, shell.canGoForward(from: windowSelection, isVisitable: isVisitable) else { return nil }
+        guard !showsMail, !showsCalendar, shell.tabs.canGoForward(from: windowSelection, isVisitable: isVisitable) else { return nil }
         return {
             model.showsSchedules = false
-            if let item = shell.goForward(from: windowSelection, isVisitable: isVisitable) { activate(item) }
+            if let item = shell.tabs.goForward(from: windowSelection, isVisitable: isVisitable) { activate(item) }
         }
     }
 
@@ -590,7 +590,7 @@ struct RemoteHostView: View {
         guard case let .windowTabs(index) = target else { return }
         let before = windowDrag.geometry.windowTabs?.id(before: index) as? WindowItem
         if case let .windowTab(item) = subject {
-            shell.moveTab(item, before: before)
+            shell.tabs.move(item, before: before)
             activate(item)
         } else if let task = subject.task, model.task(task.uuidString) != nil {
             openInNewTab(.session(task), before: before)
@@ -602,69 +602,53 @@ struct RemoteHostView: View {
     }
 
     private var tabStrip: TitleBarTabs? {
-        guard shell.tabs.count > 1, !showsMail, !showsCalendar, !model.showsSchedules else { return nil }
+        guard shell.tabs.showsStrip, !showsMail, !showsCalendar, !model.showsSchedules else { return nil }
         let mirror = model.sidebar
         return TitleBarTabs(
-            tabs: WindowTabProjection.tabs(shell.tabs, sessions: mirror.sessions, splits: [], details: mirror.details),
+            tabs: WindowTabProjection.tabs(shell.tabs.items, sessions: mirror.sessions, splits: [], details: mirror.details),
             selection: windowSelection, onSelect: selectTab, onClose: closeTab, onCloseOthers: closeOtherTabs,
             onNewTab: newTab, onOpenTask: { id, before in openInNewTab(.session(id), before: before) },
             onCloseToRight: closeTabs(toTheRightOf:), onReopenClosed: reopenClosedTab,
-            canReopenClosed: shell.canReopenClosedTab(from: windowSelection, isVisitable: isVisitable))
+            canReopenClosed: shell.tabs.canReopenClosed(from: windowSelection, isVisitable: isVisitable))
     }
 
     private func newTab() { openInNewTab(.home, before: nil) }
 
     private func openInNewTab(_ item: WindowItem, before: WindowItem?) {
-        if shell.tabs.isEmpty { shell.tabs = [windowSelection] }
-        shell.tabs.removeAll { $0 == item && $0 != windowSelection }
-        if !shell.tabs.contains(item) {
-            let index = before.flatMap { shell.tabs.firstIndex(of: $0) }
-                ?? shell.tabs.firstIndex(of: windowSelection).map { $0 + 1 } ?? shell.tabs.endIndex
-            shell.tabs.insert(item, at: index)
-        }
+        shell.tabs.open(item, before: before, shown: windowSelection)
         selectTab(item)
     }
 
     private func closeTab(_ item: WindowItem) {
-        guard shell.tabs.count > 1, let index = shell.tabs.firstIndex(of: item) else { return }
-        shell.closeTabs([item])
-        if item == windowSelection { selectTab(shell.tabs[min(index, shell.tabs.count - 1)]) }
-        if shell.tabs.count == 1 { shell.tabs = [] }
+        if let next = shell.tabs.close(item, shown: windowSelection) { selectTab(next) }
     }
 
     private func closeOtherTabs(_ item: WindowItem) {
-        shell.closeTabs(shell.tabs.filter { $0 != item })
-        shell.tabs = []
+        shell.tabs.closeOthers(than: item)
         selectTab(item)
     }
 
     private func closeTabs(toTheRightOf item: WindowItem) {
-        guard let index = shell.tabs.firstIndex(of: item) else { return }
-        let closing = Array(shell.tabs[(index + 1)...])
-        guard !closing.isEmpty else { return }
-        let closesShown = closing.contains(windowSelection)
-        shell.closeTabs(closing)
-        if closesShown { selectTab(item) }
-        if shell.tabs.count == 1 { shell.tabs = [] }
+        if let next = shell.tabs.close(toTheRightOf: item, shown: windowSelection) { selectTab(next) }
     }
 
     private func reopenClosedTab() {
-        guard let item = shell.reopenClosedTab(shown: windowSelection, isVisitable: isVisitable) else { return }
+        guard let item = shell.tabs.reopenClosed(shown: windowSelection, isVisitable: isVisitable) else { return }
         activate(item)
     }
 
     private func selectTab(_ item: WindowItem) {
-        if item != windowSelection { shell.switchingTab(to: item) }
+        if item != windowSelection { shell.tabs.switching(to: item) }
         activate(item)
     }
 
     private func selectTab(by offset: Int) {
-        guard let index = shell.tabs.firstIndex(of: windowSelection), !shell.tabs.isEmpty else { return }
-        selectTab(shell.tabs[(index + offset + shell.tabs.count) % shell.tabs.count])
+        shell.tabs.removeGone(shown: windowSelection, isThere: isVisitable)
+        if let item = shell.tabs.tab(by: offset, from: windowSelection) { selectTab(item) }
     }
 
     private var splitCommands: YardletSplitCommandSet {
-        var commands = YardletSplitCommandSet()
+        var commands = YardletSplitCommandSet(owner: commandOwner)
         commands.selection = windowSelection
         commands.pinnedRows = sidebarLayout(model.sidebar).rows.filter(\.isPinned).prefix(9).compactMap { row in
             guard case let .session(session) = row.content else { return nil }
@@ -673,13 +657,17 @@ struct RemoteHostView: View {
         commands.activate = activate
         commands.tabs.canCloseTab = tabStrip != nil
         commands.tabs.canSelectTab = tabStrip != nil
-        commands.tabs.canReopenClosedTab = shell.canReopenClosedTab(from: windowSelection, isVisitable: isVisitable)
+        commands.tabs.canReopenClosedTab = shell.tabs.canReopenClosed(from: windowSelection, isVisitable: isVisitable)
         commands.tabs.newTab = newTab
         commands.tabs.closeTab = { closeTab(windowSelection) }
         commands.tabs.selectNextTab = { selectTab(by: 1) }
         commands.tabs.selectPreviousTab = { selectTab(by: -1) }
         commands.tabs.reopenClosedTab = reopenClosedTab
         return commands
+    }
+
+    private var commandOwner: AnyHashable {
+        [AnyHashable(shell.id), AnyHashable(ObjectIdentifier(model))]
     }
 
     private var windowSelection: WindowItem {
@@ -791,7 +779,7 @@ struct RemoteHostView: View {
                 sidebarSessions: mirror.sessions, splits: [], details: mirror.details)
             if !model.taskActions { targets.markUnread = nil }
         }
-        var commands = YardletTaskCommandSet()
+        var commands = YardletTaskCommandSet(owner: commandOwner)
         commands.targets = targets
         commands.isSidebarVisible = shell.isSidebarVisible
         commands.activate = activate
@@ -855,107 +843,11 @@ final class RemoteHostShell {
         defaultShowsRail = shown
     }
     let projects = ProjectStore()
-    var tabs: [WindowItem] = []
-    private(set) var closedTabs: [ClosedWindowTab] = []
+    let tabs = HostWindowTabs()
     var section: ShellSection = .tasks
     let calendarWindow = CalendarWindowState()
     let mailWindow = MailWindowState()
     let id = UUID()
-
-    func follow(_ shown: WindowItem, from old: WindowItem) {
-        guard !tabs.isEmpty, !tabs.contains(shown), let index = tabs.firstIndex(of: old) else { return }
-        tabs[index] = shown
-    }
-
-    func moveTab(_ item: WindowItem, before: WindowItem?) {
-        guard item != before, let from = tabs.firstIndex(of: item) else { return }
-        tabs.remove(at: from)
-        tabs.insert(item, at: before.flatMap { tabs.firstIndex(of: $0) } ?? tabs.endIndex)
-    }
-
-    private(set) var histories: [WindowItem: WindowTabHistory] = [:]
-    @ObservationIgnored private var stepping: WindowItem?
-    @ObservationIgnored private var switching: WindowItem?
-
-    func canReopenClosedTab(from shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> Bool {
-        closedTabs.contains { $0.slot.item != shown && isVisitable($0.slot.item) }
-    }
-
-    func switchingTab(to item: WindowItem) { switching = item }
-
-    func noteVisit(_ new: WindowItem, from old: WindowItem) {
-        defer {
-            stepping = nil
-            switching = nil
-        }
-        guard new != old, new != switching else { return }
-        var history = histories.removeValue(forKey: old) ?? WindowTabHistory()
-        if new == stepping {
-            histories[new] = history
-            return
-        }
-        if !tabs.isEmpty, tabs.contains(old) {
-            histories[old] = history
-            return
-        }
-        history.noteVisit(from: old)
-        histories[new] = history
-    }
-
-    func canGoBack(from shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> Bool {
-        (histories[shown]?.backItems ?? []).contains { self.isVisitable($0, from: shown, isVisitable) }
-    }
-
-    func canGoForward(from shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> Bool {
-        (histories[shown]?.forwardItems ?? []).contains { self.isVisitable($0, from: shown, isVisitable) }
-    }
-
-    func goBack(from shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> WindowItem? {
-        step(forward: false, from: shown, isVisitable: isVisitable)
-    }
-
-    func goForward(from shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> WindowItem? {
-        step(forward: true, from: shown, isVisitable: isVisitable)
-    }
-
-    private func isVisitable(_ item: WindowItem, from shown: WindowItem, _ isVisitable: (WindowItem) -> Bool) -> Bool {
-        item != shown && !tabs.contains(item) && isVisitable(item)
-    }
-
-    private func step(forward: Bool, from shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> WindowItem? {
-        var history = histories[shown] ?? WindowTabHistory()
-        let target = history.step(forward: forward, from: shown) { self.isVisitable($0, from: shown, isVisitable) }
-        histories[shown] = history
-        stepping = target
-        return target
-    }
-
-    func closeTabs(_ items: [WindowItem]) {
-        let closed = items.compactMap { item in
-            tabs.firstIndex(of: item).map {
-                ClosedWindowTab(slot: WindowTabSlot(item: item, history: histories[item] ?? WindowTabHistory()), index: $0)
-            }
-        }
-        ClosedWindowTab.remember(closed, in: &closedTabs)
-        let removed = Set(items)
-        tabs.removeAll { removed.contains($0) }
-        for item in items { histories[item] = nil }
-    }
-
-    func reopenClosedTab(shown: WindowItem, isVisitable: (WindowItem) -> Bool) -> WindowItem? {
-        while let closed = closedTabs.popLast() {
-            let item = closed.slot.item
-            guard item != shown, isVisitable(item) else { continue }
-            if !tabs.contains(item) {
-                if tabs.isEmpty { tabs = [shown] }
-                tabs.insert(item, at: min(closed.index, tabs.count))
-                histories[item] = closed.slot.history
-            }
-            switching = item
-            return item
-        }
-        return nil
-    }
 }
 
 struct RemoteTitleBarContext {
@@ -1125,15 +1017,8 @@ struct RemoteHostFooter: View {
     }
 
     private var feedbackContext: PrivateFeedbackContext {
-        switch model.connection {
-        case .unreachable:
-            .problem(surface: .remoteHost, harness: nil, failure: .init(kind: "remoteConnection", code: "unreachable"),
-                     message: model.connectionFailure)
-        case .removed:
-            .problem(surface: .remoteHost, harness: nil, failure: .init(kind: "remoteConnection", code: "removed"))
-        case .connecting, .connected, .stopped:
-            .feedback(surface: .remoteHost)
-        }
+        guard let problem = model.connectionProblem else { return .feedback(surface: .remoteHost) }
+        return .problem(surface: .remoteHost, harness: nil, failure: problem.failure, message: problem.message)
     }
 
     @ViewBuilder private var usageSection: some View {
@@ -1159,15 +1044,7 @@ struct RemoteHostFooter: View {
         }
     }
 
-    var usageItems: [SidebarAccountMenu.Item] {
-        SidebarAccountMenu.make(settingsSections: model.hostSettingsSections, usage: model.remoteConnections.usageLines(),
-                                usageToday: model.hostUsageToday).items.filter {
-            switch $0.destination {
-            case .usage, .accountUsage, .settingsSection(.usage): true
-            default: false
-            }
-        }
-    }
+    var usageItems: [SidebarAccountMenu.Item] { model.hostUsageItems }
 
     private func open(_ destination: SidebarAccountMenu.Destination) {
         switch destination {
@@ -1310,7 +1187,7 @@ struct RemoteTaskView: View {
         .onChange(of: watchedSurfaceID, initial: true) { _, watched in
             if let watched, panels.trailingSurfaceID != watched { showSidePanelTab(watched) }
         }
-        .onChange(of: browserTabIDs, initial: true) { _, listed in followHostTabs(listed) }
+        .onChange(of: browserTabIDs, initial: true) { followHostTabs() }
         .onChange(of: panels.trailingSurfaceID) { old, new in
             if let old, Self.isBrowserTab(old), new.map(Self.isBrowserTab) != true, showsBrowser { model.browser.hide() }
         }
@@ -1334,7 +1211,7 @@ struct RemoteTaskView: View {
         .environment(\.openURL, OpenURLAction(handler: openLink))
         .quickLookPreview($preview)
         .task(id: outputsMoment) {
-            if model.offersTaskFiles { model.files.loadOutputs(conversation.taskID) }
+            if !outputsMoment.isEmpty { model.files.loadOutputs(conversation.taskID) }
         }
     }
 
@@ -1411,7 +1288,7 @@ struct RemoteTaskView: View {
                 .id(conversation.taskID)
         case let id? where Self.isBrowserTab(id):
             RemoteBrowserPanel(model: model)
-                .task(id: id) { if model.browser.tabID.map({ "browser:" + $0 }) != id { selectBrowserTab(id) } }
+                .task(id: id) { if watchedSurfaceID != id { selectBrowserTab(id) } }
         case TaskSurfaceNavigationProjection.terminalID? where model.offersTerminals:
             terminal(inSidePanel: true)
         default:
@@ -1422,23 +1299,12 @@ struct RemoteTaskView: View {
     private var browserTabs: [WorkSurfaceTab] { model.browser.surfaceTabs(for: conversation.taskID) }
     private var browserTabIDs: [String] { browserTabs.map(\.id) }
 
-    private var watchedSurfaceID: String? {
-        guard showsBrowser, let tabID = model.browser.tabID else { return nil }
-        return "browser:" + tabID
-    }
+    private var watchedSurfaceID: String? { model.browser.watchedSurface(in: conversation.taskID) }
 
-    private static func isBrowserTab(_ id: String) -> Bool { id.hasPrefix("browser:") }
+    private static func isBrowserTab(_ id: String) -> Bool { RemoteBrowserModel.isSurface(id) }
 
-    private func followHostTabs(_ listed: [String]) {
-        typealias Navigation = TaskSurfaceNavigationProjection
-        var next = panels
-        let gone = next.trailingTabs.filter { Self.isBrowserTab($0) && !listed.contains($0) }
-        if !gone.isEmpty { next = Navigation.closingTrailingTabs(gone, in: next) }
-        let front = model.browser.tabs(for: conversation.taskID).first { $0.active == true }.map { "browser:" + $0.tabId }
-        for id in (front.map { [$0] } ?? []) + listed.filter({ $0 != front }) {
-            guard let key = Navigation.browserKey(inTab: id) else { continue }
-            next = Navigation.addingBrowserTab(key, after: nil, in: next)
-        }
+    private func followHostTabs() {
+        let next = model.browser.panels(panels, holdingTabsOf: conversation.taskID)
         if next != panels { panels = next }
     }
 
@@ -1565,7 +1431,7 @@ struct RemoteTaskView: View {
     private var conversationColumn: some View {
         VStack(spacing: 0) {
             ConversationTimeline(source: .presented(presentation), readingPosition: readingPosition,
-                                 actions: actions, isLoading: !conversation.isLoaded, diagnosticID: nil,
+                                 actions: actions, isLoading: !conversation.isLoaded,
                                  renderState: renderState)
                 .environment(\.conversationFind, find)
                 .overlay(alignment: .topTrailing) {
@@ -1766,13 +1632,13 @@ struct RemoteTaskView: View {
                 case .itsApp, .finder: NSWorkspace.shared.activateFileViewerSelecting([copy])
                 }
             case let .failure(failure):
-                model.commandError = RemoteFileOpening.message(failure, host: model.name)
+                model.commandError = failure.message(host: model.name)
             }
         }
     }
 
     private var outputsMoment: String {
-        guard let task else { return "" }
+        guard model.offersTaskFiles, model.isConnected, let task else { return "" }
         return "\(task.attention.rawValue)-\(task.running)-\(task.running ? 0 : task.lastActivityAt)"
     }
 

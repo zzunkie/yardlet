@@ -52,6 +52,7 @@ final class RemoteBrowserModel {
     var answersPermissions = false
     var copiesFromPage = false
     @ObservationIgnored var copyText: (String) -> Void = { _ in }
+    @ObservationIgnored private var copyPermit = RemoteTabCopyPermit()
     private(set) var answeredPrompt: Int?
     @ObservationIgnored var listsTabs = false
     @ObservationIgnored var takesFramesInFlight = false
@@ -77,6 +78,22 @@ final class RemoteBrowserModel {
     nonisolated static let panelRest: Duration = .milliseconds(200)
     nonisolated static let noteSettle: Duration = .seconds(2)
     nonisolated static let noteLinger: Duration = .milliseconds(800)
+
+    private struct Pane {
+        var taskID: String
+        var fit: @MainActor () -> Void
+    }
+
+    @ObservationIgnored private var panes: [UUID: Pane] = [:]
+
+    func enter(_ pane: UUID, taskID: String, fit: @escaping @MainActor () -> Void) {
+        panes[pane] = Pane(taskID: taskID, fit: fit)
+    }
+
+    func leave(_ pane: UUID) {
+        guard let taskID = panes.removeValue(forKey: pane)?.taskID, self.taskID == taskID else { return }
+        if let other = panes.values.first(where: { $0.taskID == taskID }) { other.fit() } else { hide() }
+    }
 
     var watchedTab: RemoteBrowserTab? { tabs.first { $0.tabId == tabID } }
 
@@ -264,21 +281,25 @@ final class RemoteBrowserModel {
         }
     }
 
-    func receive(_ event: RemoteEvent) {
+    nonisolated static let viewportSides: ClosedRange<Double> = 0...100_000
+
+    func receive(_ event: RemoteEvent, at now: ContinuousClock.Instant = .now) {
         if event.event == .tabFrame, let number = event.frame {
             send(.tabFrameAck(taskID: event.taskId ?? "", tabID: event.tabId ?? "", frame: number), nil)
         }
         if event.event == .browserTabsChanged, let taskID = event.taskId { remember(event.tabs ?? [], for: taskID) }
-        if event.event == .tabCopied, let text = event.text, !text.isEmpty {
-            copyText(text)
+        if event.event == .tabCopied {
+            if copiesFromPage, let text = copyPermit.text(of: event, at: now) { copyText(text) }
             return
         }
         guard let taskID, event.taskId == taskID else { return }
         switch event.event {
         case .tabFrame:
-            guard event.tabId == tabID, let number = event.frame, let image = event.image else { return }
+            let viewportWidth = event.viewportWidth ?? 0, viewportHeight = event.viewportHeight ?? 0
+            guard event.tabId == tabID, let number = event.frame, let image = event.image,
+                  Self.viewportSides.contains(viewportWidth), Self.viewportSides.contains(viewportHeight) else { return }
             frame = Frame(number: number, image: image, width: event.width ?? 0, height: event.height ?? 0,
-                          viewportWidth: event.viewportWidth ?? 0, viewportHeight: event.viewportHeight ?? 0)
+                          viewportWidth: viewportWidth, viewportHeight: viewportHeight)
             if let note = viewportNote, let frame,
                note.isShown(viewportWidth: frame.viewportWidth, viewportHeight: frame.viewportHeight) { settleNote() }
         case .browserTabsChanged:
@@ -381,6 +402,7 @@ final class RemoteBrowserModel {
             scrollFlush?.cancel()
             scrollFlush = nil
         }
+        copyPermit.note(input, taskID: taskID, tabID: tabID)
         send(.tabInput(taskID: taskID, tabID: tabID, input: input)) { [weak self] response in
             guard let self, !response.ok else { return }
             if response.error?.code == .notAllowed, self.isAgentHolding { return }

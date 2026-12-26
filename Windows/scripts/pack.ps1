@@ -64,6 +64,7 @@ if ($env:YARDLET_RELAY_URL -or (Test-Path (Join-Path $root 'Packaging/RelayURL')
     Get-ChildItem $Binaries -File | Where-Object Name -in 'YardletRelayURL', 'YardletRelayAlternateURL' | Copy-Item -Destination $stage
     if (Test-Path (Join-Path $stage 'YardletRelayURL')) { 'Relay: the one beside the app' } else { 'Relay: none built in' }
 }
+& (Join-Path $PSScriptRoot 'place-sign-ins.ps1') -Destination $stage
 Copy-Item (Join-Path $library 'lib/velopack_libc_win_x64_msvc.dll') $stage
 Copy-Item (Join-Path $root 'LICENSE'), (Join-Path $root 'THIRD_PARTY_NOTICES.md') $stage
 if ($UpdateFeed) {

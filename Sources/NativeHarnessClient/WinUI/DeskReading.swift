@@ -1,15 +1,26 @@
 import Foundation
 
+struct DeskCalendar {
+    var events: [CalendarEvent]
+    var colors: [CalendarKey: ThemeRGB] = [:]
+    var accent: ThemeRGB
+    var isDark = false
+
+    func color(of event: CalendarEvent) -> ThemeRGB { colors[event.id.calendar] ?? accent }
+}
+
 struct DeskReading {
     var placement: Placement
     var summary: String
     var sections: [DeskZone: Section]
+    var axis: Axis?
     var listed: [DeskZone: [String]]
     var targets: [TaskPullRequestTarget]
 
+    @MainActor
     init(_ desk: Desk, of activity: NewTaskHomeActivity, folder: URL? = nil, layout: DeskLayout, unfolded: Set<Fold> = [],
-         replyTaskID: UUID? = nil) {
-        let placement: Placement = desk.isQuiet ? .quiet : layout == .one ? .one : .two
+         replyTaskID: UUID? = nil, mail: [MailThreadSummary] = [], calendar: DeskCalendar? = nil) {
+        let placement: Placement = desk.isQuiet ? .quiet : Placement(layout)
         let words = Words(activity: activity, replyTaskID: replyTaskID)
         var sections: [DeskZone: Section] = [:]
         if placement != .quiet {
@@ -17,12 +28,12 @@ struct DeskReading {
                 title: L10n.string("Waiting on you (home)"), count: desk.waiting.isEmpty ? nil : "\(desk.waiting.count)",
                 dot: desk.waiting.isEmpty ? nil : .orange,
                 rows: desk.waiting.isEmpty ? [.nothingWaiting]
-                    : desk.waiting.map { .waiting(words.waiting($0, lines: placement == .one ? 1 : 2)) })
+                    : desk.waiting.map { .waiting(words.waiting($0, lines: placement.detailLines)) })
         }
         if !desk.families.isEmpty {
             sections[.running] = Section(
                 title: L10n.string("Running (home)"), count: "\(desk.running)", dot: .accent,
-                rows: desk.families.map { .family(words.family($0, showsMembers: placement == .two)) })
+                rows: desk.families.map { .family(words.family($0, showsMembers: placement.hasSide)) })
         }
         if !desk.finished.isEmpty {
             let isUnfolded = unfolded.contains(.finished)
@@ -34,7 +45,9 @@ struct DeskReading {
             }
             sections[.finished] = Section(title: L10n.string("Just finished"), count: "\(desk.finished.count)", rows: rows)
         }
-        sections[.today] = Self.today(desk, unfolded: unfolded)
+        let today = Today(desk: desk, unfolded: unfolded, calendar: calendar, now: activity.now)
+        sections[.today] = today.section(mail: mail, on: placement)
+        if placement == .zones, let calendar { axis = today.axis(calendar) }
         self.placement = placement
         self.sections = sections
         summary = desk.summary
@@ -43,31 +56,134 @@ struct DeskReading {
             .map { TaskPullRequestTarget(session: $0) }
     }
 
-    private static func today(_ desk: Desk, unfolded: Set<Fold>) -> Section? {
-        var rows: [Row] = desk.listedToday(showsRan: unfolded.contains(.ran), showsRecurring: unfolded.contains(.recurring))
-            .compactMap { item in
-                guard case let .run(run) = item else { return nil }
+    @MainActor
+    private struct Today {
+        let desk: Desk
+        let unfolded: Set<Fold>
+        let calendar: DeskCalendar?
+        let now: Date
+
+        private var showsRan: Bool { unfolded.contains(.ran) }
+        private var showsRecurring: Bool { unfolded.contains(.recurring) }
+
+        func section(mail: [MailThreadSummary], on placement: Placement) -> Section? {
+            let isOnAxis = placement == .zones
+            let items = isOnAxis ? desk.todayItems.filter(\.isAllDay)
+                : desk.listedToday(showsRan: showsRan, showsRecurring: showsRecurring)
+            var rows = items.compactMap { row($0, isNarrow: placement.hasSide) }
+            if desk.recurringToday > 0 {
+                rows.append(.fold(.recurring, words: showsRecurring ? L10n.string("Fold recurring runs")
+                                  : L10n.format("%lld recurring runs left", desk.recurringToday)))
+            }
+            if desk.ranToday > 0, showsRan || !isOnAxis {
+                rows.append(.fold(.ran, words: showsRan ? L10n.string("Show less")
+                                  : L10n.format("%lld of today's runs already ran", desk.ranToday)))
+            }
+            if !mail.isEmpty {
+                if isOnAxis {
+                    rows.insert(.mail(mail.count, isFirst: true), at: 0)
+                } else {
+                    rows.append(.mail(mail.count, isFirst: rows.isEmpty))
+                    rows += mail.prefix(DeskLines.mail).map { thread in
+                        .message(MessageRow(id: thread.id, sender: thread.primarySender, subject: thread.subject))
+                    }
+                }
+            }
+            guard isOnAxis || !rows.isEmpty else { return nil }
+            let left = desk.remainingToday
+            let count = left == 0 ? nil : desk.showsEvents ? L10n.format("%lld left with the calendar", left)
+                : L10n.format("%lld left", left)
+            return Section(title: L10n.string("Today"), count: count, rows: rows)
+        }
+
+        private func row(_ item: DeskTodayItem, isNarrow: Bool) -> Row? {
+            switch item {
+            case let .run(run):
                 return .run(RunRow(id: run.id, schedule: run.schedule.id, name: run.schedule.name,
                                    time: DeskDay.time(run.at), note: run.kind.note, isPast: run.kind != .upcoming,
                                    failed: run.kind == .failed))
+            case let .event(event):
+                guard let calendar else { return nil }
+                let isPast = event.end <= now, start = max(event.start, DeskProjection.today(of: now).start)
+                return .event(EventRow(
+                    event: event, title: CalendarText.title(event),
+                    time: event.isAllDay ? L10n.string("All day") : DeskDay.time(start), color: calendar.color(of: event),
+                    note: event.awaitsAnswer && !isPast && isNarrow ? L10n.string("Not replied") : event.deskNote(now: now),
+                    isPast: isPast))
             }
-        if desk.recurringToday > 0 {
-            rows.append(.fold(.recurring, words: unfolded.contains(.recurring) ? L10n.string("Fold recurring runs")
-                              : L10n.format("%lld recurring runs left", desk.recurringToday)))
         }
-        if desk.ranToday > 0 {
-            rows.append(.fold(.ran, words: unfolded.contains(.ran) ? L10n.string("Show less")
-                              : L10n.format("%lld of today's runs already ran", desk.ranToday)))
+
+        func axis(_ calendar: DeskCalendar) -> Axis {
+            let items = desk.axisItems(showsRan: showsRan, showsRecurring: showsRecurring)
+            let minute = Calendar.current.startOfMinute(now)
+            return Axis(layout: DeskAxisLayout(items, day: DeskProjection.today(of: now)), now: minute,
+                        blocks: items.map { block($0, calendar, at: minute) })
         }
-        guard !rows.isEmpty else { return nil }
-        let left = desk.remainingToday
-        return Section(title: L10n.string("Today"), count: left == 0 ? nil : L10n.format("%lld left", left), rows: rows)
+
+        private func block(_ item: DeskAxisItem, _ calendar: DeskCalendar, at minute: Date) -> Axis.Block {
+            let isPast = item.end <= minute
+            switch item {
+            case let .line(.event(event)):
+                let title = CalendarText.title(event)
+                return .init(item: item, choice: .event(event), state: .init(
+                    kind: .event, title: title, time: event.awaitsAnswer ? L10n.string("Not replied") : nil,
+                    name: title + ", " + DeskDay.time(event.start), color: calendar.color(of: event),
+                    awaitsAnswer: event.awaitsAnswer, isPast: isPast, isDark: calendar.isDark))
+            case let .line(.run(run)):
+                return .init(item: item, choice: .schedule(run.schedule.id), state: .init(
+                    kind: .run, title: run.schedule.name,
+                    name: [run.schedule.name, DeskDay.time(run.at), run.kind.note].joined(separator: ", "), color: calendar.accent,
+                    ink: run.kind == .failed ? .failed : isPast ? .quiet : .plain, isDark: calendar.isDark))
+            case let .ran(start, _, count):
+                let title = L10n.format("%lld of today's runs already ran", count)
+                return .init(item: item, choice: .ran, state: .init(
+                    kind: .run, title: title, name: title + ", " + DeskDay.time(start), color: calendar.accent,
+                    isDark: calendar.isDark))
+            }
+        }
     }
 
     enum Placement: Equatable {
         case quiet
         case one
         case two
+        case zones
+
+        init(_ layout: DeskLayout) {
+            switch layout {
+            case .one: self = .one
+            case .two: self = .two
+            case .zones: self = .zones
+            }
+        }
+
+        var hasSide: Bool { self == .two || self == .zones }
+
+        fileprivate var detailLines: Int {
+            switch self {
+            case .quiet, .one: 1
+            case .two: 2
+            case .zones: 3
+            }
+        }
+    }
+
+    struct Axis: Equatable {
+        enum Choice: Equatable {
+            case event(CalendarEvent)
+            case schedule(UUID)
+            case ran
+        }
+
+        struct Block: Equatable {
+            var item: DeskAxisItem
+            var choice: Choice
+            var state: CalendarBlock.State
+        }
+
+        var layout: DeskAxisLayout
+        var now: Date
+        var blocks: [Block]
     }
 
     enum Fold: Hashable {
@@ -91,7 +207,10 @@ struct DeskReading {
         case family(FamilyRow)
         case finished(FinishedRow)
         case run(RunRow)
+        case event(EventRow)
         case fold(Fold, words: String)
+        case mail(Int, isFirst: Bool)
+        case message(MessageRow)
 
         var id: String {
             switch self {
@@ -100,7 +219,10 @@ struct DeskReading {
             case let .family(row): row.id.uuidString
             case let .finished(row): row.id.uuidString
             case let .run(row): row.id
+            case let .event(row): DeskTodayItem.eventID(row.event.id)
             case let .fold(fold, _): "fold \(fold)"
+            case .mail: "mail"
+            case let .message(row): "mail \(row.id.accountID.uuidString)/\(row.id.threadID)"
             }
         }
     }
@@ -154,6 +276,21 @@ struct DeskReading {
         var note: String
         var isPast: Bool
         var failed: Bool
+    }
+
+    struct EventRow: Equatable {
+        var event: CalendarEvent
+        var title: String
+        var time: String
+        var color: ThemeRGB
+        var note: String
+        var isPast: Bool
+    }
+
+    struct MessageRow: Equatable {
+        var id: MailThreadKey
+        var sender: MailAddress
+        var subject: String
     }
 
     private struct Words {

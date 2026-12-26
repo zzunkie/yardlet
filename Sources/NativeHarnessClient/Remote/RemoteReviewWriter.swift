@@ -24,10 +24,10 @@ enum RemoteReviewWriter {
                   RemoteReviewChange.fingerprint(current.text) == change.expected else { return changed }
             try await service.mutate(mutation, workspaceURL: root, expected: current, authorizing: authorize)
             return nil
-        } catch GitDiffServiceError.notARepository {
-            return RemoteError(.notFound)
         } catch GitDiffServiceError.changedSinceReview {
             return changed
+        } catch let error as GitDiffServiceError {
+            return RemoteReviewReader.failure(error)
         } catch let error as RemoteError {
             return error
         } catch {

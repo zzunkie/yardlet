@@ -400,6 +400,10 @@ final class MCPRegistryTests: XCTestCase {
         let draft = ConnectorProgramDraft.imported(name: "files", place: "Codex", launch: filesLaunch)
         XCTAssertEqual(draft.runtime, .command)
         XCTAssertEqual(draft.commandLine(draft.initialValues), "/usr/local/bin/files-mcp --root /Users/someone/Documents")
+        let added = ConnectorRecord(id: UUID(), name: "files", slug: "files", serverURL: URL(string: "yardlet-program:files")!,
+                                    authorization: .none, program: draft.plan(draft.initialValues).program)
+        XCTAssertEqual(ConnectorImportSuggestion.suggestions(from: inventory, connected: [added]).map(\.name).sorted(),
+                       suggestions.map(\.name).filter { $0 != "files" }.sorted(), "A program without a package is offered once")
 
         let after = try FileManager.default.subpathsOfDirectory(atPath: home.path(percentEncoded: false)).sorted()
             .map { path -> (String, Data?) in (path, try? Data(contentsOf: home.appending(path: path))) }

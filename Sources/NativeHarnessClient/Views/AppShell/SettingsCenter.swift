@@ -428,12 +428,8 @@ struct SettingsCenterView: View {
     }
 
     private var searchResults: [SettingsSearchItem] {
-        let found = SettingsSearch.results(searchText, in: searchItems)
-        let commands = found.filter { $0.kind == .command }.prefix(Self.commandResultLimit)
-        return found.filter { $0.kind != .command } + commands
+        SettingsSearch.listed(searchText, in: searchItems)
     }
-
-    private static let commandResultLimit = 6
 
     private var selectedResult: SettingsSearchItem? {
         selectedResultID.flatMap { id in searchResults.first { $0.id == id } }

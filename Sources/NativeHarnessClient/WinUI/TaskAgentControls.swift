@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+@preconcurrency import WindowsFoundation
+import WinUI
 
 @MainActor
 @Observable
@@ -40,11 +42,87 @@ final class TaskAgentControls {
         return true
     }
 
-    private func end(_ key: String, in task: String, _ mark: Mark, error: (any Error)?) {
+    private func end(_ key: String, in task: String, _ mark: Mark, error: (any Swift.Error)?) {
         var state = state(in: task)
         state[keyPath: mark].remove(key)
         state.errors[key] = error?.localizedDescription
         states[task] = state
+    }
+}
+
+@MainActor
+struct TaskAgentDoors {
+    let model: AppModel
+    let conversations: TaskConversations
+    let controls: TaskAgentControls
+    let root: @MainActor () -> FrameworkElement?
+
+    var details: TaskDetailPanes {
+        TaskDetailPanes(model: model, controls: controls) { [conversations] request, response, session in
+            conversations.answer(request, response, in: session)
+        }
+    }
+
+    func actions(for session: SessionRecord,
+                 open: @escaping @MainActor (TaskSideDetail) -> Void) -> ConversationAgentActions {
+        let id = session.id, model = model, controls = controls
+        var actions = ConversationAgentActions()
+        actions.openThread = { threadID in
+            Task { await model.openCodexSubagent(threadID: threadID, from: session) }
+        }
+        actions.openSubtask = { open(.subtask(activityID: $0.id, title: $0.title)) }
+        actions.stopSubtask = { stopSubtask($0, in: id) }
+        actions.runInBackground = { activity in
+            controls.moveToBackground(activity.id, in: id.uuidString) {
+                guard let session = model.store.sessions.first(where: { $0.id == id }) else { return }
+                try await model.backgroundClaudeSubtask(activityID: activity.id, from: session)
+            }
+        }
+        actions.controlsSubtasks = { model.isAttached(id) }
+        actions.state = { controls.state(in: id.uuidString) }
+        actions.run = { model.sessionTools.run(agentID: $0, prompt: $1, hostTaskID: id) }
+        actions.openRun = { open(.panel(.agentRun($0.id, title: $0.name))) }
+        actions.stopRun = { run in Task { await model.stopAgentRun(run) } }
+        actions.modelNames = {
+            HarnessModelNames(harness: session.harness,
+                              claude: model.modelCatalogs.claudeModels(for: session.connection),
+                              codex: model.modelCatalogs.codexModels(for: session.connection),
+                              threadModel: model.modelCatalogs.codexThreads[id]?.model)
+        }
+        return actions
+    }
+
+    func connect(_ conversation: TaskConversationPane, open: @escaping @MainActor (TaskSideDetail) -> Void) {
+        let tray = conversation.backgroundTasks
+        tray.controls = { [weak conversation] in
+            conversation?.sessionID.map { controls.state(in: $0.uuidString) } ?? HarnessActivityControlState()
+        }
+        tray.open = open
+        tray.stop = { [weak conversation] activity in
+            if let id = conversation?.sessionID { stopSubtask(activity, in: id) }
+        }
+        tray.stopAll = { confirmStopAll($0) }
+    }
+
+    func stopSubtask(_ activity: HarnessActivity, in id: SessionRecord.ID) {
+        controls.stop(activity.id, in: id.uuidString) { [model] in
+            guard let session = model.store.sessions.first(where: { $0.id == id }) else { return }
+            try await model.stopClaudeSubtask(activityID: activity.id, from: session)
+        }
+    }
+
+    func confirmStopAll(_ stop: @escaping @MainActor () -> Void) {
+        guard let root = root() else { return }
+        let dialog = ContentDialog()
+        dialog.title = L10n.string("Stop all running tasks?")
+        dialog.primaryButtonText = L10n.string("Stop all")
+        dialog.closeButtonText = L10n.string("Keep running")
+        dialog.defaultButton = .close
+        dialog.place(over: root.xamlRoot)
+        Task {
+            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+            stop()
+        }
     }
 }
 

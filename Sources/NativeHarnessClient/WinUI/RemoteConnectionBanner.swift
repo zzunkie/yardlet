@@ -83,7 +83,7 @@ final class RemoteConnectionBanner {
         mark.glyph = removes ? ConversationStyle.Glyph.error : ConversationStyle.Glyph.warning
         action.content = removes ? L10n.string("Remove") : L10n.string("Try Again")
         try? AutomationProperties.setName(action, removes ? L10n.format("Remove %@", model.name) : L10n.string("Try Again"))
-        log.write("remote banner: \(text)")
+        log.write("remote banner: \(QAEventLog.masked(text))")
     }
 
     private static func text(_ connection: RemoteHostModel.Connection, reason: String?, host: String) -> String? {
@@ -104,7 +104,7 @@ final class RemoteConnectionBanner {
 
     private func act() {
         if removes {
-            log.write("remote forget: \(model.name)")
+            log.write("remote forget: \(QAEventLog.masked(model.name))")
             let directory = directory, id = model.id
             onRemove()
             Task { await directory.forget(id) }

@@ -2052,7 +2052,10 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
   UTF-8: a quarter of the largest frame and far past a key or a page of code; a longer copy is not sent rather than cut.
   Nothing comes from a password field or a field drawn as dots (Chromium does not copy those either), nor text carrying
   a value the password manager filled; a copy of nothing sends nothing, as a local copy then changes nothing. The client
-  puts `text` on its own clipboard, as a copy made there. A client that does not know it ignores it.
+  puts `text` on its own clipboard, as a copy made there, but only when such input of its own went to that very tab at
+  most 10 s before (the host's 5 and the way there and back), so a host cannot change the clipboard unasked: Yardlet on
+  another computer and on the iPhone share that rule (`RemoteTabCopyPermit`). A client that does not know the event
+  ignores it.
 - `{"type": "unwatchTab", "taskId": "4C1F…"}`: stops the watch. Closing the connection, removing the device, the remote
   turning off and the tab closing stop it too, input under way included. Not a command.
 - **What the Mac does:** only the listed task's own tabs, as its side panel and the agent's browser tools see them;
@@ -2154,7 +2157,8 @@ permission prompt in the watched tab (below); browsing outside a task stays on t
     a `permission` wait from a host without `tabPermissions`, say what waits on the Mac (§15.19's "Steps that are not
     requests").
   - From a host advertising `tabCopy`, put each `tabCopied`'s `text` on the phone's own clipboard, as a copy made there,
-    and send a Copy (or Cut) on the page's selection as `key` `Meta+c` (`Meta+x`).
+    when the phone's own input to that tab allows it (above), and send a Copy (or Cut) on the page's selection as `key`
+    `Meta+c` (`Meta+x`).
   - While the watched tab has `agentDriving`, show the Mac panel's Agent mark (sparkles, "Agent") with the tab. While it
     has `agentHolding`, lay a soft accent edge over the picture and a pill "The agent is using this tab" with Take
     control (`takeTabControl`), keep taps, drags, scrolling and typing from the page there, put the keyboard away, and
@@ -2506,8 +2510,9 @@ connection drops. Listing and attaching host terminals this device did not open 
 sequences cannot read or write either the client clipboard or the host clipboard when the remote-created
 shell is shown in a local panel. Output-driven clipboard reads are also disabled for local task terminals;
 explicit user Paste is unchanged. Remote-origin links accept web, file and recognized task links through the task's
-routing callback, and do not launch unrelated application schemes. Exit status is the host's raw `waitpid` status;
-the client decodes its exit code or terminating signal as the local panel does. Links use the remote
+routing callback, and do not launch unrelated application schemes. Exit status is the host's raw `waitpid` status
+(a Windows host, whose programs have an exit code only, sends the code's low byte as such a status, and 1 for another
+code that byte leaves out); the client decodes its exit code or terminating signal as the local panel does. Links use the remote
 window's existing file and browser routing; without that route, the terminal never opens a host path
 or localhost address through the client's system applications.
 
@@ -2629,7 +2634,8 @@ A live permit is revoked when the connection ends or file-write permission is re
 adapter checks it after its fresh dry run, immediately before dispatching the actual restore request;
 a restore already dispatched to the provider cannot be undone by revoking permission. A
 missing or changed checkpoint, changed files, unknown file list or out-of-scope target cannot be
-restored through this path. Nothing is written to the client's workspace.
+restored through this path. Nothing is written to the client's workspace. What the host itself refuses or could not
+do is `unavailable` with reason `failed` and a sentence for the person.
 
 ### 15.32 Task and project actions
 
@@ -2822,10 +2828,13 @@ writes a schedule to its own repository.
   folder appears as the presentation marker `yardlet-host-folder`. A project the host hides, or one since removed,
   is sent without `projectID` or `projectName`, like an unregistered folder; retaining the marker preserves the
   schedule's place, while choosing Chat clears it. Failed-start diagnostics use the same masking. The
-  host retains its original data when applying an edit. `sessionSchedules` contains `{taskId, job}` for the tasks
-  the snapshot lists, where `job` is base64-encoded JSON using `ClaudeSessionJob`'s Codable shape; paths are
-  unmasked only inside the task's listed project. These are the CLI's session jobs and
-  open their owning task, as on the host. They have no independent edit or delete control.
+  host retains its original data when applying an edit: a `•••` in the edited name or instructions stands for what
+  it hid. When a text hides several different parts, their marks are numbered (`•••1`, `•••2`), so moving, repeating or
+  deleting one leaves no doubt; a mark that names none of them, or whose part can't be told from the next one, refuses
+  the save (`notAllowed`, reason `failed`), as does an edit that would show what a mark hides (`Say •••1`).
+  `sessionSchedules` contains `{taskId, job}` for the tasks the snapshot lists, where `job` is base64-encoded JSON
+  using `ClaudeSessionJob`'s Codable shape; paths are unmasked only inside the task's listed project. These are the
+  CLI's session jobs and open their owning task, as on the host. They have no independent edit or delete control.
 - `scheduledTaskOptions` takes optional `projectId`, optional `harness`, optional `scheduleId`, optional `accountId`, and `settings`, and returns the host's
   new-task choices as in §15.16. With `scheduleId`, the host resolves the existing account, folder and saved
   choices before constructing the menus. `accounts` reuses §15.17's `RemoteAccount` shape, with only selectable
@@ -2878,7 +2887,9 @@ snapshot flag and the new event.
     with 30-day token/cost totals, plan limit windows and pace (`runsOutAt`), and range/grouping breakdowns.
 - While a connection watches (`watching: true`), the server pushes `{"event": "hostSettingsChanged"}` when the
   host's settings, instructions, CLI update rows, usage summary, or the device's `settings` permission change;
-  closing the sheet sends `{"type": "hostSettings", "watching": false}`.
+  closing the sheet sends `{"type": "hostSettings", "watching": false}`. The client keeps instructions typed since
+  the last save over what a page says until the host has answered their save, and saves them at once when the
+  settings close.
 - Reading (`hostSettings`) is open to any paired device. Changing any host setting requires
   `RemoteDevicePermission.settings` (§15.28):
   - `setHostSetting` takes `setting` (a `YardletSetting.id`), `value`, and optional `confirmed` (default
@@ -3012,7 +3023,7 @@ capability. The shared connector list still contains only the normal display pro
 ### 15.38 The host's mail and calendar
 
 The optional snapshot flags `hostCalendar: true` and `hostMail: true` advertise the requests and event below
-(`hostMail` only from a host that opens mail connections: a Mac, not yet a Windows or Linux one), with
+(`hostMail` only from a host that opens mail connections: a Mac or a Windows PC, not yet a Linux one), with
 which a remote desktop window shows the host's own calendar and mailbox: the accounts they hold there
 (docs/CALENDAR.md, "Accounts"; docs/MAILBOX.md, "Accounts"), read through the host's own transports, while each is on.
 Phones and older clients may ignore the flags and the event.
@@ -3064,7 +3075,8 @@ Phones and older clients may ignore the flags and the event.
   client or the host travels. They are claimed for the call and released once it succeeds.
 - `change`, `saveDraft`, `sendDraft` and `discardDraft` are commands, audited by kind and action only, never an
   address, a subject or a word of a message.
-- The client keeps what it reads in memory only, as the host's own calendar and mailbox do. The calendars the person
+- The client keeps what it reads in memory only, as the host's own calendar and mailbox do, and an unsent message
+  being written in `mail.json` (§18, "What stays on the client"). The calendars the person
   shows or hides in its window start from the host's choices and stay in that window, and where each mail account's
   history was read up to stays in memory. The window follows new mail as the host's mailbox does, through `changes`,
   to mark the sidebar's Mail and the home's unread mail, and posts no notification of it: the host tells its own.
@@ -3280,7 +3292,9 @@ connect on their own at launch and after sleep unless the person turns that off 
   drafts (`drafts.json`, kept a moment after typing stops and when the window closes). Reopening the window shows
   them at once, before it connects; the snapshot and subscriptions replace them once it does. The cache is written a
   moment after changes stop (at least every 10 s while they go on) and when the window closes, a conversation only
-  when it changed. The same folder keeps the Files panel of each task with unsaved edits (`files.json`: each edit,
+  when it changed. A mail being written that the host does not have yet stays there as well (`mail.json`: recipients,
+  subject, words and the paths of its files, removed once it is saved, sent or discarded; docs/MAILBOX.md, "What is
+  kept"). The same folder keeps the Files panel of each task with unsaved edits (`files.json`: each edit,
   the text and digest it began from, the file open and where it was read; written a moment after typing stops, when
   the window closes and when Yardlet quits, and removed with the last edit, §15.27). The saved list also records when
   it last changed, and the engine reads it, without live state such as pending requests or running marks, to list a
@@ -3305,7 +3319,7 @@ connect on their own at launch and after sleep unless the person turns that off 
   connection. Meanwhile the Mac holds the phones' attention pushes (§16), as Claude Code's remote control does not push
   to a phone while the person watches the terminal. Not a command; a connection's presence ends with it.
 - **On Windows:** Yardlet on Windows follows a host the same way (docs/PLATFORM_PORTABILITY.md, "The Windows app"):
-  Connect to a Mac in its main window pairs with the same link, message 1 names the `platform` `windows`, and each
+  Connect to another computer in its settings pairs with the same link, message 1 names the `platform` `windows`, and each
   host opens in a window of its own with the host's tasks, a task's conversation and a composer. It has no Bonjour, so
   it tries the direct addresses and then the relay; keys stay in Credential Manager, and `hosts.json` and the cache
   under `%LOCALAPPDATA%\Yardlet`.

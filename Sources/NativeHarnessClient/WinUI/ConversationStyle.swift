@@ -6,12 +6,38 @@ import WinUI
 enum ConversationStyle {
 
     static let turnSpacing: Double = 15
+
+    static func markHistoryMatch(_ element: UIElement) -> (@MainActor () -> Void)? {
+        let fill = WindowsTheme.historyMatchFill.brush, round = corners(8)
+        let before: (background: Brush?, corners: CornerRadius)
+        let paint: @MainActor (Brush?, CornerRadius) -> Void
+        switch element {
+        case let stack as StackPanel:
+            before = (stack.background, stack.cornerRadius)
+            paint = { stack.background = $0; stack.cornerRadius = $1 }
+        case let grid as Grid:
+            before = (grid.background, grid.cornerRadius)
+            paint = { grid.background = $0; grid.cornerRadius = $1 }
+        case let border as Border:
+            before = (border.background, border.cornerRadius)
+            paint = { border.background = $0; border.cornerRadius = $1 }
+        default: return nil
+        }
+        paint(fill, round)
+        try? AutomationProperties.setItemStatus(element, L10n.string("History match"))
+        return {
+            paint(before.background, before.corners)
+            try? AutomationProperties.setItemStatus(element, "")
+        }
+    }
+
     static let itemSpacing: Double = 10
     static let topPadding: Double = 24
     static let bottomPadding: Double = 28
     static let sentMessageLeadingSpace: Double = 96
     static let sentBubbleMaximumWidth: Double = 472
     static let sentBubbleCornerRadius: Double = 10
+    static let cardCornerRadius: Double = 10
     static let sentBubblePadding = Thickness(left: 12, top: 8, right: 12, bottom: 8)
     static let proseLineSpacing: Double = 5
     static let statusLineSize: Double = 14
@@ -20,26 +46,37 @@ enum ConversationStyle {
     static let captionSize: Double = 12
     static let calloutSize: Double = 13
     static let bodySize: Double = 14
-    static let codeSize: Double = 12.5
-    static let smallCodeSize: Double = 12
+    static var codeSize: Double { CodeFont.shared.size(12.5) }
+    static var smallCodeSize: Double { CodeFont.shared.size(12) }
     static let codeTitleSize: Double = 10
 
     static func lineHeight(_ size: Double) -> Double { (size * 4 / 3).rounded() }
     static func proseLineHeight(_ size: Double) -> Double { lineHeight(size) + proseLineSpacing }
 
-    static func codeFont() -> FontFamily { FontFamily("Cascadia Mono, Consolas") }
+    static func codeFont() -> FontFamily { CodeFont.shared.family() }
 
     static let orange = Tint(light: .rgb(1, 0.584, 0), dark: .rgb(1, 0.624, 0.039))
+    static let blue = Tint(light: .rgb(0, 0.478, 1), dark: .rgb(0.039, 0.518, 1))
     static let red = Tint(light: .rgb(1, 0.231, 0.188), dark: .rgb(1, 0.271, 0.227))
     static let green = Tint(light: .rgb(0.157, 0.804, 0.255), dark: .rgb(0.196, 0.843, 0.294))
     static let gray = Tint(light: .ink(0.5), dark: .paper(0.55))
     static let codeString = ThemeColor(light: .rgb(0.17, 0.39, 0.22), dark: .rgb(0.65, 0.84, 0.60))
     static let codeKeyword = ThemeColor(light: .rgb(0.45, 0.21, 0.64), dark: .rgb(0.83, 0.67, 0.96))
     static let codeNumber = ThemeColor(light: .rgb(0.12, 0.34, 0.62), dark: .rgb(0.58, 0.77, 0.96))
+    static func codeColor(_ kind: TranscriptCodeSyntax.Kind) -> ThemeColor {
+        switch kind {
+        case .comment: WindowsTheme.secondaryText
+        case .string: codeString
+        case .keyword: codeKeyword
+        case .number: codeNumber
+        }
+    }
     static let buttonFill = ThemeColor(light: .ink(0.07), dark: .paper(0.12))
     static let buttonFillOver = ThemeColor(light: .ink(0.10), dark: .paper(0.16))
     static let buttonFillPressed = ThemeColor(light: .ink(0.14), dark: .paper(0.20))
-    static let prominentForeground = ThemeColor(light: .gray(1), dark: .gray(0.1))
+    private static let primaryFillOver = ThemeColor(light: .rgba(0.20, 0.20, 0.20, 0.88), dark: .rgba(0.88, 0.88, 0.88, 0.88))
+    private static let primaryFillPressed = ThemeColor(light: .rgba(0.20, 0.20, 0.20, 0.8), dark: .rgba(0.88, 0.88, 0.88, 0.8))
+    static var prominentForeground: ThemeColor { WindowsTheme.onAccent }
     static let clear = ThemeColor(light: .ink(0), dark: .paper(0))
 
     enum Tone {
@@ -99,6 +136,27 @@ enum ConversationStyle {
         return row
     }
 
+    static func row(_ children: [UIElement], shortening index: Int, spacing: Double = 6) -> Grid {
+        ConversationWorkLines.wordsRow(children.enumerated().map { ($0.element, $0.offset == index) }, spacing: spacing)
+    }
+
+    static func line(_ mark: FrameworkElement, _ words: TextBlock, spacing: Double = 6) -> Grid {
+        let size = (mark as? FontIcon)?.fontSize ?? mark.height
+        mark.margin = Thickness(left: 0, top: max(0, (lineHeight(words.fontSize) - size) / 2), right: 0, bottom: 0)
+        return marked(mark, words, spacing: spacing)
+    }
+
+    static func marked(_ mark: FrameworkElement, _ words: FrameworkElement, spacing: Double = 10) -> Grid {
+        mark.verticalAlignment = .top
+        let row = Grid()
+        row.columnSpacing = spacing
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
+        try? Grid.setColumn(words, 1)
+        row.children.append(mark)
+        row.children.append(words)
+        return row
+    }
+
     static func corners(_ radius: Double) -> CornerRadius {
         CornerRadius(topLeft: radius, topRight: radius, bottomRight: radius, bottomLeft: radius)
     }
@@ -139,21 +197,31 @@ enum ConversationStyle {
         return button
     }
 
-    static func grayButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
+    static func compactButton(_ title: String = "") -> Button {
         let button = Button()
         button.content = title
+        button.fontSize = captionSize
+        button.minHeight = 24
+        button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
         button.cornerRadius = corners(6)
-        paint(button, prefix: "Button", fill: buttonFill, over: buttonFillOver, pressed: buttonFillPressed,
-              border: WindowsTheme.separator)
+        return button
+    }
+
+    static func grayButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
+        let button = compactButton(title)
+        paintGray(button, prefix: "Button")
         try? AutomationProperties.setName(button, title)
         button.click.addHandler { _, _ in action() }
         return button
     }
 
+    static func paintGray(_ button: ContentControl, prefix: String) {
+        paint(button, prefix: prefix, fill: buttonFill, over: buttonFillOver, pressed: buttonFillPressed,
+              border: WindowsTheme.separator)
+    }
+
     static func prominentButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
-        let button = Button()
-        button.content = title
-        button.cornerRadius = corners(6)
+        let button = compactButton(title)
         paint(button, prefix: "Button", fill: WindowsTheme.accent, over: WindowsTheme.accent, pressed: WindowsTheme.accent,
               foreground: prominentForeground)
         try? AutomationProperties.setName(button, title)
@@ -161,17 +229,31 @@ enum ConversationStyle {
         return button
     }
 
-    private static func paint(_ button: ContentControl, prefix: String, state: String = "", fill: ThemeColor,
+    static func primaryButton(_ title: String, action: @escaping @MainActor () -> Void) -> Button {
+        let button = compactButton(title)
+        button.fontSize = calloutSize
+        button.fontWeight = UWP.FontWeight(weight: 500)
+        button.padding = Thickness(left: 8, top: 2, right: 8, bottom: 3)
+        paint(button, prefix: "Button", fill: WindowsTheme.primaryActionFill, over: primaryFillOver, pressed: primaryFillPressed,
+              foreground: WindowsTheme.primaryActionForeground, disabled: (WindowsTheme.subtleFill, WindowsTheme.tertiaryText))
+        try? AutomationProperties.setName(button, title)
+        button.click.addHandler { _, _ in action() }
+        return button
+    }
+
+    static func paint(_ button: ContentControl, prefix: String, state: String = "", fill: ThemeColor,
                               over: ThemeColor, pressed: ThemeColor, foreground: ThemeColor? = nil,
-                              border: ThemeColor? = nil) {
+                              border: ThemeColor? = nil, disabled: (fill: ThemeColor, foreground: ThemeColor)? = nil) {
         let resources = button.resources!
         let stroke = border ?? clear
-        let states: [(String, ThemeColor)] = [("", fill), ("PointerOver", over), ("Pressed", pressed), ("Disabled", fill)]
+        let states: [(String, ThemeColor)] = [("", fill), ("PointerOver", over), ("Pressed", pressed),
+                                             ("Disabled", disabled?.fill ?? fill)]
         for (suffix, color) in states {
             _ = resources.insert(prefix + "Background" + state + suffix, color.brush)
             _ = resources.insert(prefix + "BorderBrush" + state + suffix, stroke.brush)
             if let foreground {
-                _ = resources.insert(prefix + "Foreground" + state + suffix, foreground.brush)
+                let words = suffix == "Disabled" ? disabled?.foreground ?? foreground : foreground
+                _ = resources.insert(prefix + "Foreground" + state + suffix, words.brush)
             }
         }
         button.background = fill.brush
@@ -182,50 +264,76 @@ enum ConversationStyle {
     }
 
     @discardableResult
-    static func copy(_ text: String) -> Bool {
+    static func copy(_ text: String, html: String? = nil) -> Bool {
         let package = DataPackage()
         guard (try? package.setText(text)) != nil else { return false }
+        if let html { try? package.setHtmlFormat(ClipboardHTML.document(html)) }
         return (try? Clipboard.setContentWithOptions(package, ClipboardContentOptions())) == true
     }
 
     static func copyButton(_ title: String, payload: @escaping @MainActor () -> String?) -> Button {
         let mark = icon(Glyph.copy, size: 12)
         let words = text(title, size: captionSize, tone: .secondary, selectable: false, wraps: false)
-        let feedback = CopyFeedback()
-        let button = plainButton(row([mark, words], spacing: 5), name: title) {
-            guard let payload = payload(), copy(payload) else { return }
-            mark.glyph = Glyph.check
-            words.text = L10n.string("Copied")
-            feedback.shown += 1
-            let shown = feedback.shown
-            Task { @MainActor in
-                try? await Task.sleep(for: .seconds(2))
-                guard shown == feedback.shown else { return }
-                mark.glyph = Glyph.copy
-                words.text = title
-            }
+        let feedback = CopyFeedback(title, mark: mark, words: words)
+        let button = plainButton(row([mark, words], spacing: 5), name: title) {}
+        button.click.addHandler { sender, _ in
+            if let payload = payload() { feedback.show(copy(payload), on: sender as? Button) }
         }
         button.padding = Thickness(left: 2, top: 1, right: 4, bottom: 1)
         return button
     }
 
     static func runInTerminalButton(_ action: @escaping @MainActor () -> Void) -> Button {
-        let title = L10n.string("Run in terminal")
-        let button = plainButton(row([icon(Glyph.terminal, size: 12),
+        actionButton(L10n.string("Run in terminal"), glyph: Glyph.terminal, action: action)
+    }
+
+    static func actionButton(_ title: String, glyph: String, action: @escaping @MainActor () -> Void) -> Button {
+        let button = plainButton(row([icon(glyph, size: 12),
                                       text(title, size: captionSize, tone: .secondary, selectable: false, wraps: false)],
                                      spacing: 5), name: title, action: action)
         button.padding = Thickness(left: 2, top: 1, right: 4, bottom: 1)
         return button
     }
 
-    private final class CopyFeedback {
-        var shown = 0
+    static func fitLabels(of row: StackPanel, in area: FrameworkElement, beside space: Double = 0) {
+        let state = LabelState()
+        area.sizeChanged.addHandler { _, change in
+            guard let width = change.map({ Double($0.newSize.width) }), width > space else { return }
+            if state.needed == nil {
+                try? row.measure(.init(width: .infinity, height: .infinity))
+                state.needed = Double(row.desiredSize.width)
+            }
+            let fits = (state.needed ?? 0) <= width - space
+            guard fits != state.areShown else { return }
+            state.areShown = fits
+            for index in 0..<row.children.size {
+                guard let button = row.children.getAt(index) as? Button, let parts = button.content as? StackPanel,
+                      parts.children.size > 1 else { continue }
+                parts.children.getAt(parts.children.size - 1)?.visibility = fits ? .visible : .collapsed
+                let name = (try? AutomationProperties.getName(button)) ?? ""
+                try? ToolTipService.setToolTip(button, fits ? nil : name)
+            }
+        }
     }
 
-    static func revealOnHover(_ actions: UIElement, in area: UIElement) {
-        actions.opacity = 0
+    private final class LabelState {
+        var needed: Double?
+        var areShown = true
+    }
+
+    static func revealOnHover(_ actions: UIElement, in area: UIElement, time: MessageTimeLabel? = nil) {
+        revealOnHover([actions], in: area, time: time)
+    }
+
+    static func revealOnHover(_ actions: [UIElement], in area: UIElement, time: MessageTimeLabel? = nil) {
+        guard !actions.isEmpty else { return }
+        for action in actions { action.opacity = 0 }
         let state = HoverState()
-        let update = { actions.opacity = state.isOver || state.hasFocus ? 1 : 0 }
+        let update = {
+            let isShown = state.isOver || state.hasFocus
+            if isShown { time?.refresh() }
+            for action in actions { action.opacity = isShown ? 1 : 0 }
+        }
         area.pointerEntered.addHandler { _, _ in
             state.isOver = true
             update()
@@ -252,6 +360,7 @@ enum ConversationStyle {
     enum Glyph {
         static let chevronRight = "\u{E76C}"
         static let chevronDown = "\u{E70D}"
+        static let chevronUp = "\u{E70E}"
         static let chevronLeft = "\u{E76B}"
         static let copy = "\u{E8C8}"
         static let terminal = "\u{E756}"
@@ -271,6 +380,9 @@ enum ConversationStyle {
         static let circle = "\u{EA3A}"
         static let circleFill = "\u{EA3B}"
         static let edit = "\u{E70F}"
+        static let report = "\u{ED15}"
+        static let branch = "\u{F003}"
+        static let undo = "\u{E7A7}"
         static let compact = "\u{E73F}"
         static let gauge = "\u{EC4A}"
         static let info = "\u{E946}"

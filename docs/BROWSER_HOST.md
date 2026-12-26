@@ -1,7 +1,7 @@
 # In-window browser (macOS browser host)
 
 How the in-window browser works on macOS: the CEF host process, the panel, input, accessibility, build and signing,
-security, known limits and QA. The Windows design, not built yet, is
+security, known limits and QA. How it works on Windows is in
 [WINDOWS_BROWSER_HOST](design/WINDOWS_BROWSER_HOST.md).
 
 ## 1. Overview
@@ -58,7 +58,11 @@ logs `event not sent: <kind> is <bytes> bytes`. A DevTools message too long to p
 whole message) is replaced with a CDP error for the same `id` (code -32000), so the caller fails at once rather than
 waiting out its timeout (`devtools response replaced with an error tab=… id=… bytes=…`).
 When Yardlet dies and standard input ends, the host ends too. Yardlet does event framing and JSON decoding on the pipe's
-serial queue and hands only the decoded events, in order, to the main thread. The host reads commands on a thread of
+serial queue and hands only the decoded events, in order, to the main thread. The CDP message inside a `devTools` event
+is JSON of its own, several megabytes for a large page's accessibility tree or `DOMSnapshot`, so a second serial queue
+decodes it (`BrowserMainThreadEvents.decodeAndEnqueue`, `BrowserDevToolsMessage`) between the pipe queue and the main
+thread. Every event passes through that queue, which keeps their order, while the pipe queue goes on showing frames. The
+host reads commands on a thread of
 its own and hands each one, in order, to its main thread through the main run loop in its common modes
 (`MainRunLoop`), as it does its timers, SIGTERM and the end of input. It never uses the main dispatch queue for them:
 Chromium runs the system's print dialog modal inside a block of that queue, which then runs no other block until the
@@ -511,7 +515,7 @@ and the agent does not take a dialog the person answered as still open.
 | Path | Contents |
 |---|---|
 | `~/Library/Application Support/Yardlet/Browser/Default` | Default profile (cookies, storage, cache; each profile's disk caches are capped, [BROWSER_SESSION_ISOLATION](BROWSER_SESSION_ISOLATION.md) section 5), which tasks share: tasks in the shared profile, tabs without a task, and the mailbox's panel |
-| `~/Library/Application Support/Yardlet/Browser/Profile-<UUID>` | Named profiles the person creates (Chromium opens only folders directly under the root cache as disk profiles). `TaskProfiles.json` records each profile's UUID and name, and which tasks use it. Deleting a named profile moves its tasks' tabs to the shared profile; its folder is deleted once the host has let go of it. Legacy `Task-<key>` folders from earlier versions are treated as unused and cleaned up the same way. A removed folder is moved into `Browser/Removed task profiles` and deleted there off the main thread ([BROWSER_SESSION_ISOLATION](BROWSER_SESSION_ISOLATION.md) section 4) |
+| `~/Library/Application Support/Yardlet/Browser/Profile-<UUID>` | Named profiles the person creates (Chromium opens only folders directly under the root cache as disk profiles). `TaskProfiles.json` records each profile's UUID and name, and which tasks use it. When it can't be read, no folder is deleted, and the named profiles whose folders are there are listed again as Profile 1, Profile 2. Deleting a named profile moves its tasks' tabs to the shared profile; its folder is deleted once the host has let go of it. Legacy `Task-<key>` folders from earlier versions are treated as unused and cleaned up the same way. A removed folder is moved into `Browser/Removed task profiles` and deleted there off the main thread ([BROWSER_SESSION_ISOLATION](BROWSER_SESSION_ISOLATION.md) section 4) |
 | `~/Library/Application Support/Yardlet/Browser/AddressHistory.json` | The address field's history of every task's tabs: pages with their visits and titles, and past searches (section 3, "Address suggestions") |
 | `~/Library/Application Support/Yardlet/Browser/Home` | The host's `CFFIXED_USER_HOME`. Files Chromium writes outside the cache path (`CEF/User Data`, `Google/RLZ` and so on) collect here |
 | `~/Library/Application Support/Yardlet/Browser/Logs/host.log` | Host standard error (starts over past 4 MB), `chromium.log`. Each of the host's own lines starts with its local time as Chromium's lines carry it (`[MMDD/HHMMSS.mmm]`, `HostLog`), so a line reads against what the person saw and when |

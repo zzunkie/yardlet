@@ -8,116 +8,24 @@ private struct WorkSurfaceBelowAreaHeaderKey: EnvironmentKey {
     static let defaultValue = false
 }
 
-struct WorkSurfaceTab: Identifiable, Equatable, Sendable {
-    let id: String
-    let title: String
-    let systemName: String
-    var isAvailable = true
-    var isClosable = true
-    var harness: HarnessKind? = nil
-    var shortcut: String? = nil
-    var detail: String? = nil
-    var favicon: Data? = nil
-    var isLoading = false
-    var waitNote: String? = nil
-    var isAgentUsing = false
-    var isDiscarded = false
-    var audio: BrowserTabAudio? = nil
-    var isMuted = false
-}
-
-enum TaskSidePanelTabs {
-    static func taskTab(_ session: SessionRecord, project: String? = nil) -> WorkSurfaceTab {
-        WorkSurfaceTab(id: TaskSurfaceNavigationProjection.taskTabID(session.id), title: session.title,
-                       systemName: "text.bubble", harness: session.harness, detail: project)
-    }
-
-    @MainActor
-    static func browserTab(_ key: UUID, in tabs: TaskBrowserTabs) -> WorkSurfaceTab {
-        let tab = tabs.tab(key)
-        return WorkSurfaceTab(id: TaskSurfaceNavigationProjection.browserTabID(key),
-                              title: BrowserTabTitle.make(pageTitle: tab?.title ?? "", address: tab?.address),
-                              systemName: "globe", favicon: tab?.favicon, isLoading: tab?.isLoading ?? false,
-                              waitNote: tab?.wait.map { BrowserPersonWaitText.describe($0, site: tab?.site) },
-                              isAgentUsing: tab?.isAgentUsing ?? false, isDiscarded: tab?.isDiscarded ?? false,
-                              audio: tab?.audio, isMuted: tab?.isMuted ?? false)
-    }
-
-    @MainActor
-    static func visitedPageTabs(_ tabs: TaskBrowserTabs, icons: BrowserAddressHistory?, limit: Int) -> [WorkSurfaceTab] {
-        tabs.suggestedPages(limit: limit).map { page in
-            WorkSurfaceTab(id: page.address, title: BrowserTabTitle.make(pageTitle: page.title, address: page.address),
-                           systemName: "globe", detail: BrowserAddressHistory.site(of: page.address) ?? page.address,
-                           favicon: icons?.icon(of: page.address))
-        }
-    }
-
+extension TaskSidePanelTabs {
     @MainActor
     static func tab(_ id: String, filePaths: [String] = [], browserTabs: TaskBrowserTabs? = nil,
                     simulator: ((UUID) -> WorkSurfaceTab)? = nil) -> WorkSurfaceTab? {
-        if let path = TaskSurfaceNavigationProjection.filePath(inTab: id) {
-            let url = URL(filePath: path)
-            func components(_ path: String) -> [Substring] {
-                var parts = path.split(separator: "/", omittingEmptySubsequences: false)
-                while parts.count > 1 && parts.last?.isEmpty == true { parts.removeLast() }
-                return parts
-            }
-            let parts = components(path)
-            let peers = filePaths.map(components).filter { $0 != parts }
-            var length = 1
-            while length < parts.count && peers.contains(where: { $0.suffix(length).elementsEqual(parts.suffix(length)) }) {
-                length += 1
-            }
-            let title = parts.suffix(length).joined(separator: "/")
-            return WorkSurfaceTab(id: id, title: title.isEmpty ? url.lastPathComponent : title,
-                                  systemName: SessionRailOutputsCard.symbol(url))
-        }
-        if let key = TaskSurfaceNavigationProjection.browserKey(inTab: id) {
-            return browserTabs.map { browserTab(key, in: $0) }
-        }
-        if let key = TaskSurfaceNavigationProjection.simulatorKey(inTab: id) {
-            return simulator?(key)
-        }
-        return switch id {
-        case "diff":
-            WorkSurfaceTab(id: id, title: L10n.string("Review"), systemName: "plus.rectangle")
-        case "files":
-            WorkSurfaceTab(id: id, title: L10n.string("Files"), systemName: "folder")
-        case "sideChat":
-            WorkSurfaceTab(id: id, title: L10n.string("Side chat"), systemName: "bubble.left.and.bubble.right")
-        case TaskSurfaceNavigationProjection.terminalID:
-            WorkSurfaceTab(id: id, title: L10n.string("Terminal"), systemName: "terminal")
-        default:
-            nil
-        }
+        tab(id, filePaths: filePaths, browserTabs: browserTabs, simulator: simulator,
+            fileSymbol: SessionRailOutputsCard.symbol)
     }
 
     static func choices(canOpenSideChat: Bool, offersReview: Bool? = nil,
                         offersSimulator: Bool = false) -> [WorkSurfaceTab] {
-        let review = WorkSurfaceTab(id: "diff", title: L10n.string("Review"), systemName: "plus.rectangle",
-                                    shortcut: MacShortcut.surfaceReview.binding?.displayText)
-        let terminal = WorkSurfaceTab(id: "terminal", title: L10n.string("Terminal"), systemName: "terminal",
-                                      shortcut: MacShortcut.toggleTerminal.binding?.displayText)
-        let browser = WorkSurfaceTab(id: "browser", title: L10n.string("Browser"), systemName: "globe",
-                                     shortcut: MacShortcut.surfaceBrowser.binding?.displayText)
-        let files = WorkSurfaceTab(id: "files", title: L10n.string("Files"), systemName: "folder")
-        let sideChat = WorkSurfaceTab(id: "sideChat", title: L10n.string("Side chat"),
-                                      systemName: "bubble.left.and.bubble.right", isAvailable: canOpenSideChat)
-        let simulator = offersSimulator ? [simulatorChoice] : []
-        return offersReview == false
-            ? [files, sideChat, browser] + simulator + [terminal]
-            : [review, terminal, browser] + simulator + [files, sideChat]
-    }
-
-    static var simulatorChoice: WorkSurfaceTab {
-        WorkSurfaceTab(id: TaskSurfaceNavigationProjection.simulatorChoiceID, title: L10n.string("Simulator"),
-                       systemName: SimulatorTabSymbol.name(for: nil))
-    }
-
-    static func simulatorTab(_ key: UUID, device: SimulatorDevice?) -> WorkSurfaceTab {
-        WorkSurfaceTab(id: TaskSurfaceNavigationProjection.simulatorTabID(key),
-                       title: device?.name ?? L10n.string("Simulator"),
-                       systemName: SimulatorTabSymbol.name(for: device?.platform))
+        choices(canOpenSideChat: canOpenSideChat, offersReview: offersReview, offersSimulator: offersSimulator) { id in
+            switch id {
+            case "diff": MacShortcut.surfaceReview.binding?.displayText
+            case "terminal": MacShortcut.toggleTerminal.binding?.displayText
+            case "browser": MacShortcut.surfaceBrowser.binding?.displayText
+            default: nil
+            }
+        }
     }
 }
 
@@ -231,8 +139,7 @@ struct WorkSurfaceHeader<Trailing: View>: View {
     @Environment(\.workSurfaceNavigation) private var navigation
     @Environment(\.workSurfaceHeaderRow) private var sharedRow
     @Environment(\.windowDrag) private var drag
-    @State private var tabFrames: [String: CGRect] = [:]
-    @State private var stripFrame: CGRect = .zero
+    @State private var frames = WindowStripFrames<String>()
     @State private var token = UUID()
     let title: String
     let systemName: String
@@ -308,22 +215,19 @@ struct WorkSurfaceHeader<Trailing: View>: View {
         .frame(height: row?.height ?? 42)
         .environment(\.parityHeaderControls, true)
         .background(ParityTheme.canvas)
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { stripFrame = $0 }
-        .onChange(of: stripFrame, initial: true) { registerStrip() }
-        .onChange(of: tabFrames, initial: true) { registerStrip() }
-        .onChange(of: navigation?.tabs.map(\.id)) { registerStrip() }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+            if frames.placeStrip(at: frame) { registerStrip() }
+        }
+        .onChange(of: navigation?.tabs.map(\.id), initial: true) { registerStrip() }
         .onDisappear {
             if let owner = navigation?.owner { drag?.removePanelStrip(owner: owner, token: token) }
         }
     }
 
     private func registerStrip() {
-        guard let navigation, let owner = navigation.owner else { return }
-        let ids = navigation.tabs.map(\.id)
-        let frames = ids.compactMap { tabFrames[$0] }
-        guard frames.count == ids.count else { return }
-        drag?.setPanelStrip(WindowDropGeometry.Strip(frame: stripFrame, tabs: frames, ids: ids.map(AnyHashable.init)),
-                            owner: owner, token: token)
+        guard let navigation, let owner = navigation.owner,
+              let strip = frames.dropStrip(listing: navigation.tabs.map(\.id)) else { return }
+        drag?.setPanelStrip(strip, owner: owner, token: token)
     }
 
     private func slide(_ index: Int, _ navigation: WorkSurfaceNavigation) -> CGFloat {
@@ -331,9 +235,9 @@ struct WorkSurfaceHeader<Trailing: View>: View {
               let dragged = navigation.tabs.firstIndex(where: { $0.id == tabID }) else { return 0 }
         var gap: Int?
         if case let .panelTabs(target, index)? = drag.target, target == owner { gap = index }
-        let width = (tabFrames[tabID]?.width ?? 0) + 4
+        let width = (frames.frame(of: tabID)?.width ?? 0) + 4
         return drag.slide(index: index, dragged: dragged, gap: gap, width: width,
-                          tabs: navigation.tabs.compactMap { tabFrames[$0.id] })
+                          tabs: frames.frames(of: navigation.tabs.map(\.id)))
     }
 
     private func dragPreview(_ tab: WorkSurfaceTab) -> WindowDragPreview {
@@ -379,7 +283,9 @@ struct WorkSurfaceHeader<Trailing: View>: View {
                 .modifier(PanelTabDrag(owner: navigation.owner, tab: tab.id, preview: dragPreview(tab)))
                 .offset(x: slide(index, navigation))
                 .zIndex(drag?.subject == navigation.owner.map { .panelTab(owner: $0, tab: tab.id) } ? 1 : 0)
-                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { tabFrames[tab.id] = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                    if frames.place(tab.id, at: frame) { registerStrip() }
+                }
             }
             if !navigation.tabs.contains(where: { $0.id == navigation.activeID }) { activeTab(fillsRoom: true) }
         }
@@ -425,40 +331,6 @@ private struct PanelTabDrag: ViewModifier {
         } else {
             content
         }
-    }
-}
-
-enum PanelTabMetrics {
-    static let spacing: CGFloat = 4
-    static let maxWidth: CGFloat = 200
-    static let shownMinWidth: CGFloat = 120
-    static let shownFloor: CGFloat = 72
-    static let markWidth: CGFloat = 32
-    static let titledWidth: CGFloat = 68
-
-    static func widths(natural: [CGFloat], shown: Int, room: CGFloat) -> [CGFloat] {
-        let natural = natural.map { min(maxWidth, $0) }
-        let even = shared(natural, room: room)
-        guard natural.indices.contains(shown), even[shown] < min(natural[shown], shownMinWidth) else { return even }
-        let others = natural.indices.filter { $0 != shown }
-        var widths = natural
-        widths[shown] = min(natural[shown], shownMinWidth)
-        let rest = shared(others.map { natural[$0] }, room: room - widths[shown], floor: markWidth)
-        for (index, width) in zip(others, rest) { widths[index] = width }
-        widths[shown] = max(min(natural[shown], shownFloor), min(widths[shown], room - rest.reduce(0, +)))
-        return widths
-    }
-
-    static func shared(_ natural: [CGFloat], room: CGFloat, floor: CGFloat = 0) -> [CGFloat] {
-        guard natural.reduce(0, +) > room else { return natural }
-        var remaining = room, left = CGFloat(natural.count)
-        for width in natural.sorted() {
-            guard width <= remaining / left else { break }
-            remaining -= width
-            left -= 1
-        }
-        let cap = max(floor, remaining / max(left, 1))
-        return natural.map { min($0, cap) }
     }
 }
 

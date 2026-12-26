@@ -55,6 +55,198 @@ final class ConnectorTests: XCTestCase {
         XCTAssertEqual(reply["result"]?["ok"], .bool(true))
     }
 
+    func testACallIsAnsweredAtItsReplyWhileTheStreamStaysOpen() throws {
+        let url = try XCTUnwrap(URL(string: "https://tools.example/mcp"))
+        func answer(_ status: Int, _ type: String) throws -> HTTPURLResponse {
+            try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: ["Content-Type": type]))
+        }
+        let stream = try answer(200, "text/event-stream; charset=utf-8")
+        for end in ["\n", "\r\n"] {
+            let watch = MCPReplyWatch(id: 3)
+            var data = Data()
+            func isAnswered(after text: String) -> Bool {
+                data.append(Data(text.utf8))
+                return watch.isAnswered(stream, data)
+            }
+            XCTAssertFalse(isAnswered(after: ""))
+            XCTAssertFalse(isAnswered(after: "data: {\"method\":\"notifications/progress\"}\(end)\(end)"))
+            XCTAssertFalse(isAnswered(after: "data: {\"id\":2,\"result\":{}}\(end)\(end)"))
+            XCTAssertFalse(isAnswered(after: "data: {\"id\":3,\"res"))
+            XCTAssertFalse(isAnswered(after: "ult\":{\"ok\":true}}\(end)"))
+            XCTAssertTrue(isAnswered(after: end))
+            XCTAssertEqual(try MCPHTTPClient.reply(to: 3, in: data, contentType: "text/event-stream")["result"]?["ok"], .bool(true))
+        }
+        let reply = Data("data: {\"id\":3,\"result\":{}}\n\n".utf8)
+        XCTAssertFalse(MCPReplyWatch(id: 3).isAnswered(try answer(200, "application/json"), reply))
+        XCTAssertFalse(MCPReplyWatch(id: 3).isAnswered(try answer(500, "text/event-stream"), reply))
+        XCTAssertTrue(MCPReplyWatch(id: nil).isAnswered(stream, Data()), "A notification has no reply to wait for")
+        XCTAssertFalse(MCPReplyWatch(id: nil).isAnswered(try answer(202, "application/json"), Data()))
+    }
+
+    func testCancellingEndsTheFirstRequestOnceNobodyWaitsForIt() async throws {
+        let server = SilentConnectorServer()
+        let client = MCPHTTPClient(endpoint: try XCTUnwrap(URL(string: "https://tools.example/mcp")), transport: server,
+                                   clientVersion: "1")
+        let calls = (0..<2).map { _ in Task { try await client.listTools() } }
+        while await server.asked == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        try await Task.sleep(for: .milliseconds(500))
+        calls[0].cancel()
+        if case .success = await calls[0].result { XCTFail("no server answered") }
+        try await Task.sleep(for: .milliseconds(500))
+        let stillWaiting = await server.left
+        XCTAssertEqual(stillWaiting, 0)
+        calls[1].cancel()
+        if case .success = await calls[1].result { XCTFail("no server answered") }
+        try await Task.sleep(for: .milliseconds(500))
+        let asked = await server.asked, left = await server.left
+        XCTAssertEqual(asked, 1)
+        XCTAssertEqual(left, 1)
+    }
+
+    func testACancelledCallLeavesTheRenewalOfItsTokenRunning() async throws {
+        let server = SilentConnectorServer(), credentials = InMemoryConnectorCredentialStore(), id = UUID()
+        let url = try XCTUnwrap(URL(string: "https://tools.example/mcp"))
+        try credentials.save(ConnectorCredential(kind: .oauth, accessToken: "old", refreshToken: "renews", expiresAt: .distantPast,
+                                                 clientID: "client", tokenEndpoint: url), for: id)
+        let session = ConnectorSession(id: id, endpoint: url, credentials: credentials, http: server, clientVersion: "1",
+                                       now: { Date() })
+        let call = Task { try await session.listTools() }
+        while await server.asked == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        call.cancel()
+        if case .success = await call.result { XCTFail("no server answered") }
+        try await Task.sleep(for: .milliseconds(500))
+        let left = await server.left
+        XCTAssertEqual(left, 0)
+    }
+
+    func testARenewalThatAnswersLateLeavesANewSignInAlone() async throws {
+        let server = SlowRenewalServer(), credentials = InMemoryConnectorCredentialStore(), id = UUID()
+        let session = try renewingSession(server, credentials, id: id)
+        let call = Task { try await session.listTools() }
+        while await !server.isRenewing { try await Task.sleep(for: .milliseconds(10)) }
+        call.cancel()
+        _ = await call.result
+        let signedIn = ConnectorCredential(kind: .oauth, accessToken: "other", refreshToken: "others")
+        try credentials.save(signedIn, for: id)
+        await session.use(signedIn)
+        await server.answerRenewal()
+        try await Task.sleep(for: .milliseconds(500))
+        _ = try? await session.listTools()
+        XCTAssertEqual(try credentials.load(id), signedIn)
+        let tokens = await server.tokens
+        XCTAssertEqual(tokens, ["Bearer other"])
+    }
+
+    func testACancelledRequestLeavesTheRenewalOfAnAccountsTokenRunning() async throws {
+        let server = SlowRenewalServer(), credentials = InMemoryConnectorCredentialStore(), id = UUID()
+        try credentials.save(ConnectorCredential(kind: .oauth, accessToken: "old", refreshToken: "renews", expiresAt: .distantPast,
+                                                 clientID: "client", tokenEndpoint: URL(string: "https://tools.example/token")),
+                             for: id)
+        let session = OAuthAPISession(id: id, credentials: credentials, http: server, now: { Date() })
+        let call = Task { try await session.accessToken() }
+        while await !server.isRenewing { try await Task.sleep(for: .milliseconds(10)) }
+        call.cancel()
+        let late = Task {
+            try await Task.sleep(for: .seconds(10))
+            await server.answerRenewal()
+        }
+        if case .success = await call.result { XCTFail("the cancelled request waited for the renewal") }
+        late.cancel()
+        await server.answerRenewal()
+        try await Task.sleep(for: .milliseconds(500))
+        let token = try await session.accessToken()
+        XCTAssertEqual(token, "new")
+        XCTAssertEqual(try credentials.load(id)?.refreshToken, "renewed")
+    }
+
+    func testANewSignInOfAnAccountStaysWhenAnOlderRenewalAnswersLate() async throws {
+        let server = SlowRenewalServer(), credentials = InMemoryConnectorCredentialStore(), id = UUID()
+        try credentials.save(ConnectorCredential(kind: .oauth, accessToken: "old", refreshToken: "renews", expiresAt: .distantPast,
+                                                 clientID: "client", tokenEndpoint: URL(string: "https://tools.example/token")),
+                             for: id)
+        let session = OAuthAPISession(id: id, credentials: credentials, http: server, now: { Date() })
+        let call = Task { try await session.accessToken() }
+        while await !server.isRenewing { try await Task.sleep(for: .milliseconds(10)) }
+        let signedIn = ConnectorCredential(kind: .oauth, accessToken: "other", refreshToken: "others")
+        try credentials.save(signedIn, for: id)
+        await session.use(signedIn)
+        await server.answerRenewal()
+        let token = try await call.value
+        XCTAssertEqual(token, "other")
+        XCTAssertEqual(try credentials.load(id), signedIn)
+    }
+
+    func testAnOlderRenewalThatIsRefusedLeavesANewSignInAlone() async throws {
+        let server = SlowRenewalServer(), credentials = InMemoryConnectorCredentialStore(), id = UUID()
+        let session = try renewingSession(server, credentials, id: id, expiresAt: nil)
+        let call = Task { try await session.listTools() }
+        while await !server.isRenewing { try await Task.sleep(for: .milliseconds(10)) }
+        let signedIn = ConnectorCredential(kind: .oauth, accessToken: "other", refreshToken: "others")
+        try credentials.save(signedIn, for: id)
+        await session.use(signedIn)
+        await server.answerRenewal(status: 400)
+        do {
+            _ = try await call.value
+            XCTFail("no server answered")
+        } catch { XCTAssertEqual((error as? URLError)?.code, .timedOut, "\(error)") }
+        let tokens = await server.tokens
+        XCTAssertEqual(tokens, ["Bearer old", "Bearer other"])
+    }
+
+    func testAnAccountSignedOutDuringARenewalStaysSignedOut() async throws {
+        let server = SlowRenewalServer(), credentials = InMemoryConnectorCredentialStore(), id = UUID()
+        try credentials.save(ConnectorCredential(kind: .oauth, accessToken: "old", refreshToken: "renews", expiresAt: .distantPast,
+                                                 clientID: "client", tokenEndpoint: URL(string: "https://tools.example/token")),
+                             for: id)
+        let session = OAuthAPISession(id: id, credentials: credentials, http: server, now: { Date() })
+        let call = Task { try await session.accessToken() }
+        while await !server.isRenewing { try await Task.sleep(for: .milliseconds(10)) }
+        try credentials.delete(id)
+        await server.answerRenewal()
+        _ = try await call.value
+        XCTAssertNil(try credentials.load(id))
+    }
+
+    func testTwoCallsWhoseSessionEndedShareTheNextOne() async throws {
+        let server = EndedSessionServer()
+        let client = MCPHTTPClient(endpoint: try XCTUnwrap(URL(string: "https://tools.example/mcp")), transport: server,
+                                   clientVersion: "1")
+        _ = try await client.listTools()
+        await server.endSession()
+        let calls = (0..<2).map { _ in Task { try await client.listTools() } }
+        while await server.refusals.count < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        await server.refuseNext()
+        while await server.sessions < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        await server.refuseNext()
+        try await Task.sleep(for: .milliseconds(500))
+        await server.openSession()
+        for call in calls { _ = try await call.value }
+        let sessions = await server.sessions
+        XCTAssertEqual(sessions, 2)
+    }
+
+    private func renewingSession(_ server: SlowRenewalServer, _ credentials: InMemoryConnectorCredentialStore,
+                                 id: UUID, expiresAt: Date? = .distantPast) throws -> ConnectorSession {
+        let url = try XCTUnwrap(URL(string: "https://tools.example/mcp"))
+        try credentials.save(ConnectorCredential(kind: .oauth, accessToken: "old", refreshToken: "renews", expiresAt: expiresAt,
+                                                 clientID: "client", tokenEndpoint: url), for: id)
+        return ConnectorSession(id: id, endpoint: url, credentials: credentials, http: server, clientVersion: "1", now: { Date() })
+    }
+
+    func testATokenRenewedAfterEveryCallLeftIsSaved() async throws {
+        let server = SlowRenewalServer(), credentials = InMemoryConnectorCredentialStore(), id = UUID()
+        let session = try renewingSession(server, credentials, id: id)
+        let call = Task { try await session.listTools() }
+        while await !server.isRenewing { try await Task.sleep(for: .milliseconds(10)) }
+        call.cancel()
+        if case .success = await call.result { XCTFail("no server answered") }
+        await server.answerRenewal()
+        _ = try? await session.listTools()
+        XCTAssertEqual(try credentials.load(id)?.refreshToken, "renewed")
+        let tokens = await server.tokens
+        XCTAssertEqual(tokens, ["Bearer new"])
+    }
+
     func testDiscoveryAddressesFollowTheMCPSpecificationOrder() {
         let named = URL(string: "https://mcp.linear.app/.well-known/oauth-protected-resource/mcp")!
         XCTAssertEqual(
@@ -476,6 +668,51 @@ final class ConnectorTests: XCTestCase {
         let refused = await center.callConnectorTool(named: "example_whoami", arguments: .object([:]), for: ConnectorToolContext())
         XCTAssertTrue(refused?.text.contains("sign in again") == true, refused?.text ?? "")
         XCTAssertEqual(center.record(record.id)?.status, .signInRequired)
+    }
+
+    func testARefusedGrantSignsOutWhateverTheStatusAndAnUnreadableReplyDoesNot() async throws {
+        let refusals = ["invalid_grant", "invalid_refresh_token", "token_revoked", "token_expired", "invalid_auth",
+                        "account_inactive"].map { (200, #"{"ok":false,"error":"\#($0)"}"#) }
+            + [(400, #"{"error":"invalid_grant"}"#), (401, #"{"error":"invalid_grant"}"#)]
+        let temporary = [
+            (200, "<html><body>Sign in to this Wi-Fi network</body></html>"), (200, ""), (200, #"{"ok":true}"#),
+            (200, #"{"ok":false,"error":"internal_error"}"#), (200, #"{"error":"temporarily_unavailable"}"#),
+            (400, #"{"error":"server_error"}"#), (408, ""), (429, #"{"ok":false,"error":"ratelimited"}"#),
+            (503, #"{"error":"invalid_grant"}"#)
+        ]
+        for (replies, signsOut) in [(refusals, true), (temporary, false)] {
+            for (status, body) in replies {
+                let server = FakeConnectorServer()
+                let credentials = InMemoryConnectorCredentialStore()
+                let clock = TestClock()
+                let center = makeCenter(server: server, credentials: credentials, now: { clock.now })
+                let record = try await center.add(name: "Example", serverURL: FakeConnectorServer.mcpURL)
+                center.connect(record.id)
+                await center.waitForConnection(record.id)
+                let credential = try XCTUnwrap(try credentials.load(record.id))
+
+                server.failNextTokenRequests([.reply(status, body)])
+                do {
+                    _ = try await ConnectorOAuth.refresh(credential, http: server, now: clock.now)
+                    XCTFail("\(status) \(body)")
+                } catch ConnectorOAuthError.invalidGrant {
+                    XCTAssertTrue(signsOut, "\(status) \(body)")
+                } catch ConnectorOAuthError.serverUnavailable {
+                    XCTAssertFalse(signsOut, "\(status) \(body)")
+                }
+
+                clock.now = clock.now.addingTimeInterval(3_700)
+                server.validTokens.removeAll()
+                server.failNextTokenRequests(Array(repeating: .reply(status, body), count: 3))
+                let before = server.tokenRequests
+                let result = await center.callConnectorTool(
+                    named: "example_whoami", arguments: .object([:]), for: ConnectorToolContext())
+                XCTAssertEqual(result?.isError, true, "\(status) \(body)")
+                XCTAssertEqual(server.tokenRequests - before, signsOut ? 1 : 3, "\(status) \(body)")
+                XCTAssertEqual(center.record(record.id)?.status, signsOut ? .signInRequired : .connected, "\(status) \(body)")
+                XCTAssertEqual(result?.text.contains("sign in again"), signsOut, result?.text ?? "")
+            }
+        }
     }
 
     func testACallEndsWithinItsLimitAndOnlyAReadIsSentAgain() async throws {
@@ -1072,6 +1309,7 @@ final class FakeConnectorServer: ConnectorHTTPTransport, @unchecked Sendable {
     enum TokenFailure: Sendable {
         case offline
         case status(Int)
+        case reply(Int, String)
     }
 
     let requiresToken: Bool
@@ -1204,6 +1442,8 @@ final class FakeConnectorServer: ConnectorHTTPTransport, @unchecked Sendable {
             case .status(let code)?:
                 let error = code >= 500 || code == 429 ? "temporarily_unavailable" : "invalid_client"
                 return json(["error": .string(error)], url: url, status: code)
+            case .reply(let code, let body)?:
+                return (Data(body.utf8), response(url, status: code))
             case nil: break
             }
             if Self.form(request)["grant_type"] == "refresh_token", let hook = beforeRefresh { hook() }
@@ -1355,5 +1595,88 @@ final class FakeConnectorServer: ConnectorHTTPTransport, @unchecked Sendable {
         let text = "event: message\ndata: {\"jsonrpc\":\"2.0\",\"method\":\"notifications/message\",\"params\":{}}\n\n"
             + "event: message\ndata: \(String(decoding: reply, as: UTF8.self))\n\n"
         return (Data(text.utf8), response(url, status: 200, headers: ["Content-Type": "text/event-stream"]))
+    }
+}
+
+private actor SilentConnectorServer: ConnectorHTTPTransport {
+    private(set) var asked = 0
+    private(set) var left = 0
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        asked += 1
+        defer { left += 1 }
+        try await Task.sleep(for: .seconds(600))
+        throw URLError(.timedOut)
+    }
+}
+
+private actor EndedSessionServer: ConnectorHTTPTransport {
+    private(set) var sessions = 0
+    private(set) var refusals: [CheckedContinuation<Void, Never>] = []
+    private var opening: CheckedContinuation<Void, Never>?
+    private var ended: String?
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        let url = try XCTUnwrap(request.url), body = try XCTUnwrap(request.httpBody)
+        let message = try JSONDecoder().decode(ToolJSON.self, from: body)
+        let session = request.value(forHTTPHeaderField: "Mcp-Session-Id")
+        if let ended, session == ended {
+            await withCheckedContinuation { refusals.append($0) }
+            return (Data(), try Self.response(url, 404))
+        }
+        guard let id = message["id"] else { return (Data(), try Self.response(url, 202)) }
+        var fields = ["Content-Type": "application/json"]
+        var result = ToolJSON.object(["tools": .array([])])
+        if message["method"]?.stringValue == "initialize" {
+            sessions += 1
+            fields["Mcp-Session-Id"] = "session \(sessions)"
+            if ended != nil { await withCheckedContinuation { opening = $0 } }
+            result = .object(["protocolVersion": .string(MCPHTTPClient.protocolVersion)])
+        }
+        let reply = try JSONEncoder().encode(ToolJSON.object(["jsonrpc": .string("2.0"), "id": id, "result": result]))
+        return (reply, try Self.response(url, 200, fields))
+    }
+
+    func endSession() { ended = "session \(sessions)" }
+
+    func refuseNext() { refusals.removeFirst().resume() }
+
+    func openSession() {
+        opening?.resume()
+        opening = nil
+    }
+
+    private static func response(_ url: URL, _ status: Int, _ fields: [String: String] = [:]) throws -> HTTPURLResponse {
+        try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: fields))
+    }
+}
+
+private actor SlowRenewalServer: ConnectorHTTPTransport {
+    private(set) var isRenewing = false
+    private(set) var tokens: [String?] = []
+    private var answer: CheckedContinuation<Int, Never>?
+
+    func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        guard request.value(forHTTPHeaderField: "Content-Type") == "application/x-www-form-urlencoded",
+              let url = request.url
+        else {
+            let token = request.value(forHTTPHeaderField: "Authorization")
+            tokens.append(token)
+            if token == "Bearer old", let url = request.url,
+               let refusal = HTTPURLResponse(url: url, statusCode: 401, httpVersion: nil, headerFields: nil) {
+                return (Data(), refusal)
+            }
+            throw URLError(.timedOut)
+        }
+        isRenewing = true
+        let status = await withCheckedContinuation { answer = $0 }
+        let body = status == 200 ? #"{"access_token":"new","refresh_token":"renewed"}"# : #"{"error":"invalid_grant"}"#
+        let response = try XCTUnwrap(HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+        return (Data(body.utf8), response)
+    }
+
+    func answerRenewal(status: Int = 200) {
+        answer?.resume(returning: status)
+        answer = nil
     }
 }

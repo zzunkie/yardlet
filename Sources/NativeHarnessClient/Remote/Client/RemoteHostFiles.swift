@@ -9,6 +9,18 @@ final class RemoteHostFiles {
         case notServed
         case tooLarge
         case unavailable(RemoteError?)
+
+        @MainActor func message(host: String) -> String {
+            switch self {
+            case .notServed: L10n.format("This file opens only on %@.", host)
+            case .tooLarge: L10n.format("The file is too large to open from %@.", host)
+            case let .unavailable(error): RemoteHostModel.message(for: error, host: host)
+            }
+        }
+    }
+
+    private struct OpenPanel {
+        weak var state: WorkspaceFilesState?
     }
 
     private(set) var outputs: [String: [RemoteOutput]] = [:]
@@ -17,6 +29,7 @@ final class RemoteHostFiles {
     @ObservationIgnored weak var model: RemoteHostModel?
     @ObservationIgnored private let folder: URL
     @ObservationIgnored private let panelsFile: URL?
+    @ObservationIgnored private var openPanels: [String: OpenPanel] = [:]
     @ObservationIgnored private var panelsChanged = false
     @ObservationIgnored private var pendingSave: Task<Void, Never>?
     @ObservationIgnored static let rateLimitedRetries = 30
@@ -29,6 +42,13 @@ final class RemoteHostFiles {
 
     func panel(for taskID: String) -> WorkspaceFilePreferences {
         loadedPanels()[taskID] ?? .init()
+    }
+
+    func openPanel(for taskID: String) -> WorkspaceFilesState? { openPanels[taskID]?.state }
+
+    func note(openPanel state: WorkspaceFilesState, for taskID: String) {
+        openPanels = openPanels.filter { $0.value.state != nil }
+        openPanels[taskID] = OpenPanel(state: state)
     }
 
     func keep(_ panel: WorkspaceFilePreferences, for taskID: String) {
@@ -130,10 +150,14 @@ final class RemoteHostFiles {
         return .failure(.unavailable(nil))
     }
 
-    private func makeCopy(named name: String) -> (url: URL, handle: FileHandle)? {
+    func makeCopy(named name: String) -> (url: URL, handle: FileHandle)? {
         let manager = FileManager.default
+#if os(Windows)
+        let safe = MailAttachmentDownload.safeName(name)
+#else
         let last = URL(filePath: name).lastPathComponent
         let safe = last.isEmpty || last == "." || last == ".." || last == "/" ? "file" : last
+#endif
         let directory = folder.appending(path: UUID().uuidString, directoryHint: .isDirectory)
         do {
             try manager.createDirectory(at: directory, withIntermediateDirectories: true,
@@ -141,6 +165,9 @@ final class RemoteHostFiles {
             try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: folder.path(percentEncoded: false))
             let url = directory.appending(path: safe)
             try StateFile.write(Data(), to: url, isPrivate: true)
+#if os(Windows)
+            DownloadMark.set(on: url)
+#endif
             return (url, try FileHandle(forWritingTo: url))
         } catch {
             return nil

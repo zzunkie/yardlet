@@ -94,7 +94,7 @@ final class RoutingEvaluationStore {
         self.defaults = defaults
         writer = RoutingLedgerWriter(url: directory.appending(path: "ledger.jsonl"))
         isEnabled = defaults.bool(forKey: Self.enabledKey)
-        state = (try? Data(contentsOf: directory.appending(path: "state.json")))
+        state = (try? StateFile.data(directory.appending(path: "state.json")))
             .flatMap { try? RoutingLedgerWriter.decoder.decode(RoutingEvaluationState.self, from: $0) }
             ?? RoutingEvaluationState()
     }
@@ -153,11 +153,8 @@ actor RoutingLedgerWriter {
     func append(_ entry: RoutingLedgerEntry) {
         guard var line = try? Self.encoder.encode(entry) else { return }
         line.append(0x0A)
-        let manager = FileManager.default
-        if !manager.fileExists(atPath: url.path(percentEncoded: false)) {
-            try? StateFile.write(Data(), to: url, isPrivate: true)
-        }
-        guard let handle = try? FileHandle(forWritingTo: url) else { return }
+        if !StateFile.exists(url) { try? StateFile.write(Data(), to: url, isPrivate: true) }
+        guard let handle = try? StateFile.patiently({ try FileHandle(forWritingTo: url) }) else { return }
         defer { try? handle.close() }
         _ = try? handle.seekToEnd()
         try? handle.write(contentsOf: line)

@@ -4,6 +4,8 @@ struct TranscriptBuilder: Sendable {
     private var list = TranscriptEntryList()
     var entries: [TranscriptEntry] { list.elements }
     var pendingPermissionEntries: [TranscriptEntry] { list.pendingPermissionIndices.map { list[$0] } }
+    var runningActivityEntries: [TranscriptEntry] { list.runningActivityIndices.map { list[$0] } }
+    var hasUnpublishedChange: Bool { list.hasUntakenChange }
     private var currentAssistantEntryID: UUID?
     private var currentReasoningEntryID: UUID?
     private var streamedAssistantIDs: [UUID] = []
@@ -74,6 +76,11 @@ struct TranscriptBuilder: Sendable {
 
     mutating func raiseLimit(to limit: Int) {
         entryLimit = max(entryLimit, min(limit, Self.maximumEntryLimit))
+    }
+
+    mutating func removeUnstartedMessage(_ id: UUID) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), case .user = entries[index].content else { return }
+        list.remove(at: index)
     }
 
     mutating func replaceUserText(of id: UUID, with text: String) {
@@ -247,9 +254,8 @@ struct TranscriptBuilder: Sendable {
     }
 
     private mutating func finishRunningCompaction(as phase: HarnessContextCompaction.Phase) {
-        for index in entries.indices {
-            guard case var .compaction(compaction) = entries[index].content,
-                  compaction.phase == .started else { continue }
+        for index in list.runningCompactionIndices {
+            guard case var .compaction(compaction) = list[index].content else { continue }
             compaction.phase = phase
             list[index].content = .compaction(compaction)
         }
@@ -316,11 +322,12 @@ struct TranscriptBuilder: Sendable {
             let part = streamed[start...].map(\.text).joined()
             guard !part.isEmpty, text.unicodeScalars.starts(with: part.unicodeScalars) else { continue }
             let first = streamed[start].id
-            let rest = Set(streamed[(start + 1)...].map(\.id))
             if let index = entries.lastIndex(where: { $0.id == first }) {
                 list[index].content = content(text)
             }
-            list.removeAll { rest.contains($0.id) }
+            for (id, _) in streamed[(start + 1)...] {
+                if let index = entries.lastIndex(where: { $0.id == id }) { list.remove(at: index) }
+            }
             return first
         }
         return nil
@@ -332,10 +339,7 @@ struct TranscriptBuilder: Sendable {
     }
 
     private func showsActivity(_ id: String) -> Bool {
-        entries.lastIndex { entry in
-            guard case let .activity(existing, _) = entry.content else { return false }
-            return existing.id == id
-        } != nil
+        list.lastActivityIndex(of: id) != nil
     }
 
     private mutating func finishStreamingBlocks() {
@@ -401,8 +405,8 @@ struct TranscriptBuilder: Sendable {
     }
 
     private mutating func completeRunningActivities(includingBackground: Bool) {
-        for index in entries.indices {
-            guard case let .activity(activity, .running) = entries[index].content else { continue }
+        for index in list.runningActivityIndices {
+            guard case let .activity(activity, _) = list[index].content else { continue }
             guard includingBackground || activity.isBackground != true else { continue }
             list[index].content = .activity(activity, state: .stopped)
         }
@@ -412,11 +416,8 @@ struct TranscriptBuilder: Sendable {
         _ activity: HarnessActivity,
         state: TranscriptActivityState
     ) {
-        if let index = entries.lastIndex(where: { entry in
-            guard case let .activity(existing, _) = entry.content else { return false }
-            return existing.id == activity.id
-        }) {
-            guard case let .activity(existing, _) = entries[index].content else { return }
+        if let index = list.lastActivityIndex(of: activity.id) {
+            guard case let .activity(existing, _) = list[index].content else { return }
             list[index].content = .activity(
                 Self.merging(existing, with: activity),
                 state: state
@@ -448,15 +449,14 @@ struct TranscriptBuilder: Sendable {
     }
 
     private mutating func upsertPlan(_ plan: String) {
-        let latestUserIndex = entries.lastIndex { entry in
-            if case .user = entry.content { return true }
-            return false
+        let latest = entries.lastIndex { entry in
+            switch entry.content {
+            case .user, .plan: true
+            default: false
+            }
         }
-        if let index = entries.lastIndex(where: { entry in
-            if case .plan = entry.content { return true }
-            return false
-        }), latestUserIndex == nil || index > latestUserIndex! {
-            list[index].content = .plan(plan)
+        if let latest, case .plan = entries[latest].content {
+            list[latest].content = .plan(plan)
         } else {
             list.append(TranscriptEntry(content: .plan(plan)))
         }

@@ -1,0 +1,279 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class SidePanelTabView {
+    static let height: Double = 28
+
+    let view = Grid()
+    var perform: @MainActor (SidePanelStrip.Action) -> Void = { _ in }
+    var fill: @MainActor (MenuFlyout) -> Void = { _ in }
+    private(set) var naturalWidth: Double = 0
+    private let kind: SidePanelStrip.Kind
+    private let button = Button()
+    private let mute: Button
+    private let close: Button
+    private let icon = Border()
+    private let title = ComposerParts.label("", size: 13, weight: 400)
+    private let waits = SidePanelTabMark.dot()
+    private let agent = SidePanelTabMark.sparkles()
+    private let menu = MenuFlyout()
+    private var drawn: SidePanelStrip.Item?
+    private var isTitled = true
+    private var isUnderPointer = false
+    private var hasKeyboard = false
+    private static let line: Double = 1
+    private static let side: Double = 8
+    private static let gap: Double = 8
+    private static let iconSize: Double = 16
+    private static let smallButton: Double = 20
+    private static let end: Double = 3
+    private static let pixelRounding: Double = 2
+
+    init(kind: SidePanelStrip.Kind) {
+        self.kind = kind
+        close = Self.button("\u{E711}", L10n.string("Close tab"), size: 9)
+        mute = Self.button("\u{E767}", L10n.string("Mute Tab"), size: 11)
+        view.height = Self.height
+        view.cornerRadius = ComposerParts.corners(7)
+        view.borderThickness = Thickness(left: Self.line, top: Self.line, right: Self.line, bottom: Self.line)
+        let words = Grid()
+        words.columnSpacing = Self.gap
+        SidebarStyle.columns(words, [SidebarStyle.auto, SidebarStyle.star])
+        icon.width = Self.iconSize
+        icon.height = Self.iconSize
+        let marked = Grid()
+        marked.width = Self.iconSize + 8
+        marked.height = Self.iconSize + 8
+        marked.margin = Thickness(left: -4, top: -4, right: -4, bottom: -4)
+        for part in [icon, waits, agent] as [FrameworkElement] { marked.children.append(part) }
+        for (column, part) in ([marked, title] as [FrameworkElement]).enumerated() {
+            part.verticalAlignment = .center
+            try? Grid.setColumn(part, Int32(column))
+            words.children.append(part)
+        }
+        ComposerParts.styleFlat(button, pointerOver: SidebarStyle.clear, pressed: SidebarStyle.clear)
+        button.horizontalAlignment = .stretch
+        button.verticalAlignment = .stretch
+        button.horizontalContentAlignment = .stretch
+        button.content = words
+        button.click.addHandler { [weak self] _, _ in self?.perform(.show) }
+        view.children.append(button)
+        mute.visibility = .collapsed
+        mute.click.addHandler { [weak self] _, _ in
+            guard let self, let item = self.drawn, let page = item.page else { return }
+            self.perform(.page(.mute(item.tab.audio != .muted), page.key))
+        }
+        view.children.append(mute)
+        close.margin = Thickness(left: 0, top: 0, right: Self.end, bottom: 0)
+        close.click.addHandler { [weak self] _, _ in self?.perform(.close) }
+        view.children.append(close)
+        menu.opening.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.fill(self.menu)
+        }
+        view.contextFlyout = menu
+        followPointerAndKeyboard()
+    }
+
+    var handle: ButtonBase { button }
+
+    func focus() {
+        _ = try? button.focus(.programmatic)
+    }
+
+    func show(_ item: SidePanelStrip.Item) {
+        guard item != drawn else { return }
+        let before = drawn
+        drawn = item
+        let tab = item.tab
+        title.text = tab.title
+        title.fontWeight = UWP.FontWeight(weight: item.isShown ? 500 : 400)
+        title.foreground = (item.isShown ? WindowsTheme.text : WindowsTheme.secondaryText).brush
+        close.isEnabled = tab.isClosable
+        if before.map({ Self.looks($0.tab) != Self.looks(tab) }) ?? true { icon.child = Self.mark(tab) }
+        if before?.tab.audio != tab.audio || before?.tab.title != tab.title { drawMute(tab) }
+        waits.visibility = tab.waitNote == nil ? .collapsed : .visible
+        agent.visibility = tab.isAgentUsing ? .visible : .collapsed
+        let states = [tab.waitNote ?? "", tab.isAgentUsing ? L10n.string("The agent is using this tab") : ""]
+        try? AutomationProperties.setName(button, tab.title)
+        try? AutomationProperties.setItemStatus(button, Self.lines([item.isShown ? L10n.string("Selected") : ""] + states, ", "))
+        try? AutomationProperties.setName(close, kind.closeName(tab.title))
+        try? ToolTipService.setToolTip(button, Self.lines([tab.title, tab.detail ?? item.page?.address ?? ""] + states, "\n"))
+        title.visibility = .visible
+        try? title.measure(.init(width: .infinity, height: .infinity))
+        naturalWidth = 2 * Self.line + Self.side + Self.iconSize + Self.gap + Double(title.desiredSize.width).rounded(.up)
+            + trailing(offersClose: item.isShown) + Self.pixelRounding
+        layOut()
+    }
+
+    func fit(_ width: Double) {
+        view.width = width
+        isTitled = width >= min(Double(PanelTabMetrics.titledWidth), naturalWidth) - 0.5
+        layOut()
+    }
+
+    private func followPointerAndKeyboard() {
+        view.pointerEntered.addHandler { [weak self] _, args in
+            guard let self, args?.pointer?.pointerDeviceType != .touch else { return }
+            self.isUnderPointer = true
+            self.layOut()
+        }
+        for left in [view.pointerExited, view.pointerCanceled] {
+            left.addHandler { [weak self] _, _ in self?.pointerLeft() }
+        }
+        view.unloaded.addHandler { [weak self] _, _ in self?.pointerLeft() }
+        view.gotFocus.addHandler { [weak self] _, _ in
+            self?.hasKeyboard = true
+            self?.layOut()
+        }
+        view.lostFocus.addHandler { [weak self] _, _ in
+            self?.hasKeyboard = false
+            self?.layOut()
+        }
+        view.pointerPressed.addHandler { [weak self] sender, args in
+            guard let self, let args, let tab = sender as? UIElement, let point = try? args.getCurrentPoint(tab),
+                  point.properties.isMiddleButtonPressed else { return }
+            args.handled = true
+            self.perform(.close)
+        }
+    }
+
+    private func pointerLeft() {
+        guard isUnderPointer else { return }
+        isUnderPointer = false
+        layOut()
+    }
+
+    private func layOut() {
+        guard let item = drawn else { return }
+        let offersClose = isTitled && (item.isShown || isUnderPointer || hasKeyboard)
+        view.background = item.isShown ? WindowsTheme.raisedTab.brush
+            : isUnderPointer ? WindowsTheme.hoverFill.brush : SidebarStyle.clear
+        view.borderBrush = item.isShown ? WindowsTheme.separator.brush : SidebarStyle.clear
+        title.visibility = isTitled ? .visible : .collapsed
+        title.textTrimming = offersClose && !item.isShown ? .clip : .characterEllipsis
+        close.visibility = isTitled ? .visible : .collapsed
+        close.opacity = offersClose ? 1 : 0
+        close.isHitTestVisible = offersClose
+        mute.visibility = isTitled && canMute ? .visible : .collapsed
+        mute.margin = Thickness(left: 0, top: 0, right: Self.end + (offersClose ? Self.smallButton : 0), bottom: 0)
+        button.padding = isTitled
+            ? Thickness(left: Self.side, top: 0, right: trailing(offersClose: offersClose), bottom: 0)
+            : Thickness(left: (Double(PanelTabMetrics.markWidth) - Self.iconSize) / 2 - Self.line, top: 0, right: 0, bottom: 0)
+    }
+
+    private func trailing(offersClose: Bool) -> Double {
+        let buttons = (offersClose ? Self.smallButton : 0) + (canMute ? Self.smallButton : 0)
+        guard buttons > 0 else { return Self.side }
+        return Self.end + buttons + (offersClose && drawn?.isShown == false ? 2 : Self.gap)
+    }
+
+    private var canMute: Bool { drawn?.tab.audio != nil && drawn?.page?.isOpen == true }
+
+    private func drawMute(_ tab: WorkSurfaceTab) {
+        let isMuted = tab.audio == .muted
+        (mute.content as? FontIcon)?.glyph = isMuted ? "\u{E74F}" : "\u{E767}"
+        try? AutomationProperties.setName(mute, L10n.format(isMuted ? "Unmute tab %@" : "Mute tab %@", tab.title))
+        try? ToolTipService.setToolTip(mute, L10n.string(isMuted ? "Unmute Tab" : "Mute Tab"))
+    }
+
+    private static func button(_ glyph: String, _ name: String, size: Double) -> Button {
+        let button = ComposerParts.iconButton(glyph, name: name, size: size, foreground: WindowsTheme.secondaryText, fill: nil,
+                                              radius: smallButton / 2)
+        button.width = smallButton
+        button.height = smallButton
+        button.horizontalAlignment = .right
+        return button
+    }
+
+    private static func lines(_ texts: [String], _ separator: String) -> String {
+        texts.filter { !$0.isEmpty }.joined(separator: separator)
+    }
+
+    private struct Looks: Equatable {
+        var isLoading: Bool, isDiscarded: Bool
+        var harness: HarnessKind?
+        var favicon: Data?
+        var symbol: String
+    }
+
+    private static func looks(_ tab: WorkSurfaceTab) -> Looks {
+        Looks(isLoading: tab.isLoading, isDiscarded: tab.isDiscarded, harness: tab.harness, favicon: tab.favicon,
+              symbol: tab.systemName)
+    }
+
+    private static func mark(_ tab: WorkSurfaceTab) -> UIElement {
+        if tab.isLoading { return ConversationStyle.spinner(size: 12) }
+        guard tab.isDiscarded else { return SidePanelTabGlyphs.element(for: tab) }
+        let ring = Ellipse(), dash = DoubleCollection(), mark = Grid()
+        for length in [2, 1.5] { dash.append(length) }
+        ring.stroke = WindowsTheme.tertiaryText.brush
+        ring.strokeThickness = 1
+        ring.strokeDashArray = dash
+        let small = SidePanelTabGlyphs.element(for: tab, isSmall: true)
+        small.opacity = 0.6
+        for part in [ring, small] as [FrameworkElement] { mark.children.append(part) }
+        return mark
+    }
+}
+
+@MainActor
+private enum SidePanelTabMark {
+    static func dot() -> FrameworkElement {
+        let dot = Ellipse()
+        dot.fill = ComposerParts.orange.brush
+        return ringed(dot, size: 7, at: .top)
+    }
+
+    static func sparkles() -> FrameworkElement {
+        let mark = ComposerParts.glyph("\u{E945}", size: 8, color: WindowsTheme.accent)
+        return ringed(mark, size: 9, at: .bottom)
+    }
+
+    private static func ringed(_ mark: FrameworkElement, size: Double, at edge: VerticalAlignment) -> FrameworkElement {
+        let ring = Border()
+        ring.width = size + 3
+        ring.height = size + 3
+        ring.cornerRadius = ComposerParts.corners((size + 3) / 2)
+        ring.background = WindowsTheme.canvasShade.brush
+        ring.padding = Thickness(left: 1.5, top: 1.5, right: 1.5, bottom: 1.5)
+        ring.horizontalAlignment = .right
+        ring.verticalAlignment = edge
+        ring.isHitTestVisible = false
+        ring.visibility = .collapsed
+        ring.child = mark
+        return ring
+    }
+}
+
+@MainActor
+enum SidePanelTabGlyphs {
+    static let panel = "\u{E90D}"
+
+    static func element(for tab: WorkSurfaceTab, isSmall: Bool = false) -> FrameworkElement {
+        let mark = mark(for: tab, isSmall: isSmall)
+        mark.horizontalAlignment = .center
+        mark.verticalAlignment = .center
+        return mark
+    }
+
+    private static func mark(for tab: WorkSurfaceTab, isSmall: Bool) -> FrameworkElement {
+        if let harness = tab.harness, let icon = HarnessIcon.element(for: harness, size: isSmall ? 10 : 14) { return icon }
+        if let favicon = tab.favicon, !favicon.isEmpty { return PackagedImage.element(favicon, size: isSmall ? 10 : 16) }
+        let code = TaskSurfaceNavigationProjection.filePath(inTab: tab.id).map { RailCards.glyph(URL(filePath: $0)) }
+            ?? glyph(tab.systemName)
+        return ComposerParts.glyph(code, size: isSmall ? 8 : 12)
+    }
+
+    static func glyph(_ systemName: String) -> String {
+        switch systemName {
+        case "plus.rectangle": "\u{E8A5}"
+        case "globe": "\u{E774}"
+        case "terminal": "\u{E756}"
+        case "plus": "\u{E710}"
+        default: CommandPaletteGlyphs.glyph(systemName)
+        }
+    }
+}

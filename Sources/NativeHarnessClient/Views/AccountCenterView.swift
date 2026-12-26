@@ -661,7 +661,8 @@ struct ConnectionCenterContent: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityLabel(descriptor.displayName)
                         .accessibilityValue(hasSavedAccounts
-                            ? ([accountsStatus(accounts)] + accounts.map(\.title)).joined(separator: ", ")
+                            ? ([AccountConnectionPresentation.status(of: accounts)] + accounts.map(\.title))
+                                .joined(separator: ", ")
                             : AccountAccessibilityProjection.value(for: snapshot))
                         if hasSavedAccounts, let snapshot {
                             HStack(spacing: ParitySpace.s8) {
@@ -675,8 +676,8 @@ struct ConnectionCenterContent: View {
 
                     Spacer()
                     if hasSavedAccounts {
-                        let state = accountsState(accounts)
-                        Label(accountsStatus(accounts), systemImage: stateSymbol(state))
+                        let state = AccountConnectionPresentation.state(of: accounts)
+                        Label(AccountConnectionPresentation.status(of: accounts), systemImage: stateSymbol(state))
                             .font(.parity(.caption, scale: 1))
                             .foregroundStyle(stateColor(state))
                             .accessibilityHidden(true)
@@ -718,10 +719,7 @@ struct ConnectionCenterContent: View {
                 .parityCard()
 
                 if let snapshot, !snapshot.usage.isEmpty {
-                    let quotas = snapshot.usage.filter { $0.evidence == .exactQuota }
-                    let totals = snapshot.usage.filter {
-                        $0.evidence != .exactQuota && !$0.id.hasPrefix(HarnessAccountBroker.dailyUsageIDPrefix)
-                    }
+                    let quotas = snapshot.quotas
                     VStack(alignment: .leading, spacing: ParitySpace.s8) {
                         HStack(alignment: .firstTextBaseline) {
                             Text(L10n.string("Usage"))
@@ -741,7 +739,7 @@ struct ConnectionCenterContent: View {
                             AccountLimitWindowList(metrics: quotas, reset: .absolute, fontSize: ParityType.caption.size,
                                                    rowSpacing: ParitySpace.s8)
                         }
-                        ForEach(totals) { metric in
+                        ForEach(snapshot.usageTotals) { metric in
                             usageRow(metric, leadingPadding: 0)
                         }
                     }
@@ -799,16 +797,6 @@ struct ConnectionCenterContent: View {
                 ProgressView().controlSize(.small)
             }
         }
-    }
-
-    private func accountsState(_ accounts: [AccountChoice]) -> AccountAuthState {
-        accounts.contains { $0.snapshot?.state == .signedIn } ? .signedIn
-            : accounts.compactMap(\.snapshot?.state).first ?? .unknown
-    }
-
-    private func accountsStatus(_ accounts: [AccountChoice]) -> String {
-        let state = accountsState(accounts)
-        return state == .signedIn ? L10n.string("Connected") : state.displayName
     }
 
     @ViewBuilder
@@ -1213,7 +1201,7 @@ struct ConnectionCenterContent: View {
                             .textSelection(.enabled)
                     }
                     Spacer()
-                    Button(L10n.string("Copy code")) {
+                    Button(L10n.string("Copy sign-in code")) {
                         model.loginController.copyDetectedCode()
                     }
                     .controlSize(.small)

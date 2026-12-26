@@ -122,7 +122,7 @@ struct TaskDetail: View {
                             pages: { [workspaceState] in
                                 TaskSidePanelTabs.visitedPageTabs(workspaceState.browserTabs,
                                                                   icons: workspaceState.browserClient?.addressHistory,
-                                                                  limit: SidePanelLauncher.pageCount)
+                                                                  limit: SidePanelLauncherList.pageCount)
                             },
                             tasks: { [sidePanelTasks] in sidePanelTasks?.choiceTabs() ?? [] },
                             onOpen: openSidePanel,
@@ -217,7 +217,6 @@ struct TaskDetail: View {
                     codexReading: workspaceState.codex,
                     actions: chatActions,
                     isReadingSavedConversation: isReadingSavedConversation,
-                    diagnosticID: session.id.uuidString,
                     renderState: workspaceState.conversationRender
                 )
                 .onChange(of: Self.runningSubtasks(
@@ -873,7 +872,7 @@ struct TaskDetail: View {
             },
             activeID: panelState.trailingSurfaceID,
             choices: sidePanelChoices,
-            taskChoices: { tasks?.choiceTabs(limit: SidePanelTaskServices.menuCount) ?? [] },
+            taskChoices: { tasks?.choiceTabs(limit: SidePanelLauncherList.menuCount) ?? [] },
             select: { id in showSidePanelTab(id) },
             open: { id in openSidePanel(id) },
             closeTab: { id in closeSidePanelTab(id) },
@@ -1001,7 +1000,6 @@ struct TaskConversationView: View {
     var actions = ConversationActions()
     var turnWindowCount = ConversationTurnWindow.initialTurnCount
     var isReadingSavedConversation = false
-    var diagnosticID: String? = nil
     var renderState: ConversationRenderState? = nil
     var placement: ConversationPlacement = .task
 
@@ -1022,7 +1020,6 @@ struct TaskConversationView: View {
                 actions: actions,
                 turnWindowCount: turnWindowCount,
                 isLoading: isReadingSavedConversation,
-                diagnosticID: diagnosticID,
                 renderState: renderState
             )
         } else {
@@ -1036,7 +1033,6 @@ struct TaskConversationView: View {
                 placement: placement,
                 turnWindowCount: turnWindowCount,
                 isLoading: isReadingSavedConversation,
-                diagnosticID: diagnosticID,
                 renderState: renderState
             )
         }
@@ -1051,7 +1047,7 @@ extension TaskConversationView {
         transcriptReading: TranscriptReadingPosition? = nil, codexReading: TranscriptReadingPosition? = nil,
         actions: ConversationActions = ConversationActions(),
         turnWindowCount: Int = ConversationTurnWindow.initialTurnCount, isReadingSavedConversation: Bool = false,
-        diagnosticID: String? = nil, renderState: ConversationRenderState? = nil
+        renderState: ConversationRenderState? = nil
     ) {
         self.init(
             harness: harness, workspaceURL: workspaceURL, transcript: TranscriptTurns(entries),
@@ -1059,7 +1055,7 @@ extension TaskConversationView {
             codexHistorySelection: codexHistorySelection, providerSessionID: providerSessionID,
             transcriptReading: transcriptReading, codexReading: codexReading, actions: actions,
             turnWindowCount: turnWindowCount, isReadingSavedConversation: isReadingSavedConversation,
-            diagnosticID: diagnosticID, renderState: renderState)
+            renderState: renderState)
     }
 }
 

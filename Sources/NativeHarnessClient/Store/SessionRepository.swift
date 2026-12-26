@@ -82,9 +82,7 @@ actor SQLiteSessionRepository: SessionRepository {
             """)
         defer { sqlite3_finalize(statement) }
         var sessions: [SessionRecord] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
-            sessions.append(try record(from: statement))
-        }
+        while try hasRow(statement) { sessions.append(try record(from: statement)) }
         return sessions
     }
 
@@ -99,7 +97,7 @@ actor SQLiteSessionRepository: SessionRepository {
         defer { sqlite3_finalize(statement) }
         let archivedAt = Self.recordColumnCount
         var archived: [ArchivedSessionRecord] = []
-        while sqlite3_step(statement) == SQLITE_ROW {
+        while try hasRow(statement) {
             archived.append(ArchivedSessionRecord(
                 session: try record(from: statement),
                 archivedAt: sqlite3_column_type(statement, archivedAt) == SQLITE_NULL
@@ -109,6 +107,14 @@ actor SQLiteSessionRepository: SessionRepository {
             ))
         }
         return archived
+    }
+
+    private func hasRow(_ statement: OpaquePointer) throws -> Bool {
+        let result = sqlite3_step(statement)
+        guard result == SQLITE_ROW || result == SQLITE_DONE else {
+            throw SessionRepositoryError.statementFailed(errorMessage())
+        }
+        return result == SQLITE_ROW
     }
 
     private enum IndexState: Int32 {
@@ -186,7 +192,7 @@ actor SQLiteSessionRepository: SessionRepository {
     }
 
     func upsert(_ session: SessionRecord) async throws {
-        try ensureOpen()
+        try ensureOpen(toWrite: true)
         let sql = """
             INSERT INTO sessions (
                 id, harness, workspace_path, runtime_path, title, status,
@@ -282,7 +288,7 @@ actor SQLiteSessionRepository: SessionRepository {
     }
 
     func archive(id: UUID, providerArchived: Bool) async throws {
-        try ensureOpen()
+        try ensureOpen(toWrite: true)
         let statement = try prepare("""
             UPDATE sessions SET archived = \(IndexState.archived.rawValue), archived_at = ?, provider_archived = ?
             WHERE id = ?;
@@ -297,7 +303,7 @@ actor SQLiteSessionRepository: SessionRepository {
     }
 
     func unarchive(id: UUID) async throws -> SessionRecord? {
-        try ensureOpen()
+        try ensureOpen(toWrite: true)
         let update = try prepare("""
             UPDATE sessions SET archived = \(IndexState.active.rawValue), archived_at = NULL, provider_archived = 0
             WHERE id = ? AND archived = \(IndexState.archived.rawValue);
@@ -316,7 +322,7 @@ actor SQLiteSessionRepository: SessionRepository {
     }
 
     func discard(id: UUID) async throws {
-        try ensureOpen()
+        try ensureOpen(toWrite: true)
         let statement = try prepare(
             "UPDATE sessions SET archived = \(IndexState.discarded.rawValue), idle_compactions = NULL WHERE id = ?;")
         defer { sqlite3_finalize(statement) }
@@ -344,7 +350,7 @@ actor SQLiteSessionRepository: SessionRepository {
     }
 
     func saveContextUsage(_ snapshot: TaskContextUsageSnapshot, for id: UUID) async throws {
-        try ensureOpen()
+        try ensureOpen(toWrite: true)
         let statement = try prepare("UPDATE sessions SET context_usage = ? WHERE id = ?;")
         defer { sqlite3_finalize(statement) }
         bind(try TaskContextUsageSnapshot.encoded(snapshot), to: 1, in: statement)
@@ -371,8 +377,36 @@ actor SQLiteSessionRepository: SessionRepository {
         return indexed
     }
 
-    private func ensureOpen() throws {
+    private func ensureOpen(toWrite: Bool = false) throws {
+        #if os(Windows)
+        if toWrite, isReadOnly { close() }
         guard database == nil else { return }
+        for wait in Self.openWaits {
+            if (try? open()) != nil, !toWrite || !isReadOnly || gaveUpWriting { break }
+            close()
+            Thread.sleep(forTimeInterval: wait)
+        }
+        if database == nil { try open() }
+        if toWrite { gaveUpWriting = isReadOnly }
+        #else
+        guard database == nil else { return }
+        try open()
+        #endif
+    }
+
+    #if os(Windows)
+    private static let openWaits: [TimeInterval] = [0.1, 0.3, 0.8]
+    private var gaveUpWriting = false
+
+    private var isReadOnly: Bool { database.map { sqlite3_db_readonly($0, "main") == 1 } ?? false }
+    #endif
+
+    private func close() {
+        sqlite3_close(database)
+        database = nil
+    }
+
+    private func open() throws {
         let result = sqlite3_open_v2(
             databaseURL.path(percentEncoded: false),
             &database,
@@ -381,12 +415,14 @@ actor SQLiteSessionRepository: SessionRepository {
         )
         guard result == SQLITE_OK else {
             let message = errorMessage()
-            sqlite3_close(database)
-            database = nil
+            close()
             throw SessionRepositoryError.openFailed(message)
         }
         sqlite3_busy_timeout(database, 2_000)
-        try migrate()
+        do { try migrate() } catch {
+            close()
+            throw error
+        }
     }
 
     private func migrate() throws {

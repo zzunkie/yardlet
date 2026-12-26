@@ -16,10 +16,12 @@ enum SessionListFollow {
         var activity: [UUID: Date] = [:]
         var titles: [UUID: String] = [:]
         var archives: [UUID: Date] = [:]
+        var folders: [UUID: URL] = [:]
         var keptListedReleased: Set<UUID> = []
 
         var isEmpty: Bool {
-            imports.isEmpty && activity.isEmpty && titles.isEmpty && archives.isEmpty && keptListedReleased.isEmpty
+            imports.isEmpty && activity.isEmpty && titles.isEmpty && archives.isEmpty && folders.isEmpty
+                && keptListedReleased.isEmpty
         }
     }
 
@@ -40,6 +42,7 @@ enum SessionListFollow {
         var isBusy: (SessionRecord) -> Bool
         var keptListed: Set<UUID> = []
         var skipsFolder: (URL) -> Bool = SessionListFollow.isTemporaryFolder
+        var folderExists: (URL) -> Bool = { !DiskLook.isQuick($0) || TaskFolderMissing(workspaceURL: $0) == nil }
         var now = Date()
     }
 
@@ -51,6 +54,9 @@ enum SessionListFollow {
             let conversation = entry.conversation
             if let task = state.task(conversation) {
                 guard seenTasks.insert(task.id).inserted else { continue }
+                if let folder = movedFolder(of: task, in: conversation, folderExists: state.folderExists) {
+                    plan.folders[task.id] = folder
+                }
                 if entry.isArchived {
                     if canArchive(task, archivedAt: entry, state: state) { plan.archives[task.id] = entry.lastActivity }
                     continue
@@ -74,6 +80,13 @@ enum SessionListFollow {
         return plan
     }
 
+    static func movedFolder(of task: SessionRecord, in conversation: ImportableConversation,
+                            folderExists: (URL) -> Bool = { TaskFolderMissing(workspaceURL: $0) == nil }) -> URL? {
+        guard task.harness == .claudeCode, !Project.isSamePath(task.workspaceURL, conversation.workspaceURL),
+              !folderExists(task.workspaceURL), folderExists(conversation.workspaceURL) else { return nil }
+        return conversation.workspaceURL
+    }
+
     static func canArchive(_ task: SessionRecord, archivedAt entry: Entry, state: State) -> Bool {
         !task.isPinned && !state.keptListed.contains(task.id) && !state.isBusy(task)
             && task.updatedAt <= entry.lastActivity
@@ -90,7 +103,8 @@ enum SessionListFollow {
     }
 
     static func isTemporaryFolder(_ folder: URL) -> Bool {
-        let path = folder.standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
+        let named = folder.standardizedFileURL
+        let path = (DiskLook.isQuick(named) ? named.resolvingSymlinksInPath() : named).path(percentEncoded: false)
         let temporary = URL(filePath: NSTemporaryDirectory(), directoryHint: .isDirectory)
             .standardizedFileURL.resolvingSymlinksInPath().path(percentEncoded: false)
         let roots = [temporary, "/private/var/folders/", "/var/folders/", "/private/tmp/", "/tmp/"]

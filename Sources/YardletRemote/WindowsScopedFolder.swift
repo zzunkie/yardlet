@@ -114,6 +114,21 @@ public struct WindowsScopedFolder: Sendable {
         return String(decoding: buffer[..<length], as: UTF16.self)
     }
 
+    static func finalPath(of path: String) -> String? {
+        let share = DWORD(FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE)
+        let handle = path.withCString(encodedAs: UTF16.self) {
+            CreateFileW($0, 0, share, nil, DWORD(OPEN_EXISTING), DWORD(FILE_FLAG_BACKUP_SEMANTICS), nil)
+        }
+        guard let handle, handle != INVALID_HANDLE_VALUE else { return nil }
+        defer { CloseHandle(handle) }
+        return finalPath(of: handle).map(plainPath)
+    }
+
+    static func isOnMappedDrive(_ path: String) -> Bool {
+        guard let drive = PathRules.windows.names(path).first(where: { !$0.isEmpty }), drive.hasSuffix(":") else { return false }
+        return "\(drive)\\".withCString(encodedAs: UTF16.self) { GetDriveTypeW($0) } == UINT(DRIVE_REMOTE)
+    }
+
     public static func plainPath(_ final: String) -> String {
         if final.hasPrefix(#"\\?\UNC\"#) { return #"\\"# + final.dropFirst(8) }
         if final.hasPrefix(#"\\?\"#) { return String(final.dropFirst(4)) }

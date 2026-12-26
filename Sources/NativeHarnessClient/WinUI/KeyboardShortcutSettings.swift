@@ -78,11 +78,13 @@ final class WindowsShortcutEditor {
 
 @MainActor
 final class KeyboardShortcutSettings {
-    let view = StackPanel()
+    private let head = StackPanel()
+    private let view = StackPanel()
+    var page: SettingsPage { SettingsPage(body: view, head: head) }
     private let editor = WindowsShortcutEditor()
     private let log: QAEventLog
     private let search = TextBox()
-    private let restoreAll = Button()
+    private let restoreAll = SettingsGroup.button(L10n.string("Restore all")) {}
     private let confirm = StackPanel()
     private let nothing = SettingsGroup.text(L10n.string("No matching commands"))
     private let groups = StackPanel()
@@ -93,28 +95,25 @@ final class KeyboardShortcutSettings {
 
     init(log: QAEventLog) {
         self.log = log
-        view.spacing = 12
+        head.spacing = 12
         let top = Grid()
         top.columnSpacing = 8
         SidebarStyle.columns(top, [SidebarStyle.star, SidebarStyle.auto])
-        search.placeholderText = L10n.string("Search commands")
-        try? AutomationProperties.setName(search, L10n.string("Search commands"))
         search.textChanged.addHandler { [weak self] _, _ in
             self?.editor.cancel()
             self?.list()
         }
-        top.children.append(search)
-        restoreAll.content = L10n.string("Restore all")
+        top.children.append(SearchRow.style(search, words: L10n.string("Search commands")))
         restoreAll.click.addHandler { [weak self] _, _ in
             self?.editor.cancel()
             self?.editor.confirmsRestore = true
         }
         try? Grid.setColumn(restoreAll, 1)
         top.children.append(restoreAll)
-        view.children.append(top)
+        head.children.append(top)
 
         confirm.spacing = 8
-        confirm.children.append(SettingsGroup.text(L10n.string("Restore all customized shortcuts to their defaults?"), isTitle: true))
+        confirm.children.append(ShortcutSettingRow.words(L10n.string("Restore all customized shortcuts to their defaults?")))
         let restore: @MainActor () -> Void = { [weak self] in
             self?.editor.restoreAll()
             self?.log.write("shortcuts: all restored")
@@ -123,12 +122,13 @@ final class KeyboardShortcutSettings {
         confirm.children.append(ShortcutSettingRow.buttons([
             (L10n.string("Restore defaults"), restore), (L10n.string("Cancel"), cancel)
         ]))
-        view.children.append(confirm)
+        head.children.append(confirm)
         view.children.append(nothing)
         view.children.append(groups)
         view.unloaded.addHandler { [weak self] _, _ in
-            self?.editor.cancel()
-            TaskKeys.recorder = nil
+            guard let self else { return }
+            editor.cancel()
+            TaskKeys.recorders[ObjectIdentifier(self)] = nil
         }
         for command in WindowsShortcut.all { rows[command] = ShortcutSettingRow(command, editor: editor) }
         list()
@@ -164,8 +164,10 @@ final class KeyboardShortcutSettings {
         for scope in WindowsShortcut.Scope.allCases {
             let commands = found.filter { $0.scope == scope }
             guard !commands.isEmpty else { continue }
-            groups.children.append(SettingsGroup.groupTitle(scope.title, isFirst: groups.children.size == 0))
-            let group = SettingsGroup()
+            let title = SettingsGroup.groupTitle(scope.title)
+            title.margin = Thickness(left: 0, top: 12, right: 0, bottom: SettingsStyle.groupTitleSpacing)
+            groups.children.append(title)
+            let group = SettingsGroup(isCard: false)
             for command in commands {
                 if let row = rows[command] { holders.append(group.append(row.view, padding: 8)) }
             }
@@ -194,7 +196,8 @@ final class KeyboardShortcutSettings {
             self?.log.write("shortcut recorded: \(chord.displayText)")
             self?.editor.record(chord)
         }
-        TaskKeys.recorder = editor.isRecording ? record : nil
+        TaskKeys.recorders[ObjectIdentifier(self)] = editor.isRecording
+            ? .init(window: TaskKeys.window(of: view), record: record) : nil
     }
 }
 
@@ -209,9 +212,10 @@ final class ShortcutSettingRow {
 
     private let command: WindowsShortcut
     private let editor: WindowsShortcutEditor
-    private let keys = Button()
+    private let keys = ConversationStyle.compactButton()
     private let editing = StackPanel()
     private var shown: Shown?
+    private var editingHasKeyboard = false
 
     init(_ command: WindowsShortcut, editor: WindowsShortcutEditor) {
         self.command = command
@@ -222,9 +226,18 @@ final class ShortcutSettingRow {
             _ = try? self.keys.focus(.programmatic)
             self.editor.start(self.command)
         }
-        view.children.append(SettingsGroup.row(title: command.title, control: keys).row)
+        let row = Grid(), name = Self.words(command.title)
+        row.columnSpacing = 8
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
+        name.verticalAlignment = .center
+        row.children.append(name)
+        try? Grid.setColumn(keys, 1)
+        row.children.append(keys)
+        view.children.append(row)
         editing.spacing = 8
         editing.visibility = .collapsed
+        editing.gotFocus.addHandler { [weak self] _, _ in self?.editingHasKeyboard = true }
+        editing.lostFocus.addHandler { [weak self] _, _ in self?.editingHasKeyboard = false }
         view.children.append(editing)
     }
 
@@ -235,6 +248,7 @@ final class ShortcutSettingRow {
         let words = text ?? L10n.string("Unassigned")
         keys.content = words
         try? AutomationProperties.setName(keys, L10n.format("Change shortcut for %@", command.title) + ", " + words)
+        if editingHasKeyboard { _ = try? keys.focus(.programmatic) }
         editing.children.clear()
         editing.visibility = edit == nil ? .collapsed : .visible
         if let edit { draw(edit, next) }
@@ -245,33 +259,36 @@ final class ShortcutSettingRow {
         var choices: [(String, @MainActor () -> Void)] = []
         switch edit {
         case .recording:
-            say(L10n.string("Press a shortcut"), isTitle: true)
-            say(L10n.string("Esc cancels. Windows keeps shortcuts with its own logo key for itself."))
+            announce(L10n.string("Press a shortcut"), weight: 500)
+            editing.children.append(SettingsGroup.text(
+                L10n.string("Esc cancels. Windows keeps shortcuts with its own logo key for itself.")))
             if shown.keys != nil { choices.append((L10n.string("Clear"), { editor.set(nil, for: command) })) }
             if shown.isCustomized { choices.append((L10n.string("Restore default"), { editor.restore(command) })) }
         case let .conflict(chord, commands):
             let names = commands.map { $0.scope.title + " · " + $0.title }.joined(separator: ", ")
-            say(L10n.format("%@ is assigned to %@.", chord.displayText, names), isTitle: true)
+            announce(L10n.format("%@ is assigned to %@.", chord.displayText, names))
             choices.append((L10n.string("Clear and assign"), { editor.set(chord, for: command, replacing: commands) }))
         case let .refused(reason):
-            say(reason, isTitle: true)
+            announce(reason)
             choices.append((L10n.string("Try another key"), { editor.start(command) }))
         }
         choices.append((L10n.string("Cancel"), { editor.cancel() }))
         editing.children.append(Self.buttons(choices))
     }
 
-    private func say(_ words: String, isTitle: Bool = false) {
-        let text = SettingsGroup.text(words, isTitle: isTitle)
-        if isTitle { try? AutomationProperties.setLiveSetting(text, .polite) }
+    private func announce(_ words: String, weight: UInt16 = 400) {
+        let text = Self.words(words, weight: weight)
         editing.children.append(text)
+        ScreenReader.say(words, from: keys)
+    }
+
+    static func words(_ words: String, weight: UInt16 = 400) -> TextBlock {
+        let text = SettingsGroup.text(words, isTitle: true)
+        text.fontWeight = UWP.FontWeight(weight: weight)
+        return text
     }
 
     static func buttons(_ choices: [(String, @MainActor () -> Void)]) -> StackPanel {
-        let row = StackPanel()
-        row.orientation = .horizontal
-        row.spacing = 8
-        for (title, action) in choices { row.children.append(SettingsGroup.button(title, action: action)) }
-        return row
+        WrappingRow(spacing: 8, choices.map { SettingsGroup.button($0.0, action: $0.1) }).view
     }
 }

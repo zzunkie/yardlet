@@ -9,6 +9,7 @@ final class WindowsAgentToolService {
     let broker: AgentToolBroker
     private let tabs: BrowserAgentTabs
     let connectors: ConnectorCenter
+    private(set) var externalAgents: ExternalAgentBridge?
     var confirmsSignIn: (@MainActor (ConnectorSignInConfirmation) async -> Bool)?
     var bringsForward: @MainActor () -> Void = {}
     private let directory: URL
@@ -28,16 +29,21 @@ final class WindowsAgentToolService {
         Task.detached(priority: .utility) { Self.removeDirectoriesOfEndedRuns(in: temporary) }
         directory = temporary.appending(path: "\(Self.directoryPrefix)\(GetCurrentProcessId())", directoryHint: .isDirectory)
         endpoint = WindowsNamedPipe.endpoint(prefix: Self.directoryPrefix)
-        tabs = BrowserAgentTabs { AppBrowser.isAvailable ? AppBrowser.shared.client : nil }
+        tabs = BrowserAgentTabs { AppBrowser.shared.client }
         var environment = AgentToolBroker.Environment(executableURL: Self.executableURL, endpoint: endpoint,
                                                       privateDirectory: directory)
-        environment.isEnabled = { AppBrowser.isAvailable && AgentToolPreference.isEnabled() }
+        environment.isEnabled = { AgentToolPreference.isEnabled() }
         let tools = BrowserAgentTools(usesMacEditingCommands: false, tabs: tabs)
         tools.marksPicture = WindowsScreenshotMarks.marked
+        tools.clipboardIsConcealed = { WindowsClipboard.holdsConcealed }
         broker = AgentToolBroker(environment: environment, tools: tools)
         broker.codeModeSetting = { .off }
-        broker.showsWidgets = false
-        connectors = ConnectorCenter(environment: Self.connectorEnvironment())
+        broker.showsWidgets = AppBrowser.isAvailable
+        broker.renderWidget = { await WidgetSnapshot.render($0) }
+        let connectorEnvironment = Self.connectorEnvironment()
+        connectors = ConnectorCenter(environment: connectorEnvironment)
+        let programFolders = connectorEnvironment.programFolders
+        Task.detached(priority: .utility) { await ConnectorPrograms.removeLeftFolders(in: programFolders) }
         broker.connectors = connectors
         connectors.onToolsChanged = { [weak broker, weak connectors] in
             if let connectors {
@@ -64,16 +70,20 @@ final class WindowsAgentToolService {
         broker.toolsMayHaveChanged()
     }
 
+    func browserStarted() {
+        guard !broker.showsWidgets else { return }
+        broker.showsWidgets = true
+        broker.toolsMayHaveChanged()
+    }
+
     func attach(to model: AppModel) {
         model.agentTools = broker
         tabs.prepareSession = { [weak model] in _ = model?.taskWorkspaces.state(for: $0) }
         broker.handoffs = model
-        if AppBrowser.isAvailable {
-            model.followBrowserWaits(of: AppBrowser.shared.client)
-            model.scheduledTasks.browserProfiles = AppBrowser.shared.profiles
-            AppBrowser.shared.profiles.parentOf = { [weak model] id in
-                model?.store.sessions.first { $0.id == id }?.startedFromTaskID ?? model?.sessionTools.runs[id]?.hostTaskID
-            }
+        model.followBrowserWaits(of: AppBrowser.shared.client)
+        model.scheduledTasks.browserProfiles = AppBrowser.shared.profiles
+        AppBrowser.shared.profiles.parentOf = { [weak model] id in
+            model?.store.sessions.first { $0.id == id }?.startedFromTaskID ?? model?.sessionTools.runs[id]?.hostTaskID
         }
         broker.suggestions = model
         broker.sessions = model
@@ -85,42 +95,86 @@ final class WindowsAgentToolService {
             guard let process else { return false }
             return WindowsProcessAncestry.process(process, descendsFromAnyOf: roots)
         }
-        model.sessionTools.runDirectory = FileManager.default.homeDirectoryForCurrentUser
-            .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)
-            .appending(path: "agent-runs", directoryHint: .isDirectory)
-        if model.yardletInstructions == nil { model.yardletInstructions = YardletInstructionsStore.live() }
+        model.sessionTools.runDirectory = Self.runDirectory()
+        if model.yardletInstructions == nil { model.yardletInstructions = Self.instructions() }
         model.connectorCenter = connectors
         connectors.googleWorkspaceResponder = { [weak model] in model?.googleWorkspaceResponder(for: $0) }
         connectors.setNativeHomes { [weak model] in
             NativeMCPHome.all(connections: model?.connections.connections ?? [])
         }
         bringsForward = { [weak model] in model?.bringForwardFromMenuBar() }
+        if !QABackground.isOn || ProcessInfo.processInfo.environment[ExternalAgentToolCatalog.directoryVariable] != nil {
+            makeExternalAgentBridge(host: model)
+        }
 #if DEBUG
         connectors.followQARequest()
 #endif
     }
 
+    private func makeExternalAgentBridge(host: any ExternalAgentHosting) {
+        guard externalAgents == nil else { return }
+        let bridge = ExternalAgentBridge(environment: ExternalAgentBridge.Environment(
+            directory: ExternalAgentToolCatalog.directory(environment: ProcessInfo.processInfo.environment),
+            helperPath: Self.executableURL?.nativePath,
+            listen: { try WindowsExternalAgentListener(nameFile: $0, handler: $1) }))
+        bridge.host = host
+        bridge.vaultValues = { [weak broker] in broker?.vaultValues ?? VaultScrubList() }
+        externalAgents = bridge
+        bridge.start()
+    }
+
     private static func connectorEnvironment() -> ConnectorCenter.Environment {
-        let info = Bundle.main.infoDictionary
+        let signIns = WindowsBuiltInSignIns.read()
         var environment = ConnectorCenter.Environment(
-            repository: FileConnectorRepository.live(),
+            repository: connectorList(),
             credentials: connectorCredentials(),
-            http: URLSessionConnectorTransport(),
+            http: WindowsHTTPTransport.live() ?? URLSessionConnectorTransport(),
             userAgent: WindowsOAuthUserAgent(
                 confirmation: { await WindowsAgentToolService.shared.confirmsSignIn?($0) ?? false },
                 bringForward: { WindowsAgentToolService.shared.bringsForward() }),
             sha256: WindowsOAuthUserAgent.sha256,
-            clientVersion: info?["CFBundleShortVersionString"] as? String ?? "0"
+            clientVersion: PrivateFeedbackContext.installedVersion ?? "0"
         )
-        environment.googleBuiltInApp = GoogleOAuth.BuiltInApp.from(info: info)
-        environment.microsoftBuiltInApp = MicrosoftOAuth.BuiltInApp.from(info: info)
-        environment.gitHubClientID = GitHubDeviceSignIn.clientID(from: info)
+        if let transport = WindowsHTTPTransport.live(followsRedirects: false) { environment.googleWorkspaceTransport = transport }
+        environment.googleBuiltInApp = GoogleOAuth.BuiltInApp.from(info: signIns)
+        environment.microsoftBuiltInApp = MicrosoftOAuth.BuiltInApp.from(info: signIns)
+        environment.gitHubClientID = GitHubDeviceSignIn.clientID(from: signIns)
+        environment.es256 = AppStoreConnectSigner()
         environment.copyToClipboard = { ConversationStyle.copy($0) }
         environment.registries = .live
         if let root = try? AppModel.windowsStorageRootURL() {
             environment.programFolders = root.appending(path: "ConnectorPrograms", directoryHint: .isDirectory)
         }
         return environment
+    }
+
+    private static func runDirectory() -> URL {
+#if DEBUG
+        if let folder = ProcessInfo.processInfo.environment["YARDLET_AGENT_RUNS_QA_FOLDER"], !folder.isEmpty {
+            return URL(filePath: folder, directoryHint: .isDirectory)
+        }
+#endif
+        return FileManager.default.homeDirectoryForCurrentUser
+            .appending(path: YardletProduct.storageDirectoryName, directoryHint: .isDirectory)
+            .appending(path: "agent-runs", directoryHint: .isDirectory)
+    }
+
+    private static func instructions() -> YardletInstructionsStore {
+#if DEBUG
+        if let folder = ProcessInfo.processInfo.environment["YARDLET_INSTRUCTIONS_QA_FOLDER"], !folder.isEmpty {
+            return YardletInstructionsStore(directory: URL(filePath: folder))
+        }
+#endif
+        return YardletInstructionsStore.live()
+    }
+
+    private static func connectorList() -> any ConnectorRepository {
+#if DEBUG
+        if let file = ProcessInfo.processInfo.environment["YARDLET_CONNECTOR_QA_LIST"], !file.isEmpty {
+            return FileConnectorRepository(fileURL: URL(filePath: file))
+        }
+#endif
+        return FileConnectorRepository.live()
     }
 
     private static func connectorCredentials() -> any ConnectorCredentialStoring {
@@ -133,6 +187,7 @@ final class WindowsAgentToolService {
     }
 
     func shutDown() {
+        externalAgents?.shutDown()
         connectors.finishSaving()
         listener?.stop()
         listener = nil
@@ -141,7 +196,7 @@ final class WindowsAgentToolService {
 
     private func startListener() throws {
         if listener != nil { return }
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try WindowsPrivateFolder.prepare(directory.nativePath)
         let broker = broker
         listener = try WindowsNamedPipeListener(path: endpoint) { body, peer in
             await broker.respond(to: body, peer: peer)

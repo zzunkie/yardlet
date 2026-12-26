@@ -152,8 +152,6 @@ struct ContextUsageDetails {
             onRun()
             compact.run()
         }
-        button.fontSize = Self.captionSize
-        button.padding = Thickness(left: 10, top: 3, right: 10, bottom: 4)
         button.isEnabled = compact.isAvailable
         let row = Self.ends(hint, button)
         if !compact.isAvailable { try? ToolTipService.setToolTip(row, compact.reason) }
@@ -179,9 +177,13 @@ struct ContextUsageDetails {
             menu.items.append(item)
         }
         control.flyout = menu
+        control.margin = Thickness(left: -control.padding.left, top: 0, right: 0, bottom: 0)
+        let name = ComposerParts.label(selector.name, size: Self.captionSize, weight: 400)
+        let row = Self.ends(name, control)
+        SettingsGroup.wrapControl(of: row, leastWords: HomeRows.width(name))
         let stack = StackPanel()
         stack.spacing = 4
-        stack.children.append(Self.ends(Self.note(selector.name), control))
+        stack.children.append(row)
         if let note = slot.note { stack.children.append(Self.note(note)) }
         return stack
     }

@@ -4,7 +4,7 @@ import WinSDK
 final class WindowsSignInConsole {
     struct Failure: LocalizedError {
         let code: DWORD
-        var errorDescription: String? { "Windows error \(code)" }
+        var errorDescription: String? { WindowsErrorWords.of(code) ?? L10n.format("Windows error %lld", Int64(code)) }
     }
 
     private let process: HANDLE
@@ -25,9 +25,13 @@ final class WindowsSignInConsole {
         let lookup = ExecutableLookup.current
         let environment = lookup.normalized(RuntimeProcessEnvironment.values(
             executableURL: command.executableURL, overrides: command.environment))
-        let launch = try NPMCommandShim.launch(command.executableURL, arguments: command.arguments,
+        var launch = try NPMCommandShim.launch(command.executableURL, arguments: command.arguments,
                                                searchPath: lookup.searchPath(in: environment), lookup: lookup)
             ?? (command.executableURL, command.arguments)
+        if let input = command.initialInput, command.initialInputTrigger == nil,
+           let typed = WindowsTypedCommand.launch(launch.executable, arguments: launch.arguments, typing: input, lookup: lookup) {
+            launch = typed
+        }
         let program = lookup.nativePath(launch.executable)
         var line = Array(WindowsCommandLine.joined([program] + launch.arguments).utf16) + [0]
         var block = WindowsEnvironmentBlock.words(environment)
@@ -68,12 +72,14 @@ enum WindowsBrowser {
         return shellOpen(url)
     }
 
+    @discardableResult
+    static func openElsewhere(_ url: URL) -> Bool {
+        guard WindowsOutsideLink.accepts(url) else { return false }
+        return shellOpen(url)
+    }
+
     private static func shellOpen(_ url: URL) -> Bool {
-        let result = url.absoluteString.withCString(encodedAs: UTF16.self) { address in
-            "open".withCString(encodedAs: UTF16.self) { verb in
-                ShellExecuteW(nil, verb, address, nil, nil, SW_SHOWNORMAL)
-            }
-        }
-        return Int(bitPattern: result) > 32
+        guard !QABackground.holds("opening a page of \(url.host() ?? "?")") else { return true }
+        return WindowsOutsideBrowser.open(url)
     }
 }

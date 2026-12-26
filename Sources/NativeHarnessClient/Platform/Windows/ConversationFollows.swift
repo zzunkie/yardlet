@@ -1,0 +1,40 @@
+import Foundation
+
+@MainActor
+final class ConversationFollows {
+    private struct Follow {
+        var places: Set<ObjectIdentifier>
+        let isAttached: Bool
+        let folder: URL
+        let work: [Task<Void, Never>]
+
+        func stop() {
+            for task in work { task.cancel() }
+        }
+    }
+
+    private var follows: [SessionRecord.ID: Follow] = [:]
+    private let start: @MainActor (SessionRecord.ID) -> [Task<Void, Never>]
+
+    init(start: @escaping @MainActor (SessionRecord.ID) -> [Task<Void, Never>]) {
+        self.start = start
+    }
+
+    func enter(_ id: SessionRecord.ID, isAttached: Bool, in folder: URL, from place: AnyObject) {
+        var places: Set = [ObjectIdentifier(place)]
+        if let follow = follows[id] {
+            places.formUnion(follow.places)
+            if follow.isAttached == isAttached, follow.folder == folder {
+                follows[id]?.places = places
+                return
+            }
+            follow.stop()
+        }
+        follows[id] = Follow(places: places, isAttached: isAttached, folder: folder, work: start(id))
+    }
+
+    func leave(_ id: SessionRecord.ID, from place: AnyObject) {
+        guard follows[id]?.places.remove(ObjectIdentifier(place)) != nil, follows[id]?.places.isEmpty == true else { return }
+        follows.removeValue(forKey: id)?.stop()
+    }
+}

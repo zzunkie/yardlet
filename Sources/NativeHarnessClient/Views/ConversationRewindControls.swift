@@ -58,7 +58,7 @@ struct ClaudeFileRewindSheet: View {
             } else {
                 Picker(L10n.string("Conversation checkpoint"), selection: $selectedPointID) {
                     ForEach(points.reversed()) { point in
-                        Text(point.text.isEmpty ? L10n.string("Attached context") : String(Self.summary(point.text).prefix(100)))
+                        Text(point.title)
                             .tag(point.id)
                     }
                 }
@@ -67,7 +67,7 @@ struct ClaudeFileRewindSheet: View {
                     .disabled(busy || selectedPointID.isEmpty)
             }
             if let preview {
-                if let result, result.canRewind, result.inFlight != true {
+                if result?.isRestored == true {
                     Text(L10n.string("Files restored.")).font(.callout)
                 }
                 ScrollView {
@@ -105,14 +105,6 @@ struct ClaudeFileRewindSheet: View {
         }
     }
 
-    private static func summary(_ text: String) -> String {
-        if let message = TaskMessage.parse(text) {
-            return L10n.format("%@: %@", message.senderLabel, message.body)
-        }
-        if let notice = YardletSystemNotice.parse(text) { return notice.label }
-        return ClaudeBashMessage.summary(of: text) ?? text
-    }
-
     private func loadPreview() async {
         guard !busy else { return }
         busy = true; error = nil; result = nil
@@ -143,11 +135,9 @@ struct FileRewindPreviewContent: View {
                 if files.isEmpty { Text(L10n.string("No file changes.")) }
                 ForEach(files, id: \.self) { Text($0).font(.system(.caption, design: .monospaced)).fontDesign(nil).lineLimit(2) }
             }
-            if let insertions = result.insertions, let deletions = result.deletions {
-                Text("+\(insertions) / −\(deletions)").font(.caption)
-            }
-            if let skipped = result.skippedLinks, skipped > 0 {
-                Text(L10n.format("Skipped links: %d", skipped)).font(.caption).foregroundStyle(.secondary)
+            if let changed = result.changedLines { Text(changed).font(.caption) }
+            if let skipped = result.skippedLinksText {
+                Text(skipped).font(.caption).foregroundStyle(.secondary)
             }
             if result.inFlight == true { Text(L10n.string("File restore is still running.")).foregroundStyle(.secondary) }
         }

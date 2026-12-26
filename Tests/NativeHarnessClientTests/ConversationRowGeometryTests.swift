@@ -16,6 +16,14 @@ final class ConversationRowGeometryTests: XCTestCase {
         XCTAssertEqual(ConversationRowGeometry().rows(from: 0, to: 600), 0..<0)
     }
 
+    func testRowsAreMeasuredFromTheViewportOutward() {
+        let geometry = ConversationRowGeometry(ids: ["a", "b", "c", "d", "e"], heights: Array(repeating: 100, count: 5))
+        let rows = IndexSet(integersIn: 0..<5)
+        XCTAssertEqual(geometry.nearestFirst(rows, to: 210..<350, fromEnd: false), [2, 3, 1, 4, 0])
+        XCTAssertEqual(geometry.nearestFirst(rows, to: 210..<350, fromEnd: true), [3, 2, 1, 4, 0])
+        XCTAssertEqual(geometry.nearestFirst([], to: 0..<100, fromEnd: true), [])
+    }
+
     func testRowsArrivingAboveKeepThePlaceRead() {
         var geometry = ConversationRowGeometry(ids: ["c", "d", "e"], heights: [400, 500, 700])
         let anchor = geometry.anchor(offset: 650, following: false)

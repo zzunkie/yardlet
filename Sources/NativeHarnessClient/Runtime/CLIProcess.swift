@@ -11,8 +11,8 @@ enum CLIProcess {
         -> (exitCode: Int32, stdout: Data, stderr: String) {
         await Task.detached(priority: .utility) {
             let process = Process()
-            let output = Pipe()
-            let error = Pipe()
+            let output = Pipe.childOutput()
+            let error = Pipe.childOutput()
             process.executableURL = command.executable
             process.arguments = command.arguments
             let input = command.standardInput.map { _ in Pipe.childInput() }
@@ -35,17 +35,18 @@ enum CLIProcess {
             let timeout = command.timeout
             let timer = Task {
                 do { try await Task.sleep(for: timeout) } catch { return false }
-                guard process.isRunning else { return false }
+                guard !exit.hasEnded else { return false }
                 NativeProcessTree.terminate(process: process)
                 return true
             }
-            let errorData = Task.detached { error.fileHandleForReading.readDataToEndOfFile() }
-            let outputData = output.fileHandleForReading.readDataToEndOfFile()
-            let stderr = await errorData.value
+            let standardOutput = PipeOutput(reading: output.fileHandleForReading, until: exit)
+            let standardError = PipeOutput(reading: error.fileHandleForReading, until: exit)
+            let outputData = await standardOutput.whole()
+            let stderr = await standardError.whole()
             let ended = await exit.wait(timeout: .seconds(10))
             timer.cancel()
             if await timer.value { return (-1, outputData, L10n.string("Timed out")) }
-            return (ended ? process.terminationStatus : -1, outputData, String(decoding: stderr, as: UTF8.self))
+            return (ended ? exit.status : -1, outputData, String(decoding: stderr, as: UTF8.self))
         }.value
     }
 
@@ -72,7 +73,7 @@ enum CLIProcess {
 
             let process = Process()
             let input = Pipe.childInput()
-            let output = Pipe()
+            let output = Pipe.childOutput()
             process.executableURL = executable
             process.arguments = arguments
             process.currentDirectoryURL = folder
@@ -84,17 +85,18 @@ enum CLIProcess {
             do { exit = try ProcessExit(running: process, asAgent: true) } catch { return .failed(error.localizedDescription) }
             let timer = Task {
                 do { try await Task.sleep(for: timeout) } catch { return false }
-                guard process.isRunning else { return false }
+                guard !exit.hasEnded else { return false }
                 NativeProcessTree.terminate(process: process)
                 return true
             }
             defer {
                 timer.cancel()
                 try? input.fileHandleForWriting.close()
-                if process.isRunning { NativeProcessTree.terminate(process: process) }
+                if !exit.hasEnded { NativeProcessTree.terminate(process: process) }
                 _ = exit.waitBlockingThread(timeout: .seconds(5))
             }
 
+            var chunks = output.fileHandleForReading.chunks(until: exit).makeAsyncIterator()
             var buffer = Data()
             for step in steps {
                 do { try input.fileHandleForWriting.write(contentsOf: step.line) } catch {
@@ -108,8 +110,7 @@ enum CLIProcess {
                         guard let value = try? JSONDecoder().decode(JSONValue.self, from: line) else { continue }
                         if let answer = step.answer(value) { verdict = answer; break reading }
                     }
-                    let chunk = output.fileHandleForReading.availableData
-                    guard !chunk.isEmpty, buffer.count + chunk.count <= 8 * 1_048_576 else { break }
+                    guard let chunk = await chunks.next(), buffer.count + chunk.count <= 8 * 1_048_576 else { break }
                     buffer.append(chunk)
                 }
                 guard let verdict else {

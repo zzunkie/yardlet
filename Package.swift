@@ -43,8 +43,9 @@ let simulatorHost = true
 #else
 let simulatorHost = false
 #endif
-let macOSLayers = ["Views", "Browser", "Development", "Platform/macOS", "NativeHarnessClientApp.swift", "Resources/Mermaid"]
-let windowsLayers = ["WinUI", "Platform/Windows"]
+let macOSLayers = ["Views", "Browser", "Development", "Platform/macOS", "NativeHarnessClientApp.swift"]
+let appOnlyResources = ["Resources/Mermaid"]
+let windowsLayers = ["WinUI", "Platform/Windows", "Resources/Fonts"]
 let linuxLayers = ["Platform/Linux"]
 let terminalLayers = ["Platform/Terminal"]
 let posixLayers = ["Platform/POSIX"]
@@ -56,7 +57,13 @@ let portableFilesWindowsReplaces = ["Platform/Portable/PortableProcesses.swift",
                                     "Platform/Portable/PortableTrash.swift", "Platform/Portable/PortableSearchPath.swift",
                                     "Platform/Portable/PortableWorkspaceFileReplacement.swift",
                                     "Platform/Portable/PortableSendShortcut.swift", "Platform/Portable/PortableLaunchAtLogin.swift",
-                                    "Platform/Portable/PortableShell.swift", "Platform/Portable/PortableTerminalSession.swift"]
+                                    "Platform/Portable/PortableMissingTaskDirectory.swift",
+                                    "Platform/Portable/PortableAppearanceSettings.swift",
+                                    "Platform/Portable/PortableClaudeRunningSessions.swift",
+                                    "Platform/Portable/PortableShell.swift", "Platform/Portable/PortableTerminalSession.swift",
+                                    "Platform/Portable/PortableMailSocket.swift",
+                                    "Platform/Portable/PortableTaskShell.swift",
+                                    "Platform/Portable/RemoteTerminalBridge.swift"]
 let portableFilesLinuxReplaces = ["Platform/Portable/PortableProcesses.swift", "Platform/Portable/PortableRemoteHost.swift",
                                   "Platform/Portable/PortableScopedFiles.swift", "Platform/Portable/PortableFileLinks.swift",
                                   "Platform/Portable/PortableWorkspaceFileReplacement.swift"]
@@ -118,7 +125,7 @@ let appTarget: Target = windowsApp
             .product(name: "Markdown", package: "swift-markdown"),
             qrCode
         ],
-        exclude: macOSLayers + windowsLayers + terminalLayers + portableFilesLinuxReplaces,
+        exclude: macOSLayers + windowsLayers + terminalLayers + portableFilesLinuxReplaces + appOnlyResources,
         resources: [
             .process("Resources")
         ]
@@ -134,7 +141,7 @@ let appTarget: Target = windowsApp
             .product(name: "Markdown", package: "swift-markdown"),
             qrCode
         ],
-        exclude: macOSLayers + windowsLayers + linuxLayers + posixLayers + terminalLayers,
+        exclude: macOSLayers + windowsLayers + linuxLayers + posixLayers + terminalLayers + appOnlyResources,
         resources: [
             .process("Resources")
         ]
@@ -293,7 +300,8 @@ let package = Package(
     ] : []) + (windowsTests ? [
         .testTarget(
             name: "YardletWindowsTests",
-            dependencies: ["NativeHarnessClient", "YardletRemote", "YardletAgentTools",
+            dependencies: ["NativeHarnessClient", "YardletRemote", "YardletAgentTools", "CSQLite",
+                           .product(name: "Crypto", package: "swift-crypto"),
                            .product(name: "SwiftTerm", package: "SwiftTerm")]
         )
     ] : []) + (engineOnly || windowsApp || linuxHost ? [] : [

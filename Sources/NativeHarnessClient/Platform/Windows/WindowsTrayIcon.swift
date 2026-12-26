@@ -1,11 +1,13 @@
 import Foundation
 import WinSDK
+import WinUIApplication
 
 enum WindowsTrayMenu {
     enum Command: Equatable {
         case openApp
         case newTask
         case letScreenLock
+        case installUpdate
         case quit
         case openTask(Foundation.UUID)
         case openRemoteTask(RemoteTaskReveal)
@@ -20,13 +22,12 @@ enum WindowsTrayMenu {
 
     static func entries(for menu: MenuBarMenu) -> [Entry] {
         var groups: [[Entry]] = menu.sections.map { section in
-            [.label(section.kind.title)] + section.rows.map(task)
-                + (section.more.isEmpty ? [] : [.submenu(L10n.string("More"), section.more.map(task))])
+            func row(_ row: MenuBarMenu.TaskRow) -> Entry { task(row, in: section.kind) }
+            return [.label(section.kind.title)] + section.rows.map(row)
+                + (section.more.isEmpty ? [] : [.submenu(L10n.string("More"), section.more.map(row))])
         }
-        if !menu.usage.isEmpty || menu.usageToday != nil {
-            groups.append([.label(L10n.string("Usage"))] + (menu.usageToday.map { [.label($0)] } ?? [])
-                          + menu.usage.map { .label(line($0.line, $0.detail)) })
-        }
+        let usage = usage(menu)
+        if !usage.isEmpty { groups.append([usageTitle] + usage.map(Entry.label)) }
         if menu.keepsScreenAwake || menu.screenAwakePausedForBattery {
             let state = menu.keepsScreenAwake ? "Keeping the screen unlocked"
                 : "Not keeping the screen unlocked: battery under 20%"
@@ -37,13 +38,32 @@ enum WindowsTrayMenu {
         entries += [
             .command(L10n.string("New task"), .newTask), .separator,
             .command(L10n.format("Open %@", YardletProduct.name), .openApp), .separator,
-            .command(L10n.format("Quit %@", YardletProduct.name), .quit),
         ]
-        return entries
+        if let update = menu.update {
+            entries.append(update == .waiting ? .label(update.title) : .command(update.title, .installUpdate))
+        }
+        return entries + [.command(L10n.format("Quit %@", YardletProduct.name), .quit)]
     }
 
-    private static func task(_ row: MenuBarMenu.TaskRow) -> Entry {
-        .command(line(row.title, row.subtitle), row.remoteTask.map(Command.openRemoteTask) ?? .openTask(row.sessionID))
+    static var usageTitle: Entry { .label(L10n.string("Usage")) }
+
+    static func usage(_ menu: MenuBarMenu) -> [String] {
+        (menu.usageToday.map { [$0] } ?? []) + menu.usage.flatMap { account in
+            [line(account.line, account.detail)] + (account.resets.map { [line("", $0)] } ?? [])
+        }
+    }
+
+    private static func task(_ row: MenuBarMenu.TaskRow, in section: MenuBarMenu.SectionKind) -> Entry {
+        let state = says(row.status, in: section) ? row.status?.accessibilityName ?? "" : ""
+        let detail = [state, row.subtitle].filter { !$0.isEmpty }.joined(separator: " · ")
+        return .command(line(row.title, detail), row.remoteTask.map(Command.openRemoteTask) ?? .openTask(row.sessionID))
+    }
+
+    private static func says(_ status: SidebarTaskStatus?, in section: MenuBarMenu.SectionKind) -> Bool {
+        switch (status, section) {
+        case (nil, _), (.running?, .running), (.unread?, .unread): false
+        default: true
+        }
     }
 
     static func line(_ title: String, _ detail: String) -> String {
@@ -58,15 +78,17 @@ final class WindowsTrayIcon {
         var newTask: @MainActor () -> Void
         var openTask: @MainActor (Foundation.UUID) -> Void
         var openRemoteTask: @MainActor (RemoteTaskReveal) -> Void
+        var installUpdate: @MainActor () -> Void
         var quit: @MainActor () -> Void
 
-        static func routing(to model: AppModel, quit: @escaping @MainActor () -> Void) -> Actions {
+        static func routing(to model: AppModel, installUpdate: @escaping @MainActor () -> Void,
+                            quit: @escaping @MainActor () -> Void) -> Actions {
             Actions(
                 openApp: { [weak model] in model?.bringForwardFromMenuBar() },
                 newTask: { [weak model] in model?.showNewTaskFromMenuBar() },
                 openTask: { [weak model] id in Task { await model?.openTaskFromMenuBar(id) } },
                 openRemoteTask: { [weak model] remote in Task { await model?.openRemoteTaskFromMenuBar(remote) } },
-                quit: quit)
+                installUpdate: installUpdate, quit: quit)
         }
     }
 
@@ -91,8 +113,13 @@ final class WindowsTrayIcon {
     private static let popupItem: UINT = 0x10
     private static let separatorItem: UINT = 0x800
     private static let menuFlags: UINT = 0x2 | 0x20
+    private static let byPosition: UINT = 0x400
+    private static let menuTimer: UINT_PTR = 1
+    private static let menuTick: UINT = 100
     private static let allowMessage: DWORD = 1
     private static let toolWindow: DWORD = 0x80
+    private static let mostTries = 20
+    private static let retryDelay: Duration = .seconds(3)
     fileprivate static var current: WindowsTrayIcon?
 
     private let content: @MainActor () -> MenuBarMenu
@@ -105,8 +132,14 @@ final class WindowsTrayIcon {
     private var ownsIcon = false
     private var taskbarCreated: UINT = 0
     private var commands: [UINT: WindowsTrayMenu.Command] = [:]
+    private var openUsage: (menu: HMENU, first: Int, rows: [String])?
     private(set) var isShown = false
-    private(set) var isQuitting = false
+    private var wasShown = false
+    private var triesLeft = WindowsTrayIcon.mostTries
+    private var retry: Task<Void, Never>?
+    private var preferenceChanges: (any NSObjectProtocol)?
+    private var followedPreference: Bool
+    var isOnlyWayBack: @MainActor () -> Bool = { false }
 
     init(content: @escaping @MainActor () -> MenuBarMenu, actions: Actions,
          checkUsage: @escaping @MainActor () async -> Void = {}, defaults: UserDefaults = .yardlet) {
@@ -114,20 +147,49 @@ final class WindowsTrayIcon {
         self.actions = actions
         self.checkUsage = checkUsage
         self.defaults = defaults
+        followedPreference = MenuBarPreference.isShown(in: defaults)
         Self.current = self
+        preferenceChanges = NotificationCenter.default.addObserver(
+            forName: UserDefaults.didChangeNotification, object: defaults, queue: nil
+        ) { [weak self] _ in
+            Task { @MainActor in self?.followPreference() }
+        }
     }
 
-    static func live(model: AppModel, quit: @escaping @MainActor () -> Void) -> WindowsTrayIcon {
-        WindowsTrayIcon(content: { [weak model] in model?.menuBarMenu() ?? .empty },
-                        actions: .routing(to: model, quit: quit),
+    static func live(model: AppModel, update: @escaping @MainActor () -> MenuBarMenu.UpdateLine? = { nil },
+                     installUpdate: @escaping @MainActor () -> Void = {},
+                     quit: @escaping @MainActor () -> Void) -> WindowsTrayIcon {
+        WindowsTrayIcon(content: { [weak model] in
+                            var menu = model?.menuBarMenu() ?? .empty
+                            menu.update = update()
+                            return menu
+                        },
+                        actions: .routing(to: model, installUpdate: installUpdate, quit: quit),
                         checkUsage: { [weak model] in await model?.checkUsageAccounts() })
     }
 
+    private func followPreference() {
+        let isWanted = MenuBarPreference.isShown(in: defaults)
+        guard isWanted != followedPreference else { return }
+        followedPreference = isWanted
+        update()
+    }
+
     func update() {
-        if MenuBarPreference.isShown(in: defaults) { show() } else { hide() }
+        guard Self.current === self else { return }
+        let isWanted = MenuBarPreference.isShown(in: defaults)
+        let isKept = Self.belongs(isWanted: isWanted, isShown: isShown || wasShown, isOnlyWayBack: isOnlyWayBack())
+        if isKept { show() } else { hide() }
+    }
+
+    nonisolated static func belongs(isWanted: Bool, isShown: Bool, isOnlyWayBack: Bool) -> Bool {
+        isWanted || isShown && isOnlyWayBack
     }
 
     func remove() {
+        preferenceChanges.map(NotificationCenter.default.removeObserver)
+        preferenceChanges = nil
+        retry?.cancel()
         hide()
         if let window { DestroyWindow(window) }
         window = nil
@@ -149,17 +211,30 @@ final class WindowsTrayIcon {
         data.uCallbackMessage = Self.callbackMessage
         data.hIcon = icon
         Self.setTip(YardletProduct.name, in: &data)
-        guard Shell_NotifyIconW(Self.addIcon, &data) else {
+        guard Shell_NotifyIconW(Self.addIcon, &data) || Shell_NotifyIconW(Self.modifyIcon, &data) else {
             log.write("tray: not added")
-            return
+            return tryAgain()
         }
         data.uVersion = Self.versionFour
         _ = Shell_NotifyIconW(Self.setVersion, &data)
         isShown = true
+        wasShown = false
+        triesLeft = Self.mostTries
         log.write("tray: added")
     }
 
+    private func tryAgain() {
+        retry?.cancel()
+        guard triesLeft > 0 else { return }
+        triesLeft -= 1
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: Self.retryDelay)
+            if !Task.isCancelled { self?.update() }
+        }
+    }
+
     private func hide() {
+        wasShown = false
         guard isShown, let window else { return }
         var data = Self.notifyData(window)
         _ = Shell_NotifyIconW(Self.deleteIcon, &data)
@@ -203,8 +278,14 @@ final class WindowsTrayIcon {
             if let command = command(for: UINT(truncatingIfNeeded: wParam & 0xFFFF)) { run(command) }
             return 0
         }
+        if message == UINT(WM_TIMER), wParam == WPARAM(Self.menuTimer) {
+            XamlApplication.runMainQueue()
+            return 0
+        }
         if taskbarCreated != 0, message == taskbarCreated {
+            wasShown = isShown || wasShown
             isShown = false
+            triesLeft = Self.mostTries
             redrawIcon()
             update()
             return 0
@@ -251,9 +332,12 @@ final class WindowsTrayIcon {
         case .letScreenLock:
             log.write("tray: let the screen lock")
             defaults.set(false, forKey: KeepScreenAwakePreference.key)
+        case .installUpdate:
+            log.write("tray: install the update")
+            let install = actions.installUpdate
+            Task { @MainActor in install() }
         case .quit:
             log.write("tray: quit")
-            isQuitting = true
             let quit = actions.quit
             Task { @MainActor in quit() }
         }
@@ -262,13 +346,39 @@ final class WindowsTrayIcon {
     private func showMenu(x: Int32, y: Int32) {
         guard let window, let menu = CreatePopupMenu() else { return }
         defer { DestroyMenu(menu) }
-        Task { [checkUsage] in await checkUsage() }
         commands = [:]
         var next = Self.firstTaskCommand
-        append(WindowsTrayMenu.entries(for: content()), to: menu, next: &next)
+        let shown = content(), entries = WindowsTrayMenu.entries(for: shown)
+        append(entries, to: menu, next: &next)
+        openUsage = entries.firstIndex(of: WindowsTrayMenu.usageTitle).map { (menu, $0 + 1, WindowsTrayMenu.usage(shown)) }
+        Task { [weak self, checkUsage] in
+            await checkUsage()
+            self?.showCheckedUsage()
+        }
         _ = SetForegroundWindow(window)
+        _ = SetTimer(window, Self.menuTimer, Self.menuTick, nil)
         _ = TrackPopupMenuEx(menu, Self.menuFlags, x, y, window, nil)
+        KillTimer(window, Self.menuTimer)
+        openUsage = nil
         _ = PostMessageW(window, UINT(WM_NULL), 0, 0)
+    }
+
+    private func showCheckedUsage() {
+        guard let (menu, first, rows) = openUsage else { return }
+        let checked = WindowsTrayMenu.usage(content())
+        guard !checked.isEmpty, checked != rows else { return }
+        for (index, title) in checked.enumerated() where index >= rows.count || title != rows[index] {
+            let position = UINT(first + index)
+            _ = Self.escaped(title).withCString(encodedAs: UTF16.self) { words in
+                index < rows.count ? ModifyMenuW(menu, position, Self.byPosition | Self.grayedItem, 0, words)
+                    : InsertMenuW(menu, position, Self.byPosition | Self.grayedItem, 0, words)
+            }
+        }
+        for _ in 0..<max(0, rows.count - checked.count) {
+            _ = DeleteMenu(menu, UINT(first + checked.count), Self.byPosition)
+        }
+        openUsage?.rows = checked
+        log.write("tray: checked usage shown in the open menu")
     }
 
     private func append(_ entries: [WindowsTrayMenu.Entry], to menu: HMENU, next: inout UINT) {
@@ -284,7 +394,7 @@ final class WindowsTrayIcon {
                 case .openApp: id = Self.openCommand
                 case .newTask: id = Self.newTaskCommand
                 case .quit: id = Self.quitCommand
-                case .openTask, .openRemoteTask, .letScreenLock:
+                case .openTask, .openRemoteTask, .letScreenLock, .installUpdate:
                     id = next
                     next += 1
                     commands[id] = command
@@ -302,10 +412,10 @@ final class WindowsTrayIcon {
 
     @discardableResult
     private static func append(_ title: String, to menu: HMENU, flags: UINT, id: UINT_PTR) -> Bool {
-        title.replacingOccurrences(of: "&", with: "&&").withCString(encodedAs: UTF16.self) { words in
-            AppendMenuW(menu, flags, id, words)
-        }
+        escaped(title).withCString(encodedAs: UTF16.self) { AppendMenuW(menu, flags, id, $0) }
     }
+
+    private static func escaped(_ title: String) -> String { title.replacingOccurrences(of: "&", with: "&&") }
 
     private static func notifyData(_ window: HWND) -> NOTIFYICONDATAW {
         var data = NOTIFYICONDATAW()
@@ -324,14 +434,8 @@ final class WindowsTrayIcon {
         }
     }
 
-    private static var taskbarDPI: UINT {
-        let previous = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT(bitPattern: -4))
-        defer { if let previous { _ = SetThreadDpiAwarenessContext(previous) } }
-        return GetDpiForSystem()
-    }
-
     private static func loadIcon() -> (HICON?, Bool) {
-        let size = Int32(GetSystemMetricsForDpi(SM_CXSMICON, taskbarDPI))
+        let size = Int32(GetSystemMetricsForDpi(SM_CXSMICON, GetDpiForSystem()))
         let executable = Bundle.main.executableURL
         let files = [executable, executable?.deletingLastPathComponent().appendingPathComponent("Yardlet.ico")]
         let light = WindowsTrayMark.taskbarIsLight
@@ -353,40 +457,104 @@ final class WindowsTrayIcon {
 
 @MainActor
 final class WindowsCloseToTray {
-    fileprivate static var current: WindowsCloseToTray?
-    private static let windowProcedureIndex: Int32 = -4
+    enum Answer { case close, hide, keep }
 
-    private let window: HWND
+    fileprivate static var all: [WindowsCloseToTray] = []
+    private static let windowProcedureIndex: Int32 = -4
+    private static let allowMessage: DWORD = 1
+    private static let taskbarButtonCreated = "TaskbarButtonCreated".withCString(encodedAs: UTF16.self) {
+        RegisterWindowMessageW($0)
+    }
+
+    fileprivate let window: HWND
     fileprivate private(set) var original: LONG_PTR = 0
     private var sessionEnding = false
-    private let keepsRunning: @MainActor () -> Bool
+    private let answer: @MainActor () -> Answer
     private let onHide: @MainActor () -> Void
+    private let onSeen: @MainActor (Bool) -> Void
+    private var isSeen = true
     private let onSessionEnd: @MainActor () -> Void
     private let onSleep: @MainActor (Bool) -> Void
     private let onPowerChange: @MainActor () -> Void
+    private let onColorsChange: @MainActor () -> Void
+    private let onTaskbarButton: @MainActor () -> Void
+    private var sleepNews: HPOWERNOTIFY?
 
-    init(window: HWND, keepsRunning: @escaping @MainActor () -> Bool, onHide: @escaping @MainActor () -> Void,
-         onSessionEnd: @escaping @MainActor () -> Void, onSleep: @escaping @MainActor (Bool) -> Void = { _ in },
-         onPowerChange: @escaping @MainActor () -> Void = {}) {
+    init(window: HWND, answer: @escaping @MainActor () -> Answer, onHide: @escaping @MainActor () -> Void,
+         onSeen: @escaping @MainActor (Bool) -> Void = { _ in }, onSessionEnd: @escaping @MainActor () -> Void,
+         onSleep: @escaping @MainActor (Bool) -> Void = { _ in },
+         onPowerChange: @escaping @MainActor () -> Void = {},
+         onColorsChange: @escaping @MainActor () -> Void = {},
+         onTaskbarButton: @escaping @MainActor () -> Void = {}) {
         self.window = window
-        self.keepsRunning = keepsRunning
+        self.answer = answer
         self.onHide = onHide
+        self.onSeen = onSeen
         self.onSessionEnd = onSessionEnd
         self.onSleep = onSleep
         self.onPowerChange = onPowerChange
-        Self.current = self
+        self.onColorsChange = onColorsChange
+        self.onTaskbarButton = onTaskbarButton
+        Self.all.append(self)
         let replacement: WNDPROC = mainWindowProcedure
         let previous = SetWindowLongPtrW(window, Self.windowProcedureIndex, unsafeBitCast(replacement, to: LONG_PTR.self))
         original = previous
+        _ = ChangeWindowMessageFilterEx(window, Self.taskbarButtonCreated, Self.allowMessage, nil)
+        sleepNews = RegisterSuspendResumeNotification(UnsafeMutableRawPointer(window), DWORD(DEVICE_NOTIFY_WINDOW_HANDLE))
+        noteSeen()
+    }
+
+    private func noteSeen() {
+        let seen = IsWindowVisible(window) && !IsIconic(window)
+        guard seen != isSeen else { return }
+        isSeen = seen
+        QAEventLog.shared.write("window: \(seen ? "seen" : "not seen")")
+        onSeen(seen)
     }
 
     fileprivate func handle(_ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT? {
+        if Self.all.first === self { handleForApp(message, wParam) }
+        if message == Self.taskbarButtonCreated, message != 0 { onTaskbarButton() }
         switch message {
         case UINT(WM_QUERYENDSESSION):
             sessionEnding = true
         case UINT(WM_ENDSESSION):
             sessionEnding = wParam != 0
-            if sessionEnding { onSessionEnd() }
+        case UINT(WM_WINDOWPOSCHANGED):
+            noteSeen()
+        case UINT(WM_NCDESTROY):
+            if let sleepNews { UnregisterSuspendResumeNotification(sleepNews) }
+            sleepNews = nil
+            _ = SetWindowLongPtrW(window, Self.windowProcedureIndex, original)
+            Self.all.removeAll { $0 === self }
+        case UINT(WM_CLOSE) where !sessionEnding:
+            return close()
+        default:
+            break
+        }
+        return nil
+    }
+
+    static func askToClose(_ window: UInt64) {
+        _ = PostMessageW(HWND(bitPattern: UInt(window)), UINT(WM_CLOSE), 0, 0)
+    }
+
+    private func close() -> LRESULT? {
+        switch answer() {
+        case .close: return nil
+        case .keep: return 0
+        case .hide:
+            _ = ShowWindow(window, SW_HIDE)
+            QAEventLog.shared.write("window: hidden to tray")
+            onHide()
+            return 0
+        }
+    }
+
+    private func handleForApp(_ message: UINT, _ wParam: WPARAM) {
+        switch message {
+        case UINT(WM_ENDSESSION) where wParam != 0:
+            onSessionEnd()
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMSUSPEND):
             QAEventLog.shared.write("power: suspend")
             onSleep(true)
@@ -395,18 +563,15 @@ final class WindowsCloseToTray {
             onSleep(false)
         case UINT(WM_POWERBROADCAST) where wParam == WPARAM(PBT_APMPOWERSTATUSCHANGE):
             onPowerChange()
-        case UINT(WM_NCDESTROY):
-            _ = SetWindowLongPtrW(window, Self.windowProcedureIndex, original)
-            if Self.current === self { Self.current = nil }
-        case UINT(WM_CLOSE) where !sessionEnding && keepsRunning():
-            _ = ShowWindow(window, SW_HIDE)
-            QAEventLog.shared.write("window: hidden to tray")
-            onHide()
-            return 0
+        case UINT(WM_SYSCOLORCHANGE), UINT(WM_THEMECHANGED):
+            onColorsChange()
+        case UINT(WM_TIMECHANGE), UINT(WM_SETTINGCHANGE):
+            for note in [WindowsTimeZone.adoptIfChanged(), WindowsLocale.adoptIfChanged()].compactMap(\.self) {
+                QAEventLog.shared.write(note)
+            }
         default:
             break
         }
-        return nil
     }
 }
 
@@ -416,8 +581,9 @@ private func trayWindowProcedure(_ window: HWND?, _ message: UINT, _ wParam: WPA
 }
 
 private func mainWindowProcedure(_ window: HWND?, _ message: UINT, _ wParam: WPARAM, _ lParam: LPARAM) -> LRESULT {
+    let handle = UInt(bitPattern: window)
     let (handled, original): (LRESULT?, LONG_PTR) = MainActor.assumeIsolated {
-        guard let close = WindowsCloseToTray.current else { return (nil, 0) }
+        guard let close = WindowsCloseToTray.all.first(where: { UInt(bitPattern: $0.window) == handle }) else { return (nil, 0) }
         return (close.handle(message, wParam, lParam), close.original)
     }
     if let handled { return handled }

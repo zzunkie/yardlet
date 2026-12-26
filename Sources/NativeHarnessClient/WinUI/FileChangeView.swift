@@ -5,15 +5,18 @@ import WinUI
 @MainActor
 enum FileChangeView {
     static let visibleLineLimit = 14
-    private static let lineHeight: Double = 18
+    private static var lineHeight: Double { CodeFont.shared.size(18).rounded() }
 
-    static func diffBox(_ row: CodexFileChangeCardProjection.Row, title: String) -> UIElement {
+    static func diffBox(_ row: CodexFileChangeCardProjection.Row, title: String, handoff: CodexChangeHandoff? = nil,
+                        links: ConversationLinks = ConversationLinks()) -> UIElement {
+        var changes: (@MainActor () -> Void)?
+        if let open = links.openChanges { changes = { open(row.displayPath) } }
         var content: [UIElement] = []
         switch row.preview {
         case .missing:
             break
         case .tooLarge:
-            content.append(notice(L10n.string("Diff too large to preview")))
+            content.append(notice(L10n.string("Diff too large to preview"), openChanges: changes))
         case .available:
             let preview = row.previewLines
             if preview.lines.isEmpty {
@@ -22,21 +25,21 @@ enum FileChangeView {
                 content.append(lines(preview.lines))
                 if preview.hiddenLineCount > 0 {
                     content.append(rule())
-                    content.append(notice(L10n.format("%lld more lines", Int64(preview.hiddenLineCount))))
+                    content.append(notice(L10n.format("%lld more lines", Int64(preview.hiddenLineCount)), openChanges: changes))
                 }
             }
         }
         var summary: [UIElement] = []
         if let lineCounts = row.lineCounts { summary.append(counts(lineCounts, size: ConversationStyle.captionSize)) }
-        return box(title: title, summary: summary, content: content)
+        return box(title: title, link: row.location(handoff), links: links, summary: summary, content: content)
     }
 
-    static func box(title: String, summary: [UIElement], content: [UIElement]) -> UIElement {
-        let name = ConversationStyle.text(title, size: ConversationStyle.captionSize, wraps: false)
-        name.textTrimming = .characterEllipsis
+    static func box(title: String, link: URL? = nil, links: ConversationLinks = ConversationLinks(), summary: [UIElement],
+                    content: [UIElement]) -> UIElement {
+        let name = links.text(title, to: link, size: ConversationStyle.captionSize)
         name.verticalAlignment = .center
         try? ToolTipService.setToolTip(name, title)
-        let header = ConversationStyle.row([name] + summary, spacing: 8)
+        let header = ConversationWorkLines.wordsRow([(name, true)] + summary.map { ($0, false) })
         header.margin = Thickness(left: 10, top: 5, right: 10, bottom: 5)
         let stack = StackPanel()
         stack.children.append(header)
@@ -65,7 +68,7 @@ enum FileChangeView {
 
     static func lines(_ lines: [CodexFileChangeCardProjection.Preview.Line]) -> UIElement {
         let largest = lines.compactMap(\.number).max()
-        let gutter = largest.map { Double(max(String($0).count, 2)) * 7.5 + 10 } ?? 6
+        let gutter = largest.map { Double(max(String($0).count, 2)) * CodeFont.shared.size(7.5) + 10 } ?? 6
         let stack = StackPanel()
         for line in lines { stack.children.append(lineView(line, gutter: gutter)) }
         let scroller = ScrollViewer()
@@ -139,10 +142,25 @@ enum FileChangeView {
         return block
     }
 
-    private static func notice(_ text: String) -> UIElement {
+    private static func notice(_ text: String, openChanges: (@MainActor () -> Void)? = nil) -> UIElement {
         let block = ConversationStyle.text(text, size: ConversationStyle.captionSize, tone: .secondary)
-        block.margin = Thickness(left: 10, top: 8, right: 10, bottom: 8)
-        return block
+        let margin = Thickness(left: 10, top: 8, right: 10, bottom: 8)
+        guard let openChanges else {
+            block.margin = margin
+            return block
+        }
+        let words = ConversationStyle.text(L10n.string("Open in Changes"), size: ConversationStyle.captionSize,
+                                           selectable: false, wraps: false)
+        words.foreground = WindowsTheme.accentText.brush
+        let open = HyperlinkButton()
+        open.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        open.content = words
+        try? AutomationProperties.setName(open, L10n.string("Open in Changes"))
+        open.click.addHandler { _, _ in openChanges() }
+        block.verticalAlignment = .center
+        let row = ConversationStyle.row([block, open], shortening: 0, spacing: 8)
+        row.margin = margin
+        return row
     }
 
     private static func rule() -> Border {

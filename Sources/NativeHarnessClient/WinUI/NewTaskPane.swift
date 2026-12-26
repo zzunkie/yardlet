@@ -11,13 +11,25 @@ final class NewTaskPane {
     var onStarted: (() -> Void)?
     var onOpenTask: ((SessionRecord.ID) -> Void)?
     var onOpenSchedule: ((UUID) -> Void)?
-    var onImportConversation: (() -> Void)?
+    var onOpenEvent: ((CalendarEvent) -> Void)?
+    var onImportConversation: (() -> Void)? {
+        get { recent.onImportConversation }
+        set { recent.onImportConversation = newValue }
+    }
+    var onImportFromOtherApps: (() -> Void)? {
+        get { recent.onImportFromOtherApps }
+        set { recent.onImportFromOtherApps = newValue }
+    }
     var onOpenUsage: (() -> Void)?
+    var onManageAccounts: ((_ harness: HarnessKind, _ adding: Bool) -> Void)?
+    var onManageHarnesses: (() -> Void)?
+    var takesWorkspace: @MainActor () -> Bool = { false }
     var reply: NewTaskHomeReplyPane? {
         didSet { attachReply() }
     }
 
     private let model: AppModel
+    private let splits: SplitStore
     private let log: QAEventLog
     private let signIn: HarnessSignIn
     private let windowHandle: () -> UInt64
@@ -26,38 +38,64 @@ final class NewTaskPane {
     private var readCommands: (place: CommandPlace, source: ComposerCommandList.Source)?
     private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
     private let chips = ComposerOptionChips()
+    private var accountPicker: NewTaskAccountPicker?
     private let attachments: ComposerAttachments
-    private let recent = StackPanel()
+    private let recent = NewTaskRecentTasks()
     private let home: NewTaskHomeFrame
     private var bottom: StackPanel { home.bottom }
     private let hero = StackPanel()
-    private let heroTitle = NewTaskTitle()
+    let heroTitle = NewTaskTitle()
     private let sendButton = ComposerParts.sendButton(name: L10n.string("Start task"))
     private let starting = ProgressRing()
-    private let guidance = TextBlock()
+    private let failure = NewTaskFailure()
+    private let guidance = NewTaskGuidance()
+    private let accountLine = ComposerParts.label("", size: 12, weight: 400)
+    private var startingAccount: AccountAssignment?
     private let signInRow: SignInRow
     private var harnesses: [HarnessKind] = []
     private var lookedForRuntimes = false
     private var textInDraft: String?
+    private let typing = DraftTyping()
     private var settingsGeneration = 0
     private var followGeneration = 0
-    private var isInRepository = false
-    private var repositoryFolder: URL?
+    private var textReads = 0
+    private let pace = RedrawPace()
+    private var missedChange = false
+    private var repository: (folder: URL?, contains: Bool) = (nil, false)
     private var shownRecent: [String]?
     private var shownRecentRows: Bool?
     private var ticking: Task<Void, Never>?
     private var folderGit: (folder: URL?, state: NewTaskFolderGitState) = (nil, .none)
     private var conditions: [NewTaskHomeNotice] = []
     private var usageCheckedAt = Date.distantPast
+    private let calendarViewer = UUID()
+    private var readDay: DateInterval?
+    var isInTray = false {
+        didSet {
+            guard isInTray != oldValue, ticking != nil else { return }
+            if isInTray { readToday(nil) } else { follow() }
+        }
+    }
+    var isUnseen = false {
+        didSet {
+            if !isUnseen, missedChange, ticking != nil { follow() }
+        }
+    }
     private var replyTaskID: SessionRecord.ID?
     private var answeredTaskID: SessionRecord.ID?
     private var shownTitle: [String]?
     private var shownControls: Controls?
+    private var usable = (canStart: true, needsSignIn: false)
 
     private struct CommandPlace: Equatable {
         var folder: URL
         var runtime: URL
         var connection: ProviderConnection?
+    }
+
+    private struct Folders: Equatable {
+        var all: [URL]
+        var chosen: URL
     }
 
     private struct Controls: Equatable {
@@ -67,19 +105,24 @@ final class NewTaskPane {
         var accounts: [String]
         var account: String?
         var needsSignIn: Bool
+        var canStart: Bool
         var isCreating: Bool
         var failure: String?
         var notice: String?
         var limit: PlanLimit?
         var hasRuntime: Bool
         var send: ComposerSendKeys.Choice
+        var folders: Folders?
+        var worktree: Bool?
+        var accountLine: String?
     }
 
-    init(model: AppModel, log: QAEventLog, signIn: HarnessSignIn, windowHandle: @escaping () -> UInt64) {
+    init(model: AppModel, splits: SplitStore, log: QAEventLog, signIn: HarnessSignIn, windowHandle: @escaping () -> UInt64) {
         self.model = model
+        self.splits = splits
         self.log = log
         self.signIn = signIn
-        signInRow = SignInRow(signIn: signIn, inline: true)
+        signInRow = SignInRow(signIn: signIn)
         self.windowHandle = windowHandle
         attachments = ComposerAttachments(log: log)
         home = NewTaskHomeFrame(pullRequests: model.pullRequests, log: log)
@@ -101,11 +144,16 @@ final class NewTaskPane {
     }
 
     private func make() {
-        recent.spacing = 2
-        home.projects.children.insertAt(1, recent)
+        home.projects.children.insertAt(1, recent.view)
         home.onAction = { [weak self] action in self?.perform(action) }
         home.onRedraw = { [weak self] in self?.redrawLists() }
         view.children.append(home.view)
+        WindowsTheme.followColors(self) { [weak self] in
+            Task { @MainActor in
+                guard let self, self.ticking != nil else { return }
+                self.redrawLists()
+            }
+        }
 
         hero.children.append(heroTitle.view)
         let composer = card.view
@@ -121,6 +169,7 @@ final class NewTaskPane {
         let field = card.field
         let lists: @MainActor (ComposerListKey) -> Bool = { [weak self] key in
             guard let self else { return false }
+            self.textChanged()
             return self.commandList.take(key) || self.mentionList.take(key)
         }
         ComposerKeys.prepare(field, list: lists, send: { [weak self] in self?.startTask() })
@@ -130,7 +179,7 @@ final class NewTaskPane {
         card.suggestions.children.append(mentionList.view)
         commandList.choose = { [weak self] command in
             guard let self else { return }
-            self.log.write("command: \(command.name)")
+            self.log.write("command: \(QAEventLog.masked(command.name))")
             self.write(ComposerCommands.inserting(command, in: self.card.field.text))
         }
         attachments.canStartCommand = { [weak self] in
@@ -147,23 +196,28 @@ final class NewTaskPane {
             return ComposerMentionList.Source(draft: self.draft, roots: self.mentionRoots)
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
+        typing.keep = { [weak self] in self?.keepTyped() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
+        attachments.takeDrops(on: card)
         card.attachments.child = attachments.chipRow
         attachments.windowHandle = windowHandle
         attachments.target = { [weak self] in
             guard let self, let options = self.optionsNow() else { return nil }
             return (self.draft, options.input)
         }
-        guidance.textWrapping = .wrap
-        guidance.fontSize = 12
-        guidance.foreground = WindowsTheme.secondaryText.brush
-        guidance.margin = Thickness(left: 0, top: 0, right: 0, bottom: 10)
-        guidance.visibility = .collapsed
-        card.extras.children.append(guidance)
+        card.leading.spacing = NewTaskParts.chipSpacing
+        card.extras.children.append(failure.view)
+        guidance.onManageHarnesses = { [weak self] in self?.onManageHarnesses?() }
+        card.extras.children.append(guidance.view)
+        card.extras.sizeChanged.addHandler { [weak self] _, args in
+            if let width = args?.newSize.width { self?.guidance.fit(width: Double(width)) }
+        }
         signInRow.place(in: card.extras)
         signInRow.view.margin = Thickness(left: 0, top: 0, right: 0, bottom: 12)
+        accountLine.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
+        accountLine.visibility = .collapsed
+        card.extras.children.append(accountLine)
 
-        starting.isActive = true
         starting.minWidth = 0
         starting.minHeight = 0
         starting.width = 14
@@ -171,7 +225,7 @@ final class NewTaskPane {
         starting.verticalAlignment = .center
         starting.visibility = .collapsed
         try? ToolTipService.setToolTip(sendButton, L10n.string("Start task"))
-        sendButton.click.addHandler { [weak self] _, _ in self?.startTask() }
+        sendButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.startTask() } }
 
         chips.redraw = { [weak self] in self?.showControls() }
         chips.host = { [weak self] in self?.card.view }
@@ -183,11 +237,15 @@ final class NewTaskPane {
         chips.openModelMenu()
     }
 
+    func emphasize(_ emphasis: ComposerCard.Emphasis) { card.emphasis = emphasis }
+
     func focus() {
+        try? view.updateLayout()
         _ = try? card.field.focus(.programmatic)
     }
 
     func show() {
+        keepTyped()
         let descriptors = model.runtimeSelections.newTaskDescriptors
         harnesses = descriptors.map(\.id)
         let projects = visibleProjects
@@ -195,9 +253,9 @@ final class NewTaskPane {
         draft.dropUnavailableProject(visible: projects)
         if let harness = draft.harness, !harnesses.contains(harness) { draft.harness = harnesses.first }
         log.write("new task harnesses: \(descriptors.map(\.displayName).joined(separator: ", "))")
-        if card.field.text != draft.text {
+        if card.text != draft.text {
             textInDraft = draft.text
-            card.field.text = draft.text
+            card.put(draft.text)
         }
         shownRecent = nil
         shownRecentRows = nil
@@ -205,6 +263,7 @@ final class NewTaskPane {
         shownControls = nil
         home.reset()
         folderGit = (nil, .none)
+        followText()
         follow()
         tick()
         readConditions()
@@ -219,11 +278,21 @@ final class NewTaskPane {
     }
 
     func hide() {
+        keepTyped()
         followGeneration += 1
+        textReads += 1
+        missedChange = false
         ticking?.cancel()
         ticking = nil
         home.hide()
+        readToday(nil)
         if replyTaskID != nil { placeReply(nil) }
+    }
+
+    private func readToday(_ day: DateInterval?) {
+        guard day != readDay else { return }
+        readDay = day
+        if let day { model.calendar.show(day, for: calendarViewer) } else { model.calendar.stopShowing(for: calendarViewer) }
     }
 
     private func tick() {
@@ -269,25 +338,62 @@ final class NewTaskPane {
     }
 
     private func redrawLists() {
-        follow()
+        if isUnseen { missedChange = true } else { follow() }
     }
 
-    private func follow() {
-        followGeneration += 1
-        let current = followGeneration
-        let (recent, heading, controls, text, carried, (reading, sessions)) = withObservationTracking {
-            (recentShown(), titleShown(), controlsShown(), draft.text, draft.attachments, homeShown())
-        } onChange: { [weak self] in
+    private func followText() {
+        textReads += 1
+        let current = textReads
+        let text = withObservationTracking { draft.text } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self, self.followGeneration == current else { return }
-                self.follow()
+                guard let self, self.textReads == current else { return }
+                self.followText()
             }
         }
         if text != textInDraft {
             textInDraft = text
-            if card.field.text != text { card.field.text = text }
+            if card.text != text { card.put(text) }
+        }
+        showSendable()
+    }
+
+    private func follow() {
+        missedChange = false
+        pace.draw { drawFollowed() }
+    }
+
+    private func followSoon(_ generation: Int) {
+        guard followGeneration == generation else { return }
+        guard !isUnseen else { return missedChange = true }
+        pace.drawSoon { [weak self] in
+            guard let self, self.followGeneration == generation else { return }
+            self.redrawLists()
+        }
+    }
+
+    private func takeInstalledHarnesses() {
+        let installed = model.runtimeSelections.newTaskDescriptors.map(\.id)
+        let missing = [chosenHarness].compactMap(\.self).filter { !installed.contains($0) }
+        guard installed + missing != harnesses else { return }
+        harnesses = installed + missing
+        log.write("new task harnesses now: \(harnesses.map(\.displayName).joined(separator: ", "))")
+        guard chosenHarness == nil else { return }
+        draft.harness = harnesses.first
+        refreshSettings()
+    }
+
+    private func drawFollowed() {
+        takeInstalledHarnesses()
+        followGeneration += 1
+        let current = followGeneration
+        let (recent, heading, controls, carried, (reading, sessions, day)) = withObservationTracking {
+            _ = model.runtimeSelections.newTaskDescriptors
+            return (recentShown(), titleShown(), controlsShown(), draft.attachments, homeShown())
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followSoon(current) }
         }
         home.show(reading)
+        readToday(isInTray ? nil : day)
         readFolderGit(draft.startsChat ? nil : draft.workspaceURL)
         if let id = replyTaskID, !sessions.contains(where: { $0.id == id }) {
             Task { @MainActor [weak self] in self?.showReply(nil, markingRead: false) }
@@ -296,15 +402,22 @@ final class NewTaskPane {
         if recent != shownRecent || showsRecent != shownRecentRows {
             shownRecent = recent
             shownRecentRows = showsRecent
-            showRecent(withRows: showsRecent)
+            showRecent(showsRecent)
         }
         if heading != shownTitle {
             shownTitle = heading
             showTitle()
         }
+        noteUsable(controls)
         if controls != shownControls { showControls() }
         attachments.redraw(carried)
         showSendable()
+    }
+
+    private func noteUsable(_ controls: Controls) {
+        let needed = usable.needsSignIn
+        usable = (controls.canStart, controls.needsSignIn)
+        if needed, !controls.needsSignIn { draft.clearFailure() }
     }
 
     private func recentShown() -> [String] {
@@ -314,7 +427,7 @@ final class NewTaskPane {
         }
     }
 
-    private func homeShown() -> (NewTaskHomeFrame.Reading, [SessionRecord]) {
+    private func homeShown() -> (NewTaskHomeFrame.Reading, [SessionRecord], DateInterval?) {
         let model = model
         var activity = model.newTaskHomeActivity()
         activity.notices = {
@@ -326,21 +439,31 @@ final class NewTaskPane {
         let folder = draft.startsChat ? nil : draft.workspaceURL
         let place = NewTaskHomeFrame.Place(
             folder: folder, git: folder == folderGit.folder ? folderGit.state : .none,
-            projectID: draft.startsChat ? nil : selectedProjectID, startsChat: draft.startsChat)
+            projectID: draft.startsChat ? nil : selectedProjectID, startsChat: draft.startsChat,
+            isInRepository: worktreeChoice != nil, startsInNewWorktree: worktreeChoice == true)
+        let mail = model.mailbox.isEnabled ? DeskProjection.unreadMail(model.mailbox.threads) : []
+        let day = model.calendar.isEnabled ? DeskProjection.today(of: activity.now) : nil
+        let calendar = day.map { day in
+            DeskCalendar(events: model.calendar.events(in: day), colors: CalendarParts.colors(of: model.calendar),
+                         accent: CalendarParts.color(nil), isDark: view.actualTheme == .dark)
+        }
         let reading = home.read(activity, hasProjects: !visibleProjects.isEmpty, place: place, replyTaskID: replyTaskID,
-                                conditions: conditions)
-        return (reading, activity.sessions)
+                                conditions: conditions, mail: mail, calendar: calendar)
+        return (reading, activity.sessions, reading.desk == nil ? nil : day)
     }
 
-    private var selectedProjectID: UUID? {
+    private var selectedProject: Project? {
         let projects = visibleProjects
-        return (draft.projectID.flatMap { id in projects.first { $0.id == id } }
-            ?? draft.workspaceURL.flatMap { folder in projects.first { $0.contains(root: folder) } })?.id
+        return draft.projectID.flatMap { id in projects.first { $0.id == id } }
+            ?? draft.workspaceURL.flatMap { folder in projects.first { $0.contains(root: folder) } }
     }
+
+    private var selectedProjectID: UUID? { selectedProject?.id }
 
     private func titleShown() -> [String] {
         [draft.startsChat ? "chat" : "", draft.workspaceURL?.path ?? "", draft.projectID?.uuidString ?? "",
-         draft.parentTask?.id.uuidString ?? "", draft.parentTask?.title ?? ""]
+         draft.parentTask?.id.uuidString ?? "", draft.parentTask?.title ?? "",
+         isInRepository(draft.startsChat ? nil : draft.workspaceURL) ? "repository" : ""]
             + visibleProjects.map { "\($0.id) \($0.name)" }
     }
 
@@ -348,39 +471,56 @@ final class NewTaskPane {
         let harness = chosenHarness
         let connections = model.connections
         let choices = harness.map { connections.choices(for: [$0]) } ?? []
+        let project = draft.startsChat ? nil : selectedProject
         return Controls(harnesses: harnesses, harness: harness, options: optionsNow(),
                         accounts: choices.map { "\($0.title) \($0.canSelect)" },
                         account: harness.flatMap { connections.selection[$0] },
-                        needsSignIn: harness.map { signIn.needsSignIn($0) } ?? false,
+                        needsSignIn: harness.map { harness in
+                            runtimeURL != nil && !connections.startsNewTasksAutomatically(for: harness)
+                                && signIn.needsSignIn(harness)
+                        } ?? false,
+                        canStart: harness.map { connections.canStartNewTask(on: $0) } ?? true,
                         isCreating: draft.isCreating, failure: draft.creationFailed ? draft.creationError ?? "" : nil,
                         notice: draft.notice, limit: draft.planLimit(in: connections), hasRuntime: runtimeURL != nil,
-                        send: ComposerSendKeys.shared.choice)
+                        send: ComposerSendKeys.shared.choice, folders: folders(of: project),
+                        worktree: worktreeChoice(in: project), accountLine: automaticAccountLine)
     }
 
-    private func showRecent(withRows: Bool) {
-        recent.children.clear()
-        let header = Grid()
-        let wide = ColumnDefinition()
-        wide.width = GridLength(value: 1, gridUnitType: .star)
-        header.columnDefinitions.append(wide)
-        let links = ColumnDefinition()
-        links.width = GridLength(value: 0, gridUnitType: .auto)
-        header.columnDefinitions.append(links)
-        header.margin = Thickness(left: 10, top: 0, right: 0, bottom: 6)
-        if withRows { header.children.append(ComposerParts.label(L10n.string("Recent tasks"), size: 12, weight: 600)) }
-        let link = ComposerParts.control(title: L10n.string("Import conversation…"), name: L10n.string("Import conversation"))
-        try? ToolTipService.setToolTip(link, L10n.string("Continue a conversation started in another app or CLI."))
-        link.click.addHandler { [weak self] _, _ in self?.onImportConversation?() }
-        try? Grid.setColumn(link, 1)
-        header.children.append(link)
-        recent.children.append(header)
-        guard withRows else { return }
-        for session in model.store.listedSessions.prefix(6) {
-            let id = session.id
-            recent.children.append(NewTaskParts.recentRow(session, place: model.projects.displayName(for: session)) {
-                [weak self] in self?.onOpenTask?(id)
-            })
+    private func isInRepository(_ folder: URL?) -> Bool {
+        if let folder, !DiskLook.isQuick(folder) { return RememberedFolders.shared.isInRepository(folder) }
+        if folder != repository.folder {
+            repository = (folder, folder.map { GitWorktreeOriginResolver.isInRepository($0) } ?? false)
         }
+        return repository.contains
+    }
+
+    private var worktreeChoice: Bool? { worktreeChoice(in: draft.startsChat ? nil : selectedProject) }
+
+    private func worktreeChoice(in project: Project?) -> Bool? {
+        guard let project, isInRepository(draft.workspaceURL) else { return nil }
+        return draft.startsInNewWorktree(projectID: project.id)
+    }
+
+    private func folders(of project: Project?) -> Folders? {
+        guard let project, project.hasMultipleRoots else { return nil }
+        return Folders(all: project.roots, chosen: draft.workspaceURL ?? project.primaryRoot)
+    }
+
+    private func start(in folder: URL) {
+        log.write("new task folder: chosen")
+        draft.workspaceURL = folder
+        refreshSettings()
+    }
+
+    private func startInNewWorktree(_ chosen: Bool) {
+        guard let project = selectedProjectID else { return }
+        log.write("new task worktree: \(chosen ? "new" : "local")")
+        draft.setStartsInNewWorktree(chosen, projectID: project)
+    }
+
+    private func showRecent(_ isShown: Bool) {
+        let sessions = isShown ? Array(model.store.listedSessions.prefix(6)) : nil
+        recent.show(sessions, place: { [model] in model.projects.displayName(for: $0) }) { [weak self] in self?.onOpenTask?($0) }
     }
 
     private func perform(_ action: NewTaskHomeAction) {
@@ -389,13 +529,13 @@ final class NewTaskPane {
             if replyTaskID == id { showReply(nil, markingRead: false) }
             onOpenTask?(id)
         case let .reply(id):
-            guard let reply else { return perform(.openTask(id)) }
+            guard let reply, splits.activeSplit?.pane(hosting: id) == nil else { return perform(.openTask(id)) }
             if replyTaskID == id { reply.focus() } else { showReply(id) }
         case let .chooseProject(id):
             if replyTaskID != nil { showReply(nil) }
             guard let project = visibleProjects.first(where: { $0.id == id }) else { return }
             draft.choose(project)
-            log.write("new task place: \(project.name)")
+            log.write("new task place: \(QAEventLog.masked(project.name))")
             refreshSettings()
             _ = try? card.field.focus(.programmatic)
         case .chooseChat:
@@ -409,15 +549,16 @@ final class NewTaskPane {
             _ = try? card.field.focus(.programmatic)
         case let .openSchedule(id):
             onOpenSchedule?(id)
-        case .useNewWorktree, .openEvent:
-            break
+        case .useNewWorktree:
+            startInNewWorktree(true)
+        case let .openEvent(event):
+            onOpenEvent?(event)
         }
     }
 
     private func attachReply() {
         guard let reply else { return }
         reply.view.visibility = .collapsed
-        reply.windowHandle = windowHandle
         reply.onOpen = { [weak self] id in self?.perform(.openTask(id)) }
         reply.onClose = { [weak self] in self?.showReply(nil) }
         reply.onReplied = { [weak self] in self?.replied() }
@@ -464,24 +605,27 @@ final class NewTaskPane {
     }
 
     private func showTitle() {
-        let folder = draft.startsChat ? nil : draft.workspaceURL
-        if folder != repositoryFolder {
-            repositoryFolder = folder
-            isInRepository = folder.map { GitWorktreeOriginResolver.isInRepository($0) } ?? false
-        }
         let kind = NewTaskHeroTitleKind(startsChat: draft.startsChat, workspaceURL: draft.workspaceURL,
-                                        isInRepository: isInRepository,
+                                        isInRepository: isInRepository(draft.startsChat ? nil : draft.workspaceURL),
                                         projectName: { [model] in model.projects.displayName(for: $0) })
         let chip: (title: String, glyph: String)? = draft.workspaceURL != nil ? nil
             : draft.startsChat ? (L10n.string("Chat (no project)"), "\u{E8BD}")
             : (L10n.string("Choose project"), ComposerParts.Glyph.folder)
-        heroTitle.show(kind, chip: chip) { [weak self] in self?.destinationMenu() ?? MenuFlyout() }
+        heroTitle.show(kind, chip: chip, clear: { [weak self] in self?.startChat() }) { [weak self] in
+            self?.destinationMenu() ?? MenuFlyout()
+        }
         heroTitle.showParent(draft.parentTask?.title) { [weak self] in self?.draft.parentTask = nil }
         fitTitle()
     }
 
     private func fitTitle() {
         heroTitle.fit(width: home.composerWidth)
+    }
+
+    private func startChat() {
+        draft.chooseChat()
+        log.write("new task place: chat")
+        refreshSettings()
     }
 
     private func destinationMenu() -> MenuFlyout {
@@ -492,12 +636,7 @@ final class NewTaskPane {
         let chat = ToggleMenuFlyoutItem()
         chat.text = L10n.string("Chat (no project)")
         chat.isChecked = draft.startsChat
-        chat.click.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.draft.chooseChat()
-            self.log.write("new task place: chat")
-            self.refreshSettings()
-        }
+        chat.click.addHandler { [weak self] _, _ in self?.startChat() }
         menu.items.append(chat)
         let projects = visibleProjects
         if !projects.isEmpty {
@@ -512,7 +651,7 @@ final class NewTaskPane {
                 item.click.addHandler { [weak self] _, _ in
                     guard let self else { return }
                     self.draft.choose(project)
-                    self.log.write("new task place: \(project.name)")
+                    self.log.write("new task place: \(QAEventLog.masked(project.name))")
                     self.refreshSettings()
                 }
                 menu.items.append(item)
@@ -527,7 +666,7 @@ final class NewTaskPane {
         draft.parentTask = nil
         draft.workspaceURL = folder
         draft.projectID = visibleProjects.first { $0.contains(root: folder) }?.id
-        log.write("new task place: \(folder.lastPathComponent)")
+        log.write("new task place: \(QAEventLog.masked(folder.lastPathComponent))")
         refreshSettings()
     }
 
@@ -541,7 +680,11 @@ final class NewTaskPane {
     }
 
     private func showControls() {
-        shownControls = controlsShown()
+        guard !chips.holdsForMenu() else { return }
+        let controls = controlsShown()
+        shownControls = controls
+        let keepsFocus = accountPicker?.keepsFocus == true
+        let held = card.heldControl
         let harness = chosenHarness
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: harness?.displayName)
         ComposerKeys.tell(card.field, sending: "Press %@ to start the task", with: ComposerSendKeys.shared.choice.keys)
@@ -549,15 +692,29 @@ final class NewTaskPane {
         card.leading.children.clear()
         attachments.show(policy: options?.input)
         card.leading.children.append(attachments.plusButton)
-        card.leading.children.append(harnessControl())
-        if let harness { card.leading.children.append(accountControl(harness)) }
+        if let folders = controls.folders {
+            let folder = NewTaskParts.folderControl(folders.all, chosen: folders.chosen) { [weak self] in self?.start(in: $0) }
+            chips.hold(for: folder.flyout)
+            card.leading.children.append(folder)
+        }
+        if let choice = controls.worktree {
+            let place = NewTaskParts.worktreeControl(startsInNew: choice) { [weak self] in self?.startInNewWorktree($0) }
+            chips.hold(for: place.flyout)
+            card.leading.children.append(place)
+        }
+        for control in [harnessControl(), harness.map(accountControl)].compactMap({ $0 }) {
+            chips.hold(for: control.flyout)
+            card.leading.children.append(control)
+        }
         if let options { for control in chips.leading(options) { card.leading.children.append(control) } }
         card.trailing.children.clear()
         if let options { for control in chips.trailing(options) { card.trailing.children.append(control) } }
-        starting.visibility = draft.isCreating ? .visible : .collapsed
+        ConnectorSetupParts.show(starting, when: draft.isCreating)
         card.trailing.children.append(starting)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: chips.modelLabel)
+        card.giveKeyboard(to: held)
+        if keepsFocus, card.field.focusState == .unfocused { accountPicker?.takeFocus() }
 
         if let harness, let limit = draft.planLimit(in: model.connections) {
             var switchAccount: (@MainActor () -> Void)?
@@ -568,30 +725,45 @@ final class NewTaskPane {
         } else {
             card.showLimit(nil)
         }
-        card.showNotice(draft.notice ?? (draft.creationFailed
-            ? draft.creationError ?? L10n.string("The task could not start. Your draft is still here.") : nil))
-        if harness != nil, runtimeURL == nil {
-            showGuidance(L10n.string("The selected harness is unavailable. Choose another harness or manage harnesses."))
-        } else if harnesses.isEmpty {
-            showGuidance(L10n.string("Add a harness to start a task."))
-        } else {
-            showGuidance(nil)
-        }
-        signInRow.show(harness)
+        showDraftNotice()
+        guidance.show(harnesses.isEmpty ? .connection : harness != nil && runtimeURL == nil ? .runtime : nil)
+        let startsAutomatically = harness.map { model.connections.startsNewTasksAutomatically(for: $0) } == true
+        signInRow.show(startsAutomatically ? nil : harness)
+        showAccountLine()
         showSendable()
     }
 
-    private func showGuidance(_ text: String?) {
-        guidance.text = text ?? ""
-        guidance.visibility = text == nil ? .collapsed : .visible
+    private func showDraftNotice() {
+        card.showNotice(draft.notice)
+        guard draft.notice == nil, draft.creationFailed else { return failure.hide() }
+        let harness = draft.harness, message = draft.creationError
+        failure.show(message ?? L10n.string("The task could not start. Your draft is still here."),
+                     report: .problem(surface: .home, harness: harness, failure: .init(kind: "taskStart"), message: message),
+                     reportPublicly: { WindowsProblemReport.open(harness: harness, message: message) })
+    }
+
+    private var automaticAccountLine: String? {
+        guard let harness = chosenHarness else { return nil }
+        let options = draft.modelChoices[harness]?.providerOptions(for: harness)
+        let assignment = startingAccount
+            ?? model.newTaskAccountPreview(harness: harness, model: options.flatMap { AppModel.modelOption($0, harness: harness) })
+        return assignment.map { $0.accountName + " · " + $0.reasonLine() }
+    }
+
+    private func showAccountLine() {
+        let line = automaticAccountLine
+        accountLine.visibility = line == nil ? .collapsed : .visible
+        guard let line, line != accountLine.text else { return }
+        accountLine.text = line
+        try? ToolTipService.setToolTip(accountLine, line)
     }
 
     private func harnessControl() -> Button {
         let harness = chosenHarness
         return NewTaskParts.harnessControl(harness, name: harness?.displayName,
-                                           choices: harnesses.map { (kind: $0, name: $0.displayName) }) { [weak self] in
-            self?.choose($0)
-        }
+                                           choices: harnesses.map { (kind: $0, name: $0.displayName) },
+                                           manage: { [weak self] in self?.onManageHarnesses?() },
+                                           choose: { [weak self] in self?.choose($0) })
     }
 
     private func choose(_ harness: HarnessKind) {
@@ -605,44 +777,30 @@ final class NewTaskPane {
         let connections = model.connections
         let choices = connections.choices(for: [harness])
         let selected = choices.first { $0.connection?.id == connections.selection[harness] }
-        let display = ProviderConnectionDisplay(choice: selected, automatic: connections.startsNewTasksAutomatically(for: harness))
+        let startsAutomatically = connections.startsNewTasksAutomatically(for: harness)
+        let display = ProviderConnectionDisplay(choice: selected, automatic: startsAutomatically)
         let control = ComposerParts.control(title: display.title, glyph: "\u{E77B}", chevron: true,
                                             name: L10n.string("Choose account"))
         try? ToolTipService.setToolTip(control, display.accessibilityTitle)
-        let menu = MenuFlyout()
-        menu.placement = .top
-        for choice in choices {
-            let item = RadioMenuFlyoutItem()
-            item.text = choice.title
-            item.groupName = "account"
-            item.isChecked = choice.connection?.id == selected?.connection?.id
-            item.isEnabled = choice.canSelect
-            item.click.addHandler { [weak self] _, _ in
-                guard let self else { return }
-                self.model.connections.choose(choice)
-                self.log.write("new task account: \(choice.title)")
-                self.refreshSettings()
-            }
-            menu.items.append(item)
-        }
-        if signIn.needsSignIn(harness) {
-            if !choices.isEmpty { menu.items.append(MenuFlyoutSeparator()) }
-            menu.items.append(ComposerParts.menuItem(L10n.string("Sign in")) { [weak self] in self?.signIn.start(harness) })
-        }
-        control.flyout = menu
+        accountPicker = NewTaskAccountPicker(control, .local(
+            model, signIn: signIn, harness: harness, chosen: { [weak self] in self?.refreshSettings() },
+            manage: { [weak self] in self?.onManageAccounts?(harness, $0) }), log: log)
         return control
     }
 
     private func showSendable() {
-        ComposerParts.enableSend(sendButton, draft.canCreate(runtimeURL: runtimeURL))
+        ComposerParts.enableSend(sendButton, usable.canStart && draft.canCreate(runtimeURL: runtimeURL), beside: card.field)
+    }
+
+    private func keepTyped() {
+        let text = card.text
+        guard textInDraft != nil, text != textInDraft else { return }
+        textInDraft = text
+        draft.text = text
     }
 
     private func textChanged() {
-        let text = card.field.text
-        if text != textInDraft {
-            textInDraft = text
-            draft.text = text
-        }
+        keepTyped()
         showCommands()
         mentionList.update()
         showSendable()
@@ -730,29 +888,43 @@ final class NewTaskPane {
     }
 
     private func startTask(allowing approval: PlanLimit? = nil) {
-        draft.text = card.field.text
+        textInDraft = card.text
+        draft.text = card.text
         guard let harness = chosenHarness, !draft.refusesAttachments(options: optionsNow()) else { return }
         guard let runtime = runtimeURL else {
             card.showNotice(L10n.format("%@ is not available in Yardlet.", harness.displayName))
             return
         }
+        guard model.connections.canStartNewTask(on: harness) else { return log.write("new task: the account can't be used") }
         guard let begun = draft.beginSubmission(runtimeURL: runtime,
-                                                connection: model.connections.selected(for: harness)) else { return }
-        log.write("new task: \(harness.displayName)\(begun.workspaceURL.map { " in \($0.lastPathComponent)" } ?? "")")
+                                                connection: model.connections.selected(for: harness),
+                                                startsInNewWorktree: worktreeChoice == true) else { return }
+        log.write("new task: \(harness.displayName)"
+            + (begun.workspaceURL.map { " in \(QAEventLog.masked($0.lastPathComponent))" } ?? "")
+            + (begun.startsInNewWorktree ? ", in a new worktree" : ""))
         let previousError = model.bootstrapError
         let existingTasks = Set(model.store.sessions.map(\.id))
+        let wantsWorktree = begun.startsChat ? false : selectedProjectID.map { draft.startsInNewWorktree(projectID: $0) } == true
         showControls()
         Task {
             var submission = begun
+            if wantsWorktree, let folder = begun.workspaceURL, !DiskLook.isQuick(folder) {
+                await RememberedFolders.shared.refresh(folder)
+                submission.startsInNewWorktree = isInRepository(folder)
+            }
             submission.approvedLimit = approval
+            submission.takesDraftWorkspace = takesWorkspace()
+            submission.windowID = splits.id
             if let account = await model.newTaskAccount(harness: harness,
                 model: AppModel.modelOption(submission.providerOptions, harness: harness)) {
                 submission.connection = account.connection
                 submission.accountAssignment = account.assignment
+                startingAccount = account.assignment
+                showAccountLine()
             }
             do {
                 let created = try await model.createTask(submission)
-                let unstartedError = created == nil ? model.store.selectedSessionID.flatMap { id in
+                let unstartedError = created == nil ? splits.focusedSessionID.flatMap { id in
                     existingTasks.contains(id) ? nil : model.errorBySessionID[id]
                 } : nil
                 let failure = created == nil
@@ -764,7 +936,7 @@ final class NewTaskPane {
                     log.write("new task started")
                     onStarted?()
                 } else {
-                    log.write("new task failed: \(failure ?? "")")
+                    log.write("new task failed: \(QAEventLog.masked(failure ?? ""))")
                     if unstartedError != nil { onStarted?() }
                 }
             } catch let limit as PlanLimit {
@@ -772,6 +944,7 @@ final class NewTaskPane {
             } catch {
                 draft.complete(submission, succeeded: false, error: error.localizedDescription)
             }
+            startingAccount = nil
             showControls()
         }
     }

@@ -26,14 +26,14 @@ struct DiffCommentCard: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: ParitySpace.s8) {
             header
             if isEditing { editor } else { reader }
         }
         .padding(10)
         .background { cardBackground }
         .overlay {
-            RoundedRectangle(cornerRadius: 8)
+            RoundedRectangle(cornerRadius: ParityRadius.row)
                 .stroke(isEditing && isFocused ? Color.secondary.opacity(0.6) : ParityTheme.separator)
         }
         .onAppear { if isEditing { isFocused = true } }
@@ -48,7 +48,7 @@ struct DiffCommentCard: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             Text(L10n.string("You"))
-                .font(.system(size: 12 * interfaceScale, weight: .semibold))
+                .font(.parity(.caption, weight: .semibold, scale: interfaceScale))
             Text(verbatim: title)
                 .font(.system(size: 11 * interfaceScale))
                 .foregroundStyle(.secondary)
@@ -72,7 +72,7 @@ struct DiffCommentCard: View {
     }
 
     private var editorButtons: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: ParitySpace.s8) {
             if !isNew, let onDelete {
                 Button(L10n.string("Delete"), role: .destructive, action: onDelete)
                     .buttonStyle(.borderless)
@@ -111,9 +111,9 @@ struct DiffCommentCard: View {
     }
 
     private var cardBackground: some View {
-        RoundedRectangle(cornerRadius: 8)
+        RoundedRectangle(cornerRadius: ParityRadius.row)
             .fill(Color(ThemeSurface.review))
-            .overlay { RoundedRectangle(cornerRadius: 8).fill(ParityTheme.subtleFill) }
+            .overlay { RoundedRectangle(cornerRadius: ParityRadius.row).fill(ParityTheme.subtleFill) }
     }
 
     private var canSave: Bool {
@@ -148,9 +148,9 @@ struct DiffCommentsChip: View {
     let onRemove: () -> Void
 
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: ParitySpace.s4) {
             Image(systemName: "text.bubble")
-            Text(Self.title(count: comments.count))
+            Text(DiffComment.countTitle(comments.count))
                 .lineLimit(1)
             Button(action: onRemove) {
                 Image(systemName: "xmark")
@@ -166,18 +166,8 @@ struct DiffCommentsChip: View {
         .padding(.horizontal, 7)
         .frame(height: 24)
         .background(ParityTheme.subtleFill, in: Capsule())
-        .help(Self.tooltip(comments))
+        .help(DiffComment.help(comments))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(Self.title(count: comments.count))
-    }
-
-    static func title(count: Int) -> String { DiffComment.countTitle(count) }
-
-    static func tooltip(_ comments: [DiffComment]) -> String {
-        comments.map { comment in
-            let words = comment.body.split(whereSeparator: \.isNewline).joined(separator: " ")
-            let snippet = words.count > 160 ? String(words.prefix(159)) + "…" : words
-            return "\(comment.path):\(comment.linesLabel) — \(snippet)"
-        }.joined(separator: "\n")
+        .accessibilityLabel(DiffComment.countTitle(comments.count))
     }
 }

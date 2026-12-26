@@ -396,7 +396,7 @@ enum ConnectorOAuth {
               let accessToken = body["access_token"]?.stringValue, !accessToken.isEmpty
         else {
             let code = (try? JSONDecoder().decode(ToolJSON.self, from: data))?["error"]?.stringValue
-            if response.statusCode == 400, code == "invalid_grant" {
+            if refusesGrant(status: response.statusCode, code: code) {
                 throw ConnectorOAuthError.invalidGrant(oauthErrorText(data, status: response.statusCode))
             }
             if isTemporary(status: response.statusCode, code: code) {
@@ -477,6 +477,15 @@ enum ConnectorOAuth {
         }
         let excerpt = MCPHTTPClient.excerpt(data)
         return excerpt.isEmpty ? "HTTP \(status)" : "HTTP \(status): \(excerpt)"
+    }
+
+    private static let grantRefusalCodes: Set<String> = [
+        "invalid_grant", "invalid_refresh_token", "token_revoked", "token_expired", "invalid_auth", "account_inactive"
+    ]
+
+    private static func refusesGrant(status: Int, code: String?) -> Bool {
+        guard let code, grantRefusalCodes.contains(code) else { return false }
+        return (200..<300).contains(status) || ((400..<500).contains(status) && status != 408 && status != 429)
     }
 
     private static func isTemporary(status: Int, code: String?) -> Bool {

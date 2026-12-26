@@ -60,9 +60,9 @@ struct VaultSettingsView: View {
             if !vault.items.isEmpty { searchField }
             if codeItems.contains(where: { $0.matches(query) }) { codeList }
             if vault.unlinkedCodes.contains(where: { $0.matches(query) }) { unlinkedList }
-            VStack(alignment: .trailing, spacing: 8) {
+            VStack(alignment: .trailing, spacing: ParitySpace.s8) {
                 itemList
-                HStack(spacing: 8) {
+                HStack(spacing: ParitySpace.s8) {
                     if importsFromBrowsers {
                         Button(L10n.string("Import from Another Browser…")) {
                             browserImport = BrowserLoginImportRequest(site: nil, scope: .newTasks)
@@ -105,7 +105,7 @@ struct VaultSettingsView: View {
                     if let detail = result.detail { Text(detail) }
                 }
             }
-            HStack(spacing: 8) {
+            HStack(spacing: ParitySpace.s8) {
                 if !vault.items.isEmpty {
                     Button(L10n.string("Delete all passwords…"), role: .destructive) { confirmsEmptying = true }
                         .controlSize(.small)
@@ -124,7 +124,7 @@ struct VaultSettingsView: View {
             } message: {
                 Text(L10n.string("Every saved sign-in and its history is deleted from this Mac."))
             }
-            if !isSearching { VaultWalletSection(vault: vault).padding(.top, 8) }
+            if !isSearching { VaultWalletSection(vault: vault).padding(.top, ParitySpace.s8) }
         }
         .alert(L10n.string("Remove Yardlet's passkey on these sites too"),
                isPresented: Binding(get: { !passkeySites.isEmpty }, set: { if !$0 { passkeySites = [] } })) {
@@ -190,18 +190,18 @@ struct VaultSettingsView: View {
         }
         .padding(.horizontal, 10)
         .frame(height: 30)
-        .parityCard(cornerRadius: 8)
+        .parityCard(cornerRadius: ParityRadius.row)
     }
 
     private var codeList: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: ParitySpace.s8) {
             Text(L10n.string("Two-factor codes"))
                 .font(SettingsMetrics.groupTitleFont)
                 .settingsAnchor(SettingsSearch.Anchor.twoFactorCodes)
             VStack(spacing: 0) {
                 ForEach(Array(codeItems.filter { $0.matches(query) }.enumerated()), id: \.element.id) { index, item in
                     if index > 0 { Divider() }
-                    HStack(spacing: 12) {
+                    HStack(spacing: ParitySpace.s12) {
                         VaultSettingsIcon(systemName: "number")
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.name)
@@ -245,8 +245,8 @@ struct VaultSettingsView: View {
         let all = vault.unlinkedCodes
         let codes = all.filter { $0.matches(query) }
         let ready = codes.filter { siteToLink($0) != nil }
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+        return VStack(alignment: .leading, spacing: ParitySpace.s8) {
+            HStack(spacing: ParitySpace.s8) {
                 Text(L10n.string("Two-factor codes with no site"))
                     .font(SettingsMetrics.groupTitleFont)
                 Spacer(minLength: 8)
@@ -257,7 +257,7 @@ struct VaultSettingsView: View {
             VStack(spacing: 0) {
                 ForEach(Array(codes.enumerated()), id: \.element.id) { index, item in
                     if index > 0 { Divider() }
-                    HStack(spacing: 12) {
+                    HStack(spacing: ParitySpace.s12) {
                         VaultSettingsIcon(systemName: "number")
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.name)
@@ -463,10 +463,10 @@ private struct VaultItemRow: View {
 
     var body: some View {
         Button(action: onOpen) {
-            HStack(spacing: 12) {
+            HStack(spacing: ParitySpace.s12) {
                 VaultSettingsIcon(systemName: "key.horizontal")
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 8) {
+                    HStack(spacing: ParitySpace.s8) {
                         Text(item.name)
                             .font(SettingsMetrics.titleFont)
                             .lineLimit(1)
@@ -500,7 +500,7 @@ private struct VaultItemRow: View {
                     .font(.system(size: 10, weight: .semibold))
                     .foregroundStyle(.tertiary)
             }
-            .padding(.vertical, 12)
+            .padding(.vertical, ParitySpace.s12)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

@@ -26,10 +26,10 @@ enum WorkspaceFileListing {
     static let fileLimit = 30_000
     private static let walkVisitLimit = 100_000
     private static let gitOutputLimit = 8 * 1_048_576
-    static let skippedDirectories: Set<String> = [
+    static let skippedDirectories = WorkspaceFileService.driveDirectories.union([
         ".git", ".hg", ".svn", "node_modules", ".build", "build", "dist", "DerivedData",
         ".next", ".venv", "venv", "__pycache__", ".swiftpm", "Pods", "target"
-    ]
+    ])
 
     static func files(in root: URL) -> [String]? {
         gitFiles(in: root) ?? walkedFiles(in: root)
@@ -45,24 +45,20 @@ enum WorkspaceFileListing {
         process.currentDirectoryURL = root.standardizedFileURL
         process.arguments = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"]
         process.environment = GitExecutableLocator.environment(for: executableURL, overrides: ["GIT_OPTIONAL_LOCKS": "0"])
-        let output = Pipe()
+        let output = Pipe.childOutput()
         process.standardOutput = output
         process.standardError = FileHandle.childNullDevice()
         process.standardInput = FileHandle.childNullDevice()
         let exit: ProcessExit
         do { exit = try ProcessExit(running: process) } catch { return nil }
-        let watchdog = DispatchWorkItem { if process.isRunning { NativeProcessTree.terminate(process: process) } }
+        let watchdog = DispatchWorkItem { if !exit.hasEnded { NativeProcessTree.terminate(process: process) } }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: watchdog)
         defer { watchdog.cancel() }
-        var data = Data()
-        let reader = output.fileHandleForReading
-        while data.count < gitOutputLimit, let chunk = try? reader.read(upToCount: 65_536), !chunk.isEmpty {
-            data.append(chunk)
-        }
+        let data = PipeOutput(reading: output.fileHandleForReading, until: exit, limit: gitOutputLimit).wholeBlockingThread()
         let isTruncated = data.count >= gitOutputLimit
-        if isTruncated, process.isRunning { process.terminate() }
+        if isTruncated, !exit.hasEnded { process.terminate() }
         let ended = exit.waitBlockingThread(timeout: .seconds(timeout + 2))
-        guard isTruncated || (ended && process.terminationReason == .exit && process.terminationStatus == 0) else { return nil }
+        guard isTruncated || (ended && exit.end?.endedItself == true && exit.status == 0) else { return nil }
         var entries = data.split(separator: 0, omittingEmptySubsequences: true)
         if isTruncated, data.last != 0 { entries.removeLast() }
         return entries.prefix(fileLimit).map { String(decoding: $0, as: UTF8.self) }
@@ -72,20 +68,18 @@ enum WorkspaceFileListing {
         let root = root.standardizedFileURL
         let keys: Set<URLResourceKey> = [.isDirectoryKey]
         guard (try? root.resourceValues(forKeys: keys))?.isDirectory == true,
-              let enumerator = FileManager.default.enumerator(
-                at: root, includingPropertiesForKeys: Array(keys),
-                options: [.skipsPackageDescendants], errorHandler: { _, _ in true }
-              ) else { return nil }
+              let walk = FolderWalk(root, reading: keys, options: [.skipsPackageDescendants]) else { return nil }
         var files: [String] = []
         var visited = 0
-        while let url = enumerator.nextObject() as? URL, files.count < limit {
+        while let item = walk.next(), files.count < limit {
             visited += 1
             guard visited <= walkVisitLimit else { break }
-            if (try? url.resourceValues(forKeys: keys))?.isDirectory == true {
-                if skippedDirectories.contains(url.lastPathComponent) { enumerator.skipDescendants() }
+            if item.isFolder {
+                if skippedDirectories.contains(item.url.lastPathComponent) { walk.skipDescendants() }
                 continue
             }
-            guard let path = PathRules.current.relativePath(of: url.standardizedFileURL, in: root), !path.isEmpty else { continue }
+            guard let path = walk.path(of: item, in: root) ?? PathRules.current.relativePath(of: item.url.standardizedFileURL, in: root),
+                  !path.isEmpty else { continue }
             files.append(path)
         }
         return files

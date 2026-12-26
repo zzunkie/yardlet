@@ -12,7 +12,8 @@ enum NativeProcessTree {
             process.executableURL = launch.executable
             process.arguments = launch.arguments
         }
-        try process.run()
+        process.arguments = process.arguments.map(WindowsCommandLine.keepingEmptyValues)
+        try EndedProcesses.shared.run(process)
         ProcessJobs.shared.contain(process.processIdentifier)
     }
 
@@ -33,6 +34,59 @@ enum NativeProcessTree {
             Thread.sleep(forTimeInterval: 0.01)
         }
         return process.isRunning ? -1 : process.terminationStatus
+    }
+}
+
+private final class EndedProcesses: @unchecked Sendable {
+    static let shared = EndedProcesses()
+    private static let shortPause: TimeInterval = 1, longPause: TimeInterval = 5
+
+    private struct Held {
+        let process: Process
+        var hasEnded = false
+    }
+
+    private let lock = NSLock()
+    private let news = DispatchSemaphore(value: 0)
+    private var held: [Held] = []
+
+    private init() {
+        let thread = Thread { [self] in watch() }
+        thread.name = "Yardlet ended processes"
+        thread.qualityOfService = .utility
+        thread.start()
+    }
+
+    func run(_ process: Process) throws {
+        try process.runChild()
+        EndWatch.start(for: process) { [self] _ in letGoOnceEnded(process) }
+    }
+
+    private func letGoOnceEnded(_ process: Process) {
+        lock.withLock { held.append(Held(process: process)) }
+        news.signal()
+    }
+
+    private func watch() {
+        while true {
+            news.wait()
+            var pause = Self.shortPause
+            while lock.withLock({ !held.isEmpty }) {
+                Thread.sleep(forTimeInterval: pause)
+                let ended = endedBefore()
+                for process in ended { process.waitUntilExit() }
+                pause = ended.isEmpty ? min(pause * 2, Self.longPause) : Self.shortPause
+            }
+        }
+    }
+
+    private func endedBefore() -> [Process] {
+        lock.withLock {
+            let ended = held.filter(\.hasEnded).map(\.process)
+            held.removeAll(where: \.hasEnded)
+            for index in held.indices { held[index].hasEnded = !held[index].process.isRunning }
+            return ended
+        }
     }
 }
 

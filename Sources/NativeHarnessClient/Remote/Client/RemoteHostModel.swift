@@ -83,6 +83,16 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored var readingHostSettings = false
     @ObservationIgnored var dirtyHostSettings = false
     @ObservationIgnored var instructionsSaveTask: Task<Void, Never>?
+    @ObservationIgnored var unsavedInstructions: String? {
+        didSet {
+            guard unsavedInstructions == nil else { return }
+            instructionsOnHost = []
+            checksHostInstructions = false
+        }
+    }
+    @ObservationIgnored var instructionsOnHost: Set<String> = []
+    @ObservationIgnored var checksHostInstructions = false
+    @ObservationIgnored var changedHostInstructions: String?
     @ObservationIgnored var hostSummaryFollowers = 0
     @ObservationIgnored var hostSummaryRead: Task<Void, Never>?
     @ObservationIgnored var hostSummaryFollowTask: Task<Void, Never>?
@@ -153,6 +163,7 @@ final class RemoteHostModel: Identifiable {
         terminals.model = self
         browser.hostName = host.name
         browser.send = { [weak self] request, onResponse in self?.requestInOrder(request, onResponse: onResponse) }
+        mailbox.writing.restore(from: cache?.folder)
     }
 
     var name: String { host.name }
@@ -276,6 +287,7 @@ final class RemoteHostModel: Identifiable {
             if let target = host.target { toConnector { await $0.update(target: target) } }
             for conversation in conversations.values { conversation.renameHost(host.name) }
             browser.hostName = host.name
+            if commandError == Self.message(for: Self.notConnected, host: name) { commandError = nil }
             connection = .connected(path)
             resync()
         case let .waiting(retryAt, reason):
@@ -345,7 +357,7 @@ final class RemoteHostModel: Identifiable {
             terminals.receive(event)
         case .hostSettingsChanged:
             if showsSettings {
-                Task { await readHostSettings(watching: true) }
+                Task { await readHostSettings() }
             } else if hostSummaryFollowers > 0 {
                 readHostSummaryLater()
             }
@@ -412,8 +424,9 @@ final class RemoteHostModel: Identifiable {
                 hostSettings = nil
                 showsSettings = false
             } else if showsSettings || hostSummaryFollowers > 0 {
-                Task { await readHostSettings(watching: true) }
+                Task { await readHostSettings() }
             }
+            resumeHostInstructionsSave()
             let full = response.fullConversation == true
             if full != sendsFullConversation {
                 sendsFullConversation = full
@@ -457,6 +470,10 @@ final class RemoteHostModel: Identifiable {
         guard previous != taskID else { return }
         viewers[viewer] = taskID
         if let previous { stopWatchingRail(previous) }
+        if selection.taskID == nil, browser.followedTaskID == nil || browser.followedTaskID == previous {
+            browser.follow(taskID)
+        }
+        if let previous, browser.taskID == previous, !isShowingTask(previous) { browser.hide() }
         openConversation(taskID)
         Task { await readTaskRail(taskID) }
     }
@@ -464,6 +481,9 @@ final class RemoteHostModel: Identifiable {
     func hideTasks(in viewer: UUID) {
         guard let previous = viewers.removeValue(forKey: viewer) else { return }
         stopWatchingRail(previous)
+        guard !isShowingTask(previous) else { return }
+        if browser.followedTaskID == previous { browser.follow(selection.taskID ?? viewers.values.first) }
+        if browser.taskID == previous { browser.hide() }
     }
 
     private func stopWatchingRail(_ taskID: String) {
@@ -550,7 +570,7 @@ final class RemoteHostModel: Identifiable {
         commandError = nil
         let shownTask: String? = if case let .task(taskID) = selection { taskID } else { nil }
         browser.follow(shownTask)
-        if browser.taskID != nil {
+        if let watched = browser.taskID, !isShowingTask(watched) {
             if let shownTask { browser.show(taskID: shownTask) } else { browser.hide() }
         }
         guard case let .task(taskID) = selection else { return }
@@ -594,6 +614,7 @@ final class RemoteHostModel: Identifiable {
             guard let conversation = self?.conversations[taskID] else { return }
             if response.ok {
                 conversation.load(response.items ?? [], cursor: response.cursor, hasOlder: response.hasOlder == true)
+                for itemID in conversation.takeMissedDetails() { self?.loadDetail(taskID, itemID: itemID) }
                 Task { await self?.readTaskSettings(taskID) }
             } else if response.error?.code == .notFound {
                 self?.conversations[taskID] = nil
@@ -619,7 +640,7 @@ final class RemoteHostModel: Identifiable {
     func loadDetail(_ taskID: String, itemID: String) {
         guard let conversation = conversations[taskID], conversation.beginLoadingDetail(itemID) else { return }
         request(.itemDetail(taskID: taskID, itemID: itemID)) { [weak self] response in
-            if response.error?.code == .unavailable {
+            if response.error == Self.notConnected {
                 self?.conversations[taskID]?.cancelLoadingDetail(itemID)
                 return
             }
@@ -695,14 +716,16 @@ final class RemoteHostModel: Identifiable {
     }
 
     private func fail(_ id: String) {
-        pending.removeValue(forKey: id)?(.failure(id, RemoteError(.unavailable, "Not connected")))
+        pending.removeValue(forKey: id)?(.failure(id, Self.notConnected))
     }
 
     private func failPending() {
         let waiting = pending
         pending = [:]
-        for (id, handler) in waiting { handler(.failure(id, RemoteError(.unavailable, "Not connected"))) }
+        for (id, handler) in waiting { handler(.failure(id, Self.notConnected)) }
     }
+
+    nonisolated static let notConnected = RemoteError(.unavailable, "Not connected")
 
     static func message(for error: RemoteError?, host: String) -> String {
         if let error, let reason = error.reason, let words = words(for: reason, message: error.message, host: host) {

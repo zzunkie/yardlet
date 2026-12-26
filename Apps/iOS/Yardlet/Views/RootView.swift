@@ -105,7 +105,7 @@ final class LockCover {
             }
             let window = UIWindow(windowScene: scene)
             window.windowLevel = .alert + 1
-            window.rootViewController = UIHostingController(rootView: LockView(lock: lock))
+            window.rootViewController = UIHostingController(rootView: LockView(lock: lock).followsAppAppearance())
             self.window = window
         }
         guard let window, window.isHidden || !window.isKeyWindow else { return }

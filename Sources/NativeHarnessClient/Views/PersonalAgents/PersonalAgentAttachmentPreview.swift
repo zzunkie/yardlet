@@ -2,28 +2,6 @@ import AppKit
 import Quartz
 import SwiftUI
 
-final class PersonalAgentPreviewFile: Identifiable {
-    let id = UUID()
-    let url: URL
-    private let directory: URL
-
-    init(download: PersonalAgentDownload) throws {
-        directory = FileManager.default.temporaryDirectory.appending(path: "yardlet-dot-" + UUID().uuidString)
-        let name = URL(filePath: download.name).lastPathComponent
-        url = directory.appending(path: name.isEmpty || name == "." || name == ".." ? "attachment" : name)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
-                                               attributes: [.posixPermissions: 0o700])
-        do {
-            try StateFile.write(download.data, to: url, isPrivate: true)
-        } catch {
-            try? FileManager.default.removeItem(at: directory)
-            throw error
-        }
-    }
-
-    deinit { try? FileManager.default.removeItem(at: directory) }
-}
-
 struct PersonalAgentAttachmentPreview: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     let file: PersonalAgentPreviewFile

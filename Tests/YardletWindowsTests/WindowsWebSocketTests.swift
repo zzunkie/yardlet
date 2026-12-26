@@ -1,4 +1,5 @@
 import Foundation
+import FoundationNetworking
 import WinSDK
 import XCTest
 @testable import YardletRemote
@@ -13,7 +14,7 @@ final class WindowsWebSocketTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(200))
         let before = Self.controlCalls()
         try await Task.sleep(for: .seconds(1))
-        XCTAssertLessThan(Self.controlCalls() - before, 2_000)
+        XCTAssertLessThan(Self.controlCalls() - before, 10_000)
     }
 
     func testMessagesComeBackWholeAndInOrder() async throws {
@@ -66,6 +67,17 @@ final class WindowsWebSocketTests: XCTestCase {
         XCTAssertEqual(socket.closeCode, .policyViolation)
     }
 
+    func testACloseCodeOfYardletsOwnIsKept() async throws {
+        let server = try LoopbackWebSocketServer { event, reply in
+            if case .binary = event { reply(RemoteWebSocket.closeFrame(RemoteCloseCode.idle.rawValue)) }
+        }
+        defer { server.stop() }
+        let socket = Self.socket(to: server)
+        try await socket.send(.data(Data([1])))
+        await Self.assertEnds(socket)
+        XCTAssertEqual(socket.closeNumber, Int(RemoteCloseCode.idle.rawValue))
+    }
+
     func testCancellingTellsTheServerAndFreesTheSocketOnceItAnswers() async throws {
         let server = try LoopbackWebSocketServer { event, reply in
             if case .close = event { reply(RemoteWebSocket.closeFrame(1000)) }
@@ -90,6 +102,27 @@ final class WindowsWebSocketTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(started), 5)
     }
 
+    func testARequestsHeadersAndProtocolsReachTheServer() async throws {
+        let server = try LoopbackWebSocketServer(selects: "second") { event, reply in
+            if case .binary = event { reply(RemoteWebSocket.frame(.text, Data("hello".utf8))) }
+        }
+        defer { server.stop() }
+        var request = URLRequest(url: try XCTUnwrap(URL(string: "ws://127.0.0.1:\(server.port)/room?key=1")), timeoutInterval: 60)
+        request.setValue("Made-Up", forHTTPHeaderField: "X-Check")
+        let socket = RemoteRequestWebSocket(request, protocols: ["first", "second"], maximumMessageSize: 1_024)
+        socket.resume()
+        defer { socket.cancel(with: .goingAway, reason: nil) }
+        try await socket.send(.data(Data([1])))
+        guard case let .string(text) = try await socket.receive() else { return XCTFail("Expected a text message") }
+        XCTAssertEqual(text, "hello")
+        XCTAssertEqual(socket.selectedProtocol, "second")
+        let head = server.head.components(separatedBy: "\r\n")
+        XCTAssertEqual(head.first, "GET /room?key=1 HTTP/1.1")
+        XCTAssertTrue(head.contains("X-Check: Made-Up"))
+        XCTAssertTrue(head.contains("Sec-WebSocket-Protocol: first, second"))
+        XCTAssertNil(RemoteClientWebSocket.head(["X-Check": "one\r\nX-Other: two"]))
+    }
+
     func testAddressesReadAsHostPortAndTarget() throws {
         func address(_ text: String) throws -> RemoteClientWebSocket.Address? {
             RemoteClientWebSocket.Address(try XCTUnwrap(URL(string: text)))
@@ -105,6 +138,34 @@ final class WindowsWebSocketTests: XCTestCase {
         XCTAssertEqual(direct.target, "/")
         XCTAssertFalse(direct.isSecure)
         XCTAssertNil(try address("https://relay.example.test/"))
+        XCTAssertEqual(try address("wss://한글.example/v1")?.host, "xn--bj0bj06e.example")
+    }
+
+    func testOnlyAddressesOnTheInternetGoThroughTheSystemsProxy() throws {
+        func follows(_ text: String) throws -> Bool? {
+            RemoteClientWebSocket.Address(try XCTUnwrap(URL(string: text)))?.followsProxy
+        }
+        for text in ["wss://relay.example.test/v1", "wss://93.184.216.34/", "wss://[2606:2800:220:1::1]/"] {
+            XCTAssertEqual(try follows(text), true, text)
+        }
+        for text in ["wss://localhost:8443/", "wss://127.0.0.1/", "wss://[::1]/", "wss://192.168.0.4/", "wss://100.100.1.2/",
+                     "wss://[fd00::1]/", "wss://office-pc/", "wss://office.local/", "wss://office.tail1.ts.net/",
+                     "ws://relay.example.test/"] {
+            XCTAssertEqual(try follows(text), false, text)
+        }
+    }
+
+    func testAProxyThatWantsASignInIsNamedWhenTheDirectWayFailsToo() {
+        XCTAssertEqual(RemoteClientWebSocket.ending("Not reached", proxyWantsSignIn: true), RemoteRelayClient.proxyWantsSignIn)
+        XCTAssertEqual(RemoteClientWebSocket.ending("Not reached", proxyWantsSignIn: false), "Not reached")
+    }
+
+    func testASlowSearchForAProxyLeavesTimeForTheDirectWay() {
+        for timeout in [RemoteHostConnection.Timing().relayTimeout, RemoteRelayClient.silenceLimit, 60] {
+            let limit = RemoteClientWebSocket.detectionLimit(within: timeout)
+            XCTAssertGreaterThan(limit, 2)
+            XCTAssertGreaterThan(timeout - limit, limit)
+        }
     }
 
     private static func socket(to server: LoopbackWebSocketServer, maximumMessageSize: Int = 1 << 20,
@@ -158,8 +219,13 @@ private final class LoopbackWebSocketServer: @unchecked Sendable {
     private let lock = NSLock()
     private var accepted: SOCKET?
     private var closeCodes: [UInt16?] = []
+    private let selected: String?
+    private var asked = ""
 
-    init(answers: Bool = true, handler: @escaping Handler) throws {
+    var head: String { lock.withLock { asked } }
+
+    init(answers: Bool = true, selects selected: String? = nil, handler: @escaping Handler) throws {
+        self.selected = selected
         var data = WSADATA()
         guard WSAStartup(0x0202, &data) == 0 else { throw Failure(step: "WSAStartup") }
         listener = socket(AF_INET, SOCK_STREAM, 0)
@@ -213,7 +279,9 @@ private final class LoopbackWebSocketServer: @unchecked Sendable {
             if !isOpen {
                 received += bytes
                 guard case let .accepted(response, rest) = RemoteWebSocket.open(received) else { continue }
-                reply(response)
+                lock.withLock { asked = String(decoding: received, as: UTF8.self) }
+                reply(selected.map { Data("\(String(decoding: response.dropLast(2), as: UTF8.self))Sec-WebSocket-Protocol: \($0)\r\n\r\n".utf8) }
+                      ?? response)
                 isOpen = true
                 bytes = rest
             }

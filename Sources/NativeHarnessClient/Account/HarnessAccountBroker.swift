@@ -489,7 +489,8 @@ actor HarnessAccountBroker {
         } else if state == .signedIn {
             detail = ProviderSignIn.signedInDetail(descriptor.id)
         } else {
-            detail = L10n.string("Account status could not be confirmed.")
+            detail = ProxySignIn.isWanted(result.output) ? ProxySignIn.words
+                : L10n.string("Account status could not be confirmed.")
         }
         var claudeIdentity = descriptor.id == .claudeCode && state == .signedIn
             ? Self.claudeAccountIdentity(from: result.output)
@@ -679,11 +680,11 @@ actor HarnessAccountBroker {
         let detail: String
         switch state {
         case .signedIn:
-            detail = L10n.string("Antigravity CLI credentials are stored in macOS Keychain.")
+            detail = HostWords.antigravitySignInStored
         case .signedOut:
             detail = ProviderSignIn.neededHere(.antigravityCLI)
         case .unknown, .actionRequired, .unavailable, .paymentRequired:
-            detail = L10n.string("Antigravity CLI Keychain status could not be confirmed.")
+            detail = HostWords.antigravitySignInUnconfirmed
         }
         return HarnessAccountSnapshot(
             id: descriptor.id.rawValue,
@@ -692,7 +693,7 @@ actor HarnessAccountBroker {
             state: state,
             accountLabel: accountLabel,
             detail: detail,
-            credentialOwner: L10n.string("macOS Keychain (Antigravity CLI)"),
+            credentialOwner: HostWords.antigravitySignInOwner,
             checkedAt: Date(),
             usage: [],
             canLogin: state != .signedIn,
@@ -856,6 +857,7 @@ actor HarnessAccountBroker {
         }) {
             return .signedIn
         }
+        guard !ProxySignIn.isWanted(normalized) else { return .unknown }
         let signedOutMarkers = [
             "not logged in", "not authenticated", "authentication required",
             "please sign in", "please log in", "no auth credentials",
@@ -1183,7 +1185,7 @@ actor HarnessAccountBroker {
                 title: title?.isEmpty == false ? title : nil,
                 expiresAt: credit["expiresAt"]?.doubleValue.map(Date.init(timeIntervalSince1970:)))
         }
-        return AccountUsageResets(availableCount: max(0, Int(count)),
+        return AccountUsageResets(availableCount: max(0, Int(saturating: count)),
             resets: resets.sorted { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) },
             purchaseURL: ["plus", "pro", "prolite", "promax"].contains(plan ?? "") ? codexResetPurchaseURL : nil)
     }

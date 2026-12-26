@@ -174,14 +174,14 @@ final class PersonalAgentOptionReply {
         self.file = file
         guard let file else { return }
         do {
-            let record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: file))
+            guard let data = try StateFile.data(file) else { return }
+            let record = try JSONDecoder().decode(Record.self, from: data)
             guard record.version == 1 || record.version == 2 && record.threadRootID != nil else {
                 throw CocoaError(.coderReadCorrupt)
             }
             pending = record.pending
             threadRootID = record.pending == nil ? nil : record.threadRootID
             if pending != nil { problem = .failure(.deliveryUnknown) }
-        } catch CocoaError.fileReadNoSuchFile {
         } catch { unreadable = true; storageFailed = true }
     }
 
@@ -249,8 +249,8 @@ final class PersonalAgentOptionReply {
             if let pending {
                 let record = Record(version: threadRootID == nil ? 1 : 2, pending: pending, threadRootID: threadRootID)
                 try StateFile.write(JSONEncoder().encode(record), to: file, isPrivate: true)
-            } else if manager.fileExists(atPath: file.path) {
-                try manager.removeItem(at: file)
+            } else {
+                try StateFile.remove(file)
             }
             storageFailed = false
             return true
@@ -305,9 +305,9 @@ extension PersonalAgentCenter {
 
     private func watchDeadline(_ item: PersonalAgentInputRequest) {
         guard let deadline = item.deadline, item.lapseTimer == nil else { return }
-        let delay = max(0, deadline.timeIntervalSince(now()))
+        let delay = min(max(0, deadline.timeIntervalSince(now())), 1_000_000_000)
         item.lapseTimer = Task { [weak self, weak item] in
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
+            try? await Task.sleep(for: .seconds(delay))
             guard !Task.isCancelled, let self, let item else { return }
             item.lapseTimer = nil
             item.lapseIfDue(at: max(self.now(), deadline))

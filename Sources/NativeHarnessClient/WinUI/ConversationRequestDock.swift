@@ -4,6 +4,8 @@ import WinUI
 final class ConversationRequestDock {
     let view = Grid()
     private let frame = Border()
+    private let shadow = CardShadow(cornerRadius: 12, fill: WindowsTheme.requestPanelFill, look: .request)
+    private static let step: Double = 8
     private let scroll = ScrollViewer()
     private let slot = StackPanel()
     private let outline = Border()
@@ -12,6 +14,7 @@ final class ConversationRequestDock {
     private var front: RequestCard?
     private var previousScrollEnd: Double?
     private var layoutCheckPending = false
+    private(set) var hasKeyboard = false
 
     init() {
         view.visibility = .collapsed
@@ -41,10 +44,13 @@ final class ConversationRequestDock {
         outline.isHitTestVisible = false
         outline.visibility = .collapsed
         clipped.children.append(outline)
+        view.children.append(shadow.view)
         view.children.append(frame)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.positionEdges() }
         scroll.sizeChanged.addHandler { [weak self] _, _ in self?.scheduleLayoutCheck() }
         slot.sizeChanged.addHandler { [weak self] _, _ in self?.scheduleLayoutCheck() }
+        slot.gotFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = true }
+        slot.lostFocus.addHandler { [weak self] _, _ in self?.hasKeyboard = false }
     }
 
     func fit(height: Double) {
@@ -57,6 +63,7 @@ final class ConversationRequestDock {
             edgeCount = nextCount
             positionEdges()
         }
+        card?.waitingBehind = max(0, count - 1)
         guard front !== card else { return }
         front = card
         slot.children.clear()
@@ -73,10 +80,11 @@ final class ConversationRequestDock {
             let depth = index + 1
             edge.visibility = depth <= edgeCount ? .visible : .collapsed
             let inset = view.actualWidth * 0.015 * Double(depth)
-            edge.margin = Thickness(left: inset, top: Double(max(0, edgeCount - depth)) * 6,
+            edge.margin = Thickness(left: inset, top: Double(max(0, edgeCount - depth)) * Self.step,
                                     right: inset, bottom: 0)
         }
-        frame.margin = Thickness(left: 0, top: Double(edgeCount) * 6, right: 0, bottom: 0)
+        frame.margin = Thickness(left: 0, top: Double(edgeCount) * Self.step, right: 0, bottom: 0)
+        shadow.view.margin = frame.margin
     }
 
     private func scheduleLayoutCheck() {

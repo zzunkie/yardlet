@@ -15,9 +15,7 @@ struct SlackSetupPage: View {
         _clientID = State(initialValue: clientID)
     }
 
-    private var slack: ConnectorRecord? {
-        center.connectors.first { $0.presetID == "slack" && $0.preset != nil }
-    }
+    private var slack: ConnectorRecord? { center.slackConnector }
 
     private var idValidation: ConnectorSetupAssistant.Validation { ConnectorSetupAssistant.validateSlackClientID(clientID) }
     private var secretValidation: ConnectorSetupAssistant.Validation { ConnectorSetupAssistant.validateSlackSecret(clientSecret) }
@@ -63,15 +61,11 @@ struct SlackSetupPage: View {
     }
 
     private func mark(_ id: ConnectorSetupAssistant.StepID) {
-        var steps = ConnectorSetupProgress.decode(openedSteps)
-        steps.insert(id)
-        openedSteps = ConnectorSetupProgress.encode(steps)
+        openedSteps = ConnectorSetupProgress.marked(id, in: openedSteps)
     }
 
     private func toggle(_ id: ConnectorSetupAssistant.StepID) {
-        var steps = ConnectorSetupProgress.decode(openedSteps)
-        if steps.contains(id) { steps.remove(id) } else { steps.insert(id) }
-        openedSteps = ConnectorSetupProgress.encode(steps)
+        openedSteps = ConnectorSetupProgress.toggled(id, in: openedSteps)
     }
 
     @ViewBuilder
@@ -144,24 +138,11 @@ struct SlackSetupPage: View {
     }
 
     private func signInToSlack() {
-        guard let preset = ConnectorPreset.preset(id: "slack") else { return }
-        let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        let secret = clientSecret.trimmingCharacters(in: .whitespacesAndNewlines)
         busy = true
         error = nil
         Task {
             do {
-                if let slack {
-                    if id.isEmpty {
-                        center.reconnect(slack.id)
-                    } else {
-                        try await center.useRegisteredClient(id: id, secret: secret.isEmpty ? nil : secret, for: slack.id)
-                    }
-                } else {
-                    let record = try await center.add(name: preset.name, serverURL: preset.serverURL,
-                                                      client: (id: id, secret: secret.isEmpty ? nil : secret), preset: preset)
-                    center.connect(record.id)
-                }
+                try await center.signInToSlack(clientID: clientID, secret: clientSecret)
                 clientID = ""
                 clientSecret = ""
             } catch {

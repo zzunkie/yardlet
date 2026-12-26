@@ -102,7 +102,7 @@ enum GitHubDeviceSignIn {
     private static func int(_ value: ToolJSON?) -> Int? {
         switch value {
         case .integer(let number)?: Int(number)
-        case .number(let number)?: Int(number)
+        case .number(let number)?: Int(saturating: number)
         default: nil
         }
     }

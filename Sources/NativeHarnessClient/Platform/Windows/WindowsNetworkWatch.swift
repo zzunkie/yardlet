@@ -22,10 +22,10 @@ final class NetworkWatch {
         })
         self.changes = changes
         var routes: HANDLE?, interfaces: HANDLE?
-        _ = NotifyRouteChange2(ADDRESS_FAMILY(AF_UNSPEC), { context, _, _ in
+        _ = NotifyRouteChange2(ADDRESS_FAMILY(AF_UNSPEC), { @Sendable context, _, _ in
             if let context { Unmanaged<Changes>.fromOpaque(context).takeUnretainedValue().changed() }
         }, changes.toOpaque(), 0, &routes)
-        _ = NotifyIpInterfaceChange(ADDRESS_FAMILY(AF_UNSPEC), { context, _, _ in
+        _ = NotifyIpInterfaceChange(ADDRESS_FAMILY(AF_UNSPEC), { @Sendable context, _, _ in
             if let context { Unmanaged<Changes>.fromOpaque(context).takeUnretainedValue().changed() }
         }, changes.toOpaque(), 0, &interfaces)
         handles = [routes, interfaces].compactMap(\.self)

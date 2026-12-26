@@ -6,13 +6,18 @@ final class AppBrowser {
     nonisolated static var isAvailable: Bool { WebPageHost.installedRuntime != nil }
 
     let root: URL
-    private(set) lazy var profiles = BrowserTaskProfiles(root: root)
+    private(set) lazy var profiles = BrowserTaskProfiles(root: root, profileFolders: WebPageRules.profileFolders)
     private(set) lazy var addressHistory = BrowserAddressHistory(file: root.appending(path: "AddressHistory.json"))
     private(set) lazy var choices = WebPageSiteChoices(file: root.appending(path: "SiteChoices.json"))
     private(set) weak var host: WebPageHost?
+    weak var notifications: (any SystemNotificationCenter)?
+    var openSettings: (@MainActor (SettingsDestination) -> Void)?
     let searchSuggest = BrowserSearchSuggestService()
     private var started: BrowserHostClient?
     private var preferences: (any NSObjectProtocol)?
+    private var tidying: Task<Void, Never>?
+    private var toldDownload: String?
+    private static let tidyInterval: Duration = .seconds(6 * 3600)
 
     private init() {
         let data = (try? WindowsDataFolder.url()) ?? FileManager.default.temporaryDirectory
@@ -21,16 +26,20 @@ final class AppBrowser {
 
     var client: BrowserHostClient {
         if let started { return started }
-        removeLeftProfiles()
+        tidy(atStart: true)
         let client = BrowserHostClient { [unowned self] in
             let host = try WebPageHost(folder: self.root, choices: self.choices, downloads: QABrowserCheck.folder)
             self.host = host
+            WindowsAgentToolService.shared.browserStarted()
             return host
         }
+        client.onAgentActivity = { BrowserAgentUse.shared.noteUse(session: $0, tab: $1) }
+        client.onTabClosed = { BrowserAgentUse.shared.tabClosed($0) }
         client.profileForSession = { [unowned self] in self.profiles.profile(for: $0) }
         client.openingProfileForSession = { [unowned self] in self.profiles.opening(for: $0) }
         client.profileSummary = { [unowned self] in self.profiles.summary(for: $0) }
         client.onSessionClosed = { [unowned self] in self.profiles.forgetChoice(of: $0) }
+        client.onHostEnded = { [unowned self] in self.tidy(atStart: false) }
         client.externalApps = WindowsExternalApps()
         client.addressHistory = addressHistory
         client.isMemoryCritical = { MacConditionReader.memoryPressure() == .critical }
@@ -41,6 +50,7 @@ final class AppBrowser {
             Task { @MainActor in client.map(Self.follow) }
         }
         started = client
+        keepTidying()
         return client
     }
 
@@ -48,6 +58,11 @@ final class AppBrowser {
         client.mutesAgentTabs = BrowserAgentMutePreference.isOn()
         client.memorySaverLevel = MemorySaverPreference.level()
         client.isMemorySaverOn = MemorySaverPreference.isOn()
+    }
+
+    func agentTab(of session: UUID) -> BrowserTab? {
+        guard let used = BrowserAgentUse.shared.tabs[session] else { return nil }
+        return client.tabs(forSession: session).first { $0.id == used }
     }
 
     func chooseProfile(_ choice: BrowserTaskProfiles.Choice, for session: UUID) {
@@ -62,20 +77,52 @@ final class AppBrowser {
         choices.forget(profile: name)
     }
 
-    private func removeLeftProfiles() {
-        let kept = Set(profiles.namedProfiles.map { BrowserTaskProfiles.namedFolderPrefix + $0.id.uuidString })
-        let folder = root.appending(path: "EBWebView", directoryHint: .isDirectory)
-        Task.detached(priority: .utility) {
-            let names = (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
-            for name in WebPageRules.leftProfileFolders(names, keeping: kept) {
-                try? FileManager.default.removeItem(at: folder.appending(path: name))
+    private func keepTidying() {
+        guard tidying == nil else { return }
+        tidying = Task { [weak self] in
+            while true {
+                do { try await Task.sleep(for: Self.tidyInterval) } catch { return }
+                guard let self else { return }
+                self.tidy(atStart: false)
             }
         }
     }
 
+    private var openProfiles: Set<String>? {
+        guard let started, started.isHostRunning else { return nil }
+        return Set(started.sessionsWithTabs.map { WebPageRules.profileName(of: profiles.profile(for: $0)) })
+    }
+
+    private func tidy(atStart: Bool) {
+        let kept = Set(profiles.namedProfiles.map { BrowserTaskProfiles.namedFolderPrefix + $0.id.uuidString })
+        let removes = atStart && !profiles.cannotReadList
+        let folder = WebPageRules.dataFolder(in: root), open = openProfiles
+        Task.detached(priority: .utility) {
+            let names = BrowserTaskProfiles.contents(of: folder)
+            let left = Set(WebPageRules.leftProfileFolders(names, keeping: kept))
+            if removes { for name in left { try? FileManager.default.removeItem(at: folder.appending(path: name)) } }
+            let uses = BrowserTaskProfiles.cacheUse(in: folder, folders: WebPageRules.cacheFolders(names, openProfiles: open)
+                .filter { !left.contains($0) })
+            BrowserTaskProfiles.pruneCaches(of: BrowserTaskProfiles.cachesToPrune(uses, now: Date()), in: folder)
+        }
+    }
+
+    func downloadFinished(_ download: BrowserDownload) {
+        let identifier = "yardlet-download-\(download.id)-\(download.path.hashValue)"
+        guard let notifications, identifier != toldDownload else { return }
+        toldDownload = identifier
+        Task {
+            guard await notifications.authorization().isDeliverable else { return }
+            await notifications.post(title: L10n.string("Download finished"), body: download.fileName, identifier: identifier)
+        }
+    }
+
+    func saveAddresses() {
+        if started != nil { addressHistory.saveBeforeQuitting() }
+    }
+
     func shutDown() {
-        guard let started else { return }
-        started.terminateHost()
-        addressHistory.saveBeforeQuitting()
+        started?.terminateHost()
+        saveAddresses()
     }
 }

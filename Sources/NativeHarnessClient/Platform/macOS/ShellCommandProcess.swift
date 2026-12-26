@@ -26,58 +26,6 @@ enum ShellDialect: Equatable {
     }
 }
 
-struct ShellOutputMarks {
-    enum Event: Equatable {
-        case output([UInt8])
-        case mark(Character, status: Int32?)
-    }
-
-    static let introducer: [UInt8] = Array("\u{1B}]6973;".utf8)
-    private static let longestBody = 64
-    let nonce: String
-    private var pending: [UInt8] = []
-
-    init(nonce: String) {
-        self.nonce = nonce
-    }
-
-    mutating func feed(_ bytes: ArraySlice<UInt8>) -> [Event] {
-        pending.append(contentsOf: bytes)
-        let introducer = Self.introducer
-        var events: [Event] = []
-        var plainStart = 0
-        var index = 0
-        scan: while index < pending.count {
-            guard pending[index] == 0x1B else { index += 1; continue }
-            let available = min(pending.count - index, introducer.count)
-            guard pending[index..<(index + available)].elementsEqual(introducer.prefix(available)) else {
-                index += 1
-                continue
-            }
-            guard available == introducer.count else { break scan }
-            let bodyStart = index + introducer.count
-            let searchEnd = min(pending.count, bodyStart + Self.longestBody)
-            guard let bell = pending[bodyStart..<searchEnd].firstIndex(of: 0x07) else {
-                if searchEnd < bodyStart + Self.longestBody { break scan }
-                index += 1
-                continue
-            }
-            let fields = String(decoding: pending[bodyStart..<bell], as: UTF8.self).split(separator: ";")
-            guard fields.count >= 2, fields[0].count == 1, fields[1] == nonce, let kind = fields[0].first else {
-                index += 1
-                continue
-            }
-            if plainStart < index { events.append(.output(Array(pending[plainStart..<index]))) }
-            events.append(.mark(kind, status: fields.count > 2 ? Int32(fields[2]) : nil))
-            index = bell + 1
-            plainStart = index
-        }
-        if plainStart < index { events.append(.output(Array(pending[plainStart..<index]))) }
-        pending.removeFirst(index)
-        return events
-    }
-}
-
 @MainActor
 final class TaskShellProcess: @MainActor TerminalDelegate, @MainActor LocalProcessDelegate,
     NativeSurfaceResource, TaskShell {
@@ -541,39 +489,12 @@ final class TaskShellCommand: ShellCommandRunning {
         return output.isEmpty ? note : note + "\n" + output
     }
 
-    private static func droppingTrailingWhitespace(_ line: String) -> String {
-        var end = line.endIndex
-        while end > line.startIndex, line[line.index(before: end)].isWhitespace { end = line.index(before: end) }
-        return end == line.endIndex ? line : String(line[..<end])
-    }
-
     fileprivate func screenText(markingTruncation: Bool = false, cuttingPrompt: Bool = false) -> String {
         guard let terminal else { return "" }
+        guard cuttingPrompt else { return terminal.commandText(markingTruncation: markingTruncation) }
         let first = terminal.buffer.totalLinesTrimmed
-        var promptRow = Int.max
-        if cuttingPrompt {
-            promptRow = first + terminal.buffer.yDisp + terminal.buffer.y
-            while promptRow > first, terminal.getScrollInvariantLine(row: promptRow)?.isWrapped == true { promptRow -= 1 }
-        }
-        var lines: [String] = []
-        var current = ""
-        var row = first
-        while row < promptRow, let line = terminal.getScrollInvariantLine(row: row) {
-            let continues = terminal.getScrollInvariantLine(row: row + 1)?.isWrapped == true
-            current += line.translateToString(trimRight: !continues, skipNullCellsFollowingWide: true)
-            if !continues {
-                lines.append(Self.droppingTrailingWhitespace(current.replacingOccurrences(of: "\u{0}", with: " ")))
-                current = ""
-            }
-            row += 1
-        }
-        if !current.isEmpty { lines.append(current) }
-        while lines.last?.isEmpty == true { lines.removeLast() }
-        while lines.first?.isEmpty == true { lines.removeFirst() }
-        let text = lines.joined(separator: "\n")
-        if markingTruncation, first > 0, !text.hasPrefix(ClaudeBashMessage.truncationMarker) {
-            return ClaudeBashMessage.truncationMarker + text
-        }
-        return text
+        var promptRow = first + terminal.buffer.yDisp + terminal.buffer.y
+        while promptRow > first, terminal.getScrollInvariantLine(row: promptRow)?.isWrapped == true { promptRow -= 1 }
+        return terminal.commandText(markingTruncation: markingTruncation, before: promptRow)
     }
 }

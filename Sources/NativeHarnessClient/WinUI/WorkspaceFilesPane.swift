@@ -7,21 +7,27 @@ import YardletRemote
 @MainActor
 final class WorkspaceFilesPane {
     enum Source {
-        case local(workspace: URL)
+        case explorer(workspace: URL, WorkspaceFilesState, open: @MainActor (URL) -> Void)
+        case file(workspace: URL, WorkspaceFilesState, open: @MainActor (URL) -> Void, list: @MainActor () -> Void)
         case remote(RemoteHostModel, taskID: String)
     }
 
-    static let listedLimit = 400
-    static let previewLineLimit = 3_000
-    static let previewCharacterLimit = 400_000
-
     let view = Grid()
-    private let source: Source
+    let source: Source
     private let log: QAEventLog
-    private let state: WorkspaceFilesState
+    let state: WorkspaceFilesState
     private let search = TextBox()
-    private let list = StackPanel()
-    private let listScroller = ScrollViewer()
+    private lazy var searchRow = SearchRow.plain(search, words: L10n.string("Find files"))
+    private let refresh = SidePanelParts.headerButton(ConversationStyle.Glyph.sync, "Refresh")
+    private let fileBar: WorkspaceFileBar
+    private let problem = Border()
+    private var edits: Edits?
+    private var editor: FileEditor?
+    private var wantsKeyboard = false
+    private var wanted: WorkspaceFileLocation?
+    private var hasIndexed = false
+    private var returnsToSearch = false
+    private lazy var list = FileListView(open: { [weak self] in self?.open($0) }, menu: { [weak self] in self?.fileMenu($0) })
     private let fileSlot = Border()
     private let message = Border()
     private var generation = 0
@@ -30,7 +36,29 @@ final class WorkspaceFilesPane {
     private var connected: Bool?
     private var indexTask: Task<Void, Never>?
     private var isStopped = false
-    private var shown: ShownFile?
+    private var shown: (any FileTextView)?
+    private var find: FileFind?
+    private var preview: WinUI.Control?
+    private var heldPage: HeldPage?
+    private var kept: KeptEditor?
+    private var fileHasKeyboard = false
+    let fileTasks: FileTasksRow
+    var fileTasksPlace: Border?
+
+    private struct Edits: Equatable {
+        var isDirty = false
+        var canSave = false
+        var isSaving = false
+        var error: String?
+    }
+
+    private struct KeptEditor {
+        let id: Foundation.UUID
+        let page: UIElement
+        let text: EditedFileView
+        let find: FileFind
+        let tasks: Border?
+    }
 
     private struct ListedKey: Equatable {
         let paths: [String]
@@ -38,47 +66,49 @@ final class WorkspaceFilesPane {
         let query: String
     }
 
-    private let openPage: (@MainActor (URL) -> Void)?
+    let openPage: (@MainActor (URL) -> Void)?
 
     private struct Drawn: Equatable {
         enum Place: Equatable {
-            case unavailable(String), indexing, list, loading, file(UUID), media(String), fileError(String)
+            case unavailable(String), indexing, list, loading, file(UUID, WorkspaceFileView), media(String), fileError(String)
         }
         let place: Place
     }
 
-    init(source: Source, log: QAEventLog, openPage: (@MainActor (URL) -> Void)? = nil,
-         onClose: @escaping @MainActor () -> Void) {
+    init(source: Source, log: QAEventLog, openPage: (@MainActor (URL) -> Void)? = nil, fileTasks: FileTaskServices? = nil) {
+        self.fileTasks = FileTasksRow(fileTasks, log: log)
+        self.fileTasks.view.padding = Thickness(left: 10, top: 7, right: 10, bottom: 7)
+        self.fileTasks.view.borderBrush = WindowsTheme.separator.brush
+        self.fileTasks.view.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        let isRemote = if case .remote = source { true } else { false }
+        fileBar = WorkspaceFileBar(namesFile: isRemote)
         self.source = source
         self.openPage = openPage
         self.log = log
         switch source {
-        case .local:
-            state = WorkspaceFilesState()
-        case let .remote(model, taskID):
-            let state = WorkspaceFilesState(preferences: model.files.panel(for: taskID),
-                                            provider: RemoteWorkspaceFiles(model: model, taskID: taskID))
-            state.onChange = { [weak files = model.files, weak state] in
-                guard let files, let state else { return }
-                files.keep(state.preferences, for: taskID)
-            }
+        case let .explorer(_, state, _), let .file(_, state, _, _):
             self.state = state
+        case let .remote(model, taskID):
+            state = model.filesPanel(for: taskID)
         }
-        make(onClose: onClose)
+        make()
         follow()
-        loadIndex(force: false)
+        load(force: false)
     }
+
+    var headerActions: [FrameworkElement] { showsList ? [refresh] : [] }
 
     func stop() {
         isStopped = true
         generation += 1
         indexTask?.cancel()
         indexTask = nil
+        fileTasks.show(nil)
     }
 
-    private var workspace: URL {
+    var workspace: URL {
         switch source {
-        case let .local(workspace): workspace
+        case let .explorer(workspace, _, _), let .file(workspace, _, _, _): workspace
         case let .remote(_, taskID):
             state.resolvedWorkspace
                 ?? URL(string: "yardlet-remote://files/" + (taskID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? taskID))
@@ -86,14 +116,46 @@ final class WorkspaceFilesPane {
         }
     }
 
-    func open(_ url: URL) {
-        state.open(url, in: workspace)
-        log.write("files: opening \(url.lastPathComponent)")
-        if let document = state.document, drawn?.place == .file(document.id) { showRequestedLine() }
+    private var showsList: Bool {
+        if case .file = source { false } else { true }
     }
 
-    private func loadIndex(force: Bool) {
+    func open(_ location: WorkspaceFileLocation) {
+        wanted = location
+        if hasIndexed { openWanted() }
+    }
+
+    private func openWanted() {
+        guard let location = wanted else { return state.restore(in: workspace) }
+        wanted = nil
+        let path = RemoteFileReference.path(location.relativePath, in: state.resolvedWorkspace)
+        log.write("files: opening \(QAEventLog.masked(URL(filePath: path).lastPathComponent))")
+        state.open(WorkspaceFileLocation(relativePath: path, line: location.line, column: location.column), in: workspace)
+    }
+
+    private func open(_ url: URL) {
+        switch source {
+        case let .explorer(_, _, open), let .file(_, _, open, _): open(url)
+        case .remote: state.open(url, in: workspace)
+        }
+    }
+
+    private func open(_ path: String) {
+        if let file = localFile(path) { return open(file) }
+        state.open(WorkspaceFileLocation(relativePath: path), in: workspace)
+        takeKeyboard()
+    }
+
+    private func load(force: Bool) {
         guard !isStopped else { return }
+        guard showsList else {
+            if force, let path = state.preferences.selectedPath {
+                state.open(WorkspaceFileLocation(relativePath: path), in: workspace, refresh: true)
+            } else {
+                state.restore(in: workspace)
+            }
+            return
+        }
         if case .remote = source, connected != true { return }
         indexTask?.cancel()
         let state = state
@@ -101,61 +163,128 @@ final class WorkspaceFilesPane {
         indexTask = Task { [weak self] in
             await state.loadIndex(in: workspace, force: force)
             guard let self, !Task.isCancelled, !self.isStopped else { return }
+            self.hasIndexed = true
             self.log.write("files: \(state.index.paths.count)")
+            guard case .remote = self.source else { return }
             if force, let path = state.preferences.selectedPath {
                 state.open(WorkspaceFileLocation(relativePath: path), in: self.workspace, refresh: true)
             } else {
-                state.restore(in: self.workspace)
+                self.openWanted()
             }
         }
     }
 
-    private func make(onClose: @escaping @MainActor () -> Void) {
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
+    private func make() {
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
             view.rowDefinitions.append(row)
         }
-        let refresh = ComposerParts.iconButton(ConversationStyle.Glyph.sync, name: L10n.string("Refresh"),
-                                               foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        refresh.click.addHandler { [weak self] _, _ in self?.loadIndex(force: true) }
-        view.children.append(SidePanelParts.toolbar(title: L10n.string("Files"), trailing: [refresh], onClose: onClose))
-
-        search.placeholderText = L10n.string("Find files")
+        refresh.click.addHandler { [weak self] _, _ in self?.load(force: true) }
+        makeFileBar()
+        try? Grid.setRow(problem, 2)
+        view.children.append(problem)
+        show(Edits())
         search.text = state.preferences.query
-        search.fontSize = 12
-        search.margin = Thickness(left: 10, top: 8, right: 10, bottom: 6)
-        try? AutomationProperties.setName(search, L10n.string("Find files"))
         search.textChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
             let query = self.search.text
             if self.state.preferences.query != query { self.state.preferences.query = query }
-            if self.state.preferences.selectedPath != nil { self.state.showPicker() }
         }
-        try? Grid.setRow(search, 1)
-        view.children.append(search)
+        search.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .enter else { return }
+            args.handled = true
+            if self.state.preferences.query != self.search.text { self.state.preferences.query = self.search.text }
+            if let path = self.state.matches.first { self.open(path) }
+        }
+        view.children.append(searchRow)
 
-        list.padding = Thickness(left: 6, top: 0, right: 6, bottom: 8)
-        listScroller.content = list
-        listScroller.verticalScrollBarVisibility = .auto
-        listScroller.horizontalScrollBarVisibility = .disabled
-        try? Grid.setRow(listScroller, 2)
-        view.children.append(listScroller)
-        try? Grid.setRow(fileSlot, 2)
+        try? Grid.setRow(list.view, 3)
+        view.children.append(list.view)
+        try? Grid.setRow(fileSlot, 3)
+        for part in [fileBar.view, fileSlot] {
+            part.gotFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = true }
+            part.lostFocus.addHandler { [weak self] _, _ in self?.fileHasKeyboard = false }
+        }
         view.children.append(fileSlot)
-        try? Grid.setRow(message, 2)
+        try? Grid.setRow(message, 3)
         view.children.append(message)
         try? AutomationProperties.setName(view, L10n.string("Files"))
+    }
+
+    private func makeFileBar() {
+        fileBar.choose = { [weak self] in self?.state.selectFileView($0) }
+        fileBar.save.click.addHandler { [weak self] _, _ in self?.save() }
+        fileBar.discard.click.addHandler { [weak self] _, _ in self?.askToDiscard() }
+        fileBar.web.click.addHandler { [weak self] _, _ in
+            guard let self, let page = self.fileBar.file?.page else { return }
+            self.openPage?(page)
+        }
+        fileBar.list.click.addHandler { [weak self] _, _ in self?.showList() }
+        fileBar.refresh.click.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            if self.edits?.isDirty == true { self.askToDiscard() } else { self.load(force: true) }
+        }
+        SidePanelParts.offerMenu(on: fileBar.view) { [weak self] in
+            guard let self, let file = self.fileBar.file, !file.path.isEmpty else { return nil }
+            return self.fileMenu(file.path)
+        }
+        try? Grid.setRow(fileBar.view, 1)
+        view.children.append(fileBar.view)
+    }
+
+    private func showList() {
+        if case let .file(_, _, _, list) = source { return list() }
+        state.showPicker()
+        returnsToSearch = true
+    }
+
+    private func show(_ next: Edits) {
+        guard next != edits else { return }
+        edits = next
+        fileBar.show(isDirty: next.isDirty, canSave: next.canSave, isSaving: next.isSaving)
+        editor?.box.isReadOnly = next.isSaving
+        problem.child = next.error.map {
+            let words = ConversationStyle.text($0, size: ConversationStyle.calloutSize)
+            words.foreground = ComposerParts.red.brush
+            words.margin = Thickness(left: 10, top: 10, right: 10, bottom: 10)
+            return words
+        }
+        problem.visibility = next.error == nil ? .collapsed : .visible
+    }
+
+    var canSave: Bool { !isExplorer && state.isDirty && state.canEdit }
+
+    func keepEdits() { editor?.edited() }
+
+    func save() {
+        editor?.edited()
+        guard state.isDirty, edits?.canSave == true, let path = state.document?.path else { return }
+        Task { [state, workspace, log] in
+            await state.save(in: workspace)
+            log.write("files: \(state.saveError == nil ? "saved" : "not saved") \(QAEventLog.masked(path))")
+        }
+    }
+
+    private func askToDiscard() {
+        guard let path = state.document?.path else { return }
+        AgentParts.confirm(L10n.string("Discard unsaved changes?"), path,
+                           action: L10n.string("Discard changes"), over: view) { [weak self] in
+            guard let self, self.state.document?.path == path else { return }
+            self.log.write("files: edits discarded")
+            self.state.discard(in: self.workspace)
+            self.takeKeyboard()
+        }
     }
 
     private func follow() {
         generation += 1
         let current = generation
-        let (place, isConnected): (Drawn.Place, Bool) = withObservationTracking {
+        let (place, isConnected, edits): (Drawn.Place, Bool, Edits) = withObservationTracking {
             if case let .remote(model, _) = source, !model.isConnected {
-                return (.unavailable(L10n.string("Available when reconnected")), false)
+                return (.unavailable(L10n.string("Available when reconnected")), false, Edits())
             }
-            return (currentPlace(), true)
+            return (currentPlace(), true, currentEdits())
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -164,17 +293,27 @@ final class WorkspaceFilesPane {
         }
         let reconnected = connected == false && isConnected
         connected = isConnected
-        if reconnected { loadIndex(force: true) }
+        if reconnected { load(force: true) }
         draw(Drawn(place: place))
+        show(edits)
+        if let document = state.document, editor?.color(document) == false { fileSlot.child = source(document) }
+    }
+
+    private func currentEdits() -> Edits {
+        guard !isExplorer, state.document != nil else { return Edits() }
+        return Edits(isDirty: state.isDirty, canSave: state.canEdit, isSaving: state.isSaving, error: state.saveError)
     }
 
     private func currentPlace() -> Drawn.Place {
-        if let path = state.preferences.selectedPath {
-            if let document = state.document, document.path == path { return .file(document.id) }
+        if !isExplorer, let path = state.preferences.selectedPath {
+            if let document = state.document, document.path == path {
+                return .file(document.id, state.previewKind == nil ? .source : state.fileView)
+            }
             if state.media != nil { return .media(path) }
             if let error = state.fileError { return .fileError(error) }
             return .loading
         }
+        guard showsList else { return state.fileError.map(Drawn.Place.fileError) ?? .loading }
         if let error = state.indexError { return .unavailable(error) }
         if state.isIndexing && state.index.paths.isEmpty { return .indexing }
         _ = state.index.paths.count
@@ -182,49 +321,179 @@ final class WorkspaceFilesPane {
         return .list
     }
 
+    private func showBar(for place: Drawn.Place, allowsPreview: Bool = true) {
+        let path: String?, view: WorkspaceFileView?
+        switch place {
+        case .unavailable, .indexing, .list: (path, view) = (nil, nil)
+        case let .media(shown): (path, view) = (shown, nil)
+        case let .file(_, shown):
+            (path, view) = (state.document?.path, state.previewKind == nil ? nil : allowsPreview ? shown : .source)
+        case .loading, .fileError: (path, view) = (state.preferences.selectedPath ?? "", nil)
+        }
+        fileBar.show(path.map {
+            .init(path: $0, page: openPage == nil ? nil : page($0), view: view, allowsPreview: allowsPreview)
+        })
+        let showsSearch: Visibility = showsList && path == nil ? .visible : .collapsed
+        searchRow.visibility = showsSearch
+        refresh.visibility = showsSearch
+        guard returnsToSearch, path == nil else { return }
+        returnsToSearch = false
+        try? self.view.updateLayout()
+        _ = try? search.focus(.programmatic)
+    }
+
     private func draw(_ next: Drawn) {
         let changed = next != drawn
+        if changed { keepEditor(for: next.place) }
         drawn = next
+        if changed {
+            shown = nil
+            find = nil
+            editor = nil
+            preview = nil
+            heldPage = nil
+            showBar(for: next.place)
+        }
+        switch next.place {
+        case let .media(path): fileTasks.show(localFile(path))
+        case .file: fileTasks.show(state.document.flatMap { localFile($0.path) })
+        default: fileTasks.show(nil)
+        }
         switch next.place {
         case let .unavailable(error):
             guard changed else { return }
             showOnly(message)
             message.child = SidePanelParts.emptyState(title: L10n.string("Files unavailable"), detail: error,
-                                                      glyph: "\u{E8B7}")
+                                                      glyph: ComposerParts.Glyph.folder)
         case .indexing:
             guard changed else { return }
             showOnly(message)
-            message.child = SidePanelParts.loading(L10n.string("Loading…"))
+            message.child = FilePreviews.loading()
         case .list:
-            showOnly(listScroller)
+            showOnly(list.view)
             drawList()
         case .loading:
             guard changed else { return }
             showOnly(fileSlot)
-            fileSlot.child = fileFrame(path: state.preferences.selectedPath ?? "", notice: nil,
-                                       body: SidePanelParts.loading(L10n.string("Loading…")))
+            fileSlot.child = fileFrame(FilePreviews.loading())
         case let .media(path):
             guard changed else { return }
             showOnly(fileSlot)
-            fileSlot.child = fileFrame(path: path, notice: nil,
-                                       body: SidePanelParts.emptyState(title: L10n.string("Preview unavailable for this file"),
-                                                                       detail: nil, glyph: "\u{E8A5}"))
+            fileSlot.child = fileFrame(media(path))
+            log.write("files preview: \(QAEventLog.masked(path))")
         case let .fileError(error):
             guard changed else { return }
             showOnly(fileSlot)
-            fileSlot.child = fileFrame(path: state.preferences.selectedPath ?? "", notice: nil,
-                                       body: SidePanelParts.emptyState(title: error, detail: nil, glyph: "\u{E8A5}"))
-        case .file:
+            fileSlot.child = fileFrame(noPreview(L10n.string("File unavailable"), detail: error,
+                                                 of: state.preferences.selectedPath))
+        case let .file(_, view):
             guard changed, let document = state.document else { return }
             showOnly(fileSlot)
-            fileSlot.child = preview(document)
-            log.write("files preview: \(document.path)")
+            log.write("files \(view.rawValue): \(QAEventLog.masked(document.path))")
+            if view == .preview, let kind = state.previewKind { return showPreview(document, as: kind) }
+            fileSlot.child = keptPage(document) ?? source(document)
             showRequestedLine()
         }
     }
 
+    private func keepEditor(for next: Drawn.Place) {
+        guard case let .file(id, view) = next else { return kept = nil }
+        if view == .preview, drawn?.place == .file(id, .source), let text = shown as? EditedFileView, let find,
+           let page = fileSlot.child {
+            text.editor.edited()
+            kept = KeptEditor(id: id, page: page, text: text, find: find, tasks: fileTasksPlace)
+        } else if kept?.id != id {
+            kept = nil
+        }
+    }
+
+    private func keptPage(_ document: WorkspaceFileDocument) -> UIElement? {
+        guard let kept, kept.id == document.id else { return nil }
+        self.kept = nil
+        kept.text.editor.box.isReadOnly = edits?.isSaving == true
+        guard kept.text.editor.color(document) else { return nil }
+        kept.text.comeBack(to: state.preferences.bookmarks[document.path])
+        (editor, shown, find) = (kept.text.editor, kept.text, kept.find)
+        fileTasksPlace?.child = nil
+        kept.tasks?.child = fileTasks.view
+        fileTasksPlace = kept.tasks
+        return kept.page
+    }
+
+    private func media(_ path: String) -> UIElement {
+        let words = L10n.string("Preview unavailable for this file")
+        guard let media = state.media else { return noPreview(words, of: path) }
+        let name = PathRules.current.names(path).last ?? path
+        let unavailable: @MainActor () -> UIElement = { [weak self] in self?.noPreview(words, of: path) ?? Border() }
+        let ready: @MainActor (WinUI.Control) -> Void = { [weak self] in self?.offerKeyboard(to: $0) }
+        return switch media.kind {
+        case .image: FilePreviews.image(media.url, in: workspace, name: name, ready: ready, unavailable: unavailable)
+        case .pdf: PDFPages.view(media.url, name: name, openPage: localFile(path) == nil ? nil : openPage, ready: ready,
+                                  unavailable: unavailable)
+        case .movie, .audio: FilePreviews.film(media.url, name: name, isSound: media.kind == .audio, unavailable: unavailable)
+        }
+    }
+
+    private var isExplorer: Bool {
+        if case .explorer = source { true } else { false }
+    }
+
+    func localFile(_ path: String) -> URL? {
+        if case .remote = source { return nil }
+        guard !path.isEmpty else { return nil }
+        return WorkspaceFileLocation.url(for: path, in: workspace)
+    }
+
+    private func showPreview(_ document: WorkspaceFileDocument, as kind: WorkspaceFilePreviewKind) {
+        fileSlot.child = fileFrame(FilePreviews.loading())
+        Task { [weak self] in
+            let read = await Task.detached(priority: .userInitiated) { WorkspaceFilePreview.read(document, as: kind) }.value
+            guard let self, self.drawn?.place == .file(document.id, .preview) else { return }
+            switch read {
+            case let .markdown(file):
+                let page = FilePreviews.markdown(file, name: document.path, links: self.links(from: document.path))
+                self.fileSlot.child = self.fileFrame(page)
+                self.heldPage = (page.content as? FrameworkElement).map { HeldPage(page, holding: $0) }
+                self.offerKeyboard(to: page)
+            case let .table(table):
+                let openSource: @MainActor () -> Void = { [weak self] in self?.state.selectFileView(.source) }
+                let band = table.notice.map { notice in
+                    PanelBand.make(L10n.string(notice == .limited ? "Table preview is limited"
+                                               : "Table preview stopped at a malformed row"),
+                                   actions: [(L10n.string("View source"), openSource)])
+                }
+                let page = FileTable.make(table, name: document.path)
+                self.fileSlot.child = self.fileFrame(page.view, band: band)
+                if let scroller = page.scroller { self.offerKeyboard(to: scroller) }
+            case .sourceOnly:
+                self.showBar(for: .file(document.id, .preview), allowsPreview: false)
+                let notice = document.isPartial ? nil : L10n.string("File is too large to preview")
+                self.fileSlot.child = self.source(document, notice: notice)
+            }
+        }
+    }
+
+    private func links(from path: String) -> ConversationLinks {
+        guard let file = localFile(path) else { return hostLinks(from: path) }
+        return ConversationLinks(workspace: file.deletingLastPathComponent(), openFile: { [weak self] in self?.open($0) },
+                                 openInPanel: openPage)
+    }
+
+    private func hostLinks(from path: String) -> ConversationLinks {
+        let shown = drawn
+        return .onHost(RemoteMarkdownDocument(path: path, workspace: state.resolvedWorkspace), open: { [weak self] in
+            self?.open($0)
+            self?.takeKeyboard()
+        }, picture: { [weak self] picture in
+            guard let self, self.drawn == shown, !RemoteFileReference.isAbsolute(picture) else { return nil }
+            let read = try? await self.state.provider.read(WorkspaceFileLocation(relativePath: picture), in: self.workspace)
+            guard case let .media(media)? = read, media.kind == .image else { return nil }
+            return media.url
+        })
+    }
+
     private func showOnly(_ element: UIElement) {
-        listScroller.visibility = element === listScroller ? .visible : .collapsed
+        list.view.visibility = element === list.view ? .visible : .collapsed
         fileSlot.visibility = element === fileSlot ? .visible : .collapsed
         message.visibility = element === message ? .visible : .collapsed
         if element !== fileSlot { fileSlot.child = nil }
@@ -233,178 +502,110 @@ final class WorkspaceFilesPane {
     private func drawList() {
         let key = ListedKey(paths: state.index.paths, isLimited: state.index.isLimited, query: state.preferences.query)
         guard key != listedKey else { return }
+        if search.focusState == .unfocused, search.text != key.query { search.text = key.query }
+        list.show(state.matches, isLimited: key.isLimited, fromTop: key.query != listedKey?.query)
         listedKey = key
-        list.children.clear()
-        let matches = state.matches
-        guard !matches.isEmpty else {
-            let empty = SidePanelParts.notice(L10n.string("No files found"))
-            empty.horizontalAlignment = .center
-            list.children.append(empty)
-            return
-        }
-        for path in matches.prefix(Self.listedLimit) {
-            let row = SidePanelParts.row(SidePanelParts.path(path), name: path, isSelected: false) { [weak self] in
-                guard let self else { return }
-                self.state.open(WorkspaceFileLocation(relativePath: path), in: self.workspace)
-            }
-            list.children.append(row)
-        }
-        if state.index.isLimited || matches.count > Self.listedLimit {
-            list.children.append(SidePanelParts.notice(L10n.string("File list is limited")))
-        }
     }
 
-    private func webPage(_ path: String) -> URL? {
-        guard case let .local(workspace) = source, !path.isEmpty else { return nil }
-        return WorkspaceFileLocation.webPage(WorkspaceFileLocation.url(for: path, in: workspace), in: workspace)
+    func takeKeyboard() {
+        wantsKeyboard = true
+        showRequestedLine()
     }
 
-    private func fileFrame(path: String, notice: String?, body: UIElement) -> Grid {
-        let grid = Grid()
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
-            let row = RowDefinition()
-            row.height = height
-            grid.rowDefinitions.append(row)
+    private func offerKeyboard(to control: WinUI.Control) {
+        control.isTabStop = true
+        control.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
+        preview = control
+        giveKeyboard()
+    }
+
+    private func giveKeyboard() {
+        guard wantsKeyboard, !state.isLoading, drawn?.place == currentPlace() else { return }
+        if let shown {
+            guard shown.isLoaded else { return }
+            wantsKeyboard = false
+            shown.focus(line: shown.line)
+        } else if let preview, preview.isLoaded {
+            wantsKeyboard = false
+            _ = try? preview.focus(.programmatic)
         }
-        let header = Grid()
-        SidebarStyle.columns(header, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        header.columnSpacing = 4
-        header.margin = Thickness(left: 6, top: 0, right: 10, bottom: 4)
-        let back = ComposerParts.iconButton(ConversationStyle.Glyph.chevronLeft, name: L10n.string("Back"), size: 11,
-                                            foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        back.click.addHandler { [weak self] _, _ in self?.state.showPicker() }
-        header.children.append(back)
-        let name = SidePanelParts.path(path)
-        try? Grid.setColumn(name, 1)
-        header.children.append(name)
-        if let openPage, let page = webPage(path) {
-            let show = ComposerParts.iconButton("\u{E774}", name: L10n.string("Open in the browser panel"), size: 12,
-                                                foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-            show.click.addHandler { _, _ in openPage(page) }
-            try? Grid.setColumn(show, 2)
-            header.children.append(show)
-        }
-        grid.children.append(header)
-        if let notice {
-            let line = SidePanelParts.notice(notice)
-            line.margin = Thickness(left: 12, top: 0, right: 12, bottom: 6)
-            try? Grid.setRow(line, 1)
-            grid.children.append(line)
-        }
-        let content = Border()
-        content.child = body
-        try? Grid.setRow(content, 2)
-        grid.children.append(content)
-        return grid
     }
 
     private func showRequestedLine() {
+        guard !state.isLoading else { return }
+        defer { giveKeyboard() }
         guard let shown, let wanted = state.requestedLocation else { return }
-        state.didNavigate(state.navigationID)
-        shown.mark.visibility = .collapsed
-        guard let line = wanted.line, line <= shown.lines else { return }
-        shown.wanted = line
-        shown.place()
+        Task { [state, asked = state.navigationID] in state.didNavigate(asked) }
+        (shown.line, shown.column) = (wanted.line, wanted.column)
+        giveKeyboard()
+        guard let line = wanted.line else { return }
+        shown.showLine()
         log.write("files: at line \(line)")
     }
 
-    private func preview(_ document: WorkspaceFileDocument) -> Grid {
-        let excerpt = WorkspaceFilePreviewExcerpt(document.text, lineLimit: Self.previewLineLimit,
-                                                  characterLimit: Self.previewCharacterLimit)
-        let notice: String? = document.isPartial ? L10n.string("Large file: only its beginning is shown")
-            : document.isLossy ? L10n.string("Not UTF-8: what doesn't decode shows as �, not editable here") : nil
-        let numbers = SidePanelParts.code((1...max(1, excerpt.lineCount)).map(String.init).joined(separator: "\n"),
-                                          tone: .tertiary)
-        numbers.textAlignment = .right
-        numbers.verticalAlignment = .top
-        numbers.minWidth = 28
-        let text = SidePanelParts.code(excerpt.text.isEmpty ? " " : excerpt.text, tone: .primary)
-        text.isTextSelectionEnabled = true
-        text.verticalAlignment = .top
-        let columns = ConversationStyle.row([numbers, text], spacing: 12)
-        columns.padding = Thickness(left: 10, top: ShownFile.top, right: 16, bottom: 12)
-        let stack = StackPanel(), lines = Grid(), mark = Border()
-        mark.background = WindowsTheme.accent.brush
-        mark.opacity = 0.18
-        mark.verticalAlignment = .top
-        mark.visibility = .collapsed
-        lines.children.append(mark)
-        lines.children.append(columns)
-        stack.children.append(lines)
-        if excerpt.hiddenLineCount > 0 {
-            stack.children.append(SidePanelParts.notice(L10n.format("%lld more lines", Int64(excerpt.hiddenLineCount))))
+    private func heldBack(_ document: WorkspaceFileDocument) -> String {
+        if document.isPartial { return L10n.string("Large file: only its beginning is shown") }
+        if RemoteFileReference.isAbsolute(document.path) {
+            return L10n.string("Outside the task's folder: not editable here")
         }
-        let scroller = ScrollViewer()
-        scroller.horizontalScrollBarVisibility = .auto
-        scroller.horizontalScrollMode = .enabled
-        scroller.verticalScrollBarVisibility = .auto
-        scroller.content = stack
-        try? AutomationProperties.setName(scroller, document.path)
-        shown = ShownFile(scroller: scroller, text: text, mark: mark, lines: excerpt.lineCount)
-        return fileFrame(path: document.path, notice: notice, body: scroller)
-    }
-}
-
-@MainActor
-private final class ShownFile {
-    static let top = 4.0
-    let scroller: ScrollViewer
-    let text: TextBlock
-    let mark: Border
-    let lines: Int
-    var wanted: Int?
-
-    init(scroller: ScrollViewer, text: TextBlock, mark: Border, lines: Int) {
-        self.scroller = scroller
-        self.text = text
-        self.mark = mark
-        self.lines = lines
-        text.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
-        scroller.sizeChanged.addHandler { [weak self] _, _ in self?.place() }
+        if document.isLossy { return L10n.string("Not UTF-8: what doesn't decode shows as �, not editable here") }
+        if !document.isEditable { return L10n.string("Large file: shown without syntax highlighting or editing") }
+        if EditableFileText.isTooLong(document) { return L10n.string("Large file: not editable here") }
+        return L10n.string("Mixed line endings or unusual characters: not editable here")
     }
 
-    func place() {
-        guard let wanted, text.actualHeight > 0, scroller.actualHeight > 0 else { return }
-        self.wanted = nil
-        let height = text.actualHeight / Double(max(1, lines)), top = Self.top + Double(wanted - 1) * height
-        mark.height = height
-        mark.margin = Thickness(left: 0, top: top, right: 0, bottom: 0)
-        mark.visibility = .visible
-        _ = try? scroller.changeView(nil, max(0, top - scroller.actualHeight / 3), nil, true)
-    }
-}
-
-private struct WorkspaceFilePreviewExcerpt {
-    let text: String
-    let lineCount: Int
-    let hiddenLineCount: Int
-
-    init(_ source: String, lineLimit: Int, characterLimit: Int) {
-        let bytes = source.utf8
-        var newlines = 0
-        var lastNewline: String.Index?
-        var index = bytes.startIndex
-        var read = 0
-        while index < bytes.endIndex, newlines < lineLimit, read < characterLimit {
-            if bytes[index] == 10 {
-                newlines += 1
-                lastNewline = index
+    private func source(_ document: WorkspaceFileDocument, notice reason: String? = nil) -> Grid {
+        let bookmark = state.preferences.bookmarks[document.path]
+        let keep: @MainActor (FileReadingBookmark) -> Void = { [weak self] in
+            self?.state.preferences.bookmarks[document.path] = $0
+        }
+        if let editor = FileEditor(document) {
+            self.editor = editor
+            editor.onEdit = { [weak self] in
+                self?.state.edit($0)
+                self?.find?.textChanged()
             }
-            read += 1
-            index = bytes.index(after: index)
+            editor.latest = { [weak self] in self?.state.document.flatMap { $0.id == document.id ? $0.text : nil } }
+            editor.onTake = { [weak self] in self?.find?.textChanged() }
+            editor.onSave = { [weak self] in self?.save() }
+            editor.box.isReadOnly = edits?.isSaving == true
+            editor.box.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
+            let text = EditedFileView(editor, path: document.path, bookmark: bookmark, keep: keep)
+            return fileFrame(page(text), band: reason.map { PanelBand.make($0) })
         }
-        guard index < bytes.endIndex else {
-            let whole = source.hasSuffix("\n") ? String(source.dropLast()) : source
-            text = whole
-            lineCount = whole.utf8.reduce(1) { $1 == 10 ? $0 + 1 : $0 }
-            hiddenLineCount = 0
-            return
+        let started = Date(), text = FileLinesView(document, bookmark: bookmark, keep: keep)
+        text.view.loaded.addHandler { [weak self] _, _ in self?.giveKeyboard() }
+        let spent = Int(Date().timeIntervalSince(started) * 1_000)
+        log.write("files: \(document.lineStarts.count) lines to read, laid out in \(spent) ms")
+        let isElsewhere = document.isPartial || document.isLossy || RemoteFileReference.isAbsolute(document.path)
+        let band = PanelBand.make(reason ?? heldBack(document), actions: isElsewhere ? places(of: document.path) : [])
+        return fileFrame(page(text), band: band)
+    }
+
+    private func page(_ text: any FileTextView) -> Grid {
+        let find = FileFind(in: text, log: log), page = Grid()
+        shown = text
+        self.find = find
+        for height in [SidebarStyle.auto, SidebarStyle.star] {
+            let row = RowDefinition()
+            row.height = height
+            page.rowDefinitions.append(row)
         }
-        let cut = lastNewline ?? index
-        text = String(decoding: bytes[..<cut], as: UTF8.self)
-        lineCount = max(1, newlines)
-        let rest = lastNewline.map { bytes[bytes.index(after: $0)...] } ?? bytes[index...]
-        let breaks = rest.reduce(0) { $1 == 10 ? $0 + 1 : $0 }
-        hiddenLineCount = max(1, breaks + (rest.last == 10 ? 0 : 1))
+        page.children.append(find.row.view)
+        try? Grid.setRow(text.view, 1)
+        page.children.append(text.view)
+        return page
+    }
+
+    func openFind() -> Bool {
+        guard fileHasKeyboard, let find else { return false }
+        find.open()
+        return true
+    }
+
+    func findNext(backward: Bool) -> Bool {
+        guard fileHasKeyboard, let find else { return false }
+        find.step(backward: backward)
+        return true
     }
 }

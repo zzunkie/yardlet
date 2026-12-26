@@ -7,6 +7,12 @@ import WinUI
 @MainActor
 enum QABackground {
     nonisolated static let isOn = ProcessInfo.processInfo.environment["YARDLET_QA_BACKGROUND"] == "1"
+    nonisolated static let readsMail = !isOn || ProcessInfo.processInfo.environment["YARDLET_CONNECTOR_QA_LIST"] != nil
+
+    nonisolated static func holds(_ action: String) -> Bool {
+        if isOn { Task { @MainActor in QAEventLog.shared.write("held in the background test mode: \(action)") } }
+        return isOn
+    }
 
     static func open(_ window: Window) {
         guard isOn else {

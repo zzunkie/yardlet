@@ -39,15 +39,34 @@ final class BrowserTaskProfiles {
     }
 
     private var saved: Saved
+    let cannotReadList: Bool
 
-    init(root: URL) {
+    init(root: URL, profileFolders: (URL) -> [String] = BrowserTaskProfiles.contents) {
         self.root = root
-        StateFileWriter.shared.flush()
-        saved = (try? Data(contentsOf: root.appending(path: Self.savedFile)))
-            .flatMap { try? JSONDecoder().decode(Saved.self, from: $0) } ?? Saved()
+        let list = Result {
+            try StateFile.read(root.appending(path: Self.savedFile)) { try JSONDecoder().decode(Saved.self, from: $0) }
+        }
+        let read = try? list.get()
+        cannotReadList = if case .failure = list { true } else { false }
+        saved = read ?? Saved(named: Self.recovered(from: profileFolders(root)))
         if saved.sorted == true, saved.own != nil {
             saved.own = nil
             save()
+        }
+    }
+
+    nonisolated static func contents(of folder: URL) -> [String] {
+        (try? FileManager.default.contentsOfDirectory(atPath: folder.path(percentEncoded: false))) ?? []
+    }
+
+    private static func recovered(from folders: [String]) -> [NamedProfile]? {
+        let ids = folders.sorted().compactMap { name in
+            name.lowercased().hasPrefix(namedFolderPrefix.lowercased())
+                ? UUID(uuidString: String(name.dropFirst(namedFolderPrefix.count))) : nil
+        }
+        guard !ids.isEmpty else { return nil }
+        return ids.enumerated().map { index, id in
+            NamedProfile(id: id, name: "\(L10n.string("Profile")) \(index + 1)", passkeys: true)
         }
     }
 
@@ -306,6 +325,7 @@ final class BrowserTaskProfiles {
     }
 
     func unusedFolders(keeping tasks: Set<UUID>) -> [String] {
+        guard !cannotReadList else { return [] }
         let keys = Set(tasks.map(key(for:)))
         let kept = keys.filter(isOwn)
         func count() -> Int {
@@ -401,14 +421,14 @@ final class BrowserTaskProfiles {
     }
 
     private nonisolated static func walk(_ url: URL) -> (bytes: Int64, newest: Date?) {
-        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .isRegularFileKey, .contentModificationDateKey]
+        let keys: [URLResourceKey] = [.totalFileAllocatedSizeKey, .fileSizeKey, .isRegularFileKey, .contentModificationDateKey]
         guard let items = FileManager.default.enumerator(at: url, includingPropertiesForKeys: keys) else { return (0, nil) }
         var total: Int64 = 0
         var newest: Date?
         for case let item as URL in items {
             guard let values = try? item.resourceValues(forKeys: Set(keys)) else { continue }
             if let changed = values.contentModificationDate { newest = max(newest ?? changed, changed) }
-            if values.isRegularFile == true { total += Int64(values.totalFileAllocatedSize ?? 0) }
+            if values.isRegularFile == true { total += Int64(values.totalFileAllocatedSize ?? values.fileSize ?? 0) }
         }
         return (total, newest)
     }
@@ -429,12 +449,15 @@ final class BrowserTaskProfiles {
     }
 
     @discardableResult
-    func pruneCaches(of folders: [String]) -> Int {
+    func pruneCaches(of folders: [String]) -> Int { Self.pruneCaches(of: folders, in: root) }
+
+    @discardableResult
+    nonisolated static func pruneCaches(of folders: [String], in root: URL) -> Int {
         let removing = root.appending(path: Self.removingFolderName, directoryHint: .isDirectory)
         var moved = 0
         for name in folders {
             let profile = root.appending(path: name, directoryHint: .isDirectory)
-            for cache in Self.rebuildableCaches {
+            for cache in rebuildableCaches {
                 let folder = profile.appending(path: cache)
                 guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false)) else { continue }
                 try? FileManager.default.createDirectory(at: removing, withIntermediateDirectories: true)
@@ -443,7 +466,7 @@ final class BrowserTaskProfiles {
                 }
             }
         }
-        if moved > 0 { deleteRemovedFolders() }
+        if moved > 0 { deleteRemovedFolders(in: removing) }
         return moved
     }
 

@@ -55,7 +55,11 @@ function Close-Yardlet([System.Diagnostics.Process] $Process, [int] $Seconds = 3
     if ($Process.HasExited) { return 'quit when its window closed' }
     if ($window -eq [IntPtr]::Zero -or [YardletTray]::IsWindowVisible($window)) { return 'the window stayed open' }
     $tray = [YardletTray]::Window($Process.Id)
-    if ($tray -eq [IntPtr]::Zero) { return 'kept running without a tray icon' }
+    if ($tray -eq [IntPtr]::Zero) {
+        # Without an icon, closing the window quits: the app hides it first, then ends its tasks for up to five seconds.
+        if ($Process.WaitForExit($Seconds * 1000)) { return 'quit when its window closed' }
+        return 'kept running without a tray icon'
+    }
     [void][YardletTray]::Quit($tray)
     if (-not $Process.WaitForExit($Seconds * 1000)) { return 'did not quit from the tray' }
     return 'quit from the tray'

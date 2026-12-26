@@ -170,6 +170,15 @@ runtime it last started with, as a record only: it is not run and does not becom
 (docs/NATIVE_SESSION_STORAGE.md, "Runtime paths"). Choosing a runtime with Choose…
 under Runtime and connection details checks the accounts again with `restart`.
 
+Claude Code's Bypass permissions still has a safety check: the CLI holds a shell command that removes a top-level
+folder, or one it cannot read well enough to rule that out (such as zsh's `${(f)NAME}`). For the Claude app, which it
+knows by `CLAUDE_CODE_ENTRYPOINT=claude-desktop`, it refuses such a command at once and tells Claude how to go on. Any
+other client gets a `can_use_tool` request, which would leave a task that asks nothing waiting for the person. In the
+bypass, Yardlet refuses it the same way (`ClaudeProtocol.bypassRefusal`): a request with `classifier_approvable` false,
+the reason type `safetyCheck` or `subcommandResults`, and no `matched_ask_rule`. It never allows one, and keeps its own
+entrypoint. A command that one of the person's own `ask` rules names still shows its card, as do all requests in the
+other modes.
+
 Switching accounts rechecks the binding and task state, closes that handle and resumes with the same provider session
 ID. Other tasks' handles and drafts stay. A closed ACP transport is not reused.
 
@@ -369,13 +378,14 @@ schedule lists, the scratch folders' path, and the bundled CLI it can run.
   stored refresh token is dead, clears the login from the store every program on that login shares. So a CLI read for its
   limits is never stopped first: the end of its input ends it, also at the time limit, and only one still running 20
   seconds later is stopped (`ClaudeUsageProbe`). Title requests also allow 20 seconds to exit after timeout or cancellation. `auth status` contacts no server, so its time limit cuts nothing off.
-- **What is recorded.** `~/.yardlet/logs/account-checks.log` (one JSON object a line, 0600, the newest half kept past
-  512 KiB) records changes, failed checks and refused turns immediately. Each account gets at most one unchanged
+- **What is recorded.** `~/.yardlet/logs/account-checks.log`, on Windows
+  `%LOCALAPPDATA%\Yardlet\logs\account-checks.log` (one JSON object a line, 0600, the newest half kept past 512 KiB) records changes, failed checks and refused turns immediately. Each account gets at most one unchanged
   healthy status entry per hour while Yardlet runs. A status entry includes the login expiry when known, whether the
   usage probe failed, and the following diagnostics: the program, the config folder, state, exit code, how
   long it took, the CLI's `authMethod` and `apiProvider`, and for a login that was not found, whether its Keychain item
-  exists (identity only, never its value) and the shell variables above by name. It holds no credential, address or CLI
-  output, and nothing sends it.
+  exists (identity only, never its value) and the shell variables above by name. A failed check or refused turn also
+  keeps the message Yardlet showed. The home folder, the user's name, mail addresses and long keys are left out of every
+  entry (`ProblemReport.Redaction`), and nothing sends the file.
 
 ## Claude plan limit lookup
 

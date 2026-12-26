@@ -104,6 +104,11 @@ enum SettingsSearch {
         return scored.sorted { ($0.score, $0.index) < ($1.score, $1.index) }.prefix(limit).map(\.item)
     }
 
+    static func listed(_ query: String, in items: [SettingsSearchItem], commandLimit: Int = 6) -> [SettingsSearchItem] {
+        let found = results(query, in: items)
+        return found.filter { $0.kind != .command } + found.filter { $0.kind == .command }.prefix(commandLimit)
+    }
+
     enum Anchor {
         static let macOSNotifications = "macos_notifications"
         static let addConnector = "add_connector"

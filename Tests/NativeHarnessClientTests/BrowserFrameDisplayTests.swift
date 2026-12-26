@@ -95,6 +95,62 @@ final class BrowserFrameDisplayTests: XCTestCase {
         ])
     }
 
+    @MainActor
+    func testDevToolsMessagesReachTheMainThreadDecodedAndInOrder() async throws {
+        let wire = Data(#"{"devTools":{"tab":1,"message":"{\"id\":1,\"result\":{\"nodes\":[1,\"two\"]}}"}}"#.utf8)
+        let reply = try JSONDecoder().decode(BrowserHostEvent.self, from: wire)
+        XCTAssertEqual(reply, .devTools(tab: 1, message: #"{"id":1,"result":{"nodes":[1,"two"]}}"#))
+        XCTAssertEqual(try JSONDecoder().decode(BrowserHostEvent.self, from: JSONEncoder().encode(reply)), reply)
+
+        let delivered = expectation(description: "delivered")
+        var received: [BrowserHostEvent] = []
+        let events = BrowserMainThreadEvents { batch in
+            received += batch
+            if received.count == 4 { delivered.fulfill() }
+        }
+        events.decodeAndEnqueue([.address(tab: 1, url: "https://a.example/"), reply])
+        events.decodeAndEnqueue([.devTools(tab: 1, message: "not JSON"), .address(tab: 2, url: "https://b.example/")])
+        await fulfillment(of: [delivered], timeout: 5)
+        XCTAssertEqual(received, [
+            .address(tab: 1, url: "https://a.example/"),
+            .devTools(tab: 1, message: .decoded(.object([
+                "id": .integer(1), "result": .object(["nodes": .array([.integer(1), .string("two")])])
+            ]))),
+            .devTools(tab: 1, message: "not JSON"),
+            .address(tab: 2, url: "https://b.example/")
+        ])
+    }
+
+    @MainActor
+    func testBenchmarkALargeDevToolsReplyOnTheMainThread() async throws {
+        try XCTSkipUnless(ProcessInfo.processInfo.environment["NHC_PERF_BENCH"] == "1", "Set NHC_PERF_BENCH=1 to run the benchmark")
+        let nodes = (0..<12_000).map { index in
+            #"{"nodeId":"\#(index)","ignored":false,"role":{"type":"role","value":"link"},"name":{"type":"computedString","value":"Row \#(index)","sources":[{"type":"contents"}]},"properties":[{"name":"focusable","value":{"type":"booleanOrUndefined","value":true}}],"childIds":["\#(index + 1)"],"backendDOMNodeId":\#(index)}"#
+        }.joined(separator: ",")
+        let text = #"{"id":1,"result":{"nodes":[\#(nodes)]}}"#
+        var costs: [String: Double] = [:]
+        for (name, decodes) in [("text", false), ("decoded", true)] {
+            var samples: [Double] = []
+            for _ in 0..<5 {
+                let client = BrowserDevToolsClient { _ in true }
+                let request = Task { try await client.send("Accessibility.getFullAXTree") }
+                await Task.yield()
+                let message = await Task.detached {
+                    decodes ? BrowserDevToolsMessage.text(text).decoded : .text(text)
+                }.value
+                let start = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID)
+                client.receive(message)
+                samples.append(Double(clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - start) / 1e6)
+                let result = try await request.value
+                XCTAssertEqual(result["nodes"]?.arrayValue?.count, 12_000)
+            }
+            costs["\(name)MedianMs"] = samples.sorted()[2]
+        }
+        print("[devtools-reply] \(text.utf8.count) bytes, main-thread CPU \(costs)")
+        PerfBenchRecord.write("devtools-reply", costs)
+        XCTAssertLessThan(try XCTUnwrap(costs["decodedMedianMs"]), 5)
+    }
+
     private static func describe(_ event: BrowserHostEvent) -> String {
         switch event {
         case .frame(let tab, let frame): "frame \(tab) \(frame.layer) \(frame.sequence)"

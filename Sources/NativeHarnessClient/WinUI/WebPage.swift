@@ -1,6 +1,6 @@
 import Foundation
 import UWP
-@preconcurrency import WebView2Core
+@_spi(WinRTInternal) @preconcurrency import WebView2Core
 @preconcurrency import WindowsFoundation
 import WinUI
 import YardletRemote
@@ -14,6 +14,7 @@ protocol WebPageOwner: AnyObject {
     func nextID() -> Int
     func nextPopupTab() -> BrowserTabID
     func openWindow(for request: CoreWebView2NewWindowRequestedEventArgs, from page: WebPage, background: Bool)
+    func page(for download: String, startedIn page: WebPage) -> WebPage
     func zoomPercent(of address: String, profile: BrowserTabProfile?) -> Int
     func setZoom(_ percent: Int, of address: String, profile: BrowserTabProfile?)
     func browserEnded(_ reason: String)
@@ -32,11 +33,15 @@ final class WebPage {
     private weak var owner: (any WebPageOwner)?
     private(set) var core: CoreWebView2?
     private(set) var isClosed = false
-    private(set) var holder: Panel?
+    private(set) var holder: WinUI.Panel?
     private var isParked = false
     private var parkedSize: (width: Double, height: Double)
     private var waiting: [BrowserHostCommand] = []
     private var receivers: [CoreWebView2DevToolsProtocolEventReceiver] = []
+    private var watch: WebPageWatch?
+    var isWatched = false {
+        didSet { followWatch() }
+    }
 
     private var navigation: UInt64 = 0
     private var navigationAddress = ""
@@ -44,6 +49,7 @@ final class WebPage {
     private var appNavigation: (id: UInt64, address: String, gesture: Bool)?
     private var isErrorPage = false
     private var heldAddress: String?
+    private var openedShares: Set<String> = []
     private var isLoading = false
     private var toldLoading: (loading: Bool, back: Bool, forward: Bool)?
 
@@ -56,6 +62,9 @@ final class WebPage {
     private var downloadsTold: [Int: ContinuousClock.Instant] = [:]
     private var blockedPopups: [BrowserTabID: String] = [:]
     private var refusesDownloads = false
+    private var closesAfterDownloads = false
+    private var isCloseAsked = false
+    var openedFor: (opener: BrowserTabID, address: String)?
     private var favicon = 0
 
     private var findOptions: (text: String, matchCase: Bool)?
@@ -65,12 +74,23 @@ final class WebPage {
     private var isUnresponsive = false
     private var isMiddlePress = false
     private let frames = WebPageFrames()
+    private lazy var messages = WebPageMessages { [weak self] message in
+        guard let self else { return }
+        self.tell(.devTools(tab: self.tab, message: message))
+    }
     private var signals = WebPageSignals()
     private var startsWithPost = false
     private var openedDevTools = false
     private var releaseQuestions = 0
     private var releaseQuestion: Int?
     private var onUse: (Use) -> Void = { _ in }
+    private(set) lazy var wheel = WebPageWheel { [weak self] question in
+        guard let self, let core = self.core else { return [] }
+        let answers = await self.frames.answers(to: question, from: core)
+        return [answers.page] + answers.frames
+    } zoom: { [weak self] in self?.zoom($0) }
+
+    let menu = WebPageMenu()
 
     init(tab: BrowserTabID, profile: BrowserTabProfile?, viewport: BrowserViewport, owner: any WebPageOwner) {
         self.tab = tab
@@ -87,19 +107,29 @@ final class WebPage {
         }
         view.pointerWheelChanged.addHandler { [weak self] _, args in
             guard let self, let args, TaskKeys.isControlDown,
-                  let turn = (try? args.getCurrentPoint(self.view))?.properties.mouseWheelDelta, turn != 0 else { return }
-            args.handled = true
-            self.zoom(turn > 0 ? .zoomIn : .zoomOut)
+                  let turn = (try? args.getCurrentPoint(self.view))?.properties, !turn.isHorizontalMouseWheel else { return }
+            self.wheel.turned(by: Int(turn.mouseWheelDelta))
         }
     }
 
-    var address: String { core?.source ?? "" }
+    var address: String { core.flatMap { try? WebViewCalls.source(of: $0) } ?? "" }
 
     var viewport: BrowserViewport {
+        let scale = DisplayScale.atLeastOne(Double(view.xamlRoot?.rasterizationScale ?? 1))
         guard !isParked, view.actualWidth > 0, view.actualHeight > 0 else {
-            return BrowserViewport(width: parkedSize.width, height: parkedSize.height, scale: 1)
+            return BrowserViewport(width: parkedSize.width, height: parkedSize.height, scale: scale)
         }
-        return BrowserViewport(width: view.actualWidth, height: view.actualHeight, scale: 1)
+        return BrowserViewport(width: view.actualWidth, height: view.actualHeight, scale: scale)
+    }
+
+    func takeShares(of opener: WebPage) { openedShares = opener.openedShares }
+
+    private func noteOpened(_ address: String) {
+        if let share = WebPageRules.share(of: address) { openedShares.insert(share) }
+    }
+
+    private func reachesOtherShare(_ address: String) -> Bool {
+        WebPageRules.share(of: address).map { !openedShares.contains($0) } ?? false
     }
 
     func park(in grid: Grid) {
@@ -114,7 +144,7 @@ final class WebPage {
         applyParkedSize()
     }
 
-    func show(in panel: Panel, use: @escaping (Use) -> Void) {
+    func show(in panel: WinUI.Panel, use: @escaping (Use) -> Void) {
         onUse = use
         guard holder !== panel else { return }
         move(to: panel)
@@ -126,7 +156,7 @@ final class WebPage {
         view.visibility = .visible
     }
 
-    private func move(to panel: Panel) {
+    private func move(to panel: WinUI.Panel) {
         leaveHolder()
         panel.children.append(view)
         holder = panel
@@ -144,16 +174,25 @@ final class WebPage {
     }
 
     func prepare(in environment: CoreWebView2Environment) async throws {
-        guard let options = try environment.createCoreWebView2ControllerOptions() else { throw WebPageHostError.noPage }
-        options.profileName = WebPageRules.profileName(of: profile)
-        options.isInPrivateModeEnabled = profile?.kind == .ephemeral
+        let options = try WebViewCalls.options(profile: WebPageRules.profileName(of: profile),
+                                               isPrivate: profile?.kind == .ephemeral, in: environment)
         try await view.ensureCoreWebView2Async(environment, options)?.get()
         guard !isClosed else { return }
         guard let core = view.coreWebView2 else { throw WebPageHostError.noPage }
-        self.core = core
-        configure(core)
-        follow(core)
+        _ = try await core.addScriptToExecuteOnDocumentCreatedAsync(wheel.listener)?.get()
+        guard !isClosed else { return }
+        try follow(core, in: environment)
+        try configure(core)
         try followDevTools(core)
+        self.core = core
+        followWatch()
+    }
+
+    private func followWatch() {
+        guard let core, !isClosed, isWatched || watch != nil else { return }
+        let watch = watch ?? WebPageWatch(core: core, tab: tab) { [weak self] in self?.tell($0) }
+        self.watch = watch
+        watch.setWatched(isWatched)
     }
 
     func start() {
@@ -178,7 +217,7 @@ final class WebPage {
             setHidden(isHidden)
             if !isHidden, releaseQuestion != nil { refuseRelease("shown") }
         case .focus(_, let isFocused): if isFocused { _ = try? view.focus(.programmatic) }
-        case .audioMuted(_, let isMuted): core.isMuted = isMuted
+        case .audioMuted(_, let isMuted): try? WebViewCalls.setMuted(isMuted, core)
         case .zoom(_, let action): zoom(action)
         case .find(_, let text, let forward, let matchCase, let findNext):
             find(core, text, forward: forward, matchCase: matchCase, next: findNext)
@@ -207,11 +246,13 @@ final class WebPage {
     }
 
     func deleteProfile() {
-        try? core?.profile?.delete()
+        guard let core else { return }
+        try? WebViewCalls.profile(of: core)?.delete()
     }
 
     func setDark(_ isDark: Bool) {
-        core?.profile?.preferredColorScheme = isDark ? .dark : .light
+        guard let core else { return }
+        try? WebViewCalls.setDark(isDark, core)
     }
 
     func blockedAddress(_ popup: BrowserTabID) -> String? {
@@ -223,7 +264,9 @@ final class WebPage {
         isClosed = true
         forgetQuestions()
         waiting = []
+        messages.forget()
         receivers = []
+        watch = nil
         frames.forget()
         finder = nil
         downloads = [:]
@@ -237,81 +280,94 @@ final class WebPage {
         owner?.received(event)
     }
 
-    private func configure(_ core: CoreWebView2) {
-        guard let settings = core.settings else { return }
-        settings.areBrowserAcceleratorKeysEnabled = false
-        settings.areDefaultScriptDialogsEnabled = false
-        settings.areHostObjectsAllowed = false
-        settings.isBuiltInErrorPageEnabled = false
-        settings.isStatusBarEnabled = false
-        settings.isWebMessageEnabled = false
-        settings.isZoomControlEnabled = false
-        core.profile?.preferredColorScheme = owner?.isDark == true ? .dark : .light
-        if let folder = owner?.downloadFolder { core.profile?.defaultDownloadFolderPath = folder }
+    private func configure(_ core: CoreWebView2) throws {
+        let settings = try WebViewCalls.restrict(core)
+        try settings.put_IsBuiltInErrorPageEnabled(false)
+        try settings.put_IsWebMessageEnabled(false)
+        try WebViewCalls.setDark(owner?.isDark == true, core)
+        if let folder = owner?.downloadFolder { try WebViewCalls.setDownloadFolder(folder, core) }
     }
 
-    private func follow(_ core: CoreWebView2) {
-        frames.follow(core)
-        core.navigationStarting.addHandler { [weak self] _, args in
+    private func follow(_ core: CoreWebView2, in environment: CoreWebView2Environment) throws {
+        let page: WebViewABI.ICoreWebView2 = try WebViewCalls.interface(of: core)
+        let page4: WebViewABI.ICoreWebView2_4 = try WebViewCalls.interface(of: core)
+        let page8: WebViewABI.ICoreWebView2_8 = try WebViewCalls.interface(of: core)
+        let page11: WebViewABI.ICoreWebView2_11 = try WebViewCalls.interface(of: core)
+        let page12: WebViewABI.ICoreWebView2_12 = try WebViewCalls.interface(of: core)
+        let page15: WebViewABI.ICoreWebView2_15 = try WebViewCalls.interface(of: core)
+        let page18: WebViewABI.ICoreWebView2_18 = try WebViewCalls.interface(of: core)
+        let page27: WebViewABI.ICoreWebView2_27 = try WebViewCalls.interface(of: core)
+        _ = try page.add_ProcessFailed { [weak self] _, args in
+            if let args { self?.processFailed(args) }
+        }
+        try frames.follow(core)
+        _ = try page11.add_ContextMenuRequested { [menu] _, args in
+            if let args { menu.fill(args, in: environment) }
+        }
+        _ = try page.add_NavigationStarting { [weak self] _, args in
             if let args { self?.navigationStarting(args) }
         }
-        core.sourceChanged.addHandler { [weak self] _, args in
+        try core.addWebResourceRequestedFilter("file://*", .all, .all)
+        _ = try page.add_WebResourceRequested { [weak self] _, args in
+            guard let self, let args, let address = args.request?.uri else { return }
+            let isKept = self.reachesOtherShare(address)
+            QAEventLog.shared.write("browser: \(isKept ? "kept a page from another computer's file" : "a page read a file"), "
+                + "kind \(args.resourceContext.rawValue)")
+            if isKept { args.response = try? environment.createWebResourceResponse(nil, 403, "Blocked", "") }
+        }
+        _ = try page.add_SourceChanged { [weak self] _, args in
             if let args { self?.sourceChanged(args) }
         }
-        core.contentLoading.addHandler { [weak self] _, args in
+        _ = try page.add_ContentLoading { [weak self] _, args in
             if let args { self?.contentLoading(args) }
         }
-        core.navigationCompleted.addHandler { [weak self] _, args in
+        _ = try page.add_NavigationCompleted { [weak self] _, args in
             if let args { self?.navigationCompleted(args) }
         }
-        core.historyChanged.addHandler { [weak self] _, _ in self?.tellLoading() }
-        core.documentTitleChanged.addHandler { [weak self] _, _ in
+        _ = try page.add_HistoryChanged { [weak self] _, _ in self?.tellLoading() }
+        _ = try page.add_DocumentTitleChanged { [weak self] _, _ in
             guard let self, let core = self.core else { return }
             self.tell(.title(tab: self.tab, title: core.documentTitle))
         }
-        core.faviconChanged.addHandler { [weak self] _, _ in self?.faviconChanged() }
-        core.statusBarTextChanged.addHandler { [weak self] _, _ in
+        _ = try page15.add_FaviconChanged { [weak self] _, _ in self?.faviconChanged() }
+        _ = try page12.add_StatusBarTextChanged { [weak self] _, _ in
             guard let self, let core = self.core else { return }
             let text = core.statusBarText
             self.tell(.statusText(tab: self.tab, text: text.isEmpty ? nil : text))
         }
-        core.isDocumentPlayingAudioChanged.addHandler { [weak self] _, _ in
+        _ = try page8.add_IsDocumentPlayingAudioChanged { [weak self] _, _ in
             guard let self, self.core?.isDocumentPlayingAudio == true else { return }
             self.signals.hasPlayedSound = true
             self.tell(.audible(tab: self.tab))
         }
-        core.screenCaptureStarting.addHandler { [weak self] _, _ in self?.signals.isCapturing = true }
-        core.newWindowRequested.addHandler { [weak self] _, args in
+        _ = try page27.add_ScreenCaptureStarting { [weak self] _, _ in self?.signals.isCapturing = true }
+        _ = try page.add_NewWindowRequested { [weak self] _, args in
             if let args { self?.newWindowRequested(args) }
         }
-        core.launchingExternalUriScheme.addHandler { [weak self] _, args in
+        _ = try page18.add_LaunchingExternalUriScheme { [weak self] _, args in
             guard let args else { return }
             args.cancel = true
             self?.appNavigation = nil
             self?.askForApp(args.uri, origin: args.initiatingOrigin, gesture: args.isUserInitiated)
         }
-        core.scriptDialogOpening.addHandler { [weak self] _, args in
+        _ = try page.add_ScriptDialogOpening { [weak self] _, args in
             if let args { self?.dialogOpening(args) }
         }
-        core.permissionRequested.addHandler { [weak self] _, args in
+        _ = try page.add_PermissionRequested { [weak self] _, args in
             if let args { self?.permissionRequested(args) }
         }
-        core.downloadStarting.addHandler { [weak self] _, args in
+        _ = try page4.add_DownloadStarting { [weak self] _, args in
             if let args { self?.downloadStarting(args) }
         }
-        core.processFailed.addHandler { [weak self] _, args in
-            if let args { self?.processFailed(args) }
-        }
-        core.windowCloseRequested.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.tell(.closed(tab: self.tab))
-        }
+        _ = try page.add_WindowCloseRequested { [weak self] _, _ in self?.closeRequested() }
     }
 }
 
 extension WebPage {
     private func navigate(_ core: CoreWebView2, to address: String) {
         guard BrowserURLPolicy.isAllowed(address) else { return tell(.navigationBlocked(tab: tab, url: address)) }
+        dismissDialog()
+        noteOpened(address)
         do {
             try core.navigate(address)
         } catch {
@@ -320,6 +376,7 @@ extension WebPage {
     }
 
     private func navigate(_ core: CoreWebView2, _ action: BrowserNavigationAction) {
+        dismissDialog()
         switch action {
         case .back: try? core.goBack()
         case .forward: try? core.goForward()
@@ -330,7 +387,13 @@ extension WebPage {
         }
     }
 
+    private func closeRequested() {
+        closesAfterDownloads = !downloads.isEmpty && !isCloseAsked
+        if !closesAfterDownloads { tell(.closed(tab: tab)) }
+    }
+
     private func requestClose(_ core: CoreWebView2) {
+        isCloseAsked = true
         Task { _ = try? await core.callDevToolsProtocolMethodAsync("Page.close", "{}")?.get() }
     }
 
@@ -340,9 +403,13 @@ extension WebPage {
         if hidden { tell(.hidden(tab: tab)) }
     }
 
+    private func destination(of address: String) -> WebPageRules.Destination {
+        reachesOtherShare(address) ? .refused : WebPageRules.destination(of: address)
+    }
+
     private func navigationStarting(_ args: CoreWebView2NavigationStartingEventArgs) {
         let address = args.uri
-        switch WebPageRules.destination(of: address) {
+        switch destination(of: address) {
         case .page:
             navigation = args.navigationId
             navigationAddress = address
@@ -370,6 +437,7 @@ extension WebPage {
 
     private func contentLoading(_ args: CoreWebView2ContentLoadingEventArgs) {
         isErrorPage = args.isErrorPage
+        if !BrowserTabAddress.isBlank(address) { openedFor = nil }
         if !isErrorPage { showDocument() }
     }
 
@@ -407,8 +475,8 @@ extension WebPage {
     }
 
     private func tellLoading() {
-        guard let core else { return }
-        let now = (loading: isLoading, back: core.canGoBack, forward: core.canGoForward)
+        guard let core, let history = try? WebViewCalls.history(of: core) else { return }
+        let now = (loading: isLoading, back: history.back, forward: history.forward)
         if let toldLoading, toldLoading == now { return }
         toldLoading = now
         tell(.loading(tab: tab, isLoading: now.loading, canGoBack: now.back, canGoForward: now.forward))
@@ -437,7 +505,7 @@ extension WebPage {
 
     private func newWindowRequested(_ args: CoreWebView2NewWindowRequestedEventArgs) {
         let address = args.uri
-        switch WebPageRules.destination(of: address) {
+        switch destination(of: address) {
         case .app:
             args.handled = true
             askForApp(address, origin: args.originalSourceFrameInfo?.source ?? self.address, gesture: args.isUserInitiated)
@@ -459,6 +527,7 @@ extension WebPage {
     }
 
     private func askForApp(_ address: String, origin: String, gesture: Bool) {
+        guard WebPageRules.destination(of: address) == .app else { return tell(.navigationBlocked(tab: tab, url: address)) }
         let origin = WebPageSiteChoices.origin(of: origin) ?? ""
         let remembered = owner?.choices.opensApp(for: address, from: origin, profile: profile) ?? false
         tell(.externalApp(tab: tab, request: BrowserExternalAppRequest(
@@ -467,16 +536,19 @@ extension WebPage {
 }
 
 extension WebPage {
+    private func dismissDialog() {
+        guard let dialog else { return }
+        self.dialog = nil
+        try? dialog.deferral?.complete()
+        tell(.javaScriptDialogReset(tab: tab))
+    }
+
     private func forgetQuestions() {
-        if let dialog {
-            self.dialog = nil
-            try? dialog.deferral?.complete()
-            tell(.javaScriptDialogReset(tab: tab))
-        }
+        dismissDialog()
         let asked = permissions
         permissions = []
         for (index, permission) in asked.enumerated() {
-            permission.args.state = .deny
+            try? WebViewCalls.answer(.deny, permission.args)
             try? permission.deferral?.complete()
             if index == 0 { tell(.permissionPromptDismissed(tab: tab, prompt: permission.prompt.id)) }
         }
@@ -499,10 +571,7 @@ extension WebPage {
     private func answerDialog(_ id: Int, accepted: Bool, text: String?) {
         guard let dialog, dialog.id == id else { return }
         self.dialog = nil
-        if accepted {
-            if let text, dialog.args.kind == .prompt { dialog.args.resultText = text }
-            try? dialog.args.accept()
-        }
+        if accepted { try? WebViewCalls.accept(dialog.args, text: text) }
         try? dialog.deferral?.complete()
     }
 
@@ -524,7 +593,7 @@ extension WebPage {
     private func answerPermission(_ id: Int, _ result: BrowserPermissionResult) {
         guard let asked = permissions.first, asked.prompt.id == id else { return }
         permissions.removeFirst()
-        asked.args.state = result == .allow ? .allow : .deny
+        try? WebViewCalls.answer(result == .allow ? .allow : .deny, asked.args)
         if result == .allow { noteCapture(asked.prompt.permissions) }
         if result == .block || result == .allow && !asked.isAgents, let name = asked.prompt.permissions.first {
             owner?.choices.setPermission(name, allowed: result == .allow, of: asked.prompt.origin, profile: profile)
@@ -540,6 +609,15 @@ extension WebPage {
     private func downloadStarting(_ args: CoreWebView2DownloadStartingEventArgs) {
         guard let owner, let operation = args.downloadOperation else { return }
         args.handled = true
+        let page = owner.page(for: operation.uri, startedIn: self)
+        let place = page !== self ? "its opener" : openedFor == nil ? "its page" : "its new window"
+        QAEventLog.shared.write("browser: download reported on \(place)")
+        page.take(args, operation, owner)
+    }
+
+    private func take(_ args: CoreWebView2DownloadStartingEventArgs, _ operation: CoreWebView2DownloadOperation,
+                      _ owner: any WebPageOwner) {
+        openedFor = nil
         let path = args.resultFilePath
         if refusesDownloads {
             args.cancel = true
@@ -553,28 +631,30 @@ extension WebPage {
     }
 
     private func downloadMoved(_ id: Int) {
-        guard let operation = downloads[id], operation.state == .inProgress else { return }
+        guard let operation = downloads[id],
+              (try? WebViewCalls.state(of: operation))?.state == .inProgress else { return }
         if let told = downloadsTold[id], ContinuousClock.now - told < .milliseconds(500) { return }
         tellDownload(id, operation, .inProgress)
     }
 
     private func downloadChanged(_ id: Int) {
-        guard let operation = downloads[id] else { return }
-        let state = WebPageRules.downloadState(operation.state, operation.interruptReason)
+        guard let operation = downloads[id], let now = try? WebViewCalls.state(of: operation) else { return }
+        let state = WebPageRules.downloadState(now.state, now.reason)
         guard state != .inProgress else { return }
         downloads[id] = nil
         tellDownload(id, operation, state)
         downloadsTold[id] = nil
+        if closesAfterDownloads { closeRequested() }
     }
 
     private static func fileName(of path: String) -> String { PathRules.windows.names(path).last ?? path }
 
     private func tellDownload(_ id: Int, _ operation: CoreWebView2DownloadOperation, _ state: BrowserDownload.State) {
+        guard let now = try? WebViewCalls.progress(of: operation) else { return }
         downloadsTold[id] = .now
-        let path = operation.resultFilePath
         tell(.download(tab: tab, download: BrowserDownload(
-            id: id, state: state, fileName: Self.fileName(of: path), path: path,
-            receivedBytes: operation.bytesReceived, totalBytes: max(0, operation.totalBytesToReceive), url: operation.uri)))
+            id: id, state: state, fileName: Self.fileName(of: now.path), path: now.path,
+            receivedBytes: now.received, totalBytes: max(0, now.total), url: now.address)))
     }
 
     private func processFailed(_ args: CoreWebView2ProcessFailedEventArgs) {
@@ -619,10 +699,12 @@ extension WebPage {
         let question = releaseQuestions
         releaseQuestion = question
         Task { [weak self] in
-            guard let answers = await self?.frames.answers(from: core), let self, self.releaseQuestion == question else { return }
-            let now = self.signalsNow(core)
+            guard let answers = await self?.frames.answers(to: WebPageAnswer.script, from: core),
+                  let self, self.releaseQuestion == question else { return }
+            let now = self.signalsNow(core), page = answers.page.flatMap(WebPageAnswer.init)
+            let frames = answers.frames.map { $0.flatMap(WebPageAnswer.init) }
             if let reason = now.refusal(urgent: urgent)
-                ?? WebPageAnswer.refusal(answers.page, frames: answers.frames, isMuted: now.isMuted, allowsForm: allowsForm) {
+                ?? WebPageAnswer.refusal(page, frames: frames, isMuted: now.isMuted, allowsForm: allowsForm) {
                 return self.refuseRelease(reason)
             }
             self.releaseQuestion = nil
@@ -643,7 +725,7 @@ extension WebPage {
     private func signalsNow(_ core: CoreWebView2) -> WebPageSignals {
         var now = signals
         now.isLoading = isLoading
-        now.isMuted = core.isMuted
+        now.isMuted = (try? WebViewCalls.isMuted(core)) ?? false
         now.hasDevTools = openedDevTools
         now.mayNotify = owner?.choices.permission("notifications", of: address, profile: profile) == true
         return now
@@ -662,16 +744,19 @@ extension WebPage {
         "Network.requestWillBeSent", "Network.responseReceived", "Network.requestServedFromCache",
         "Network.loadingFinished", "Network.loadingFailed",
         "Target.attachedToTarget", "Target.detachedFromTarget",
-        "Overlay.inspectNodeRequested", "Overlay.inspectModeCanceled"
+        "Overlay.inspectNodeRequested", "Overlay.inspectModeCanceled", WebPageWatch.paintEvent
     ]
 
     private func followDevTools(_ core: CoreWebView2) throws {
         for name in Self.devToolsEvents {
             guard let receiver = try core.getDevToolsProtocolEventReceiver(name) else { continue }
-            receiver.devToolsProtocolEventReceived.addHandler { [weak self] _, args in
+            let events: WebViewABI.ICoreWebView2DevToolsProtocolEventReceiver = try WebViewCalls.interface(of: receiver)
+            _ = try events.add_DevToolsProtocolEventReceived { [weak self] _, args in
                 guard let self, let args else { return }
-                self.tell(.devTools(tab: self.tab, message: WebPageRules.devToolsEvent(
-                    name, params: args.parameterObjectAsJson, session: args.sessionId)))
+                if name == WebPageWatch.paintEvent { return self.watch?.painted(args.parameterObjectAsJson) ?? () }
+                if name == "Runtime.bindingCalled", self.watch?.takesField(args.parameterObjectAsJson) == true { return }
+                self.messages.add(WebPageRules.devToolsEvent(
+                    name, params: args.parameterObjectAsJson, session: args.sessionId))
                 if name == "Page.fileChooserOpened" {
                     self.fileChooserOpened(args.parameterObjectAsJson, session: args.sessionId)
                 }
@@ -683,6 +768,8 @@ extension WebPage {
     private func devTools(_ core: CoreWebView2, _ message: String) {
         guard let request = WebPageRules.devToolsRequest(message) else { return }
         noteEmulation(request.method, session: request.session)
+        if let address = WebPageRules.navigatedAddress(request.method, params: request.params) { noteOpened(address) }
+        if request.method == "Page.captureScreenshot" { watch?.willCapture() }
         do {
             let answer = if let session = request.session {
                 try core.callDevToolsProtocolMethodForSessionAsync(session, request.method, request.params)
@@ -743,25 +830,19 @@ extension WebPage {
     }
 
     private func answered(_ message: String) {
-        tell(.devTools(tab: tab, message: message))
+        messages.add(message)
     }
 
     private func find(_ core: CoreWebView2, _ text: String, forward: Bool, matchCase: Bool, next: Bool) {
-        guard let find = finder ?? core.find else { return }
-        if finder == nil {
-            finder = find
-            find.matchCountChanged.addHandler { [weak self] _, _ in self?.tellFind() }
-            find.activeMatchIndexChanged.addHandler { [weak self] _, _ in self?.tellFind() }
-        }
+        guard let find = finder ?? (try? WebViewCalls.find(of: core) { [weak self] in self?.tellFind() }) else { return }
+        finder = find
         if next, let findOptions, findOptions == (text, matchCase) {
             if forward { try? find.findNext() } else { try? find.findPrevious() }
             return
         }
-        guard !text.isEmpty, let options = try? core.environment?.createFindOptions() else { return stopFinding() }
-        options.findTerm = text
-        options.isCaseSensitive = matchCase
-        options.shouldHighlightAllMatches = true
-        options.suppressDefaultFindDialog = true
+        guard !text.isEmpty, let options = try? WebViewCalls.findOptions(text, matchCase: matchCase, for: core) else {
+            return stopFinding()
+        }
         findOptions = (text, matchCase)
         let started = try? find.startAsync(options)
         Task { [weak self] in
@@ -778,9 +859,9 @@ extension WebPage {
     }
 
     private func tellFind() {
-        guard findOptions != nil, let find = finder else { return }
+        guard findOptions != nil, let found = finder.flatMap({ try? WebViewCalls.matches(of: $0) }) else { return }
         tell(.findResult(tab: tab, result: BrowserFindResult(
-            matches: max(0, Int(find.matchCount)), activeMatch: max(0, Int(find.activeMatchIndex)), isFinal: true)))
+            matches: max(0, found.count), activeMatch: max(0, found.active), isFinal: true)))
     }
 
     private func zoom(_ action: BrowserZoomAction) {

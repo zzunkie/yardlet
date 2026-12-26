@@ -9,26 +9,22 @@ final class TaskOutputPane {
     let view = Grid()
 
     private let slot = Border()
-    private let copyButton: Button
+    private let copyButton = SidePanelParts.headerButton("\u{E8C8}", "Copy output")
     private let words: TextBlock
     private let scroller = ScrollViewer()
     private let note = SidePanelParts.notice(L10n.string("(Earlier output not shown)"))
     private var work: Task<Void, Never>?
     private var shown: Output?
+    private var isPaused = false
+    private var isOver = false
+    private let isRunning: @MainActor () -> Bool
+    private let read: @MainActor () async -> Output?
 
-    init(title: String, isRunning: @escaping @MainActor () -> Bool, read: @escaping @MainActor () async -> Output?,
-         onClose: @escaping @MainActor () -> Void) {
-        copyButton = ComposerParts.iconButton("\u{E8C8}", name: L10n.string("Copy output"), size: 12,
-                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
+    init(isRunning: @escaping @MainActor () -> Bool, read: @escaping @MainActor () async -> Output?) {
+        self.isRunning = isRunning
+        self.read = read
         words = ConversationStyle.text("", size: ConversationStyle.smallCodeSize)
         words.fontFamily = ConversationStyle.codeFont()
-        for height in [SidebarStyle.auto, SidebarStyle.star] {
-            let row = RowDefinition()
-            row.height = height
-            view.rowDefinitions.append(row)
-        }
-        view.children.append(SidePanelParts.toolbar(title: title, trailing: [copyButton], onClose: onClose))
-        try? Grid.setRow(slot, 1)
         view.children.append(slot)
         note.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
         let stack = RailCards.stack([note, words], spacing: 0)
@@ -38,20 +34,39 @@ final class TaskOutputPane {
         copyButton.visibility = .collapsed
         copyButton.click.addHandler { [weak self] _, _ in self?.shown.map { ConversationStyle.copy($0.text) } }
         slot.child = SidePanelParts.loading(L10n.string("Loading…"))
-        work = Task { [weak self] in
-            while !Task.isCancelled {
-                let next = await read()
-                guard !Task.isCancelled, let self else { return }
-                self.show(next)
-                guard isRunning() else { return }
-                try? await Task.sleep(for: .seconds(1))
-            }
+        CodeFont.shared.follow(self) { [weak self] in
+            guard let self else { return }
+            CodeFont.shared.apply(to: self.words, size: 12)
         }
+        follow()
     }
+
+    var headerActions: [FrameworkElement] { [copyButton] }
 
     func close() {
         work?.cancel()
         work = nil
+    }
+
+    func setPaused(_ paused: Bool) {
+        guard paused != isPaused else { return }
+        isPaused = paused
+        if paused { close() } else if !isOver { follow() }
+    }
+
+    private func follow() {
+        work = Task { [weak self, isRunning, read] in
+            while !Task.isCancelled {
+                let next = await read()
+                guard !Task.isCancelled, let self else { return }
+                self.show(next)
+                guard isRunning() else {
+                    self.isOver = true
+                    return
+                }
+                try? await Task.sleep(for: .seconds(1))
+            }
+        }
     }
 
     private func show(_ next: Output?) {

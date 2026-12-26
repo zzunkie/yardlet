@@ -368,7 +368,7 @@ struct OutlookMailTransport: MailAccountTransport {
     }
 
     static func recipients(_ field: String) -> ToolJSON {
-        .array(MailAddressList.parse(field).map { address in
+        .array(MailAddressList.parse(MailAddressList.joined(field)).map { address in
             var email: [String: ToolJSON] = ["address": .string(address.address)]
             if let name = address.name { email["name"] = .string(name) }
             return .object(["emailAddress": .object(email)])

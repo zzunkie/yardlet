@@ -1,3 +1,4 @@
+import Crypto
 import Foundation
 import Observation
 
@@ -68,7 +69,8 @@ final class PersonalAgentDraft {
         if let file {
             var readable = true
             do {
-                let record = try JSONDecoder().decode(Record.self, from: Data(contentsOf: file))
+                let record = try StateFile.data(file).map { try JSONDecoder().decode(Record.self, from: $0) }
+                    ?? Record(text: "", pending: nil)
                 guard (1...3).contains(record.version) else { throw CocoaError(.coderReadCorrupt) }
                 editor.text = record.text
                 pending = record.pending
@@ -79,8 +81,7 @@ final class PersonalAgentDraft {
                           state: saved.uploaded.map { .uploaded($0) } ?? .failed(.uploadInterrupted))
                 }
                 if pending != nil { failure = .deliveryUnknown }
-            } catch CocoaError.fileReadNoSuchFile { }
-            catch { unreadable = true; storageFailed = true; readable = false }
+            } catch { unreadable = true; storageFailed = true; readable = false }
             if readable { reconcileCopies() }
         }
         editor.onChange = { [weak self] in
@@ -379,6 +380,13 @@ final class PersonalAgentDrafts {
     private var optionReplies: [String: PersonalAgentOptionReply] = [:]
 
     init(fileURL: @escaping ([String]) -> URL? = { _ in nil }) { self.fileURL = fileURL }
+
+    convenience init(directory: URL) {
+        self.init { binding in
+            let key = SHA256.hash(data: try! JSONEncoder().encode(binding)).map { String(format: "%02x", $0) }.joined()
+            return directory.appending(path: key + ".json")
+        }
+    }
 
     func draft(source: String, identity: PersonalAgentIdentity) -> PersonalAgentDraft {
         let binding = [identity.provider.scoped(source), identity.accountID, identity.userID, identity.agentID, identity.roomID]

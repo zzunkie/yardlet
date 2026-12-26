@@ -7,7 +7,7 @@ enum RuntimeRelocation {
         fileManager: FileManager = .default
     ) -> URL? {
         let recorded = url.standardizedFileURL
-        guard !fileManager.isExecutableFile(atPath: recorded.path(percentEncoded: false)) else { return nil }
+        guard !ExecutableLookup.current.isProgram(recorded, fileManager: fileManager) else { return nil }
         let candidates: [URL]
         switch harness {
         case .codex:
@@ -17,7 +17,7 @@ enum RuntimeRelocation {
         default:
             candidates = []
         }
-        return candidates.first { fileManager.isExecutableFile(atPath: $0.path(percentEncoded: false)) }
+        return candidates.first { ExecutableLookup.current.isProgram($0, fileManager: fileManager) }
     }
 
     static func chatGPTCodexLayouts(inAppAt appURL: URL) -> [URL] {
@@ -42,7 +42,7 @@ enum RuntimeRelocation {
         return versions.sorted {
             $0.lastPathComponent.compare($1.lastPathComponent, options: .numeric) == .orderedDescending
         }.flatMap { version -> [URL] in
-            let legacy = version.appending(path: "claude.app/Contents/MacOS/claude").standardizedFileURL
+            let legacy = claudeDesktopProgram(in: version)
             let packages = (try? fileManager.contentsOfDirectory(at: version,
                 includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey], options: [.skipsHiddenFiles])) ?? []
             let ready = packages.filter { package in
@@ -52,15 +52,20 @@ enum RuntimeRelocation {
                       marker.isRegularFile == true else { return false }
                 return true
             }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-            return [legacy] + ready.map { $0.appending(path: "claude.app/Contents/MacOS/claude").standardizedFileURL }
-        }.filter { fileManager.isExecutableFile(atPath: $0.path(percentEncoded: false)) }
+            return [legacy] + ready.map(claudeDesktopProgram)
+        }.filter { ExecutableLookup.current.isProgram($0, fileManager: fileManager) }
+    }
+
+    private static func claudeDesktopProgram(in folder: URL) -> URL {
+        folder.appending(path: ExecutableLookup.current.isWindows ? "claude.exe" : "claude.app/Contents/MacOS/claude")
+            .standardizedFileURL
     }
 
     private static func claudeDesktopCandidates(near recorded: URL, fileManager: FileManager) -> [URL] {
         let components = recorded.pathComponents
         guard let index = components.lastIndex(of: "claude-code"), index > 0,
               components[index - 1] == "Claude" else { return [] }
-        let versionsRoot = URL(filePath: NSString.path(withComponents: Array(components[...index])), directoryHint: .isDirectory)
+        let versionsRoot = components[(index + 1)...].reduce(recorded) { folder, _ in folder.deletingLastPathComponent() }
         return claudeDesktopLayouts(inVersionsRoot: versionsRoot, fileManager: fileManager)
     }
 

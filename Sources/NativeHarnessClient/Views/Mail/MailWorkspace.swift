@@ -42,7 +42,7 @@ struct MailWorkspace: View {
                             if let onNewMessage {
                                 onNewMessage()
                             } else if let account = window.mailbox.accountID.flatMap(center.account) ?? center.accounts.first {
-                                window.write(.new, account: account)
+                                window.write(.new, account: account, center: center)
                             }
                         },
                         onRefresh: {
@@ -58,6 +58,7 @@ struct MailWorkspace: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .task(id: center.accounts.map(\.id)) { window.resume(in: center) }
     }
 }
 

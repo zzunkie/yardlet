@@ -25,7 +25,7 @@ struct TaskAccountSelectionView: View {
         AccountList(mode: .switchTask(session), store: store, runtimeSelections: runtimeSelections,
             onChoose: { choice in if let connection = choice.switchTarget { onSelect(connection) } },
             onDone: { dismiss() }, maxListHeight: 360)
-            .padding(20).frame(width: 660)
+            .padding(ParitySpace.s20).frame(width: 660)
     }
 }
 
@@ -54,7 +54,7 @@ struct ProviderConnectionPicker: View {
                 onAdd: { _ in isPresented = false; onAdd() },
                 onManage: { isPresented = false; onManage() },
                 maxListHeight: 330)
-                .padding(16).frame(width: 610)
+                .padding(ParitySpace.s16).frame(width: 610)
         }
         .task(id: [harness.rawValue, runtimeSelections.knownURL(for: harness)?.path(percentEncoded: false) ?? ""]) {
             await store.checkNewTaskAccounts(for: harness, runtimeSelections: runtimeSelections)
@@ -168,7 +168,7 @@ struct AddProviderConnectionView: View {
                             Text(home.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                             Button(L10n.string("Use a new account")) { self.home = nil }
                         }
-                    }.padding(.top, 12)
+                    }.padding(.top, ParitySpace.s12)
                 }.font(.callout)
             }
             if let error { Text(error).font(.callout).foregroundStyle(.red) }
@@ -203,10 +203,7 @@ struct AddProviderConnectionView: View {
         guard !isAdding else { return }
         do {
             if let existingChoice {
-                let connection = harness == .pi ? ProviderConnection(id: existingChoice.connection?.id ?? "pi-configured",
-                    name: existingChoice.connection?.name ?? "Pi", harness: .pi, providerID: provider,
-                    homePath: existingChoice.connection?.homePath, credentialSelector: nil) : existingChoice.connection
-                onLogin(harness, connection)
+                onLogin(harness, AccountAddition.connection(signingInTo: provider, for: harness, existingChoice.connection))
                 return
             }
             let isNew = home == nil

@@ -64,12 +64,9 @@ struct MailListRail: View {
 
     private var googleNote: some View {
         let accounts = googleAccountsMissingFromMail
-        let text = accounts.count == 1
-            ? L10n.format("%@ is connected for agent tools, not Mail.", accounts[0])
-            : L10n.format("%lld Google accounts are connected for agent tools, not Mail.", accounts.count)
         return VStack(alignment: .leading, spacing: 4) {
             Rectangle().fill(ParityTheme.separator).frame(height: 1).padding(.horizontal, -12)
-            Text(text)
+            Text(MailListText.missingGoogleAccounts(accounts))
                 .font(.system(size: 11 * scale))
                 .foregroundStyle(.secondary)
                 .lineLimit(2)
@@ -99,6 +96,7 @@ struct MailListRail: View {
                 .accessibilityLabel(L10n.string("Mailboxes"))
                 Spacer()
                 headingButton(L10n.string("New message"), systemName: "square.and.pencil", action: onNewMessage)
+                    .disabled(window.isLeaving)
                 if center.isLoading || window.isSearching || center.loadingFolders.contains(window.mailbox) {
                     ProgressView().controlSize(.mini).frame(width: 22, height: 22)
                 } else {
@@ -115,7 +113,7 @@ struct MailListRail: View {
                 Image(systemName: MailFolderIcon.name(window.searchResults != nil ? nil : folder?.role, all: window.mailbox == .allInboxes))
                     .font(.system(size: 12 * scale))
                     .foregroundStyle(folder?.role.isSetAside == true ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
-                Text(window.searchResults != nil ? L10n.string("Search results") : folder?.name ?? L10n.string("All inboxes"))
+                Text(MailListText.title(in: center, window: window))
                     .font(.system(size: 13 * scale, weight: .semibold))
                     .lineLimit(1)
                 Spacer(minLength: 4)
@@ -125,7 +123,7 @@ struct MailListRail: View {
             }
             if window.searchResults == nil, let folder, folder.role.isSetAside,
                let account = window.mailbox.accountID.flatMap(center.account) {
-                Text(MailFolderIcon.note(folder.role, provider: account.provider))
+                Text(MailListText.note(on: folder.role, provider: account.provider))
                     .font(.system(size: 11 * scale))
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -147,13 +145,7 @@ struct MailListRail: View {
     }
 
     @ViewBuilder private var emptyLine: some View {
-        let text: String? = if window.isSearching { L10n.string("Searching…") }
-            else if window.searchResults != nil || !window.searchText.isEmpty { L10n.string("No messages found") }
-            else if center.accounts.isEmpty { nil }
-            else if center.isLoading || center.loadingFolders.contains(window.mailbox) { L10n.string("Loading mail…") }
-            else if window.mailbox == .allInboxes || center.folder(window.mailbox)?.role == .inbox { L10n.string("No mail in the inbox") }
-            else { L10n.string("No mail here") }
-        if let text {
+        if let text = MailListText.empty(in: center, window: window) {
             Text(text).font(.system(size: 12 * scale)).foregroundStyle(.secondary).padding(10)
         }
     }
@@ -164,49 +156,11 @@ struct MailFolderTree: View {
     @Bindable var window: MailWindowState
     @Environment(\.yardletInterfaceScale) private var scale
 
-    private enum Line: Identifiable {
-        case account(MailAccount, folded: Bool)
-        case folder(MailFolder, MailAccount, depth: Int)
-        case labels(MailAccount, folded: Bool)
-        case failure(MailAccount, String)
-        case gap(MailAccount)
-
-        var id: String {
-            switch self {
-            case let .account(account, _): "\(account.id)"
-            case let .folder(folder, account, _): "\(account.id)/\(folder.id)"
-            case let .labels(account, _): "\(account.id)/labels"
-            case let .failure(account, _): "\(account.id)/failure"
-            case let .gap(account): "\(account.id)/gap"
-            }
-        }
-    }
-
-    private var lines: [Line] {
-        let startsFolded = center.accounts.count > 1
-        return center.accounts.flatMap { account -> [Line] in
-            let folded = startsFolded != window.toggledAccounts.contains(account.id)
-            var lines: [Line] = [.account(account, folded: folded)]
-            if !folded {
-                let folders = center.folders[account.id] ?? []
-                lines += folders.filter { $0.role != .label }.map { .folder($0, account, depth: 1) }
-                let labels = folders.filter { $0.role == .label }
-                if !labels.isEmpty {
-                    let labelsFolded = window.foldedLabels.contains(account.id)
-                    lines.append(.labels(account, folded: labelsFolded))
-                    if !labelsFolded { lines += labels.map { .folder($0, account, depth: 2 + $0.depth) } }
-                }
-                if folders.isEmpty, let failure = center.failures[account.id] { lines.append(.failure(account, failure.message)) }
-            }
-            return lines + [.gap(account)]
-        }
-    }
-
     var body: some View {
         row(title: L10n.string("All inboxes"), systemName: MailFolderIcon.name(nil, all: true), depth: 0,
             count: center.unreadInInboxes, selection: .allInboxes)
             .padding(.bottom, 6)
-        ForEach(lines) { line in
+        ForEach(MailFolderLine.lines(in: center, window: window)) { line in
             switch line {
             case let .account(account, folded):
                 disclosure(account.address, folded: folded, depth: 0) {
@@ -215,7 +169,7 @@ struct MailFolderTree: View {
             case let .folder(folder, account, depth):
                 row(folder, of: account, depth: depth)
             case let .labels(account, folded):
-                disclosure(L10n.string(account.provider == .gmail ? "Labels" : "Folders"), folded: folded, depth: 1) {
+                disclosure(MailListText.labels(of: account.provider), folded: folded, depth: 1) {
                     window.foldedLabels.formSymmetricDifference([account.id])
                 }
             case let .failure(_, message):
@@ -230,18 +184,18 @@ struct MailFolderTree: View {
     private func row(_ folder: MailFolder, of account: MailAccount, depth: Int) -> some View {
         row(title: folder.name, systemName: folder.role == .label && account.provider != .gmail ? "folder"
                 : MailFolderIcon.name(folder.role, all: false), depth: depth,
-            count: folder.unreadCount, tint: folder.role.isSetAside ? .red : nil,
+            count: folder.unreadCount, role: folder.role,
             selection: .folder(accountID: account.id, folderID: folder.id), detail: account.address)
     }
 
-    private func row(title: String, systemName: String, depth: Int, count: Int?, tint: Color? = nil,
+    private func row(title: String, systemName: String, depth: Int, count: Int?, role: MailFolderRole? = nil,
                      selection: MailboxSelection, detail: String? = nil) -> some View {
         let isSelected = window.mailbox == selection
         return Button { window.show(selection, in: center) } label: {
             HStack(spacing: 7) {
                 Image(systemName: systemName)
                     .font(.system(size: 12.5 * scale))
-                    .foregroundStyle(tint.map(AnyShapeStyle.init) ?? AnyShapeStyle(.secondary))
+                    .foregroundStyle(role?.isSetAside == true ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
                     .frame(width: 18 * scale)
                 Text(title).font(.system(size: 13 * scale)).lineLimit(1)
                 Spacer(minLength: 4)
@@ -258,7 +212,7 @@ struct MailFolderTree: View {
         .buttonStyle(.plain)
         .parityPointer()
         .accessibilityLabel(title)
-        .accessibilityValue([detail, count.flatMap { $0 > 0 ? L10n.format("%lld unread", $0) : nil }]
+        .accessibilityValue([detail, count.flatMap { MailText.count($0, in: role) }]
             .compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
     }
@@ -298,15 +252,6 @@ enum MailFolderIcon {
         case .spam: "xmark.bin"
         case .trash: "trash"
         case .label: "tag"
-        }
-    }
-
-    static func note(_ role: MailFolderRole, provider: MailProvider) -> String {
-        switch (role, provider) {
-        case (.spam, .gmail): L10n.string("Gmail deletes mail that has been in Spam for 30 days.")
-        case (.trash, .gmail): L10n.string("Gmail deletes mail that has been in the Trash for 30 days.")
-        case (.spam, _): L10n.string("Mail the service took for spam.")
-        default: L10n.string("Mail moved to the trash.")
         }
     }
 }

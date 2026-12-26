@@ -109,7 +109,7 @@ enum L10n {
         return "\(localization.chosen ?? "none") (\(localization.words.count) words) from \(localization.languages.joined(separator: ", "))"
     }
 
-    private static func windowsDisplayLanguages() -> [String] {
+    fileprivate static func windowsDisplayLanguages() -> [String] {
         var count: ULONG = 0
         var length: ULONG = 0
         guard GetUserPreferredUILanguages(DWORD(MUI_LANGUAGE_NAME), &count, nil, &length), length > 0 else { return [] }
@@ -323,10 +323,16 @@ enum AppLanguagePreference: String, CaseIterable, Identifiable {
     }
 
     func changesShownLanguage(in defaults: UserDefaults = .standard) -> Bool {
+#if os(Windows)
+        let languages = self == .system ? L10n.windowsDisplayLanguages() : [rawValue]
+        let next = L10n.preferredLocalization(from: L10n.bundledLocalizations, forWindowsLanguages: languages)
+        return next?.lowercased() != L10n.shownLocalization?.lowercased()
+#else
         let languages = self == .system
             ? defaults.persistentDomain(forName: UserDefaults.globalDomain)?[Self.key] as? [String] ?? Locale.preferredLanguages
             : [rawValue]
         return L10n.localization(preferring: languages) != L10n.shownLocalization
+#endif
     }
 
     static func store(_ preference: Self, in defaults: UserDefaults = .standard) {

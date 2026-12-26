@@ -5,7 +5,8 @@ import WinUI
 
 @MainActor
 final class TaskComposer {
-    let noticeView = TextBlock()
+    private let missingFolder = FolderMissingLine()
+    var noticeView: FrameworkElement { missingFolder.view }
     var accountMoveView: Grid { accountMove.view }
     private let accountMove = AccountMoveLine()
     var statusView: Border { status.view }
@@ -13,6 +14,10 @@ final class TaskComposer {
     var editBanner: Grid { edit.view }
     private lazy var edit = ComposerEditBanner { [weak self] in self?.cancelEdit() }
     let view: FrameworkElement
+    var emphasis: ComposerCard.Emphasis {
+        get { card.emphasis }
+        set { card.emphasis = newValue }
+    }
 
     private let model: AppModel
     private let log: QAEventLog
@@ -26,9 +31,14 @@ final class TaskComposer {
     private let stopButton: Button
     private let followUpButton = ComposerFollowUpButton()
     private var sessionID: SessionRecord.ID?
-    private let answersInHome: Bool
+    private let place: Place
     private var textInDraft: String?
+    private let typing = DraftTyping()
     private var generation = 0
+    private var missedChange = false
+    var isPaused = false {
+        didSet { if !isPaused, missedChange { follow() } }
+    }
     private var shown: Shown?
     private var shownDraftNotice: String?
 
@@ -37,7 +47,12 @@ final class TaskComposer {
     var onManageConnectors: ((_ adding: Bool) -> Void)?
     var onShowHarnessSettings: ((SessionRecord.ID, HarnessSettingsSection) -> Void)?
     var onRename: ((SessionRecord.ID) -> Void)?
+    var onChooseAccount: ((SessionRecord.ID) -> Void)?
     var onBranch: ((SessionRecord.ID, BranchPoint) -> Void)?
+    var onContinueElsewhere: ((SessionRecord.ID) -> Void)?
+    var onOpenSideChat: (() -> Void)?
+
+    enum Place { case task, home, sideChat, panelTask }
 
     var windowHandle: () -> UInt64 {
         get { attachments.windowHandle }
@@ -50,21 +65,30 @@ final class TaskComposer {
         var id: SessionRecord.ID
         var options: ComposerSessionOptions
         var send: ComposerSendKeys.Choice
+        var suggestion: String?
         var isRunning: Bool
+        var isShellMode: Bool
+        var isShellRunning: Bool
         var canSteer: Bool
         var isAttached: Bool
         var isHeld: Bool
         var queue: [QueuedFollowUp]
         var isQueuePaused: Bool
-        var missingFolder: String?
+        var missingFolder: MissingFolder?
         var accountMove: String?
         var codexCommands: CodexComposerCommandContext?
     }
 
-    init(model: AppModel, log: QAEventLog, answersInHome: Bool = false) {
+    private struct MissingFolder: Equatable {
+        var missing: TaskFolderMissing
+        var isRecreating: Bool
+        var isWorking: Bool
+    }
+
+    init(model: AppModel, log: QAEventLog, place: Place = .task) {
         self.model = model
         self.log = log
-        self.answersInHome = answersInHome
+        self.place = place
         sendButton = ComposerParts.sendButton(name: L10n.string("Send"))
         stopButton = ComposerParts.stopButton(name: L10n.string("Stop"))
         try? ToolTipService.setToolTip(stopButton, "\(L10n.string("Stop")) (Esc)")
@@ -77,30 +101,26 @@ final class TaskComposer {
     }
 
     private func make() {
-        noticeView.textWrapping = .wrap
-        noticeView.isTextSelectionEnabled = true
-        noticeView.foreground = WindowsTheme.secondaryText.brush
-        noticeView.fontSize = 12
-        WindowsTheme.conversationColumn(noticeView, inset: 15, top: 8)
-        noticeView.visibility = .collapsed
-        WindowsTheme.conversationColumn(accountMove.view, inset: 15, top: 8)
+        WindowsTheme.conversationColumn(noticeView, top: 8)
+        WindowsTheme.conversationColumn(accountMove.view, top: 8)
 
         let field = card.field
         field.loaded.addHandler { [weak self] _, _ in
-            guard let self, !self.answersInHome else { return }
-            _ = try? field.focus(.programmatic)
+            guard let self, self.place == .task else { return }
+            if self.emphasis != .unfocused, !SidebarRowSteps.holdsKeyboard { self.focus() }
             self.log.write("ready")
         }
         field.textCompositionStarted.addHandler { [weak self] _, _ in self?.log.write("composition started") }
         field.textCompositionChanged.addHandler { [weak self] _, _ in
             guard let self else { return }
-            self.log.write("composition changed: \(field.text)")
+            self.log.write("composition changed: \(QAEventLog.masked(self.card.field.text))")
         }
         field.textCompositionEnded.addHandler { [weak self] _, _ in
             guard let self else { return }
-            self.log.write("composition ended: \(field.text)")
+            self.log.write("composition ended: \(QAEventLog.masked(self.card.field.text))")
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
+        typing.keep = { [weak self] in self?.keepTyped() }
         field.gotFocus.addHandler { [weak self] _, _ in self?.showCommands() }
         field.lostFocus.addHandler { [weak self] _, _ in self?.showCommands() }
         card.suggestions.children.append(commandList.view)
@@ -108,7 +128,7 @@ final class TaskComposer {
         commandList.choose = { [weak self] in self?.insert($0) }
         mentionList.isCovered = { [weak self] in self?.commandList.query != nil }
         mentionList.source = { [weak self] in
-            guard let self, let session = self.session, let shown = self.shown, shown.id == session.id,
+            guard let self, let session = self.session, let shown = self.shown, shown.id == session.id, !shown.isShellMode,
                   shown.options.input.showsMentionControl else { return nil }
             return ComposerMentionList.Source(draft: self.model.composerDrafts.tasks.draft(for: session.id),
                                               roots: [session.workspaceURL] + session.additionalRootURLs)
@@ -117,12 +137,27 @@ final class TaskComposer {
             guard let self, let task = self.sessionID else { return }
             self.model.composerDrafts.tasks.draft(for: task).browserComments.removeAll { $0.id == id }
         }
+        attachments.captureReplacement = { [weak self] id in
+            guard let self, let task = self.sessionID else { return { _ in } }
+            let draft = self.model.composerDrafts.tasks.draft(for: task)
+            return { draft.replaceCapture(of: id, with: $0) }
+        }
+        attachments.removeReviewComments = { [weak self] in
+            guard let self, let task = self.sessionID else { return }
+            self.model.composerDrafts.tasks.draft(for: task).diffComments = []
+        }
         attachments.canStartCommand = { [weak self] in
             guard let self, self.commandSource != nil else { return nil }
             return !ComposerKeys.canSend(self.card.field.text)
         }
         attachments.onStartCommand = { [weak self] in self?.startCommand() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
+        attachments.takeDrops(on: card)
+        field.previewKeyDown.addHandler { [weak self] _, args in
+            guard let self, let args, TaskKeys.command(args.key, in: .composer) == .leaveBash, self.card.field.text.isEmpty,
+                  self.leaveShellMode() else { return }
+            args.handled = true
+        }
         card.attachments.child = attachments.chipRow
         attachments.target = { [weak self] in
             guard let self, let id = self.sessionID, let shown = self.shown, shown.id == id else { return nil }
@@ -131,6 +166,10 @@ final class TaskComposer {
         attachments.connectors = { [weak self] in
             guard let self, let session = self.session, let shown = self.shown, shown.id == session.id else { return nil }
             return self.model.composerConnectorList(for: session, slot: shown.options.connectors)
+        }
+        attachments.refreshConnectors = { [weak self] in
+            guard let self, let session = self.session else { return }
+            await self.model.refreshMCPServers(for: session)
         }
         attachments.onConnectorSwitch = { [weak self] id, on in
             guard let self, let session = self.session else { return }
@@ -141,15 +180,17 @@ final class TaskComposer {
         attachments.onManageConnectors = { [weak self] adding in self?.onManageConnectors?(adding) }
         let lists: @MainActor (ComposerListKey) -> Bool = { [weak self] key in
             guard let self else { return false }
+            self.textChanged()
             return self.commandList.take(key) || self.mentionList.take(key)
         }
-        ComposerKeys.prepare(field, list: lists,
+        ComposerKeys.prepare(field, isMarkdown: { [weak self] in self?.card.isShellMode == false }, list: lists,
+                             suggestion: { [weak self] in self?.takeSuggestion() ?? false },
                              send: { [weak self] in self?.enter() },
                              alternate: { [weak self] in self?.alternate() ?? false },
                              escape: { [weak self] in self?.escape() ?? false })
 
-        sendButton.click.addHandler { [weak self] _, _ in self?.submit(.automatic) }
-        stopButton.click.addHandler { [weak self] _, _ in self?.stop() }
+        sendButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.submit(.automatic) } }
+        stopButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.stop() } }
         stopButton.visibility = .collapsed
 
         chips.redraw = { [weak self] in self?.redrawControls() }
@@ -157,6 +198,11 @@ final class TaskComposer {
         chips.choose = { [weak self] id, value, apply in self?.choose(id, value, apply) }
         chips.prepareModels = { [weak self] in await self?.prepareModels(hasChoices: $0) }
         chips.prepare = { [weak self] in await self?.prepareSettings() }
+        chips.insertSkill = { [weak self] skill in
+            guard let self, let session = self.session else { return }
+            self.log.write("skill: chosen")
+            self.run(.skill(name: skill.name, path: skill.path), in: session)
+        }
     }
 
     func add(_ text: String) {
@@ -179,15 +225,24 @@ final class TaskComposer {
 
     func show(_ id: SessionRecord.ID?) {
         guard id != sessionID else { return }
+        keepTyped()
+        if let sessionID, textInDraft != nil {
+            card.rememberSelection(in: model.composerDrafts.tasks.draft(for: sessionID))
+        }
         sessionID = id
         shown = nil
         shownDraftNotice = nil
         isPreparingCommands = false
-        status.show(answersInHome ? nil : id)
+        chips.leaveTask()
+        status.show(place == .home ? nil : id)
         card.showNotice(nil)
         textInDraft = nil
         follow()
         refreshFolder()
+    }
+
+    func leaveTask() {
+        if chips.leaveTask() { redrawControls() }
     }
 
     func openModelMenu() {
@@ -210,39 +265,39 @@ final class TaskComposer {
 
     private func follow() {
         generation += 1
+        missedChange = false
         let current = generation
         guard let id = sessionID else {
             card.showLimit(nil)
-            card.field.placeholderText = L10n.string("Choose a task")
+            card.show(ComposerPrompt(placeholder: L10n.string("Choose a task")))
             card.showNotice(nil)
             showEdit(nil)
             showCommands()
             attachments.redraw([])
-            showNotice("")
+            missingFolder.show(nil)
             accountMove.show(nil)
             ComposerParts.enableSend(sendButton, false)
             return
         }
         let draft = model.composerDrafts.tasks.draft(for: id)
-        let (state, text, notice, carried, comments, edit, limit) = withObservationTracking {
-            (read(id), draft.text, draft.notice, draft.attachments, draft.browserComments, draft.editState,
+        let (state, text, notice, carried, comments, reviewed, edit, limit) = withObservationTracking {
+            (read(id), draft.text, draft.notice, draft.attachments, draft.browserComments, draft.diffComments, draft.editState,
              draft.blockedAction == nil ? nil : session.flatMap { model.planLimit(for: $0, action: draft.blockedAction) })
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
-                self.follow()
+                if self.isPaused { self.missedChange = true } else { self.follow() }
             }
         }
         if text != textInDraft {
+            let returns = textInDraft == nil
             textInDraft = text
-            if card.field.text != text { card.field.text = text }
+            if returns || card.text != text { card.put(text, selecting: returns ? draft.selection : nil) }
         }
-        if let session, let action = draft.blockedAction, let limit, !draft.submission.isEmpty {
+        if let session, let action = draft.blockedAction, let limit, !draft.submission.isEmpty, state?.isShellMode != true {
             var switchAccount: (@MainActor () -> Void)?
-            if let connection = model.alternativeAccount(for: session) {
-                switchAccount = { [weak self] in
-                    Task { await self?.model.chooseAccount(connection, for: session) }
-                }
+            if model.alternativeAccount(for: session) != nil {
+                switchAccount = { [weak self] in self?.onChooseAccount?(session.id) }
             }
             card.showLimit(limit, switchAccount: switchAccount) { [weak self] in self?.submit(action, allowing: limit) }
         } else {
@@ -251,16 +306,20 @@ final class TaskComposer {
         if notice != shownDraftNotice {
             shownDraftNotice = notice
             card.showNotice(notice)
-            if let notice, !notice.isEmpty { log.write("notice: \(notice)") }
+            if let notice, !notice.isEmpty { log.write("notice: \(QAEventLog.masked(notice))") }
         }
-        attachments.redraw(carried, comments: comments)
+        attachments.redraw(carried, comments: comments, reviewComments: reviewed)
         showEdit(edit)
         guard let state else { return }
         let previous = shown
         shown = state
+        if previous?.options.input.carriesImages != state.options.input.carriesImages,
+           let refusal = state.options.input.imageRefusal(for: draft.submission) { draft.notice = refusal }
+        if previous?.suggestion != state.suggestion { showPrompt() }
         let queueChanged = previous?.queue != state.queue
         if queueChanged { followUpButton.show(count: personQueue.count) }
         if previous?.options != state.options || previous?.send != state.send || previous?.isRunning != state.isRunning
+            || previous?.isShellMode != state.isShellMode || previous?.isShellRunning != state.isShellRunning
             || previous?.canSteer != state.canSteer || previous?.isAttached != state.isAttached
             || previous?.queue.isEmpty != state.queue.isEmpty
             || (previous?.accountMove == nil) != (state.accountMove == nil) {
@@ -272,7 +331,10 @@ final class TaskComposer {
             || previous?.options.followUp != state.options.followUp {
             redrawQueue()
         }
-        showNotice(state.missingFolder ?? "")
+        if previous?.id != state.id || previous?.missingFolder != state.missingFolder { showMissingFolder() }
+        if previous?.id == state.id, let path = state.missingFolder?.missing.path, path != previous?.missingFolder?.missing.path {
+            refreshFolder()
+        }
         if previous?.id != state.id || previous?.accountMove != state.accountMove { showAccountMove() }
         readGitFolder()
         showCommands()
@@ -283,7 +345,7 @@ final class TaskComposer {
         guard let session = model.store.sessions.first(where: { $0.id == id }) else { return nil }
         let isRunning = session.status == .running || session.status == .waitingForApproval
         let isAttached = model.isAttached(id)
-        let codexState = session.harness == .codex ? model.codexPresentationBySessionID[id] : nil
+        let codexState = session.harness == .codex ? model.codexRailStateBySessionID[id] : nil
         let codexCapabilities = model.composerCodexCapabilities(for: session)
         let codexUsage = codexState?.thread?.turns.last(where: { $0.tokenUsage != nil })?.tokenUsage
             ?? model.restoredCodexTokenUsageBySessionID[id]
@@ -295,14 +357,23 @@ final class TaskComposer {
             isAttached: isAttached)
         let canSteer = session.harness == .codex ? codexState?.activeTurnID != nil
             : session.harness == .claudeCode && isAttached
-        return Shown(id: id, options: options, send: ComposerSendKeys.shared.choice, isRunning: isRunning, canSteer: canSteer, isAttached: isAttached,
+        let draft = model.composerDrafts.tasks.draft(for: id), send = ComposerSendKeys.shared.choice
+        let isShellMode = options.bashMode && draft.isBashMode
+        return Shown(id: id, options: options, send: send,
+                     suggestion: draft.shownNextMessageSuggestion(isEnabled: send.suggests, isRunning: isRunning),
+                     isRunning: isRunning, isShellMode: isShellMode,
+                     isShellRunning: options.bashMode && model.isShellCommandRunning(in: session),
+                     canSteer: canSteer, isAttached: isAttached,
                      isHeld: model.isHeld(session, by: TaskBlocker.holdingOffActions),
                      queue: model.followUps.queue(for: id), isQueuePaused: model.followUps.isPaused(id),
-                     missingFolder: model.missingTaskFolders[id]?.localizedDescription,
+                     missingFolder: model.missingTaskFolders[id].map {
+                         MissingFolder(missing: $0, isRecreating: model.recoveringTaskFolders.contains(id),
+                                       isWorking: AppModel.isWorking(session))
+                     },
                      accountMove: model.accountMoveNotice(for: session)?.text,
                      codexCommands: options.commands?.selection != .runCodexCommand ? nil : CodexComposerCommandContext(
                          hasThread: session.providerSessionID != nil, isRunning: isRunning,
-                         workspaceURL: session.workspaceURL, modelCatalog: codexCapabilities.modelCatalog,
+                         canOpenSideChat: onOpenSideChat != nil, workspaceURL: session.workspaceURL, modelCatalog: codexCapabilities.modelCatalog,
                          modes: codexCapabilities.modes, selectedModeID: codexCapabilities.selectedModeID,
                          tokenUsage: codexUsage, skills: codexCapabilities.skills))
     }
@@ -311,7 +382,7 @@ final class TaskComposer {
 
     private func showAccountMove() {
         accountMove.show(session.flatMap(model.accountMoveNotice))
-        log.write("account move: \(shown?.accountMove ?? "none")")
+        log.write("account move: \(shown?.accountMove.map { QAEventLog.masked($0) } ?? "none")")
     }
 
     func signInConnector(_ id: UUID) {
@@ -334,19 +405,25 @@ final class TaskComposer {
         model.cancelConversationEdit(in: session)
     }
 
-    private func showNotice(_ text: String) {
-        guard noticeView.text != text else { return }
-        noticeView.text = text
-        noticeView.visibility = text.isEmpty ? .collapsed : .visible
-        if !text.isEmpty { log.write("notice: \(text)") }
+    private func showMissingFolder() {
+        guard let session, let state = shown?.missingFolder else { return missingFolder.show(nil) }
+        missingFolder.show(.local(state.missing, for: session, model: model,
+                                  openTask: { [weak self] in self?.onContinueElsewhere?($0) },
+                                  pickFolder: { [weak self] in
+            self.flatMap { WindowsFolderPicker.chooseFolder(window: $0.windowHandle(), title: L10n.string("Choose project")) }?
+                .standardizedFileURL
+        }))
+        log.write("task folder missing: \(QAEventLog.masked(state.missing.path))")
     }
 
     private var runningFollowUp: ComposerFollowUpOptions? {
-        guard let shown, shown.isRunning else { return nil }
+        guard let shown, shown.isRunning, !shown.isShellMode else { return nil }
         return shown.options.followUp
     }
 
     private func redrawControls() {
+        guard !chips.holdsForMenu() else { return }
+        let held = card.heldControl
         guard let shown, let session else {
             card.leading.children.clear()
             card.trailing.children.clear()
@@ -356,14 +433,10 @@ final class TaskComposer {
         }
         let options = shown.options
         let keys = shown.send.keys
-        card.field.placeholderText = runningFollowUp?.runningPlaceholder(preferred: followUpMode, keys: keys)
-            ?? options.placeholder
-        if let running = runningFollowUp {
-            ComposerKeys.tell(card.field, running.returnHint(preferred: followUpMode, keys: keys))
-        } else {
-            ComposerKeys.tell(card.field, sending: "Press %@ to send", with: keys)
-        }
+        card.show(isShellMode: shown.isShellMode)
+        showPrompt()
         chips.turnOffPlanMode = session.harness == .codex ? { [weak self] in self?.runCodexCommand(.planMode) } : nil
+        if onShowHarnessSettings != nil { chips.manageSkills = { [weak self] in self?.manageSkills() } }
         card.leading.children.clear()
         attachments.show(policy: options.input)
         card.leading.children.append(attachments.plusButton)
@@ -372,25 +445,44 @@ final class TaskComposer {
         card.trailing.children.clear()
         if let summary = ComposerContextSummary.make(usage: options.contextUsage,
                                                      reportsContextWindow: options.reportsContextWindow) {
-            card.trailing.children.append(ComposerParts.contextRing(ContextUsageDetails(
+            let ring = ComposerParts.contextRing(ContextUsageDetails(
                 summary: summary, usage: options.contextUsage, breakdowns: options.usageBreakdowns, compact: compact(options),
-                limit: options.contextLimit, chooseLimit: { [weak self] value in self?.chooseContextLimit(value, options) })))
+                limit: options.contextLimit, chooseLimit: { [weak self] value in self?.chooseContextLimit(value, options) }))
+            chips.hold(for: ring.flyout)
+            card.trailing.children.append(ring)
         }
         for control in chips.trailing(options) { card.trailing.children.append(control) }
         if let running = runningFollowUp {
             followUpButton.button.flyout = ComposerFollowUps.menu(
                 policy: running.policy, returnMode: running.policy.steers ? followUpMode : .queue,
                 canSteer: shown.canSteer, keys: keys) { [weak self] mode in self?.submit(mode.action) }
+            chips.hold(for: followUpButton.button.flyout)
             try? ToolTipService.setToolTip(followUpButton.button, "\(L10n.string("Queue or steer")) · "
                 + running.runningPlaceholder(preferred: followUpMode, keys: keys))
             followUpButton.button.visibility = .visible
             card.trailing.children.append(followUpButton.button)
         }
-        stopButton.visibility = shown.isRunning ? .visible : .collapsed
-        sendButton.visibility = shown.isRunning ? .collapsed : .visible
+        let stops = shown.isRunning || shown.isShellRunning
+        let stop = L10n.string(shown.isShellRunning ? "Stop shell command" : "Stop")
+        try? AutomationProperties.setName(stopButton, stop)
+        try? ToolTipService.setToolTip(stopButton, "\(stop) (Esc)")
+        stopButton.visibility = stops ? .visible : .collapsed
+        sendButton.visibility = stops ? .collapsed : .visible
         card.trailing.children.append(stopButton)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: chips.modelLabel)
+        card.giveKeyboard(to: held)
+    }
+
+    private func showPrompt() {
+        guard let shown else { return }
+        let keys = shown.send.keys, running = runningFollowUp
+        let placeholder = shown.isShellMode ? L10n.string("Enter a shell command")
+            : running?.runningPlaceholder(preferred: followUpMode, keys: keys) ?? shown.options.placeholder
+        let hint = shown.isShellMode ? L10n.string("Shell mode. Press Escape to return to chat.")
+            : running?.returnHint(preferred: followUpMode, keys: keys)
+            ?? ComposerKeys.hint(sending: "Press %@ to send", with: keys)
+        card.show(ComposerPrompt(placeholder: placeholder, suggestion: shown.suggestion, hint: hint))
     }
 
     func chooseContextLimit(_ value: String, _ options: ComposerSessionOptions) {
@@ -419,7 +511,7 @@ final class TaskComposer {
         let draft = sessionID.map { model.composerDrafts.tasks.draft(for: $0) }
         let carries = draft.map { !$0.attachments.isEmpty || $0.sendsComments } ?? false
         ComposerParts.enableSend(sendButton, sessionID != nil && !held
-            && (ComposerKeys.canSend(card.field.text) || carries))
+            && (ComposerKeys.canSend(card.field.text) || carries), beside: card.field)
     }
 
     private var personQueue: [QueuedFollowUp] {
@@ -427,7 +519,7 @@ final class TaskComposer {
     }
 
     private func redrawQueue() {
-        card.top.children.clear()
+        card.clearTop()
         guard let shown, let followUp = shown.options.followUp else {
             card.top.visibility = .collapsed
             return
@@ -481,11 +573,22 @@ final class TaskComposer {
         model.moveQueued(id, in: session, to: index)
     }
 
+    @discardableResult
+    func keepTyped() -> TaskComposerDraft? {
+        let text = card.text
+        guard let sessionID, textInDraft != nil, text != textInDraft else { return nil }
+        let draft = model.composerDrafts.tasks.draft(for: sessionID)
+        textInDraft = text
+        draft.text = text
+        return draft
+    }
+
     private func textChanged() {
-        let text = card.field.text
-        if let sessionID, text != textInDraft {
-            textInDraft = text
-            model.composerDrafts.tasks.draft(for: sessionID).text = text
+        let previous = textInDraft ?? ""
+        if let draft = keepTyped(), shown?.id == sessionID, shown?.options.bashMode == true,
+           draft.enterBashModeIfTyped(after: previous) {
+            log.write("shell mode: on")
+            return write(draft.text)
         }
         showCommands()
         mentionList.update()
@@ -495,11 +598,11 @@ final class TaskComposer {
     private static let commandsLeftOutInHome = Set([CodexComposerCommand.rename, .status, .fork, .newChat].map(\.name))
 
     private var commandSource: ComposerCommandList.Source? {
-        guard let shown, let options = shown.options.commands else { return nil }
+        guard let shown, !shown.isShellMode, let options = shown.options.commands else { return nil }
         let commands: [ProviderComposerCommand] = switch options.source {
         case .codexCatalog:
             commandContext.map(CodexComposerCommands.catalog)?.filter {
-                !answersInHome || !Self.commandsLeftOutInHome.contains($0.name)
+                place != .home || !Self.commandsLeftOutInHome.contains($0.name)
             } ?? []
         case let .provider(listed):
             listed + (onShowHarnessSettings == nil ? [] : options.harnessSettingsCommands.map(\.command))
@@ -578,7 +681,7 @@ final class TaskComposer {
 
     private func insert(_ command: ProviderComposerCommand) {
         guard let session, let commands = shown?.options.commands else { return }
-        log.write("command: \(command.name)")
+        log.write("command: \(QAEventLog.masked(command.name))")
         if let onShowHarnessSettings, let section = commands.harnessSettingsSection(for: command.invocation) {
             clearTypedCommand()
             onShowHarnessSettings(session.id, section)
@@ -601,7 +704,7 @@ final class TaskComposer {
     private func run(_ command: CodexComposerCommand, in session: SessionRecord) {
         switch command {
         case .model, .reasoning:
-            chips.openModelMenu()
+            chips.openModelMenu(atEffort: command == .reasoning)
         case let .skill(name, path):
             model.composerDrafts.tasks.draft(for: session.id).attachments.append(.skill(name: name, path: URL(filePath: path)))
             focus()
@@ -611,19 +714,39 @@ final class TaskComposer {
             onBranch?(session.id, .latest)
         case .newChat:
             onBranch?(session.id, .start)
+        case .sideChat:
+            onOpenSideChat?()
         default:
             focus()
             runCodexCommand(command)
         }
     }
 
+    private func manageSkills() {
+        guard let sessionID else { return }
+        onShowHarnessSettings?(sessionID, .skills)
+    }
+
+    private func takeSuggestion() -> Bool {
+        keepTyped()
+        guard let sessionID, let shown, shown.id == sessionID,
+              let taken = model.composerDrafts.tasks.draft(for: sessionID).takeNextMessageSuggestion(
+                  isEnabled: shown.send.suggests, isRunning: shown.isRunning) else { return false }
+        log.write("suggestion: taken")
+        textInDraft = taken
+        card.put(taken)
+        textChanged()
+        return true
+    }
+
     private func enter() {
-        if answersWaitingApproval(allowing: true) { return }
+        if allowsWaitingApproval() { return }
         submit(.automatic)
+        PressOnce.takes()
     }
 
     private func alternate() -> Bool {
-        if answersWaitingApproval(allowing: true) { return true }
+        if allowsWaitingApproval() { return true }
         guard let action = runningFollowUp?.alternateAction(preferred: followUpMode,
                                                              canSteer: shown?.canSteer ?? false) else { return false }
         submit(action)
@@ -635,25 +758,39 @@ final class TaskComposer {
             onEscape()
             return true
         }
-        guard shown?.isRunning == true else { return false }
-        if answersWaitingApproval(allowing: false) { return true }
+        if shown?.isShellRunning == true {
+            stop()
+            return true
+        }
+        guard shown?.isRunning == true else { return leaveShellMode() }
+        if let sessionID, model.answerOldestApproval(in: sessionID, allowing: false) { return true }
         stop()
         return true
     }
 
-    private func answersWaitingApproval(allowing: Bool) -> Bool {
-        guard let sessionID, shown?.isRunning == true, card.field.text.isEmpty else { return false }
-        return model.answerOldestApproval(in: sessionID, allowing: allowing)
+    private func leaveShellMode() -> Bool {
+        guard let sessionID, shown?.isShellMode == true,
+              model.composerDrafts.tasks.draft(for: sessionID).leaveBashMode() else { return false }
+        log.write("shell mode: off")
+        return true
+    }
+
+    private func allowsWaitingApproval() -> Bool {
+        guard let sessionID, let shown, shown.isRunning, !shown.isShellMode,
+              ComposerKeys.answersRequest(text: card.field.text, draft: model.composerDrafts.tasks.draft(for: sessionID).submission)
+        else { return false }
+        return !PressOnce.takes() || model.answerOldestApproval(in: sessionID, allowing: true)
     }
 
     private func submit(_ action: CodexComposerAction, allowing approval: PlanLimit? = nil) {
-        let text = card.field.text
+        let text = card.text
         guard let session else {
-            if ComposerKeys.canSend(text) { log.write("sent: \(text)") }
+            if ComposerKeys.canSend(text) { log.write("sent: \(QAEventLog.masked(text))") }
             card.field.text = ""
             return
         }
         let draft = model.composerDrafts.tasks.draft(for: session.id)
+        if shown?.isShellMode == true { return runShellCommand(text, from: draft, in: session) }
         if draft.attachments.isEmpty, let onShowHarnessSettings,
            let section = shown?.options.commands?.harnessSettingsSection(for: text) {
             draft.clear()
@@ -668,22 +805,44 @@ final class TaskComposer {
         onSent?()
         let noticeAsSent = draft.notice
         textInDraft = draft.text
-        if card.field.text != draft.text { card.field.text = draft.text }
+        if card.text != draft.text { card.put(draft.text) }
         let sent = (action == .automatic ? "sent" : "sent (\(action.rawValue))") + ": "
-            + text.trimmingCharacters(in: .whitespacesAndNewlines)
+            + QAEventLog.masked(text.trimmingCharacters(in: .whitespacesAndNewlines))
         Task { [log] in
             await sending.value
             if let notice = draft.notice, notice != noticeAsSent {
-                log.write("not \(sent): \(notice)")
+                log.write("not \(sent): \(QAEventLog.masked(notice))")
             } else {
                 log.write(sent)
             }
         }
     }
 
+    private func runShellCommand(_ text: String, from draft: TaskComposerDraft, in session: SessionRecord) {
+        let command = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !command.isEmpty, !model.isHeld(session, by: TaskBlocker.holdingOffActions) else { return }
+        draft.text = text
+        if !draft.attachments.isEmpty {
+            draft.notice = L10n.string("A shell command takes plain text only, so nothing was run. Remove the attachments.")
+        } else if model.isShellCommandRunning(in: session) {
+            draft.notice = L10n.string("A shell command is already running")
+        } else {
+            draft.clear()
+            write(draft.text)
+            onSent?()
+            log.write("shell command: started")
+            model.runShellCommand(command, in: session)
+        }
+    }
+
     private func stop() {
-        guard let session, session.status == .running || session.status == .waitingForApproval else { return }
-        log.write("stop: \(session.title)")
+        guard let session else { return }
+        if model.isShellCommandRunning(in: session) {
+            log.write("shell command: stop")
+            return model.stopShellCommand(in: session)
+        }
+        guard session.status == .running || session.status == .waitingForApproval else { return }
+        log.write("stop: \(QAEventLog.masked(session.title))")
         Task { await model.interrupt(session) }
     }
 

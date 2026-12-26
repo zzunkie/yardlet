@@ -3,14 +3,51 @@ import SwiftUI
 @MainActor
 @Observable
 final class SidebarNesting {
-    var layout = SidebarProjection.Layout()
+    @ObservationIgnored private var listed = SidebarProjection.Layout()
+    @ObservationIgnored private var isTellingMenus = false
     @ObservationIgnored var nest: (UUID, UUID?) -> Void = { _, _ in }
+
+    var layout: SidebarProjection.Layout {
+        access(keyPath: \.layout)
+        return listed
+    }
+
+    func list(_ layout: SidebarProjection.Layout) {
+        guard listed != layout else { return }
+        listed = layout
+        guard !isTellingMenus else { return }
+        isTellingMenus = true
+        CFRunLoopPerformBlock(CFRunLoopGetMain(), CFRunLoopMode.commonModes.rawValue) { [self] in
+            MainActor.assumeIsolated {
+                isTellingMenus = false
+                withMutation(keyPath: \.layout) {}
+            }
+        }
+        CFRunLoopWakeUp(CFRunLoopGetMain())
+    }
 
     private(set) static var draggedTaskID: UUID?
 
     static func dragging(_ taskID: UUID) -> TaskDragItem {
         draggedTaskID = taskID
         return TaskDragItem(sessionID: taskID)
+    }
+}
+
+struct SidebarNestingFeed: NSViewRepresentable {
+    let nesting: SidebarNesting
+    let layout: SidebarProjection.Layout
+    let nest: (UUID, UUID?) -> Void
+
+    func makeNSView(context: Context) -> NSView { PassthroughView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        nesting.nest = nest
+        nesting.list(layout)
+    }
+
+    private final class PassthroughView: NSView {
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
     }
 }
 

@@ -355,55 +355,68 @@ final class WindowTabsTests: XCTestCase {
     }
 
     func testTheRemoteWindowKeepsBackAndForwardPerTab() {
-        let shell = RemoteHostShell()
+        let tabs = HostWindowTabs()
         let a = WindowItem.session(UUID()), c = WindowItem.session(UUID()), d = WindowItem.session(UUID())
         let any: (WindowItem) -> Bool = { _ in true }
-        shell.noteVisit(a, from: .home)
-        XCTAssertTrue(shell.canGoBack(from: a, isVisitable: any))
+        tabs.noteVisit(a, from: .home)
+        XCTAssertTrue(tabs.canGoBack(from: a, isVisitable: any))
 
-        shell.tabs = [a, c]
-        shell.switchingTab(to: c)
-        shell.noteVisit(c, from: a)
-        XCTAssertFalse(shell.canGoBack(from: c, isVisitable: any), "a new tab starts without history")
-        shell.follow(d, from: c)
-        shell.noteVisit(d, from: c)
-        XCTAssertEqual(shell.tabs, [a, d])
-        shell.noteVisit(a, from: d)
-        XCTAssertEqual(shell.histories[a]?.backItems, [.home], "moving to another tab leaves both histories")
-        XCTAssertEqual(shell.histories[d]?.backItems, [c])
-        XCTAssertNil(shell.goBack(from: d, isVisitable: { $0 != c }))
+        tabs.items = [a, c]
+        tabs.switching(to: c)
+        tabs.noteVisit(c, from: a)
+        XCTAssertFalse(tabs.canGoBack(from: c, isVisitable: any), "a new tab starts without history")
+        tabs.follow(d, from: c)
+        tabs.noteVisit(d, from: c)
+        XCTAssertEqual(tabs.items, [a, d])
+        tabs.noteVisit(a, from: d)
+        XCTAssertEqual(tabs.histories[a]?.backItems, [.home], "moving to another tab leaves both histories")
+        XCTAssertEqual(tabs.histories[d]?.backItems, [c])
+        XCTAssertNil(tabs.goBack(from: d, isVisitable: { $0 != c }))
 
-        shell.closeTabs([a])
-        XCTAssertEqual(shell.tabs, [d])
-        XCTAssertNil(shell.histories[a])
-        XCTAssertEqual(shell.reopenClosedTab(shown: d, isVisitable: any), a)
-        XCTAssertEqual(shell.tabs, [a, d])
-        XCTAssertEqual(shell.histories[a]?.backItems, [.home])
-        XCTAssertFalse(shell.canReopenClosedTab(from: a, isVisitable: any))
+        tabs.remove([a])
+        XCTAssertEqual(tabs.items, [d])
+        XCTAssertNil(tabs.histories[a])
+        XCTAssertEqual(tabs.reopenClosed(shown: d, isVisitable: any), a)
+        XCTAssertEqual(tabs.items, [a, d])
+        XCTAssertEqual(tabs.histories[a]?.backItems, [.home])
+        XCTAssertFalse(tabs.canReopenClosed(from: a, isVisitable: any))
     }
 
     func testTheRemoteWindowReopensOnlyATaskTheHostStillHas() {
-        let shell = RemoteHostShell()
+        let tabs = HostWindowTabs()
         let a = WindowItem.session(UUID()), b = WindowItem.session(UUID()), gone = WindowItem.session(UUID())
         let known: (WindowItem) -> Bool = { $0 != gone }
-        shell.tabs = [a, b, gone]
-        shell.closeTabs([b])
-        shell.closeTabs([gone])
-        shell.tabs = []
-        XCTAssertTrue(shell.canReopenClosedTab(from: a, isVisitable: known))
-        XCTAssertEqual(shell.reopenClosedTab(shown: a, isVisitable: known), b, "an archived task is passed over")
-        XCTAssertEqual(shell.tabs, [a, b])
-        XCTAssertFalse(shell.canReopenClosedTab(from: b, isVisitable: known))
-        XCTAssertNil(shell.reopenClosedTab(shown: b, isVisitable: known))
-        XCTAssertEqual(shell.tabs, [a, b])
+        tabs.items = [a, b, gone]
+        tabs.remove([b])
+        tabs.remove([gone])
+        tabs.items = []
+        XCTAssertTrue(tabs.canReopenClosed(from: a, isVisitable: known))
+        XCTAssertEqual(tabs.reopenClosed(shown: a, isVisitable: known), b, "an archived task is passed over")
+        XCTAssertEqual(tabs.items, [a, b])
+        XCTAssertFalse(tabs.canReopenClosed(from: b, isVisitable: known))
+        XCTAssertNil(tabs.reopenClosed(shown: b, isVisitable: known))
+        XCTAssertEqual(tabs.items, [a, b])
 
-        let single = RemoteHostShell()
-        single.tabs = [a, b]
-        single.closeTabs([a])
-        single.tabs = []
-        XCTAssertFalse(single.canReopenClosedTab(from: a, isVisitable: known), "the shown task is no tab to reopen")
-        XCTAssertNil(single.reopenClosedTab(shown: a, isVisitable: known))
-        XCTAssertEqual(single.tabs, [], "one tab stays without a strip")
+        let single = HostWindowTabs()
+        single.items = [a, b]
+        single.remove([a])
+        single.items = []
+        XCTAssertFalse(single.canReopenClosed(from: a, isVisitable: known), "the shown task is no tab to reopen")
+        XCTAssertNil(single.reopenClosed(shown: a, isVisitable: known))
+        XCTAssertEqual(single.items, [], "one tab stays without a strip")
+    }
+
+    func testTheRemoteWindowDropsATabWhoseTaskIsGone() {
+        let tabs = HostWindowTabs()
+        let a = WindowItem.session(UUID()), b = WindowItem.session(UUID()), gone = WindowItem.session(UUID())
+        tabs.items = [a, gone, b]
+        tabs.removeGone(shown: a) { $0 != gone }
+        XCTAssertEqual(tabs.items, [a, b])
+        XCTAssertEqual(tabs.tab(by: 1, from: a), b)
+        tabs.items = [a, gone]
+        tabs.removeGone(shown: a) { $0 != gone }
+        XCTAssertFalse(tabs.showsStrip)
+        XCTAssertEqual(tabs.items, [], "one tab stays without a strip")
     }
 
     func testAMiddleClickClosesTheTabUnderThePointer() {

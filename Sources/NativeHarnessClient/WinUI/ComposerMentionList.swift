@@ -31,6 +31,7 @@ final class ComposerMentionList {
     private var dismissedText: String?
     private var drawn: Drawn?
     private var generation = 0
+    private var text: String { YardletInstructionsSettings.normalizedNewlines(field.text) }
 
     init(field: TextBox, log: QAEventLog) {
         self.field = field
@@ -42,7 +43,7 @@ final class ComposerMentionList {
     }
 
     func update() {
-        let text = field.text
+        let text = text
         if dismissedText != text { dismissedText = nil }
         let source = source()
         let caret = ComposerCaret(text: text, selection: NSRange(location: Int(field.selectionStart),
@@ -71,7 +72,7 @@ final class ComposerMentionList {
             guard let match = search.highlightedMatch else { return false }
             choose(match)
         case .dismiss:
-            dismissedText = field.text
+            dismissedText = text
             update()
         }
         return true
@@ -83,7 +84,7 @@ final class ComposerMentionList {
         let edit = source.search == nil ? draft.insertMention(match, replacing: token)
             : RemoteComposerMentionIndex.insert(match, replacing: token, into: draft)
         guard let edit else { return }
-        log.write("mention: \(match.relativePath)")
+        log.write("mention: \(QAEventLog.masked(match.relativePath))")
         dismissedText = draft.text
         field.text = draft.text
         if let caret = edit.caret { field.selectionStart = Int32(caret) }
@@ -123,7 +124,8 @@ final class ComposerMentionList {
             rows.say(L10n.string("No matching files"))
         } else {
             for match in state.matches {
-                rows.add(line(match), name: match.name, detail: match.relativePath, inset: 6) { [weak self] in
+                let line = line(match)
+                rows.add(line, name: match.name, detail: match.relativePath, inset: 6) { [weak self] in
                     self?.choose(match)
                 }
             }

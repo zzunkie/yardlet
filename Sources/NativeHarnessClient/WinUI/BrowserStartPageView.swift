@@ -20,7 +20,7 @@ enum BrowserStartPageView {
     static let siteCount = 8
     private static let columns = 4
 
-    static func make(pages: [Site], sites: [Site], _ actions: Actions) -> UIElement {
+    static func make(pages: [WorkSurfaceTab], sites: [Site], _ actions: Actions) -> UIElement {
         guard !pages.isEmpty || !sites.isEmpty else { return BrowserPanelParts.covering(empty()) }
         let stack = StackPanel()
         stack.spacing = 22
@@ -29,7 +29,11 @@ enum BrowserStartPageView {
         stack.padding = Thickness(left: 16, top: 28, right: 16, bottom: 28)
         if !pages.isEmpty {
             let list = section(L10n.string("Pages in this task"))
-            for page in pages { list.children.append(row(page, actions)) }
+            for page in pages {
+                let row = SidePanelLauncherPane.row(page, help: page.id) { actions.open(page.id) }
+                row.contextFlyout = menu(L10n.string("Remove from list")) { actions.removePage(page.id) }
+                list.children.append(row)
+            }
             stack.children.append(list)
         }
         if !sites.isEmpty {
@@ -37,8 +41,9 @@ enum BrowserStartPageView {
             list.children.append(grid(sites, actions))
             stack.children.append(list)
         }
-        let scroller = ScrollViewer()
-        scroller.content = stack
+        let ground = Grid(), scroller = ScrollViewer()
+        ground.children.append(stack)
+        scroller.content = ground
         return BrowserPanelParts.covering(scroller)
     }
 
@@ -56,10 +61,8 @@ enum BrowserStartPageView {
 
     private static func section(_ title: String) -> StackPanel {
         let list = StackPanel()
-        list.spacing = 2
-        let heading = ComposerParts.label(title, size: 12)
-        heading.margin = Thickness(left: 10, top: 0, right: 0, bottom: 4)
-        list.children.append(heading)
+        list.spacing = 1
+        list.children.append(SidePanelLauncherPane.heading(title))
         return list
     }
 
@@ -69,25 +72,6 @@ enum BrowserStartPageView {
         let letter = ComposerParts.label(name.first.map { String($0).uppercased() } ?? "?", size: size * 0.8, weight: 500)
         letter.horizontalAlignment = .center
         return letter
-    }
-
-    private static func row(_ page: Site, _ actions: Actions) -> UIElement {
-        let line = Grid()
-        line.columnSpacing = 10
-        SidebarStyle.columns(line, [SidebarStyle.pixels(16), SidebarStyle.star, SidebarStyle.auto])
-        line.children.append(icon(page, size: 14))
-        let title = ComposerParts.label(page.title, size: 13, color: WindowsTheme.text)
-        try? Grid.setColumn(title, 1)
-        line.children.append(title)
-        let address = ComposerParts.label(BrowserAddressHistory.site(of: page.address) ?? page.address, size: 12, color: WindowsTheme.tertiaryText)
-        address.maxWidth = 180
-        try? Grid.setColumn(address, 2)
-        line.children.append(address)
-        let button = button(line, page, actions.open)
-        button.height = 32
-        button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
-        button.contextFlyout = menu(L10n.string("Remove from list")) { actions.removePage(page.address) }
-        return button
     }
 
     private static func grid(_ sites: [Site], _ actions: Actions) -> UIElement {
@@ -120,24 +104,19 @@ enum BrowserStartPageView {
         circle.horizontalAlignment = .center
         circle.child = icon(site, size: 20)
         stack.children.append(circle)
-        let title = ComposerParts.label(site.title, size: 12, color: WindowsTheme.text)
+        let title = ComposerParts.label(site.title, size: 12, color: WindowsTheme.text, weight: 400)
         title.horizontalAlignment = .center
         stack.children.append(title)
-        let button = button(stack, site, actions.open)
-        button.padding = Thickness(left: 6, top: 10, right: 6, bottom: 10)
-        button.contextFlyout = menu(L10n.string("Remove from history")) { actions.removeSite(site.address) }
-        return button
-    }
-
-    private static func button(_ content: UIElement, _ site: Site, _ open: @escaping @MainActor (String) -> Void) -> Button {
         let button = Button()
-        ComposerParts.styleFlat(button, radius: 8)
-        button.content = content
+        ComposerParts.styleFlat(button, radius: 10)
+        button.content = stack
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
+        button.padding = Thickness(left: 6, top: 10, right: 6, bottom: 10)
         try? AutomationProperties.setName(button, site.title)
         try? ToolTipService.setToolTip(button, site.address)
-        button.click.addHandler { _, _ in open(site.address) }
+        button.click.addHandler { _, _ in actions.open(site.address) }
+        button.contextFlyout = menu(L10n.string("Remove from history")) { actions.removeSite(site.address) }
         return button
     }
 

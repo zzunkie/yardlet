@@ -24,33 +24,30 @@ final class ChildConversationPane {
     private let id: String
     private let source: Source
     private let slot = Border()
-    private let note = SidePanelParts.notice(L10n.string("Showing recent conversation"))
-    private let stopButton: Button
-    private let refreshButton: Button
+    private let note = SidePanelParts.notice("")
+    private let stopButton = SidePanelParts.headerButton(ComposerParts.Glyph.stop, "Stop agent")
+    private let refreshButton = SidePanelParts.headerButton("\u{E72C}", "Refresh")
     private var generation = 0
     private var work: Task<Void, Never>?
     private var savedChanges: String?
     private var stop: (@MainActor () -> Void)?
     private var hasShown = false
+    private var isPaused = false
 
-    init(id: String, title: String, workspaceURL: URL?, source: Source, onClose: @escaping @MainActor () -> Void) {
+    init(id: String, workspaceURL: URL?, links: ConversationLinks, source: Source) {
         self.id = id
         self.source = source
-        stopButton = ComposerParts.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop agent"), size: 12,
-                                              foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        refreshButton = ComposerParts.iconButton("\u{E72C}", name: L10n.string("Refresh"), size: 12,
-                                                 foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
         timeline.workspaceURL = workspaceURL
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
+        timeline.links = links
+        for height in [SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
             view.rowDefinitions.append(row)
         }
-        view.children.append(SidePanelParts.toolbar(title: title, trailing: [stopButton, refreshButton], onClose: onClose))
         note.visibility = .collapsed
-        try? Grid.setRow(note, 1)
+        note.textAlignment = .center
         view.children.append(note)
-        try? Grid.setRow(slot, 2)
+        try? Grid.setRow(slot, 1)
         view.children.append(slot)
         stopButton.visibility = .collapsed
         stopButton.click.addHandler { [weak self] _, _ in self?.stop?() }
@@ -60,10 +57,18 @@ final class ChildConversationPane {
         follow()
     }
 
+    var headerActions: [FrameworkElement] { [stopButton, refreshButton] }
+
     func close() {
         generation += 1
         work?.cancel()
         work = nil
+    }
+
+    func setPaused(_ paused: Bool) {
+        guard paused != isPaused else { return }
+        isPaused = paused
+        if paused { generation += 1 } else { follow() }
     }
 
     private func follow() {
@@ -99,8 +104,9 @@ final class ChildConversationPane {
             switch result {
             case let .success(reading): self.show(reading)
             case let .failure(error):
-                guard !self.hasShown else { return }
-                self.showEmpty(L10n.string("Child conversation unavailable"), error.localizedDescription)
+                let title = L10n.string("Child conversation unavailable")
+                guard self.hasShown else { return self.showEmpty(title, error.localizedDescription) }
+                self.showNote(title + "\n" + error.localizedDescription)
             }
         }
     }
@@ -108,7 +114,7 @@ final class ChildConversationPane {
     private func show(_ reading: Reading) {
         stop = reading.stop
         stopButton.visibility = reading.stop == nil ? .collapsed : .visible
-        note.visibility = reading.isTruncated ? .visible : .collapsed
+        showNote(reading.isTruncated ? L10n.string("Showing recent conversation") : nil)
         guard let presentation = reading.presentation, !presentation.turns.isEmpty else {
             hasShown = false
             if let missing = reading.missing {
@@ -121,6 +127,13 @@ final class ChildConversationPane {
         if !hasShown { slot.child = timeline.view }
         hasShown = true
         timeline.show(presentation, conversationID: id)
+    }
+
+    private func showNote(_ words: String?) {
+        let isNew = words != note.text || note.visibility == .collapsed
+        if let words { note.text = words }
+        note.visibility = words == nil ? .collapsed : .visible
+        if isNew, let words { ScreenReader.say(words, from: note) }
     }
 
     private func showEmpty(_ title: String, _ detail: String?) {

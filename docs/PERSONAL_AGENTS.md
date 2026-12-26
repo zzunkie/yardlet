@@ -456,7 +456,8 @@ separately until the conversation query includes it, so it cannot hide missing
 history or move earlier messages out of order.
 
 Drafts, their file copies and pending request identities are saved under
-`~/.yardlet/personal-agent-drafts/`, separately from coding tasks. The key binds
+`~/.yardlet/personal-agent-drafts/`, or `%LOCALAPPDATA%\Yardlet\personal-agent-drafts\`
+on Windows, separately from coding tasks. The key binds
 the account home, account, user, dot and room. Changing the executable for the
 same account home retains the draft. Files are private to the current OS user.
 Unreadable draft files are preserved, and a failed save prevents a new send.
@@ -612,7 +613,8 @@ Before an answer is sent, Yardlet reads the request again
 still describes exactly the request the message showed (request, thread, turn and
 parameters), says it can be answered and is pending, and gives a request fingerprint.
 It then claims the request in a journal shared by every window and account home of
-the current macOS user, in `~/.yardlet/personal-agent-responses/`. The journal's key is
+the current user, in `~/.yardlet/personal-agent-responses/`
+(`%LOCALAPPDATA%\Yardlet\personal-agent-responses\` on Windows). The journal's key is
 the account, user, room, thread, turn and request; it keeps only whether an answer was
 claimed and, once applied, its fingerprint, action and scope, never form values. A
 request with a record is not answered again, and a journal that cannot be written

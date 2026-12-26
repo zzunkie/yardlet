@@ -1,0 +1,194 @@
+import Foundation
+import UWP
+import WinUI
+
+@MainActor
+final class AgentMemoryEditor {
+    struct Reading: Equatable {
+        var files: [PersonalAgentMemoryFile]
+        var saving: Set<PersonalAgentMemoryFile.Kind>
+        var failures: [PersonalAgentMemoryFile.Kind: PersonalAgentFailure]
+    }
+
+    let view = RailCards.stack()
+    private let center: PersonalAgentCenter
+    private var rows: [PersonalAgentMemoryFile.Kind: AgentMemoryRow] = [:]
+    private var order: [PersonalAgentMemoryFile.Kind] = []
+    private var opened: PersonalAgentMemoryFile.Kind?
+
+    init(center: PersonalAgentCenter) { self.center = center }
+
+    func show(_ reading: Reading) {
+        for file in reading.files {
+            let row = rows[file.kind] ?? make(file)
+            row.show(file, isSaving: reading.saving.contains(file.kind), failure: reading.failures[file.kind])
+        }
+        let kinds = reading.files.map(\.kind)
+        guard kinds != order else { return }
+        order = kinds
+        view.children.clear()
+        for kind in kinds { if let row = rows[kind] { view.children.append(row.view) } }
+    }
+
+    private func make(_ file: PersonalAgentMemoryFile) -> AgentMemoryRow {
+        let kind = file.kind
+        let row = AgentMemoryRow(file, center: center) { [weak self] in
+            guard let self else { return }
+            self.opened = self.opened == kind ? nil : kind
+            for (kind, row) in self.rows { row.isOpen = kind == self.opened }
+        }
+        rows[kind] = row
+        return row
+    }
+}
+
+@MainActor
+private final class AgentMemoryRow {
+    let view = RailCards.stack()
+    var isOpen = false {
+        didSet { if isOpen != oldValue { draw() } }
+    }
+
+    private let center: PersonalAgentCenter
+    private let chevron = ComposerParts.glyph(ConversationStyle.Glyph.chevronRight, size: 12)
+    private let mark = ComposerParts.glyph(ConversationStyle.Glyph.warning, size: 11)
+    private let note = RailCards.words("", color: WindowsTheme.tertiaryText)
+    private let header: Button
+    private let editor = RailCards.stack(spacing: 6)
+    private let field = TextBox()
+    private let bar = Border()
+    private let length = RailCards.words("", color: WindowsTheme.secondaryText)
+    private let problem = RailCards.words("", color: WindowsTheme.secondaryText)
+    private let ring = ConnectorSetupParts.ring(14)
+    private let revert: Button
+    private let save: Button
+    private var file: PersonalAgentMemoryFile
+    private var draft: String?
+    private var isSaving = false
+
+    init(_ file: PersonalAgentMemoryFile, center: PersonalAgentCenter, toggle: @escaping @MainActor () -> Void) {
+        self.file = file
+        self.center = center
+        let line = Grid()
+        line.minHeight = 24
+        line.columnSpacing = 8
+        SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        chevron.width = RailCards.iconWidth
+        for (column, part) in ([chevron, RailCards.words(file.kind.rawValue), mark, note] as [FrameworkElement]).enumerated() {
+            part.verticalAlignment = .center
+            try? Grid.setColumn(part, Int32(column))
+            line.children.append(part)
+        }
+        header = RailCards.button(line, name: file.kind.rawValue, action: toggle)
+        header.cornerRadius = ConversationStyle.corners(8)
+        revert = SidePanelParts.segment(L10n.string("Revert"), isOn: false) {}
+        save = ConversationStyle.primaryButton(L10n.string("Save")) {}
+        view.children.append(header)
+        layOutEditor()
+        view.children.append(editor)
+        revert.click.addHandler { [weak self] _, _ in self?.goBack() }
+        save.click.addHandler { [weak self] _, _ in self?.keep() }
+        draw()
+    }
+
+    func show(_ next: PersonalAgentMemoryFile, isSaving: Bool, failure: PersonalAgentFailure?) {
+        if draft == Self.plain(next.text) { draft = nil }
+        file = next
+        self.isSaving = isSaving
+        problem.text = failure?.message ?? next.failure?.message ?? ""
+        draw()
+    }
+
+    private func layOutEditor() {
+        editor.padding = Thickness(left: 0, top: 2, right: 0, bottom: 6)
+        MCPFormFields.dress(field, fill: WindowsTheme.elevated, line: WindowsTheme.separator, radius: 6,
+                            padding: Thickness(left: 4, top: 4, right: 4, bottom: 4))
+        field.acceptsReturn = true
+        HeldKeys.repeats(in: field)
+        field.textWrapping = .wrap
+        field.minHeight = 120
+        field.maxHeight = 240
+        field.fontSize = RailCards.textSize
+        field.fontFamily = ConversationStyle.codeFont()
+        field.isSpellCheckEnabled = false
+        try? ScrollViewer.setVerticalScrollBarVisibility(field, .auto)
+        try? AutomationProperties.setName(field, file.kind.rawValue)
+        field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
+        editor.children.append(field)
+        bar.horizontalAlignment = .stretch
+        editor.children.append(bar)
+        for words in [length, problem] {
+            words.textWrapping = .wrap
+            words.maxLines = 0
+            editor.children.append(words)
+        }
+        let buttons = ConnectorSetupParts.line(spacing: 6, [ring, revert, save])
+        buttons.horizontalAlignment = .right
+        editor.children.append(buttons)
+    }
+
+    private static func plain(_ text: String) -> String {
+        YardletInstructionsSettings.normalizedNewlines(text)
+    }
+
+    private var text: String { draft ?? Self.plain(file.text) }
+    private var isEdited: Bool { draft.map { $0 != Self.plain(file.text) } ?? false }
+
+    private func typed() {
+        let typed = Self.plain(field.text)
+        guard typed != text else { return }
+        draft = typed
+        draw()
+    }
+
+    private func draw() {
+        let isBroken = file.failure != nil, isEdited = isEdited
+        let size = file.characterLimit.map { PersonalAgentMemoryLength(text, limit: $0) }
+        chevron.glyph = isOpen ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
+        header.background = (isOpen ? WindowsTheme.selectedFill : ConversationStyle.clear).brush
+        ConnectorSetupParts.show(mark, when: isBroken)
+        let saved = file.characterLimit.map { PersonalAgentMemoryLength(file.text, limit: $0).short }
+        note.text = isBroken ? "" : isEdited ? L10n.string("Edited") : saved ?? ""
+        let status = [isOpen ? L10n.string("Expanded") : L10n.string("Collapsed"), isEdited ? L10n.string("Edited") : nil]
+        try? AutomationProperties.setItemStatus(header, status.compactMap { $0 }.joined(separator: ", "))
+        ConnectorSetupParts.show(editor, when: isOpen)
+        guard isOpen else { return }
+        if Self.plain(field.text) != text { field.text = text.replacingOccurrences(of: "\n", with: "\r") }
+        field.isEnabled = !isSaving
+        for part in [field, save] as [FrameworkElement] { ConnectorSetupParts.show(part, when: !isBroken) }
+        ConnectorSetupParts.show(bar, when: !isBroken && size != nil)
+        ConnectorSetupParts.show(length, when: !isBroken && size != nil)
+        if let size {
+            bar.child = RailMeter.element(Double(size.count) / Double(max(1, size.limit)),
+                                          tint: size.isOver ? SidebarStyle.orange : WindowsTheme.accent)
+            length.text = size.words
+            length.foreground = (size.isOver ? SidebarStyle.orange : WindowsTheme.secondaryText).brush
+        }
+        ConnectorSetupParts.show(problem, when: !problem.text.isEmpty)
+        ConnectorSetupParts.show(ring, when: isSaving)
+        ConnectorSetupParts.enable(revert, !isSaving)
+        let title = L10n.string(isBroken ? "Try again" : "Revert")
+        (revert.content as? TextBlock)?.text = title
+        try? AutomationProperties.setName(revert, title)
+        save.isEnabled = isEdited && !isSaving
+    }
+
+    private func goBack() {
+        draft = nil
+        draw()
+        let kind = file.kind
+        Task { [center] in await center.revertMemory(kind) }
+    }
+
+    private func keep() {
+        typed()
+        guard isEdited, !isSaving else { return }
+        let file = file, words = text
+        let saved = file.text.contains("\r\n") ? words.replacingOccurrences(of: "\n", with: "\r\n") : words
+        Task { [weak self, center] in
+            guard await center.saveMemoryFile(file, text: saved), let self, self.draft == words else { return }
+            self.draft = nil
+            self.draw()
+        }
+    }
+}

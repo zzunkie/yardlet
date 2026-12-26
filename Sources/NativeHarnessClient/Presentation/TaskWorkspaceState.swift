@@ -207,6 +207,7 @@ final class TaskWorkspaceState {
     var showsSessionRail: Bool? { didSet { if showsSessionRail != oldValue { onChange?() } } }
     var simulators: [UUID: SimulatorDeviceIdentity] { didSet { if simulators != oldValue { onChange?() } } }
     private(set) var panelDetail: TaskPanelDetail?
+    private(set) var panelSubtask: TaskPanelSubtask?
     var hasRepository: Bool?
     @ObservationIgnored private var panelDetailReturnID: String?
     let transcript = TranscriptReadingPosition()
@@ -493,6 +494,13 @@ final class TaskWorkspaceState {
         terminalStartRequested = true
     }
 
+    #if os(Windows)
+    func isWaitingToRun(_ handoff: TerminalCommandRequest) -> Bool {
+        guard let latest = terminalHandoff else { return false }
+        return latest.id == handoff.id || latest.command != handoff.command
+    }
+    #endif
+
     func finishTerminalHandoff(_ id: TerminalCommandRequest.ID) {
         if terminalHandoff?.id == id { terminalHandoff = nil }
     }
@@ -503,9 +511,18 @@ final class TaskWorkspaceState {
     }
 
     func showPanelDetail(_ detail: TaskPanelDetail) {
+        coverPanel(with: detail, subtask: nil)
+    }
+
+    func showPanelSubtask(_ subtask: TaskPanelSubtask) {
+        coverPanel(with: nil, subtask: subtask)
+    }
+
+    private func coverPanel(with detail: TaskPanelDetail?, subtask: TaskPanelSubtask?) {
         let shown = panels.trailingSurfaceID
         if shown != TaskPanelDetail.surfaceID, shown != "subtask" { panelDetailReturnID = shown }
         panelDetail = detail
+        panelSubtask = subtask
         var next = panels
         next.trailingSurfaceID = TaskPanelDetail.surfaceID
         setPanels(next)
@@ -517,6 +534,7 @@ final class TaskWorkspaceState {
         }
         panelDetailReturnID = nil
         panelDetail = nil
+        panelSubtask = nil
         guard panels.trailingSurfaceID == TaskPanelDetail.surfaceID else { return }
         var next = panels
         next.trailingSurfaceID = returnID
@@ -627,6 +645,11 @@ final class TaskWorkspaceStore {
         return files?.selectedPath != nil || files?.drafts?.isEmpty == false || files?.bookmarks.isEmpty == false
     }
 
+    func hasUnsavedFiles(for id: UUID) -> Bool {
+        if let state = states[id] { return state.files.isSaving || state.files.preferences.drafts?.isEmpty == false }
+        return repository.load(for: id)?.files?.drafts?.isEmpty == false
+    }
+
     func savedSessionRailSwitch(for id: UUID) -> Bool? {
         if let state = states[id] { return state.showsSessionRail }
         return repository.load(for: id)?.showsSessionRail
@@ -727,6 +750,11 @@ final class TaskWorkspaceStore {
             self?.persistNow()
         }
     }
+}
+
+struct TaskPanelSubtask: Equatable, Sendable {
+    var activityID: String
+    var title: String
 }
 
 enum TaskPanelDetail: Equatable, Sendable {

@@ -22,9 +22,9 @@ final class TaskSuggestionOptionsFlyout {
         self.card = card
         self.place = place
         content.spacing = 10
-        content.width = TaskSuggestionCard.popoverWidth
+        content.width = 368
         flyout.placement = .bottomEdgeAlignedLeft
-        flyout.content = content
+        InterfaceFonts.shared.fill(flyout, with: content)
         flyout.closed.addHandler { [weak self] _, _ in
             guard let self, !self.isAsking, !self.flyout.isOpen else { return }
             self.generation += 1
@@ -69,7 +69,8 @@ final class TaskSuggestionOptionsFlyout {
         if let parent = menus.parentLabel {
             content.children.append(ConversationStyle.text(parent, size: 12, tone: .secondary, selectable: false))
         }
-        row(L10n.string("Harness"), value: menus.harness.displayName, menu: menus.harnesses.map { harness in
+        row(L10n.string("Harness"), value: menus.harness.displayName, logo: HarnessIcon.element(for: menus.harness, size: 14),
+            menu: menus.harnesses.map { harness in
             Choice(harness.displayName) { [weak self] in self?.source.menus().chooseHarness(harness) }
         })
         if let account = menus.account {
@@ -121,11 +122,11 @@ final class TaskSuggestionOptionsFlyout {
         if let picked = choice(menus) { menus.pick(picked) }
     }
 
-    private func row(_ name: String, value: String, glyph: String? = nil, tint: ThemeColor = WindowsTheme.secondaryText,
-                     isEnabled: Bool = true, menu choices: [Choice]) {
+    private func row(_ name: String, value: String, glyph: String? = nil, logo: FrameworkElement? = nil,
+                     tint: ThemeColor = WindowsTheme.secondaryText, isEnabled: Bool = true, menu choices: [Choice]) {
         let menu = MenuFlyout()
         append(choices, to: menu)
-        row(name, value: value, glyph: glyph, tint: tint, isEnabled: isEnabled, flyout: menu)
+        row(name, value: value, glyph: glyph, logo: logo, tint: tint, isEnabled: isEnabled, flyout: menu)
     }
 
     private func append(_ choices: [Choice], to menu: MenuFlyout) {
@@ -140,8 +141,8 @@ final class TaskSuggestionOptionsFlyout {
         }
     }
 
-    private func row(_ name: String, value: String, glyph: String? = nil, tint: ThemeColor = WindowsTheme.secondaryText,
-                     isEnabled: Bool = true, flyout menu: MenuFlyout?) {
+    private func row(_ name: String, value: String, glyph: String? = nil, logo: FrameworkElement? = nil,
+                     tint: ThemeColor = WindowsTheme.secondaryText, isEnabled: Bool = true, flyout menu: MenuFlyout?) {
         let line = Grid()
         line.columnSpacing = 12
         line.minHeight = 28
@@ -151,7 +152,8 @@ final class TaskSuggestionOptionsFlyout {
         label.verticalAlignment = .center
         line.children.append(label)
         let control = ComposerParts.control(title: value, glyph: glyph, chevron: menu != nil, tint: tint,
-                                            name: L10n.format("%@: %@", name, value)) { $0.title.maxWidth = 260 }
+                                            name: L10n.format("%@: %@", name, value)) { $0.title.maxWidth = 218 }
+        if let logo { (control.content as? StackPanel)?.children.insertAt(0, logo) }
         control.horizontalAlignment = .left
         control.isEnabled = isEnabled && menu != nil
         if let menu {
@@ -187,7 +189,8 @@ final class TaskSuggestionOptionsFlyout {
         let name = L10n.string("Where to run")
         switch menus.run {
         case let .choosable(inWorktree)?:
-            row(name, value: L10n.string(inWorktree ? "New worktree" : "Local"), menu: [
+            row(name, value: L10n.string(inWorktree ? "New worktree" : "Local"),
+                glyph: inWorktree ? ConversationStyle.Glyph.branch : RailCards.Glyph.computer, menu: [
                 Choice(L10n.string("Work locally"), isChosen: !inWorktree) { [weak self] in
                     self?.source.menus().chooseWorktree(false)
                 },
@@ -196,7 +199,7 @@ final class TaskSuggestionOptionsFlyout {
                 }
             ])
         case .localOnly?:
-            row(name, value: L10n.string("Local"), flyout: nil)
+            row(name, value: L10n.string("Local"), glyph: RailCards.Glyph.computer, flyout: nil)
             content.children.append(ConversationStyle.text(
                 L10n.string("The folder isn't in a Git repository, so it can't have a worktree."), size: 12,
                 tone: .tertiary, selectable: false))
@@ -274,8 +277,7 @@ final class TaskSuggestionOptionsFlyout {
         dialog.primaryButtonText = confirmation.confirm
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = root
-        dialog.requestedTheme = card.actualTheme
+        dialog.place(over: root)
         Task {
             if let result = try? await dialog.showAsync()?.get(), result == .primary { confirmed() } else { cancelled() }
         }

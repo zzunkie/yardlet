@@ -21,6 +21,37 @@ final class WindowsComposerKeysTests: XCTestCase {
         XCTAssertEqual(key(.commandReturn, control: true, shift: true), .alternate)
     }
 
+    @MainActor
+    func testADraftComesBackWithItsCaretAndANewOneWithTheCaretAtItsEnd() {
+        let draft = TaskComposerDraft(), text = "가나\n\u{1F600} abc"
+        draft.text = text
+        XCTAssertEqual(ComposerCard.selection(in: text, remembered: draft.selection), NSRange(location: 9, length: 0))
+        draft.rememberSelection(NSRange(location: 3, length: 2), in: "가나\n\u{1F600} abc")
+        XCTAssertEqual(ComposerCard.selection(in: text, remembered: draft.selection), NSRange(location: 3, length: 2))
+        draft.rememberSelection(NSRange(location: 1, length: 0), in: "other")
+        XCTAssertEqual(ComposerCard.selection(in: text, remembered: draft.selection), NSRange(location: 3, length: 2))
+        XCTAssertEqual(ComposerCard.selection(in: "", remembered: nil), NSRange(location: 0, length: 0))
+    }
+
+    @MainActor
+    func testAMessageLeavesTheBoxWithTheMacsLineEndsAndTheSamePlaces() {
+        let typed = "가나\r- \u{1F600}\r\r@a", sent = YardletInstructionsSettings.normalizedNewlines(typed)
+        XCTAssertEqual(sent, "가나\n- \u{1F600}\n\n@a")
+        XCTAssertEqual((sent as NSString).range(of: "@a"), (typed as NSString).range(of: "@a"))
+    }
+
+    @MainActor
+    func testTypedDraftsAreKeptWhileTheirComposerLives() {
+        var kept: [String] = []
+        let living = DraftTyping()
+        living.keep = { kept.append("living") }
+        var gone: DraftTyping? = DraftTyping()
+        gone?.keep = { kept.append("gone") }
+        gone = nil
+        withExtendedLifetime(living) { DraftTyping.keepAll() }
+        XCTAssertEqual(kept, ["living"])
+    }
+
     func testShiftEnterAlwaysStartsALineAndAltEnterIsNotTaken() {
         for keys in SendShortcut.allCases {
             XCTAssertEqual(key(keys, shift: true), .newline)
@@ -33,6 +64,34 @@ final class WindowsComposerKeysTests: XCTestCase {
             let symbol = ComposerReturnKey.allowSymbol(keys)
             XCTAssertEqual(key(keys, control: symbol == "Ctrl+Enter"), .send)
         }
+    }
+
+    @MainActor
+    func testOnlyAnEmptyDraftAnswersAWaitingRequest() {
+        XCTAssertTrue(ComposerKeys.answersRequest(text: "", draft: CodexComposerDraft()))
+        XCTAssertTrue(ComposerKeys.answersRequest(text: "", draft: CodexComposerDraft(inputs: [.text("")])))
+        XCTAssertFalse(ComposerKeys.answersRequest(text: "a", draft: CodexComposerDraft()))
+        let picture = CodexUserInput.localImage(URL(fileURLWithPath: "C:/made-up/picture.png"))
+        XCTAssertFalse(ComposerKeys.answersRequest(text: "", draft: CodexComposerDraft(inputs: [picture])))
+    }
+
+    func testAKeyStillHeldFromAnAnswerAnswersNothingElse() {
+        var carried = CarriedKeyPress()
+        XCTAssertFalse(carried.ignores(isHeld: true, answers: true))
+        carried.fieldTookKeyboard(whileDown: true)
+        XCTAssertTrue(carried.ignores(isHeld: true, answers: true))
+        XCTAssertFalse(carried.ignores(isHeld: true, answers: false))
+        XCTAssertTrue(carried.ignores(isHeld: true, answers: true))
+        XCTAssertFalse(carried.ignores(isHeld: false, answers: true))
+        XCTAssertFalse(carried.ignores(isHeld: true, answers: true))
+        carried.fieldTookKeyboard(whileDown: false)
+        XCTAssertFalse(carried.ignores(isHeld: true, answers: true))
+        carried.didAct()
+        XCTAssertTrue(carried.ignores(isHeld: true, answers: true))
+        XCTAssertFalse(carried.ignores(isHeld: false, answers: true))
+        carried.didAct()
+        carried.wasReleased()
+        XCTAssertFalse(carried.ignores(isHeld: true, answers: true))
     }
 
     @MainActor

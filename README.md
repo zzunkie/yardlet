@@ -23,6 +23,10 @@ first launch and 214 MiB with ten tasks streaming at once, not counting the agen
 0.11.10 on an M1 Pro MacBook Pro with macOS 15.6, November 2026). It does not replace the agents or
 proxy their accounts: it starts the CLI you already use, with the account you already signed in to.
 
+This page describes the Mac app. The Windows app in this repository has the same engine and screens of its
+own; [Yardlet on Windows](docs/WINDOWS_APP.md) says what it does, where it keeps data, its keyboard shortcuts
+and how it differs.
+
 Most of us will end up with an agent workbench of our own. Yardlet began as one, built for working with
 several agents and accounts every day, and it is shared for anyone who doesn't have one yet.
 
@@ -62,10 +66,10 @@ several agents and accounts every day, and it is shared for anyone who doesn't h
   (see [Personal agents](docs/PERSONAL_AGENTS.md) for current limits).
 - **Scheduled tasks** that run while Yardlet is open, and session tools that let one task read,
   message or start another.
-- **Another Mac's tasks.** Pair Yardlet on another Mac once with a link from Settings › Remote, then
-  follow and drive that Mac's tasks in a window of their own (File › Connect to Mac…), on the same
-  network, over Tailscale or through the end-to-end encrypted relay. Sign-ins and sessions stay on
-  the Mac that runs them.
+- **Another computer's tasks.** Pair Yardlet on another Mac or Windows PC once with a link from Settings ›
+  Remote, then follow and drive its tasks in a window of their own (File › Connect to Mac…), on the same
+  network, over Tailscale or through the end-to-end encrypted relay. Sign-ins and sessions stay on the
+  computer that runs them.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/review-dark.png">
@@ -156,8 +160,8 @@ remove Yardlet's own data as well:
 
 ## Privacy
 
-No server receives your work. The only usage data the app sends is an anonymous active count: a signed release
-that has been open for 5 minutes posts its platform (`macos` or `windows`), architecture, Yardlet version and three
+No server receives your work. The only usage data the app sends is an anonymous active count: a signed Mac release,
+or an installed Windows copy that updates itself, that has been open for 5 minutes posts its platform (`macos` or `windows`), architecture, Yardlet version and three
 yes-or-no flags to `yardlet.app/_p`, at most once per UTC day and only when it is the app's first report of that
 day, ISO week or month. It carries no device or install ID, account or conversation, and the server stores no IP
 address ([relay/README.md](relay/README.md#edge-worker)). The app keeps only the last reported day, week and
@@ -169,11 +173,13 @@ If you pair a phone or another Mac with the remote and it is away from your netw
 through Yardlet's relay at `relay.yardlet.app`, which cannot read them and stores none
 ([relay/README.md](relay/README.md)). The Mac also reaches the same relay at `yardlet-relay-pages.pages.dev`, which
 is often closer, and keeps whichever answers first. Connector sign-ins are kept in the
-macOS Keychain, and connector calls go straight from your Mac to the service. What an agent reads
-through a connector is sent to that agent's provider under your account with it.
+macOS Keychain, on Windows in files sealed for your Windows account, and connector calls go straight from your
+computer to the service. What an agent reads through a connector is sent to that agent's provider under your account
+with it. On Windows, Yardlet's browser is Microsoft's WebView2, whose SmartScreen may send addresses you visit and
+files you download to Microsoft to check them.
 
 The update check, every four hours, asks `yardlet.app` for the appcast with Yardlet's and Sparkle's versions in its user agent and
-sends no system profile; updates download from GitHub Releases. On their side, Yardlet's servers count
+sends no system profile; updates download from GitHub Releases. On Windows the check asks GitHub instead. On their side, Yardlet's servers count
 what reaches them anyway, anonymously: relay connections and pushes, remote sign-ins and registered Macs,
 update checks by Yardlet version and architecture, and downloads through `dl.yardlet.app` by link and
 architecture. The counts hold no IP address, device, account, room or message
@@ -277,7 +283,8 @@ belong to their owners; Yardlet is not affiliated with or endorsed by them.
 
 ## Development
 
-Building needs Xcode 27.1 or later (Swift 6.4); Xcode 26 cannot compile Yardlet.
+Building the Mac app needs Xcode 27.1 or later (Swift 6.4); Xcode 26 cannot compile Yardlet. The Windows
+app builds on Windows, with the commands in [Windows/README.md](Windows/README.md#building-and-testing).
 
 ```bash
 swift build --build-system native
@@ -345,6 +352,11 @@ so builds and test runs started together take turns instead of running side by s
 the bench run at low priority while they hold it (`scripts/heavy-lock.sh`). CI does not wait. To take turns
 with them, run a build of your own the same way:
 `nice -n 10 /usr/bin/lockf -t 21600 ~/Library/Caches/yardlet-heavy-build.lock swift build --build-system native`.
+
+A new worktree builds everything once. Copying another checkout's `.build` into it does not help: the build
+records absolute paths, so the copy fails or compiles everything again. Switching branches in a worktree that
+has already been built compiles only what differs. Leave `-j` off: SwiftPM writes its value into every
+module's compile command, so a build that uses another one can emit every module again.
 
 `./scripts/perf-bench/run.sh --build` runs the performance bench: fixed scenes of the whole app (launch,
 idle, streaming, a long Codex history, a long sidebar, browser tabs) in a QA copy off the screen, and the

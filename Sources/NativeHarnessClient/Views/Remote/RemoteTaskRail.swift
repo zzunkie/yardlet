@@ -56,12 +56,4 @@ enum RemoteFileOpening {
     case viewer
     case itsApp
     case finder
-
-    static func message(_ failure: RemoteHostFiles.Failure, host: String) -> String {
-        switch failure {
-        case .notServed: L10n.format("This file opens only on %@.", host)
-        case .tooLarge: L10n.format("The file is too large to open from %@.", host)
-        case let .unavailable(error): RemoteHostModel.message(for: error, host: host)
-        }
-    }
 }

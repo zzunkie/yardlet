@@ -52,6 +52,8 @@ final class TranscriptInlineReadingTests: XCTestCase {
         XCTAssertEqual(links[1].fragment, "L3")
         XCTAssertNil(links[2].fragment)
         XCTAssertTrue(value.attributed.runs.allSatisfy { $0.link == nil }, "The parsed content keeps no file links")
+        let columns = try content("`Sources/App.swift:12:5` and `Sources/App.swift#L3C2-L5`").resolved(relativeTo: root)
+        XCTAssertEqual(columns.runs.compactMap(\.link).map(\.fragment), ["L12C5", "L3C2"])
     }
 
     func testLinksOutsideTheWorkspaceResolveFromItsParentAndTheHomeFolder() throws {

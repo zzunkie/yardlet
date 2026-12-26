@@ -571,15 +571,15 @@ final class BrowserAgentTools {
             let place = Self.over(windows.filter { $0.kind == kind })
             return switch kind {
             case .passkey:
-                "\(name) is open \(place): it waits for the person at this Mac (a passkey, a phone's QR code or a security "
+                "\(name) is open \(place): it waits for the person at this \(HostWords.kind) (a passkey, a phone's QR code or a security "
                     + "key, or a note that none is available), and the page's request waits until it closes."
             case .signIn:
-                "\(name) is open \(place): it asks the person at this Mac for a username and password, and the page waits "
+                "\(name) is open \(place): it asks the person at this \(HostWords.kind) for a username and password, and the page waits "
                     + "until it closes."
             case .print:
-                "\(name) is open \(place): it waits for the person at this Mac, and the page waits until it closes."
+                "\(name) is open \(place): it waits for the person at this \(HostWords.kind), and the page waits until it closes."
             case .other:
-                "\(name) is open \(place) and waits for the person at this Mac."
+                "\(name) is open \(place) and waits for the person at this \(HostWords.kind)."
             }
         }
         let tabs = windows.contains { $0.tab != nil }
@@ -599,7 +599,7 @@ final class BrowserAgentTools {
     static func describeUnknownTabDialog(_ windows: [BrowserChromiumWindow]) -> String {
         let names = kinds(of: windows).map { name(of: $0, in: windows) }.joined(separator: " and ")
         return names.prefix(1).uppercased() + names.dropFirst() + " is open in the browser, and which tab opened it is not known, "
-            + "so it may be another task's. It waits for the person at this Mac, who alone can close it."
+            + "so it may be another task's. It waits for the person at this \(HostWords.kind), who alone can close it."
     }
 
     static func describe(_ prompt: BrowserPermissionPrompt) -> String {
@@ -642,7 +642,7 @@ final class BrowserAgentTools {
         case .opened:
             return "The page opened \(request.url) in \(app), outside the browser."
         case .noApp:
-            return "The page tried to open \(request.url), which no app on this Mac opens; nothing happened."
+            return "The page tried to open \(request.url), which no app on this \(HostWords.kind) opens; nothing happened."
         case .ignored:
             return "The page asked again to open \(request.url) in another app; as in Chrome, the browser lets that through only "
                 + "after the next click or key press."
@@ -699,7 +699,7 @@ final class BrowserAgentTools {
     }
 
     private func allowFile(_ address: String, on page: BrowserAgentPage, sessionID: UUID?, shown: Bool = false) async throws {
-        guard let path = BrowserAgentWorkspaceFile.realPath(ofFileAddress: address),
+        guard let path = BrowserAgentWorkspaceFile.realPath(ofFileAddress: address, lookingIn: page.workspaceRoots),
               !BrowserAgentWorkspaceFile.isInside(path, roots: page.workspaceRoots) else { return }
         if let sessionID, openedOutsideFolders[sessionID]?.contains(path) == true { return }
         guard let sessionID, await allowsFileOutsideFolders(sessionID, path) else {
@@ -1188,7 +1188,7 @@ final class BrowserAgentTools {
             throw BrowserAgentToolError("Unknown key \(name). Use names like Enter, Tab, Escape, ArrowDown, "
                 + "Backspace, or one character, with modifiers joined by + (Shift+Tab, Meta+a).")
         }
-        if press.macEditingCommands.contains(where: { $0.hasPrefix("paste") }), clipboardIsConcealed() {
+        if press.pastes(usesMacEditingCommands: usesMacEditingCommands), clipboardIsConcealed() {
             throw BrowserAgentToolError("The clipboard holds what a password manager copied for the person, so Yardlet does not "
                 + "paste it for you. Fill a saved sign-in with browser_fill_credential, or type the text.")
         }
@@ -1761,7 +1761,7 @@ final class BrowserAgentTools {
         }
         let text = arguments["text"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
         let ceiling = sessionID.flatMap { handoffs?.handoffWaitCeiling(for: $0) } ?? .seconds(25 * 60)
-        let asked = arguments["timeout"]?.doubleValue.map { Duration.milliseconds(Int(max(0, $0) * 1000)) } ?? Self.handoffDefaultWait
+        let asked = arguments["timeout"]?.doubleValue.map { Duration.seconds(min(max(0, $0), 86_400)) } ?? Self.handoffDefaultWait
         let timeout = min(asked, ceiling)
         guard let started = page.handOff(String(reason.prefix(500))) else {
             throw BrowserAgentToolError("This browser cannot hand a tab to the person.")
@@ -1927,7 +1927,7 @@ final class BrowserAgentTools {
         }
         var line = "\(request.method) \(request.url) → \(outcome), \(request.resourceType)"
         if request.fromCache { line += ", from cache" }
-        if let duration = request.duration { line += ", \(Int(duration.rounded())) ms" }
+        if let duration = request.duration { line += ", \(Int(saturating: duration.rounded())) ms" }
         return line
     }
 
@@ -2035,7 +2035,7 @@ final class BrowserAgentTools {
         let (windows, unknownTab) = browserDialogs(sessionID)
         if page.dialog == nil, let sessionID, !windows.isEmpty {
             guard !accept else {
-                throw BrowserAgentToolError(Self.describeBrowserDialog(windows) + " Only the person at this Mac can complete it; "
+                throw BrowserAgentToolError(Self.describeBrowserDialog(windows) + " Only the person at this \(HostWords.kind) can complete it; "
                     + "browser_handle_dialog with accept false closes it.")
             }
             guard directory?.closeBrowserDialogs(for: sessionID) == true else {
@@ -2352,6 +2352,6 @@ final class BrowserAgentTools {
     }
 
     static func format(_ value: Double) -> String {
-        value.rounded() == value ? String(Int(value)) : String(format: "%.1f", value)
+        Int(exactly: value).map { String($0) } ?? String(format: "%.1f", value)
     }
 }

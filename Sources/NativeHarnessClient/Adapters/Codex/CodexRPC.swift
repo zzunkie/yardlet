@@ -119,6 +119,9 @@ struct CodexRPCRequestFailure: LocalizedError, Equatable, Sendable {
     let payload: JSONValue
 
     var errorDescription: String? {
+        if CodexMessagePrediction.isUnimplemented(self) {
+            return L10n.string("This version of Codex doesn't know what Yardlet asked for. Update Codex in Settings › CLI Updates.")
+        }
         let message = (payload["message"]?.stringValue ?? payload.stringValue)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         return message.flatMap { $0.isEmpty ? nil : $0 }
@@ -127,6 +130,10 @@ struct CodexRPCRequestFailure: LocalizedError, Equatable, Sendable {
 
     var isThreadWriterConflict: Bool {
         payload["message"]?.stringValue?.contains("already has an active writer") == true
+    }
+
+    var isArchivedThread: Bool {
+        CodexThreadArchived.explains(payload["message"]?.stringValue ?? "")
     }
 
     var isNoActiveTurn: Bool {
@@ -150,6 +157,21 @@ struct CodexThreadHeldElsewhere: LocalizedError, Equatable, Sendable {
             "This conversation is open in another Codex app, such as ChatGPT, so it cannot continue here. Quit that app, then send again."
         )
         return providerMessage.isEmpty ? notice : "\(notice)\n\n\(providerMessage)"
+    }
+}
+
+struct CodexThreadArchived: LocalizedError, Equatable, Sendable {
+    let providerMessage: String
+
+    var errorDescription: String? {
+        let notice = L10n.string(
+            "This conversation was archived in Codex, so it cannot continue here. Unarchive it, then send again."
+        )
+        return "\(notice)\n\n\(providerMessage)"
+    }
+
+    static func explains(_ message: String) -> Bool {
+        message.contains("codex unarchive")
     }
 }
 

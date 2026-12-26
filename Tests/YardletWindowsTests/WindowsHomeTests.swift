@@ -128,6 +128,31 @@ extension WindowsHomeTests {
         ])
     }
 
+    func testARunningTaskInTheFolderOffersANewWorktree() {
+        let running = task("Badges", minutesAgo: 3, status: .running)
+        func rows(_ inNewWorktree: Bool) -> [NewTaskFolderRow] {
+            NewTaskHomeListsProjection.folderRows(
+                folder: folder, startsChat: false, isInRepository: true, startsInNewWorktree: inNewWorktree, git: .none,
+                sessions: [running]).filter(\.isOfferedOnHome)
+        }
+        XCTAssertEqual(rows(false).map(\.action), [.useNewWorktree])
+        XCTAssertTrue(rows(true).isEmpty)
+    }
+
+    func testARunDueSoonAndASuggestionStandUnderTheirProject() {
+        let schedule = ScheduledTask(name: "Check", prompt: "-", trigger: .daily([ScheduleTime(hour: 9, minute: 0)]),
+                                     destination: ScheduleDestination(harness: .codex), createdAt: now)
+        let nextRun = now.addingTimeInterval(3600)
+        let suggestion = TaskAttentionSuggestion(id: "tests", title: "Add tests")
+        let source = task("Badges", minutesAgo: 3)
+        XCTAssertEqual(NewTaskHomeListsView.Line.upcoming(.schedule(schedule, nextRun: nextRun), now: now), .schedule(.init(
+            id: "schedule:\(schedule.id)", harness: .codex, title: "Check",
+            time: NewTaskHomeListsLayout.nextRunText(nextRun, now: now), action: .openSchedule(schedule.id))))
+        XCTAssertEqual(NewTaskHomeListsView.Line.upcoming(.suggestion(suggestion, in: source), now: now), .suggestion(
+            id: "suggestion:\(source.id):tests", title: "Add tests", task: L10n.format("Suggested in %@", "Badges"),
+            action: .openTask(source.id)))
+    }
+
     func testTheClosestLimitsComeFirst() {
         func line(_ name: String, _ percents: [Double], runsOut: [String: Date] = [:]) -> TokenUsageLimitLine {
             TokenUsageLimitLine(id: name, account: name, address: name, harness: .claudeCode, windows: percents.map {
@@ -138,5 +163,20 @@ extension WindowsHomeTests {
         let closest = TokenUsageClosestLimit.closest(
             [line("a", [60, 12]), line("b", [90, 40], runsOut: ["90.0": now])], limit: 3)
         XCTAssertEqual(closest.map(\.name), ["b · 90.0", "a · 12.0", "b · 40.0"])
+    }
+
+    func testALongProjectNameMakesTheTitleSmallerAndThenTaller() {
+        func form(before: Double = 300, project: Double, after: Double = 20) -> NewTaskTitleForm {
+            func widths(_ share: Double) -> NewTaskTitleForm.Widths {
+                .init(before: before * share, project: project * share, after: after * share, clear: project == 0 ? 0 : 24)
+            }
+            return .fitting(large: widths(1), small: widths(0.8), in: 600)
+        }
+        XCTAssertEqual(form(project: 200), .large)
+        XCTAssertEqual(form(project: 380), .small)
+        XCTAssertEqual(form(project: 500), .two)
+        XCTAssertEqual(form(project: 720), .three)
+        XCTAssertEqual(form(project: 760, after: 0), .two)
+        XCTAssertEqual(form(before: 900, project: 0, after: 0), .small)
     }
 }

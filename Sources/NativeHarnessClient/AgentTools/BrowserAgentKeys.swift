@@ -40,6 +40,11 @@ struct BrowserAgentKeyPress: Equatable {
         key.text.map { $0 != "\r" } ?? false || macEditingCommands.contains { $0.hasPrefix("paste") }
     }
 
+    func pastes(usesMacEditingCommands: Bool) -> Bool {
+        guard !usesMacEditingCommands else { return macEditingCommands.contains { $0.hasPrefix("paste") } }
+        return modifiers.contains(.control) && key.code == "KeyV" || modifiers.contains(.shift) && key.code == "Insert"
+    }
+
     private static let aliases: [String: String] = [
         "Esc": "Escape", "Return": "Enter", "Up": "ArrowUp", "Down": "ArrowDown", "Left": "ArrowLeft",
         "Right": "ArrowRight", "Del": "Delete", "Spacebar": "Space"
@@ -172,6 +177,7 @@ struct BrowserAgentKeyPress: Equatable {
         "Backspace": ["deleteBackward"],
         "Delete": ["deleteForward"],
         "Alt+Backspace": ["deleteWordBackward"],
+        "Alt+Delete": ["deleteWordForward"],
         "Meta+Backspace": ["deleteToBeginningOfLine"],
         "ArrowLeft": ["moveLeft"],
         "ArrowRight": ["moveRight"],
@@ -187,6 +193,12 @@ struct BrowserAgentKeyPress: Equatable {
         "Meta+ArrowRight": ["moveToRightEndOfLine"],
         "Meta+ArrowUp": ["moveToBeginningOfDocument"],
         "Meta+ArrowDown": ["moveToEndOfDocument"],
+        "Shift+Alt+ArrowLeft": ["moveWordLeftAndModifySelection"],
+        "Shift+Alt+ArrowRight": ["moveWordRightAndModifySelection"],
+        "Shift+Meta+ArrowLeft": ["moveToLeftEndOfLineAndModifySelection"],
+        "Shift+Meta+ArrowRight": ["moveToRightEndOfLineAndModifySelection"],
+        "Shift+Meta+ArrowUp": ["moveToBeginningOfDocumentAndModifySelection"],
+        "Shift+Meta+ArrowDown": ["moveToEndOfDocumentAndModifySelection"],
         "Home": ["scrollToBeginningOfDocument"],
         "End": ["scrollToEndOfDocument"],
         "PageUp": ["scrollPageUp"],

@@ -900,7 +900,7 @@ actor MuseAdapter:
               let sourceIndex = params["currentRequirementId"]?["sourceIndex"]?.integerValue,
               let request = projector.permissionRequest(from: params) else { return }
         let decisions = Dictionary(
-            uniqueKeysWithValues: request.actions.map { ($0.id, $0.decision) }
+            request.actions.map { ($0.id, $0.decision) }, uniquingKeysWith: { first, _ in first }
         )
         permissions[approvalID] = PermissionContext(
             localSessionID: localSessionID,

@@ -41,7 +41,7 @@ final class SessionStore {
     }
 
     func workspaceOrigin(for workspaceURL: URL) -> WorkspaceGitOrigin {
-        resolveWorkspaceOrigin(workspaceURL)
+        DiskLook.isQuick(workspaceURL) ? resolveWorkspaceOrigin(workspaceURL) : .none
     }
 
     func resolvedWorkspaceOrigin(for workspaceURL: URL) async -> WorkspaceGitOrigin {

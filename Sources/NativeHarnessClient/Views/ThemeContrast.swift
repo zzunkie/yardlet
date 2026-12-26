@@ -2,16 +2,7 @@ import AppKit
 import SwiftUI
 
 enum ThemeContrast {
-    struct Failure: Equatable {
-        let mode: ThemeMode
-        let pair: String
-        let measured: Float
-        let required: Float
-
-        var message: String {
-            L10n.format("%@ · %@  %.2f:1 (minimum %.2f:1)", mode.title, pair, Double(measured), Double(required))
-        }
-    }
+    typealias Failure = ThemeContrastFailure
 
     static func luminance(_ c: Color.Resolved) -> Float {
         0.2126 * c.linearRed + 0.7152 * c.linearGreen + 0.0722 * c.linearBlue

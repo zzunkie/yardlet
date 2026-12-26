@@ -1135,6 +1135,24 @@ final class RemoteBridgeTests: XCTestCase {
         XCTAssertEqual(actual.state.runs, original.state.runs)
         XCTAssertEqual(actual.isEnabled, original.isEnabled)
         XCTAssertNil(actual.origin)
+        XCTAssertEqual(supplied.prompt, "TOKEN=•••1 Read •••2")
+        supplied.prompt = "Read •••"
+        let unclear = try await bridge.saveScheduledTask(scheduleID: original.id.uuidString, definition: JSONEncoder().encode(supplied),
+            settings: [:], confirmed: false)
+        guard case let .failure(unclearError) = unclear else { return XCTFail("A mark was stored over the hidden instructions") }
+        XCTAssertEqual(unclearError.reason, .failed)
+        XCTAssertEqual(model.scheduledTasks.schedule(id: original.id)?.prompt, original.prompt)
+        supplied.prompt = "Say •••1"
+        let shown = try await bridge.saveScheduledTask(scheduleID: original.id.uuidString, definition: JSONEncoder().encode(supplied),
+            settings: [:], confirmed: false)
+        guard case let .failure(shownError) = shown else { return XCTFail("An edit showed what the host had hidden") }
+        XCTAssertEqual(shownError.reason, .failed)
+        XCTAssertEqual(model.scheduledTasks.schedule(id: original.id)?.prompt, original.prompt)
+        supplied.prompt = "Read •••2 every morning"
+        _ = try await bridge.saveScheduledTask(scheduleID: original.id.uuidString, definition: JSONEncoder().encode(supplied),
+            settings: [:], confirmed: false).get()
+        XCTAssertEqual(model.scheduledTasks.schedule(id: original.id)?.prompt, "Read /tmp/other-private-file every morning")
+        supplied.prompt = "Read •••"
         let elevated = try await bridge.saveScheduledTask(scheduleID: original.id.uuidString, definition: JSONEncoder().encode(supplied),
             settings: ["permissionMode": "bypassPermissions"], confirmed: false)
         guard case let .failure(error) = elevated else { return XCTFail("Unconfirmed elevated permissions saved") }
@@ -1651,7 +1669,7 @@ final class RemoteBridgeTests: XCTestCase {
             let message = RemoteJSON.string(JSONValue.object(["method": .string("Runtime.bindingCalled"), "params": .object([
                 "name": .string(binding), "payload": .string(payload), "executionContextId": .integer(3)
             ])]))
-            connection.eventHandler?(.devTools(tab: tab.id, message: message))
+            connection.eventHandler?(.devTools(tab: tab.id, message: .text(message)))
         }
         func answered(_ id: Int, _ taken: Bool) -> Bool {
             connection.calls.contains {
@@ -3591,7 +3609,7 @@ final class AnsweringHostConnection: BrowserHostConnection {
         let answer = refuses.contains(method) ? #"{"id":\#(id),"error":{"code":-32000,"message":"refused"}}"#
             : #"{"id":\#(id),"result":\#(result)}"#
         DispatchQueue.main.async { [weak self] in
-            MainActor.assumeIsolated { self?.eventHandler?(.devTools(tab: tab, message: answer)) }
+            MainActor.assumeIsolated { self?.eventHandler?(.devTools(tab: tab, message: .text(answer))) }
         }
     }
 

@@ -10,7 +10,7 @@ struct CodexReviewTargetSheet: View {
     @FocusState private var isTargetsFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: ParitySpace.s16) {
             Text(L10n.string("Review code changes")).font(.title3.weight(.semibold))
             VStack(spacing: 6) {
                 targetChoice(L10n.string("Uncommitted changes"), branch: false)
@@ -33,7 +33,7 @@ struct CodexReviewTargetSheet: View {
                     .modalConfirm()
                     .disabled(!canReview)
             }
-        }.padding(20).frame(width: 420)
+        }.padding(ParitySpace.s20).frame(width: 420)
         .modalKeyboardScope(dismiss: onCancel)
         .task {
             branches = await CodexReviewBranches.read(in: request.session.workspaceURL)

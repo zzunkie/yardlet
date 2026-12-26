@@ -449,7 +449,7 @@ enum BrowserHostEvent: Codable, Equatable, Sendable {
     case accessibilityTree(tab: BrowserTabID, change: BrowserAccessibilityTreeChange)
     case accessibilityLocations(tab: BrowserTabID, changes: [BrowserAccessibilityLocation])
     case scrollOffset(tab: BrowserTabID, x: Double, y: Double)
-    case devTools(tab: BrowserTabID, message: String)
+    case devTools(tab: BrowserTabID, message: BrowserDevToolsMessage)
     case devToolsWindow(tab: BrowserTabID, isOpen: Bool)
     case hidden(tab: BrowserTabID)
     case closed(tab: BrowserTabID)
@@ -501,8 +501,10 @@ protocol BrowserHostConnection: AnyObject {
     func send(_ command: BrowserHostCommand)
     func terminate()
     func waitUntilExit(timeout: Duration) -> Bool
+    func watch(_ tab: BrowserTabID, isWatched: Bool)
 }
 
 extension BrowserHostConnection {
     func waitUntilExit(timeout: Duration) -> Bool { false }
+    func watch(_ tab: BrowserTabID, isWatched: Bool) {}
 }

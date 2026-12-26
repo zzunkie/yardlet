@@ -11,6 +11,7 @@ final class RemoteHostWindow {
     private let directory: RemoteHostDirectory
     private let log: QAEventLog
     private let window = Window()
+    private let activity = WindowActivity()
     private let root = Grid()
     private let content = Border()
     private let connectionLine = TextBlock()
@@ -18,16 +19,23 @@ final class RemoteHostWindow {
     private let drafts: RemoteComposerDrafts
     private var detail: RemoteHostDetail?
     private var sidebar: TaskSidebar?
+    private var column: SidebarColumn?
+    private var archive: RemoteHostArchivePane?
+    private var taskBesideArchive: String?
     private var header: TaskHeader?
     private var chrome: WindowChrome?
     private var splitter: SidebarSplitter?
     private var keys: TaskKeys?
     private lazy var palette = CommandPalettePane(log: log)
+    private let tabs: RemoteHostTabBar
+    private lazy var drag = TaskDrag(root: root, log: log)
     private lazy var placement = WindowPlacement(window: window, key: DesktopWindowPlacement.remoteWindowKey,
                                                  keepsPosition: false)
     private var loggedTaskCount: Int?
     var onClose: (() -> Void)?
     var onRemove: (() -> Void)?
+    var onOpenLocalSettings: (() -> Void)?
+    var onConnectAnother: (() -> Void)?
     private var activityButton: ActivityButton?
 
     init(model: RemoteHostModel, directory: RemoteHostDirectory, drafts: RemoteComposerDrafts, log: QAEventLog) {
@@ -36,22 +44,32 @@ final class RemoteHostWindow {
         self.drafts = drafts
         self.log = log
         footer = RemoteHostFooter(model: model, directory: directory, log: log)
+        tabs = RemoteHostTabBar(model: model, log: log)
     }
 
     func open() {
         placement.restore()
+        if let appWindow = window.appWindow {
+            appWindow.closing.addHandler { [weak self] _, _ in self?.prepareToClose() }
+        }
         window.closed.addHandler { [weak self] _, _ in
             guard let self else { return }
-            placement.save()
             drafts.save()
-            detail?.hide()
+            detail?.leaveMail()
+            detail?.forget()
+            archive?.hide()
+            model.unfollowHostSummary()
             onClose?()
             Task { @MainActor in withExtendedLifetime(self) {} }
         }
-        let windowHandle: () -> UInt64 = { [weak self] in self?.window.appWindow.id.value ?? 0 }
+        let handle = window.appWindow.id.value
+        let windowHandle: () -> UInt64 = { handle }
 
         let actions = TaskActions(source: .remote(model), log: log, host: { [weak self] in self?.root },
                                   windowHandle: windowHandle)
+        actions.manageAccounts = { [weak self] in self?.showAccounts(of: $0) }
+        actions.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
+        actions.drag = drag
         footer.onRemove = { [weak self] in
             guard let self else { return }
             let remove = onRemove
@@ -59,50 +77,141 @@ final class RemoteHostWindow {
             close()
             remove?()
         }
+        footer.onOpen = { [weak self] in self?.open($0) }
+        footer.onConnectAnother = { [weak self] in self?.onConnectAnother?() }
         let sidebar = TaskSidebar(source: .remote(model), actions: actions, footer: footer.view)
         sidebar.onChoose = { [weak self] place in self?.show(place) }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
         self.sidebar = sidebar
+        let column = SidebarColumn(sidebar)
+        self.column = column
+        connectDrag(sidebar, actions)
         let header = TaskHeader(actions: actions)
         self.header = header
-        let chrome = WindowChrome(header: header.view) { [weak header] in header?.interactive ?? [] }
+        let chrome = WindowChrome(header: header.view, leading: tabs.history.view) { [weak header, tabs] in
+            tabs.interactive + (tabs.isShown ? [] : header?.interactive ?? [])
+        }
         self.chrome = chrome
+        connectTabs()
 
         let detail = RemoteHostDetail(model: model, directory: directory, drafts: drafts, log: log, followsModel: true,
-                                      windowHandle: windowHandle)
-        detail.onUnpaired = { [weak self] in self?.splitter?.isAvailable = false }
+                                      window: activity, windowHandle: windowHandle)
+        detail.drag = drag
+        detail.column = column
+        detail.onUnpaired = { [weak self] in
+            self?.closeArchive()
+            self?.splitter?.isAvailable = false
+        }
+        detail.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
         detail.onUpdate = { [weak self] shown in
-            self?.markSelection(shown.selection)
-            self?.header?.show(shown.session, panel: self?.detail?.panel)
+            self?.markSelection(shown)
+            self?.keepArchive(beside: shown)
+            self?.tabs.note(Self.item(shown.selection), isCovered: shown.place != nil,
+                            offersForward: shown.place != .mail && shown.place != .calendar)
+            self?.header?.show(shown.session, panel: self?.detail?.panel, rail: self?.detail?.railFrame,
+                               find: self?.detail?.findDoor)
         }
         self.detail = detail
 
         WindowChrome.styleContent(content)
         chrome.body.child = detail.view
         content.child = chrome.surface
-        let splitter = SidebarSplitter(root: root, sidebar: sidebar.view, content: content, chrome: chrome)
+        let splitter = SidebarSplitter(root: root, sidebar: column.view, content: content, chrome: chrome)
         self.splitter = splitter
+        column.onShow = { [weak splitter] in splitter?.show() }
         installKeys(sidebar: sidebar, splitter: splitter, actions: actions)
+        SidebarBlink.shared.follow(activity)
         let bell = ActivityButton(sidebar: sidebar, splitter: splitter) { [model] in model.attentionBadgeCount > 0 }
         activityButton = bell
-        chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: sidebar.view, sidebarButton: bell.view,
+        let buttons = SidebarTitleButtons(bell: bell.view, splitter: splitter) { [weak self] in self?.startNewTask() }
+        chrome.frame(window, title: model.name, subtitle: connectionLine, sidebar: column.view, buttons: buttons,
                      content: root, keys: keys)
-        window.activated.addHandler { _, _ in SidebarBlink.shared.refresh() }
+        window.activated.addHandler { [weak self, activity] _, args in
+            activity.note(isActive: args?.windowActivationState != .deactivated)
+            if args?.windowActivationState == .deactivated { self?.drag.stop() }
+        }
+        window.visibilityChanged.addHandler { [activity, log] _, args in
+            guard let isSeen = args?.visible, isSeen != activity.isSeen else { return }
+            log.write("remote window: \(isSeen ? "seen" : "not seen")")
+            activity.note(isSeen: isSeen)
+        }
         QABackground.open(window)
         placement.finishOpening()
 
         followConnection()
+        model.followHostSummary()
         followTasks()
+        followNewTask()
         detail.show()
+    }
+
+    private func connectDrag(_ sidebar: TaskSidebar, _ actions: TaskActions) {
+        sidebar.takeDrags(drag)
+        drag.targets.geometry = { [weak self] in
+            guard let self, self.tabs.isShown else { return WindowDropGeometry() }
+            return WindowDropGeometry(windowTabs: self.tabs.row.dropStrip(in: self.root))
+        }
+        drag.targets.drop = { [weak self, weak actions] subject, place, geometry in
+            guard let self, let task = subject.task else { return }
+            switch place {
+            case let .window(.windowTabs(index)):
+                self.tabs.open(.session(task), before: geometry.windowTabs?.id(before: index) as? WindowItem)
+            case let .nest(parent, _, _): actions?.nest(task, under: parent)
+            case let .project(project): actions?.move(task, to: project)
+            case .window, .split, .combine, .newProject, .railCard: return
+            }
+        }
+    }
+
+    private func connectTabs() {
+        tabs.show = { [weak self] in self?.show($0) }
+        tabs.leavePlace = { [weak self] in
+            guard let self, let detail = self.detail else { return }
+            if self.model.newTask == nil, detail.selection.taskID == nil { return detail.leavePlace() }
+            self.show(Self.item(detail.selection))
+        }
+        tabs.onShow = { [weak self] row in
+            self?.chrome?.show(tabs: row)
+            self?.header?.isBelowTabs = row != nil
+        }
+        tabs.history.takeMouseButtons(on: root)
+    }
+
+    private static func item(_ selection: RemoteHostModel.Selection) -> WindowItem {
+        if case let .task(id) = selection { .session(RemoteSidebarMirror.sessionID(for: id)) } else { .home }
+    }
+
+    private func show(_ item: WindowItem) {
+        switch item {
+        case .home: show(SidebarPlace.home)
+        case let .session(id): show(.task(id))
+        case .split, .personalAgent, .remoteTask: break
+        }
+    }
+
+    private func startNewTask() {
+        show(SidebarPlace.home)
+        detail?.focus()
     }
 
     func bringForward() {
         QABackground.open(window)
+        WindowsForeground.bring(window.appWindow.id.value)
     }
 
     func close() {
+        prepareToClose()
         try? window.close()
     }
+
+    private func prepareToClose() {
+        placement.save()
+        chrome?.returnTitleBar()
+    }
+
+    var windowHandle: UInt64 { window.appWindow?.id.value ?? 0 }
+
+    func take(_ press: TerminalKeys.Press) -> Bool { keys?.take(press) ?? false }
 
     private func installKeys(sidebar: TaskSidebar, splitter: SidebarSplitter, actions: TaskActions) {
         let keys = TaskKeys(source: .remote(model), sidebar: sidebar, splitter: splitter, actions: actions)
@@ -110,16 +219,24 @@ final class RemoteHostWindow {
             guard let self, let session = self.detail?.shownSession else { return (.home, nil) }
             return (.session(session.id), session)
         }
-        keys.activate = { [weak self] item in
-            switch item {
-            case .home: self?.show(.home)
-            case let .session(id): self?.show(.task(id))
-            case .split, .personalAgent, .remoteTask: break
-            }
+        keys.activate = { [weak self] in self?.show($0) }
+        keys.newTask = { [weak self] in self?.startNewTask() }
+        keys.newTab = { [weak self, tabs] in
+            tabs.newTab()
+            self?.detail?.focus()
         }
-        keys.newTask = { [weak self] in self?.show(.home) }
+        keys.closeTab = { [tabs] in tabs.closeShown() }
+        keys.reopenClosedTab = { [tabs] in tabs.reopenClosed() }
+        keys.selectTab = { [tabs] in tabs.select(by: $0) }
+        keys.goBack = { [tabs] in tabs.goBack() }
+        keys.goForward = { [tabs] in tabs.goForward() }
+        keys.openSettings = { [weak self] in self?.showSettings() }
         keys.openPalette = { [weak self] focused in self?.showPalette(actions: actions, splitter: splitter, from: focused) }
         keys.panel = { [weak self] in self?.detail?.panel }
+        keys.focusMessage = { [weak self] in self?.detail?.focus() }
+        keys.toggleRail = { [weak self] in
+            if self?.detail?.shownSession != nil { self?.detail?.railFrame.toggle() }
+        }
         keys.isCovered = { [weak self] in self?.palette.isShown == true }
         keys.findOnPage = { [weak self] in self?.detail?.openFind() ?? false }
         keys.findNext = { [weak self] backward in self?.detail?.findNext(backward: backward) ?? false }
@@ -133,8 +250,50 @@ final class RemoteHostWindow {
                                               showTask: { [weak self] id in self?.show(.task(id)) })
         commands.shown = detail?.shownSession
         commands.panel = detail?.panel
-        if model.newTask != nil { commands.newTask = { [weak self] in self?.show(.home) } }
+        commands.rail = detail?.railFrame
+        if model.newTask != nil { commands.newTask = { [weak self] in self?.startNewTask() } }
+        if model.offersHostSettings { commands.showSettings = { [weak self] in self?.showSettings($0) } }
+        if model.taskActions { commands.showArchived = { [weak self] in self?.showArchived() } }
         palette.show(.init(commands: commands.items, tasks: commands.tasks), in: root, from: focused)
+    }
+
+    func showSettings(_ section: SettingsSection? = nil) {
+        guard model.offersHostSettings else { return onOpenLocalSettings?() ?? () }
+        detail?.showSettings(section)
+    }
+
+    func showArchived() {
+        guard model.taskActions, let detail, let column else { return }
+        let pane = archive ?? RemoteHostArchivePane(model: model, log: log)
+        archive = pane
+        pane.list.page.onBack = { [weak self] in self?.closeArchive(returns: true) }
+        pane.list.page.onReplaced = { [weak self] in self?.archive?.hide() }
+        detail.leavePlace()
+        taskBesideArchive = detail.selection.taskID
+        pane.show()
+        column.show(pane.list.page)
+    }
+
+    private func closeArchive(returns: Bool = false) {
+        guard let archive else { return }
+        column?.close(archive.list.page, returns: returns)
+        archive.hide()
+    }
+
+    private func keepArchive(beside shown: RemoteHostDetail.Shown) {
+        let opensTask = shown.selection.taskID.map { $0 != taskBesideArchive } ?? false
+        if shown.place != nil || opensTask { closeArchive() }
+    }
+
+    func showAccounts(of harness: HarnessKind?) { detail?.showAccounts(of: harness) }
+
+    private func open(_ destination: SidebarAccountMenu.Destination) {
+        switch destination {
+        case .archivedTasks: showArchived()
+        case let .settingsSection(section): showSettings(section)
+        case .usage, .accountUsage: showAccounts(of: destination.harness)
+        default: showSettings()
+        }
     }
 
     private func followConnection() {
@@ -146,6 +305,14 @@ final class RemoteHostWindow {
         let line = RemoteConnectionText.line(connection)
         connectionLine.text = line
         log.write("remote connection: \(line)")
+    }
+
+    private func followNewTask() {
+        chrome?.offer(newTask: withObservationTracking {
+            model.newTask != nil
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.followNewTask() }
+        })
     }
 
     private func followTasks() {
@@ -163,11 +330,21 @@ final class RemoteHostWindow {
         switch place {
         case .home:
             guard model.newTask != nil else { return }
-            model.select(.newTask)
+            detail?.choose(.newTask)
         case let .task(id):
             let taskID = model.tasks.first { RemoteSidebarMirror.sessionID(for: $0.id) == id }?.id ?? id.uuidString
-            model.select(.task(taskID))
-        case .settings, .archived, .schedules, .split, .remoteTask:
+            detail?.choose(.task(taskID))
+        case .mail:
+            detail?.show(.mail)
+        case .calendar:
+            detail?.show(.calendar)
+        case .schedules:
+            detail?.show(.schedules)
+        case .settings:
+            detail?.showSettings()
+        case .archived:
+            showArchived()
+        case .split, .remoteTask, .personalAgent:
             break
         }
     }
@@ -176,10 +353,14 @@ final class RemoteHostWindow {
         detail?.showNewTask(projectID: model.sidebar.projectIDs[folder.standardizedFileURL])
     }
 
-    private func markSelection(_ selection: RemoteHostModel.Selection) {
-        let place: SidebarPlace? = switch selection {
-        case .newTask: .home
-        case let .task(id): .task(RemoteSidebarMirror.sessionID(for: id))
+    private func markSelection(_ shown: RemoteHostDetail.Shown) {
+        let place: SidebarPlace? = switch (shown.place, shown.selection) {
+        case (.mail?, _): .mail
+        case (.calendar?, _): .calendar
+        case (.schedules?, _): .schedules
+        case (.settings?, _): .settings
+        case (nil, .newTask): .home
+        case let (nil, .task(id)): .task(RemoteSidebarMirror.sessionID(for: id))
         default: nil
         }
         sidebar?.choose(place)

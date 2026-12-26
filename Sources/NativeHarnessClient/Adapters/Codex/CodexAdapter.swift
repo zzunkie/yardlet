@@ -338,6 +338,8 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
                 config: overrides.config, developerInstructions: overrides.developerInstructions, runLocation: runLocation)
         } catch let failure as CodexRPCRequestFailure where failure.isThreadWriterConflict {
             throw CodexThreadHeldElsewhere(providerMessage: failure.localizedDescription)
+        } catch let failure as CodexRPCRequestFailure where failure.isArchivedThread {
+            throw CodexThreadArchived(providerMessage: failure.localizedDescription)
         }
         let resumedThreadID = try threadID(from: response)
         if transferred || checksWorkspace {
@@ -387,7 +389,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             return try await transport.request(request(page: .object([
                 "sortDirection": .string("desc"), "itemsView": .string("full"), "limit": .integer(3)
             ])))
-        } catch let failure as CodexRPCRequestFailure where !failure.isThreadWriterConflict {
+        } catch let failure as CodexRPCRequestFailure where !failure.isThreadWriterConflict && !failure.isArchivedThread {
             return try await transport.request(request(page: nil))
         }
     }
@@ -949,13 +951,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             )
         )
         let page = capabilityProjector.recentThreadsPage(from: response.result)
-        let workspacePath = workspaceURL.standardizedFileURL.path(percentEncoded: false)
-        return CodexRecentThreadsPage(
-            threads: page.threads.filter {
-                $0.workspaceURL.standardizedFileURL.path(percentEncoded: false) == workspacePath
-            },
-            nextCursor: page.nextCursor
-        )
+        return CodexRecentThreadsPage(threads: page.threads.filter { $0.isIn(workspaceURL) }, nextCursor: page.nextCursor)
     }
 
     func interactiveThreadsPage(cursor: String?, limit: Int64) async throws -> CodexRecentThreadsPage {
@@ -990,13 +986,7 @@ actor CodexAdapter: HarnessAdapter, CodexCapabilityProviding, CodexPresentationP
             )
         )
         let page = capabilityProjector.searchPage(from: response.result)
-        let workspacePath = workspaceURL.standardizedFileURL.path(percentEncoded: false)
-        return CodexThreadSearchPage(
-            matches: page.matches.filter {
-                $0.thread.workspaceURL.standardizedFileURL.path(percentEncoded: false) == workspacePath
-            },
-            nextCursor: page.nextCursor
-        )
+        return CodexThreadSearchPage(matches: page.matches.filter { $0.thread.isIn(workspaceURL) }, nextCursor: page.nextCursor)
     }
 
     func searchOccurrences(

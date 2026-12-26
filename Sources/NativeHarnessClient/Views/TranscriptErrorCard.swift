@@ -47,7 +47,7 @@ struct TranscriptErrorCard: View {
                 .controlSize(.small)
             }
             if ProviderSignIn.needsSubscriptionPayment(message, harness: harness) {
-                if message.contains("https://claude.ai/settings/billing"), let url = URL(string: "https://claude.ai/settings/billing") {
+                if let url = ProviderSignIn.billingPage(in: message, harness: harness) {
                     Link("claude.ai/settings/billing", destination: url).font(.callout)
                 }
                 if let failure = providerNotices?.switchError {
@@ -133,7 +133,7 @@ struct TranscriptErrorCard: View {
     }
 
     private var problemContext: PrivateFeedbackContext {
-        let kind = asksToSignIn ? "signIn" : recoverable ? "actionFailed" : "sessionFailed"
+        let kind = PrivateFeedbackContext.failureKind(of: message, isRecoverable: recoverable, harness: harness)
         return .problem(surface: feedbackSurface, harness: harness,
                         failure: .init(kind: kind), message: message)
     }

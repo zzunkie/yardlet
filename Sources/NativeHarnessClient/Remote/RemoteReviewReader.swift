@@ -77,9 +77,21 @@ enum RemoteReviewReader {
                 }
             }
             return .success(result)
-        } catch GitDiffServiceError.notARepository { return .failure(RemoteError(.notFound)) }
+        } catch let error as GitDiffServiceError { return .failure(failure(error)) }
         catch let error as RemoteError { return .failure(error) }
         catch { return .failure(RemoteError(.unavailable)) }
+    }
+
+    static var anotherOwner: String {
+        L10n.string("Git won’t open this repository because its folder belongs to another user. Review on that computer shows the command that allows it.")
+    }
+
+    static func failure(_ error: GitDiffServiceError) -> RemoteError {
+        switch error {
+        case .notARepository: RemoteError(.notFound)
+        case .anotherOwner: RemoteError(.unavailable, anotherOwner, reason: .failed)
+        default: RemoteError(.unavailable)
+        }
     }
 
     static func selection(_ repository: String?, in scope: RemoteFileScope) -> URL? {

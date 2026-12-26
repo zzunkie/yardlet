@@ -57,15 +57,17 @@ extension AppModel {
 
     func confirmCodexWorkspace(_ recovery: CodexWorkspaceRecovery, resumed handle: HarnessSessionHandle,
                                on adapter: any HarnessAdapter) async throws {
-        let source = recovery.source
+        let source = recovery.source, folder = recovery.folder
         guard let provider = adapter as? any CodexPresentationProviding,
               let state = try? await provider.presentationState(for: handle), let thread = state.thread,
               thread.id == source.providerSessionID, thread.id == handle.providerSessionID,
               state.activeTurnID == nil, thread.status.isSettled, let path = thread.workspacePath,
               PathRules.current.isAbsolute(path),
-              Project.isSamePath(URL(filePath: path).resolvingSymlinksInPath(), recovery.folder.resolvingSymlinksInPath()),
-              canRelocateCodex(source, changing: true, attaching: true),
-              TaskFolderMissing(workspaceURL: recovery.folder) == nil else { throw CancellationError() }
+              await DiskLook.answer(at: folder, {
+                  Project.isSamePath(URL(filePath: path).resolvingSymlinksInPath(), folder.resolvingSymlinksInPath())
+                      && TaskFolderMissing(workspaceURL: folder) == nil
+              }),
+              canRelocateCodex(source, changing: true, attaching: true) else { throw CancellationError() }
         do {
             guard try await store.relocateWorkspace(id: source.id, to: recovery.folder, origin: recovery.origin,
                 project: recovery.project, isMovedToChats: recovery.isMovedToChats,
@@ -80,7 +82,9 @@ extension AppModel {
     }
 
     private func canRelocateCodex(_ source: SessionRecord, changing: Bool = false, attaching: Bool = false) -> Bool {
-        guard let current = matchingSession(source), TaskFolderMissing(workspaceURL: source.workspaceURL) != nil
+        let folder = source.workspaceURL
+        guard let current = matchingSession(source),
+              (DiskLook.isQuick(folder) ? TaskFolderMissing(workspaceURL: folder) : missingTaskFolders[source.id]) != nil
         else { return false }
         func sharesThread(_ other: SessionRecord) -> Bool {
             other.id != source.id && other.harness == .codex && other.providerSessionID == source.providerSessionID

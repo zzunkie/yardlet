@@ -58,7 +58,7 @@ struct MailComposeView: View {
 
     private func bar(_ composition: MailComposition) -> some View {
         HStack(spacing: 6) {
-            Text(L10n.string(Self.title(composition.kind))).font(.system(size: 13 * scale, weight: .semibold))
+            Text(MailText.title(of: composition.kind)).font(.system(size: 13 * scale, weight: .semibold))
             Text("·").foregroundStyle(.tertiary)
             fromAccount(composition)
             Spacer(minLength: 12)
@@ -99,6 +99,7 @@ struct MailComposeView: View {
             .fixedSize()
             .accessibilityLabel(L10n.string("From"))
             .accessibilityValue(address)
+            .disabled(window.sendsAt != nil || window.isSending)
         } else {
             Text(address).font(.system(size: 12.5 * scale)).foregroundStyle(.secondary)
         }
@@ -182,15 +183,6 @@ struct MailComposeView: View {
             guard response == .OK else { return }
             let chosen = window.composition?.attachments ?? []
             window.composition?.attachments = chosen + panel.urls.filter { !chosen.contains($0) }
-        }
-    }
-
-    static func title(_ kind: MailComposition.Kind) -> String {
-        switch kind {
-        case .new: "New message"
-        case .reply: "Mail reply"
-        case .replyAll: "Mail reply all"
-        case .forward: "Mail forward"
         }
     }
 }

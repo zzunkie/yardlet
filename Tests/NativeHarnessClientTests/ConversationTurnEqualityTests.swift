@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import NativeHarnessClient
 
@@ -6,6 +7,44 @@ final class ConversationTurnEqualityTests: XCTestCase {
         let turn = ConversationTurn(id: "turn", status: .running, timing: ConversationTurnTiming())
         XCTAssertEqual(Mirror(reflecting: turn).children.count, ConversationTurn.comparedPropertyCount,
                        "A property was added to ConversationTurn: compare it in its == and isUnchanged(from:)")
+        let item = ConversationItem(id: "item", kind: .answer(text: "Hi", isStreaming: false), phase: .completed,
+                                    source: .transcript(TranscriptEntry(content: .assistant(text: "Hi", isStreaming: false))))
+        XCTAssertEqual(Mirror(reflecting: item).children.count, ConversationItem.comparedPropertyCount,
+                       "A property was added to ConversationItem: compare it in its == and Storage.copy()")
+    }
+
+    func testAChangeInAnyPartTellsItemsApart() {
+        let entry = TranscriptEntry(content: .assistant(text: "One", isStreaming: true))
+        let otherEntry = TranscriptEntry(content: .assistant(text: "Two", isStreaming: true))
+        let base = ConversationItem(id: "a", kind: .answer(text: "One", isStreaming: true), phase: .running,
+                                    source: .transcript(entry))
+        XCTAssertEqual(base, base)
+        let changes: [(String, (inout ConversationItem) -> Void)] = [
+            ("kind", { $0.kind = .answer(text: "Two", isStreaming: true) }),
+            ("phase", { $0.phase = .completed }),
+            ("isHistoryMatch", { $0.isHistoryMatch.toggle() }),
+            ("source", { $0.source = .transcript(otherEntry) }),
+            ("copyDetails", { $0.copyDetails = "details" }),
+            ("promptAttachments", {
+                var attachments = CodexPromptAttachments()
+                attachments.uploads = ["a.png"]
+                $0.promptAttachments = attachments
+            }),
+            ("taskMessage", { $0.taskMessage = TaskMessage(senderID: "task-1", senderName: "Task", body: "Hi") }),
+            ("backgroundTaskNotice", { $0.backgroundTaskNotice = ClaudeTaskNotification(summary: "Done", status: "completed") }),
+            ("isSystemNotice", { $0.isSystemNotice.toggle() }),
+            ("isSentWhileWorking", { $0.isSentWhileWorking.toggle() }),
+            ("isUnmarkedAnswer", { $0.isUnmarkedAnswer.toggle() }),
+            ("wasRefusedForApproval", { $0.wasRefusedForApproval.toggle() }),
+            ("isSummary", { $0.isSummary.toggle() }),
+            ("recordedAt", { $0.recordedAt = Date(timeIntervalSince1970: 100) }),
+            ("isReadByQuestionCard", { $0.isReadByQuestionCard.toggle() }),
+        ]
+        for (name, change) in changes {
+            var changed = base
+            change(&changed)
+            XCTAssertNotEqual(base, changed, name)
+        }
     }
 
     func testAChangeInAnyPartTellsTurnsApart() {

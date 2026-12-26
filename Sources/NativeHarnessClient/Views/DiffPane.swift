@@ -14,8 +14,6 @@ struct DiffPane: View {
     let onClose: () -> Void
     @Environment(\.openURL) private var openURL
 
-    nonisolated static let lastTurnByteLimit = 2 * 1024 * 1024
-
     @State private var snapshot = DiffSnapshot(lines: [], isTruncated: false)
     @State private var emptyTitle: String?
     @State private var repositories: [URL] = []
@@ -59,7 +57,7 @@ struct DiffPane: View {
             if let mutationError {
                 Label(mutationError, systemImage: "exclamationmark.triangle")
                     .font(.callout).foregroundStyle(.secondary)
-                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .padding(.horizontal, 10).padding(.vertical, ParitySpace.s8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(ParityTheme.subtleFill)
                 Divider()
@@ -203,7 +201,7 @@ struct DiffPane: View {
         GeometryReader { proxy in
             VStack(spacing: 0) {
                 if proxy.size.width < 620 {
-                    HStack(spacing: 8) {
+                    HStack(spacing: ParitySpace.s8) {
                         Picker(L10n.string("Changed file"), selection: Binding(
                             get: { selectedFile?.path ?? "" }, set: { review.selectedPath = $0 }
                         )) {
@@ -221,7 +219,7 @@ struct DiffPane: View {
                     }
                     .padding(10)
                     if !fileTasks.isEmpty {
-                        FileTasksLine(tasks: fileTasks).padding(.horizontal, 10).padding(.bottom, 8)
+                        FileTasksLine(tasks: fileTasks).padding(.horizontal, 10).padding(.bottom, ParitySpace.s8)
                     }
                     Divider()
                 }
@@ -246,7 +244,7 @@ struct DiffPane: View {
                 if snapshot.isTruncated {
                     Label(L10n.string("Preview limited. Some changes are not shown."), systemImage: "scissors")
                         .font(.caption).foregroundStyle(.secondary)
-                        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(ParitySpace.s8).frame(maxWidth: .infinity, alignment: .leading)
                         .background(ParityTheme.subtleFill)
                 }
             }
@@ -286,7 +284,7 @@ struct DiffPane: View {
                             Text(file.path).font(.callout.weight(.medium))
                                 .lineLimit(2).truncationMode(.middle)
                                 .multilineTextAlignment(.leading)
-                            HStack(spacing: 8) {
+                            HStack(spacing: ParitySpace.s8) {
                                 Text(file.status).foregroundStyle(.secondary)
                                 Spacer(minLength: 0)
                                 Text("+\(file.additionCount)").foregroundStyle(.green)
@@ -321,32 +319,14 @@ struct DiffPane: View {
               scope == .lastTurn || shownTarget != nil else { return nil }
         let sections = snapshot.files.filter { $0.path == file.path }
         let root = scope == .lastTurn ? workspaceURL : loadedRoot ?? workspaceURL
-        let fileURL = file.newPath.map { $0.hasPrefix("/") ? URL(filePath: $0) : root.appending(path: $0) }
-        let repository = loadedRepository ?? root
-        let target = shownTarget
+        let place = MarkdownReviewDiff.Place(scope: scope, target: shownTarget, repository: loadedRepository ?? root, root: root)
+        let document = file.url(in: root) ?? root.appending(path: file.path)
         return DiffMarkdownPreview(
             isOn: Binding(get: { review.rendersMarkdown == true }, set: { review.rendersMarkdown = $0 ? true : nil }),
-            loadID: "\(scope.rawValue)|\(String(describing: target))|\(file.path)|\(sections.hashValue)",
-            documentFolder: reading.isRemote ? nil : (fileURL ?? root.appending(path: file.path)).deletingLastPathComponent(),
+            loadID: place.loadID(of: file, sections: sections),
+            documentFolder: reading.isRemote ? nil : document.deletingLastPathComponent(),
             load: {
-                let new: String?
-                if let path = file.newPath {
-                    switch target {
-                    case nil, .unstaged?:
-                        if let fileURL { new = try? await reading.workingText(fileURL) } else { new = nil }
-                    case .staged?:
-                        new = try? await reading.fileText(workspaceURL: repository, revision: "", path: path)
-                    case let .commit(hash)?:
-                        new = try? await reading.fileText(workspaceURL: repository, revision: hash, path: path)
-                    case .branch?:
-                        new = try? await reading.fileText(workspaceURL: repository, revision: "HEAD", path: path)
-                    }
-                } else {
-                    new = ""
-                }
-                return await Task.detached(priority: .userInitiated) {
-                    MarkdownReviewDiff.outcome(new: new, sections: sections, afterTurn: scope == .lastTurn)
-                }.value
+                await MarkdownReviewDiff.outcome(of: file, sections: sections, at: place, using: reading)
             }
         )
     }
@@ -355,13 +335,7 @@ struct DiffPane: View {
         if isLoading { return L10n.string("Loading") }
         if errorMessage != nil { return L10n.string("Unavailable") }
         if isNotRepository, review.scope != .lastTurn { return nil }
-        if snapshot.isEmpty { return L10n.string("No changes") }
-        return L10n.format(
-            snapshot.fileCount == 1 ? "%d file · +%d −%d" : "%d files · +%d −%d",
-            snapshot.fileCount,
-            snapshot.additionCount,
-            snapshot.deletionCount
-        )
+        return snapshot.countsTitle
     }
 
     private var statusTint: Color {
@@ -369,7 +343,7 @@ struct DiffPane: View {
     }
 
     private var mutationIsAvailable: Bool {
-        !isLoading && !isMutating && !snapshot.isEmpty && !snapshot.isTruncated
+        !isLoading && !isMutating && !snapshot.changeableFiles.isEmpty && !snapshot.isTruncated
             && shownScope == review.scope && loadedRepository != nil
     }
 
@@ -426,55 +400,20 @@ struct DiffPane: View {
             repositories = found
             var resolved = review
             let repository = resolved.resolveRepository(among: found, workspaceURL: workspaceURL)
-            var title: String?
-            var target: GitDiffTarget?
-            let result: DiffSnapshot
-            switch scope {
-            case .unstaged:
-                target = .unstaged
-                result = try await service.load(workspaceURL: repository, target: .unstaged)
-            case .staged:
-                target = .staged
-                result = try await service.load(workspaceURL: repository, target: .staged)
-            case .commit:
-                let listed = try await service.recentCommits(workspaceURL: repository, limit: 50)
-                try Task.checkCancellation()
-                guard requestID == ticket else { return }
-                commits = listed
-                if let commit = resolved.resolveCommit(among: listed) {
-                    target = .commit(commit.id)
-                    result = try await service.load(workspaceURL: repository, target: .commit(commit.id))
-                } else {
-                    result = DiffSnapshot(lines: [], isTruncated: false)
-                    title = L10n.string("No commits")
-                }
-            case .branch:
-                switch try await service.baseBranch(workspaceURL: repository) {
-                case let .found(base):
-                    target = .branch(base: base)
-                    result = try await service.load(workspaceURL: repository, target: .branch(base: base))
-                case .missing:
-                    result = DiffSnapshot(lines: [], isTruncated: false)
-                    title = L10n.string("No base branch")
-                case .current:
-                    result = DiffSnapshot(lines: [], isTruncated: false)
-                    title = L10n.string("On the base branch")
-                }
-            case .lastTurn:
-                return
+            let read = try await DiffReviewReading.read(resolved, in: repository, using: service) { listed in
+                if requestID == ticket { commits = listed }
             }
-            let root = result.isEmpty ? nil : try? await service.repositoryRoot(workspaceURL: repository)
-            try Task.checkCancellation()
             guard requestID == ticket, review.scope == scope else { return }
+            let result = read.snapshot
             snapshot = result
             loadedRepository = repository
-            loadedRoot = root ?? repository
+            loadedRoot = read.root ?? repository
             shownScope = scope
-            shownTarget = target
-            emptyTitle = title
+            shownTarget = read.target
+            emptyTitle = read.emptyTitle
             isNotRepository = false
             if review.repositoryPath != resolved.repositoryPath { review.repositoryPath = resolved.repositoryPath }
-            if scope == .commit, review.commit != resolved.commit { review.commit = resolved.commit }
+            if scope == .commit, review.commit != read.commit { review.commit = read.commit }
             if !result.files.contains(where: { $0.path == review.selectedPath }) {
                 review.selectedPath = result.files.first?.path
             }
@@ -496,19 +435,15 @@ struct DiffPane: View {
     }
 
     private func showLastTurn(ticket: UUID) async {
-        let diff = effectiveLastTurn.diff
-        let text = diff?.text ?? ""
-        let result = await Task.detached(priority: .userInitiated) {
-            let parsed = UnifiedDiffParser().parse(text, byteLimit: Self.lastTurnByteLimit)
-            return DiffSnapshot(lines: parsed.lines, isTruncated: parsed.isTruncated || diff?.isTruncated == true)
-        }.value
+        let read = await DiffReviewReading.lastTurn(effectiveLastTurn.diff)
+        let result = read.snapshot
         guard requestID == ticket, review.scope == .lastTurn else { return }
         snapshot = result
         shownScope = .lastTurn
         shownTarget = nil
         errorMessage = nil
         isLoading = false
-        emptyTitle = diff == nil ? L10n.string("No turns yet") : nil
+        emptyTitle = read.emptyTitle
         if !result.files.contains(where: { $0.path == review.selectedPath }) {
             review.selectedPath = result.files.first?.path
         }

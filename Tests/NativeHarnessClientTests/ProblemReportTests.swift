@@ -5,7 +5,7 @@ import XCTest
 
 @MainActor final class ProblemReportTests: XCTestCase {
     private let facts = ProblemReport.Facts(
-        yardlet: "0.11.10 (32), commit 1c1a2901", macOS: "macOS 26.1 (25B78)", isAppleSilicon: true,
+        yardlet: "0.11.10 (32), commit 1c1a2901", system: "macOS 26.1 (25B78), Apple silicon",
         agents: [.init(name: "Claude Code", version: "2.1.304"), .init(name: "Codex", version: "0.163.0"),
                  .init(name: "Antigravity CLI", version: nil)])
     private let redaction = ProblemReport.Redaction(homePath: "/Users/jdoe", userNames: ["jdoe", "Jane Doe"])

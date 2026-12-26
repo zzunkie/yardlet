@@ -36,39 +36,26 @@ struct TaskWorkspaceMetrics: Equatable {
 
     static func resolve(size: CGSize, trailing: Bool, terminal: Bool, preferredWidth: CGFloat, preferredHeight: CGFloat,
                         expanded: Bool = false, interfaceScale: CGFloat = 1, rail: Bool = false) -> Self {
-        let placement = trailing ? SidePanelPlacement(areaWidth: size.width, expanded: expanded) : nil
-        let inset = placement?.floats == true ? SidePanelWidth.floatingInset : 0
-        let panelWidth: CGFloat = switch placement {
-        case nil: 0
-        case .beside: SidePanelWidth.clamped(preferredWidth, areaWidth: size.width)
-        case .over: SidePanelWidth.minimum
-        case .sheet: max(0, size.width - SidePanelWidth.sheetPeek - inset)
-        case .inPlace: size.width
-        }
-        let panelFootprint = panelWidth + inset
+        let room = trailing ? SidePanelRoom(areaWidth: size.width, preferredWidth: preferredWidth, expanded: expanded) : nil
+        let placement = room?.placement
         let terminalHeight = terminal ? constrainedTerminalHeight(
             preferredHeight, availableHeight: size.height, trailing: trailing, interfaceScale: interfaceScale
         ) : 0
-        let sessionWidth: CGFloat = switch placement {
-        case nil, .sheet: size.width
-        case .beside: size.width - panelWidth - SidePanelWidth.divider
-        case .over: max(size.width - panelFootprint, SidePanelWidth.conversationShare)
-        case .inPlace: 0
-        }
+        let sessionWidth = room?.conversationWidth ?? size.width
         let railFits = (placement == nil || placement == .beside)
             && SessionRailPlacement.fits(sessionWidth: sessionWidth, panelOpen: trailing)
         let railWidth = rail && railFits ? SessionRailPlacement.width : 0
         return Self(
             chatWidth: sessionWidth - railWidth,
-            trailingWidth: panelWidth,
+            trailingWidth: room?.panelWidth ?? 0,
             upperHeight: max(0, size.height - terminalHeight - (terminal ? 6 : 0)),
             terminalHeight: terminalHeight,
             showsChat: placement != .inPlace,
             railWidth: railWidth,
             railFits: railFits,
             panelPlacement: placement,
-            conversationCover: placement == .over ? max(0, sessionWidth - (size.width - panelFootprint)) : 0,
-            panelInset: inset
+            conversationCover: room?.conversationCover ?? 0,
+            panelInset: room?.inset ?? 0
         )
     }
 
@@ -78,25 +65,6 @@ struct TaskWorkspaceMetrics: Equatable {
         TaskWorkspaceSizes.terminalHeight(preferred, available: availableHeight, isBesidePanel: trailing,
                                           interfaceScale: interfaceScale)
     }
-}
-
-enum SidePanelPlacement: Equatable {
-    case beside
-    case over
-    case sheet
-    case inPlace
-
-    init(areaWidth: CGFloat, expanded: Bool) {
-        if expanded {
-            self = .inPlace
-        } else if areaWidth < SidePanelWidth.conversationInView {
-            self = .sheet
-        } else {
-            self = areaWidth >= SidePanelWidth.besideConversation ? .beside : .over
-        }
-    }
-
-    var floats: Bool { self == .over || self == .sheet }
 }
 
 private struct TaskWindowHeightKey: EnvironmentKey {

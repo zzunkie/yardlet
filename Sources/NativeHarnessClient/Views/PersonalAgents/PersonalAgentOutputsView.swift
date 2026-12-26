@@ -39,9 +39,9 @@ struct PersonalAgentOutputsList: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).parityPointer().disabled(isOpening)
-                .help(Self.origin(output))
+                .help(PersonalAgentDetailWords.origin(output))
                 .accessibilityLabel(output.title)
-                .accessibilityValue(Self.origin(output))
+                .accessibilityValue(PersonalAgentDetailWords.origin(output))
                 if let openFailure, openFailure.output.id == output.id {
                     VStack(alignment: .leading, spacing: 2) {
                         Text(openFailure.failure.message).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary)
@@ -65,7 +65,7 @@ struct PersonalAgentOutputsList: View {
 
     @ViewBuilder
     private var status: some View {
-        if outputs.isReading || outputs.scope == .loading {
+        if outputs.isLooking {
             HStack(spacing: 6) {
                 ProgressView().controlSize(.small)
                 Text(L10n.string("Looking for outputs…")).foregroundStyle(.secondary)
@@ -75,11 +75,8 @@ struct PersonalAgentOutputsList: View {
                 if outputs.items.isEmpty {
                     Text(L10n.string("No outputs found yet")).foregroundStyle(.secondary)
                 }
-                if case let .failed(failure) = outputs.scope {
-                    failed(failure == .accessDenied ? L10n.string("The dot's tasks are not available to read.")
-                                                    : L10n.string("Could not check the dot's tasks."), help: failure.message)
-                } else if let failure = outputs.failure {
-                    failed(L10n.string("Some outputs could not be checked."), help: failure.message)
+                if let problem = PersonalAgentDetailWords.outputsProblem(outputs) {
+                    failed(problem.words, help: problem.detail)
                 }
                 if outputs.hasEarlier {
                     Button(L10n.string("Look further back"), action: actions.readEarlier)
@@ -106,16 +103,6 @@ struct PersonalAgentOutputsList: View {
         case let .messageFile(attachment): SessionRailOutputsCard.symbol(URL(filePath: attachment.name.isEmpty ? "file" : attachment.name))
         case let .remoteFile(file, isImage): isImage ? "photo" : SessionRailOutputsCard.symbol(URL(filePath: file.name))
         case .link: "link"
-        }
-    }
-
-    static func origin(_ output: PersonalAgentOutput) -> String {
-        switch output.kind {
-        case .messageFile: L10n.string("Sent in the conversation")
-        case let .remoteFile(file, _): L10n.format("On the dot's computer: %@", file.path)
-        case let .link(url):
-            if case .message = output.source { L10n.format("Sent in the conversation: %@", url.absoluteString) }
-            else { L10n.format("Made by a task: %@", url.absoluteString) }
         }
     }
 }

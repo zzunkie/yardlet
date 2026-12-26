@@ -118,7 +118,7 @@ struct IntegratedTitleBar: View {
     @Environment(\.yardletInterfaceScale) private var interfaceScale
     @Environment(\.windowDrag) private var drag
     @State private var headerWidth: CGFloat = .infinity
-    @State private var frame: CGRect = .zero
+    @State private var frames = WindowStripFrames<WindowItem>()
     @State private var token = UUID()
 
     private var headerActions: TaskHeaderActions {
@@ -178,22 +178,23 @@ struct IntegratedTitleBar: View {
             .padding(.horizontal, 12)
             .frame(maxWidth: .infinity)
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { headerWidth = $0 }
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                if frames.placeStrip(at: frame) { registerAsTabBar() }
+            }
             .background(ParityTheme.canvas)
         }
         .frame(height: height)
         .accessibilitySortPriority(ParityAccessibility.titleBar)
         .focusSection()
-        .onChange(of: frame, initial: true) { registerAsTabBar() }
-        .onChange(of: isBelowTabBar) { registerAsTabBar() }
+        .onChange(of: isBelowTabBar, initial: true) { registerAsTabBar() }
         .onDisappear { drag?.removeWindowTabs(token: token) }
     }
 
     private func registerAsTabBar() {
-        guard !isBelowTabBar, session != nil, frame != .zero else {
+        guard !isBelowTabBar, session != nil, frames.strip != .zero else {
             return drag?.removeWindowTabs(token: token) ?? ()
         }
-        drag?.setWindowTabs(WindowDropGeometry.Strip(frame: frame, tabs: []), token: token)
+        drag?.setWindowTabs(WindowDropGeometry.Strip(frame: frames.strip, tabs: []), token: token)
     }
 
     @ViewBuilder

@@ -19,6 +19,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private let wake: (read: Int32, write: Int32)
     private let lock = NSLock()
     private var code = CloseCode.invalid
+    private var peerCode: Int?
     private var reason: Data?
     private var ending: Ending?
     private var isResumed = false
@@ -58,6 +59,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     }
 
     var closeCode: CloseCode { lock.withLock { code } }
+    var closeNumber: Int? { lock.withLock { peerCode ?? (code == .invalid ? nil : code.rawValue) } }
     var closeReason: Data? { lock.withLock { reason } }
 
     func resume() {
@@ -240,6 +242,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
             case let .close(closeCode, closeReason):
                 peerClosed = true
                 lock.withLock {
+                    peerCode = closeCode.map(Int.init)
                     code = closeCode.flatMap { CloseCode(rawValue: Int($0)) } ?? .noStatusReceived
                     reason = closeReason
                 }
@@ -255,7 +258,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private func wait(_ connection: Connection, for events: Int16, until deadline: Date) throws -> Bool {
         var descriptors = [pollfd(fd: connection.socket, events: events, revents: 0),
                            pollfd(fd: wake.read, events: Int16(POLLIN), revents: 0)]
-        let milliseconds = max(0, Int32(min(deadline.timeIntervalSinceNow, 60) * 1000))
+        let milliseconds = Int32(max(0, min(deadline.timeIntervalSinceNow, 60)) * 1000)
         let ready = poll(&descriptors, nfds_t(descriptors.count), milliseconds)
         if ready < 0 {
             guard errno == EINTR else { throw Ending(description: "poll failed: \(String(cString: strerror(errno)))") }

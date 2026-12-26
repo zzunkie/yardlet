@@ -2,7 +2,8 @@
 
 Yardlet keeps the Mac from idle-sleeping while tasks work. Two settings in Settings › General, both off by
 default, go further. The code is in `Sources/NativeHarnessClient/Platform/macOS/RunningWorkActivity.swift`,
-`Sources/YardletLidSleep/` and `Sources/YardletLidHelper/`.
+`Sources/YardletLidSleep/` and `Sources/YardletLidHelper/`. The Windows app does the same for sleep and the screen with
+Windows' power requests and has no setting for a closed lid (PLATFORM_PORTABILITY.md, "Staying awake").
 
 ## Idle sleep
 

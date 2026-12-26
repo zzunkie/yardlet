@@ -1,36 +1,41 @@
 import Foundation
 import UWP
+@preconcurrency import WindowsFoundation
 import WinUI
 
 @MainActor
 enum SidePanelParts {
     static let toolbarHeight: Double = 40
 
-    static func toolbar(title: String, trailing: [UIElement], onClose: @escaping @MainActor () -> Void) -> Border {
-        let frame = Border()
-        frame.height = toolbarHeight
-        frame.padding = Thickness(left: 14, top: 0, right: 6, bottom: 0)
-        frame.borderBrush = WindowsTheme.separator.brush
-        frame.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
-        let bar = Grid()
-        SidebarStyle.columns(bar, [SidebarStyle.star, SidebarStyle.auto])
-        frame.child = bar
-        let name = ComposerParts.label(title, size: 13, color: WindowsTheme.text, weight: 600)
-        bar.children.append(name)
-        let close = ComposerParts.iconButton(ConversationStyle.Glyph.cancel, name: L10n.string("Close panel"), size: 11,
-                                             foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
-        close.click.addHandler { _, _ in onClose() }
-        let actions = ConversationStyle.row(trailing + [close], spacing: 2)
-        actions.verticalAlignment = .center
-        try? Grid.setColumn(actions, 1)
-        bar.children.append(actions)
-        return frame
+    static func headerButton(_ glyph: String, _ name: String) -> Button {
+        ComposerParts.iconButton(glyph, name: L10n.string(name), size: 12, foreground: WindowsTheme.secondaryText, fill: nil,
+                                 radius: 6)
+    }
+
+    static func backRow() -> (view: Border, button: Button) {
+        let name = L10n.string("Back to conversation"), button = Button()
+        ComposerParts.styleFlat(button)
+        SidebarStyle.least(26, of: button)
+        button.padding = Thickness(left: 6, top: 0, right: 8, bottom: 0)
+        button.horizontalAlignment = .left
+        button.content = ConversationStyle.row([
+            ComposerParts.glyph("\u{E76B}", size: 10, color: WindowsTheme.secondaryText),
+            ComposerParts.label(name, size: ConversationStyle.calloutSize, color: WindowsTheme.secondaryText)
+        ])
+        try? AutomationProperties.setName(button, name)
+        let row = Border()
+        row.padding = Thickness(left: 6, top: 5, right: 6, bottom: 5)
+        row.borderBrush = WindowsTheme.separator.brush
+        row.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        row.visibility = .collapsed
+        row.child = button
+        return (row, button)
     }
 
     static func segment(_ title: String, isOn: Bool, action: @escaping @MainActor () -> Void) -> Button {
         let button = Button()
         ComposerParts.styleFlat(button, rest: isOn ? WindowsTheme.selectedFill.brush : nil)
-        button.height = ComposerParts.controlHeight
+        SidebarStyle.least(ComposerParts.controlHeight, of: button)
         button.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
         button.verticalAlignment = .center
         button.content = ComposerParts.label(title, size: 12, color: isOn ? WindowsTheme.text : WindowsTheme.secondaryText)
@@ -42,15 +47,30 @@ enum SidePanelParts {
     static func row(_ content: UIElement, name: String, isSelected: Bool,
                     action: @escaping @MainActor () -> Void) -> Button {
         let button = Button()
-        ComposerParts.styleFlat(button, rest: isSelected ? WindowsTheme.selectedFill.brush : nil)
+        styleRow(button, isSelected: isSelected)
         button.content = content
+        try? AutomationProperties.setName(button, name)
+        button.click.addHandler { _, _ in action() }
+        return button
+    }
+
+    static func styleRow(_ button: Button, isSelected: Bool) {
+        ComposerParts.styleFlat(button, rest: isSelected ? WindowsTheme.selectedFill.brush : nil)
         button.horizontalAlignment = .stretch
         button.horizontalContentAlignment = .stretch
         button.padding = Thickness(left: 8, top: 4, right: 8, bottom: 4)
         button.minHeight = 28
-        try? AutomationProperties.setName(button, name)
-        button.click.addHandler { _, _ in action() }
-        return button
+    }
+
+    static func offerMenu(on element: UIElement, _ menu: @escaping @MainActor () -> MenuFlyout?) {
+        element.contextRequested.addHandler { sender, args in
+            guard let place = sender as? FrameworkElement, let args, let menu = menu() else { return }
+            args.handled = true
+            let options = FlyoutShowOptions()
+            var point = WindowsFoundation.Point(x: 0, y: 0)
+            if (try? args.tryGetPosition(place, &point)) == true { options.position = point }
+            try? menu.showAt(place, options)
+        }
     }
 
     static func counts(added: Int, removed: Int) -> StackPanel {
@@ -82,38 +102,6 @@ enum SidePanelParts {
         return grid
     }
 
-    static func statusBadge(_ file: DiffFile) -> Border {
-        let letter: String
-        let tint: ThemeColor
-        if file.oldPath == nil {
-            letter = "A"; tint = ConversationStyle.green.solid
-        } else if file.newPath == nil {
-            letter = "D"; tint = ConversationStyle.red.solid
-        } else if file.oldPath != file.newPath {
-            letter = "R"; tint = WindowsTheme.accent
-        } else {
-            letter = "M"; tint = ConversationStyle.orange.solid
-        }
-        let text = TextBlock()
-        text.text = letter
-        text.fontSize = 10
-        text.fontWeight = UWP.FontWeight(weight: 600)
-        text.foreground = tint.brush
-        text.horizontalAlignment = .center
-        text.verticalAlignment = .center
-        let badge = Border()
-        badge.width = 16
-        badge.height = 16
-        badge.cornerRadius = ConversationStyle.corners(4)
-        badge.borderBrush = tint.brush
-        badge.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        badge.verticalAlignment = .center
-        badge.child = text
-        try? AutomationProperties.setName(badge, file.status)
-        try? ToolTipService.setToolTip(badge, file.status)
-        return badge
-    }
-
     static func code(_ string: String, tone: ConversationStyle.Tone) -> TextBlock {
         let block = ConversationStyle.text(string.withoutTrailingReturn, size: ConversationStyle.smallCodeSize, tone: tone,
                                            selectable: false, wraps: false)
@@ -136,17 +124,20 @@ enum SidePanelParts {
         return rule
     }
 
-    static func emptyState(title: String, detail: String?, glyph: String) -> StackPanel {
+    static func emptyState(title: String, detail: String?, glyph: String?) -> StackPanel {
         let stack = StackPanel()
-        stack.spacing = 8
-        stack.maxWidth = 300
-        stack.margin = Thickness(left: 16, top: 0, right: 16, bottom: 0)
+        stack.spacing = 9
+        stack.maxWidth = 420
+        stack.margin = Thickness(left: 30, top: 0, right: 30, bottom: 0)
         stack.horizontalAlignment = .center
         stack.verticalAlignment = .center
-        let mark = ConversationStyle.icon(glyph, size: 20, brush: WindowsTheme.tertiaryText.brush)
-        mark.horizontalAlignment = .center
-        stack.children.append(mark)
-        let heading = ConversationStyle.text(title, size: ConversationStyle.calloutSize, semibold: true)
+        if let glyph {
+            let mark = ConversationStyle.icon(glyph, size: 20, brush: WindowsTheme.tertiaryText.brush)
+            mark.horizontalAlignment = .center
+            stack.children.append(mark)
+        }
+        let heading = ConversationStyle.text(title, size: ConversationStyle.calloutSize,
+                                             tone: glyph == nil ? .secondary : .primary, semibold: glyph != nil)
         heading.textAlignment = .center
         stack.children.append(heading)
         if let detail, !detail.isEmpty {
@@ -157,17 +148,19 @@ enum SidePanelParts {
         return stack
     }
 
-    static func loading(_ title: String) -> StackPanel {
+    static func loading(_ title: String, showsTitle: Bool = false) -> StackPanel {
         let stack = StackPanel()
         stack.spacing = 8
         stack.horizontalAlignment = .center
         stack.verticalAlignment = .center
         let ring = ConversationStyle.spinner(size: 18)
         ring.horizontalAlignment = .center
+        try? AutomationProperties.setName(ring, title)
         stack.children.append(ring)
-        let words = ConversationStyle.text(title, size: ConversationStyle.captionSize, tone: .secondary, selectable: false)
-        words.textAlignment = .center
-        stack.children.append(words)
+        if showsTitle {
+            stack.children.append(ConversationStyle.text(title, size: ConversationStyle.calloutSize, tone: .secondary,
+                                                         selectable: false))
+        }
         return stack
     }
 }

@@ -14,7 +14,8 @@ final class NewTaskHomeListsView {
     private let columnsGrid = Grid()
     private let moreProjects = Button()
     private var columnPanels: [StackPanel] = []
-    private var panels: [String: (drawing: PanelDrawing, view: FrameworkElement)] = [:]
+    private var panels: [String: Panel] = [:]
+    private var made: [HomeRowFocus.Row] = []
     private var placed: [[String]] = []
     private var shownMore: String??
     private var expanded: Set<NewTaskHomeSection> = []
@@ -98,7 +99,8 @@ final class NewTaskHomeListsView {
             isChosen: { NewTaskHomeListsLayout.isChosen($0, selectedProjectID: selectedProjectID, startsChat: startsChat) })
         let candidates = NewTaskHomeListsProjection.idleCandidates(groups: activity.groups, details: activity.details,
                                                                     shellBusy: activity.shellBusy, now: activity.now)
-        let words = Words(now: activity.now, pullRequest: pullRequest, replyTaskID: replyTaskID)
+        let words = Words(now: activity.now, pullRequest: pullRequest, requestLine: activity.requestLine,
+                          replyTaskID: replyTaskID)
         var drawing = Drawing(columns: layout.columns)
         drawing.panels = layout.items.map { item -> PanelDrawing in
             switch item {
@@ -227,6 +229,27 @@ final class NewTaskHomeListsView {
     enum Line: Equatable {
         case task(TaskLine)
         case suggestion(id: String, title: String, task: String, action: NewTaskHomeAction)
+        case schedule(ScheduleLine)
+
+        static func upcoming(_ row: NewTaskUpcomingRow, now: Date) -> Line {
+            let action = NewTaskHomeListsLayout.action(row)
+            switch row {
+            case let .suggestion(suggestion, task):
+                return .suggestion(id: row.id, title: suggestion.title, task: L10n.format("Suggested in %@", task.title),
+                                   action: action)
+            case let .schedule(schedule, nextRun):
+                return .schedule(ScheduleLine(id: row.id, harness: schedule.destination.harness, title: schedule.name,
+                                              time: NewTaskHomeListsLayout.nextRunText(nextRun, now: now), action: action))
+            }
+        }
+    }
+
+    struct ScheduleLine: Equatable {
+        var id: String
+        var harness: HarnessKind
+        var title: String
+        var time: String
+        var action: NewTaskHomeAction
     }
 
     struct TaskLine: Equatable {
@@ -267,6 +290,7 @@ final class NewTaskHomeListsView {
     private struct Words {
         let now: Date
         let pullRequest: (UUID) -> TaskPullRequest?
+        let requestLine: (SessionRecord) -> NewTaskHomeRequestLine?
         let replyTaskID: UUID?
 
         func time(_ date: Date) -> String { RelativeTime.ago(date, relativeTo: now, named: true) }
@@ -284,7 +308,7 @@ final class NewTaskHomeListsView {
                     count: summary.pullRequests.count - 1,
                     help: summary.pullRequests.dropFirst().map { "#\($0.pullRequest.number) \($0.pill.title)" }
                         .joined(separator: "\n")) : nil,
-                lines: panel.tasks.map { Line.task(task($0)) } + panel.upcoming.compactMap(upcoming),
+                lines: panel.tasks.map { Line.task(task($0)) } + panel.upcoming.map { Line.upcoming($0, now: now) },
                 toggle: panel.hidden > 0 || panel.isExpanded
                     ? (panel.isExpanded ? L10n.string("Show less") : L10n.format("Show %lld more", panel.hidden)) : nil)
         }
@@ -300,8 +324,9 @@ final class NewTaskHomeListsView {
                 answersInPlace: NewTaskHomeListsLayout.answersInPlace(task), isAnswering: replyTaskID == session.id)
             switch task {
             case let .attention(row) where row.waitsOnPerson:
-                line.status = row.status
-                line.statusName = row.status.homeName
+                let status = row.status == .awaitingApproval ? row.status.asking(requestLine(session)) : row.status
+                line.status = status
+                line.statusName = status.homeName
                 line.weight = 500
                 line.detail = row.status.homeDetail
             case let .attention(row):
@@ -323,12 +348,6 @@ final class NewTaskHomeListsView {
             return line
         }
 
-        private func upcoming(_ row: NewTaskUpcomingRow) -> Line? {
-            guard case let .suggestion(suggestion, task) = row else { return nil }
-            return .suggestion(id: row.id, title: suggestion.title, task: L10n.format("Suggested in %@", task.title),
-                               action: NewTaskHomeListsLayout.action(row))
-        }
-
         func idle(_ idle: NewTaskHomeListsLayout.Idle) -> IdlePanel {
             IdlePanel(projects: idle.projects.map { project in
                 IdleLine(id: project.id, name: project.project.name, time: time(project.lastActive),
@@ -343,17 +362,33 @@ final class NewTaskHomeListsView {
         }
     }
 
+    private struct Panel {
+        var drawing: PanelDrawing
+        var view: FrameworkElement
+        var rows: [HomeRowFocus.Row]
+    }
+
+    private func row(_ key: String, vertical: Double = 0, isAnswering: Bool = false) -> Button {
+        let button = HomeRows.button(vertical: vertical, isAnswering: isAnswering)
+        made.append(.init(key: key, button: button))
+        return button
+    }
+
     private func draw(_ drawing: Drawing) {
-        var kept: [String: (drawing: PanelDrawing, view: FrameworkElement)] = [:]
+        let focus = HomeRowFocus(in: placed.joined().flatMap { panels[$0]?.rows ?? [] })
+        var kept: [String: Panel] = [:]
         var changed = false
         for panel in drawing.panels {
             if let shown = panels[panel.id], shown.drawing == panel {
                 kept[panel.id] = shown
             } else {
-                kept[panel.id] = (panel, make(panel))
+                made = []
+                let view = make(panel)
+                kept[panel.id] = Panel(drawing: panel, view: view, rows: made)
                 changed = true
             }
         }
+        made = []
         let count = max(1, drawing.columns)
         var columns = Array(repeating: [String](), count: count)
         for (index, panel) in drawing.panels.enumerated() { columns[index % count].append(panel.id) }
@@ -379,6 +414,7 @@ final class NewTaskHomeListsView {
             placed = columns
         }
         panels = kept
+        focus?.restore(in: placed.joined().flatMap { panels[$0]?.rows ?? [] })
         if drawing.moreProjects != shownMore {
             shownMore = drawing.moreProjects
             moreProjects.content = ComposerParts.label(drawing.moreProjects ?? "", size: 12, weight: 400)
@@ -397,10 +433,17 @@ final class NewTaskHomeListsView {
         let stack = StackPanel()
         stack.spacing = 1
         stack.children.append(header(panel))
+        let separator = Border()
+        separator.height = 1
+        separator.margin = Thickness(left: HomeRows.padding, top: 0, right: HomeRows.padding, bottom: 3)
+        separator.background = WindowsTheme.separator.brush
+        separator.opacity = 0.7
+        stack.children.append(separator)
         for line in panel.lines {
             switch line {
             case let .task(task): stack.children.append(taskRow(task))
-            case let .suggestion(_, title, task, action): stack.children.append(suggestionRow(title, task, action))
+            case let .suggestion(id, title, task, action): stack.children.append(suggestionRow(id, title, task, action))
+            case let .schedule(schedule): stack.children.append(scheduleRow(schedule))
             }
         }
         if let toggle = panel.toggle { stack.children.append(toggleRow(toggle, section: panel.section)) }
@@ -408,7 +451,7 @@ final class NewTaskHomeListsView {
     }
 
     private func header(_ panel: ProjectPanel) -> FrameworkElement {
-        let button = HomeRows.button()
+        let button = self.row("project \(panel.id)")
         let row = Grid()
         row.columnSpacing = 8
         SidebarStyle.columns(row, [SidebarStyle.pixels(16), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto,
@@ -418,9 +461,9 @@ final class NewTaskHomeListsView {
                                        size: 12, color: tint)
         mark.horizontalAlignment = .center
         row.children.append(mark)
-        let name = ComposerParts.label(panel.name, size: 14.5, color: panel.isChosen ? WindowsTheme.accent : WindowsTheme.text,
+        let name = ComposerParts.label(panel.name, size: 14, color: panel.isChosen ? WindowsTheme.accentText : WindowsTheme.text,
                                        weight: 600)
-        name.maxWidth = 260
+        HomeRows.shareRoom(of: row, name: name, column: 1)
         try? Grid.setColumn(name, 1)
         row.children.append(name)
         if let facts = panel.facts {
@@ -434,7 +477,7 @@ final class NewTaskHomeListsView {
             row.children.append(badge)
         }
         if let others = panel.otherPullRequests {
-            let more = ComposerParts.label("+\(others.count)", size: 11.5, color: WindowsTheme.tertiaryText, weight: 400)
+            let more = ComposerParts.label("+\(others.count)", size: 12, weight: 400)
             try? ToolTipService.setToolTip(more, others.help)
             try? Grid.setColumn(more, 4)
             row.children.append(more)
@@ -442,6 +485,7 @@ final class NewTaskHomeListsView {
         button.content = row
         try? ToolTipService.setToolTip(button, panel.help)
         try? AutomationProperties.setName(button, panel.name)
+        try? AutomationProperties.setItemStatus(button, panel.isChosen ? L10n.string("New tasks start here") : "")
         let action = panel.choose
         let url = panel.pill?.url
         button.click.addHandler { [weak self] _, _ in
@@ -455,18 +499,12 @@ final class NewTaskHomeListsView {
     }
 
     private func taskRow(_ task: TaskLine) -> FrameworkElement {
-        let button = HomeRows.button()
-        if task.isAnswering { button.background = WindowsTheme.selectedFill.brush }
+        let button = self.row("task \(task.id)", vertical: task.answer == nil ? 0 : 5, isAnswering: task.isAnswering)
+        if task.isAnswering { try? AutomationProperties.setItemStatus(button, L10n.string("Selected")) }
         let row = Grid()
         row.columnSpacing = 7
         SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.star, SidebarStyle.auto])
-        let mark = Grid()
-        mark.width = 14
-        mark.height = 14
-        mark.verticalAlignment = .top
-        mark.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
-        if let status = task.status { mark.children.append(SidebarStatusMark.view(status)) }
-        row.children.append(mark)
+        row.children.append(HomeRows.mark(task.status.map(SidebarStatusMark.view)))
 
         let words = StackPanel()
         words.spacing = 1
@@ -479,7 +517,9 @@ final class NewTaskHomeListsView {
             columns.append(width)
             line.children.append(element)
         }
-        if let name = task.statusName { add(ComposerParts.label(name, size: 12, weight: 400), SidebarStyle.auto) }
+        if let name = task.statusName {
+            add(ComposerParts.label(name, size: 12, color: Self.wordColor(task.status), weight: 600), SidebarStyle.auto)
+        }
         if let icon = HarnessIcon.element(for: task.harness, size: 14) { add(icon, SidebarStyle.auto) }
         add(ComposerParts.label(task.title, size: 13, color: WindowsTheme.text, weight: task.weight), SidebarStyle.star)
         if let detail = task.detail {
@@ -489,14 +529,16 @@ final class NewTaskHomeListsView {
         }
         if let subtasks = task.subtasks {
             let capsule = Border()
-            capsule.background = WindowsTheme.subtleFill.brush
+            capsule.background = Self.capsuleFill.brush
             capsule.cornerRadius = ComposerParts.corners(9)
-            capsule.padding = Thickness(left: 6, top: 1, right: 6, bottom: 1)
-            capsule.child = ComposerParts.label(subtasks, size: 11.5, weight: 400)
+            SidebarStyle.least(18, of: capsule)
+            capsule.verticalAlignment = .center
+            capsule.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
+            capsule.child = ComposerParts.label(subtasks, size: 12, weight: 400)
             add(capsule, SidebarStyle.auto)
         }
         if let number = task.pullRequestNumber { add(ComposerParts.label(number, size: 12, weight: 400), SidebarStyle.auto) }
-        add(ComposerParts.label(task.time, size: 11.5, color: WindowsTheme.tertiaryText, weight: 400), SidebarStyle.auto)
+        add(ComposerParts.label(task.time, size: 12, weight: 400), SidebarStyle.auto)
         for width in columns {
             let column = ColumnDefinition()
             column.width = width
@@ -507,7 +549,6 @@ final class NewTaskHomeListsView {
             let text = ComposerParts.label(answer, size: 12, weight: 400)
             text.margin = Thickness(left: 21, top: 0, right: 0, bottom: 0)
             words.children.append(text)
-            button.padding = Thickness(left: 10, top: 5, right: 10, bottom: 5)
         }
         try? Grid.setColumn(words, 1)
         row.children.append(words)
@@ -531,27 +572,34 @@ final class NewTaskHomeListsView {
             }
         }
         if reply { button.doubleTapped.addHandler { [weak self] _, _ in self?.onAction(.openTask(id)) } }
-        guard task.canMarkRead else { return button }
-        return HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Mark task as read")) { [weak self] in
+        guard task.canMarkRead else {
+            HomeRows.reveal(chevron, in: button, isAnswering: task.isAnswering)
+            return button
+        }
+        let dismissable = HomeRows.withDismiss(button, chevron: chevron, isAnswering: task.isAnswering,
+                                               label: L10n.string("Mark task as read")) { [weak self] in
             self?.markRead([id])
         }
+        made.append(.init(key: "dismiss \(id)", button: dismissable.dismiss))
+        return dismissable.view
     }
 
-    private func suggestionRow(_ title: String, _ task: String, _ action: NewTaskHomeAction) -> FrameworkElement {
-        let button = HomeRows.button()
+    private func suggestionRow(_ id: String, _ title: String, _ task: String, _ action: NewTaskHomeAction) -> FrameworkElement {
+        let button = self.row("suggestion \(id)")
         let row = Grid()
         row.columnSpacing = 7
         SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         let mark = HomeRows.smallGlyph(HomeRows.Glyph.lightbulb)
         row.children.append(mark)
         let name = ComposerParts.label(title, size: 13, color: WindowsTheme.text, weight: 400)
-        name.maxWidth = 260
+        HomeRows.shareRoom(of: row, name: name, column: 1)
         try? Grid.setColumn(name, 1)
         row.children.append(name)
-        let source = ComposerParts.label(task, size: 12, color: WindowsTheme.tertiaryText, weight: 400)
+        let source = ComposerParts.label(task, size: 12, weight: 400)
         try? Grid.setColumn(source, 2)
         row.children.append(source)
-        let chevron = HomeRows.chevron(replies: false, isAnswering: false)
+        let chevron = HomeRows.chevron()
+        HomeRows.reveal(chevron, in: button)
         try? Grid.setColumn(chevron, 3)
         row.children.append(chevron)
         button.content = row
@@ -560,8 +608,38 @@ final class NewTaskHomeListsView {
         return button
     }
 
+    private func scheduleRow(_ schedule: ScheduleLine) -> FrameworkElement {
+        let button = self.row(schedule.id)
+        let row = Grid()
+        row.columnSpacing = 7
+        SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto,
+                                   SidebarStyle.auto])
+        row.children.append(HomeRows.smallGlyph(ComposerParts.Glyph.clock))
+        if let icon = HarnessIcon.element(for: schedule.harness, size: 14) {
+            try? Grid.setColumn(icon, 1)
+            row.children.append(icon)
+        }
+        let name = ComposerParts.label(schedule.title, size: 13, color: WindowsTheme.text, weight: 400)
+        try? Grid.setColumn(name, 2)
+        row.children.append(name)
+        let time = ComposerParts.label(schedule.time, size: 12, weight: 400)
+        try? Grid.setColumn(time, 3)
+        row.children.append(time)
+        let chevron = HomeRows.chevron()
+        HomeRows.reveal(chevron, in: button)
+        try? Grid.setColumn(chevron, 4)
+        row.children.append(chevron)
+        button.content = row
+        try? AutomationProperties.setName(button, "\(schedule.title), \(schedule.time)")
+        try? AutomationProperties.setItemStatus(button, schedule.harness.displayName)
+        try? ToolTipService.setToolTip(button, schedule.title)
+        let action = schedule.action
+        button.click.addHandler { [weak self] _, _ in self?.onAction(action) }
+        return button
+    }
+
     private func toggleRow(_ words: String, section: NewTaskHomeSection) -> FrameworkElement {
-        let button = HomeRows.button()
+        let button = row("toggle \(section)")
         let label = ComposerParts.label(words, size: 12, weight: 400)
         label.margin = Thickness(left: 23, top: 0, right: 0, bottom: 0)
         button.content = label
@@ -577,10 +655,11 @@ final class NewTaskHomeListsView {
         title.minHeight = 32
         title.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
         SidebarStyle.columns(title, [SidebarStyle.pixels(16), SidebarStyle.star])
-        let clock = ComposerParts.glyph(ComposerParts.Glyph.clock, size: 12)
+        let clock = ComposerParts.glyph(HomeRows.Glyph.recurring, size: 12)
         clock.horizontalAlignment = .center
         title.children.append(clock)
-        let words = ComposerParts.label(L10n.string("Left for a while"), size: 14.5, weight: 600)
+        let words = ComposerParts.label(L10n.string("Left for a while"), size: 14, weight: 600)
+        try? AutomationProperties.setHeadingLevel(words, .level2)
         try? Grid.setColumn(words, 1)
         title.children.append(words)
         stack.children.append(title)
@@ -590,7 +669,7 @@ final class NewTaskHomeListsView {
     }
 
     private func idleRow(_ project: IdleLine) -> FrameworkElement {
-        let button = HomeRows.button(vertical: 5)
+        let button = self.row("idle \(project.id)", vertical: 5)
         let row = Grid()
         row.columnSpacing = 7
         SidebarStyle.columns(row, [SidebarStyle.pixels(14), SidebarStyle.star, SidebarStyle.auto])
@@ -605,14 +684,14 @@ final class NewTaskHomeListsView {
         line.columnSpacing = 7
         SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
         line.children.append(ComposerParts.label(project.name, size: 13, color: WindowsTheme.text))
-        let time = ComposerParts.label(project.time, size: 11.5, color: WindowsTheme.tertiaryText, weight: 400)
+        let time = ComposerParts.label(project.time, size: 12, weight: 400)
         try? Grid.setColumn(time, 1)
         line.children.append(time)
         words.children.append(line)
         words.children.append(ComposerParts.label(project.workLeft, size: 12, weight: 400))
         try? Grid.setColumn(words, 1)
         row.children.append(words)
-        let chevron = HomeRows.chevron(replies: false, isAnswering: false)
+        let chevron = HomeRows.chevron()
         try? Grid.setColumn(chevron, 2)
         row.children.append(chevron)
         button.content = row
@@ -631,44 +710,34 @@ final class NewTaskHomeListsView {
         button.doubleTapped.addHandler { [weak self] _, _ in self?.onAction(open) }
         let id = project.id
         let lastActive = project.lastActive
-        return HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Dismiss until it is active again")) {
+        let dismissable = HomeRows.withDismiss(button, chevron: chevron, label: L10n.string("Dismiss until it is active again")) {
             [weak self] in
             self?.setAside(id, lastActive)
+        }
+        made.append(.init(key: "dismiss \(id)", button: dismissable.dismiss))
+        return dismissable.view
+    }
+
+    private static let capsuleFill = ThemeColor(light: .ink(0.06), dark: .paper(0.06))
+
+    private static func wordColor(_ status: SidebarTaskStatus?) -> ThemeColor {
+        switch status {
+        case .awaitingApproval: HomeRows.Words.green
+        case .failed: HomeRows.Words.red
+        default: HomeRows.Words.orange
         }
     }
 
     private static func pill(_ pill: Pill) -> FrameworkElement {
-        let colors = toneColors(pill.tone)
+        let colors = PullRequestTones.colors(pill.tone)
         let border = Border()
         border.background = colors.fill.brush
         border.cornerRadius = ComposerParts.corners(9)
-        border.padding = Thickness(left: 6, top: 1, right: 6, bottom: 1)
+        border.minHeight = 18
+        border.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
         border.verticalAlignment = .center
-        border.child = ComposerParts.label("#\(pill.number) \(pill.title)", size: 11, color: colors.text)
+        border.child = ComposerParts.label("#\(pill.number) \(pill.title)", size: 12, color: colors.text)
         try? ToolTipService.setToolTip(border, pill.url.absoluteString)
         return border
-    }
-
-    private static func toneColors(_ tone: TaskPullRequestBadge.Tone) -> (text: ThemeColor, fill: ThemeColor) {
-        switch tone {
-        case .neutral: return (text: WindowsTheme.secondaryText, fill: WindowsTheme.subtleFill)
-        case .success: return (text: SidebarStyle.green, fill: greenFill)
-        case .pending: return (text: SidebarStyle.orange, fill: orangeFill)
-        case .failure: return (text: SidebarStyle.red, fill: redFill)
-        case .merged: return (text: purple, fill: purpleFill)
-        }
-    }
-
-    private static let purple = ThemeColor(light: .rgb(0.69, 0.32, 0.87), dark: .rgb(0.75, 0.35, 0.95))
-    private static let greenFill = ThemeColor(light: .tint(0.20, 0.78, 0.35), dark: .tint(0.19, 0.82, 0.35))
-    private static let orangeFill = ThemeColor(light: .tint(1.00, 0.58, 0.00), dark: .tint(1.00, 0.62, 0.04))
-    private static let redFill = ThemeColor(light: .tint(1.00, 0.23, 0.19), dark: .tint(1.00, 0.27, 0.23))
-    private static let purpleFill = ThemeColor(light: .tint(0.69, 0.32, 0.87), dark: .tint(0.75, 0.35, 0.95))
-}
-
-private extension UWP.Color {
-    static func tint(_ red: Double, _ green: Double, _ blue: Double) -> UWP.Color {
-        func byte(_ value: Double) -> UInt8 { UInt8((min(max(value, 0), 1) * 255).rounded()) }
-        return UWP.Color(a: byte(0.12), r: byte(red), g: byte(green), b: byte(blue))
     }
 }

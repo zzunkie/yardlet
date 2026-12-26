@@ -35,9 +35,9 @@ python3 -B scripts/test_xctest_batches.py
 python3 -B scripts/l10n_test.py
 
 if (( ! skip_build )); then
-  build_jobs=()
-  [[ -n "${CI:-}" ]] || build_jobs=(-j 4)
-  swift build --build-system native --build-tests "${build_jobs[@]}"
+  # No -j: SwiftPM writes its value into every module's compile command, so building with another one
+  # than `swift build` and `swift test` do makes each switch between them emit every module again.
+  swift build --build-system native --build-tests
 fi
 bundles=("$(swift build --build-system native --show-bin-path)"/*PackageTests.xctest(N))
 (( ${#bundles} == 1 )) || { print -u2 "test-fast.sh: expected one test bundle, found ${#bundles}"; exit 1; }

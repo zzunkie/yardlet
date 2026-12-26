@@ -11,101 +11,336 @@ final class DiffReviewPane {
         case remote(RemoteHostModel, taskID: String)
     }
 
-    static let shownLineLimit = 2_000
-    static let scopes: [GitDiffScope] = [.unstaged, .staged]
+    struct Context {
+        var review = DiffReviewPreferences()
+        var keep: @MainActor (DiffReviewPreferences) -> Void = { _ in }
+        var lastTurn: (@MainActor () -> ReviewLastTurn)?
+        var openFile: (@MainActor (URL) -> Void)?
+        var openHostFile: (@MainActor (WorkspaceFileLocation) -> Void)?
+        var notes: DiffLinesView.Notes?
+        var openPage: (@MainActor (URL) -> Void)?
+        var fileTasks: FileTaskServices?
+        var codexChanges: (@MainActor () -> [CodexChangeHandoff])?
+    }
+
+    struct Shown {
+        let scope: GitDiffScope
+        let repository: URL?
+        let root: URL?
+        var target: GitDiffTarget?
+        var turn: String?
+    }
+
+    static let listWidth: Double = 200
+    static let besideWidth: Double = 620
+    private static let gap = 8.0
 
     let view = Grid()
-    private let source: Source
-    private let log: QAEventLog
-    private let reading: any GitDiffReading
+    let source: Source
+    let context: Context
+    let log: QAEventLog
+    let reading: any GitDiffReading
     private let remoteReading: RemoteGitDiffReading?
-    private let scopeRow = StackPanel()
-    private let fileList = StackPanel()
-    private let fileScroller = ScrollViewer()
-    private let diffSlot = Border()
+    private let bar = Grid()
+    private let pickers = Grid()
+    private let changes = StackPanel()
+    private lazy var repositoryPicker = PanelPicker(L10n.string("Repository"), limit: 120) { [weak self] in
+        self?.repositoryChoices ?? []
+    }
+    private lazy var scopePicker = PanelPicker(L10n.string("Review scope")) { [weak self] in self?.scopeChoices ?? [] }
+    private lazy var commitPicker = PanelPicker(L10n.string("Commit"), limit: 320) { [weak self] in self?.commitChoices ?? [] }
+    private let stage = ConversationStyle.grayButton(L10n.string("Stage all")) {}
+    private let discard = ConversationStyle.grayButton(L10n.string("Discard changes")) {}
+    private let unstage = ConversationStyle.grayButton(L10n.string("Unstage all")) {}
+    private lazy var waiting = (stage: WaitingButton(stage), discard: WaitingButton(discard), unstage: WaitingButton(unstage))
+    private let problem = Border()
+    private let codexChanges: CodexChangesRow
+    lazy var fileList = DiffFileList(choose: { [weak self] in self?.pick($0) }, menu: { [weak self] in self?.fileMenu($0) })
+    private let listPlace = Border()
+    lazy var fileHead = DiffFileHead(tasks: fileTasks, files: { [weak self] in self?.fileChoices ?? [] },
+                                     togglePreview: { [weak self] in self?.togglePreview() })
+    let fileTasks: FileTasksRow
+    let fileNote = Border()
+    let diffSlot = Border()
+    private let limited = PanelBand.make(L10n.string("Preview limited. Some changes are not shown."), glyph: "\u{E8C6}")
     private let body = Grid()
     private let message = Border()
-    private var review = DiffReviewPreferences()
-    private var snapshot: DiffSnapshot?
+    private let refresh = SidePanelParts.headerButton(ConversationStyle.Glyph.sync, "Refresh")
+    var lines: DiffLinesView?
+    var markdownTask: Task<Void, Never>?
+    var shownMarkdown: String?
+    var heldPage: HeldPage?
+    var showsLines = false
+    var asked: String?
+    var review: DiffReviewPreferences { didSet { if review != oldValue { context.keep(review) } } }
+    var snapshot = DiffSnapshot(lines: [], isTruncated: false)
+    var shown: Shown?
+    private var repositories: [URL] = []
+    private var commits: [GitCommitSummary] = []
+    var workspace: URL?
+    private var remoteLastTurn: ReviewLastTurn?
+    private var isLoading = false
+    private var isMutating = false
+    private var isStopped = false
+    var isBeside: Bool?
     private var loadTask: Task<Void, Never>?
     private var ticket = 0
     private var generation = 0
     private var connected: Bool?
 
-    init(source: Source, log: QAEventLog, onClose: @escaping @MainActor () -> Void) {
+    init(source: Source, context: Context, log: QAEventLog) {
         self.source = source
+        self.context = context
         self.log = log
+        review = context.review
+        fileTasks = FileTasksRow(context.fileTasks, log: log)
+        codexChanges = CodexChangesRow(context.openFile == nil ? nil : context.codexChanges, log: log) { context.openFile?($0) }
         switch source {
-        case .local:
+        case let .local(workspace, _):
             reading = GitDiffService()
             remoteReading = nil
+            self.workspace = workspace
         case let .remote(model, taskID):
             let remote = RemoteGitDiffReading(model: model, taskID: taskID)
             reading = remote
             remoteReading = remote
         }
-        make(onClose: onClose)
+        make()
         if case .remote = source { followConnection() } else { load() }
     }
 
     func stop() {
+        isStopped = true
         generation += 1
         ticket += 1
         loadTask?.cancel()
         loadTask = nil
+        onState = { _, _ in }
+        fileTasks.show(nil)
+        codexChanges.stop()
+        forgetLines()
     }
 
-    private func make(onClose: @escaping @MainActor () -> Void) {
-        for height in [SidebarStyle.auto, SidebarStyle.star] {
+    func forgetLines() {
+        lines?.stop()
+        lines = nil
+        leaveMarkdown()
+        showsLines = false
+        diffSlot.child = nil
+    }
+
+    var headerActions: [FrameworkElement] { [refresh] }
+    var onState: @MainActor (String?, Bool) -> Void = { _, _ in } {
+        didSet { onState(headerState.words, headerState.isAlert) }
+    }
+    private var headerState: (words: String?, isAlert: Bool) = (nil, false) {
+        didSet { onState(headerState.words, headerState.isAlert) }
+    }
+
+    private func make() {
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
             let row = RowDefinition()
             row.height = height
             view.rowDefinitions.append(row)
         }
-        let refresh = ComposerParts.iconButton(ConversationStyle.Glyph.sync, name: L10n.string("Refresh"),
-                                               foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
         refresh.click.addHandler { [weak self] _, _ in self?.load() }
-        let toolbar = SidePanelParts.toolbar(title: L10n.string("Review"), trailing: [scopeRow, refresh],
-                                             onClose: onClose)
-        view.children.append(toolbar)
-        scopeRow.orientation = .horizontal
-        scopeRow.spacing = 2
-        scopeRow.verticalAlignment = .center
-        drawScopes()
+        makeBar()
+        problem.borderBrush = WindowsTheme.separator.brush
+        problem.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        problem.visibility = .collapsed
+        try? Grid.setRow(problem, 2)
+        view.children.append(problem)
+        try? Grid.setRow(codexChanges.view, 3)
+        view.children.append(codexChanges.view)
+        makeBody()
+        try? Grid.setRow(message, 4)
+        view.children.append(message)
+        try? AutomationProperties.setName(view, L10n.string("Review"))
+        drawBar()
+    }
 
-        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
+    private func makeBar() {
+        SidebarStyle.columns(bar, [SidebarStyle.star, SidebarStyle.auto])
+        for _ in 0..<2 {
+            let row = RowDefinition()
+            row.height = SidebarStyle.auto
+            bar.rowDefinitions.append(row)
+        }
+        bar.padding = Thickness(left: 10, top: 6, right: 10, bottom: 6)
+        bar.borderBrush = WindowsTheme.separator.brush
+        bar.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
+        SidebarStyle.columns(pickers, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
+        for (column, picker) in [repositoryPicker, scopePicker, commitPicker].enumerated() {
+            picker.button.horizontalAlignment = .left
+            picker.button.margin = Thickness(left: 0, top: 0, right: Self.gap, bottom: 0)
+            try? Grid.setColumn(picker.button, Int32(column))
+            pickers.children.append(picker.button)
+        }
+        bar.children.append(pickers)
+        changes.orientation = .horizontal
+        changes.spacing = Self.gap
+        changes.horizontalAlignment = .right
+        for button in [stage, discard, unstage] {
+            button.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
+        }
+        for part in [waiting.stage, waiting.discard, waiting.unstage] { changes.children.append(part.view) }
+        stage.click.addHandler { [weak self] _, _ in self?.perform(.stage) }
+        unstage.click.addHandler { [weak self] _, _ in self?.perform(.unstage) }
+        discard.click.addHandler { [weak self] _, _ in self?.askToDiscard() }
+        try? Grid.setColumn(changes, 1)
+        bar.children.append(changes)
+        for element in [bar, pickers, changes] as [FrameworkElement] {
+            element.sizeChanged.addHandler { [weak self] _, _ in self?.fitBar() }
+        }
+        try? Grid.setRow(bar, 1)
+        view.children.append(bar)
+    }
+
+    private func fitBar() {
+        guard changes.visibility == .visible, bar.actualWidth > 0 else { return }
+        let picked = [repositoryPicker, scopePicker, commitPicker].map(\.button).filter { $0.visibility == .visible }
+            .reduce(0) { $0 + $1.actualWidth + Self.gap }
+        let isBelow = picked + changes.actualWidth + bar.padding.left + bar.padding.right > bar.actualWidth
+        changes.margin = Thickness(left: 0, top: isBelow ? 6 : 0, right: 0, bottom: 0)
+        try? Grid.setRow(changes, isBelow ? 1 : 0)
+        try? Grid.setColumn(changes, isBelow ? 0 : 1)
+        try? Grid.setColumnSpan(changes, isBelow ? 2 : 1)
+    }
+
+    private func makeBody() {
+        for height in [SidebarStyle.star, SidebarStyle.auto] {
             let row = RowDefinition()
             row.height = height
             body.rowDefinitions.append(row)
         }
-        fileScroller.content = fileList
-        fileScroller.maxHeight = 196
-        fileScroller.verticalScrollBarVisibility = .auto
-        fileScroller.horizontalScrollBarVisibility = .disabled
-        fileList.padding = Thickness(left: 6, top: 4, right: 6, bottom: 6)
-        body.children.append(fileScroller)
-        let rule = SidePanelParts.rule()
-        try? Grid.setRow(rule, 1)
-        body.children.append(rule)
-        try? Grid.setRow(diffSlot, 2)
-        body.children.append(diffSlot)
-        try? Grid.setRow(body, 1)
+        SidebarStyle.columns(body, [SidebarStyle.auto, SidebarStyle.star])
+        listPlace.width = Self.listWidth + 1
+        listPlace.borderBrush = WindowsTheme.separator.brush
+        listPlace.borderThickness = Thickness(left: 0, top: 0, right: 1, bottom: 0)
+        listPlace.child = fileList.view
+        let fileArea = fileArea()
+        try? Grid.setColumn(fileArea, 1)
+        limited.visibility = .collapsed
+        try? Grid.setRow(limited, 1)
+        try? Grid.setColumnSpan(limited, 2)
+        for element in [listPlace, fileArea, limited] as [UIElement] { body.children.append(element) }
+        arrange(beside: false)
+        body.sizeChanged.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.arrange(beside: self.body.actualWidth >= Self.besideWidth)
+        }
+        try? Grid.setRow(body, 4)
         view.children.append(body)
-        try? Grid.setRow(message, 1)
-        view.children.append(message)
-        try? AutomationProperties.setName(view, L10n.string("Review"))
     }
 
-    private func drawScopes() {
-        scopeRow.children.clear()
-        for scope in Self.scopes {
-            let button = SidePanelParts.segment(scope.displayName, isOn: review.scope == scope) { [weak self] in
-                guard let self, self.review.scope != scope else { return }
-                self.review.scope = scope
-                self.drawScopes()
-                self.load()
-            }
-            scopeRow.children.append(button)
+    private func fileArea() -> Grid {
+        let area = Grid()
+        for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star] {
+            let row = RowDefinition()
+            row.height = height
+            area.rowDefinitions.append(row)
         }
+        SidePanelParts.offerMenu(on: fileHead.view) { [weak self] in
+            guard let self, let file = self.chosenFile else { return nil }
+            return self.fileMenu(file)
+        }
+        fileNote.visibility = .collapsed
+        for (row, element) in ([fileHead.view, fileNote, diffSlot] as [FrameworkElement]).enumerated() {
+            try? Grid.setRow(element, Int32(row))
+            area.children.append(element)
+        }
+        return area
+    }
+
+    private func arrange(beside: Bool) {
+        guard beside != isBeside else { return }
+        isBeside = beside
+        listPlace.visibility = beside ? .visible : .collapsed
+        fileHead.arrange(besideList: beside)
+        drawFiles()
+    }
+
+    private var lastTurn: ReviewLastTurn { remoteLastTurn ?? context.lastTurn?() ?? .notOffered }
+
+    private var scopeChoices: [PanelPicker.Choice] {
+        GitDiffScope.offered(includingLastTurn: lastTurn.isOffered).map { scope in
+            PanelPicker.Choice(title: scope.displayName, isOn: scope == review.scope) { [weak self] in
+                self?.choose { $0.scope = scope }
+            }
+        }
+    }
+
+    private var repositoryChoices: [PanelPicker.Choice] {
+        let chosen = chosenRepository
+        return repositories.map { repository in
+            PanelPicker.Choice(title: repository.lastPathComponent, isOn: repository == chosen) { [weak self] in
+                self?.choose { $0.repositoryPath = repository.path(percentEncoded: false) }
+            }
+        }
+    }
+
+    private var commitChoices: [PanelPicker.Choice] {
+        let chosen = chosenCommit?.id
+        return commits.map { commit in
+            PanelPicker.Choice(title: Self.title(of: commit), isOn: commit.id == chosen) { [weak self] in
+                self?.choose { $0.commit = commit.id }
+            }
+        }
+    }
+
+    private static func title(of commit: GitCommitSummary) -> String {
+        "\(commit.shortID)  \(commit.subject)  ·  " + commit.date.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    private var chosenRepository: URL? {
+        guard repositories.count > 1, let workspace else { return nil }
+        var preferences = review
+        return preferences.resolveRepository(among: repositories, workspaceURL: workspace)
+    }
+
+    private var chosenCommit: GitCommitSummary? {
+        var preferences = review
+        return preferences.resolveCommit(among: commits)
+    }
+
+    private func choose(_ change: (inout DiffReviewPreferences) -> Void) {
+        var next = review
+        change(&next)
+        guard next != review else { return drawBar() }
+        review = next
+        shown = nil
+        snapshot = DiffSnapshot(lines: [], isTruncated: false)
+        forgetLines()
+        load()
+    }
+
+    private func drawBar() {
+        let isLastTurn = review.scope == .lastTurn
+        let repository = isLastTurn ? nil : chosenRepository
+        repositoryPicker.show(repository?.lastPathComponent, help: repository?.nativePath)
+        scopePicker.show(review.scope.displayName)
+        let commit = review.scope == .commit ? chosenCommit : nil
+        commitPicker.show(commit.map(Self.title), help: commit?.subject)
+        let isCurrent = shown?.scope == review.scope && shown?.repository != nil
+        let offersChange = isCurrent && !snapshot.changeableFiles.isEmpty && !snapshot.isTruncated
+        for part in [waiting.stage, waiting.discard] {
+            part.view.visibility = offersChange && review.scope == .unstaged ? .visible : .collapsed
+        }
+        waiting.unstage.view.visibility = offersChange && review.scope == .staged ? .visible : .collapsed
+        let reason = reading.mutationUnavailableReason
+        for part in [waiting.stage, waiting.discard, waiting.unstage] {
+            part.show(isReady: !isLoading && !isMutating && reason == nil, reason: reason)
+        }
+        changes.visibility = offersChange && (review.scope == .unstaged || review.scope == .staged) ? .visible : .collapsed
+        headerState = (isLoading ? L10n.string("Loading") : shown == nil ? nil : snapshot.countsTitle, false)
+        fitBar()
+    }
+
+    private func showProblem(_ words: String?) {
+        problem.child = words.map {
+            PanelBand.make($0, glyph: ConversationStyle.Glyph.warning, size: ConversationStyle.calloutSize)
+        }
+        problem.visibility = words == nil ? .collapsed : .visible
     }
 
     private func followConnection() {
@@ -119,75 +354,186 @@ final class DiffReviewPane {
         }
         guard isConnected != connected else { return }
         connected = isConnected
+        bar.visibility = isConnected ? .visible : .collapsed
         if isConnected {
             load()
         } else {
             ticket += 1
             loadTask?.cancel()
+            isLoading = false
+            drawBar()
             showMessage(SidePanelParts.emptyState(title: L10n.string("Review"),
                                                   detail: L10n.string("Available when reconnected"), glyph: "\u{E8CD}"))
         }
     }
 
     private func load() {
+        guard !isStopped else { return }
         if case .remote = source, connected != true { return }
-        ticket += 1
+        if remoteReading == nil, review.scope == .lastTurn {
+            if lastTurn.isOffered { return readTurn() }
+            review.scope = .unstaged
+        }
+        startLoading()
         let current = ticket
+        loadTask = Task { [weak self] in await self?.read(current) }
+    }
+
+    private func startLoading() {
+        ticket += 1
         loadTask?.cancel()
-        if snapshot == nil { showMessage(SidePanelParts.loading(L10n.string("Loading diff…"))) }
-        let scope = review.scope
-        let source = source
-        let reading = reading
-        let remoteReading = remoteReading
-        let initial = review
-        loadTask = Task { [weak self] in
-            var preferences = initial
-            do {
-                let (workspace, roots) = try await Self.workspace(of: source, remote: remoteReading)
-                let found = roots.isEmpty ? [] : try await reading.repositories(containing: [workspace] + roots)
-                try Task.checkCancellation()
-                let repository = preferences.resolveRepository(among: found, workspaceURL: workspace)
-                let target: GitDiffTarget = scope == .staged ? .staged : .unstaged
-                let result = try await reading.load(workspaceURL: repository, target: target)
-                try Task.checkCancellation()
+        isLoading = true
+        showProblem(nil)
+        if shown == nil || snapshot.isEmpty { showMessage(SidePanelParts.loading(L10n.string("Loading diff…"), showsTitle: true)) }
+        drawBar()
+    }
+
+    private func readTurn() {
+        startLoading()
+        followTurn()
+    }
+
+    private func followTurn() {
+        let current = ticket
+        let last = withObservationTracking { lastTurn } onChange: { [weak self] in
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
                 guard let self, self.ticket == current else { return }
-                self.review.repositoryPath = preferences.repositoryPath
-                self.show(result)
-            } catch is CancellationError {
-                return
+                self.followTurn()
+            }
+        }
+        let turn = last.diff?.revision ?? ""
+        guard isLoading || shown?.turn != turn else { return }
+        loadTask?.cancel()
+        loadTask = Task { [weak self] in
+            let read = await DiffReviewReading.lastTurn(last.diff)
+            guard let self, self.ticket == current, !Task.isCancelled else { return }
+            self.show(read, as: Shown(scope: .lastTurn, repository: nil, root: self.workspace, turn: turn))
+        }
+    }
+
+    private func read(_ current: Int) async {
+        do {
+            if let remoteReading {
+                let last = try await remoteReading.lastTurn()
+                guard ticket == current else { return }
+                remoteLastTurn = last
+                if review.scope == .lastTurn, !lastTurn.isOffered { review.scope = .unstaged }
+            }
+            if review.scope == .lastTurn {
+                let read = await DiffReviewReading.lastTurn(lastTurn.diff)
+                guard ticket == current else { return }
+                return show(read, as: Shown(scope: .lastTurn, repository: nil, root: nil))
+            }
+            let (workspace, roots) = try await workspaceFolders()
+            let found = roots.isEmpty ? [] : try await reading.repositories(containing: [workspace] + roots)
+            guard ticket == current, !Task.isCancelled else { return }
+            self.workspace = workspace
+            repositories = found
+            var next = review
+            let repository = next.resolveRepository(among: found, workspaceURL: workspace)
+            let read = try await DiffReviewReading.read(next, in: repository, using: reading) { listed in
+                guard ticket == current else { return }
+                commits = listed
+                drawBar()
+            }
+            guard ticket == current else { return }
+            next.commit = read.commit
+            review.repositoryPath = next.repositoryPath
+            review.commit = next.commit
+            show(read, as: Shown(scope: next.scope, repository: repository, root: read.root ?? repository, target: read.target))
+        } catch is CancellationError {
+            return
+        } catch {
+            guard ticket == current, !Task.isCancelled else { return }
+            show(error)
+        }
+    }
+
+    func select(_ path: String) {
+        asked = path
+        choose(path)
+    }
+
+    func select(_ path: String, insteadOf first: String, in repository: URL) {
+        guard asked == first else { return }
+        asked = nil
+        let folder = repository.path(percentEncoded: false)
+        guard repositories.count != 1, review.repositoryPath != folder else { return choose(path) }
+        review.repositoryPath = folder
+        review.selectedPath = path
+        load()
+    }
+
+    private func choose(_ path: String) {
+        review.selectedPath = path
+        guard snapshot.files.contains(where: { $0.path == path }) else { return }
+        drawFiles()
+        drawDiff()
+    }
+
+    private func workspaceFolders() async throws -> (URL, [URL]) {
+        if case let .local(workspace, roots) = source { return (workspace, roots) }
+        guard let context = try await remoteReading?.context(), let workspace = context.workspace, !workspace.isEmpty
+        else { throw RemoteError(.unavailable) }
+        return (URL(filePath: workspace), (context.additionalRoots ?? []).map { URL(filePath: $0) })
+    }
+
+    private var changeHasKeyboard: Bool { [stage, discard, unstage].contains { $0.focusState != .unfocused } }
+
+    private func perform(_ action: GitMutation, frozen: GitDiscardRequest? = nil, hadKeyboard: Bool = false) {
+        guard reading.mutationUnavailableReason == nil, !isMutating,
+              let root = frozen?.workspaceURL ?? shown?.repository else { return }
+        let expected = frozen?.snapshot ?? snapshot
+        if hadKeyboard || changeHasKeyboard { _ = try? refresh.focus(.programmatic) }
+        isMutating = true
+        showProblem(nil)
+        drawBar()
+        Task { [reading, log] in
+            var words: String?
+            do {
+                try await reading.mutate(action, workspaceURL: root, expected: expected)
             } catch {
-                guard let self, self.ticket == current, !Task.isCancelled else { return }
-                self.show(error)
+                words = error.localizedDescription
+            }
+            log.write("review: \(action) \(words.map { QAEventLog.masked($0) } ?? "done")")
+            isMutating = false
+            if let words {
+                showProblem(words)
+                drawBar()
+            } else {
+                load()
             }
         }
     }
 
-    private static func workspace(of source: Source, remote: RemoteGitDiffReading?) async throws -> (URL, [URL]) {
-        switch source {
-        case let .local(workspace, roots):
-            return (workspace, roots)
-        case .remote:
-            guard let remote else { throw RemoteError(.unavailable) }
-            let context = try await remote.context()
-            guard let workspace = context.workspace, !workspace.isEmpty else { throw RemoteError(.unavailable) }
-            return (URL(filePath: workspace), (context.additionalRoots ?? []).map { URL(filePath: $0) })
+    private func askToDiscard() {
+        guard !isMutating, let root = shown?.repository else { return }
+        let request = GitDiscardRequest(workspaceURL: root, snapshot: snapshot), hadKeyboard = changeHasKeyboard
+        Task {
+            guard await DiscardChangesDialog.confirms(request, over: view), !isStopped else { return }
+            perform(.discard, frozen: request, hadKeyboard: hadKeyboard)
         }
     }
 
     private func show(_ error: any Error) {
-        snapshot = nil
+        shown = nil
+        snapshot = DiffSnapshot(lines: [], isTruncated: false)
+        isLoading = false
+        drawBar()
         if (error as? GitDiffServiceError) == .notARepository {
             log.write("review: not a repository")
-            showMessage(SidePanelParts.emptyState(title: L10n.string("Changes need a Git repository"), detail: nil,
-                                                  glyph: "\u{E8B7}"))
+            showMessage(SidePanelParts.emptyState(
+                title: L10n.string("Changes need a Git repository"),
+                detail: L10n.string("None was found for this task, or its folder couldn’t be reached."), glyph: nil))
             return
         }
         log.write("review: unavailable")
+        headerState = (L10n.string("Unavailable"), true)
         let state = SidePanelParts.emptyState(title: L10n.string("Diff unavailable"), detail: error.localizedDescription,
                                               glyph: ConversationStyle.Glyph.warning)
         let retry = ConversationStyle.grayButton(L10n.string("Refresh")) { [weak self] in self?.load() }
         retry.horizontalAlignment = .center
-        retry.fontSize = 12
         state.children.append(retry)
         showMessage(state)
     }
@@ -198,110 +544,25 @@ final class DiffReviewPane {
         message.visibility = .visible
     }
 
-    private func show(_ result: DiffSnapshot) {
-        snapshot = result
-        log.write("review: \(result.fileCount) files")
-        guard !result.isEmpty else {
-            showMessage(SidePanelParts.emptyState(title: review.scope.emptyTitle, detail: nil, glyph: "\u{E73E}"))
+    private func show(_ read: DiffReviewReading, as shown: Shown) {
+        let isNew = isLoading
+        self.shown = shown
+        snapshot = read.snapshot
+        isLoading = false
+        log.write("review: \(snapshot.fileCount) files, \(shown.scope.rawValue)")
+        drawBar()
+        guard !snapshot.isEmpty else {
+            showMessage(SidePanelParts.emptyState(title: read.emptyTitle ?? shown.scope.emptyTitle, detail: nil, glyph: nil))
             return
         }
         message.child = nil
         message.visibility = .collapsed
         body.visibility = .visible
-        if !result.files.contains(where: { $0.path == review.selectedPath }) {
-            review.selectedPath = result.files.first?.path
+        limited.visibility = snapshot.isTruncated ? .visible : .collapsed
+        if !snapshot.files.contains(where: { $0.path == review.selectedPath }) {
+            review.selectedPath = snapshot.files.first?.path
         }
-        drawFiles(result)
-        drawDiff()
-    }
-
-    private func drawFiles(_ result: DiffSnapshot) {
-        fileList.children.clear()
-        for file in result.files {
-            fileList.children.append(fileRow(file, isSelected: file.path == review.selectedPath))
-        }
-        if result.isTruncated {
-            fileList.children.append(SidePanelParts.notice(L10n.string("Diff preview truncated at 2 MiB")))
-        }
-    }
-
-    private func fileRow(_ file: DiffFile, isSelected: Bool) -> UIElement {
-        let grid = Grid()
-        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        grid.columnSpacing = 8
-        let badge = SidePanelParts.statusBadge(file)
-        grid.children.append(badge)
-        let path = SidePanelParts.path(file.path)
-        try? Grid.setColumn(path, 1)
-        grid.children.append(path)
-        let counts = SidePanelParts.counts(added: file.additionCount, removed: file.deletionCount)
-        try? Grid.setColumn(counts, 2)
-        grid.children.append(counts)
-        let name = L10n.format("%@, %@", file.path, file.status)
-        let button = SidePanelParts.row(grid, name: name, isSelected: isSelected) { [weak self] in
-            guard let self, let snapshot = self.snapshot, self.review.selectedPath != file.path else { return }
-            self.review.selectedPath = file.path
-            self.drawFiles(snapshot)
-            self.drawDiff()
-        }
-        return button
-    }
-
-    private func drawDiff() {
-        guard let file = snapshot?.files.first(where: { $0.path == review.selectedPath }) else {
-            diffSlot.child = nil
-            return
-        }
-        let shown = file.lines.filter { $0.kind != .fileHeader }
-        let lines = Array(shown.prefix(Self.shownLineLimit))
-        let numbers = lines.flatMap { [$0.oldLine, $0.newLine] }.compactMap { $0 }
-        let gutter = Double(max(String(numbers.max() ?? 0).count, 2)) * 7.5 + 8
-        let stack = StackPanel()
-        stack.padding = Thickness(left: 0, top: 4, right: 0, bottom: 12)
-        for line in lines { stack.children.append(Self.lineView(line, gutter: gutter)) }
-        if shown.count > lines.count {
-            stack.children.append(SidePanelParts.notice(L10n.format("%lld more lines", Int64(shown.count - lines.count))))
-        }
-        let scroller = ScrollViewer()
-        scroller.horizontalScrollBarVisibility = .auto
-        scroller.horizontalScrollMode = .enabled
-        scroller.verticalScrollBarVisibility = .auto
-        scroller.content = stack
-        try? AutomationProperties.setName(scroller, file.path)
-        diffSlot.child = scroller
-    }
-
-    private static func lineView(_ line: DiffLine, gutter: Double) -> UIElement {
-        let frame = Border()
-        frame.minHeight = 18
-        frame.horizontalAlignment = .stretch
-        switch line.kind {
-        case .addition: frame.background = ConversationStyle.green.opacity(0.12).brush
-        case .deletion: frame.background = ConversationStyle.red.opacity(0.12).brush
-        case .hunkHeader: frame.background = WindowsTheme.subtleFill.brush
-        case .context, .metadata, .fileHeader: break
-        }
-        let old = SidePanelParts.code(line.oldLine.map(String.init) ?? "", tone: .tertiary)
-        old.width = gutter
-        old.textAlignment = .right
-        let new = SidePanelParts.code(line.newLine.map(String.init) ?? "", tone: .tertiary)
-        new.width = gutter
-        new.textAlignment = .right
-        let tone: ConversationStyle.Tone = switch line.kind {
-        case .hunkHeader, .metadata: .secondary
-        default: .primary
-        }
-        let text = SidePanelParts.code(line.text.isEmpty ? " " : line.text, tone: tone)
-        text.isTextSelectionEnabled = true
-        text.margin = Thickness(left: 8, top: 0, right: 12, bottom: 0)
-        switch line.kind {
-        case .addition: text.foreground = ConversationStyle.green.solid.brush
-        case .deletion: text.foreground = ConversationStyle.red.solid.brush
-        default: break
-        }
-        let row = ConversationStyle.row([old, new, text], spacing: 0)
-        row.verticalAlignment = .center
-        frame.child = row
-        return frame
+        drawFiles()
+        drawDiff(isNew: isNew)
     }
 }

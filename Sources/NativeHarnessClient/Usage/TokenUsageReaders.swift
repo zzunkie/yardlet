@@ -39,7 +39,7 @@ enum TokenUsageLines {
     }
 
     static func int(_ value: Any?) -> Int64 {
-        (value as? NSNumber)?.int64Value ?? 0
+        min(max(0, (value as? NSNumber)?.int64Value ?? 0), 1 << 50)
     }
 
     static func object(_ line: Data) -> [String: Any]? {

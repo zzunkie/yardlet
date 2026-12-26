@@ -7,16 +7,19 @@ import WinUI
 @MainActor
 final class BrowserAddressField {
     let field = TextBox()
-    let list = Border()
+    let list = Grid()
     var open: (_ destination: String?, _ typed: String) -> Void = { _, _ in }
     var leave: () -> Void = {}
+    var onChange: () -> Void = {}
     var currentAddress: () -> String = { "" }
     private(set) var hasKeyboard = false
     private let rows = StackPanel()
+    private let shadow = CardShadow(cornerRadius: 10, fill: WindowsTheme.elevated, look: .menu)
     private let autocomplete = BrowserAddressAutocomplete(
         history: { AppBrowser.shared.addressHistory }, service: AppBrowser.shared.searchSuggest)
     private var placedAddress = ""
     private var placedText: String?
+    private var suggestedFor: String?
     private var isComposing = false
     private var isDeleting = false
     private var reads = 0
@@ -24,23 +27,27 @@ final class BrowserAddressField {
     init() {
         SidebarStyle.styleSearch(field, cornerRadius: 7, fill: WindowsTheme.subtleFill)
         field.placeholderText = L10n.string("Search Google or type a URL")
-        field.fontSize = 12.5
-        field.minHeight = 0
-        field.height = 30
+        BrowserPanelParts.useCodeFont(field)
+        CodeFont.shared.follow(self) { [weak self] in
+            if let self { BrowserPanelParts.useCodeFont(self.field) }
+        }
+        field.minHeight = 30
         field.padding = Thickness(left: 10, top: 5, right: 10, bottom: 4)
         field.verticalAlignment = .center
         field.isSpellCheckEnabled = false
         field.isTextPredictionEnabled = false
         try? AutomationProperties.setName(field, L10n.string("Search Google or type a URL"))
-        list.child = rows
-        list.padding = Thickness(left: 4, top: 4, right: 4, bottom: 4)
-        list.background = WindowsTheme.elevated.brush
-        list.borderBrush = WindowsTheme.strongSeparator.brush
-        list.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        list.cornerRadius = ComposerParts.corners(10)
+        let card = Border()
+        card.child = rows
+        card.padding = Thickness(left: 4, top: 4, right: 4, bottom: 4)
+        card.background = WindowsTheme.elevated.brush
+        card.borderBrush = WindowsTheme.separator.brush
+        card.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
+        card.cornerRadius = ComposerParts.corners(10)
+        for part in [shadow.view, card] as [FrameworkElement] { list.children.append(part) }
         list.verticalAlignment = .top
         list.visibility = .collapsed
-        try? AutomationProperties.setName(list, L10n.string("Suggestions"))
+        try? AutomationProperties.setName(card, L10n.string("Suggestions"))
         field.textCompositionStarted.addHandler { [weak self] _, _ in self?.isComposing = true }
         field.textCompositionEnded.addHandler { [weak self] _, _ in self?.isComposing = false }
         field.textChanged.addHandler { [weak self] _, _ in self?.changed() }
@@ -79,6 +86,7 @@ final class BrowserAddressField {
 
     private func setText(_ text: String, selecting range: (start: Int, length: Int)? = nil) {
         placedText = text
+        suggestedFor = nil
         if field.text != text { field.text = text }
         try? field.select(Int32(range?.start ?? text.utf16.count), Int32(range?.length ?? 0))
     }
@@ -96,9 +104,11 @@ final class BrowserAddressField {
     }
 
     private func changed() {
+        onChange()
         let text = field.text
         guard text != placedText else { return }
         placedText = nil
+        suggestedFor = text
         guard hasKeyboard, text != placedAddress else { return autocomplete.close() }
         let isAtEnd = Int(field.selectionStart) == text.utf16.count && field.selectionLength == 0
         autocomplete.update(typed: text, allowsInline: isAtEnd && !isDeleting && !isComposing)
@@ -122,7 +132,9 @@ final class BrowserAddressField {
             isDeleting = key == VK_BACK || key == VK_DELETE || (TaskKeys.isControlDown && key == Int32(UInt8(ascii: "X")))
         }
         switch key {
-        case VK_RETURN: submit()
+        case VK_RETURN:
+            if field.text != suggestedFor { changed() }
+            submit()
         case VK_ESCAPE: escape()
         case VK_DOWN: return move(by: 1)
         case VK_UP: return move(by: -1)
@@ -232,8 +244,13 @@ final class BrowserAddressField {
         }
     }
 
+    func leaveRoom(_ room: Double) {
+        guard field.padding.right != room else { return }
+        field.padding = Thickness(left: 10, top: 5, right: room, bottom: 4)
+    }
+
     private static func words(_ row: BrowserAddressSuggestion, typed: String) -> TextBlock {
-        let block = ComposerParts.label("", size: 12.5, color: WindowsTheme.text)
+        let block = ComposerParts.label("", size: 12.5, color: WindowsTheme.text, weight: 400)
         func add(_ text: String, _ color: ThemeColor? = nil, bold: Bool = false) {
             let run = Run()
             run.text = text
@@ -247,7 +264,7 @@ final class BrowserAddressField {
                 add(row.title)
                 add(" – ", WindowsTheme.secondaryText)
             }
-            add(BrowserAddressRanking.shownAddress(row.destination), WindowsTheme.accent)
+            add(BrowserAddressRanking.shownAddress(row.destination), WindowsTheme.accentText)
         case .search where row.isVerbatim:
             add(row.fill)
             add(" – " + L10n.string("Google Search"), WindowsTheme.secondaryText)

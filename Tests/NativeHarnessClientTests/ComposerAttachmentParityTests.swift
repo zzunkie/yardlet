@@ -404,6 +404,71 @@ final class ComposerAttachmentParityTests: XCTestCase {
     }
 
     @MainActor
+    func testRetryAfterClaudeFailedToStartSendsTheSavedFirstMessageAndAttachmentsOnce() async throws {
+        let image = try makeImage("shot.png")
+        let cli = try makeExecutable("claude", version: "2.1.291 (Claude Code)")
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("ClaudeStartupRetry")))
+        let sessions = InMemorySessionRepository()
+        func openModel(_ transport: FakeClaudeTransport) async -> AppModel {
+            let model = AppModel(
+                store: SessionStore(repository: sessions),
+                runtimeSelections: RuntimeSelectionStore(defaults: defaults, discoversRuntimes: false),
+                registry: HarnessRegistry { _, url in
+                    YHPProviderCompatibilityAdapter(
+                        adapter: ClaudeAdapter(executableURL: url, transportFactory: { _ in transport }),
+                        manifest: HarnessProtocolCompatibilityManifest.claude())
+                },
+                codexQueueRepository: UserDefaultsCodexQueueRepository(defaults: defaults),
+                preferences: defaults, transcriptRepository: UserDefaultsTranscriptRepository(defaults: defaults)
+            )
+            await model.restoreIndex()
+            return model
+        }
+
+        let failed = FakeClaudeTransport(initializeResponse: .null)
+        let first = await openModel(failed)
+        let attachments: [CodexUserInput] = [
+            .localImage(image, detail: .auto), .mention(name: "README.md", path: URL(filePath: "/repo/README.md"))
+        ]
+        let created = await first.createSession(
+            harness: .claudeCode, workspaceURL: image.deletingLastPathComponent(), runtimeExecutableURL: cli,
+            title: "First message", initialPrompt: "Fix the tests", initialAttachments: attachments)
+        XCTAssertNil(created)
+        let originalSends = await failed.sentValues
+        XCTAssertTrue(originalSends.isEmpty)
+        await first.shutdown()
+
+        let transport = FakeClaudeTransport()
+        let model = await openModel(transport)
+        addTeardownBlock { await model.shutdown() }
+        let task = try XCTUnwrap(model.store.sessions.first)
+        XCTAssertNil(task.providerSessionID)
+        let item = try XCTUnwrap(model.followUps.queue(for: task.id).first)
+        XCTAssertEqual(item.state, .failed)
+        XCTAssertEqual(item.draft.inputs, [.text("Fix the tests")] + attachments)
+        let text = "Fix the tests\n@/repo/README.md"
+        let message = TranscriptEntryContent.user(text: text, images: [.init(url: image.standardizedFileURL)])
+        func messages() -> [TranscriptEntryContent] {
+            (model.transcriptBySessionID[task.id] ?? []).compactMap { entry in
+                if case .user = entry.content { return entry.content }
+                return nil
+            }
+        }
+        XCTAssertEqual(messages(), [message])
+
+        model.retryQueued(item.id, for: task)
+        try await waitUntil { model.followUps.queue(for: task.id).isEmpty }
+        let sent = await transport.sentValues
+        XCTAssertEqual(sent.count, 1)
+        let blocks = try XCTUnwrap(sent.first?["message"]?["content"]?.arrayValue)
+        XCTAssertEqual(blocks.map { $0["type"]?.stringValue }, ["text", "image"])
+        XCTAssertEqual(blocks.first?["text"]?.stringValue, text)
+        XCTAssertEqual(blocks.last?["source"]?["data"]?.stringValue, try Data(contentsOf: image).base64EncodedString())
+        XCTAssertEqual(messages(), [message])
+        XCTAssertEqual(model.transcriptBySessionID[task.id]?.last?.content, message)
+    }
+
+    @MainActor
     func testAMessageAndAQueuedOneCarryTheirFilesFromTheAppToTheAgent() async throws {
         let sound = try makeImage("note.wav", bytes: [1, 2])
         let paper = try makeImage("paper.pdf", bytes: Array("%PDF".utf8))

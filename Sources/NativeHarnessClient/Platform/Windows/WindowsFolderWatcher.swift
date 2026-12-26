@@ -114,7 +114,10 @@ final class WindowsFolderWatcher: TokenUsageWatching, @unchecked Sendable {
         while true {
             let watched = folders.filter(\.isReading)
             let handles: [HANDLE?] = [stopEvent] + watched.map(\.event)
-            let wait = DWORD((max(0, min(sendsAt ?? checksAt, checksAt).timeIntervalSinceNow) * 1000).rounded(.up))
+            let now = Date()
+            checksAt = min(checksAt, now.addingTimeInterval(recheck))
+            sendsAt = sendsAt.map { min($0, now.addingTimeInterval(latency)) }
+            let wait = DWORD((max(0, min(sendsAt ?? checksAt, checksAt).timeIntervalSince(now)) * 1000).rounded(.up))
             let answer = handles.withUnsafeBufferPointer {
                 WaitForMultipleObjects(DWORD($0.count), $0.baseAddress, false, wait)
             }

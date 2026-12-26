@@ -42,6 +42,7 @@ struct AccountMacsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var chosen: RemoteAccountClient.Mac?
     @State private var linking: Task<Void, Never>?
+    @State private var isDeletingAccount = false
 
     var body: some View {
         NavigationStack {
@@ -69,6 +70,9 @@ struct AccountMacsView: View {
         .task { if model.account.macs == nil { await model.account.loadMacs() } }
         .onDisappear { stopLinking() }
         .interactiveDismissDisabled(isWaiting)
+        .sheet(isPresented: $isDeletingAccount) {
+            DeleteAccountView { dismiss() }
+        }
     }
 
     private var title: String {
@@ -119,6 +123,7 @@ struct AccountMacsView: View {
                             dismiss()
                         }
                     }
+                    Button("Delete Account…", role: .destructive) { isDeletingAccount = true }
                 }
                 .listRowBackground(YardletPalette.surfaceContainerLow)
             }
@@ -167,6 +172,70 @@ struct AccountMacsView: View {
         linking?.cancel()
         linking = nil
         model.clearAccountLink()
+    }
+}
+
+struct DeleteAccountView: View {
+    var onDeleted: () -> Void = {}
+    @Environment(PhoneModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var contentHeight: CGFloat = 0
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Delete your Yardlet account?")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(YardletPalette.onSurface)
+                    .accessibilityAddTraits(.isHeader)
+                Text("This permanently deletes your account, its sign-ins and its list of Macs from the Yardlet server. Macs already paired with this phone stay paired.")
+                    .foregroundStyle(YardletPalette.onSurfaceVariant)
+                if let error = model.account.deletionError {
+                    Text(error).foregroundStyle(YardletPalette.error)
+                }
+                VStack(spacing: 8) {
+                    Button(role: .destructive, action: delete) {
+                        HStack(spacing: 8) {
+                            if model.account.isDeleting {
+                                ProgressView()
+                                Text("Deleting Account…")
+                            } else {
+                                Text("Delete Account")
+                            }
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(CardButtonStyle(role: "destructive"))
+                    Button(role: .cancel) {
+                        dismiss()
+                    } label: {
+                        Text("Cancel").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(CardButtonStyle(role: "secondary"))
+                }
+                .disabled(model.account.isDeleting)
+                .padding(.top, 8)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 20)
+            .padding(.top, 28)
+            .padding(.bottom, 12)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .background(YardletPalette.background.ignoresSafeArea())
+        .presentationDetents(contentHeight > 0 ? [.height(contentHeight)] : [.medium])
+        .interactiveDismissDisabled(model.account.isDeleting)
+        .onAppear { model.account.deletionError = nil }
+    }
+
+    private func delete() {
+        Task {
+            guard await model.account.deleteAccount() else { return }
+            dismiss()
+            onDeleted()
+        }
     }
 }
 

@@ -55,7 +55,7 @@ extension ConversationToolImage {
 }
 
 extension ConversationTool {
-    var previewImages: [ConversationToolImage] { pictures.map(ConversationToolImage.init) }
+    var previewImages: [ConversationToolImage] { pictures(in: nil).map(ConversationToolImage.init) }
 }
 
 extension CodexMCPResultProjection {
@@ -63,7 +63,7 @@ extension CodexMCPResultProjection {
 }
 
 extension ConversationItem {
-    var toolPreviewImages: [ConversationToolImage] { toolPictures.map(ConversationToolImage.init) }
+    var toolPreviewImages: [ConversationToolImage] { toolPictures(in: nil).map(ConversationToolImage.init) }
 }
 
 struct ConversationToolImageThumbnails: View {

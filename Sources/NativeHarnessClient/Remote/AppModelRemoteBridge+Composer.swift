@@ -7,6 +7,9 @@ extension AppModelRemoteBridge {
         guard let session = session(taskID), let state = watchComposer(of: session.id) else {
             return .failure(RemoteError(.notFound))
         }
+        if let model, state.connectors?.contains(where: { $0.state == "pending" }) == true {
+            Task { await model.refreshMCPServers(for: session) }
+        }
         return .success(state)
     }
 
@@ -58,7 +61,7 @@ extension AppModelRemoteBridge {
     func composerAction(taskID: String, action: String, itemID: String?, value: String?) async -> Result<RemoteComposerState, RemoteError> {
         guard let model, let session = session(taskID) else { return .failure(RemoteError(.notFound)) }
         guard !model.isHeld(session, by: TaskBlocker.holdingOffActions) else {
-            return .failure(RemoteError(.busy, "The task is changing on the Mac", reason: .changing))
+            return .failure(RemoteError(.busy, "The task is changing on the \(HostWords.kind)", reason: .changing))
         }
         switch action {
         case "connector":

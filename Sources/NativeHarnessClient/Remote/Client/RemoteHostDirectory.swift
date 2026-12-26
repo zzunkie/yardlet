@@ -42,9 +42,9 @@ final class RemoteHostDirectory {
 
         var message: String {
             switch self {
-            case .notALink: L10n.string("This isn't a Yardlet connection link. Copy it again from Settings › Remote on the other Mac.")
-            case .linkSpent: L10n.string("This link was already used or has expired. Make a new one in Settings › Remote on the other Mac.")
-            case .keyUnavailable: L10n.string("Couldn’t access the connection key. Unlock your keychain and try again.")
+            case .notALink: HostWords.notAPairingLink
+            case .linkSpent: HostWords.pairingLinkSpent
+            case .keyUnavailable: HostWords.pairingKeyUnavailable
             case let .unreachable(name): L10n.format("Can't reach %@. Check that it's awake and that remote connections are on.", name)
             case let .refused(name): L10n.format("%@ didn't accept the connection.", name)
             }
@@ -83,7 +83,7 @@ final class RemoteHostDirectory {
         self.discovery = discovery
         hosts = store.all()
         if let cacheRoot {
-            RemoteHostCache.removeAll(in: cacheRoot, except: Set(hosts.map(\.id)))
+            if !store.isUnreadable { RemoteHostCache.removeAll(in: cacheRoot, except: Set(hosts.map(\.id))) }
             let hostIDs = hosts.map(\.id)
             Task { [weak self] in
                 let loaded = await RemoteSidebarCache.load(in: cacheRoot, hostIDs: hostIDs)
@@ -269,7 +269,10 @@ final class RemoteHostDirectory {
     }
 
     func persistNow() {
-        for model in models.values { model.files.savePanels() }
+        for model in models.values {
+            model.files.savePanels()
+            model.mailbox.putWritingAside()
+        }
     }
 
     func pair(link text: String) async throws -> RemoteSavedHost {
@@ -369,6 +372,7 @@ final class RemoteHostDirectory {
         }
         if let model = models.removeValue(forKey: hostID) {
             for task in model.tasks { onWithdrawTaskNotification?(hostID, task.id) }
+            model.mailbox.writing.stopSaving()
             model.stop()
         }
         openHostIDs.remove(hostID)

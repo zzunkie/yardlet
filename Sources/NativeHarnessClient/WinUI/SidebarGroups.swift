@@ -20,32 +20,38 @@ final class SidebarGroupingStore {
 
 @MainActor
 final class SidebarGroupingButton {
-    let view = Button()
+    let view = Border()
+    private let button = Button()
     var isAvailable = true {
         didSet {
             guard isAvailable != oldValue else { return }
-            view.isEnabled = isAvailable
-            view.opacity = isAvailable ? 1 : 0.5
+            button.isEnabled = isAvailable
+            button.opacity = isAvailable ? 1 : 0.5
+            let reason = isAvailable ? nil : L10n.string("Turn off the activity view to group tasks")
+            try? ToolTipService.setToolTip(view, reason)
+            try? AutomationProperties.setHelpText(button, reason ?? "")
         }
     }
 
     init() {
-        SidebarStyle.stylePlain(view)
-        view.width = 28
-        view.height = SidebarStyle.rowHeight
-        view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        view.horizontalContentAlignment = .center
-        view.content = SidebarStyle.glyph("\u{E71C}", size: 12, color: WindowsTheme.secondaryText)
+        view.background = SidebarStyle.clear
+        view.child = button
+        SidebarStyle.stylePlain(button)
+        button.width = 28
+        button.height = SidebarStyle.rowHeight
+        button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        button.horizontalContentAlignment = .center
+        button.content = SidebarStyle.glyph("\u{E71C}", size: 12, color: WindowsTheme.secondaryText)
         let menu = MenuFlyout()
         menu.opening.addHandler { sender, _ in
             guard let menu = sender as? MenuFlyout else { return }
             Self.fill(menu)
         }
         Self.fill(menu)
-        view.flyout = menu
+        button.flyout = menu
         let title = L10n.string("Group by")
-        try? AutomationProperties.setName(view, title)
-        try? ToolTipService.setToolTip(view, title)
+        try? AutomationProperties.setName(button, title)
+        try? ToolTipService.setToolTip(button, title)
     }
 
     private static func fill(_ menu: MenuFlyout) {
@@ -82,7 +88,7 @@ final class SidebarStateGroup {
     init(key: String) {
         self.key = key
         let words = Grid()
-        words.height = SidebarStyle.headerHeight
+        SidebarStyle.least(SidebarStyle.headerHeight, of: words)
         SidebarStyle.columns(words, [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star])
         words.children.append(name)
         caret.margin = Thickness(left: 4, top: 1, right: 0, bottom: 0)
@@ -95,6 +101,7 @@ final class SidebarStateGroup {
                                    right: SidebarStyle.rowTrailingPadding, bottom: 0)
         header.margin = Thickness(left: SidebarStyle.rowInset, top: 4, right: SidebarStyle.rowInset, bottom: 0)
         header.content = words
+        try? AutomationProperties.setHeadingLevel(header, .level2)
         header.click.addHandler { [weak self] _, _ in self?.onToggle() }
         header.pointerEntered.addHandler { [weak self] _, _ in self?.hover(true) }
         header.pointerExited.addHandler { [weak self] _, _ in self?.hover(false) }
@@ -104,7 +111,6 @@ final class SidebarStateGroup {
         more.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 0)
         more.click.addHandler { [weak self] _, _ in self?.onShowMore() }
         view.children.append(more)
-        view.padding = Thickness(left: 0, top: 0, right: 0, bottom: 8)
     }
 
     func show(title: String, isCollapsed: Bool, hiddenRowCount: Int) {
@@ -112,6 +118,7 @@ final class SidebarStateGroup {
         self.isCollapsed = isCollapsed
         SidebarStyle.showCaret(caret, isCollapsed: isCollapsed, isHovering: isHovering)
         list.view.visibility = isCollapsed ? .collapsed : .visible
+        view.padding = Thickness(left: 0, top: 0, right: 0, bottom: isCollapsed ? 0 : 8)
         more.visibility = hiddenRowCount > 0 ? .visible : .collapsed
         let state = L10n.string(isCollapsed ? "Collapsed" : "Expanded")
         try? AutomationProperties.setName(header, title)

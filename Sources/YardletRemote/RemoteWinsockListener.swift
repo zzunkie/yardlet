@@ -10,47 +10,85 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
     private let staticKey: RemoteKeyPair
     private let preferredPort: UInt16
     private let advertisement: Advertisement?
+    private let isLoopbackOnly: Bool
     private let lock = NSLock()
     private var serving: RemoteWinsockServing?
     private var registration: RemoteDNSServiceRegistration?
     private var state = State.stopped
+    private var isWanted = false
+    private var retry: DispatchWorkItem?
+    private var failures = 0
+    private var readyAt: Date?
+    private static let retries = DispatchQueue(label: "yardlet.remote.listener-retries")
     public var onStateChange: (@Sendable (State) -> Void)?
 
     public init(server: RemoteServer, staticKey: RemoteKeyPair, port: UInt16 = RemoteProtocol.securePort,
-                advertisement: Advertisement?) {
+                advertisement: Advertisement?, isLoopbackOnly: Bool = false) {
         self.server = server
         self.staticKey = staticKey
         preferredPort = port
         self.advertisement = advertisement
+        self.isLoopbackOnly = isLoopbackOnly
     }
 
     public func start() {
         lock.withLock {
-            guard serving == nil else { return }
+            guard !isWanted else { return }
+            isWanted = true
+            failures = 0
             update(.starting)
-            guard RemoteWinsock.isStarted else { return update(.failed("Winsock did not start")) }
-            var opened = RemoteWinsockServing.open(port: preferredPort)
-            if case .failure = opened, preferredPort != 0 { opened = RemoteWinsockServing.open(port: 0) }
-            switch opened {
-            case let .success(serving):
-                serving.start(server: server, staticKey: staticKey) { [weak self] message in self?.fail(serving, message) }
-                self.serving = serving
-                if let advertisement { registration = RemoteDNSServiceRegistration.register(advertisement, port: serving.port) }
-                update(.ready(port: serving.port))
-            case let .failure(failure):
-                update(.failed(failure.message))
-            }
+            open()
         }
     }
 
     public func stop() {
         let (serving, registration) = lock.withLock { () -> (RemoteWinsockServing?, RemoteDNSServiceRegistration?) in
+            isWanted = false
+            retry?.cancel()
+            retry = nil
             defer { self.serving = nil; self.registration = nil }
             return (self.serving, self.registration)
         }
         registration?.remove()
         serving?.stop()
         lock.withLock { update(.stopped) }
+    }
+
+    private func open() {
+        guard RemoteWinsock.isStarted else { return failed("Winsock did not start") }
+        var opened = RemoteWinsockServing.open(port: preferredPort, isLoopbackOnly: isLoopbackOnly)
+        if case .failure = opened, preferredPort != 0 {
+            opened = RemoteWinsockServing.open(port: 0, isLoopbackOnly: isLoopbackOnly)
+        }
+        switch opened {
+        case let .success(serving):
+            serving.start(server: server, staticKey: staticKey) { [weak self] message in self?.fail(serving, message) }
+            self.serving = serving
+            readyAt = Date()
+            if let advertisement { registration = RemoteDNSServiceRegistration.register(advertisement, port: serving.port) }
+            update(.ready(port: serving.port))
+        case let .failure(failure):
+            failed(failure.message)
+        }
+    }
+
+    private func failed(_ message: String) {
+        update(.failed(message))
+        if let readyAt, Date().timeIntervalSince(readyAt) >= RemoteRelayClient.stableAfter { failures = 0 }
+        readyAt = nil
+        failures += 1
+        let delay = RemoteRelayClient.retryDelay(afterFailures: failures)
+        RemoteLog.notice("Direct: \(message); listening again in \(RemoteLog.seconds(delay))")
+        let work = DispatchWorkItem { [weak self] in self?.tryAgain() }
+        retry = work
+        Self.retries.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func tryAgain() {
+        lock.withLock {
+            guard isWanted, serving == nil else { return }
+            open()
+        }
     }
 
     public var currentState: State {
@@ -61,10 +99,12 @@ public final class RemoteWinsockListener: RemoteDirectListening, @unchecked Send
         let registration = lock.withLock { () -> RemoteDNSServiceRegistration? in
             guard serving === failed else { return nil }
             defer { serving = nil; self.registration = nil }
-            update(.failed(message))
             return self.registration
         }
         registration?.remove()
+        lock.withLock {
+            if isWanted, serving == nil { self.failed(message) }
+        }
     }
 
     private func update(_ new: State) {
@@ -100,8 +140,8 @@ private final class RemoteWinsockServing: @unchecked Sendable {
         self.wakeAddress = wakeAddress
     }
 
-    static func open(port: UInt16) -> Result<RemoteWinsockServing, RemoteWinsockFailure> {
-        var listening = openSocket(AF_INET6, SOCK_STREAM, IPPROTO_TCP.rawValue)
+    static func open(port: UInt16, isLoopbackOnly: Bool) -> Result<RemoteWinsockServing, RemoteWinsockFailure> {
+        var listening = isLoopbackOnly ? INVALID_SOCKET : openSocket(AF_INET6, SOCK_STREAM, IPPROTO_TCP.rawValue)
         let dualStack = listening != INVALID_SOCKET
         if !dualStack { listening = openSocket(AF_INET, SOCK_STREAM, IPPROTO_TCP.rawValue) }
         guard listening != INVALID_SOCKET else { return .failure(RemoteWinsockFailure("socket")) }
@@ -124,6 +164,7 @@ private final class RemoteWinsockServing: @unchecked Sendable {
             var address = sockaddr_in()
             address.sin_family = ADDRESS_FAMILY(AF_INET)
             address.sin_port = port.bigEndian
+            if isLoopbackOnly { _ = inet_pton(AF_INET, "127.0.0.1", &address.sin_addr) }
             bound = withUnsafePointer(to: address) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(listening, $0, Int32(MemoryLayout<sockaddr_in>.size)) }
             }
@@ -204,6 +245,7 @@ private final class RemoteWinsockServing: @unchecked Sendable {
 
     private func serve(server: RemoteServer, staticKey: RemoteKeyPair, onFailure: @Sendable (String) -> Void) {
         var buffer = [UInt8](repeating: 0, count: 64 * 1024)
+        var failure: String?
         while !lock.withLock({ stopping }) {
             let now = Date()
             for channel in channels where channel.isOverdue(at: now) { channel.drop() }
@@ -219,11 +261,11 @@ private final class RemoteWinsockServing: @unchecked Sendable {
             }
             let timeout: Int32 = channels.contains { $0.isHandshaking || $0.isClosing } ? 1_000 : -1
             guard WSAPoll(&polled, ULONG(polled.count), timeout) != SOCKET_ERROR else {
-                onFailure(RemoteWinsockFailure("WSAPoll").message)
+                failure = RemoteWinsockFailure("WSAPoll").message
                 break
             }
             if polled[0].revents & SHORT(POLLERR | POLLNVAL) != 0 {
-                onFailure("The listening socket failed")
+                failure = "The listening socket failed"
                 break
             }
             if polled[1].revents != 0 {
@@ -246,6 +288,7 @@ private final class RemoteWinsockServing: @unchecked Sendable {
             closesocket(wake)
         }
         finished.signal()
+        if let failure { onFailure(failure) }
     }
 
     private func acceptWaiting() {
@@ -433,7 +476,7 @@ final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
     }
 }
 
-private final class RemoteDNSServiceRegistration: @unchecked Sendable {
+final class RemoteDNSServiceRegistration: @unchecked Sendable {
     private let lock = NSLock()
     private let request: UnsafeMutablePointer<DNS_SERVICE_REGISTER_REQUEST>
     private let instance: PDNS_SERVICE_INSTANCE

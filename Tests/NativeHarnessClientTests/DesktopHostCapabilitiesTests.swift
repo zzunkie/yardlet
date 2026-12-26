@@ -74,8 +74,6 @@ final class DesktopHostCapabilitiesTests: XCTestCase {
                 case .capabilityGated:
                     XCTAssertTrue(target.isRemote, "\(surface) on \(target): this computer offers everything")
                     XCTAssertNotNil(surface.isOffered(by: .local), "\(surface) is gated by no capability")
-                case .pendingWinUI:
-                    XCTAssertTrue(target.isWindows, "\(surface) on \(target): only the Windows app is pending")
                 }
                 if case let .parallelLegacy(files) = state {
                     XCTAssertFalse(files.isEmpty, "\(surface) on \(target) names no files")

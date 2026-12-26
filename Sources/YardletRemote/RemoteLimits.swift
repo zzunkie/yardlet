@@ -146,14 +146,15 @@ public final class RemoteAuditLog: @unchecked Sendable {
             encoder.outputFormatting = [.sortedKeys]
             guard var line = try? encoder.encode(entry) else { return }
             line.append(0x0A)
-            if !FileManager.default.fileExists(atPath: fileURL.path) {
+            if !KeptFile.exists(fileURL) {
                 try? RemotePrivateFile.write(Data(), to: fileURL)
             }
-            guard let handle = try? FileHandle(forWritingTo: fileURL) else { return }
-            defer { try? handle.close() }
+            guard let handle = try? KeptFile.patiently({ try FileHandle(forWritingTo: fileURL) }) else { return }
             _ = try? handle.seekToEnd()
             try? handle.write(contentsOf: line)
-            if let size = try? handle.offset(), size > max(UInt64(keptLines * 200), nextTrimCheck),
+            let size = try? handle.offset()
+            try? handle.close()
+            if let size, size > max(UInt64(keptLines * 200), nextTrimCheck),
                let data = try? Data(contentsOf: fileURL) {
                 let lines = data.split(separator: 0x0A, omittingEmptySubsequences: true)
                 if lines.count > keptLines + keptLines / 4 {

@@ -20,6 +20,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     }
 
     fileprivate enum Event {
+        case proxyDecided
         case requestSent
         case answered
         case received(count: Int, kind: UInt32)
@@ -39,15 +40,21 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private static let pieceSize = 64 * 1024
 
     private let url: URL
+    private let headers: [String: String]
     private let maximumMessageSize: Int
     private let timeout: TimeInterval
     private let queue = DispatchQueue(label: "yardlet.remote.websocket")
     private let callbacks = DispatchQueue(label: "yardlet.remote.websocket.callbacks")
     private let lock = NSLock()
     private var code = CloseCode.invalid
+    private var peerCode: Int?
     private var reason: Data?
+    private var chosenProtocol: String?
 
     private var phase = Phase.idle
+    private var goesDirect = false
+    private var isProxyDecided = false
+    private var proxyWantsSignIn = false
     private var connection: HINTERNET?
     private var request: HINTERNET?
     private var socket: HINTERNET?
@@ -65,12 +72,14 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private var messages: [Message] = []
     private var receivers: [@Sendable (Result<Message, Error>) -> Void] = []
 
-    static func connecting(to url: URL, maximumMessageSize: Int, timeout: TimeInterval = 60) -> RemoteClientWebSocket {
-        RemoteClientWebSocket(url: url, maximumMessageSize: maximumMessageSize, timeout: timeout)
+    static func connecting(to url: URL, headers: [String: String] = [:], maximumMessageSize: Int,
+                           timeout: TimeInterval = 60) -> RemoteClientWebSocket {
+        RemoteClientWebSocket(url: url, headers: headers, maximumMessageSize: maximumMessageSize, timeout: timeout)
     }
 
-    private init(url: URL, maximumMessageSize: Int, timeout: TimeInterval) {
+    private init(url: URL, headers: [String: String], maximumMessageSize: Int, timeout: TimeInterval) {
         self.url = url
+        self.headers = headers
         self.maximumMessageSize = maximumMessageSize
         self.timeout = timeout
     }
@@ -83,7 +92,9 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     }
 
     var closeCode: CloseCode { lock.withLock { code } }
+    var closeNumber: Int? { lock.withLock { peerCode ?? (code == .invalid ? nil : code.rawValue) } }
     var closeReason: Data? { lock.withLock { reason } }
+    var selectedProtocol: String? { lock.withLock { chosenProtocol } }
 
     func resume() {
         queue.async { [self] in
@@ -146,8 +157,10 @@ final class RemoteClientWebSocket: @unchecked Sendable {
     private func connect() {
         guard let http = WinHTTP.shared else { return finish("WinHTTP could not be opened") }
         guard let address = Address(url) else { return finish("Not a WebSocket address: \(url)") }
+        guard let head = Self.head(headers) else { return finish("A header of the request holds a line break") }
         phase = .connecting
-        connection = address.host.withCString(encodedAs: UTF16.self) { http.connect(http.session, $0, address.port, 0) }
+        let usesProxy = address.followsProxy && !goesDirect, session = usesProxy ? http.session : http.direct
+        connection = address.host.withCString(encodedAs: UTF16.self) { http.connect(session, $0, address.port, 0) }
         guard let connection else { return finish(http.describe(GetLastError())) }
         request = "GET".withCString(encodedAs: UTF16.self) { verb in
             address.target.withCString(encodedAs: UTF16.self) { target in
@@ -160,15 +173,42 @@ final class RemoteClientWebSocket: @unchecked Sendable {
             context.release()
             return finish(http.describe(GetLastError()))
         }
+        _ = http.setOption(request, WinHTTP.clientCertificate, nil, 0)
         guard http.set(request, WinHTTP.disableFeature, WinHTTP.cookiesRedirectsAndSignIn),
-              http.setTimeouts(request, 0, 0, 0, 0) != 0,
+              http.setTimeouts(request, 0, usesProxy ? Int32(min(timeout, 60) * 1_000 / 3) : 0, 0, 0) != 0,
               http.setOption(request, WinHTTP.upgradeToWebSocket, nil, 0) != 0,
-              http.sendRequest(request, nil, 0, nil, 0, 0, UInt(bitPattern: context.toOpaque())) != 0
-        else { return finish(http.describe(GetLastError())) }
+              head.withCString(encodedAs: UTF16.self, {
+                  http.sendRequest(request, head.isEmpty ? nil : $0, head.isEmpty ? 0 : .max, nil, 0, 0,
+                                   UInt(bitPattern: context.toOpaque()))
+              }) != 0
+        else { return failed(http.describe(GetLastError()), http) }
         queue.asyncAfter(deadline: .now() + timeout) { [weak self] in
             guard let self, self.phase == .connecting else { return }
-            self.finish("The server did not answer in time")
+            self.giveUp("The server did not answer in time")
         }
+        guard usesProxy else { return }
+        queue.asyncAfter(deadline: .now() + Self.detectionLimit(within: timeout)) { [weak self] in
+            guard let self, self.phase == .connecting, !self.goesDirect, !self.isProxyDecided else { return }
+            self.failed("The proxy was not found in time", http)
+        }
+    }
+
+    static func detectionLimit(within timeout: TimeInterval) -> TimeInterval { min(timeout / 3, 5) }
+
+    private func failed(_ description: String, _ http: WinHTTP) {
+        guard phase == .connecting, !goesDirect, Address(url)?.followsProxy == true else { return giveUp(description) }
+        goesDirect = true
+        for handle in [request, connection].compactMap({ $0 }) { _ = http.close(handle) }
+        (request, connection) = (nil, nil)
+        connect()
+    }
+
+    private func giveUp(_ description: String) {
+        finish(Self.ending(description, proxyWantsSignIn: proxyWantsSignIn))
+    }
+
+    static func ending(_ description: String, proxyWantsSignIn: Bool) -> String {
+        proxyWantsSignIn ? RemoteRelayClient.proxyWantsSignIn : description
     }
 
     fileprivate func post(_ event: Event, from handle: UInt) {
@@ -180,8 +220,10 @@ final class RemoteClientWebSocket: @unchecked Sendable {
 
     private func take(_ event: Event, _ http: WinHTTP) {
         switch event {
+        case .proxyDecided:
+            isProxyDecided = true
         case .requestSent:
-            if http.receiveResponse(request, nil) == 0 { finish(http.describe(GetLastError())) }
+            if http.receiveResponse(request, nil) == 0 { failed(http.describe(GetLastError()), http) }
         case .answered:
             open(http)
         case let .received(count, kind):
@@ -197,7 +239,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
             isCloseSent = true
             if hasPeerClosed { finish(nil) }
         case let .failed(error):
-            finish(http.describe(error))
+            failed(http.describe(error), http)
         }
     }
 
@@ -207,7 +249,13 @@ final class RemoteClientWebSocket: @unchecked Sendable {
         guard http.queryHeaders(request, WinHTTP.statusNumber, nil, &status, &size, nil) != 0 else {
             return finish(http.describe(GetLastError()))
         }
-        guard status == 101 else { return finish("The server answered \(status) rather than switching to a WebSocket") }
+        guard status == 101 else {
+            let answer = "The server answered \(status) rather than switching to a WebSocket"
+            if status == WinHTTP.proxyWantsSignIn { proxyWantsSignIn = true }
+            return status == WinHTTP.proxyWantsSignIn || http.isProxysAnswer(request) ? failed(answer, http) : finish(answer)
+        }
+        let selected = http.header("Sec-WebSocket-Protocol", of: request)
+        lock.withLock { chosenProtocol = selected }
         let context = Unmanaged.passRetained(self)
         socket = http.completeUpgrade(request, UInt(bitPattern: context.toOpaque()))
         guard socket != nil else {
@@ -253,6 +301,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
         let known = http.queryCloseStatus(socket, &status, &text, DWORD(text.count), &length) == 0
         if ending == nil {
             lock.withLock {
+                peerCode = known ? Int(status) : nil
                 code = known ? CloseCode(rawValue: Int(status)) ?? .noStatusReceived : .noStatusReceived
                 reason = known && length > 0 ? Data(text.prefix(Int(length))) : nil
             }
@@ -314,6 +363,12 @@ final class RemoteClientWebSocket: @unchecked Sendable {
         if !unsent.isEmpty { callbacks.async { for sent in unsent { sent(ended) } } }
     }
 
+    static func head(_ headers: [String: String]) -> String? {
+        let lines = headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)" }
+        guard !lines.contains(where: { $0.contains(where: \.isNewline) }) else { return nil }
+        return lines.joined(separator: "\r\n")
+    }
+
     struct Address: Equatable {
         var host: String
         var port: UInt16
@@ -322,7 +377,7 @@ final class RemoteClientWebSocket: @unchecked Sendable {
 
         init?(_ url: URL) {
             guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                  var host = components.percentEncodedHost, !host.isEmpty else { return nil }
+                  var host = components.encodedHost, !host.isEmpty else { return nil }
             switch components.scheme?.lowercased() {
             case "ws": isSecure = false
             case "wss": isSecure = true
@@ -335,6 +390,13 @@ final class RemoteClientWebSocket: @unchecked Sendable {
             let path = components.percentEncodedPath.isEmpty ? "/" : components.percentEncodedPath
             target = path + (components.percentEncodedQuery.map { "?" + $0 } ?? "")
         }
+
+        var followsProxy: Bool {
+            guard isSecure else { return false }
+            let name = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+            if RemoteAddressSelection.numbers(of: name) != nil { return RemoteAddressSelection.isPublic(name) }
+            return name.contains(".") && ![".local", ".localhost", ".ts.net"].contains(where: name.hasSuffix)
+        }
     }
 }
 
@@ -345,6 +407,7 @@ private let webSocketStatusChanged: WinHTTP.StatusChanged = { handle, context, s
     let retained = Unmanaged<RemoteClientWebSocket>.fromOpaque(pointer)
     if status == WinHTTP.handleClosing { return retained.release() }
     let event: RemoteClientWebSocket.Event? = switch status {
+    case WinHTTP.resolvingName, WinHTTP.connectingToServer, WinHTTP.sendingRequest: .proxyDecided
     case WinHTTP.sendRequestComplete: .requestSent
     case WinHTTP.headersAvailable: .answered
     case WinHTTP.writeComplete: .sent
@@ -365,6 +428,7 @@ struct WinHTTP: @unchecked Sendable {
     typealias OpenRequest = @convention(c) (HINTERNET?, UnsafePointer<UInt16>?, UnsafePointer<UInt16>?, UnsafePointer<UInt16>?,
                                             UnsafePointer<UInt16>?, UnsafeMutableRawPointer?, DWORD) -> HINTERNET?
     typealias SetOption = @convention(c) (HINTERNET?, DWORD, UnsafeMutableRawPointer?, DWORD) -> Int32
+    typealias QueryOption = @convention(c) (HINTERNET?, DWORD, UnsafeMutableRawPointer?, UnsafeMutablePointer<DWORD>?) -> Int32
     typealias SetTimeouts = @convention(c) (HINTERNET?, Int32, Int32, Int32, Int32) -> Int32
     typealias SendRequest = @convention(c) (HINTERNET?, UnsafePointer<UInt16>?, DWORD, UnsafeMutableRawPointer?, DWORD, DWORD, UInt) -> Int32
     typealias ReceiveResponse = @convention(c) (HINTERNET?, UnsafeMutableRawPointer?) -> Int32
@@ -380,14 +444,22 @@ struct WinHTTP: @unchecked Sendable {
     typealias Close = @convention(c) (HINTERNET?) -> Int32
 
     static let noProxy: DWORD = 1
+    static let systemProxy: DWORD = 4
     static let asynchronous: DWORD = 0x1000_0000
     static let secure: DWORD = 0x0080_0000
     static let contextValue: DWORD = 45
+    static let clientCertificate: DWORD = 47
     static let disableFeature: DWORD = 63
     static let cookiesRedirectsAndSignIn: DWORD = 0x7
+    static let proxysAnswer: DWORD = 104
     static let upgradeToWebSocket: DWORD = 114
     static let statusNumber: DWORD = 19 | 0x2000_0000
+    static let proxyWantsSignIn: DWORD = 407
+    static let namedHeader: DWORD = 65535
     static let everyNotification: DWORD = 0xFFFF_FFFF
+    static let resolvingName: DWORD = 0x0000_0001
+    static let connectingToServer: DWORD = 0x0000_0004
+    static let sendingRequest: DWORD = 0x0000_0010
     static let handleClosing: DWORD = 0x0000_0800
     static let headersAvailable: DWORD = 0x0002_0000
     static let readComplete: DWORD = 0x0008_0000
@@ -401,9 +473,11 @@ struct WinHTTP: @unchecked Sendable {
 
     let library: HMODULE
     let session: HINTERNET
+    let direct: HINTERNET
     let connect: Connect
     let openRequest: OpenRequest
     let setOption: SetOption
+    let queryOption: QueryOption
     let setTimeouts: SetTimeouts
     let sendRequest: SendRequest
     let receiveResponse: ReceiveResponse
@@ -428,6 +502,7 @@ struct WinHTTP: @unchecked Sendable {
               let connect = symbol("WinHttpConnect", as: Connect.self),
               let openRequest = symbol("WinHttpOpenRequest", as: OpenRequest.self),
               let setOption = symbol("WinHttpSetOption", as: SetOption.self),
+              let queryOption = symbol("WinHttpQueryOption", as: QueryOption.self),
               let setTimeouts = symbol("WinHttpSetTimeouts", as: SetTimeouts.self),
               let sendRequest = symbol("WinHttpSendRequest", as: SendRequest.self),
               let receiveResponse = symbol("WinHttpReceiveResponse", as: ReceiveResponse.self),
@@ -438,22 +513,38 @@ struct WinHTTP: @unchecked Sendable {
               let shutdown = symbol("WinHttpWebSocketShutdown", as: Shutdown.self),
               let queryCloseStatus = symbol("WinHttpWebSocketQueryCloseStatus", as: QueryCloseStatus.self),
               let close = symbol("WinHttpCloseHandle", as: Close.self),
-              let session = open(nil, noProxy, nil, nil, asynchronous)
+              let session = open(nil, systemProxy, nil, nil, asynchronous),
+              let direct = open(nil, noProxy, nil, nil, asynchronous)
         else { return nil }
-        guard setStatusCallback(session, webSocketStatusChanged, everyNotification, 0) != UnsafeMutableRawPointer(bitPattern: -1) else {
-            _ = close(session)
-            return nil
+        for session in [session, direct] {
+            guard setStatusCallback(session, webSocketStatusChanged, everyNotification, 0) != UnsafeMutableRawPointer(bitPattern: -1)
+            else { return nil }
         }
-        return WinHTTP(library: library, session: session, connect: connect, openRequest: openRequest, setOption: setOption,
-                       setTimeouts: setTimeouts, sendRequest: sendRequest, receiveResponse: receiveResponse,
-                       queryHeaders: queryHeaders, completeUpgrade: completeUpgrade, send: send, receive: receive,
-                       shutdown: shutdown, queryCloseStatus: queryCloseStatus, close: close)
+        return WinHTTP(library: library, session: session, direct: direct, connect: connect, openRequest: openRequest,
+                       setOption: setOption, queryOption: queryOption, setTimeouts: setTimeouts, sendRequest: sendRequest,
+                       receiveResponse: receiveResponse, queryHeaders: queryHeaders, completeUpgrade: completeUpgrade,
+                       send: send, receive: receive, shutdown: shutdown, queryCloseStatus: queryCloseStatus, close: close)
     }()
 
     func set<Value: BitwiseCopyable>(_ handle: HINTERNET, _ option: DWORD, _ value: Value) -> Bool {
         withUnsafePointer(to: value) {
             setOption(handle, option, UnsafeMutableRawPointer(mutating: $0), DWORD(MemoryLayout<Value>.size)) != 0
         }
+    }
+
+    func isProxysAnswer(_ request: HINTERNET?) -> Bool {
+        var answer: Int32 = 0
+        var size = DWORD(MemoryLayout<Int32>.size)
+        return queryOption(request, Self.proxysAnswer, &answer, &size) != 0 && answer != 0
+    }
+
+    func header(_ name: String, of request: HINTERNET?) -> String? {
+        var text = [UInt16](repeating: 0, count: 2_048)
+        var size = DWORD(text.count * MemoryLayout<UInt16>.size)
+        let found = name.withCString(encodedAs: UTF16.self) {
+            queryHeaders(request, Self.namedHeader, $0, &text, &size, nil) != 0
+        }
+        return found ? String(decoding: text.prefix(Int(size) / MemoryLayout<UInt16>.size), as: UTF16.self) : nil
     }
 
     func describe(_ error: DWORD) -> String {

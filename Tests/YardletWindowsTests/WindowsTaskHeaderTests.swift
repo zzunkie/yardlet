@@ -16,6 +16,35 @@ final class WindowsTaskHeaderTests: XCTestCase {
         XCTAssertEqual(HeaderServers.Extent.fitting(0), .none)
     }
 
+    func testEachHeaderButtonSaysWhatPressingItDoes() {
+        typealias Kind = HeaderPanelButtons.Kind
+        XCTAssertEqual(Kind.allCases, [.find, .rail, .terminal, .sidePanel])
+        XCTAssertEqual(Kind.allCases.map { $0.title(isOn: false) },
+                       ["Find in chat", "Show session rail", "Show terminal", "Show side panel"].map { L10n.string($0) })
+        XCTAssertEqual(Kind.allCases.map { $0.title(isOn: true) },
+                       ["Close find", "Hide session rail", "Hide terminal", "Hide side panel"].map { L10n.string($0) })
+        XCTAssertEqual(Kind.terminal.name(isOn: true), L10n.string("Terminal"))
+        XCTAssertEqual(Kind.find.shortcut(isOn: false), .conversationFind)
+        XCTAssertNil(Kind.find.shortcut(isOn: true))
+        XCTAssertEqual(Kind.sidePanel.shortcut(isOn: true), .toggleSidePanel)
+    }
+
+    func testTheFindButtonOpensAndClosesTheSameFind() {
+        let door = ConversationFindDoor()
+        var presses: [String] = []
+        door.open = { presses.append("open") }
+        door.close = { presses.append("close") }
+        var changes = 0
+        door.onChange = { changes += 1 }
+        door.toggle()
+        door.show(isOpen: true)
+        door.show(isOpen: true)
+        door.toggle()
+        door.show(isOpen: false)
+        XCTAssertEqual(presses, ["open", "close"])
+        XCTAssertEqual(changes, 2)
+    }
+
     func testAServerIsNamedByItsAddressAndProcess() {
         XCTAssertEqual(TaskServerWords.line(site), "localhost:5173 · node.exe")
         XCTAssertEqual(TaskServerWords.line(api), "localhost:8080")

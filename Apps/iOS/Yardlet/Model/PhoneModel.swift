@@ -226,11 +226,7 @@ final class PhoneModel {
                 self.session = nil
             }
             var host = previous ?? RemoteSavedHost(name: mac.name, hostKey: hostKey, direct: [])
-            if let name = reply.server?.name, !name.isEmpty { host.name = name }
-            host.relayURL = relay.absoluteString
-            host.room = mac.room
-            host.alternateRelayURL = nil
-            host.deviceID = reply.deviceId
+            host.updateLinked(from: reply, relay: relay, room: mac.room)
             keys.save(key, hostID: host.id)
             if previous != nil { PushKeys.delete(hostID: host.id) }
             store.save(host)

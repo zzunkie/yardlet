@@ -257,7 +257,7 @@ struct RemoteHostSidebarSection: View {
                 for: host, collapsed: HostDisclosure.collapsed(.remote(hostID), in: context.disclosure))
             HostSidebarHeader(
                 section: section,
-                subtitle: subtitle(section),
+                subtitle: section.connectionNote,
                 onToggle: { toggle(section) },
                 onNewTask: section.offersNewTask ? { context.actions.newTask(section.host) } : nil,
                 menu: AnyView(menu(section)))
@@ -280,14 +280,6 @@ struct RemoteHostSidebarSection: View {
     }
 
     private var isSearching: Bool { !searchText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
-
-    private func subtitle(_ section: MultiHostSidebarProjection.Section) -> String? {
-        switch section.connection {
-        case .connected: nil
-        case .reconnecting: L10n.string("Reconnecting…")
-        case .offline: section.autoConnect ? L10n.string("Offline") : L10n.string("Offline · Auto-connect off")
-        }
-    }
 
     private func toggle(_ section: MultiHostSidebarProjection.Section) {
         withAnimation(ParityMotion.easeInOut(reduceMotion: reduceMotion)) {

@@ -2,44 +2,13 @@ import AppKit
 import Foundation
 import Observation
 
-enum YardletUpdateWaitPolicy {
-    static let quietPeriod: TimeInterval = 5
-    static let checkInterval: Duration = .seconds(1)
-
-    enum Step: Equatable {
-        case wait(quietSince: Date?)
-        case install
-    }
-
-    static func step(activeTasks: Int, quietSince: Date?, now: Date,
-                     quietPeriod: TimeInterval = quietPeriod) -> Step {
-        guard activeTasks == 0 else { return .wait(quietSince: nil) }
-        let since = quietSince ?? now
-        return now.timeIntervalSince(since) >= quietPeriod ? .install : .wait(quietSince: since)
-    }
-
+extension YardletUpdateWaitPolicy {
     static func isStillChosen(_ chosen: YardletUpdater.Candidate, staged: YardletUpdater.Candidate?) -> Bool {
         staged?.executableDigest == chosen.executableDigest
     }
 }
 
-enum YardletUpdateOffer: Equatable {
-    case waitForTasks
-    case installNow
-    case cancel
-
-    static func choices(hasRunningTasks: Bool) -> [Self] {
-        hasRunningTasks ? [.waitForTasks, .installNow, .cancel] : [.installNow, .cancel]
-    }
-
-    var title: String {
-        switch self {
-        case .waitForTasks: L10n.string("Restart When Tasks Finish")
-        case .installNow: L10n.string("Install and Restart")
-        case .cancel: L10n.string("Cancel")
-        }
-    }
-
+extension YardletUpdateOffer {
     @MainActor
     static func alert(build: String, date: String, hasRunningTasks: Bool, makerIsUnknown: Bool = false) -> NSAlert {
         let alert = NSAlert()
@@ -51,7 +20,7 @@ enum YardletUpdateOffer: Equatable {
             message += "\n\n" + L10n.string("This Yardlet has no developer's signature, so Yardlet cannot tell who made the staged build. Install it only if you built it.")
         }
         if hasRunningTasks {
-            message += "\n\n" + L10n.string("Tasks are still running. Yardlet can wait until they finish, then install and restart on its own.")
+            message += "\n\n" + canWait
         }
         alert.informativeText = message
         for choice in choices(hasRunningTasks: hasRunningTasks) { alert.addButton(withTitle: choice.title) }
@@ -61,10 +30,8 @@ enum YardletUpdateOffer: Equatable {
     @MainActor
     static func sparkleAlert(version: String?, active: [SessionRecord], continuing: Set<UUID>) -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = version.map { L10n.format("Install Yardlet %@?", $0) }
-            ?? L10n.string("Install the Yardlet update?")
-        alert.informativeText = L10n.string("Tasks are still running. Yardlet can wait until they finish, then install and restart on its own.")
-            + "\n\n" + QuitConfirmation(active: active, continuing: continuing).message
+        alert.messageText = question(version: version)
+        alert.informativeText = explanation(active: active, continuing: continuing)
         for choice in choices(hasRunningTasks: true) { alert.addButton(withTitle: choice.title) }
         return alert
     }

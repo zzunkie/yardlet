@@ -315,6 +315,14 @@ final class ProjectStore {
         return didChange
     }
 
+    @discardableResult
+    func replaceRoot(_ old: URL, with new: URL, in id: UUID) -> Bool {
+        guard project(containingRoot: new) == nil else { return false }
+        var didChange = false
+        update(id) { didChange = $0.replaceRoot(old, with: new) }
+        return didChange
+    }
+
     func togglePinned(_ id: UUID) {
         update(id) { $0.isPinned.toggle() }
     }
@@ -329,6 +337,10 @@ final class ProjectStore {
 
     func setAside(_ id: UUID, through latestActivity: Date) {
         update(id) { $0.setAsideThrough = latestActivity }
+    }
+
+    func persistChanges() {
+        if pendingSave != nil { persistNow() }
     }
 
     func persistNow() {

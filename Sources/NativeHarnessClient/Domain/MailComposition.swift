@@ -1,9 +1,9 @@
 import Foundation
 
-struct MailComposition: Equatable, Sendable {
+struct MailComposition: Codable, Equatable, Sendable {
     enum Kind: String, Codable, Hashable, Sendable { case new, reply, replyAll, forward }
 
-    let id = UUID()
+    private(set) var id = UUID()
 
     var accountID: UUID
     var kind: Kind
@@ -98,7 +98,7 @@ struct MailComposition: Equatable, Sendable {
     }
 
     static func recipients(_ field: String) -> [String] {
-        MailAddressList.parse(field).map { address in
+        MailAddressList.parse(MailAddressList.joined(field)).map { address in
             guard let name = address.name, !name.contains(where: { ",;<>@\"".contains($0) }) else { return address.address }
             return "\(name) <\(address.address)>"
         }

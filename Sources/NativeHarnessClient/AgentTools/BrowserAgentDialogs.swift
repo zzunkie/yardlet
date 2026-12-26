@@ -24,6 +24,9 @@ enum BrowserAgentWorkspaceFile {
             throw BrowserAgentToolError("This task has no project folder, so no file can be uploaded.", outsideFolders(retry: .no))
         }
         let requested = PathRules.current.url(for: path, in: primary)
+        guard WorkspaceFileLocation.isHere(requested, from: roots) else {
+            throw BrowserAgentToolError("\(path) is outside this task's project folders.", outsideFolders(retry: .withChanges))
+        }
         let standardized = requested.standardizedFileURL
         let resolved = mode == .save
             ? standardized.deletingLastPathComponent().resolvingSymlinksInPath()
@@ -111,15 +114,14 @@ enum BrowserAgentWorkspaceFile {
     static func checkFolder(_ path: String, roots: [URL]) throws {
         let canonicalRoots = roots.compactMap { canonicalPath($0.path(percentEncoded: false)) }.map { URL(filePath: $0) }
         let folder = URL(filePath: path, directoryHint: .isDirectory)
-        guard let entries = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isSymbolicLinkKey]) else {
+        guard let walk = FolderWalk(folder, reading: [.isSymbolicLinkKey]) else {
             throw BrowserAgentToolError("\(path) could not be read.")
         }
-        for case let entry as URL in entries {
-            guard (try? entry.resourceValues(forKeys: [.isSymbolicLinkKey]))?.isSymbolicLink == true,
-                  let target = canonicalPath(entry.path(percentEncoded: false)),
+        while let entry = walk.next() {
+            guard entry.isLink, let target = canonicalPath(entry.url.path(percentEncoded: false)),
                   !canonicalRoots.contains(where: { contains($0, URL(filePath: target)) }) else { continue }
             throw BrowserAgentToolError("\(path) holds a link that leads outside this task's project folders "
-                + "(\(entry.lastPathComponent)), which an upload of the folder would follow. Remove the link, or "
+                + "(\(entry.url.lastPathComponent)), which an upload of the folder would follow. Remove the link, or "
                 + "upload the folder's files themselves.", outsideFolders(retry: .withChanges))
         }
     }
@@ -128,16 +130,19 @@ enum BrowserAgentWorkspaceFile {
         CanonicalPath.resolve(path)
     }
 
-    static func realPath(ofFileAddress address: String) -> String? {
+    static func realPath(ofFileAddress address: String, lookingIn folders: [URL] = []) -> String? {
         let value = address.trimmingCharacters(in: .whitespacesAndNewlines).filter { !"\t\n\r".contains($0) }
         guard BrowserURLPolicy.scheme(of: value) == "file" else { return nil }
         var rest = Substring(value.dropFirst("file:".count).replacingOccurrences(of: "\\", with: "/"))
+        var host = ""
         if rest.hasPrefix("//") {
             rest = rest.dropFirst(2)
-            rest = rest[(rest.firstIndex(of: "/") ?? rest.endIndex)...]
+            host = String(rest.prefix { $0 != "/" })
+            rest = rest.dropFirst(host.count)
         }
         let encoded = String(rest.prefix { $0 != "?" && $0 != "#" })
-        let path = encoded.removingPercentEncoding ?? encoded
+        let path = named(encoded.removingPercentEncoding ?? encoded, on: host.removingPercentEncoding ?? host)
+        guard WorkspaceFileLocation.names(aFileHere: path, from: folders) else { return path }
         let url = URL(filePath: path.hasPrefix("/") ? path : "/" + path).standardizedFileURL
         var existing = url, missing: [String] = []
         while !FileManager.default.fileExists(atPath: existing.path(percentEncoded: false)), existing.pathComponents.count > 1 {
@@ -145,6 +150,12 @@ enum BrowserAgentWorkspaceFile {
             existing.deleteLastPathComponent()
         }
         return missing.reduce(existing.resolvingSymlinksInPath()) { $0.appending(path: $1) }.path(percentEncoded: false)
+    }
+
+    private static func named(_ path: String, on host: String) -> String {
+        guard PathRules.current.isWindows, !host.isEmpty, host.lowercased() != "localhost" else { return path }
+        let isDrive = host.count == 2 && (host.hasSuffix(":") || host.hasSuffix("|"))
+        return (isDrive ? "/" : "//") + host.replacingOccurrences(of: "|", with: ":") + path
     }
 
     static func isInside(_ path: String, roots: [URL]) -> Bool {

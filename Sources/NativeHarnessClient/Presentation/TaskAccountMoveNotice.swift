@@ -33,6 +33,18 @@ extension AppModel {
 }
 
 extension RemoteTaskNotices {
+    @MainActor
+    var providerNotices: TaskProviderNotices {
+        var result = TaskProviderNotices(resumedAfterRestart: resumedAfterRestart == true, reconnecting: reconnecting == true)
+        if let warning {
+            result.limitWarning = HarnessRateLimit(
+                status: .warning, window: warning.window.flatMap(HarnessRateLimit.Window.init(rawValue:)), model: warning.model,
+                resetsAt: warningReset.map { Date(timeIntervalSince1970: Double($0) / 1000) },
+                usedFraction: warning.usedFraction, isUsingOverage: warning.overage == true)
+        }
+        return result
+    }
+
     func accountMoveNotice(cancel: @escaping @MainActor () -> Void) -> TaskAccountMoveNotice? {
         accountName.map {
             TaskAccountMoveNotice(accountName: $0, waitsFor: accountMoveInTurn != false ? .turn : .backgroundWork,

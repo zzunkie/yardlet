@@ -26,7 +26,7 @@ enum AccountCommandRunner {
         await LoginShellPath.ready()
         return try await Task.detached(priority: .utility) {
             let process = Process()
-            let pipe = Pipe()
+            let pipe = Pipe.childOutput()
             process.executableURL = executableURL
             process.arguments = arguments
             process.standardOutput = pipe
@@ -42,11 +42,11 @@ enum AccountCommandRunner {
 
             let timeoutTask = Task {
                 do { try await Task.sleep(for: timeout) } catch { return false }
-                guard process.isRunning else { return false }
+                guard !exit.hasEnded else { return false }
                 NativeProcessTree.terminate(process: process)
                 return true
             }
-            let data = pipe.fileHandleForReading.readDataToEndOfFile()
+            let data = await PipeOutput(reading: pipe.fileHandleForReading, until: exit).whole()
             let ended = await exit.wait(timeout: timeout)
             timeoutTask.cancel()
             if await timeoutTask.value || !ended {
@@ -54,7 +54,7 @@ enum AccountCommandRunner {
                 throw AccountCommandError.timedOut
             }
             return AccountCommandResult(
-                exitCode: process.terminationStatus,
+                exitCode: exit.status,
                 output: String(decoding: data, as: UTF8.self)
             )
         }.value

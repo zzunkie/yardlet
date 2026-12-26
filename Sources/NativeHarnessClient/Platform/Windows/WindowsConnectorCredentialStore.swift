@@ -14,22 +14,19 @@ struct WindowsConnectorCredentialStore: ConnectorCredentialStoring {
     private func file(_ id: Foundation.UUID) -> URL { directory.appending(path: id.uuidString) }
 
     func load(_ id: Foundation.UUID) throws -> ConnectorCredential? {
-        let url = file(id)
-        guard FileManager.default.fileExists(atPath: url.nativePath) else { return nil }
-        let sealed = try Data(contentsOf: url)
+        guard let sealed = try StateFile.data(file(id)) else { return nil }
         return try JSONDecoder().decode(ConnectorCredential.self, from: WindowsDataProtection.unprotect(sealed))
     }
 
     func save(_ credential: ConnectorCredential, for id: Foundation.UUID) throws {
         let sealed = try WindowsDataProtection.protect(JSONEncoder().encode(credential))
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        try sealed.write(to: file(id), options: .atomic)
+        StateFile.settle(file(id))
+        try StateFile.write(sealed, to: file(id))
     }
 
     func delete(_ id: Foundation.UUID) throws {
-        let url = file(id)
-        guard FileManager.default.fileExists(atPath: url.nativePath) else { return }
-        try FileManager.default.removeItem(at: url)
+        StateFile.settle(file(id))
+        try StateFile.remove(file(id))
     }
 }
 

@@ -379,10 +379,6 @@ extension EnvironmentValues {
     }
 }
 
-extension PersonalAgentUnread {
-    var accessibilityName: String { L10n.string(self == .request ? "Needs your input" : "Unread") }
-}
-
 struct PersonalAgentUnreadMark: View {
     let watch: PersonalAgentWatch
     var agent: PersonalAgentIdentity?
@@ -475,7 +471,7 @@ struct PersonalAgentConversationView: View {
                         ProgressView().controlSize(.small).frame(maxWidth: .infinity).padding(.vertical, 30)
                     }
                     let messages = conversation.visibleMessages
-                    let days = PersonalAgentDayDivider.days(in: messages)
+                    let days = MessageTimeText.newDays(in: messages.map(\.createdAt))
                     ForEach(Array(messages.enumerated()), id: \.element.id) { index, message in
                         let previous = index == 0 ? nil : messages[index - 1]
                         let day = days[index]
@@ -509,8 +505,8 @@ struct PersonalAgentConversationView: View {
             } else if isLoadingAttachment {
                 ProgressView().controlSize(.small).padding(.bottom, 4)
             }
-            if conversation.optionReply.storageFailed || conversation.optionReply.pending != nil && !showsWaitingQuestion {
-                PersonalAgentOptionAnswerStatus(reply: conversation.optionReply, showsQuestion: showsWaitingQuestion,
+            if conversation.showsOptionStatus {
+                PersonalAgentOptionAnswerStatus(reply: conversation.optionReply, showsQuestion: conversation.showsWaitingQuestion,
                                                 actions: requestActions)
                     .conversationColumn().padding(.top, 6)
             }
@@ -672,7 +668,7 @@ struct PersonalAgentConversationView: View {
         HStack(alignment: .top, spacing: 10) {
             Group {
                 if startsRun {
-                    PersonalAgentAvatarView(name: author(message.author),
+                    PersonalAgentAvatarView(name: agent.name(of: message.author),
                                             data: message.author == .agent ? avatar : nil,
                                             sheet: message.author == .agent ? sheet : nil, plays: false,
                                             size: PersonalAgentBubble.avatarSize)
@@ -683,7 +679,7 @@ struct PersonalAgentConversationView: View {
             .frame(width: PersonalAgentBubble.avatarSize, height: PersonalAgentBubble.avatarSize)
             VStack(alignment: .leading, spacing: 4) {
                 if startsRun {
-                    Text(author(message.author))
+                    Text(agent.name(of: message.author))
                         .font(.parity(.caption, weight: .semibold, scale: scale))
                         .foregroundStyle(.secondary)
                         .padding(.leading, 2)
@@ -726,13 +722,6 @@ struct PersonalAgentConversationView: View {
         .accessibilityElement(children: .contain)
     }
 
-    private var showsWaitingQuestion: Bool {
-        let id = conversation.optionReply.pending?.replyToMessageID
-        return conversation.visibleMessages.contains {
-            $0.id == id && !$0.isDeleted && $0.author == .agent && DotsOptionPicker(metadata: $0.metadata) != nil
-        }
-    }
-
     @ViewBuilder
     private func requests(in message: PersonalAgentMessage) -> some View {
         if !message.isDeleted, message.author == .agent {
@@ -741,25 +730,15 @@ struct PersonalAgentConversationView: View {
                                          openWeb: agent.capabilities.contains(.originalApp)
                                              ? DotsLinks.web(for: agent).map { page in { openWeb(page) } } : nil)
             }
-            if let option = optionState(of: message) {
+            if let option = conversation.optionState(of: message) {
                 PersonalAgentOptionQuestion(messageID: message.id, picker: option.picker, chosen: option.chosen,
                     isAnswered: option.isAnswered, reply: conversation.optionReply, actions: requestActions)
             }
         }
     }
 
-    private func optionState(of message: PersonalAgentMessage)
-        -> (picker: DotsOptionPicker, chosen: Int?, isAnswered: Bool)? {
-        guard let picker = DotsOptionPicker(metadata: message.metadata) else { return nil }
-        let replies = conversation.visibleMessages.filter {
-            !$0.isDeleted && $0.replyToMessageID == message.id && DotsOptionPicker.selection($0.metadata) != nil
-        } + conversation.replies.optionAnswers(to: message.id)
-        let chosen = picker.selected.flatMap { $0 >= 0 ? $0 : nil } ?? replies.last.flatMap { DotsOptionPicker.selection($0.metadata) }
-        return (picker, chosen, picker.selected != nil || !replies.isEmpty)
-    }
-
     private func replyRowInputs(_ message: PersonalAgentMessage, startsRun: Bool) -> PersonalAgentReplyRowInputs {
-        let option = message.isDeleted || message.author != .agent ? nil : optionState(of: message)
+        let option = message.isDeleted || message.author != .agent ? nil : conversation.optionState(of: message)
         return .init(message: message, startsRun: startsRun,
                      request: conversation.requests[message.id].map(ObjectIdentifier.init),
                      optionChosen: option?.chosen, optionAnswered: option?.isAnswered ?? false)
@@ -800,14 +779,6 @@ struct PersonalAgentConversationView: View {
         }
     }
 
-    private func author(_ value: PersonalAgentMessage.Author) -> String {
-        switch value {
-        case .person: L10n.string("You")
-        case .agent: agent.name
-        case let .other(name): name
-        case .unknown: L10n.string("Unknown sender")
-        }
-    }
 }
 
 struct PersonalAgentDetailsPanel: View {
@@ -956,7 +927,7 @@ struct PersonalAgentDetailsPanel: View {
                     .buttonStyle(.plain).parityPointer()
                     .help(item.preview ?? item.title)
                     .accessibilityLabel(item.title)
-                    .accessibilityValue(Self.statusText(item))
+                    .accessibilityValue(PersonalAgentDetailWords.status(item) ?? "")
                     .accessibilityAddTraits(item.id == openedActivityID ? .isSelected : [])
                 }
                 if details?.activityCursor != nil {
@@ -1014,8 +985,7 @@ struct PersonalAgentDetailsPanel: View {
         .buttonStyle(.plain).parityPointer()
         .help(thread.preview ?? thread.displayTitle)
         .accessibilityLabel(thread.displayTitle)
-        .accessibilityValue([place?.text, Self.statusText(activity)].compactMap { $0?.isEmpty == false ? $0 : nil }
-            .joined(separator: ", "))
+        .accessibilityValue([place?.text, PersonalAgentDetailWords.status(activity)].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(opened ? .isSelected : [])
     }
 
@@ -1033,31 +1003,19 @@ struct PersonalAgentDetailsPanel: View {
 
     private func heartbeatRow(_ item: PersonalAgentSchedule) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            SessionRailRow(systemName: "heart", title: item.title ?? L10n.string("Heartbeat")) {
-                Text(item.isEnabled == false ? L10n.string("Paused") : Self.every(item.interval))
-                    .font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary)
-            }
-            scheduleNote(L10n.string("Heartbeat · checks in this conversation when it's idle"), systemName: nil)
+            SessionRailRow(systemName: "heart", title: PersonalAgentDetailWords.title(item)) { timing(item) }
+            if let note = PersonalAgentDetailWords.note(item) { scheduleNote(note, systemName: nil) }
         }
         .accessibilityElement(children: .combine)
     }
 
     private func scheduleRow(_ item: PersonalAgentSchedule) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            SessionRailRow(systemName: "clock", title: item.title ?? L10n.string("Scheduled task")) {
-                if item.isEnabled == false {
-                    Text(L10n.string("Off")).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary)
-                } else if let timing = item.timing {
-                    Text(timing).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary).lineLimit(1)
-                }
-            }
-            if let model = item.model {
-                scheduleNote(L10n.format("Runs on its own with %@", model), systemName: "pin")
-            }
-            if let reason = item.blockedReason {
+            SessionRailRow(systemName: "clock", title: PersonalAgentDetailWords.title(item)) { timing(item) }
+            if let note = PersonalAgentDetailWords.note(item) { scheduleNote(note, systemName: "pin") }
+            if let problem = PersonalAgentDetailWords.problem(item) {
                 Label {
-                    Text(reason.isEmpty ? L10n.string("Setup needed. It won't run until its setup is fixed.")
-                         : L10n.format("Setup needed: %@", reason))
+                    Text(problem)
                         .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                 } icon: { Image(systemName: "exclamationmark.triangle.fill") }
                     .font(.yardlet(.caption, scale: interfaceScale))
@@ -1066,6 +1024,13 @@ struct PersonalAgentDetailsPanel: View {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func timing(_ item: PersonalAgentSchedule) -> some View {
+        if let timing = PersonalAgentDetailWords.timing(item) {
+            Text(timing).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.tertiary).lineLimit(1)
+        }
     }
 
     private func scheduleNote(_ text: String, systemName: String?) -> some View {
@@ -1078,13 +1043,6 @@ struct PersonalAgentDetailsPanel: View {
         .padding(.leading, 24 * interfaceScale)
     }
 
-    static func every(_ interval: TimeInterval?) -> String {
-        guard let interval, interval.isFinite, interval > 0 else { return L10n.string("On") }
-        let minutes = Int((interval / 60).rounded())
-        if minutes >= 60, minutes % 60 == 0 { return L10n.format("Every %lld h", Int64(minutes / 60)) }
-        return L10n.format("Every %lld min", Int64(max(1, minutes)))
-    }
-
     private var computers: some View {
         state(details?.computers, empty: L10n.string("No computers"), isEmpty: \.isEmpty) { items in
             VStack(alignment: .leading, spacing: 4) {
@@ -1094,7 +1052,7 @@ struct PersonalAgentDetailsPanel: View {
                             .foregroundStyle(.secondary).frame(width: 16).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(computer.name).lineLimit(1).truncationMode(.middle)
-                            if let status = Self.statusText(computer) {
+                            if let status = PersonalAgentDetailWords.status(computer) {
                                 Text(status).font(.yardlet(.caption, scale: interfaceScale)).foregroundStyle(.secondary).lineLimit(1)
                             }
                         }
@@ -1113,25 +1071,6 @@ struct PersonalAgentDetailsPanel: View {
         case (_, .failed): "xmark.circle"
         case (_, .interrupted): "pause.circle"
         default: "circle"
-        }
-    }
-
-    static func statusText(_ item: PersonalAgentActivity) -> String {
-        switch (item.status, item.outcome) {
-        case (.running, _): L10n.string("Running")
-        case (_, .succeeded): L10n.string("Completed")
-        case (_, .failed): L10n.string("Failed")
-        case (_, .interrupted): L10n.string("Interrupted")
-        default: ""
-        }
-    }
-
-    static func statusText(_ computer: PersonalAgentComputer) -> String? {
-        switch computer.availability {
-        case .connected: L10n.string("Connected")
-        case .disconnected: L10n.string("Not connected")
-        case .offline: L10n.string("Offline")
-        case .unknown: computer.isAttached ? L10n.string("Allowed for this dot") : nil
         }
     }
 }
@@ -1326,18 +1265,11 @@ private struct PersonalAgentFileChip: View {
                 .background(ParityTheme.subtleFill, in: Capsule())
             }
         }
-        .help(status.map { file.shownName + " · " + $0 } ?? file.shownName)
+        .help(file.stateName.map { file.shownName + " · " + $0 } ?? file.shownName)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(status.map { file.shownName + ", " + $0 } ?? file.shownName)
+        .accessibilityLabel(file.stateName.map { file.shownName + ", " + $0 } ?? file.shownName)
     }
 
-    private var status: String? {
-        switch file.state {
-        case .queued, .uploading: L10n.string("Uploading")
-        case .uploaded: nil
-        case let .failed(failure): failure == .uploadInterrupted ? L10n.string("Not uploaded") : L10n.string("Upload failed")
-        }
-    }
 }
 
 enum PersonalAgentBubble {
@@ -1376,7 +1308,7 @@ struct PersonalAgentBubbleTime: View {
 
     var body: some View {
         ZStack(alignment: alignsTrailing ? .bottomTrailing : .bottomLeading) {
-            Text(ConversationMessageTime.text(for: date))
+            Text(MessageTimeText.time(date))
                 .font(.yardlet(.caption, scale: scale))
                 .monospacedDigit()
                 .lineLimit(1)

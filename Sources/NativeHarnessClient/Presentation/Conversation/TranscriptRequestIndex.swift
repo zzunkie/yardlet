@@ -22,9 +22,9 @@ struct TranscriptRequestIndex {
         var came: [TranscriptTurn] = []
         var next = turns.startIndex
         for turn in newTurns {
-            if next < turns.endIndex, turns[next] === turn {
+            if next < turns.endIndex, turns[next].sharesRequestIndex(with: turn) {
                 next += 1
-            } else if next + 1 < turns.endIndex, turns[next + 1] === turn {
+            } else if next + 1 < turns.endIndex, turns[next + 1].sharesRequestIndex(with: turn) {
                 gone.append(turns[next])
                 next += 2
             } else {

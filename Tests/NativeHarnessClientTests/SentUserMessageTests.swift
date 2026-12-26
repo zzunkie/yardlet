@@ -120,7 +120,7 @@ extension SentUserMessageTests {
         let earlier = try XCTUnwrap(calendar.date(byAdding: .day, value: -3, to: today))
         let lastYear = try XCTUnwrap(calendar.date(byAdding: .year, value: -1, to: today))
         func text(_ date: Date, _ locale: String) -> String {
-            ConversationMessageTime.text(for: date, now: now, calendar: calendar, locale: Locale(identifier: locale))
+            MessageTimeText.time(date, now: now, calendar: calendar, locale: Locale(identifier: locale))
                 .replacingOccurrences(of: "\u{202F}", with: " ")
         }
         XCTAssertEqual(text(today, "en_US"), "7:01 PM")

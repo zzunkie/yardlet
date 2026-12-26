@@ -1,5 +1,5 @@
 import Foundation
-@preconcurrency import WebView2Core
+@_spi(WinRTInternal) @preconcurrency import WebView2Core
 @preconcurrency import WindowsFoundation
 
 struct WebPageSignals: Equatable {
@@ -70,20 +70,21 @@ struct WebPageAnswer: Equatable {
 final class WebPageFrames {
     private var frames: [UInt32: CoreWebView2Frame] = [:]
 
-    func follow(_ core: CoreWebView2) {
-        core.frameCreated.addHandler { [weak self] _, args in
+    func follow(_ core: CoreWebView2) throws {
+        let page4: WebViewABI.ICoreWebView2_4 = try WebViewCalls.interface(of: core)
+        _ = try page4.add_FrameCreated { [weak self] _, args in
             if let frame = args?.frame { self?.keep(frame) }
         }
     }
 
     func forget() { frames = [:] }
 
-    func answers(from core: CoreWebView2) async -> (page: WebPageAnswer?, frames: [WebPageAnswer?]) {
-        let page = try? core.executeScriptAsync(WebPageAnswer.script)
-        let asked = frames.values.map { try? $0.executeScriptAsync(WebPageAnswer.script) }
-        let answer = (try? await page?.get()).flatMap(WebPageAnswer.init)
-        var answers: [WebPageAnswer?] = []
-        for question in asked { answers.append((try? await question?.get()).flatMap(WebPageAnswer.init)) }
+    func answers(to script: String, from core: CoreWebView2) async -> (page: String?, frames: [String?]) {
+        let page = try? core.executeScriptAsync(script)
+        let asked = frames.values.map { try? $0.executeScriptAsync(script) }
+        let answer = try? await page?.get()
+        var answers: [String?] = []
+        for question in asked { answers.append(try? await question?.get()) }
         return (answer, answers)
     }
 

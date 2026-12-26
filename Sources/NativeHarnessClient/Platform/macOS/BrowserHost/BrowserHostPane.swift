@@ -408,15 +408,6 @@ final class BrowserHostPaneController {
         if let view { view.window?.makeFirstResponder(view) }
     }
 
-    static func status(isUnresponsive: Bool, isCrashed: Bool = false, hasError: Bool, isLoading: Bool,
-                       hasTab: Bool) -> String? {
-        if isUnresponsive { return L10n.string("Not responding") }
-        if isCrashed { return L10n.string("Crashed") }
-        if hasError { return L10n.string("Unavailable") }
-        if isLoading { return L10n.string("Loading") }
-        return hasTab ? L10n.string("Ready") : nil
-    }
-
     func waitForUnresponsivePage() {
         guard let tab else { return }
         client.waitForPage(tab)
@@ -1795,9 +1786,9 @@ struct BrowserHostPane: View {
     }
 
     private var statusText: String? {
-        BrowserHostPaneController.status(isUnresponsive: controller.isUnresponsive, isCrashed: controller.crash != nil,
-                                         hasError: controller.errorMessage != nil,
-                                         isLoading: controller.isLoading, hasTab: controller.hasTab)
+        BrowserPanelText.state(isUnresponsive: controller.isUnresponsive, isCrashed: controller.crash != nil,
+                               hasError: controller.errorMessage != nil, isLoading: controller.isLoading,
+                               hasTab: controller.hasTab)
     }
 }
 

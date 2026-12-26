@@ -25,8 +25,8 @@ extension AppModelRemoteBridge {
     nonisolated static func scheduleDefinition(_ schedule: ScheduledTask, projectID: UUID?, root: URL?) -> Data? {
         var copy = schedule
         copy.origin = nil
-        copy.name = Self.scheduleText(copy.name, root: root)
-        copy.prompt = Self.scheduleText(copy.prompt, root: root)
+        copy.name = Self.editableText(copy.name, root: root).shown
+        copy.prompt = Self.editableText(copy.prompt, root: root).shown
         copy.destination.accountID = nil
         copy.destination.projectID = projectID
         copy.destination.workspacePath = schedule.destination.workspacePath == nil ? nil : hostFolder
@@ -84,7 +84,33 @@ extension AppModelRemoteBridge {
         return result
     }
 
-    nonisolated private static let absolutePath = try! NSRegularExpression(pattern: #"(?<![A-Za-z0-9:/])(?:/|~/)[^\s\"'<>]+"#)
+    nonisolated private static let absolutePath = paths(startingWith: #"(?<![A-Za-z0-9:/])(?:/|~/)"#, without: #"\s"'<>"#)
+
+    nonisolated static func paths(startingWith start: String, without end: String,
+                                  home: URL = FileManager.default.homeDirectoryForCurrentUser) -> NSRegularExpression {
+        guard PathRules.current.isWindows else { return try! NSRegularExpression(pattern: "(?:\(start))[^\(end)]+") }
+        let names = PathRules.current.path(of: home).split(whereSeparator: { $0 == "/" || $0 == "\\" }).map(String.init)
+        let folder = names.enumerated().map { index, name in
+            let written = NSRegularExpression.escapedPattern(for: name)
+            guard index == 0, name.count == 2, name.hasSuffix(":") else { return written }
+            return "(?:\(written)|(?<![:/])/\(name.prefix(1)))"
+        }.joined(separator: #"[\\/]+"#)
+        let ownFolder = #"(?<![A-Za-z0-9])(?i:\#(folder))[^\#(end)]*"#
+        let onAPC = #"(?<![A-Za-z0-9])[A-Za-z]:[\\/]|(?<![A-Za-z0-9\\])\\\\|(?<![A-Za-z0-9])~\\"#
+        return try! NSRegularExpression(pattern: "\(ownFolder)|(?:\(start)|\(onAPC))[^\(end)]+")
+    }
+
+    nonisolated static func editableText(_ text: String, root: URL?) -> RemoteHiddenText {
+        RemoteHiddenText(text, masked: scheduleText(text, root: root))
+    }
+
+    nonisolated private static func kept(_ text: String?, for supplied: String, root: URL?) -> String? {
+        guard let text else { return supplied }
+        let hidden = editableText(text, root: root)
+        guard let restored = hidden.restored(supplied),
+              !hidden.isShown(in: scheduleText(restored, root: root), beyond: supplied) else { return nil }
+        return restored
+    }
 
     static func scheduleSettings(_ options: ComposerSessionOptions) -> [RemoteSetting] {
         var result = settings(options)
@@ -121,7 +147,7 @@ extension AppModelRemoteBridge {
                   let value = remaining.removeValue(forKey: setting.id), setting.choices.contains(where: { $0.value == value }),
                   let selected = NewTaskModelProjection.choosing(setting.id, value: value, harness: harness, choice: choice,
                       catalogs: model.modelCatalogs, connection: connection, workspaceURL: folder) else {
-                return .failure(RemoteError(.notAllowed, "The Mac does not offer that choice now"))
+                return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that choice now"))
             }
             choice = selected
         }
@@ -138,7 +164,7 @@ extension AppModelRemoteBridge {
         -> Result<RemoteNewTaskOptions, RemoteError> {
         guard let model else { return .failure(RemoteError(.unavailable)) }
         do {
-            let place = try place(projectID ?? RemoteTaskProjection.chatsProjectID, in: model).get()
+            let place = try await place(projectID ?? RemoteTaskProjection.chatsProjectID, in: model).get()
             let existing: ScheduledTask?
             if let scheduleID {
                 guard let id = UUID(uuidString: scheduleID), let schedule = model.scheduledTasks.schedule(id: id) else {
@@ -153,7 +179,7 @@ extension AppModelRemoteBridge {
             let sameHarness = existing?.destination.harness == harness
             let accounts = model.connections.choices(for: [harness]).filter(\.canSelect)
             if let requestedAccountID, !accounts.contains(where: { $0.id == requestedAccountID }) {
-                return .failure(RemoteError(.notAllowed, "The Mac does not offer that account now"))
+                return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that account now"))
             }
             let savedAccountID = sameHarness ? existing?.destination.accountID : nil
             let accountID = requestedAccountID ?? savedAccountID
@@ -173,7 +199,8 @@ extension AppModelRemoteBridge {
                 model: model, connection: connection, folder: folder).get()
             let options = ComposerSessionOptionsProjection.newTask(harness: harness, choice: choice, catalogs: model.modelCatalogs,
                 connection: connection, workspaceURL: folder)
-            let worktree: Bool? = folder.map(SuggestedTaskPlace.isInRepository) == true
+            if let folder { await RememberedFolders.shared.refresh(folder) }
+            let worktree: Bool? = folder.map { RememberedFolders.shared.isInRepository($0) } == true
                 ? (samePlace ? existing?.destination.startsInNewWorktree
                     : model.composerDrafts.home.startsInNewWorktree(projectID: place.project?.id)) : nil
             var result = RemoteNewTaskOptions(harness: Self.option(harness),
@@ -220,7 +247,7 @@ extension AppModelRemoteBridge {
                     harness = destination.harness
                 } else { harness = try Self.harness(destination.harness.rawValue, in: model).get() }
                 let projectID = supplied.destination.projectID?.uuidString ?? RemoteTaskProjection.chatsProjectID
-                let place = try place(projectID, in: model).get()
+                let place = try await place(projectID, in: model).get()
                 destination.projectID = place.project?.id
                 destination.workspacePath = place.folder?.path(percentEncoded: false)
                 if let existing, Self.sharedProjectID(existing.destination, model: model) == supplied.destination.projectID,
@@ -232,7 +259,7 @@ extension AppModelRemoteBridge {
                 let defaultAccountID = model.connections.selection[harness] ?? AccountChoice.nativeID(for: harness)
                 let requestedAccountID = supplied.destination.accountID
                 if let requestedAccountID, !model.connections.choices(for: [harness]).contains(where: { $0.id == requestedAccountID && $0.canSelect }) {
-                    return .failure(RemoteError(.notAllowed, "The Mac does not offer that account now"))
+                    return .failure(RemoteError(.notAllowed, "The \(HostWords.kind) does not offer that account now"))
                 }
                 destination.accountID = requestedAccountID ?? savedAccountID ?? (existing?.destination.harness == harness ? nil : model.connections.selection[harness])
                 let changedAccount = requestedAccountID.map { $0 != (savedAccountID ?? defaultAccountID) } ?? false
@@ -247,7 +274,9 @@ extension AppModelRemoteBridge {
                     return .failure(RemoteError(.notAllowed, "Confirm the unattended schedule's permissions",
                                                 reason: .confirmation, setting: options.permission?.selector?.id))
                 }
-                guard !supplied.destination.startsInNewWorktree || folder.map(SuggestedTaskPlace.isInRepository) == true else {
+                if let folder { await RememberedFolders.shared.refresh(folder) }
+                let isInRepository = folder.map { RememberedFolders.shared.isInRepository($0) } == true
+                guard !supplied.destination.startsInNewWorktree || isInRepository else {
                     return .failure(RemoteError(.notAllowed, "The project is not in a Git repository", reason: .worktree))
                 }
                 destination.startsInNewWorktree = supplied.destination.startsInNewWorktree
@@ -257,8 +286,13 @@ extension AppModelRemoteBridge {
             var schedule = existing ?? ScheduledTask(name: supplied.name, prompt: supplied.prompt,
                 trigger: supplied.trigger, destination: destination, createdAt: center.now())
             let root = existing.flatMap { Self.sharedRoot($0.destination, model: model) }
-            schedule.name = existing.map { supplied.name == Self.scheduleText($0.name, root: root) ? $0.name : supplied.name } ?? supplied.name
-            let prompt = existing.map { supplied.prompt == Self.scheduleText($0.prompt, root: root) ? $0.prompt : supplied.prompt } ?? supplied.prompt
+            guard let name = Self.kept(existing?.name, for: supplied.name, root: root),
+                  let prompt = Self.kept(existing?.prompt, for: supplied.prompt, root: root) else {
+                return .failure(RemoteError(.notAllowed, L10n.string(
+                    "Yardlet can't tell what a ••• stands for. Keep the number after each •••, or edit this scheduled task on the computer that runs it."),
+                    reason: .failed))
+            }
+            schedule.name = name
             if schedule.prompt != prompt { schedule.agentTaskID = nil }
             schedule.prompt = prompt
             schedule.trigger = supplied.trigger

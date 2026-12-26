@@ -71,8 +71,10 @@ final class RemoteControlService {
     @ObservationIgnored private var secureListener: (any RemoteDirectListening)?
     @ObservationIgnored private var relayClient: RemoteRelayClient?
     @ObservationIgnored private var accountGeneration = UUID()
+    @ObservationIgnored private var missedAccount = false
     @ObservationIgnored private let accountToken: any RemoteSecretStoring
     @ObservationIgnored private let openInBrowser: @MainActor (URL) -> Bool
+    @ObservationIgnored var openSettings: (() -> Void)?
     @ObservationIgnored private var browserSignIn: BrowserSignIn?
     @ObservationIgnored private var stopWatchingNetwork: (() -> Void)?
     @ObservationIgnored private var started = false
@@ -128,12 +130,14 @@ final class RemoteControlService {
     }
 
     private var accountClient: RemoteAccountClient? {
-        relayURL.map { RemoteAccountClient(baseURL: $0) }
+        relayURL.map { url in
+            platform.loadAccount.map { RemoteAccountClient(baseURL: url, load: $0) } ?? RemoteAccountClient(baseURL: url)
+        }
     }
 
     func refreshAccount() async {
         guard isEnabled, !isSigningIn, let client = accountClient else { return }
-        let generation = accountGeneration
+        let generation = accountGeneration, wasRelayOpen = relayState == .connected
         await readAccountProviders(client)
         let saved = await withAccountToken { $0.load() }
         guard generation == accountGeneration else { return }
@@ -149,6 +153,11 @@ final class RemoteControlService {
             try await client.registerMac(token: token, identity: identity, name: macName, accountID: current.id)
             guard generation == accountGeneration else { return }
             keep(account: current)
+            if missedAccount {
+                missedAccount = false
+                accountError = nil
+                accountErrorCode = nil
+            }
             await acceptAccountLinks(for: current.id)
         } catch let failure as RemoteAccountClient.Failure where failure.isUnauthorized {
             guard generation == accountGeneration else { return }
@@ -156,8 +165,17 @@ final class RemoteControlService {
             keep(account: nil)
             await server.setAcceptsLinks(false)
         } catch {
+            guard generation == accountGeneration else { return }
+            missedAccount = true
             failAccount(error, step: "refresh")
+            if !wasRelayOpen, relayState == .connected { await refreshAccount() }
         }
+    }
+
+    func relayChanged(_ state: RemoteRelayClient.State) {
+        relayState = state
+        publishDirectory()
+        if state == .connected, missedAccount { Task { await refreshAccount() } }
     }
 
     func refreshAccountPage() async {
@@ -745,10 +763,7 @@ final class RemoteControlService {
         }
         let client = RemoteRelayClient(server: server, identity: identity, baseURL: url, alternateURL: relayAlternateURL)
         client.onStateChange = { [weak self] state in
-            Task { @MainActor in
-                self?.relayState = state
-                self?.publishDirectory()
-            }
+            Task { @MainActor in self?.relayChanged(state) }
         }
         relayClient = client
         client.start()
@@ -871,6 +886,7 @@ struct RemoteHostPlatform {
     var computerName: () -> String
     var builtInRelay: () -> (url: String, alternate: String?)?
     var advertisesPublicAddresses = false
+    var loadAccount: RemoteAccountClient.Load?
 }
 
 extension RemoteHostPlatform {

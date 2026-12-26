@@ -4,6 +4,20 @@ import WinAppSDK
 import WinSDK
 import WinUI
 
+extension Window {
+    @MainActor
+    func followTitleBarTheme(of root: FrameworkElement) {
+        let draw: @MainActor (Bool) -> Void = { [weak self] dark in
+            self?.appWindow.titleBar.preferredTheme = dark ? .dark : .light
+        }
+        draw(root.actualTheme == .dark)
+        root.actualThemeChanged.addHandler { sender, _ in
+            guard let sender, sender.isLoaded else { return }
+            draw(sender.actualTheme == .dark)
+        }
+    }
+}
+
 @MainActor
 final class WindowPlacement {
     static let minimumWidth: Double = 760
@@ -12,7 +26,7 @@ final class WindowPlacement {
     static let standardHeight: Double = 680
 
     private let window: Window
-    private let key: String
+    var key: String
     private let keepsPosition: Bool
     private let handle: HWND?
     private let presenter: OverlappedPresenter?
@@ -27,17 +41,15 @@ final class WindowPlacement {
         presenter = try? OverlappedPresenter.create()
     }
 
-    private var scale: Double {
-        guard let handle else { return 1 }
-        let dpi = GetDpiForWindow(handle)
-        return dpi > 0 ? Double(dpi) / 96 : 1
-    }
+    var stepBeside: Int { Int((32 * scale).rounded()) }
+
+    private var scale: Double { WindowsDisplayScale.of(handle) }
 
     func restore() {
         if let presenter { try? window.appWindow.setPresenter(presenter) }
         var current = RECT()
         if let handle { _ = GetWindowRect(handle, &current) }
-        let saved = DesktopWindowPlacement.saved(key)
+        let saved = DesktopWindowPlacement.saved(key)?.inPixels(scale: scale)
         let standard = DesktopWindowPlacement.Frame(
             x: Int(current.left), y: Int(current.top),
             width: Int((Self.standardWidth * scale).rounded()), height: Int((Self.standardHeight * scale).rounded()))
@@ -71,8 +83,7 @@ final class WindowPlacement {
 
     private func place(_ frame: DesktopWindowPlacement.Frame) {
         if keepsPosition {
-            try? window.appWindow.moveAndResize(RectInt32(x: Int32(frame.x), y: Int32(frame.y),
-                                                          width: Int32(frame.width), height: Int32(frame.height)))
+            Self.move(window, handle, to: frame)
         } else {
             try? window.appWindow.resize(SizeInt32(width: Int32(frame.width), height: Int32(frame.height)))
         }
@@ -85,17 +96,25 @@ final class WindowPlacement {
     }
 
     private func applyMinimum() {
-        guard let presenter, let handle,
-              let area = Self.workArea(of: MonitorFromWindow(handle, DWORD(MONITOR_DEFAULTTONEAREST))) else { return }
-        let minimum = minimumSize(in: area)
-        presenter.preferredMinimumWidth = Int32(minimum.width)
-        presenter.preferredMinimumHeight = Int32(minimum.height)
+        guard let presenter else { return }
+        Self.limit(presenter, of: handle, to: (Self.minimumWidth, Self.minimumHeight))
+    }
+
+    private static func limit(_ presenter: OverlappedPresenter, of handle: HWND?, to minimum: (width: Double, height: Double)) {
+        guard let handle, IsWindow(handle),
+              let area = workArea(of: MonitorFromWindow(handle, DWORD(MONITOR_DEFAULTTONEAREST))) else { return }
+        let scale = WindowsDisplayScale.of(handle)
+        presenter.preferredMinimumWidth = Int32(min(Int((minimum.width * scale).rounded()), area.width))
+        presenter.preferredMinimumHeight = Int32(min(Int((minimum.height * scale).rounded()), area.height))
     }
 
     private func followScale() {
         guard !followsScale, let content = window.content as? FrameworkElement else { return }
         followsScale = true
-        let apply: () -> Void = { [weak self] in self?.applyMinimum() }
+        Self.followScale(of: content) { [weak self] in self?.applyMinimum() }
+    }
+
+    private static func followScale(of content: FrameworkElement, _ apply: @escaping () -> Void) {
         let follow: (XamlRoot?) -> Void = { root in
             root?.changed.addHandler { _, _ in apply() }
         }
@@ -116,11 +135,12 @@ final class WindowPlacement {
             || (placement.showCmd == UINT(SW_SHOWMINIMIZED) && restoresMaximized)
         let normal = placement.rcNormalPosition
         let offset = Self.workspaceOffset()
-        DesktopWindowPlacement(
+        let place = DesktopWindowPlacement(
             frame: .init(x: Int(normal.left) + offset.x, y: Int(normal.top) + offset.y,
                          width: Int(normal.right - normal.left), height: Int(normal.bottom - normal.top)),
-            isMaximized: isMaximized
-        ).save(key)
+            isMaximized: isMaximized, countsPixels: true
+        )
+        (keepsPosition ? place : place.inPoints(scale: scale)).save(key)
     }
 
     private static func monitor(near frame: DesktopWindowPlacement.Frame) -> HMONITOR? {
@@ -137,18 +157,25 @@ final class WindowPlacement {
         let isShown = source != 0 && GetWindowRect(handle, &rect)
         let anchor = isShown ? DesktopWindowPlacement.Frame(x: Int(rect.left), y: Int(rect.top), width: Int(rect.right - rect.left),
                                                             height: Int(rect.bottom - rect.top)) : nil
-        let dpi = GetDpiForWindow(handle)
-        let scale = dpi > 0 ? Double(dpi) / 96 : 1
+        let scale = WindowsDisplayScale.of(handle)
         func pixels(_ length: Double) -> Int { Int((length * scale).rounded()) }
         let frame = DesktopWindowPlacement.over(anchor, width: pixels(size.width), height: pixels(size.height),
                                                 offset: pixels(40), in: area)
-        if let presenter = try? OverlappedPresenter.create() {
-            presenter.preferredMinimumWidth = Int32(min(pixels(minimum.width), area.width))
-            presenter.preferredMinimumHeight = Int32(min(pixels(minimum.height), area.height))
-            try? window.appWindow.setPresenter(presenter)
+        let own = HWND(bitPattern: UInt(window.appWindow.id.value)), presenter = try? OverlappedPresenter.create()
+        if let presenter { try? window.appWindow.setPresenter(presenter) }
+        move(window, own, to: frame)
+        guard let presenter else { return }
+        limit(presenter, of: own, to: minimum)
+        if let content = window.content as? FrameworkElement {
+            followScale(of: content) { limit(presenter, of: own, to: minimum) }
         }
-        try? window.appWindow.moveAndResize(RectInt32(x: Int32(frame.x), y: Int32(frame.y), width: Int32(frame.width),
-                                                      height: Int32(frame.height)))
+    }
+
+    private static func move(_ window: Window, _ handle: HWND?, to frame: DesktopWindowPlacement.Frame) {
+        let place = RectInt32(x: Int32(frame.x), y: Int32(frame.y), width: Int32(frame.width), height: Int32(frame.height))
+        let scale = WindowsDisplayScale.of(handle)
+        try? window.appWindow.moveAndResize(place)
+        if WindowsDisplayScale.of(handle) != scale { try? window.appWindow.moveAndResize(place) }
     }
 
     private static func workArea(of monitor: HMONITOR?) -> DesktopWindowPlacement.Frame? {

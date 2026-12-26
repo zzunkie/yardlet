@@ -294,7 +294,7 @@ extension AppModel {
                 checkedAt: choice.snapshot.map { AccountAssignment.iso($0.checkedAt) },
                 limits: choice.quotas.compactMap { metric in
                     metric.usedFraction.map { used in
-                        AccountListing.Limit(name: metric.label, usedPercent: Int((used * 100).rounded()),
+                        AccountListing.Limit(name: metric.label, usedPercent: Int(saturating: (used * 100).rounded()),
                                              resetsAt: metric.resetsAt.map(AccountAssignment.iso),
                                              model: metric.model)
                     }
@@ -374,5 +374,28 @@ private final class ResumeOnce {
     func resume() {
         continuation?.resume()
         continuation = nil
+    }
+}
+
+struct TaskSignInRecovery: Equatable {
+    let account: AccountChoice
+    let other: AccountChoice?
+}
+
+extension AppModel {
+    func signInRecovery(for session: SessionRecord) -> TaskSignInRecovery? { connections.signInRecovery(for: session) }
+}
+
+extension ProviderConnectionStore {
+    func signInRecovery(for session: SessionRecord) -> TaskSignInRecovery? {
+        guard session.status == .failed || session.completionState == .failed else { return nil }
+        let account = choice(for: session.harness, connection: session.connection)
+        guard account.snapshot?.state != .signedIn else { return nil }
+        let other = choices(for: [session.harness]).first { choice in
+            guard let connection = choice.switchTarget, connection != session.connection,
+                  choice.snapshot?.state == .signedIn else { return false }
+            return TaskAccountSwitch.allows(connection, for: session, defaultHome: codexDefaultHome)
+        }
+        return TaskSignInRecovery(account: account, other: other)
     }
 }

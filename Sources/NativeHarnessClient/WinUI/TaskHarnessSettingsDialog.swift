@@ -13,7 +13,7 @@ final class TaskHarnessSettingsDialog {
     private let log: QAEventLog
     private let source: HarnessSettingsSource
     private let dialog = ContentDialog()
-    private let progress = Border()
+    private let progress = ConversationStyle.spinner(size: 14)
     private let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh capabilities"), size: 13,
                                                    foreground: WindowsTheme.text, fill: nil, radius: 6)
     private let sections = StackPanel()
@@ -84,8 +84,7 @@ final class TaskHarnessSettingsDialog {
         dialog.title = L10n.string("Harness settings")
         dialog.content = frame
         dialog.closeButtonText = L10n.string("Done")
-        dialog.xamlRoot = owner.xamlRoot
-        dialog.requestedTheme = owner.actualTheme
+        dialog.place(over: owner.xamlRoot)
         follow()
         log.write("harness settings: shown")
         let isLoaded = model.hasLoadedHarnessSettings(for: task)
@@ -115,8 +114,6 @@ final class TaskHarnessSettingsDialog {
         words.children.append(place)
         try? Grid.setColumn(words, 1)
         header.children.append(words)
-        progress.child = ConversationStyle.spinner(size: 14)
-        progress.verticalAlignment = .center
         try? Grid.setColumn(progress, 2)
         header.children.append(progress)
         refresh.click.addHandler { [weak self] _, _ in
@@ -143,7 +140,7 @@ final class TaskHarnessSettingsDialog {
 
     private func draw() {
         let visible = content.section(named: section.rawValue)
-        progress.visibility = content.isLoading ? .visible : .collapsed
+        ConnectorSetupParts.show(progress, when: content.isLoading)
         drawSections(Sections(all: content.sections, shown: visible))
         drawPage(visible)
         drawMessages()
@@ -286,11 +283,11 @@ final class TaskHarnessSettingsDialog {
         question.visibility = .visible
         try? AutomationProperties.setName(question, confirmation.title)
         cancel.loaded.addHandler { sender, _ in _ = try? (sender as? Button)?.focus(.programmatic) }
-        log.write("harness settings: asks before \(choice.id)")
+        log.write("harness settings: asks before \(QAEventLog.masked(choice.id))")
     }
 
     private func perform(_ command: HarnessSettingsCommand) {
-        log.write("harness settings: \(command)")
+        log.write("harness settings: \(QAEventLog.masked("\(command)"))")
         actions.perform(command)
     }
 
@@ -318,7 +315,7 @@ final class TaskHarnessSettingsDialog {
         words.verticalAlignment = .center
         let title = SettingsGroup.text(item.title, isTitle: true)
         words.children.append(item.badges.isEmpty ? title
-            : ConversationStyle.row([title as UIElement] + item.badges.map(Self.badge), spacing: 7))
+            : ConversationStyle.row([title as UIElement] + item.badges.map(Self.badge), shortening: 0, spacing: 7))
         if let description = item.description { words.children.append(SettingsGroup.text(description)) }
         words.children.append(SettingsGroup.text(item.detail))
         row.children.append(words)

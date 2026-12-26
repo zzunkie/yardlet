@@ -9,7 +9,7 @@ struct WindowsRemoteIdentityStore: RemoteIdentityStoring {
     }
 
     func load() throws -> RemoteIdentity? {
-        try WindowsCredential.read(target).map(RemoteIdentity.init(stored:))
+        try WindowsCredential.readOrThrow(target).map(RemoteIdentity.init(stored:))
     }
 
     func save(_ identity: RemoteIdentity) throws {
@@ -37,9 +37,48 @@ struct WindowsRemoteSecret: RemoteSecretStoring {
     }
 }
 
+#if DEBUG
+struct WindowsRemoteCheck {
+    static let current = WindowsRemoteCheck(ProcessInfo.processInfo.environment)
+
+    let port: UInt16
+    let identity: any RemoteIdentityStoring
+    let takesLinks: Bool
+
+    init?(_ environment: [String: String], isInBackground: Bool = QABackground.isOn) {
+        guard isInBackground, let file = environment["YARDLET_REMOTE_QA_IDENTITY"], !file.isEmpty,
+              let port = environment["YARDLET_REMOTE_QA_PORT"].flatMap(UInt16.init), port != 0 else { return nil }
+        self.port = port
+        takesLinks = environment["YARDLET_REMOTE_QA_LINKS"] == "1"
+        identity = IdentityFile(file: URL(filePath: file))
+    }
+
+    var platform: RemoteHostPlatform {
+        let port = port
+        return RemoteHostPlatform(
+            makeListener: { server, identity in
+                RemoteWinsockListener(server: server, staticKey: identity.noise, port: port, advertisement: nil, isLoopbackOnly: true)
+            },
+            watchNetwork: { _ in nil }, interfaces: { [] }, resolveName: { _ in nil }, isOnPower: { false },
+            holdAwake: { _ in nil }, computerName: { "Check host" }, builtInRelay: { nil })
+    }
+
+    private struct IdentityFile: RemoteIdentityStoring {
+        let file: URL
+
+        func load() throws -> RemoteIdentity? { try RemoteIdentity(stored: Data(contentsOf: file)) }
+
+        func save(_ identity: RemoteIdentity) throws { throw CocoaError(.fileWriteNoPermission) }
+    }
+}
+#endif
+
 extension RemoteHostPlatform {
     static var current: RemoteHostPlatform {
-        RemoteHostPlatform(
+        #if DEBUG
+        if let check = WindowsRemoteCheck.current { return check.platform }
+        #endif
+        return RemoteHostPlatform(
             makeListener: { server, identity in
                 RemoteWinsockListener(server: server, staticKey: identity.noise, advertisement: .of(identity))
             },
@@ -49,7 +88,13 @@ extension RemoteHostPlatform {
             isOnPower: { WindowsPower.isOnPower },
             holdAwake: { WindowsPower.holdAwake($0) },
             computerName: { ProcessInfo.processInfo.environment["COMPUTERNAME"] ?? "Windows" },
-            builtInRelay: { RemoteHostPlatform.relay(besides: Bundle.main.executableURL) })
+            builtInRelay: { RemoteHostPlatform.relay(besides: Bundle.main.executableURL) },
+            loadAccount: accountLoad)
+    }
+
+    private static var accountLoad: RemoteAccountClient.Load? {
+        guard let transport = WindowsHTTPTransport.live() else { return nil }
+        return { request in try await transport.send(request) }
     }
 }
 
@@ -57,12 +102,29 @@ extension RemoteControlService {
     static func live(model: AppModel) -> RemoteControlService {
         let folder = ((try? AppModel.windowsStorageRootURL()) ?? FileManager.default.temporaryDirectory)
             .appending(path: "remote", directoryHint: .isDirectory)
-        return RemoteControlService(
-            bridge: AppModelRemoteBridge(model: model),
+        var identityStore: any RemoteIdentityStoring = WindowsRemoteIdentityStore.live()
+        var accountToken: any RemoteSecretStoring = WindowsRemoteSecret.accountToken()
+        #if DEBUG
+        if let check = WindowsRemoteCheck.current {
+            identityStore = check.identity
+            accountToken = RemoteMemorySecret()
+        }
+        #endif
+        let service = RemoteControlService(
+            bridge: AppModelRemoteBridge(
+                model: model, makePreview: WindowsImagePreviews.make,
+                browser: RemoteTabBridge.Environment(
+                    client: { AppBrowser.isAvailable ? AppBrowser.shared.client : nil }, usesMacEditingCommands: true,
+                    commandClick: .control)),
             deviceStore: RemoteDeviceStore(fileURL: folder.appending(path: "devices.json")),
             audit: RemoteAuditLog(fileURL: folder.appending(path: "audit.log")),
-            identityStore: WindowsRemoteIdentityStore.live(),
-            accountToken: WindowsRemoteSecret.accountToken(),
-            openInBrowser: { WindowsBrowser.open($0) })
+            identityStore: identityStore,
+            accountToken: accountToken,
+            openInBrowser: { WindowsBrowser.open($0) },
+            appVersion: PrivateFeedbackContext.installedVersion ?? "dev")
+        #if DEBUG
+        if WindowsRemoteCheck.current?.takesLinks == true { Task { await service.server.setAcceptsLinks(true) } }
+        #endif
+        return service
     }
 }

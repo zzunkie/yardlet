@@ -38,6 +38,18 @@ final class WindowsTitleBarLayoutTests: XCTestCase {
         XCTAssertEqual(ScaledLength.margin(.nan, at: 1.5), 0)
     }
 
+    func testAFlyoutIsZoomedOnlyAsFarAsItsWidestAllows() {
+        for width in [96.0, 240, 420, 900] { XCTAssertEqual(ScaledLength.flyoutScale(1, width: width), 1) }
+        XCTAssertEqual(ScaledLength.flyoutScale(1.5, width: 240), 1.5)
+        XCTAssertEqual(ScaledLength.flyoutScale(2, width: 240), 1.75, "as wide as the widest flyout")
+        XCTAssertEqual(ScaledLength.flyoutScale(1.5, width: 420), 1)
+        XCTAssertEqual(ScaledLength.flyoutScale(1.5, width: 900), 1, "never smaller because it can't grow")
+        XCTAssertEqual(ScaledLength.flyoutScale(0.8, width: 420), 0.8)
+        for (scale, width) in [(1.5, 0), (0.8, .nan), (0, 240), (.infinity, 240)] as [(Double, Double)] {
+            XCTAssertEqual(ScaledLength.flyoutScale(scale, width: width), 1)
+        }
+    }
+
     func testAnInvalidReadingKeepsTheLastValidLayout() {
         var layout = TitleBarLayout()
         XCTAssertTrue(layout.take(rightInset: 138, scale: 1.5))
@@ -62,6 +74,30 @@ final class WindowsTitleBarLayoutTests: XCTestCase {
         XCTAssertNotEqual(layout, applied)
         XCTAssertTrue(layout.take(rightInset: 138, scale: 1.5))
         XCTAssertEqual(layout, applied, "a reading that failed to apply is tried again with the same value")
+    }
+
+    func testTheTitleBarKeepsTheSidebarButtonWhenTheSidebarIsHidden() {
+        var place = SidebarTitlePlace(sidebarWidth: 300)
+        XCTAssertEqual(place.width, 300)
+        XCTAssertTrue(place.showsToggle && place.showsBell && place.showsNewTask)
+        XCTAssertEqual(place.brandLeading, 44)
+        XCTAssertEqual(place.brandWidth, 300 - 44 - 79)
+        place.isShown = false
+        XCTAssertEqual(place.width, 154)
+        XCTAssertTrue(place.showsToggle && place.showsNewTask)
+        XCTAssertFalse(place.showsBell)
+        XCTAssertEqual(place.brandWidth, 154 - 44 - 43)
+        place.namesHost = true
+        XCTAssertEqual(place.width, DesktopSidebarWidth.standard, "a host window keeps room for the computer's name")
+    }
+
+    func testAWindowWithoutASidebarHasNoSidebarButtons() {
+        let place = SidebarTitlePlace(sidebarWidth: 300, isShown: false, isOffered: false)
+        XCTAssertFalse(place.showsToggle || place.showsBell || place.showsNewTask)
+        XCTAssertEqual(place.brandLeading, 16)
+        XCTAssertEqual(place.brandWidth, DesktopSidebarWidth.standard - 28)
+        XCTAssertEqual(SidebarTitlePlace(sidebarWidth: .nan).width, DesktopSidebarWidth.standard)
+        XCTAssertFalse(SidebarTitlePlace(offersNewTask: false).showsNewTask)
     }
 
     private struct Refusal: Error {}

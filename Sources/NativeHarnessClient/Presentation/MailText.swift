@@ -37,6 +37,26 @@ enum MailText {
         return trimmed.isEmpty ? L10n.string("(No subject)") : trimmed
     }
 
+    static func recipients(of message: MailMessage, me: String?) -> String {
+        let names = { (addresses: [MailAddress]) in addresses.map { name($0, me: me) }.joined(separator: ", ") }
+        let to = L10n.format("Mail to %@", names(message.to))
+        guard !message.cc.isEmpty else { return to }
+        return to + "  " + L10n.format("Mail cc %@", names(message.cc))
+    }
+
+    static func count(_ count: Int, in role: MailFolderRole?) -> String? {
+        count > 0 ? L10n.format(role == .drafts ? "%lld drafts" : "%lld unread", count) : nil
+    }
+
+    static func title(of kind: MailComposition.Kind) -> String {
+        switch kind {
+        case .new: L10n.string("New message")
+        case .reply: L10n.string("Mail reply")
+        case .replyAll: L10n.string("Mail reply all")
+        case .forward: L10n.string("Mail forward")
+        }
+    }
+
     static func listTime(_ date: Date, now: Date = .now, calendar: Calendar = .current) -> String {
         if calendar.isDate(date, inSameDayAs: now) {
             return date.formatted(date: .omitted, time: .shortened)

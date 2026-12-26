@@ -115,7 +115,7 @@ final class WindowsAccountHomeTests: XCTestCase {
         XCTAssertEqual(trashed.count, 1)
         let home = try XCTUnwrap(made.homePath)
         XCTAssertFalse(exists(URL(filePath: home)))
-        XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), String(repeating: "\(home) auth logout\n", count: 2))
+        XCTAssertEqual(try String(contentsOf: log, encoding: .utf8), String(repeating: "\(URL(filePath: home).nativePath) auth logout\n", count: 2))
         XCTAssertTrue(exists(primary.appending(path: "projects/C--work/one.jsonl")))
     }
 
@@ -134,5 +134,20 @@ final class WindowsAccountHomeTests: XCTestCase {
         XCTAssertEqual(found.first?.title, "work@example.test (Example Team)")
         XCTAssertEqual(found.first?.keepsOwnHistory, false)
         XCTAssertEqual(found.last?.source, .homeFolder)
+        XCTAssertEqual(found.first?.connection.environment["CLAUDE_CONFIG_DIR"], home.appending(path: ".claude-work").nativePath)
+        XCTAssertEqual(found.last?.connection.environment["CODEX_HOME"], home.appending(path: ".codex_personal").nativePath)
+    }
+
+    func testABackgroundCheckLooksBesideItsOwnFoldersInsteadOfTheHomeFolder() {
+        let home = URL(filePath: #"C:\Users\dana"#, directoryHint: .isDirectory)
+        let claude = #"C:\checks\run\claude"#, codex = #"C:\checks\other\codex"#
+        let check = ["YARDLET_QA_BACKGROUND": "1"]
+        func searched(_ environment: [String: String]) -> String {
+            AccountHomeDiscovery.searchedHome(home, environment: environment).nativePath
+        }
+        XCTAssertEqual(searched(["CLAUDE_CONFIG_DIR": claude, "CODEX_HOME": codex]), #"C:\Users\dana"#)
+        XCTAssertEqual(searched(check), #"C:\Users\dana"#)
+        XCTAssertEqual(searched(check.merging(["CLAUDE_CONFIG_DIR": claude, "CODEX_HOME": codex]) { $1 }), #"C:\checks\run"#)
+        XCTAssertEqual(searched(check.merging(["CLAUDE_CONFIG_DIR": "", "CODEX_HOME": codex]) { $1 }), #"C:\checks\other"#)
     }
 }

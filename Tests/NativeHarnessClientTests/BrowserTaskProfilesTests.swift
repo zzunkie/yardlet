@@ -170,7 +170,8 @@ final class BrowserTaskProfilesTests: XCTestCase {
         let parent = UUID(), child = UUID(), open = UUID(), closed = UUID()
         let saved: [String: Any] = [
             "own": [parent.uuidString: "", open.uuidString: "", closed.uuidString: ""],
-            "sorted": true
+            "sorted": true,
+            "aliases": [String: String]()
         ]
         try JSONSerialization.data(withJSONObject: saved).write(to: folder.appending(path: "TaskProfiles.json"))
         let profiles = BrowserTaskProfiles(root: folder)
@@ -460,6 +461,27 @@ final class BrowserTaskProfilesTests: XCTestCase {
         let keptUnused = profiles.unusedFolders(keeping: [a, b])
         XCTAssertEqual(Set(keptUnused), Set([a, b].map { "Task-" + $0.uuidString }),
                        "keeping protects only active-task folders; cleared legacy own entries stay unused")
+    }
+
+    func testAListThatCannotBeReadRemovesNoFolder() throws {
+        let named = UUID(), task = UUID()
+        let folders = ["Profile-" + named.uuidString, "Task-" + task.uuidString]
+        for name in folders { try makeFolder(folder.appending(path: name)) }
+        try Data("{".utf8).write(to: folder.appending(path: "TaskProfiles.json"))
+
+        let profiles = BrowserTaskProfiles(root: folder)
+        XCTAssertTrue(profiles.cannotReadList)
+        XCTAssertEqual(profiles.namedProfiles.map(\.id), [named])
+        XCTAssertEqual(profiles.removeFolders(keeping: []), [])
+        for name in folders {
+            XCTAssertTrue(FileManager.default.fileExists(atPath: folder.appending(path: name).path(percentEncoded: false)))
+        }
+
+        XCTAssertNotNil(profiles.addNamedProfile(name: "Work"))
+        let next = BrowserTaskProfiles(root: folder)
+        XCTAssertFalse(next.cannotReadList)
+        XCTAssertFalse(next.unusedFolders(keeping: []).contains("Profile-" + named.uuidString),
+                       "the next launch still knows the profile")
     }
 
     func testUnsortedStateProtectsLegacyTaskFolders() throws {

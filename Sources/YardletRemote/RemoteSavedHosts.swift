@@ -48,6 +48,23 @@ public struct RemoteSavedHost: Codable, Equatable, Identifiable, Sendable {
         if let deviceID = reply.deviceId { self.deviceID = deviceID }
         lastConnectedAt = now
     }
+
+    public mutating func updateLinked(from reply: RemoteHandshakeReply, relay: URL, room: String) {
+        if let name = reply.server?.name, !name.isEmpty { self.name = name }
+        if let answered = reply.relay, answered.room == room, Self.isSameServer(answered.url, relay) {
+            alternateRelayURL = answered.alternate
+        } else if self.room != room || !Self.isSameServer(relayURL, relay) {
+            alternateRelayURL = nil
+        }
+        relayURL = relay.absoluteString
+        self.room = room
+        deviceID = reply.deviceId
+    }
+
+    private static func isSameServer(_ address: String?, _ relay: URL) -> Bool {
+        guard let url = address.flatMap(URL.init(string:)), let host = url.host?.lowercased() else { return false }
+        return host == relay.host?.lowercased() && url.port == relay.port
+    }
 }
 
 public final class RemoteHostStore: @unchecked Sendable {
@@ -65,27 +82,27 @@ public final class RemoteHostStore: @unchecked Sendable {
     private let fileURL: URL?
     private let onFile: (@Sendable (FileEvent) -> Void)?
     private var hosts: [RemoteSavedHost] = []
+    public let isUnreadable: Bool
 
     public init(fileURL: URL?, onFile: (@Sendable (FileEvent) -> Void)? = nil) {
         self.fileURL = fileURL
         self.onFile = onFile
-        guard let fileURL else { return }
+        guard let fileURL else {
+            isUnreadable = false
+            return
+        }
         do {
-            hosts = try JSONDecoder.remoteDates.decode(File.self, from: Data(contentsOf: fileURL)).hosts
-        } catch CocoaError.fileReadNoSuchFile {
+            if let data = try KeptFile.read(fileURL) {
+                do { hosts = try JSONDecoder.remoteDates.decode(File.self, from: data).hosts } catch {
+                    KeptFile.keepAside(fileURL)
+                    throw error
+                }
+            }
+            isUnreadable = false
         } catch {
-            Self.keepAside(fileURL)
+            isUnreadable = true
             onFile?(.unreadable)
         }
-    }
-
-    private static func keepAside(_ file: URL) {
-        let manager = FileManager.default
-        let written = (try? manager.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
-        let name = "\(file.deletingPathExtension().lastPathComponent)-unreadable-\(Int((written ?? Date()).timeIntervalSince1970))"
-        let aside = file.deletingLastPathComponent().appendingPathComponent(name).appendingPathExtension(file.pathExtension)
-        guard !manager.fileExists(atPath: aside.path) else { return }
-        do { try manager.copyItem(at: file, to: aside) } catch { try? manager.moveItem(at: file, to: aside) }
     }
 
     public func all() -> [RemoteSavedHost] {
@@ -121,11 +138,10 @@ public final class RemoteHostStore: @unchecked Sendable {
 
     private func write() {
         guard let fileURL else { return }
-        let manager = FileManager.default
         var saved = true
         do {
             if hosts.isEmpty {
-                if manager.fileExists(atPath: fileURL.path) { try manager.removeItem(at: fileURL) }
+                try KeptFile.remove(fileURL)
             } else {
                 try RemotePrivateFile.write(JSONEncoder.remoteDates.encode(File(hosts: hosts)), to: fileURL)
             }

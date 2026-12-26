@@ -118,7 +118,8 @@ enum AccountListProjection {
         }
     }
 
-    static func emptyText(_ mode: AccountListMode, choices: [AccountChoice], search: String = "") -> String? {
+    static func emptyText(_ mode: AccountListMode, choices: [AccountChoice], search: String = "",
+                          findsAddable: Bool = false) -> String? {
         switch mode {
         case .newTask:
             return choices.isEmpty ? L10n.string("Connect a harness to use an account.") : nil
@@ -126,7 +127,7 @@ enum AccountListProjection {
             guard choices.allSatisfy({ $0.connection?.id == session.connection?.id }) else { return nil }
             return noOtherAccountText(for: session.harness)
         case .manage:
-            guard choices.isEmpty else { return nil }
+            guard choices.isEmpty, search.isEmpty || !findsAddable else { return nil }
             return L10n.string(search.isEmpty ? "Connect a harness to use an account." : "No matching accounts.")
         }
     }

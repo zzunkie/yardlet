@@ -251,8 +251,7 @@ struct ConnectorAddSheet: View {
                 }
             }
             if !shownBridges.isEmpty {
-                section(L10n.string("Agents on this Mac"),
-                        caption: L10n.string("Found on this Mac and off until you add one. Yardlet shows what runs before it starts.")) {
+                section(ConnectorProgramWords.agents, caption: ConnectorProgramWords.agentsCaption) {
                     ForEach(Array(shownBridges.enumerated()), id: \.element.bridge.id) { index, item in
                         if index > 0 { Divider().padding(.leading, 34) }
                         bridgeRow(item.bridge, draft: item.draft)
@@ -323,13 +322,6 @@ struct ConnectorAddSheet: View {
             || ConnectorSetupGuide.matchesZoom(query: query)
     }
 
-    private var ownAppNames: String {
-        var names = [L10n.string("Google (Gmail, Calendar, Drive)")]
-        if !microsoftBuiltIn { names.append("Microsoft 365") }
-        names += ["Slack", "Zoom"]
-        return names.joined(separator: ", ")
-    }
-
     private func section<Rows: View>(_ title: String, caption: String?, @ViewBuilder rows: () -> Rows) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline)
@@ -366,7 +358,7 @@ struct ConnectorAddSheet: View {
                         .rotationEffect(.degrees(showsOwnApps ? 90 : 0))
                         .frame(width: 12)
                     Text(L10n.string("Needs an OAuth app of your own")).font(.headline)
-                    Text(ownAppNames)
+                    Text(ConnectorSetupGuide.ownAppNames(microsoftBuiltIn: microsoftBuiltIn))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)

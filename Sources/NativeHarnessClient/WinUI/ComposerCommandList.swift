@@ -97,7 +97,8 @@ final class ComposerCommandList {
             let hint = SettingsGroup.text(command.argumentHint)
             hint.fontSize = title.fontSize
             hint.textWrapping = .noWrap
-            lines.children.append(ConversationStyle.row([title, hint], spacing: 6))
+            hint.textTrimming = .characterEllipsis
+            lines.children.append(ConversationStyle.row([title, hint], shortening: 1))
         }
         if !command.description.isEmpty {
             let detail = SettingsGroup.text(command.description)

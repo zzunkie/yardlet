@@ -84,6 +84,40 @@ final class TranscriptRepositoryTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: rootURL.path), [])
     }
 
+    func testADamagedConversationIsSetAsideBeforeItIsReplaced() throws {
+        let rootURL = FileManager.default.temporaryDirectory
+            .appending(path: "YardletTranscriptDamagedTests-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: rootURL) }
+        let sessionID = UUID()
+        let entries = ["one", "two", "three", "four"].map { TranscriptEntry(content: .user(text: $0)) }
+        let first = FileTranscriptRepository(directoryURL: rootURL)
+        for count in 1...3 { first.save(Array(entries.prefix(count)), for: sessionID) }
+        let snapshot = rootURL.appending(path: "\(sessionID.uuidString).json")
+        let changes = rootURL.appending(path: "\(sessionID.uuidString).jsonl")
+        let whole = try Data(contentsOf: changes)
+        func aside(_ type: String) throws -> [String] {
+            try FileManager.default.contentsOfDirectory(atPath: rootURL.path)
+                .filter { $0.hasPrefix("\(sessionID.uuidString)-unreadable-") && $0.hasSuffix(".\(type)") }
+        }
+
+        var lines = whole.split(separator: 10)
+        lines[1] = Data("damaged".utf8)
+        let cut = Data(lines.joined(separator: [10])) + Data([10])
+        try cut.write(to: changes)
+        XCTAssertEqual(FileTranscriptRepository(directoryURL: rootURL).load(for: sessionID), [entries[0], entries[2]])
+        XCTAssertEqual(try aside("jsonl").count, 1)
+        for name in try aside("jsonl") { try FileManager.default.removeItem(at: rootURL.appending(path: name)) }
+
+        let damaged = Data("[{\"id\":".utf8)
+        try damaged.write(to: snapshot)
+        let second = FileTranscriptRepository(directoryURL: rootURL)
+        XCTAssertEqual(second.load(for: sessionID), [])
+        second.save([entries[3]], for: sessionID)
+        XCTAssertEqual(FileTranscriptRepository(directoryURL: rootURL).load(for: sessionID), [entries[3]])
+        XCTAssertEqual(try Data(contentsOf: rootURL.appending(path: try XCTUnwrap(aside("json").first))), damaged)
+        XCTAssertEqual(try Data(contentsOf: rootURL.appending(path: try XCTUnwrap(aside("jsonl").first))), cut)
+    }
+
     func testMigratingRepositoryMovesLegacySnapshotAfterVerifiedPrimaryWrite() throws {
         let rootURL = FileManager.default.temporaryDirectory
             .appending(path: "YardletTranscriptMigrationTests-\(UUID().uuidString)")

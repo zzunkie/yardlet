@@ -12,6 +12,7 @@ enum SidebarStyle {
     static let rowCornerRadius: Double = 10
     static let sectionGap: Double = 16
     static let rowInset: Double = 4
+    static let rowSpacing: Double = 1
     static let gutterWidth: Double = 32
     static let familyIndent: Double = 20
     static let familyGuideLength: Double = 10
@@ -19,6 +20,7 @@ enum SidebarStyle {
     static let familyGuide = ThemeColor(light: .ink(0.22), dark: .paper(0.22))
     static let secondaryLineHeight: Double = 28
     static let rowTrailingPadding: Double = 8
+    static let hoverButtonsRoom: Double = 58
     static let titleFontSize: Double = 13
     static let labelLeading: Double = 13
     static let labelFontSize: Double = 12
@@ -27,7 +29,7 @@ enum SidebarStyle {
     static let outlineThickness: Double = 0.5
     static let statusDotSize: Double = 6
 
-    static let green = ThemeColor(light: UWP.Color(a: 255, r: 0x24, g: 0x8A, b: 0x3D), dark: .rgb(0.19, 0.82, 0.35))
+    static let green = ThemeColor(light: .rgb(0.157, 0.804, 0.255), dark: .rgb(0.196, 0.843, 0.294))
     static let orange = ComposerParts.orange
     static let red = ThemeColor(light: .rgb(1.00, 0.23, 0.19), dark: .rgb(1.00, 0.27, 0.23))
     static let clear = SolidColorBrush(UWP.Color(a: 0, r: 0, g: 0, b: 0))
@@ -44,18 +46,19 @@ enum SidebarStyle {
         set("ListViewItemSelectionIndicatorPressedBrush", clear)
     }
 
-    static func stylePlain(_ button: Button) {
+    static func stylePlain(_ button: Button, isSelected: Bool = false) {
         let resources = button.resources
         func set(_ key: String, _ value: Any) { _ = resources?.insert(key, value) }
-        set("ButtonBackground", clear)
-        set("ButtonBackgroundPointerOver", WindowsTheme.hoverFill.brush)
+        let rest = isSelected ? WindowsTheme.selectedFill.brush : clear
+        set("ButtonBackground", rest)
+        set("ButtonBackgroundPointerOver", (isSelected ? WindowsTheme.selectedFill : WindowsTheme.hoverFill).brush)
         set("ButtonBackgroundPressed", WindowsTheme.selectedFill.brush)
         set("ButtonBackgroundDisabled", clear)
         set("ButtonBorderBrush", clear)
         set("ButtonBorderBrushPointerOver", clear)
         set("ButtonBorderBrushPressed", clear)
         set("ButtonBorderBrushDisabled", clear)
-        button.background = clear
+        button.background = rest
         button.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 0)
         button.cornerRadius = CornerRadius(topLeft: rowCornerRadius, topRight: rowCornerRadius,
                                            bottomRight: rowCornerRadius, bottomLeft: rowCornerRadius)
@@ -90,6 +93,11 @@ enum SidebarStyle {
         return block
     }
 
+    static func least(_ height: Double, of element: FrameworkElement) {
+        element.minHeight = height
+        if element.verticalAlignment == .stretch { element.verticalAlignment = .center }
+    }
+
     static func splitGlyph(isVertical: Bool) -> String { isVertical ? "\u{E78A}" : "\u{E89F}" }
 
     static func glyph(_ code: String, size: Double = 12, color: ThemeColor = WindowsTheme.text) -> FontIcon {
@@ -122,9 +130,10 @@ enum SidebarStyle {
 final class SidebarList {
     let view = ListView()
     private(set) var keys: [String] = []
-    private var plates: [SidebarRowPlate] = []
+    private var rows: [SidebarItem] = []
     var onPick: (String) -> Void = { _ in }
     var isQuiet = false
+    var stepsPast: Set<String> = []
 
     init() {
         view.selectionMode = .single
@@ -151,23 +160,48 @@ final class SidebarList {
         isQuiet = true
         view.items.clear()
         keys = []
-        for plate in plates { plate.isChosen = false }
-        plates = []
+        for row in rows { row.plate.isChosen = false }
+        rows = []
         isQuiet = false
     }
 
-    func fill(_ rows: [(key: String, item: SidebarItem)]) {
+    func fill(_ filled: [(key: String, item: SidebarItem)]) {
         isQuiet = true
-        for row in rows { view.items.append(row.item.view) }
-        keys = rows.map(\.key)
-        plates = rows.map(\.item.plate)
+        for row in filled { view.items.append(row.item.view) }
+        keys = filled.map(\.key)
+        rows = filled.map(\.item)
         markPlates()
         isQuiet = false
     }
 
     private func markPlates() {
         let index = Int(view.selectedIndex)
-        for (place, plate) in plates.enumerated() { plate.isChosen = place == index }
+        for (place, row) in rows.enumerated() { row.plate.isChosen = place == index }
+    }
+
+    var chosenRow: ListViewItem? {
+        let index = Int(view.selectedIndex)
+        return rows.indices.contains(index) ? rows[index].view : nil
+    }
+
+    func expectedPlace(_ list: (top: Double, height: Double)?) -> (top: Double, height: Double)? {
+        let index = Int(view.selectedIndex)
+        guard let list, rows.indices.contains(index) else { return nil }
+        let height = list.height / Double(rows.count)
+        return (list.top + height * Double(index), height)
+    }
+
+    var listed: [(key: String, view: ListViewItem)] { zip(keys, rows).map { ($0, $1.view) } }
+
+    func index(of row: ListViewItem) -> Int? {
+        let index = Int((try? view.indexFromContainer(row)) ?? -1)
+        return keys.indices.contains(index) ? index : nil
+    }
+
+    func step(to index: Int) {
+        guard rows.indices.contains(index) else { return }
+        SidebarRowSteps.step(to: rows[index].view)
+        if !stepsPast.contains(keys[index]) { view.selectedIndex = Int32(index) }
     }
 
     func choose(_ key: String?) {
@@ -180,9 +214,9 @@ final class SidebarList {
 
     static func actionRow(glyph: String, title: String, height: Double = SidebarStyle.rowHeight,
                           weight: UInt16 = 400, glyphSize: Double = 14,
-                          glyphColor: ThemeColor = WindowsTheme.text) -> SidebarItem {
+                          glyphColor: ThemeColor = WindowsTheme.text, chosenGlyph: String? = nil) -> SidebarItem {
         let grid = Grid()
-        grid.height = height
+        SidebarStyle.least(height, of: grid)
         SidebarStyle.columns(grid, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star])
         let item = ListViewItem()
         let plate = SidebarList.shape(item, around: grid)
@@ -194,6 +228,11 @@ final class SidebarList {
         words.fontWeight = UWP.FontWeight(weight: weight)
         try? Grid.setColumn(words, 1)
         grid.children.append(words)
+        plate.onChosen = { isChosen in
+            mark.glyph = isChosen ? chosenGlyph ?? glyph : glyph
+            mark.foreground = (isChosen ? WindowsTheme.accentText : glyphColor).brush
+            words.fontWeight = UWP.FontWeight(weight: isChosen ? 600 : weight)
+        }
         item.content = grid
         try? AutomationProperties.setName(item, title)
         return SidebarItem(view: item, plate: plate)
@@ -207,7 +246,8 @@ final class SidebarList {
         plate.follow(item)
         item.minHeight = 0
         item.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
-        item.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: 1)
+        item.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset,
+                                bottom: SidebarStyle.rowSpacing)
         item.horizontalContentAlignment = .stretch
         item.cornerRadius = ConversationStyle.corners(cornerRadius)
         return plate
@@ -273,13 +313,28 @@ final class SidebarTaskRow {
         var isUnread: Bool
         var status: SidebarTaskStatus?
         var place: SidebarFamilyPlace?
-        var hostBadge: String?
+        var isFamilyFolded: Bool?
         var isOffline = false
+        var worktree: String?
         var members: [Member] = []
 
         struct Member: Equatable {
+            var id: UUID
             var title: String
             var help: String
+        }
+
+        var spokenName: String {
+            guard members.isEmpty else {
+                return L10n.format("Split view: %@", members.map(\.title).joined(separator: ", "))
+            }
+            return if case let .harness(harness) = mark { "\(title), \(harness.displayName)" } else { title }
+        }
+
+        func spokenStatus(_ facts: SidebarRowFacts) -> String {
+            ([status?.accessibilityName, isUnread && status != .unread ? SidebarTaskStatus.unread.accessibilityName : nil,
+              subtitle, place == nil ? nil : L10n.string("Nested session")].compactMap(\.self)
+                + facts.spoken(worktree: worktree)).joined(separator: ", ")
         }
     }
 
@@ -287,22 +342,33 @@ final class SidebarTaskRow {
     private let grid = Grid()
     private let guides = Grid()
     private let mark = Border()
+    private let words = StackPanel()
     private let title = TextBlock()
-    private let subtitle = SidebarStyle.label("", size: 11)
-    private let badge = TextBlock()
-    private let end = Grid()
+    private var caret: SidebarFamilyCaret?
+    private var isHovering = false
+    private var hasKeyboard = false
+    private let family: @MainActor () -> TaskActions.Family?
+    private let subtitle = SidebarStyle.label("", size: 12)
+    private lazy var end = SidebarRowEnd { [weak self] in
+        guard let self, let actions = self.actions else { return SidebarRowFacts() }
+        return actions.rowFacts(of: self.isSplit ? self.drawn?.members.map(\.id) ?? [] : [self.id], isTask: !self.isSplit)
+    }
     private var drawn: State?
-    private weak var actions: TaskActions?
-    private let isSplit: Bool
+    private(set) weak var actions: TaskActions?
+    private var readingAhead: Task<Void, Never>?
+    let id: UUID
+    let isSplit: Bool
 
     init(id: UUID, isSplit: Bool = false, actions: TaskActions?, family: @escaping @MainActor () -> TaskActions.Family?) {
+        self.id = id
         self.isSplit = isSplit
-        grid.height = SidebarStyle.rowHeight
-        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
+        self.family = family
+        SidebarStyle.least(SidebarStyle.rowHeight, of: grid)
+        SidebarStyle.columns(grid, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
         let item = ListViewItem()
         entry = SidebarItem(view: item, plate: SidebarList.shape(item, around: grid))
         guides.isHitTestVisible = false
-        try? Grid.setColumnSpan(guides, 4)
+        try? Grid.setColumnSpan(guides, 3)
         grid.children.append(guides)
         mark.width = SidebarStyle.gutterWidth
         grid.children.append(mark)
@@ -311,32 +377,29 @@ final class SidebarTaskRow {
         title.textWrapping = .noWrap
         title.textTrimming = .characterEllipsis
         title.maxLines = 1
-        let words = StackPanel()
         words.verticalAlignment = .center
+        words.spacing = 1
         words.children.append(title)
         subtitle.visibility = .collapsed
         words.children.append(subtitle)
         try? Grid.setColumn(words, 1)
         grid.children.append(words)
-        badge.fontSize = 11
-        badge.foreground = WindowsTheme.tertiaryText.brush
-        badge.textWrapping = .noWrap
-        badge.textTrimming = .characterEllipsis
-        badge.maxLines = 1
-        badge.maxWidth = 88
-        badge.margin = Thickness(left: 6, top: 0, right: 0, bottom: 0)
-        badge.verticalAlignment = .center
-        badge.visibility = .collapsed
-        try? Grid.setColumn(badge, 2)
-        grid.children.append(badge)
-        end.width = 14
-        end.height = 14
-        end.margin = Thickness(left: 3, top: 0, right: 0, bottom: 0)
-        end.verticalAlignment = .center
-        try? Grid.setColumn(end, 3)
-        grid.children.append(end)
+        try? Grid.setColumn(end.view, 2)
+        grid.children.append(end.view)
+        end.onFacts = { [weak self] in self?.describe() }
         item.content = grid
         grid.background = SidebarStyle.clear
+        item.pointerEntered.addHandler { [weak self] _, args in
+            if args?.pointer?.pointerDeviceType != .touch { self?.hover(true) }
+        }
+        item.pointerMoved.addHandler { [weak self] _, args in
+            guard let self, let args, args.pointer?.pointerDeviceType != .touch,
+                  let place = try? args.getCurrentPoint(self.entry.view).position else { return }
+            self.point(atEnd: Double(place.x) >= self.entry.view.actualWidth - Double(SidebarHoverCardMetrics.immediateWidth))
+        }
+        item.pointerExited.addHandler { [weak self] _, _ in self?.leave() }
+        item.unloaded.addHandler { [weak self] _, _ in self?.leave() }
+        item.contextRequested.addHandler { [weak self] _, _ in self?.actions?.hoverCard?.dismiss() }
         grid.pointerPressed.addHandler { [weak self] _, args in
             guard let self, let args, let open = isSplit ? self.actions?.openSplitInNewTab : self.actions?.openInNewTab,
                   let pressed = try? args.getCurrentPoint(self.grid).properties,
@@ -345,13 +408,90 @@ final class SidebarTaskRow {
             open(id)
         }
         offerMenu(actions, id: id, family: family)
+        if !isSplit { actions?.drag?.offer(on: grid, within: item) { [weak self] in self?.dragStart } }
     }
+
+    private var dragStart: TaskDrag.Start? {
+        guard let drawn else { return nil }
+        let harness: HarnessKind? = if case let .harness(kind) = drawn.mark { kind } else { nil }
+        return .init(subject: .listedTask(id), preview: .init(title: drawn.title, harness: harness))
+    }
+
+    var depth: Int { drawn?.place?.depth ?? 0 }
+    var memberIDs: Set<UUID> { Set(drawn?.members.map(\.id) ?? []) }
 
     func offerMenu(_ actions: TaskActions?, id: UUID,
                    family: @escaping @MainActor () -> TaskActions.Family? = { nil }) {
         guard self.actions == nil, let actions else { return }
         self.actions = actions
-        entry.view.contextFlyout = isSplit ? actions.splitRowMenu(for: id) : actions.rowMenu(for: id, family: family)
+        let menu = isSplit ? actions.splitRowMenu(for: id) : actions.rowMenu(for: id, family: family)
+        entry.view.contextFlyout = menu
+        var startNested: (@MainActor () -> Void)?
+        if !isSplit, actions.startsNestedTasks { startNested = { [weak actions] in actions?.startNested(under: id) } }
+        end.offer(menu: menu, startNested: startNested, split: isSplit ? actions.splitRowButtons(for: id) : nil)
+        end.onButton = { [weak actions] in actions?.hoverCard?.dismiss() }
+    }
+
+    private var hoverContent: SidebarHoverCardContent? {
+        isSplit ? nil : actions?.hoverContent(of: id, status: drawn?.status, facts: end.facts)
+    }
+
+    func shows(_ title: String) -> Bool { drawn?.title == title }
+
+    func point(atEnd: Bool) {
+        guard let card = actions?.hoverCard, let content = hoverContent else { return }
+        card.pointed(at: entry.view, content: content, atEnd: atEnd)
+    }
+
+    func leave() {
+        hover(false)
+        actions?.hoverCard?.left(id)
+    }
+
+    private func showFamily(_ isFolded: Bool?) {
+        if isFolded != nil, caret == nil { addCaret() }
+        caret?.show(isFolded: isFolded)
+    }
+
+    private func addCaret() {
+        let made = SidebarFamilyCaret { [weak self] in
+            self?.actions?.hoverCard?.dismiss()
+            self?.family()?.toggle()
+        }
+        let line = Grid()
+        line.horizontalAlignment = .left
+        SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto])
+        words.children.removeAt(0)
+        line.children.append(title)
+        try? Grid.setColumn(made.view, 1)
+        line.children.append(made.view)
+        words.children.insertAt(0, line)
+        entry.view.gotFocus.addHandler { [weak self] _, _ in
+            self?.hasKeyboard = self?.entry.view.focusState == .keyboard
+            self?.placeCaret()
+        }
+        entry.view.lostFocus.addHandler { [weak self] _, _ in
+            self?.hasKeyboard = false
+            self?.placeCaret()
+        }
+        caret = made
+        placeCaret()
+    }
+
+    private func placeCaret() { caret?.show(isNear: isHovering || hasKeyboard) }
+
+    func hover(_ isOver: Bool) {
+        isHovering = isOver
+        placeCaret()
+        end.hover(isOver)
+        readingAhead?.cancel()
+        readingAhead = nil
+        guard isOver, !isSplit, !entry.plate.isChosen else { return }
+        readingAhead = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled, let self else { return }
+            self.actions?.readAhead(self.id)
+        }
     }
 
     func show(_ state: State) {
@@ -361,7 +501,6 @@ final class SidebarTaskRow {
         if before?.mark != state.mark { mark.child = Self.icon(state.mark) }
         let height = state.subtitle == nil ? SidebarStyle.rowHeight : SidebarStyle.twoLineRowHeight
         if before?.subtitle != state.subtitle {
-            grid.height = height
             subtitle.text = state.subtitle ?? ""
             subtitle.visibility = state.subtitle == nil ? .collapsed : .visible
         }
@@ -369,34 +508,52 @@ final class SidebarTaskRow {
             let depth = Double(state.place?.depth ?? 0)
             mark.margin = Thickness(left: depth * SidebarStyle.familyIndent, top: 0, right: 0, bottom: 0)
             SidebarFamilyGuide.draw(state.place, in: guides, height: height)
+            reachNextRow(state.place?.continuingLevels.isEmpty == false, height: height)
         }
-        if before?.title != state.title || before?.members != state.members {
+        if before?.isFamilyFolded != state.isFamilyFolded { showFamily(state.isFamilyFolded) }
+        if before?.title != state.title || before?.members != state.members || before?.mark != state.mark {
             title.text = state.title
-            try? AutomationProperties.setName(entry.view, state.members.isEmpty ? state.title
-                : L10n.format("Split view: %@", state.members.map(\.title).joined(separator: ", ")))
+            try? AutomationProperties.setName(entry.view, state.spokenName)
         }
         if before?.isUnread != state.isUnread {
             title.fontWeight = UWP.FontWeight(weight: state.isUnread ? 600 : 400)
         }
-        if before?.status != state.status {
-            end.children.clear()
-            if let status = state.status { end.children.append(SidebarStatusMark.view(status)) }
+        if before == nil || before?.status != state.status || before?.worktree != state.worktree {
+            end.show(status: state.status, isWorktree: state.worktree != nil)
         }
-        if before?.hostBadge != state.hostBadge {
-            badge.text = state.hostBadge ?? ""
-            badge.visibility = state.hostBadge == nil ? .collapsed : .visible
-        }
+        if let before, before.members.map(\.id) != state.members.map(\.id) { end.follow() }
         if before?.isOffline != state.isOffline { grid.opacity = state.isOffline ? 0.55 : 1 }
+        describe()
+    }
+
+    private func reachNextRow(_ reaches: Bool, height: Double) {
+        let gap = SidebarStyle.rowSpacing, inside = reaches ? gap : 0
+        SidebarStyle.least(height + inside, of: grid)
+        grid.padding = Thickness(left: 0, top: 0, right: 0, bottom: inside)
+        guides.margin = Thickness(left: 0, top: 0, right: 0, bottom: -inside)
+        entry.view.margin = Thickness(left: SidebarStyle.rowInset, top: 0, right: SidebarStyle.rowInset, bottom: gap - inside)
+    }
+
+    private func describe() {
+        guard let state = drawn else { return }
+        try? AutomationProperties.setItemStatus(entry.view, state.spokenStatus(end.facts))
+        if let card = actions?.hoverCard, !isSplit {
+            if card.follows(id), let content = hoverContent { card.changed(content) }
+            return
+        }
         let status = state.members.isEmpty ? state.status.map { [$0.help] } ?? [] : state.members.map(\.help)
-        let help = ([state.title] + [state.subtitle, state.hostBadge].compactMap(\.self) + status).joined(separator: "\n")
-        try? ToolTipService.setToolTip(entry.view, help)
+        var help = [state.title]
+        if let subtitle = state.subtitle { help.append(subtitle) }
+        help += status
+        help += end.facts.help(worktree: state.worktree)
+        try? ToolTipService.setToolTip(entry.view, help.joined(separator: "\n"))
     }
 
     private static func icon(_ mark: Mark) -> UIElement? {
         switch mark {
         case let .harness(harness): return HarnessIcon.element(for: harness)
         case let .split(isVertical):
-            let icon = SidebarStyle.glyph(SidebarStyle.splitGlyph(isVertical: isVertical), size: 13,
+            let icon = SidebarStyle.glyph(SidebarStyle.splitGlyph(isVertical: isVertical), size: 11,
                                           color: WindowsTheme.secondaryText)
             icon.horizontalAlignment = .center
             icon.verticalAlignment = .center
@@ -407,13 +564,16 @@ final class SidebarTaskRow {
 
 @MainActor
 enum SidebarStatusMark {
+    private static let success = ThemeColor(light: .rgb(0.141, 0.541, 0.239), dark: .rgb(0.196, 0.843, 0.294))
+    private static let warning = ThemeColor(light: .rgb(0.780, 0.361, 0.0), dark: .rgb(1.00, 0.62, 0.04))
+
     static func view(_ status: SidebarTaskStatus) -> FrameworkElement {
         switch status {
-        case .awaitingApproval: dot(SidebarStyle.green)
-        case .needsInput: dot(SidebarStyle.orange)
-        case .waitingInBrowser: symbol("\u{E774}", SidebarStyle.orange)
+        case .awaitingApproval: dot(success)
+        case .needsInput: dot(warning)
+        case .waitingInBrowser: symbol("\u{E774}", warning)
         case .failed: symbol(ConversationStyle.Glyph.warning, SidebarStyle.red)
-        case .usageLimit: symbol("\u{EC4A}", SidebarStyle.orange)
+        case .usageLimit: symbol("\u{EC4A}", warning)
         case .running: SidebarBlink.shared.blinking(dot(WindowsTheme.secondaryText))
         case .reconnecting: symbol("\u{E895}", WindowsTheme.secondaryText)
         case .unread: dot(WindowsTheme.accent)
@@ -492,7 +652,7 @@ final class SidebarFamilySummaryRow {
     private var drawn: State?
 
     init() {
-        grid.height = SidebarStyle.secondaryLineHeight
+        SidebarStyle.least(SidebarStyle.secondaryLineHeight, of: grid)
         SidebarStyle.columns(grid, [SidebarStyle.star, SidebarStyle.auto])
         let item = ListViewItem()
         entry = SidebarItem(view: item, plate: SidebarList.shape(item, around: grid))
@@ -555,17 +715,39 @@ final class SidebarBlink {
     private var fade: WinAppSDK.CompositionPropertySet?
     private var binding: WinAppSDK.ExpressionAnimation?
     private var isMoving = false
+    private var made = 0
+    private var shown: Set<Int> = []
+    private var windows: [Watched] = []
+
+    private struct Watched {
+        weak var window: WindowActivity?
+    }
+
+    func follow(_ window: WindowActivity) {
+        windows = windows.filter { $0.window != nil } + [Watched(window: window)]
+        window.follow(UUID()) { [weak self] in self?.refresh() }
+        refresh()
+    }
 
     func blinking(_ dot: FrameworkElement) -> FrameworkElement {
         if let visual = try? ElementCompositionPreview.getElementVisual(dot), let binding = binding(visual.compositor) {
             try? visual.startAnimation("Opacity", binding)
         }
+        made += 1
+        let number = made
+        dot.loaded.addHandler { [weak self] sender, _ in self?.note(number, sender) }
+        dot.unloaded.addHandler { [weak self] sender, _ in self?.note(number, sender) }
         return dot
     }
 
-    func refresh() {
+    private func note(_ number: Int, _ sender: Any?) {
+        if (sender as? FrameworkElement)?.isLoaded == true { shown.insert(number) } else { shown.remove(number) }
+        refresh()
+    }
+
+    private func refresh() {
         guard let compositor, let fade else { return }
-        let moves = settings.animationsEnabled
+        let moves = !shown.isEmpty && windows.contains { $0.window?.isSeen == true } && settings.animationsEnabled
         guard moves != isMoving else { return }
         isMoving = moves
         QAEventLog.shared.write(moves ? "working dots fade" : "working dots hold still")

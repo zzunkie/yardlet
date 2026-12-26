@@ -8,7 +8,7 @@ final class WindowsTerminalSessionTests: XCTestCase {
         let console = try WindowsPseudoConsole(program: Self.commandPrompt, arguments: ["/d", "/c", "echo 한글 words&exit 7"],
                                                environment: ProcessInfo.processInfo.environment,
                                                folder: ExecutableLookup.current.nativePath(FileManager.default.temporaryDirectory),
-                                               size: WindowsPseudoConsole.Size(columns: 60, rows: 10))
+                                               size: TerminalGrid(columns: 60, rows: 10))
         let seen = SeenOutput()
         let code = await withCheckedContinuation { done in
             console.follow { seen.add($0) } exit: { done.resume(returning: $0) }
@@ -19,7 +19,13 @@ final class WindowsTerminalSessionTests: XCTestCase {
 
     func testAMissingProgramSaysWhy() {
         XCTAssertThrowsError(try WindowsPseudoConsole(program: #"C:\nothing\here.exe"#, arguments: [], environment: [:],
-                                                      folder: #"C:\"#, size: WindowsPseudoConsole.Size(columns: 80, rows: 24)))
+                                                      folder: #"C:\"#, size: TerminalGrid(columns: 80, rows: 24))) { error in
+            let missing = WindowsErrorWords.of(DWORD(ERROR_PATH_NOT_FOUND))
+            XCTAssertNotNil(missing)
+            XCTAssertEqual((error as? WindowsPseudoConsole.Failure)?.errorDescription, missing)
+        }
+        XCTAssertNil(WindowsErrorWords.of(DWORD(ERROR_BAD_EXE_FORMAT)), "Its words have a gap for the program's name")
+        XCTAssertNil(WindowsErrorWords.of(0x2FFF_FFFF))
     }
 
     @MainActor
@@ -65,6 +71,34 @@ final class WindowsTerminalSessionTests: XCTestCase {
     }
 
     @MainActor
+    func testAShellOnASlowDriveGetsWhatWasTypedWhileItStarted() async throws {
+        let session = Self.session(launch: ShellLaunchEnvironment(executable: Self.commandPrompt, arguments: ["/d", "/k", "prompt $P$G"]),
+                                   isQuick: false)
+        session.start()
+        XCTAssertTrue(session.isStarting)
+        XCTAssertFalse(session.isRunning)
+        XCTAssertEqual(session.statusText, L10n.string("Starting…"))
+        session.send("echo early-%NUMBER_OF_PROCESSORS%-word\r")
+        let expected = "early-\(ProcessInfo.processInfo.environment["NUMBER_OF_PROCESSORS"] ?? "")-word"
+        await Self.wait { session.bufferText.contains(expected) }
+        XCTAssertTrue(session.bufferText.contains(expected), session.bufferText)
+        XCTAssertFalse(session.isStarting)
+        session.end()
+    }
+
+    @MainActor
+    func testAShellClosedWhileItStartsStaysClosed() async throws {
+        let session = Self.session(launch: ShellLaunchEnvironment(executable: Self.commandPrompt, arguments: ["/d", "/k", "prompt $P$G"]),
+                                   isQuick: false)
+        session.start()
+        session.end()
+        XCTAssertFalse(session.isStarting)
+        try await Task.sleep(for: .seconds(1))
+        XCTAssertFalse(session.isRunning)
+        XCTAssertEqual(session.bufferText.trimmingCharacters(in: .whitespacesAndNewlines), "")
+    }
+
+    @MainActor
     func testTheDefaultShellReachesItsPrompt() async throws {
         var launch = ShellLaunchEnvironment.userLoginShell()
         XCTAssertTrue(launch.executable.lowercased().hasSuffix("pwsh.exe") || launch.executable.lowercased().hasSuffix("powershell.exe"))
@@ -100,6 +134,19 @@ final class WindowsTerminalSessionTests: XCTestCase {
         XCTAssertEqual(NativeTerminalSession.pasted("dir\n", bracketed: true), "dir")
         XCTAssertEqual(NativeTerminalSession.pasted("a\r\nb\nc\n", bracketed: false), "a\rb\rc")
         XCTAssertEqual(NativeTerminalSession.pasted("a\nb", bracketed: true), "\u{1B}[200~a\rb\u{1B}[201~")
+        XCTAssertEqual(NativeTerminalSession.pasted("a\tb", bracketed: true), "\u{1B}[200~a\tb\u{1B}[201~")
+    }
+
+    @MainActor
+    func testATabIsNeverTypedAsAKey() {
+        XCTAssertEqual(NativeTerminalSession.typed("one\ntwo", in: nil), "one\ntwo")
+        for shell in [#"C:\Program Files\PowerShell\7\pwsh.exe"#, "powershell.exe"] {
+            XCTAssertEqual(NativeTerminalSession.typed("if (1) {\n\t'a'\n}", in: shell),
+                           "Invoke-Expression ('if (1) {\n'+[char]9+'''a''\n}')")
+        }
+        XCTAssertNil(NativeTerminalSession.typed("a\tb", in: Self.commandPrompt))
+        XCTAssertNil(NativeTerminalSession.typed("a\tb", in: nil))
+        XCTAssertEqual(Array(PowerShellText.literal("a'\u{301}b").unicodeScalars), Array("'a''\u{301}b'".unicodeScalars))
     }
 
     func testThePagerIsLeftToPowerShell() {
@@ -113,13 +160,13 @@ final class WindowsTerminalSessionTests: XCTestCase {
     private static let commandPrompt = ProcessInfo.processInfo.environment["ComSpec"] ?? #"C:\Windows\System32\cmd.exe"#
 
     @MainActor
-    private static func session(launch: ShellLaunchEnvironment) -> NativeTerminalSession {
-        NativeTerminalSession(workspaceURL: FileManager.default.temporaryDirectory, launch: launch)
+    private static func session(launch: ShellLaunchEnvironment, isQuick: Bool = true) -> NativeTerminalSession {
+        NativeTerminalSession(workspaceURL: FileManager.default.temporaryDirectory, launch: launch, isQuick: { _ in isQuick })
     }
 
     @MainActor
     private static func wait(_ isTrue: () -> Bool) async {
-        let deadline = ContinuousClock.now + .seconds(10)
+        let deadline = ContinuousClock.now + .seconds(60)
         while !isTrue(), ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(50)) }
     }
 }

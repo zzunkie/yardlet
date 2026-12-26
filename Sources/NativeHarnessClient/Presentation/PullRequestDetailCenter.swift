@@ -105,7 +105,7 @@ final class PullRequestDetailCenter {
         }
         autoFix.follow(pullRequest.url, folder: folder, for: taskID)
         updateLoop()
-        if previous?.url != pullRequest.url || previous?.lastAsked == nil
+        if previous?.url != pullRequest.url || previous?.folder != folder || previous?.lastAsked == nil
             || now().timeIntervalSince(previous?.lastAsked ?? .distantPast) >= 60 {
             Task { await refresh(taskID) }
         }

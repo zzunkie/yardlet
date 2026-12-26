@@ -14,6 +14,7 @@ struct ConversationAgentActions {
     var run: @MainActor (_ agentID: String?, _ prompt: String) -> AgentRun? = { _, _ in nil }
     var openRun: @MainActor (AgentRun) -> Void = { _ in }
     var stopRun: @MainActor (AgentRun) -> Void = { _ in }
+    var modelNames: @MainActor () -> HarnessModelNames? = { nil }
 }
 
 @MainActor
@@ -42,16 +43,24 @@ final class ConversationAgentCard {
         var progress: String?
         var needsApproval = false
         var errors: [String] = []
+        var model: String?
     }
 
     private static let pause = Duration.milliseconds(500)
+    private static let progressWidth: Double = 360
+    private static let leastTitle: Double = 84
+    private static let wordSpacing: Double = 7
     private let id: String
     private let choices: ConversationDisclosureChoices
     private let stack = StackPanel()
     private let head = Border()
     private let details = StackPanel()
     private let progress: TextBlock
-    private let buttons = StackPanel()
+    private var model = TextBlock()
+    private var headRoom = Grid()
+    private var headExtras: [UIElement] = []
+    private var toggle: ToggleButton?
+    private let foot = WrappingRow(spacing: 12)
     private let errors = StackPanel()
     private var item: ConversationItem
     private var subagent: ConversationSubagent
@@ -68,19 +77,17 @@ final class ConversationAgentCard {
         self.choices = choices
         progress = ConversationStyle.text("", size: ConversationStyle.captionSize, tone: .secondary, selectable: false,
                                           wraps: false)
+        progress.verticalAlignment = .center
         view.background = WindowsTheme.elevated.brush
         view.borderBrush = WindowsTheme.separator.brush
         view.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        view.cornerRadius = ConversationStyle.corners(WindowsTheme.panelCornerRadius)
+        view.cornerRadius = ConversationStyle.corners(ConversationStyle.cardCornerRadius)
         view.padding = Thickness(left: 10, top: 8, right: 10, bottom: 8)
         view.child = stack
         stack.spacing = 8
         details.spacing = 10
         errors.spacing = 4
-        buttons.orientation = .horizontal
-        buttons.spacing = 12
-        progress.visibility = .collapsed
-        for part in [head, details, progress, buttons, errors] as [FrameworkElement] { stack.children.append(part) }
+        for part in [head, details, foot.view, errors] as [FrameworkElement] { stack.children.append(part) }
         draw()
         follow()
     }
@@ -101,6 +108,8 @@ final class ConversationAgentCard {
     }
 
     private func draw() {
+        let hadKeyboard = toggle?.focusState == .keyboard
+        toggle = nil
         let caret = ConversationStyle.caret(isOpen: isOpen)
         let label = header(caret: hasDetails ? caret : nil)
         let line = Grid()
@@ -117,6 +126,7 @@ final class ConversationAgentCard {
             toggle.horizontalContentAlignment = .stretch
             try? AutomationProperties.setItemStatus(toggle, status)
             line.children.append(toggle)
+            self.toggle = toggle
         } else {
             line.children.append(label)
         }
@@ -125,6 +135,10 @@ final class ConversationAgentCard {
         try? Grid.setColumn(copy, 1)
         line.children.append(copy)
         head.child = line
+        if hadKeyboard {
+            try? head.updateLayout()
+            _ = try? toggle?.focus(.keyboard)
+        }
         try? AutomationProperties.setName(view, "\(subagent.title), \(status)")
         drawDetails()
     }
@@ -140,11 +154,14 @@ final class ConversationAgentCard {
 
     private func header(caret: FontIcon?) -> Grid {
         let isRunning = item.phase == .running
-        let mark = Border()
+        let fill = Border()
+        fill.cornerRadius = ConversationStyle.corners(6)
+        fill.background = (isRunning ? WindowsTheme.accent : WindowsTheme.subtleFill).brush
+        if isRunning { fill.opacity = 0.08 }
+        let mark = Grid()
         mark.width = 26
         mark.height = 26
-        mark.cornerRadius = ConversationStyle.corners(6)
-        mark.background = WindowsTheme.subtleFill.brush
+        mark.children.append(fill)
         let (glyph, brush): (String, SolidColorBrush) = switch item.phase {
         case .running: (ConversationStyle.Glyph.gear, WindowsTheme.accent.brush)
         case .completed: (ConversationStyle.Glyph.check, WindowsTheme.secondaryText.brush)
@@ -153,7 +170,7 @@ final class ConversationAgentCard {
         }
         let icon = ConversationStyle.icon(glyph, size: 11, brush: brush)
         icon.horizontalAlignment = .center
-        mark.child = icon
+        mark.children.append(icon)
 
         func small(_ words: String, _ tone: ConversationStyle.Tone) -> TextBlock {
             let block = ConversationStyle.text(words, size: ConversationStyle.captionSize, tone: tone, selectable: false,
@@ -162,30 +179,61 @@ final class ConversationAgentCard {
             return block
         }
         let title = ConversationStyle.text(subagent.title, size: ConversationStyle.calloutSize, selectable: false, wraps: false)
+        title.fontWeight = UWP.FontWeight(weight: 500)
         title.verticalAlignment = .center
         try? ToolTipService.setToolTip(title, subagent.title)
-        var pieces: [(element: UIElement, shrinks: Bool)] = [(title, true)]
+        headExtras = []
         let kind = subagent.kind ?? L10n.string("Subagent")
-        if kind != subagent.title { pieces.append((small(kind, .tertiary), false)) }
-        if subagent.isApproved { pieces.append((ConversationWorkLines.allowedMark(), false)) }
-        if let model = subagent.harnessLabel ?? subagent.model, !model.isEmpty { pieces.append((small(model, .tertiary), false)) }
-        if let caret { pieces.append((caret, false)) }
+        if kind != subagent.title { headExtras.append(Self.capsule(small(kind, .tertiary))) }
+        if subagent.isApproved { headExtras.append(ConversationWorkLines.allowedMark()) }
+        model = small(modelLabel ?? "", .tertiary)
+        headExtras.append(model)
 
+        let words = ConversationWorkLines.wordsRow([(title, true)] + headExtras.map { ($0, false) }, spacing: Self.wordSpacing)
+        words.verticalAlignment = .center
+        headRoom = Grid()
+        headRoom.children.append(words)
+        headRoom.sizeChanged.addHandler { [weak self] _, _ in self?.fitHead() }
+        let state = small(status, .secondary)
+        if item.phase == .failed { state.foreground = ConversationStyle.red.solid.brush }
+        let end = ConversationStyle.row((isRunning ? [ConversationStyle.spinner(size: 16)] : []) + [state], spacing: 10)
         let line = Grid()
         line.minHeight = 28
         line.columnSpacing = 10
-        SidebarStyle.columns(line, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        line.children.append(mark)
-        let words = ConversationWorkLines.wordsRow(pieces)
-        words.verticalAlignment = .center
-        try? Grid.setColumn(words, 1)
-        line.children.append(words)
-        let state = small(status, .secondary)
-        if item.phase == .failed { state.foreground = ConversationStyle.red.solid.brush }
-        let end = ConversationStyle.row((isRunning ? [ConversationStyle.spinner()] : []) + [state])
-        try? Grid.setColumn(end, 2)
-        line.children.append(end)
+        SidebarStyle.columns(line, (caret == nil ? [] : [SidebarStyle.auto])
+            + [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        for (column, part) in ([caret, mark, headRoom, end] as [FrameworkElement?]).compactMap({ $0 }).enumerated() {
+            try? Grid.setColumn(part, Int32(column))
+            line.children.append(part)
+        }
         return line
+    }
+
+    private func fitHead() {
+        guard headRoom.actualWidth > 0 else { return }
+        var room = headRoom.actualWidth - Self.leastTitle
+        for extra in headExtras {
+            extra.visibility = .visible
+            try? extra.measure(.init(width: .infinity, height: .infinity))
+            room -= Double(extra.desiredSize.width) + Self.wordSpacing
+            extra.visibility = room >= 0 ? .visible : .collapsed
+        }
+    }
+
+    private static func capsule(_ words: TextBlock) -> Border {
+        words.fontWeight = UWP.FontWeight(weight: 500)
+        let capsule = Border()
+        SidebarStyle.least(18, of: capsule)
+        capsule.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
+        capsule.cornerRadius = ConversationStyle.corners(9)
+        capsule.background = WindowsTheme.subtleFill.brush
+        capsule.verticalAlignment = .center
+        capsule.child = words
+        return capsule
+    }
+
+    private var modelLabel: String? {
+        subagent.harnessLabel ?? actions?.modelNames()?.label(model: subagent.model) ?? subagent.model
     }
 
     private func drawDetails() {
@@ -206,7 +254,7 @@ final class ConversationAgentCard {
     private func follow() {
         generation += 1
         let current = generation
-        guard actions != nil else { return show(Controls()) }
+        guard actions != nil else { return show(readControls()) }
         show(withObservationTracking { readControls() } onChange: { [weak self] in
             Task { @MainActor in
                 try? await Task.sleep(for: Self.pause)
@@ -218,6 +266,7 @@ final class ConversationAgentCard {
 
     private func readControls() -> Controls {
         var controls = Controls()
+        controls.model = modelLabel
         guard let actions else { return controls }
         for (index, route) in subagent.routes.enumerated() {
             func add(_ action: Action, _ title: String, _ glyph: String, isEnabled: Bool = true) {
@@ -254,7 +303,8 @@ final class ConversationAgentCard {
                 case .queued:
                     controls.progress = L10n.string("Pending")
                 default:
-                    controls.progress = run.state.isFinished ? run.answerLine : run.progressLine
+                    controls.progress = (run.state.isFinished ? run.answerLine : run.progressLine)
+                        .map { TranscriptInlineContent(line: $0).plainText }
                 }
                 add(.openRun, "Open conversation", ConversationStyle.Glyph.message)
                 if !run.state.isFinished { add(.stopRun, "Stop task", ComposerParts.Glyph.stop) }
@@ -266,14 +316,21 @@ final class ConversationAgentCard {
     private static let openGlyph = "\u{E72A}"
 
     private func show(_ next: Controls) {
-        progress.text = next.progress ?? ""
-        progress.visibility = next.progress == nil ? .collapsed : .visible
-        progress.foreground = next.needsApproval ? ConversationStyle.orange.solid.brush : WindowsTheme.secondaryText.brush
-        if next.buttons != controls.buttons {
-            buttons.children.clear()
-            for control in next.buttons { buttons.children.append(button(control)) }
+        let label = next.model ?? ""
+        if model.text != label {
+            model.text = label
+            fitHead()
         }
-        buttons.visibility = next.buttons.isEmpty ? .collapsed : .visible
+        progress.text = next.progress ?? ""
+        progress.foreground = next.needsApproval ? ConversationStyle.orange.solid.brush : WindowsTheme.secondaryText.brush
+        let hasProgress = next.progress != nil
+        if next.buttons != controls.buttons || hasProgress != (controls.progress != nil) {
+            progress.maxWidth = Self.progressWidth
+            let held = KeptKeyboard(in: foot.view)
+            foot.fill((hasProgress ? [progress] : []) + next.buttons.map(button))
+            held?.restore(in: foot.view)
+        }
+        foot.view.visibility = next.buttons.isEmpty && !hasProgress ? .collapsed : .visible
         if next.errors != controls.errors {
             errors.children.clear()
             for error in next.errors { errors.children.append(ConversationWorkLines.errorText(error)) }
@@ -284,7 +341,7 @@ final class ConversationAgentCard {
 
     private func button(_ control: Control) -> Button {
         let words = ConversationStyle.text(control.title, size: ConversationStyle.captionSize, selectable: false, wraps: false)
-        words.foreground = WindowsTheme.accent.brush
+        words.foreground = WindowsTheme.accentText.brush
         words.verticalAlignment = .center
         let label = ConversationStyle.row([ConversationStyle.icon(control.glyph, size: 11, brush: WindowsTheme.accent.brush), words],
                                           spacing: 5)

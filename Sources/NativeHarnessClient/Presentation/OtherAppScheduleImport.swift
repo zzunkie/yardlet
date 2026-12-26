@@ -30,6 +30,11 @@ struct ImportableSchedule: Identifiable, Equatable, Sendable {
         if case let .once(moment) = trigger { return moment > now }
         return true
     }
+
+    func stateText(now: Date) -> String {
+        if case let .once(moment)? = trigger, moment <= now { return L10n.string("Past") }
+        return isEnabled ? L10n.string("On") : L10n.string("Off")
+    }
 }
 
 enum OtherAppScheduleImport {

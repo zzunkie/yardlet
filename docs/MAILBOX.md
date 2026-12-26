@@ -2,15 +2,16 @@
 
 The mailbox shows the inboxes of the Gmail, Outlook Mail and IMAP mail accounts connected in Settings › Connectors beside tasks, as a word under Scheduled tasks: **Mail**. Threads are
 read in place, written to and answered there, and handed to an agent by name. Mail stays on the
-service: the mailbox reads it when it is shown and keeps it in memory only.
+service: the mailbox reads it when it is shown and keeps it in memory only. Only a message being written that
+the service does not have yet is kept on disk (see "What is kept").
 
 ## Turning it on and off
 
 - Settings › General › **Mailbox**, off by default. While it is off the Mail word is not shown, nothing
   is read and nothing is watched.
 - Turning it off stops the watch, closes what is open (the mailbox's browser panel and its pages too), forgets
-  every list, thread, search and message being written in every window, and removes the history cursors (see
-  "What is kept"). A window showing the mailbox goes back to
+  every list, thread and search in every window, and removes the history cursors. A changed message being written
+  is kept and comes back once the mailbox is on again (see "What is kept"). A window showing the mailbox goes back to
   its tasks. The mail connectors and their Keychain items stay; they belong to Settings › Connectors.
 - Settings › Notifications › **New mail**, on by default and shown while the mailbox is on.
 
@@ -33,7 +34,13 @@ service: the mailbox reads it when it is shown and keeps it in memory only.
 - On disk: only, per account, where its history was last read up to: the Gmail history ID, Graph's
   inbox delta link with the time it was taken, or an IMAP inbox's UIDVALIDITY, next UID and counts
   (`Yardlet.mailboxCursors` in Yardlet's defaults), so mail that came while Yardlet was closed is told once
-  it opens. No subject, address or word of a message is written to disk or to the log.
+  it opens. Nothing else of a message that was read is written to disk, and no word of any to the log.
+- Also on disk: a changed message being written, from when it is closed (by the person, by starting another one, with
+  its window or the mailbox, or when its account leaves or Yardlet quits) or could not be saved or sent, until the
+  service has it, it is discarded or its connector is removed. `mail.json` in Yardlet's `drafts`
+  folder (`~/.yardlet/drafts` on the Mac, `%LOCALAPPDATA%\Yardlet\drafts` on Windows; only the person can read it)
+  holds its recipients, subject, words with the original a reply quotes, and the paths of its files. It comes back
+  when the mailbox is shown.
 - An HTML message's content rule list is compiled into the temporary folder, not the person's Library.
 
 ## The sidebar
@@ -113,6 +120,10 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   service until the person deletes it there.
 - **Connecting.** Every connection is TLS from the first byte or upgraded with STARTTLS before signing in,
   and the server's certificate is checked against its name; a server that offers neither is not used.
+  The Mac connects with `URLSessionStreamTask`. Foundation on Windows has none, so there it is Windows'
+  `StreamSocket`, which also refuses a revoked certificate (`WindowsMailSocket`). A read ends after two
+  minutes without an answer, a write after one, and closing the socket ends both at once
+  (`MailStreamCalls`). Linux has no mail connections yet.
   Each account keeps one IMAP connection for the mailbox and its agent tools (`IMAPMailSession`), checked
   with `NOOP` after two minutes unused and opened again when the server closed it. SMTP is signed in to
   for each message sent.
@@ -175,6 +186,11 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   message's text is shown instead of its HTML.
   A chosen link opens in the mailbox's browser panel (see "Links"). The page is as tall as its content and
   scrolls with the thread. A message without HTML shows its text.
+- On Windows a message's page is a WebView2 page in a private profile. The app answers every request itself: the
+  message's document, and before **Show images** nothing else, so pictures, styles, fonts and frames of the web get a
+  refusal. The document carries its policy as a response header too, so none of its scripts run. It is served at an
+  `http` address that exists nowhere (`mail.invalid`), because a page at an `https` address may not show the `http`
+  pictures older mail names. Where WebView2 is missing or its process ends, the message's text is shown.
 - The thread's bar: **Ask an agent**, Archive (in an inbox), Mark as read or unread, Star, and
   **Open in Gmail**, which opens the thread on Gmail's web app in the mailbox's browser panel (see "Links"), as
   the account (`authuser`).
@@ -190,7 +206,7 @@ connector › **Mail (IMAP)**, as Apple Mail and Thunderbird add them.
   the same tab strip, browser pane, tab menu and widths, its tabs in the title bar's row. The thread stays beside
   it. Its **+** opens another tab, and closing the panel closes its pages, since the mailbox has no button that
   shows it again. It holds up to nine tabs; a link past that opens in another browser. A `mailto:` link goes to the
-  Mac's mail app.
+  computer's mail app.
 - The panel belongs to no task (`TaskWorkspaceStore.mailID`): no agent's browser tools list or use its tabs, and
   what one of its pages waits on (a dialog, a passkey) shows over the panel and on its tab, not on a task's row or
   in a notification. Its pages open in the default browser profile (`Browser/Default`), with the person's own
@@ -248,13 +264,14 @@ composer. The message body stays out of the prompt. For a Gmail API mailbox, the
 the decimal IMAP thread ID to Gmail's hexadecimal ID. Otherwise, for an IMAP-only account, the handoff
 names `mail_get_message` and the latest non-draft message. Outlook uses its own message reader.
 
-## From another Mac
+## From another computer
 
-Another Mac's window onto this one shows this Mac's mailbox under the same words, read and written through this Mac
-while the mailbox is on here and the other Mac has its Mail and Calendar permission (Settings › Remote › Paired
-devices). The other Mac keeps what it reads in memory only, sends a draft's files up to this Mac to attach, opens links
-in its own browser and tells of no new mail; this Mac tells its own (docs/REMOTE_PROTOCOL.md, "15.38 The host's mail and
-calendar").
+Another computer's window onto this one shows this one's mailbox under the same words, read and written through this
+one while the mailbox is on here and the other has its Mail and Calendar permission (Settings › Remote › Paired
+devices). The other computer keeps what it reads in memory only and a message being written as above, in the folder
+of what that computer's window last showed, sends a draft's files up to this one to attach, opens
+links in its own browser and tells of no new mail; this one tells its own (docs/REMOTE_PROTOCOL.md, "15.38 The host's
+mail and calendar"). Either may be a Mac or a Windows PC.
 
 ## Code
 
@@ -266,12 +283,15 @@ calendar").
 | `Connectors/IMAPMailTransport.swift` | IMAP and SMTP behind the contract: the account's connection (`IMAPMailSession`), folders by role, messages as threads, flags and moves, drafts in Drafts, sending and the Sent copy, the inbox's `STATUS` |
 | `Connectors/MailServerPreset.swift`, `Connectors/MailAccountTools.swift` | The services' servers and setup steps; the tools an IMAP account offers agents |
 | `Domain/IMAPClient.swift`, `Domain/IMAPResponse.swift`, `Domain/SMTPClient.swift`, `Domain/MIMEMessage.swift`, `Domain/MailSocket.swift` | The IMAP and SMTP clients, reading the server's responses, reading MIME, and the byte stream they use (`Platform/macOS/MacMailSocket.swift` on the Mac) |
-| `Views/AppShell/MailAccountSetupPage.swift` | Adding an IMAP account |
+| `Domain/MailStreamCalls.swift`, `Platform/macOS/MacMailSocket.swift`, `Platform/Windows/WindowsMailSocket.swift` | The connections on the Mac and Windows, and ending what waits on one that closes |
+| `Presentation/Connectors/MailAccountDraft.swift`, `MailAccountWords.swift`, `Views/AppShell/MailAccountSetupPage.swift`, `WinUI/MailConnectorPage.swift` | Adding an IMAP account: what is typed and its words, and the page on the Mac and on Windows |
 | `Presentation/MailboxCenter.swift` | The app's mailbox (`MailboxCenter`: accounts, lists, opened threads, watch, writing) and a window's view of it (`MailWindowState`) |
-| `Presentation/MailText.swift` | Names, subjects, times and the hand-off text |
+| `Presentation/MailText.swift`, `Presentation/MailListProjection.swift` | Names, subjects, times and the hand-off text; the folder list's lines, what a list says and a sender's mark |
+| `Presentation/MailHTMLDocument.swift` | The document and policy an HTML message is shown with, and whether it names anything on the web |
 | `AppModel+Mailbox.swift` | Following the setting and the connectors, notifications and their clicks |
 | `AppModel+ExternalLinks.swift` | Where a link chosen in mail opens (`openMailLink`), and closing the mailbox's browser panel (`closeMailBrowser`) |
 | `Views/Mail/` | The sidebar (`MailSidebar`, `MailFolderTree`), the thread (`MailContent`, `MailThreadView`) and its browser panel (`MailWorkspace`), HTML (`MailHTMLBody`) and writing (`MailComposeView`) |
+| `WinUI/Mail*.swift`, `WinUI/SidebarMailRow.swift` | The same on Windows: the place itself and its browser panel (`MailPane`), the list (`MailListPane`, `MailFolderList`, `MailThreadRow`), the thread (`MailThreadPane`, `MailMessageBlock`), HTML (`MailBodyPage`) and writing (`MailComposePane`) |
 
 Tests: `GmailMailTransportTests`, `OutlookMailTransportTests` and `IMAPMailTransportTests` (requests and answers
 against a fake Gmail, a fake Graph and a scripted IMAP and SMTP server), `IMAPClientTests`, `SMTPClientTests` and

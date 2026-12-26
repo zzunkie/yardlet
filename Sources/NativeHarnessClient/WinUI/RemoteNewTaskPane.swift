@@ -10,6 +10,9 @@ final class RemoteNewTaskPane {
     let view = Grid()
     var onStarted: ((String) -> Void)?
     var onOpenTask: ((String) -> Void)?
+    var onOpenSchedule: ((UUID) -> Void)?
+    var onOpenEvent: ((CalendarEvent) -> Void)?
+    var onManageAccounts: ((HarnessKind) -> Void)?
     private let model: RemoteHostModel
     private let drafts: RemoteComposerDrafts
     private let log: QAEventLog
@@ -20,21 +23,24 @@ final class RemoteNewTaskPane {
     private lazy var mentionList = ComposerMentionList(field: card.field, log: log)
     private let mentionIndex = RemoteComposerMentionIndex()
     private let chips = ComposerOptionChips()
+    private var accountPicker: NewTaskAccountPicker?
     private let attachments: ComposerAttachments
-    private let recent = StackPanel()
+    private let recent = NewTaskRecentTasks()
     private let home: NewTaskHomeFrame
-    private let heroTitle = NewTaskTitle()
+    let heroTitle = NewTaskTitle()
     private let accountLine = TextBlock()
     private let refusal = TextBlock()
     private let worktree = CheckBox()
     private let sendButton = ComposerParts.sendButton(name: L10n.string("Start task"))
     private let starting = ProgressRing()
     private var generation = 0
+    private let pace = RedrawPace()
     private var shownTitle: Title?
     private var shownControls: Controls?
     private var shownRecent: [String]?
     private var shownRefusal: String?
     private var textInDraft: String?
+    private let typing = DraftTyping()
     private var readKey: RemoteNewTaskForm.OptionsKey?
     private var asking: String?
     private var loggedReady = false
@@ -102,9 +108,7 @@ final class RemoteNewTaskPane {
     }
 
     private func make() {
-        recent.spacing = 2
-        recent.visibility = .collapsed
-        home.projects.children.insertAt(1, recent)
+        home.projects.children.insertAt(1, recent.view)
         home.onAction = { [weak self] action in self?.perform(action) }
         home.onRedraw = { [weak self] in self?.follow() }
         view.children.append(home.view)
@@ -129,6 +133,7 @@ final class RemoteNewTaskPane {
         let field = card.field
         let lists: @MainActor (ComposerListKey) -> Bool = { [weak self] key in
             guard let self else { return false }
+            self.textChanged()
             return self.commandList.take(key) || self.mentionList.take(key)
         }
         ComposerKeys.prepare(field, list: lists, send: { [weak self] in self?.start() })
@@ -138,7 +143,7 @@ final class RemoteNewTaskPane {
         card.suggestions.children.append(mentionList.view)
         commandList.choose = { [weak self] command in
             guard let self else { return }
-            self.log.write("command: \(command.name)")
+            self.log.write("command: \(QAEventLog.masked(command.name))")
             self.write(ComposerCommands.inserting(command, in: self.card.field.text))
         }
         attachments.canStartCommand = { [weak self] in
@@ -164,7 +169,9 @@ final class RemoteNewTaskPane {
             self?.drafts.newTask.hostMentions.removeAll { $0.id == match.id }
         }
         field.textChanged.addHandler { [weak self] _, _ in self?.textChanged() }
+        typing.keep = { [weak self] in self?.keepTyped() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
+        attachments.takeDrops(on: card)
         card.attachments.child = attachments.chipRow
         attachments.offersFolders = false
         attachments.target = { [weak self] in
@@ -177,6 +184,7 @@ final class RemoteNewTaskPane {
         accountLine.margin = Thickness(left: 0, top: 0, right: 0, bottom: 6)
         accountLine.visibility = .collapsed
         card.extras.children.append(accountLine)
+        card.leading.spacing = NewTaskParts.chipSpacing
 
         worktree.content = ComposerParts.label(L10n.string("New worktree"), size: 12, color: WindowsTheme.text, weight: 400)
         worktree.minWidth = 0
@@ -188,7 +196,6 @@ final class RemoteNewTaskPane {
             self.form?.worktree = self.worktree.isChecked == true
         }
 
-        starting.isActive = true
         starting.minWidth = 0
         starting.minHeight = 0
         starting.width = 14
@@ -196,7 +203,7 @@ final class RemoteNewTaskPane {
         starting.verticalAlignment = .center
         starting.visibility = .collapsed
         try? ToolTipService.setToolTip(sendButton, L10n.string("Start task"))
-        sendButton.click.addHandler { [weak self] _, _ in self?.start() }
+        sendButton.click.addHandler { [weak self] _, _ in PressOnce.act { self?.start() } }
 
         chips.redraw = { [weak self] in self?.showControls() }
         chips.host = { [weak self] in self?.card.view }
@@ -229,11 +236,13 @@ final class RemoteNewTaskPane {
     }
 
     func hide() {
+        keepTyped()
         generation += 1
         ticking?.cancel()
         ticking = nil
         home.hide()
         form = nil
+        accountPicker = nil
         autosave?.cancel()
         autosave = nil
         drafts.save()
@@ -251,20 +260,29 @@ final class RemoteNewTaskPane {
     }
 
     private func follow() {
+        pace.draw { drawFollowed() }
+    }
+
+    private func followSoon(_ current: Int) {
+        guard generation == current else { return }
+        pace.drawSoon { [weak self] in
+            guard let self, self.generation == current else { return }
+            self.follow()
+        }
+    }
+
+    private func drawFollowed() {
         generation += 1
         let current = generation
         guard let form else { return }
         let reading = withObservationTracking {
             read(form)
         } onChange: { [weak self] in
-            Task { @MainActor in
-                guard let self, self.generation == current else { return }
-                self.follow()
-            }
+            Task { @MainActor in self?.followSoon(current) }
         }
         if reading.text != textInDraft {
             textInDraft = reading.text
-            if card.field.text != reading.text { card.field.text = reading.text }
+            if card.text != reading.text { card.put(reading.text) }
         }
         home.show(reading.home)
         showRecent(reading.home.showsRecentTasks ? reading.recent : [])
@@ -277,12 +295,12 @@ final class RemoteNewTaskPane {
             showControls()
         }
         attachments.redraw(reading.carried, mentions: reading.mentions)
-        ComposerParts.enableSend(sendButton, reading.canStart)
+        ComposerParts.enableSend(sendButton, reading.canStart, beside: card.field)
         if reading.refusal != shownRefusal {
             shownRefusal = reading.refusal
             refusal.text = reading.refusal ?? ""
             refusal.visibility = (reading.refusal ?? "").isEmpty ? .collapsed : .visible
-            if let refused = reading.refusal, !refused.isEmpty { log.write("remote new task refused: \(refused)") }
+            if let refused = reading.refusal, !refused.isEmpty { log.write("remote new task refused: \(QAEventLog.masked(refused))") }
         }
         if reading.key != readKey {
             readKey = reading.key
@@ -320,17 +338,8 @@ final class RemoteNewTaskPane {
             .joined(separator: "\u{1F}") }
         guard rows != shownRecent else { return }
         shownRecent = rows
-        recent.children.clear()
-        recent.visibility = sessions.isEmpty ? .collapsed : .visible
-        guard !sessions.isEmpty else { return }
-        let header = ComposerParts.label(L10n.string("Recent tasks"), size: 12, weight: 600)
-        header.margin = Thickness(left: 10, top: 0, right: 0, bottom: 6)
-        recent.children.append(header)
-        for session in sessions {
-            let id = session.id
-            recent.children.append(NewTaskParts.recentRow(session, place: names[id] ?? L10n.string("Chats")) {
-                [weak self] in self?.open(id)
-            })
+        recent.show(sessions.isEmpty ? nil : sessions, place: { names[$0.id] ?? L10n.string("Chats") }) { [weak self] in
+            self?.open($0)
         }
     }
 
@@ -356,18 +365,22 @@ final class RemoteNewTaskPane {
         case .chooseChat:
             form.projectID = RemoteTaskProjection.chatsProjectID
             focus()
-        case .openSchedule, .openEvent:
-            break
+        case let .openSchedule(id):
+            onOpenSchedule?(id)
+        case let .openEvent(event):
+            onOpenEvent?(event)
         }
     }
 
-    private func focus() {
+    func focus() {
+        try? view.updateLayout()
         _ = try? card.field.focus(.programmatic)
     }
 
     private func showTitle(_ title: Title) {
         let chip: (title: String, glyph: String)? = title.isChat ? (L10n.string("Chat (no project)"), "\u{E8BD}") : nil
-        heroTitle.show(title.kind, chip: chip) { [weak self] in self?.projectMenu() ?? MenuFlyout() }
+        let clear: @MainActor () -> Void = { [weak self] in self?.form?.projectID = RemoteTaskProjection.chatsProjectID }
+        heroTitle.show(title.kind, chip: chip, clear: clear) { [weak self] in self?.projectMenu() ?? MenuFlyout() }
         heroTitle.fit(width: home.composerWidth)
     }
 
@@ -382,7 +395,7 @@ final class RemoteNewTaskPane {
             item.isChecked = !isChat && project.id == form.projectID
             let id = project.id
             item.click.addHandler { [weak self] _, _ in
-                self?.log.write("remote new task place: \(project.name)")
+                self?.log.write("remote new task place: \(QAEventLog.masked(project.name))")
                 self?.form?.projectID = id
             }
             menu.items.append(item)
@@ -401,7 +414,9 @@ final class RemoteNewTaskPane {
     }
 
     private func showControls() {
-        guard let controls = shownControls else { return }
+        guard let controls = shownControls, !chips.holdsForMenu() else { return }
+        let keepsFocus = accountPicker?.keepsFocus == true
+        let held = card.heldControl
         card.field.placeholderText = NewTaskComposerText.placeholder(harnessName: controls.harnessName)
         ComposerKeys.tell(card.field, sending: "Press %@ to start the task", with: controls.send.keys)
         card.leading.children.clear()
@@ -413,28 +428,38 @@ final class RemoteNewTaskPane {
             worktree.isEnabled = !controls.isStarting
             card.leading.children.append(worktree)
         }
-        card.leading.children.append(NewTaskParts.harnessControl(
+        let harness = NewTaskParts.harnessControl(
             controls.harness.map(HarnessKind.init(rawValue:)), name: controls.harnessName,
             choices: controls.harnesses.map { (kind: HarnessKind(rawValue: $0.harness), name: $0.harnessName) }) { [weak self] kind in
             self?.log.write("remote new task harness: \(kind.rawValue)")
             self?.form?.chooseHarness(kind.rawValue)
-        })
-        if !controls.accounts.isEmpty { card.leading.children.append(accountControl(controls)) }
+        }
+        chips.hold(for: harness.flyout)
+        card.leading.children.append(harness)
+        if !controls.accounts.isEmpty {
+            let accounts = accountControl(controls)
+            chips.hold(for: accounts.flyout)
+            card.leading.children.append(accounts)
+        }
         if controls.extended {
             for control in chips.leading(controls.options) { card.leading.children.append(control) }
         } else {
             for setting in controls.settings {
-                card.leading.children.append(settingControl(setting, value: controls.picks[setting.id] ?? setting.value))
+                let control = settingControl(setting, value: controls.picks[setting.id] ?? setting.value)
+                chips.hold(for: control.flyout)
+                card.leading.children.append(control)
             }
         }
         card.trailing.children.clear()
         if controls.extended {
             for control in chips.trailing(controls.options) { card.trailing.children.append(control) }
         }
-        starting.visibility = controls.isStarting ? .visible : .collapsed
+        ConnectorSetupParts.show(starting, when: controls.isStarting)
         card.trailing.children.append(starting)
         card.trailing.children.append(sendButton)
         card.fitTaskControls(modelLabel: controls.extended ? chips.modelLabel : nil)
+        card.giveKeyboard(to: held)
+        if keepsFocus, card.field.focusState == .unfocused { accountPicker?.takeFocus() }
         accountLine.text = controls.accountLine ?? ""
         accountLine.visibility = (controls.accountLine ?? "").isEmpty ? .collapsed : .visible
         if let line = controls.accountLine { try? ToolTipService.setToolTip(accountLine, line) }
@@ -450,25 +475,11 @@ final class RemoteNewTaskPane {
             ?? accounts.first { $0.current == true }?.name ?? L10n.string("Account unavailable")
         let control = ComposerParts.control(title: title, glyph: "\u{E77B}", chevron: true, name: L10n.string("Choose account"))
         try? ToolTipService.setToolTip(control, title)
-        let menu = MenuFlyout()
-        menu.placement = .top
-        let chosen = controls.accountID ?? accounts.first { $0.current == true }?.id
-        for account in accounts {
-            let item = RadioMenuFlyoutItem()
-            item.text = account.name
-            item.groupName = "account"
-            item.isChecked = account.id == chosen
-            item.isEnabled = account.available == true
-            if let detail = account.detail { try? ToolTipService.setToolTip(item, detail) }
-            let id = account.id
-            item.click.addHandler { [weak self] _, _ in self?.form?.chooseAccount(id) }
-            menu.items.append(item)
-        }
-        menu.opening.addHandler { [weak self] _, _ in
-            guard let form = self?.form else { return }
-            Task { await form.readOptions() }
-        }
-        control.flyout = menu
+        guard let form else { return control }
+        let harness = HarnessKind(rawValue: controls.harness ?? HarnessKind.claudeCode.rawValue)
+        accountPicker = NewTaskAccountPicker(control, .host(form, harness: harness) { [weak self] in
+            self?.onManageAccounts?(harness)
+        }, log: log)
         return control
     }
 
@@ -520,15 +531,21 @@ final class RemoteNewTaskPane {
         }
     }
 
+    @discardableResult
+    private func keepTyped() -> Bool {
+        let text = card.text
+        guard textInDraft != nil, text != textInDraft else { return false }
+        textInDraft = text
+        drafts.newTask.text = text
+        return true
+    }
+
     private func textChanged() {
         defer {
             showCommands()
             mentionList.update()
         }
-        let text = card.field.text
-        guard text != textInDraft else { return }
-        textInDraft = text
-        drafts.newTask.text = text
+        guard keepTyped() else { return }
         autosave?.cancel()
         autosave = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .seconds(1))
@@ -539,12 +556,12 @@ final class RemoteNewTaskPane {
 
     private func start() {
         guard let form else { return }
-        if form.draft.text != card.field.text {
-            form.draft.text = card.field.text
+        if form.draft.text != card.text {
+            form.draft.text = card.text
             textInDraft = form.draft.text
         }
         guard form.canStart else { return }
-        log.write("remote new task start: \(form.draft.text.trimmingCharacters(in: .whitespacesAndNewlines))")
+        log.write("remote new task start: \(QAEventLog.masked(form.draft.text.trimmingCharacters(in: .whitespacesAndNewlines)))")
         form.start()
     }
 
@@ -561,7 +578,7 @@ final class RemoteNewTaskPane {
         dialog.primaryButtonText = confirm.button
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = view.xamlRoot
+        dialog.place(over: view.xamlRoot)
         Task { [weak self] in
             let result = try? await dialog.showAsync()?.get()
             self?.asking = nil

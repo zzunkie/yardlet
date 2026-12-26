@@ -11,6 +11,20 @@ extension AppModel {
         startHarnessMemorySaver()
         followClaudeContextLimit()
         resourceMonitor.start()
+        if QABackground.readsMail {
+            startMailbox()
+            startCalendar()
+#if DEBUG
+            StandInCalendar.follow(calendar)
+#endif
+        }
+        if QABackground.isOn {
+#if DEBUG
+            StandInAgents.follow(self)
+#endif
+        } else {
+            startPersonalAgentWatch()
+        }
         startRoutingEvaluationLoop()
         Task {
             await newestRuntimes.value
@@ -34,11 +48,22 @@ extension AppModel {
     }
 
     func persistBeforeQuit() {
+        projects.persistChanges()
         composerDrafts.persistNow()
         taskWorkspaces.persistNow()
-        splits.persistNow()
-        StateFileWriter.shared.flush()
-        sessionTools.keptRunWriter.flush()
-        preferences.synchronize()
+        splitWindows.persistNow()
+        finishSavesBeforeQuit()
+    }
+
+    func finishSavesBeforeQuit() {
+        transcriptSnapshots.flush()
+        StateFileWriter.shared.finish()
+        sessionTools.keptRunWriter.finish()
+        connectorCenter?.finishSaving()
+        if let preferences = preferences as? WindowsPreferences {
+            preferences.writeNow()
+        } else {
+            preferences.synchronize()
+        }
     }
 }

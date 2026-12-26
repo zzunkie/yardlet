@@ -47,7 +47,7 @@ final class TaskCoordinationLog: @unchecked Sendable {
         queue.sync {}
     }
 
-    private static func append(_ data: Data, to file: URL) {
+    static func append(_ data: Data, to file: URL) {
         let manager = FileManager.default
         let path = file.path(percentEncoded: false)
         try? manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true,
@@ -58,7 +58,8 @@ final class TaskCoordinationLog: @unchecked Sendable {
             if let line = kept.firstIndex(of: 0x0A) { kept = Data(kept[kept.index(after: line)...]) }
             kept.append(data)
             try? StateFile.write(kept, to: file, isPrivate: true)
-        } else if let handle = try? FileHandle(forWritingTo: file) {
+        } else if StateFile.exists(file) {
+            guard let handle = try? StateFile.patiently({ try FileHandle(forWritingTo: file) }) else { return }
             defer { try? handle.close() }
             _ = try? handle.seekToEnd()
             try? handle.write(contentsOf: data)

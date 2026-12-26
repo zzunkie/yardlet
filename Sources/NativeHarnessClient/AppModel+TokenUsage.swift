@@ -24,17 +24,17 @@ extension AppModel {
 
     func tokenUsageRoots() -> TokenUsageLedger.Roots {
         let home = FileManager.default.homeDirectoryForCurrentUser
-        func folders(_ harness: HarnessKind, _ defaultHome: String, _ child: String) -> [URL] {
-            ([home.appending(path: defaultHome)] + connections.connections(for: harness).compactMap {
+        let openCode = home.appending(path: ".local/share/opencode", directoryHint: .isDirectory)
+        func folders(_ harness: HarnessKind, _ defaultHome: URL, _ child: String) -> [URL] {
+            ([defaultHome] + connections.connections(for: harness).compactMap {
                 $0.homePath.map { URL(filePath: $0, directoryHint: .isDirectory) }
             }).map { $0.appending(path: child, directoryHint: .isDirectory) }
         }
-        return TokenUsageLedger.Roots(claude: folders(.claudeCode, ".claude", "projects"),
-                                      codex: folders(.codex, ".codex", "sessions"),
+        return TokenUsageLedger.Roots(claude: folders(.claudeCode, connections.claudeDefaultHome, "projects"),
+                                      codex: folders(.codex, connections.codexDefaultHome, "sessions"),
                                       antigravity: [AntigravityConversationStore.live.root.appending(path: "brain", directoryHint: .isDirectory)],
-                                      openCode: [home.appending(path: ".local/share/opencode", directoryHint: .isDirectory)]
-                                          + folders(.openCode, ".local/share/opencode", "data/opencode").dropFirst(),
-                                      grok: folders(.grokBuild, ".grok", "logs"))
+                                      openCode: [openCode] + folders(.openCode, openCode, "data/opencode").dropFirst(),
+                                      grok: folders(.grokBuild, home.appending(path: ".grok"), "logs"))
     }
 
     func tokenUsageAttribution(for sessions: Set<String>) -> TokenUsageLedger.Attribution {

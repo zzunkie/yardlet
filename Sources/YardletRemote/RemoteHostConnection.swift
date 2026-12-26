@@ -512,8 +512,8 @@ public actor RemoteHostConnection {
 
     static func decode(_ data: Data) -> Inbound? {
         guard let probe = try? JSONDecoder().decode(Probe.self, from: data) else { return nil }
-        if probe.re != nil {
-            return (try? JSONDecoder().decode(RemoteResponse.self, from: data)).map(Inbound.response)
+        if let re = probe.re {
+            return .response((try? JSONDecoder().decode(RemoteResponse.self, from: data)) ?? .failure(re, RemoteError(.internal)))
         }
         if probe.event != nil {
             return (try? JSONDecoder().decode(RemoteEvent.self, from: data)).map(Inbound.event)

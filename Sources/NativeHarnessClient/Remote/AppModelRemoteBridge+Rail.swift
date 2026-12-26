@@ -39,7 +39,7 @@ extension AppModelRemoteBridge {
         if isWatched, let cached = railStates[id]?.cache, cached.key == stateKey {
             git = cached.git; sources = cached.sources
         } else {
-            sources = model.instructionSources(for: session)
+            sources = await model.readInstructionSources(for: session)
             git = await SessionRailGitInfo.read(folder: session.workspaceURL, knownBranch: session.branch)
             if watchedRails.contains(id), railStates[id]?.cacheGeneration == capturedGeneration {
                 railStates[id, default: RailState()].cache = (stateKey, git, sources)
@@ -296,9 +296,9 @@ extension AppModelRemoteBridge {
     }
 
     private static let railAssignment = try! NSRegularExpression(pattern: #"\b[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|[^\s]+)"#)
-    private static let railPath = try! NSRegularExpression(pattern: #"(?<![:/A-Za-z0-9])/(?:[^\s"'<>`]+)"#)
+    private static let railPath = paths(startingWith: "(?<![:/A-Za-z0-9])/", without: #"\s"'<>`"#)
 
-    private static func milliseconds(_ date: Date?) -> Int64? { date.map { Int64($0.timeIntervalSince1970 * 1000) } }
+    private static func milliseconds(_ date: Date?) -> Int64? { date.map { Int64(saturating: $0.timeIntervalSince1970 * 1000) } }
     private static func mergeName(_ kind: PullRequestMergeRequest.Kind) -> String {
         switch kind {
         case let .merge(method): "merge:" + method.rawValue

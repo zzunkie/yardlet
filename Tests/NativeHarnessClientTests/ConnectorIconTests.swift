@@ -142,17 +142,17 @@ final class ConnectorIconTests: XCTestCase {
     func testAPictureIsFetchedOnceAndThenReadFromDisk() async throws {
         let directory = try temporaryDirectory()
         let fetches = Fetches(.success(Self.png()))
-        let environment = ConnectorIconStoreEnvironment(fetch: { try fetches.fetch($0) }, directory: directory, now: { Date() })
+        let files = ConnectorIconFiles(fetch: { try fetches.fetch($0) }, directory: directory, now: { Date() })
         let url = URL(string: "https://linear.app/static/apple-touch-icon.png")!
-        let first = ConnectorIconStore(environment: environment)
+        let first = ConnectorIconStore(files: files)
         let image = await first.image(for: [url])
         XCTAssertNotNil(image)
         XCTAssertNotNil(first.cachedImage(for: [url]))
         _ = await first.image(for: [url])
         XCTAssertEqual(fetches.count, 1)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appending(path: ConnectorIconStore.fileName(for: url)).path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: directory.appending(path: ConnectorIconFiles.fileName(for: url)).path))
 
-        let later = ConnectorIconStore(environment: environment)
+        let later = ConnectorIconStore(files: files)
         let result1 = await later.image(for: [url])
         XCTAssertNotNil(result1, "Read from disk")
         XCTAssertEqual(fetches.count, 1)
@@ -162,30 +162,30 @@ final class ConnectorIconTests: XCTestCase {
         let directory = try temporaryDirectory()
         let fetches = Fetches(.failure(URLError(.badServerResponse)))
         let clock = Clock()
-        let environment = ConnectorIconStoreEnvironment(fetch: { try fetches.fetch($0) }, directory: directory, now: { clock.now })
+        let files = ConnectorIconFiles(fetch: { try fetches.fetch($0) }, directory: directory, now: { clock.now })
         let broken = URL(string: "https://broken.example.test/icon.png")!
         let pngData = Self.png()
         let inline = URL(string: "data:image/png;base64," + pngData.base64EncodedString())!
 
-        let store = ConnectorIconStore(environment: environment)
+        let store = ConnectorIconStore(files: files)
         let result2 = await store.image(for: [broken, inline])
         XCTAssertNotNil(result2, "The data URL after the miss")
         XCTAssertEqual(fetches.count, 1)
-        let result3 = await ConnectorIconStore(environment: environment).image(for: [broken])
+        let result3 = await ConnectorIconStore(files: files).image(for: [broken])
         XCTAssertNil(result3)
         XCTAssertEqual(fetches.count, 1, "Within a day the miss stands, across launches")
-        clock.now = clock.now.addingTimeInterval(ConnectorIconStore.retryAfter + 60)
-        _ = await ConnectorIconStore(environment: environment).image(for: [broken])
+        clock.now = clock.now.addingTimeInterval(ConnectorIconFiles.retryAfter + 60)
+        _ = await ConnectorIconStore(files: files).image(for: [broken])
         XCTAssertEqual(fetches.count, 2, "A day on it is asked for again")
     }
 
     func testWhatIsNotAPictureOrIsTooLargeIsNotTaken() async throws {
         let html = Fetches(.success(Data("<!doctype html><title>Not found</title>".utf8)))
-        let store = ConnectorIconStore(environment: ConnectorIconStoreEnvironment(fetch: { try html.fetch($0) }, directory: nil, now: { Date() }))
+        let store = ConnectorIconStore(files: ConnectorIconFiles(fetch: { try html.fetch($0) }, directory: nil, now: { Date() }))
         let result4 = await store.image(for: [URL(string: "https://example.test/apple-touch-icon.png")!])
         XCTAssertNil(result4)
-        let large = Fetches(.success(Self.png() + Data(count: ConnectorIconStore.maximumBytes)))
-        let big = ConnectorIconStore(environment: ConnectorIconStoreEnvironment(fetch: { try large.fetch($0) }, directory: nil, now: { Date() }))
+        let large = Fetches(.success(Self.png() + Data(count: ConnectorIconFiles.maximumBytes)))
+        let big = ConnectorIconStore(files: ConnectorIconFiles(fetch: { try large.fetch($0) }, directory: nil, now: { Date() }))
         let result5 = await big.image(for: [URL(string: "https://example.test/huge.png")!])
         XCTAssertNil(result5)
     }
@@ -194,7 +194,7 @@ final class ConnectorIconTests: XCTestCase {
         let url = try XCTUnwrap(ConnectorPreset.preset(id: "notion")?.iconURL)
         let image = await ConnectorIconStore.shared.image(for: [url])
         XCTAssertNil(image)
-        XCTAssertEqual(ConnectorIconStore.decodeDataURL(URL(string: "data:image/svg+xml,%3Csvg%2F%3E")!), Data("<svg/>".utf8))
+        XCTAssertEqual(ConnectorIconFiles.decodeDataURL(URL(string: "data:image/svg+xml,%3Csvg%2F%3E")!), Data("<svg/>".utf8))
     }
 
     private final class Clock: @unchecked Sendable {
@@ -206,8 +206,8 @@ final class ConnectorIconTests: XCTestCase {
             throw XCTSkip("Set YARDLET_CONNECTOR_ICONS_LIVE=1 to fetch the directory's icons from each service's own site")
         }
         let cache = try temporaryDirectory()
-        let store = ConnectorIconStore(environment: ConnectorIconStoreEnvironment(
-            fetch: { try await ConnectorIconStore.download($0) }, directory: cache, now: { Date() }))
+        let store = ConnectorIconStore(files: ConnectorIconFiles(
+            fetch: { try await ConnectorIconFiles.download($0) }, directory: cache, now: { Date() }))
         var loaded: [String] = [], missed: [String] = []
         for preset in ConnectorPreset.all {
             let sources = ConnectorIconSources.preset(preset.id)

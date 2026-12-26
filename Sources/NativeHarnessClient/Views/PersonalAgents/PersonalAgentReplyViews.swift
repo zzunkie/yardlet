@@ -21,15 +21,10 @@ struct PersonalAgentReplyQuoteView: View {
                 RoundedRectangle(cornerRadius: 1).fill(ParityTheme.strongSeparator).frame(width: 2)
                 Image(systemName: "arrowshape.turn.up.left").font(.system(size: 10 * scale, weight: .semibold))
                     .foregroundStyle(.tertiary)
-                Group {
-                    switch quote {
-                    case let .text(text): Text(text.replacingOccurrences(of: "\n", with: " "))
-                    case .attachment: Text(L10n.string("Attachment"))
-                    case .deleted: Text(L10n.string("Message deleted")).italic()
-                    }
-                }
-                .lineLimit(1)
-                .truncationMode(.tail)
+                Text(quote.line)
+                    .italic(quote == .deleted)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
             }
             .font(.yardlet(.caption, scale: scale))
             .foregroundStyle(isHovering ? .primary : .secondary)
@@ -46,16 +41,8 @@ struct PersonalAgentReplyQuoteView: View {
         .pointerHover { isHovering = $0 }
         .help(L10n.string("View replies"))
         .accessibilityLabel(L10n.string("Reply to"))
-        .accessibilityValue(accessibilityText)
+        .accessibilityValue(quote.words)
         .frame(maxWidth: ConversationLayout.sentBubbleMaximumWidth, alignment: alignsTrailing ? .trailing : .leading)
-    }
-
-    private var accessibilityText: String {
-        switch quote {
-        case let .text(text): text
-        case .attachment: L10n.string("Attachment")
-        case .deleted: L10n.string("Message deleted")
-        }
     }
 }
 
@@ -63,14 +50,6 @@ struct PersonalAgentReplyIndicator: View {
     let count: Int?
     let open: () -> Void
     @Environment(\.yardletInterfaceScale) private var scale
-
-    static func title(_ count: Int?) -> String {
-        switch count {
-        case nil: L10n.string("View replies")
-        case 1?: L10n.string("1 reply")
-        case let value?: L10n.format("%lld replies", Int64(value))
-        }
-    }
 
     @State private var isHovering = false
 
@@ -80,7 +59,7 @@ struct PersonalAgentReplyIndicator: View {
                 Image(systemName: "bubble.left.and.bubble.right")
                     .font(.system(size: 10.5 * scale, weight: .medium))
                     .foregroundStyle(ParityTheme.accent)
-                Text(Self.title(count))
+                Text(PersonalAgentReplyWords.title(count))
                     .foregroundStyle(isHovering ? .primary : .secondary)
             }
             .font(.yardlet(.caption, scale: scale).weight(.medium))
@@ -93,7 +72,7 @@ struct PersonalAgentReplyIndicator: View {
         .buttonStyle(.plain)
         .parityPointer()
         .pointerHover { isHovering = $0 }
-        .accessibilityLabel(Self.title(count))
+        .accessibilityLabel(PersonalAgentReplyWords.title(count))
     }
 }
 
@@ -183,7 +162,7 @@ private struct PersonalAgentReplyPanel: View {
     let refresh: () -> Void
     let rows: PersonalAgentReplyRows
     @State private var table = PersonalAgentReplyTableState()
-    @State private var autoRead: (cursor: PersonalAgentReplyThread.Cursor, count: Int)?
+    @State private var readAhead = PersonalAgentReplyReadAhead()
     @Environment(\.yardletInterfaceScale) private var scale
     @Environment(\.colorScheme) private var colorScheme
 
@@ -271,10 +250,7 @@ private struct PersonalAgentReplyPanel: View {
     }
 
     private func readEarlierByItself() {
-        guard thread.hasRead, !thread.isLoadingOlder, thread.olderFailure == nil, case .before = thread.cursor else { return }
-        if let autoRead, autoRead.cursor == thread.cursor || thread.messages.count <= autoRead.count { return }
-        autoRead = (thread.cursor, thread.messages.count)
-        loadOlder()
+        if readAhead.shouldRead(thread) { loadOlder() }
     }
 
     private func readEarlier() {

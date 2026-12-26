@@ -27,8 +27,9 @@ public struct PathRules: Equatable, Sendable {
     }
 
     public func isNetworkOrDevice(_ path: String) -> Bool {
-        let start = path.unicodeScalars.prefix(2)
-        return isWindows && start.count == 2 && start.allSatisfy(isSeparator)
+        guard isWindows, let first = path.unicodeScalars.first, isSeparator(first) else { return false }
+        let names = names(path)
+        return names.count > 2 && (names[1].isEmpty || names[1] == "??")
     }
 
     public func isRelative(_ path: String) -> Bool {
@@ -113,6 +114,39 @@ public struct PathRules: Equatable, Sendable {
         if isAbsolute(path) { return URL(filePath: path, directoryHint: directoryHint) }
         return folder.appending(path: isWindows ? path.replacingOccurrences(of: "\\", with: "/") : path,
                                 directoryHint: directoryHint)
+    }
+
+    public func standardized(_ url: URL) -> URL {
+        guard isWindows, url.isFileURL else { return url.standardizedFileURL }
+        let path = path(of: url.absoluteURL)
+        if let place = placeOfItsOwn(path) {
+            return URL(filePath: place, directoryHint: url.hasDirectoryPath || place.hasSuffix("/") ? .isDirectory : .notDirectory)
+        }
+        return isNetworkOrDevice(path) ? url : url.standardizedFileURL
+    }
+
+    public func resolvingLinks(_ url: URL) -> URL {
+#if os(Windows)
+        let written = path(of: url.absoluteURL)
+        if isWindows, url.isFileURL, placeOfItsOwn(written) != nil || WindowsScopedFolder.isOnMappedDrive(written) {
+            guard let final = WindowsScopedFolder.finalPath(of: nativePath(written)) else { return standardized(url) }
+            return standardized(URL(filePath: final, directoryHint: url.hasDirectoryPath ? .isDirectory : .notDirectory))
+        }
+#endif
+        return url.resolvingSymlinksInPath()
+    }
+
+    public func placeOfItsOwn(_ path: String) -> String? {
+        guard isWindows, let (root, names) = parsed(path) else { return nil }
+        if root.count == 3 { return "//" + (root.dropFirst() + names).joined(separator: "/") }
+        guard root.count == 1, names.isEmpty || isNetworkOrDevice(path) else { return nil }
+        return root[0] + "/" + names.joined(separator: "/")
+    }
+
+    public func withoutTrailingSlash(_ path: String) -> String {
+        guard path.count > 1, path.hasSuffix("/") else { return path }
+        if isWindows, let (root, names) = parsed(path), root.count == 1, names.isEmpty { return path }
+        return String(path.dropLast())
     }
 
     private func isSeparator(_ scalar: Unicode.Scalar) -> Bool {

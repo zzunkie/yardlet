@@ -1,20 +1,6 @@
 import AppKit
 import SwiftUI
 
-struct DiffLineSelection: Equatable, Sendable {
-    var anchor: Int
-    var extent: Int
-
-    init(anchor: Int, extent: Int) {
-        self.anchor = anchor
-        self.extent = extent
-    }
-
-    init(line: Int) {
-        self.init(anchor: line, extent: line)
-    }
-}
-
 struct DiffMarkdownPreview {
     var isOn: Binding<Bool>
     let loadID: String
@@ -62,8 +48,8 @@ struct DiffFileContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if showsHeader {
-                HStack(alignment: .top, spacing: 8) {
-                    VStack(alignment: .leading, spacing: 4) {
+                HStack(alignment: .top, spacing: ParitySpace.s8) {
+                    VStack(alignment: .leading, spacing: ParitySpace.s4) {
                         Text(file.path).font(.callout.weight(.semibold)).textSelection(.enabled)
                             .lineLimit(2).truncationMode(.middle).help(file.path)
                         Self.summary(file)
@@ -71,7 +57,7 @@ struct DiffFileContent: View {
                     }
                     Spacer(minLength: 0)
                     if let markdownPreview { MarkdownReviewToggle(isOn: markdownPreview.isOn) }
-                }.padding(12)
+                }.padding(ParitySpace.s12)
                 Divider()
             }
             if let markdownPreview, markdownPreview.isOn.wrappedValue {
@@ -84,7 +70,7 @@ struct DiffFileContent: View {
                 case let .unavailable(message)?:
                     Label(message, systemImage: "doc.richtext")
                         .font(.caption).foregroundStyle(.secondary)
-                        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(ParitySpace.s8).frame(maxWidth: .infinity, alignment: .leading)
                         .background(ParityTheme.subtleFill)
                     lines
                 }
@@ -117,7 +103,7 @@ struct DiffFileContent: View {
             GeometryReader { viewport in
                 ScrollView([.horizontal, .vertical]) {
                     LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(file.lines.filter { $0.kind != .fileHeader && !$0.text.hasPrefix("index ") }) { line in
+                        ForEach(file.shownLines) { line in
                             row(line, gutterWidth: gutterWidth)
                             ForEach(shown[line.id] ?? []) { comment in
                                 commentCard(savedCard(comment), gutterWidth: gutterWidth, viewport: viewport.size.width)
@@ -207,19 +193,13 @@ struct DiffFileContent: View {
         }
         if let fileURL {
             Divider()
-            Button(L10n.string("Open in Files")) { openURL(Self.url(fileURL, line: line.newLine)) }
+            Button(L10n.string("Open in Files")) { openURL(DiffFile.url(fileURL, line: line.newLine)) }
             Button(L10n.string("Show in Finder")) { FileMenuActions.reveal(fileURL) }
         }
         if commentable {
             Divider()
             Button(L10n.string("Request changes")) { startComment(at: line) }
         }
-    }
-
-    static func url(_ file: URL, line: Int?) -> URL {
-        guard let line, var components = URLComponents(url: file, resolvingAgainstBaseURL: false) else { return file }
-        components.fragment = "L\(line)"
-        return components.url ?? file
     }
 
     private func lineNumber(_ number: Int?, width: CGFloat) -> some View {
@@ -232,12 +212,7 @@ struct DiffFileContent: View {
     }
 
     private var shownComments: [Int: [DiffComment]] {
-        guard let commentRoot else { return [:] }
-        var shown: [Int: [DiffComment]] = [:]
-        for comment in comments where comment.workspaceRoot == commentRoot {
-            if let line = file.lineID(showing: comment) { shown[line, default: []].append(comment) }
-        }
-        return shown
+        commentRoot.map { file.lineIDs(showing: comments, under: $0) } ?? [:]
     }
 
     private func commentCard(_ card: DiffCommentCard, gutterWidth: CGFloat, viewport: CGFloat) -> some View {
@@ -285,21 +260,15 @@ struct DiffFileContent: View {
 
     private func choose(_ line: DiffLine, extending: Bool) {
         guard newComment == nil else { return }
-        if extending, var current = selection {
-            current.extent = line.id
-            selection = current
-        } else {
-            selection = selection == DiffLineSelection(line: line.id) ? nil : DiffLineSelection(line: line.id)
-        }
+        selection = DiffLineSelection.choosing(line.id, extending: extending, from: selection)
     }
 
     private func isInSelection(_ line: DiffLine) -> Bool {
-        guard let selection else { return false }
-        return min(selection.anchor, selection.extent) <= line.id && line.id <= max(selection.anchor, selection.extent)
+        selection?.ids.contains(line.id) == true
     }
 
     private func endLineID(of lines: DiffLineSelection) -> Int {
-        max(lines.anchor, lines.extent)
+        lines.ids.upperBound
     }
 
     static func summary(_ file: DiffFile) -> some View {
@@ -338,22 +307,4 @@ struct DiffFileContent: View {
         default: .clear
         }
     }
-}
-
-extension DiffFile {
-    func code(from first: Int, to last: Int) -> String {
-        let range = min(first, last)...max(first, last)
-        return lines.filter { range.contains($0.id) && $0.commentAnchor != nil }
-            .map { String($0.text.dropFirst()) }
-            .joined(separator: "\n")
-    }
-
-    func hunk(containing lineID: Int) -> String? {
-        guard let index = lines.firstIndex(where: { $0.id == lineID }),
-              let start = lines[...index].lastIndex(where: { $0.kind == .hunkHeader }) else { return nil }
-        let end = lines[(start + 1)...].firstIndex { $0.kind == .hunkHeader || $0.kind == .fileHeader } ?? lines.endIndex
-        return lines[start..<end].map(\.text).joined(separator: "\n") + "\n"
-    }
-
-    var diffText: String { lines.map(\.text).joined(separator: "\n") + "\n" }
 }

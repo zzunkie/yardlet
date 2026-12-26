@@ -22,6 +22,25 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertTrue(text.contains("\"version\": \"1.0.\(WebPageRules.oldestRuntimeBuild)."), "the WebView2 package's build")
     }
 
+    func testARuntimeInstalledLaterIsFoundWithoutARestart() {
+        final class Installed: @unchecked Sendable {
+            var version: String?
+            var looks = 0
+        }
+        let installed = Installed()
+        let runtime = InstalledRuntime {
+            installed.looks += 1
+            return installed.version
+        }
+        XCTAssertNil(runtime.version)
+        installed.version = "120.0.2210.91"
+        XCTAssertNil(runtime.version)
+        installed.version = "159.0.4402.72"
+        XCTAssertEqual(runtime.version, "159.0.4402.72")
+        XCTAssertEqual(runtime.version, "159.0.4402.72")
+        XCTAssertEqual(installed.looks, 3)
+    }
+
     func testAddressesGoToThePageAnAppOrNowhere() {
         for address in ["https://example.com", "http://localhost:3000/a", "file:///C:/a.html", "about:blank", "data:text/html,a", ""] {
             XCTAssertEqual(WebPageRules.destination(of: address), .page, address)
@@ -32,6 +51,30 @@ final class WindowsBrowserTests: XCTestCase {
         for address in ["edge://version", "chrome://version", "view-source:https://a", "javascript:alert(1)", "c:/a", "nothing"] {
             XCTAssertEqual(WebPageRules.destination(of: address), .refused, address)
         }
+    }
+
+    func testAFileOfAnotherComputerIsKnownByItsShare() {
+        XCTAssertEqual(WebPageRules.share(of: "file://Server/Docs/a.html"), "server/docs")
+        XCTAssertEqual(WebPageRules.share(of: "FILE:////server/docs/b/c.png"), "server/docs")
+        XCTAssertNotEqual(WebPageRules.share(of: "file://server/other/a.html"), "server/docs")
+        for address in ["file:///C:/a.html", "file://localhost/C:/a.html", "https://server/docs/a.html", "about:blank"] {
+            XCTAssertNil(WebPageRules.share(of: address), address)
+        }
+        XCTAssertEqual(WebPageRules.navigatedAddress("Page.navigate", params: #"{"url":"file://server/docs/a.html"}"#),
+                       "file://server/docs/a.html")
+        XCTAssertNil(WebPageRules.navigatedAddress("Runtime.evaluate", params: #"{"url":"file://server/docs/a.html"}"#))
+    }
+
+    func testAnAgentsKeysThatPasteAreKnown() throws {
+        for name in ["Control+v", "Control+Shift+v", "Shift+Insert"] {
+            XCTAssertTrue(try XCTUnwrap(BrowserAgentKeyPress.parse(name)).pastes(usesMacEditingCommands: false), name)
+        }
+        for name in ["v", "Control+c", "Insert"] {
+            XCTAssertFalse(try XCTUnwrap(BrowserAgentKeyPress.parse(name)).pastes(usesMacEditingCommands: false), name)
+        }
+        XCTAssertTrue(WindowsClipboard.refusesHistory(Data([0, 0, 0, 0])))
+        XCTAssertFalse(WindowsClipboard.refusesHistory(Data([1, 0, 0, 0])))
+        XCTAssertFalse(WindowsClipboard.refusesHistory(nil))
     }
 
     func testProfileNamesAreOnesWebViewTakes() {
@@ -79,6 +122,29 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(WebPageRules.loadError(.hostNameNotResolved, httpStatus: 0).code, -105)
         XCTAssertEqual(WebPageRules.loadError(.unknown, httpStatus: 404).code, -379)
         XCTAssertEqual(WebPageRules.loadError(.unknown, httpStatus: 0).code, -2)
+    }
+
+    func testTheHeadSaysHowThePageIsDoing() {
+        func words(unresponsive: Bool = false, crashed: Bool = false, error: Bool = false, loading: Bool = false,
+                   tab: Bool = true) -> String? {
+            BrowserPanelText.state(isUnresponsive: unresponsive, isCrashed: crashed, hasError: error, isLoading: loading, hasTab: tab)
+        }
+        XCTAssertEqual(words(unresponsive: true, crashed: true, error: true, loading: true), L10n.string("Not responding"))
+        XCTAssertEqual(words(crashed: true, error: true, loading: true), L10n.string("Crashed"))
+        XCTAssertEqual(words(error: true, loading: true), L10n.string("Unavailable"))
+        XCTAssertEqual(words(loading: true), L10n.string("Loading"))
+        XCTAssertEqual(words(), L10n.string("Ready"))
+        XCTAssertNil(words(tab: false))
+    }
+
+    func testOnlyAProcessThatShowsThePageEndsIt() {
+        for kind in [CoreWebView2ProcessFailedKind.browserProcessExited, .renderProcessExited, .frameRenderProcessExited] {
+            XCTAssertTrue(WebPageRules.endsPage(kind))
+        }
+        for kind in [CoreWebView2ProcessFailedKind.gpuProcessExited, .utilityProcessExited, .renderProcessUnresponsive] {
+            XCTAssertFalse(WebPageRules.endsPage(kind))
+        }
+        XCTAssertFalse(WebPageRules.endsPage(nil))
     }
 
     func testDevToolsMessagesAreTheProtocolsOwn() async throws {
@@ -210,6 +276,36 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertNil(BrowserPanelCommand.of(press(0x30), inPage: false))
     }
 
+    func testCtrlWheelZoomsByWhatNoPageCancelled() {
+        var turns = WebPageWheelTurns()
+        XCTAssertFalse(turns.isWaiting)
+        turns.turned(by: 120)
+        XCTAssertEqual(turns.heard([WebPageWheelAnswer("null"), nil]), [])
+        XCTAssertTrue(turns.isWaiting, "the page hasn't got the wheel yet")
+        XCTAssertEqual(turns.heard([WebPageWheelAnswer("[120,120]"), nil]), [.zoomIn])
+        XCTAssertFalse(turns.isWaiting)
+        turns.turned(by: -240)
+        XCTAssertEqual(turns.heard([WebPageWheelAnswer("[-240,-120]")]), [.zoomOut])
+        turns.turned(by: 120)
+        XCTAssertEqual(turns.heard([nil, WebPageWheelAnswer("[120,0]")]), [], "a map in a frame took it")
+        XCTAssertFalse(turns.isWaiting)
+        for expected in [[], [], [BrowserZoomAction.zoomIn]] {
+            turns.turned(by: 40)
+            XCTAssertEqual(turns.heard([WebPageWheelAnswer("[40,40]")]), expected, "a touchpad's small turns add up")
+        }
+    }
+
+    func testAPageThatHearsNoWheelIsZoomedUnlessItIsAPDF() {
+        var turns = WebPageWheelTurns()
+        for (answer, expected) in [(nil, [BrowserZoomAction.zoomIn]), (WebPageWheelAnswer("\"pdf\""), [])] {
+            turns.turned(by: 120)
+            for _ in 1..<WebPageWheelTurns.patience { XCTAssertEqual(turns.heard([answer]), []) }
+            XCTAssertTrue(turns.isWaiting)
+            XCTAssertEqual(turns.heard([answer]), expected)
+            XCTAssertFalse(turns.isWaiting)
+        }
+    }
+
     func testAPickedElementIsNamedByItsSite() {
         let element = BrowserComment(pageURL: "https://example.com/a", target: "button \"Buy\"", selector: "#buy", html: "<b>",
                                      x: 1, y: 2, viewportWidth: 3, viewportHeight: 4)
@@ -250,9 +346,22 @@ final class WindowsBrowserTests: XCTestCase {
         }
         XCTAssertEqual(field(""), BrowserFileDialog(id: 3, mode: .open, title: "", defaultPath: "", extensions: []))
         XCTAssertEqual(field(#","multiple","","accept",".png, image/*,.jpg""#).mode, .openMultiple)
-        XCTAssertEqual(field(#","multiple","","accept",".png, image/*,.jpg""#).extensions, ["png", "jpg"])
+        XCTAssertEqual(field(#","multiple","","accept",".PNG, .jpg,application/pdf""#).extensions, ["png", "jpg", "pdf"])
+        let pictures = field(#","accept","image/*,.png""#).extensions
+        XCTAssertTrue(Set(["png", "jpg", "jpeg", "gif", "webp"]).isSubset(of: pictures))
+        XCTAssertEqual(pictures.count, Set(pictures).count)
+        XCTAssertFalse(pictures.contains("pdf"))
+        for all in ["*/*", ".png,application/x-unheard-of"] { XCTAssertEqual(field(",\"accept\",\"\(all)\"").extensions, []) }
         XCTAssertEqual(field(#","webkitdirectory","","multiple","""#).mode, .openFolder)
         XCTAssertEqual(WebPageRules.fileChooser(3, node: "").mode, .open)
+    }
+
+    func testTheFileChooserOffersTheKindsThePageAccepts() {
+        XCTAssertEqual(WindowsFolderPicker.filters(for: ["png", "tar.gz"], offersAll: false),
+                       [.init(name: "PNG, TAR.GZ (*.png;*.tar.gz)", pattern: "*.png;*.tar.gz")])
+        XCTAssertEqual(WindowsFolderPicker.filters(for: ["pdf"], offersAll: true).map(\.pattern), ["*.pdf", "*.*"])
+        XCTAssertEqual(WindowsFolderPicker.filters(for: ["png;*", "a b", ""], offersAll: true), [])
+        XCTAssertEqual(WindowsFolderPicker.filters(for: [], offersAll: true), [])
     }
 
     func testAnAgentsFileIsCopiedFromTheTasksFolder() throws {
@@ -277,6 +386,92 @@ final class WindowsBrowserTests: XCTestCase {
             "Default", "WV2Profile_default", "WV2Profile_temporary-3ee4", "ShaderCache",
             "WV2Profile_" + kept.lowercased(), "WV2Profile_profile-0e2b1a9c-0000-4000-8000-000000000002"
         ], keeping: [kept]), ["WV2Profile_temporary-3ee4", "WV2Profile_profile-0e2b1a9c-0000-4000-8000-000000000002"])
+    }
+
+    func testAListThatCannotBeReadLosesNoNamedProfile() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let id = try XCTUnwrap(UUID(uuidString: "0E2B1A9C-0000-4000-8000-000000000001"))
+        let folders = ["Default", "WV2Profile_temporary-3ee4", "WV2Profile_profile-" + id.uuidString.lowercased()]
+        for name in folders {
+            try FileManager.default.createDirectory(at: WebPageRules.dataFolder(in: root).appending(path: name),
+                                                    withIntermediateDirectories: true)
+        }
+        let list = root.appending(path: "TaskProfiles.json")
+
+        let missing = BrowserTaskProfiles(root: root, profileFolders: WebPageRules.profileFolders)
+        XCTAssertFalse(missing.cannotReadList)
+        XCTAssertEqual(missing.namedProfiles.map(\.id), [id])
+
+        try Data("{".utf8).write(to: list)
+        let damaged = BrowserTaskProfiles(root: root, profileFolders: WebPageRules.profileFolders)
+        XCTAssertTrue(damaged.cannotReadList)
+        XCTAssertEqual(damaged.namedProfiles.map(\.id), [id])
+        XCTAssertEqual(damaged.namedProfiles.first?.name, L10n.string("Profile") + " 1")
+
+        XCTAssertNotNil(damaged.addNamedProfile(name: "Work"))
+        let next = BrowserTaskProfiles(root: root, profileFolders: WebPageRules.profileFolders)
+        XCTAssertFalse(next.cannotReadList)
+        let kept = Set(next.namedProfiles.map { BrowserTaskProfiles.namedFolderPrefix + $0.id.uuidString })
+        XCTAssertEqual(WebPageRules.leftProfileFolders(folders, keeping: kept), ["WV2Profile_temporary-3ee4"],
+                       "the next start still knows the profile")
+
+        XCTAssertEqual(next.removeNamedProfile(id), [])
+        let last = BrowserTaskProfiles(root: root, profileFolders: WebPageRules.profileFolders)
+        XCTAssertEqual(last.namedProfiles.map(\.name), ["Work"], "a profile the person deleted doesn't come back")
+    }
+
+    func testOnlyAnIdleProfilesCachesAreRemoved() throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let idle = "WV2Profile_profile-0e2b1a9c-0000-4000-8000-000000000001", now = Date()
+        let old = now.addingTimeInterval(-9 * 86_400)
+        for name in ["Default", idle, "ShaderCache"] {
+            for path in ["Cache/Cache_Data/data_0", "Network/Cookies"] {
+                let file = root.appending(path: "\(name)/\(path)")
+                try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(repeating: 1, count: 4096).write(to: file)
+            }
+        }
+        let folder = root.appending(path: idle, directoryHint: .isDirectory)
+        let items = (FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?.allObjects as? [URL]) ?? []
+        for item in items + [folder] {
+            try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: item.nativePath)
+        }
+
+        let names = WebPageRules.keptProfileFolders(["ShaderCache", "Default", idle, "WV2Profile_temporary-3ee4"])
+        XCTAssertEqual(names, ["Default", idle])
+        XCTAssertEqual(WebPageRules.cacheFolders(names, openProfiles: nil), names)
+        XCTAssertEqual(WebPageRules.cacheFolders(names, openProfiles: ["Default"]), [idle], "the browser runs")
+        XCTAssertEqual(WebPageRules.cacheFolders(names, openProfiles: [String(idle.dropFirst("WV2Profile_".count))]), [])
+        let chosen = BrowserTaskProfiles.cachesToPrune(BrowserTaskProfiles.cacheUse(in: root, folders: names), now: now)
+        XCTAssertEqual(chosen, [idle])
+        XCTAssertEqual(BrowserTaskProfiles.pruneCaches(of: chosen, in: root), 1)
+        func left(_ path: String) -> Bool { FileManager.default.fileExists(atPath: root.appending(path: path).nativePath) }
+        XCTAssertFalse(left("\(idle)/Cache"))
+        XCTAssertTrue(left("\(idle)/Network/Cookies"), "the sign-ins stay")
+        XCTAssertTrue(left("Default/Cache"))
+    }
+
+    func testYardletsPageMenuEntriesHaveTheirPlaces() {
+        let line = WebPageMenu.Entry(name: "", isLine: true)
+        func spots(_ entries: [WebPageMenu.Entry]) -> [Int] { WebPageMenu.spots(in: entries).map(\.index) }
+        func entries(_ names: String...) -> [WebPageMenu.Entry] { names.map { $0 == "-" ? line : WebPageMenu.Entry(name: $0) } }
+        XCTAssertEqual(spots(entries("back", "reload", "-", "print", "-", "inspectElement")), [0, 0, 5])
+        XCTAssertEqual(spots(entries("copy", "print", "-", "inspectElement")), [0, 2, 3])
+        XCTAssertEqual(spots(entries("cut", "copy", "paste")), [0, 3, 3])
+        XCTAssertEqual(spots(entries("copy", "inspectElement")), [0, 1, 1])
+        XCTAssertEqual(spots([]), [0, 0, 0])
+    }
+
+    func testWebView2sOwnPageMenuEntriesAreNotDoubled() {
+        let link = BrowserContextMenu(id: 0, x: 0, y: 0, items: [], linkURL: "https://example.com/a",
+                                      sourceURL: "https://example.com/b.png", selectionText: "some words", isImage: true)
+        let actions = BrowserPageMenuAction.actions(for: link, pageURL: "https://example.com")
+        XCTAssertEqual(actions.filter { BrowserPageOffers.place(of: $0) == .first },
+                       [.openLinkInNewTab("https://example.com/a"), .openImageInNewTab("https://example.com/b.png")])
+        XCTAssertEqual(actions.filter { BrowserPageOffers.place(of: $0) == .afterEditing }, [.searchWeb("some words")])
+        XCTAssertEqual(actions.filter { BrowserPageOffers.place(of: $0) == nil }.count, 3)
     }
 
     func testAPermissionIsKeptForItsSite() throws {

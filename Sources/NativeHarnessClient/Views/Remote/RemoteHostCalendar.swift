@@ -52,9 +52,7 @@ extension RemoteHostView {
     }
 
     func showEvent(_ event: CalendarEvent) {
-        let window = shell.calendarWindow
-        if !window.range.contains(event.start) { window.show(event.start, as: window.span) }
-        window.selection = event.id
+        shell.calendarWindow.reveal(event)
         selectSection(.calendar)
     }
 

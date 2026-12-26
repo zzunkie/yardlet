@@ -34,7 +34,7 @@ enum ConversationImportPlacement: Equatable, Sendable {
     }
 
     static func nearestEnclosing(_ folder: URL, in roots: [URL], home: URL) -> URL? {
-        func path(_ url: URL) -> String { PathRules.current.path(of: url.standardizedFileURL) }
+        func path(_ url: URL) -> String { ProjectSidebarPresentation.normalizedPath(for: url) }
         let target = path(folder)
         let homePath = path(home)
         return roots

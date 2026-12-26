@@ -12,8 +12,10 @@ final class RemoteSettingsPane {
     private let service: RemoteControlService
     private let log = QAEventLog.shared
     private let enabledSwitch = SettingsGroup.toggle(named: L10n.string("Allow remote connections"))
+    private let outsideSwitch = SettingsGroup.toggle(named: YardletSetting.connectFromOutside.title)
     private let keepAwakeSwitch = SettingsGroup.toggle(named: L10n.string("Keep this computer awake on power"))
     private var enabledRow = Border()
+    private var outsideRow = Border()
     private var keepAwakeRow = Border()
     private var reachRow = Border()
     private var reachLine = TextBlock()
@@ -29,11 +31,11 @@ final class RemoteSettingsPane {
     private var copiedNote: TextBlock?
     private var shownDevices: [String]?
     private var permissionSwitches: [RemotePermissionKey: ToggleSwitch] = [:]
-    private var accessControls: [String: (full: RadioButton, basic: RadioButton, detail: TextBlock)] = [:]
+    private var accessControls: [String: (choice: RemoteAccessChoice, detail: TextBlock)] = [:]
+    private var pairedChoice: RemoteAccessChoice?
     private var restrictedDevices: Set<String> = []
     private var pairedChoiceIsFull = true
     private var confirmingDeviceID: String?
-    private var syncingAccess = false
     private var loggedReach: String?
 
     init(service: RemoteControlService) {
@@ -50,6 +52,16 @@ final class RemoteSettingsPane {
             control: enabledSwitch)
         let connections = SettingsGroup()
         enabledRow = connections.append(enabled)
+        outsideSwitch.isOn = service.isRelayEnabled
+        outsideSwitch.toggled.addHandler { [weak self] _, _ in
+            guard let self, self.outsideSwitch.isOn != self.service.isRelayEnabled else { return }
+            self.service.setRelayEnabled(self.outsideSwitch.isOn)
+            self.log.write("remote host from outside: \(self.outsideSwitch.isOn ? "on" : "off")")
+        }
+        let (outside, _) = SettingsGroup.row(
+            title: YardletSetting.connectFromOutside.title, description: YardletSetting.connectFromOutside.detail,
+            control: outsideSwitch)
+        outsideRow = connections.append(outside)
         keepAwakeSwitch.isOn = service.keepsAwakeOnPower
         keepAwakeSwitch.toggled.addHandler { [weak self] _, _ in
             guard let self, self.keepAwakeSwitch.isOn != self.service.keepsAwakeOnPower else { return }
@@ -72,21 +84,24 @@ final class RemoteSettingsPane {
         view.children.append(pairingCard)
         view.children.append(devicesPanel)
         follow()
-        followKeepAwake()
+        followSwitches()
     }
 
     var places: [String: FrameworkElement] {
-        [YardletSetting.remoteConnections.id: enabledRow, YardletSetting.keepAwakeOnPower.id: keepAwakeRow,
+        [YardletSetting.remoteConnections.id: enabledRow, YardletSetting.connectFromOutside.id: outsideRow,
+         YardletSetting.keepAwakeOnPower.id: keepAwakeRow,
          SettingsSearch.Anchor.pairDevice: pairingCard.visibility == .visible ? pairingCard : enabledRow,
          SettingsSearch.Anchor.pairedDevices: devicesPanel]
     }
 
-    private func followKeepAwake() {
-        let (isEnabled, keepsAwake) = withObservationTracking {
-            (service.isEnabled, service.keepsAwakeOnPower)
+    private func followSwitches() {
+        let (isEnabled, fromOutside, keepsAwake) = withObservationTracking {
+            (service.isEnabled, service.isRelayEnabled, service.keepsAwakeOnPower)
         } onChange: { [weak self] in
-            Task { @MainActor in self?.followKeepAwake() }
+            Task { @MainActor in self?.followSwitches() }
         }
+        outsideRow.visibility = isEnabled && service.relayURL != nil ? .visible : .collapsed
+        if outsideSwitch.isOn != fromOutside { outsideSwitch.isOn = fromOutside }
         keepAwakeRow.visibility = isEnabled ? .visible : .collapsed
         if keepAwakeSwitch.isOn != keepsAwake { keepAwakeSwitch.isOn = keepsAwake }
     }
@@ -106,15 +121,17 @@ final class RemoteSettingsPane {
         showLinkRequest(isEnabled ? linkRequest : nil)
         if enabledSwitch.isOn != isEnabled { enabledSwitch.isOn = isEnabled }
         let reachText = isEnabled ? Self.reachText(reach) : ""
+        let canPair = reach.direct || reach.relay == .connected
         reachLine.text = reachText
+        reachLine.foreground = (canPair ? WindowsTheme.secondaryText : ComposerParts.orange).brush
         reachLine.visibility = .visible
         reachRow.visibility = isEnabled ? .visible : .collapsed
         if isEnabled, reachText != loggedReach {
             loggedReach = reachText
             log.write("remote host reach: \(reachText)")
         }
-        showPairing(isEnabled ? pairing : nil, visible: isEnabled, canPair: reach.direct || reach.relay == .connected,
-                    pairedName: pairedName, confirming: confirming)
+        showPairing(isEnabled ? pairing : nil, visible: isEnabled, canPair: canPair, pairedName: pairedName,
+                    confirming: confirming)
         showDevices(devices)
     }
 
@@ -128,12 +145,7 @@ final class RemoteSettingsPane {
         }
         let row = Grid()
         row.columnSpacing = 12
-        let wordsColumn = ColumnDefinition()
-        wordsColumn.width = GridLength(value: 1, gridUnitType: .star)
-        let buttonsColumn = ColumnDefinition()
-        buttonsColumn.width = GridLength(value: 0, gridUnitType: .auto)
-        row.columnDefinitions.append(wordsColumn)
-        row.columnDefinitions.append(buttonsColumn)
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto])
         let words = StackPanel()
         words.spacing = 4
         words.children.append(SettingsGroup.text(L10n.format("%@ wants to connect to this computer", request.name),
@@ -162,7 +174,8 @@ final class RemoteSettingsPane {
         })
         try? Grid.setColumn(buttons, 1)
         row.children.append(buttons)
-        linkPanel.children.append(row)
+        SettingsGroup.wrapControl(of: row)
+        linkPanel.children.append(RemoteDeviceMark.beside(row, RemoteDeviceMark.phone))
         linkCard.visibility = .visible
         log.write("remote host link request shown")
     }
@@ -200,18 +213,21 @@ final class RemoteSettingsPane {
         }
         let row = Grid()
         row.columnSpacing = 18
-        let codeColumn = ColumnDefinition()
-        codeColumn.width = GridLength(value: 0, gridUnitType: .auto)
-        let wordsColumn = ColumnDefinition()
-        wordsColumn.width = GridLength(value: 1, gridUnitType: .star)
-        row.columnDefinitions.append(codeColumn)
-        row.columnDefinitions.append(wordsColumn)
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star])
         let link = pairing.url?.absoluteString ?? ""
         row.children.append(Self.qrCode(link))
         let words = StackPanel()
         words.spacing = 8
-        words.children.append(SettingsGroup.text(L10n.string("Scan this code with Yardlet on your phone."), isTitle: true))
+        let phone = StackPanel()
+        phone.spacing = 2
+        phone.children.append(SettingsGroup.text(L10n.string("Scan this code with Yardlet on your phone."), isTitle: true))
+        phone.children.append(SettingsGroup.link(L10n.string("Get the Android app")) { WindowsBrowser.open(YardletProduct.phoneAppURL) })
+        words.children.append(phone)
         words.children.append(SettingsGroup.text(L10n.string("On another computer, copy the link and open it in Yardlet there.")))
+        if service.reach.relay != .connected {
+            words.children.append(SettingsGroup.text(L10n.string(
+                "If the device can't connect, Windows Firewall may be blocking Yardlet. Allow it in Windows Security under “Allow an app through firewall”.")))
+        }
         let countdown = SettingsGroup.text("")
         words.children.append(countdown)
         self.countdown = countdown
@@ -229,12 +245,28 @@ final class RemoteSettingsPane {
         words.children.append(buttons)
         try? Grid.setColumn(words, 1)
         row.children.append(words)
+        for _ in 0..<2 {
+            let line = RowDefinition()
+            line.height = SidebarStyle.auto
+            row.rowDefinitions.append(line)
+        }
+        row.sizeChanged.addHandler { sender, _ in
+            guard let row = sender as? Grid, let code = row.children.getAt(0) as? FrameworkElement,
+                  let words = row.children.getAt(1) as? FrameworkElement else { return }
+            let isBelow = code.actualWidth + 180 > row.actualWidth
+            guard isBelow != ((try? Grid.getRow(words)) == 1) else { return }
+            row.rowSpacing = isBelow ? 12 : 0
+            try? Grid.setRow(words, isBelow ? 1 : 0)
+            try? Grid.setColumn(words, isBelow ? 0 : 1)
+            try? Grid.setColumnSpan(words, isBelow ? 2 : 1)
+        }
         pairingPanel.children.append(row)
         log.write("remote host pairing shown")
         countdownTask = Task { [weak self] in
             while !Task.isCancelled {
-                self?.countdown?.text = L10n.format("Works once for 5 minutes · %@ left",
-                                                    Self.remaining(until: pairing.expiresAt, now: Date()))
+                guard let self else { return }
+                self.countdown?.text = L10n.format("Works once for 5 minutes · %@ left",
+                                                   Self.remaining(until: pairing.expiresAt, now: Date()))
                 try? await Task.sleep(for: .seconds(1))
             }
         }
@@ -328,53 +360,38 @@ final class RemoteSettingsPane {
         let name = SettingsGroup.text(device.name, isTitle: true)
         name.fontSize = 20
         name.fontWeight = UWP.FontWeight(weight: 600)
-        pairingPanel.children.append(name)
-        pairingPanel.children.append(SettingsGroup.text(L10n.string("Paired. Choose what this device can do.")))
+        let words = StackPanel()
+        words.spacing = 2
+        words.children.append(name)
+        words.children.append(SettingsGroup.text(L10n.string("Paired. Choose what this device can do.")))
+        let symbolWidth: Double = 28
+        pairingPanel.children.append(RemoteDeviceMark.beside(words, RemoteDeviceMark.glyph(for: device.platform), size: 22,
+                                                             width: symbolWidth))
         let detail = SettingsGroup.text(Self.accessDetail(pairedChoiceIsFull ? .full : .basic))
-        let choice = accessChoice(group: "paired-" + device.id, name: device.name, isFull: pairedChoiceIsFull,
-                                  isBasic: !pairedChoiceIsFull) { [weak self] full in
+        let access = RemoteAccessChoice(name: device.name, tier: pairedChoiceIsFull ? .full : .basic) { [weak self] full in
             self?.pairedChoiceIsFull = full
             detail.text = Self.accessDetail(full ? .full : .basic)
         }
-        pairingPanel.children.append(choice.panel)
-        pairingPanel.children.append(detail)
-        let done = SettingsGroup.button(L10n.string("Done")) { [weak self, full = choice.full] in
+        pairedChoice = access
+        let choice = StackPanel()
+        choice.spacing = 8
+        choice.children.append(access.view)
+        choice.children.append(detail)
+        let done = SettingsGroup.button(L10n.string("Done")) { [weak self] in
             guard let self else { return }
-            let isFull = full.isChecked == true
-            self.pairedChoiceIsFull = isFull
-            Task { await self.service.confirmPairedAccess(full: isFull) }
+            Task { await self.service.confirmPairedAccess(full: self.pairedChoiceIsFull) }
         }
         done.isEnabled = !service.removingDeviceIDs.contains(device.id)
-        done.horizontalAlignment = .right
-        pairingPanel.children.append(done)
+        done.verticalAlignment = .bottom
+        try? Grid.setColumn(done, 1)
+        let below = Grid()
+        below.columnSpacing = 12
+        below.margin = Thickness(left: symbolWidth + RemoteDeviceMark.spacing, top: 4, right: 0, bottom: 0)
+        SidebarStyle.columns(below, [SidebarStyle.star, SidebarStyle.auto])
+        below.children.append(choice)
+        below.children.append(done)
+        pairingPanel.children.append(below)
         log.write("remote host paired confirmation shown")
-    }
-
-    private func accessChoice(group: String, name: String, isFull: Bool, isBasic: Bool,
-                              pick: @escaping @MainActor (Bool) -> Void) -> (panel: StackPanel, full: RadioButton, basic: RadioButton) {
-        let panel = StackPanel()
-        panel.orientation = .horizontal
-        panel.spacing = 16
-        try? AutomationProperties.setName(panel, L10n.format("Access for %@", name))
-        let full = RadioButton()
-        full.content = L10n.string("Full access")
-        full.groupName = group
-        full.isChecked = isFull
-        full.checked.addHandler { [weak self] _, _ in
-            guard self?.syncingAccess == false else { return }
-            pick(true)
-        }
-        let basic = RadioButton()
-        basic.content = L10n.string("Basic")
-        basic.groupName = group
-        basic.isChecked = isBasic
-        basic.checked.addHandler { [weak self] _, _ in
-            guard self?.syncingAccess == false else { return }
-            pick(false)
-        }
-        panel.children.append(full)
-        panel.children.append(basic)
-        return (panel, full, basic)
     }
 
     private static func accessDetail(_ permissions: RemoteDevicePermissions) -> String {
@@ -442,10 +459,7 @@ final class RemoteSettingsPane {
                     if toggle?.isOn != isOn { toggle?.isOn = isOn }
                 }
                 if let access = accessControls[device.id] {
-                    syncingAccess = true
-                    access.full.isChecked = row.tier == .full
-                    access.basic.isChecked = row.tier == .basic
-                    syncingAccess = false
+                    access.choice.show(row.tier)
                     access.detail.text = row.accessText
                 }
             }
@@ -454,6 +468,8 @@ final class RemoteSettingsPane {
         shownDevices = layout
         permissionSwitches = [:]
         accessControls = [:]
+        let held = KeptKeyboard(in: devicesPanel)
+        defer { held?.restore(in: devicesPanel) }
         devicesPanel.children.clear()
         devicesPanel.children.append(SettingsGroup.groupTitle(L10n.string("Paired devices"), isFirst: true))
         let group = SettingsGroup()
@@ -466,7 +482,7 @@ final class RemoteSettingsPane {
             guard let device = row.device else {
                 for error in row.errors {
                     let line = SettingsGroup.text(error)
-                    line.foreground = SolidColorBrush(UWP.Color(a: 0xFF, r: 0xC4, g: 0x2B, b: 0x1C))
+                    line.foreground = SidebarStyle.red.brush
                     group.append(line)
                 }
                 if row.canRetry {
@@ -482,41 +498,45 @@ final class RemoteSettingsPane {
             let (header, _) = SettingsGroup.row(title: device.name, description: row.detail, control: remove)
             let content = StackPanel()
             content.spacing = 12
-            content.children.append(header)
+            content.children.append(RemoteDeviceMark.beside(header, RemoteDeviceMark.glyph(for: device.platform)))
+            let below = StackPanel()
+            below.spacing = 8
+            below.margin = Thickness(left: RemoteDeviceMark.width + RemoteDeviceMark.spacing, top: 0, right: 0, bottom: 0)
+            content.children.append(below)
             let detail = SettingsGroup.text(row.accessText)
-            let choice = accessChoice(group: "access-" + device.id, name: device.name, isFull: row.tier == .full,
-                                      isBasic: row.tier == .basic) { [weak self] full in
+            let choice = RemoteAccessChoice(name: device.name, tier: row.tier) { [weak self] full in
                 guard let self, let current = self.service.devices.first(where: { $0.id == device.id }) else { return }
                 let tier = self.service.shownPermissions(for: current).tier
                 guard tier != (full ? .full : .basic) else { return }
                 Task { await self.service.setFullAccess(full, for: device) }
             }
-            choice.full.isEnabled = !row.removing
-            choice.basic.isEnabled = !row.removing
-            accessControls[device.id] = (choice.full, choice.basic, detail)
-            content.children.append(choice.panel)
-            content.children.append(detail)
+            choice.view.isEnabled = !row.removing
+            accessControls[device.id] = (choice, detail)
+            below.children.append(choice.view)
+            below.children.append(detail)
             let features = StackPanel()
-            features.spacing = 12
+            features.spacing = 8
             for (permission, isOn) in zip(RemoteDevicePermission.allCases, row.permissions) {
                 features.children.append(permissionRow(permission, isOn: isOn, device: device, enabled: !row.removing))
             }
-            features.visibility = restrictedDevices.contains(device.id) ? .visible : .collapsed
-            let restrict = HyperlinkButton()
-            restrict.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-            restrict.content = L10n.string("Restrict features…")
-            try? AutomationProperties.setName(restrict, L10n.format("Restrict features for %@", device.name))
-            restrict.click.addHandler { [weak self, features] _, _ in
-                guard let self else { return }
-                let open = !self.restrictedDevices.contains(device.id)
-                if open { self.restrictedDevices.insert(device.id) } else { self.restrictedDevices.remove(device.id) }
+            let isOpen = restrictedDevices.contains(device.id)
+            features.visibility = isOpen ? .visible : .collapsed
+            let caret = ConversationStyle.caret(isOpen: isOpen, size: 9)
+            caret.width = 12
+            let words = SettingsGroup.text(L10n.string("Restrict features…"))
+            words.foreground = WindowsTheme.text.brush
+            let restrict = ConversationStyle.disclosure(ConversationStyle.row([caret, words]),
+                                                        name: L10n.format("Restrict features for %@", device.name),
+                                                        isOpen: isOpen) { [weak self] open in
+                if open { self?.restrictedDevices.insert(device.id) } else { self?.restrictedDevices.remove(device.id) }
+                caret.glyph = open ? ConversationStyle.Glyph.chevronDown : ConversationStyle.Glyph.chevronRight
                 features.visibility = open ? .visible : .collapsed
             }
-            content.children.append(restrict)
-            content.children.append(features)
+            below.children.append(restrict)
+            below.children.append(features)
             group.append(content)
         }
-        log.write("remote host devices: \(devices.map(\.name).joined(separator: ", "))")
+        log.write("remote host devices: \(QAEventLog.masked(devices.map(\.name).joined(separator: ", ")))")
     }
 
     private func permissionRow(_ permission: RemoteDevicePermission, isOn: Bool, device: RemoteDevice,
@@ -532,8 +552,8 @@ final class RemoteSettingsPane {
             guard toggle.isOn != current else { return }
             Task { await self.service.setPermission(permission, allowed: toggle.isOn, for: device) }
         }
-        let (row, _) = SettingsGroup.row(title: title, description: Self.permissionDetail(permission),
-                                        control: toggle)
+        let (row, _) = SettingsGroup.row(title: title, description: Self.permissionDetail(permission), control: toggle,
+                                         titleWeight: 400)
         permissionSwitches[RemotePermissionKey(deviceID: device.id, permission: permission)] = toggle
         return row
     }
@@ -544,7 +564,7 @@ final class RemoteSettingsPane {
         dialog.content = L10n.string("The device disconnects and has to pair again.")
         dialog.primaryButtonText = L10n.string("Remove")
         dialog.closeButtonText = L10n.string("Cancel")
-        dialog.xamlRoot = view.xamlRoot
+        dialog.place(over: view.xamlRoot)
         Task {
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
             await service.remove(device)
@@ -596,7 +616,9 @@ final class RemoteSettingsPane {
         switch reach.relay {
         case .connected?: parts.append(L10n.string("Yardlet server"))
         case .connecting?: parts.append(L10n.string("Connecting to the Yardlet server…"))
-        case .failed?: parts.append(L10n.string("Can't reach the Yardlet server"))
+        case let .failed(reason)?:
+            parts.append(L10n.string("Can't reach the Yardlet server"))
+            if reason == RemoteRelayClient.proxyWantsSignIn { parts.append(ProxySignIn.words) }
         case .off?, nil: break
         }
         if let failure = reach.directFailure { parts.append(L10n.format("Can't listen for connections: %@", failure)) }

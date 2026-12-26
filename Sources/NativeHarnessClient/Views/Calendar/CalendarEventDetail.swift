@@ -58,7 +58,7 @@ struct CalendarEventDetail: View {
             if let info {
                 HStack(spacing: 6) {
                     Circle().fill(color).frame(width: 8, height: 8)
-                    Text(calendarLine(info))
+                    Text(CalendarText.place(info, account: account))
                         .font(.system(size: 13 * scale))
                         .lineLimit(2)
                         .truncationMode(.middle)
@@ -68,15 +68,9 @@ struct CalendarEventDetail: View {
         }
     }
 
-    private func calendarLine(_ info: CalendarInfo) -> String {
-        guard let account else { return info.name }
-        let where_ = account.provider == .apple ? (info.source ?? account.displayName) : account.displayName
-        return info.name == where_ ? info.name : info.name + " · " + where_
-    }
-
     private var invitation: some View {
         VStack(alignment: .leading, spacing: 8 * scale) {
-            Text(answerText).font(.system(size: 13 * scale))
+            Text(CalendarText.answer(event.response)).font(.system(size: 13 * scale))
             HStack(spacing: 8) {
                 if event.response != .accepted { answerButton(.accepted, L10n.string("Accept invitation"), prominent: event.awaitsAnswer) }
                 if event.response != .declined { answerButton(.declined, L10n.string("Decline invitation"), prominent: false) }
@@ -89,15 +83,6 @@ struct CalendarEventDetail: View {
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }
-    }
-
-    private var answerText: String {
-        switch event.response {
-        case .accepted: L10n.string("You accepted this invitation.")
-        case .declined: L10n.string("You declined this invitation.")
-        case .tentative: L10n.string("You said maybe to this invitation.")
-        case .needsAction, nil: L10n.string("You haven't replied to this invitation.")
         }
     }
 
@@ -122,7 +107,7 @@ struct CalendarEventDetail: View {
 
     private var details: some View {
         VStack(alignment: .leading, spacing: 6 * scale) {
-            if !event.attendees.isEmpty {
+            if let people = CalendarText.people(event) {
                 line("person.2", people)
             }
             if let url = event.conferenceURL {
@@ -140,12 +125,6 @@ struct CalendarEventDetail: View {
                 line("text.alignleft", notes, limit: 6)
             }
         }
-    }
-
-    private var people: String {
-        let count = event.attendees.count
-        guard let organizer = event.organizer?.displayName, !organizer.isEmpty else { return L10n.format("%lld people", count) }
-        return L10n.format("%lld people · organized by %@", count, organizer)
     }
 
     private func line(_ symbol: String, _ text: String, limit: Int? = nil) -> some View {
@@ -181,17 +160,11 @@ struct CalendarEventDetail: View {
     }
 
     private func serviceLink(_ account: CalendarAccount) -> (String, () -> Void)? {
-        switch account.provider {
-        case .google:
-            guard let url = event.webURL else { return nil }
-            return (L10n.string("Open in Google Calendar"), { OutsideBrowser.open(url) })
-        case .outlook:
-            guard let url = event.webURL else { return nil }
-            return (L10n.string("Open in Outlook"), { OutsideBrowser.open(url) })
-        case .apple:
+        if account.provider == .apple {
             return (L10n.string("Open in Calendar"), {
                 NSWorkspace.shared.open(URL(filePath: "/System/Applications/Calendar.app", directoryHint: .isDirectory))
             })
         }
+        return CalendarText.webLink(event, account: account).map { link in (link.title, { OutsideBrowser.open(link.url) }) }
     }
 }

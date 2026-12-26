@@ -4,16 +4,7 @@ import WinSDK
 final class WindowsPseudoConsole: @unchecked Sendable {
     struct Failure: LocalizedError {
         let code: DWORD
-        var errorDescription: String? { "Windows error \(code)" }
-    }
-
-    struct Size: Equatable, Sendable {
-        var columns: Int
-        var rows: Int
-
-        fileprivate var coordinates: COORD {
-            COORD(X: SHORT(max(2, min(columns, 500))), Y: SHORT(max(2, min(rows, 300))))
-        }
+        var errorDescription: String? { WindowsErrorWords.of(code) ?? L10n.format("Windows error %lld", Int64(code)) }
     }
 
     private static let consoleAttribute: DWORD_PTR = 0x0002_0016
@@ -28,7 +19,7 @@ final class WindowsPseudoConsole: @unchecked Sendable {
     private let writes = DispatchQueue(label: "Yardlet terminal input")
     private let readerEnded = DispatchSemaphore(value: 0)
 
-    init(program: String, arguments: [String], environment: [String: String], folder: String, size: Size) throws {
+    init(program: String, arguments: [String], environment: [String: String], folder: String, size: TerminalGrid) throws {
         var inputEnds: (read: HANDLE?, write: HANDLE?) = (nil, nil)
         var outputEnds: (read: HANDLE?, write: HANDLE?) = (nil, nil)
         guard CreatePipe(&inputEnds.read, &inputEnds.write, nil, 0) else { throw Failure(code: GetLastError()) }
@@ -39,7 +30,7 @@ final class WindowsPseudoConsole: @unchecked Sendable {
             throw Failure(code: code)
         }
         var console: HPCON?
-        let status = CreatePseudoConsole(size.coordinates, inputEnds.read, outputEnds.write, 0, &console)
+        let status = CreatePseudoConsole(Self.coordinates(size), inputEnds.read, outputEnds.write, 0, &console)
         CloseHandle(inputEnds.read)
         CloseHandle(outputEnds.write)
         do {
@@ -67,7 +58,7 @@ final class WindowsPseudoConsole: @unchecked Sendable {
     }
 
     func follow(output onOutput: @escaping @Sendable ([UInt8]) -> Void, exit onExit: @escaping @Sendable (Int32) -> Void) {
-        let reader = Thread { [self] in
+        WindowsThread.start("Yardlet terminal output") { [self] in
             var buffer = [UInt8](repeating: 0, count: 32_768)
             while true {
                 var count: DWORD = 0
@@ -76,9 +67,7 @@ final class WindowsPseudoConsole: @unchecked Sendable {
             }
             readerEnded.signal()
         }
-        reader.name = "Yardlet terminal output"
-        reader.start()
-        let waiter = Thread { [self] in
+        WindowsThread.start("Yardlet terminal exit") { [self] in
             WaitForSingleObject(process, INFINITE)
             var code: DWORD = 0
             GetExitCodeProcess(process, &code)
@@ -86,8 +75,6 @@ final class WindowsPseudoConsole: @unchecked Sendable {
             readerEnded.wait()
             onExit(Int32(bitPattern: code))
         }
-        waiter.name = "Yardlet terminal exit"
-        waiter.start()
     }
 
     func write(_ bytes: [UInt8]) {
@@ -102,10 +89,10 @@ final class WindowsPseudoConsole: @unchecked Sendable {
         }
     }
 
-    func resize(_ size: Size) {
+    func resize(_ size: TerminalGrid) {
         lock.withLock {
             guard let console else { return }
-            _ = ResizePseudoConsole(console, size.coordinates)
+            _ = ResizePseudoConsole(console, Self.coordinates(size))
         }
     }
 
@@ -116,12 +103,22 @@ final class WindowsPseudoConsole: @unchecked Sendable {
         }
     }
 
+    func discard() {
+        follow(output: { _ in }, exit: { _ in })
+        stop()
+    }
+
     private func close() {
         let console = lock.withLock {
             defer { self.console = nil }
             return self.console
         }
         if let console { ClosePseudoConsole(console) }
+    }
+
+    private static func coordinates(_ size: TerminalGrid) -> COORD {
+        let size = TerminalGrid.allowed(columns: size.columns, rows: size.rows)
+        return COORD(X: SHORT(size.columns), Y: SHORT(size.rows))
     }
 
     private static func start(program: String, arguments: [String], environment: [String: String], folder: String,
@@ -143,6 +140,7 @@ final class WindowsPseudoConsole: @unchecked Sendable {
         var line = Array(WindowsCommandLine.joined([program] + arguments).utf16) + [0]
         var block = WindowsEnvironmentBlock.words(environment)
         var information = PROCESS_INFORMATION()
+        _ = SetConsoleCtrlHandler(nil, false)
         let started = program.withCString(encodedAs: UTF16.self) { application in
             folder.withCString(encodedAs: UTF16.self) { folder in
                 block.withUnsafeMutableBufferPointer { values in

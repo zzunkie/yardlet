@@ -35,10 +35,7 @@ struct MainWindow: View {
     @State private var calendarWindow = CalendarWindowState()
     @State private var sidebarListPlace = SidebarListPlace()
     @State private var windowID = UUID()
-    @State private var personalAgents: PersonalAgentCenter
-    @State private var personalAccountID = AccountChoice.nativeID(for: .codex)
-    @State private var personalAgentsExpanded = MainWindow.personalAgentsInitiallyExpanded()
-    @State private var showsPersonalAgentDetails = false
+    @State private var agentsWindow: PersonalAgentsWindowState
     @State private var sidebarWidth = SidebarWidthState()
     @State private var taskSurfaceHostings = TaskSurfaceHostings()
     @State private var sidebarHoverCard = SidebarHoverCardState()
@@ -134,18 +131,17 @@ struct MainWindow: View {
     @Environment(\.yardletStagedUpdate) private var stagedUpdate
     @State private var accountIdentity = SidebarAccountIdentity.current()
 
-    private let personalAgentReader: (() -> any PersonalAgentClient)?
-
     init(model: AppModel, personalAgentDrafts: PersonalAgentDrafts? = nil,
          personalAgentReader: (() -> any PersonalAgentClient)? = nil) {
         self.model = model
-        self.personalAgentReader = personalAgentReader
         _searchMemo = State(initialValue: model.conversationSearch())
         _sessionRail = State(initialValue: SessionRailWindowState(defaultShown: nil, workspaces: model.taskWorkspaces))
-        _personalAgents = State(initialValue: personalAgentReader != nil
+        let center = personalAgentReader != nil
             ? PersonalAgentCenter(drafts: personalAgentDrafts ?? PersonalAgentDrafts(), readings: model.personalAgentReadings)
             : PersonalAgentCenter(drafts: .live, preparer: PersonalAgentImagePreparation.live,
-                                  responses: DotsResponseJournalFiles.live, readings: model.personalAgentReadings))
+                                  responses: DotsResponseJournalFiles.live, readings: model.personalAgentReadings)
+        _agentsWindow = State(initialValue: PersonalAgentsWindowState(model: model, center: center,
+                                                                      providers: personalAgentReader.map { [.dots($0)] }))
     }
 
     private struct SidebarLists {
@@ -327,16 +323,9 @@ struct MainWindow: View {
     }
 
     private func signInRecovery(for session: SessionRecord) -> ConversationSignIn? {
-        guard session.status == .failed || session.completionState == .failed else { return nil }
-        let account = model.connections.choice(for: session.harness, connection: session.connection)
-        guard account.snapshot?.state != .signedIn else { return nil }
-        let other = model.connections.choices(for: [session.harness]).first { choice in
-            guard let connection = choice.switchTarget, connection != session.connection,
-                  choice.snapshot?.state == .signedIn else { return false }
-            return TaskAccountSwitch.allows(connection, for: session, defaultHome: model.connections.codexDefaultHome)
-        }
-        return ConversationSignIn(signIn: { presentAccounts(session.harness, connect: account) },
-            moveTo: other.flatMap { choice in choice.switchTarget.map { connection in
+        guard let recovery = model.signInRecovery(for: session) else { return nil }
+        return ConversationSignIn(signIn: { presentAccounts(session.harness, connect: recovery.account) },
+            moveTo: recovery.other.flatMap { choice in choice.switchTarget.map { connection in
                 let move: () -> Void = { Task { await model.chooseAccount(connection, for: session) } }
                 return (choice.title, move)
             } })
@@ -364,11 +353,11 @@ struct MainWindow: View {
         sessionToRename = session
     }
 
-    private func modalBinding(_ presented: Binding<Bool>) -> Binding<Bool> {
-        Binding(get: { presented.wrappedValue }, set: { value in
-            if value { rememberShellFocus() }
-            presented.wrappedValue = value
-        })
+    private func modalCommand(_ presented: Binding<Bool>) -> WindowCommand {
+        WindowCommand(owner: windowID) {
+            rememberShellFocus()
+            presented.wrappedValue = true
+        }
     }
 
     private var hasPresentedModal: Bool {
@@ -442,17 +431,10 @@ struct MainWindow: View {
         homeKeyboardFocus.move(to: .chat)
     }
 
-    static let personalAgentsShownKey = "Yardlet.sidebar.personalAgentsShown"
-
-    static func personalAgentsInitiallyExpanded(defaults: UserDefaults = .yardlet) -> Bool {
-        if let shown = defaults.object(forKey: personalAgentsShownKey) as? Bool { return shown }
-        return defaults.string(forKey: PersonalAgentNotificationPreference.accountKey) != nil
-    }
+    private var personalAgents: PersonalAgentCenter { agentsWindow.center }
 
     private func revealPersonalAgent(_ identity: PersonalAgentIdentity, accountChoiceID: String? = nil) {
-        if let accountChoiceID, personalAccounts.contains(where: { $0.id == accountChoiceID }) {
-            personalAccountID = accountChoiceID
-        }
+        if let accountChoiceID { agentsWindow.choose(account: accountChoiceID) }
         isSidebarVisible = true
         if NSApp.currentEvent?.modifierFlags.contains(.command) == true,
            [.leftMouseDown, .leftMouseUp].contains(NSApp.currentEvent?.type) {
@@ -468,11 +450,6 @@ struct MainWindow: View {
         guard model.splits.openPersonalAgentInSplitView(identity) else { return show(.personalAgent(identity)) }
     }
 
-    private func showPersonalAgent(_ identity: PersonalAgentIdentity) async {
-        guard personalAgents.selectedID != identity else { return }
-        await personalAgents.reveal(identity)
-    }
-
     private var canOpenPersonalAgentInSplitView: Bool {
         switch model.splits.selection {
         case .home, .personalAgent, .remoteTask: false
@@ -481,23 +458,10 @@ struct MainWindow: View {
         }
     }
 
-    private var personalAgentsWanted: Bool {
-        personalAgentsExpanded || model.splits.tabs.contains { $0.personalAgent != nil }
-            || model.splits.splits.contains { $0.agent != nil }
-    }
-
-    private var personalAgentNames: [PersonalAgentIdentity: String] {
-        Dictionary(personalAgents.agents.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
-    }
-
-    private func personalAgentName(_ identity: PersonalAgentIdentity) -> String {
-        personalAgents.agents.first { $0.id == identity }?.name ?? L10n.string("Personal agent")
-    }
-
     private var personalAgentSidebar: AnyView {
         AnyView(TaskObservationScope { PersonalAgentSidebarSection(
-            center: personalAgents, accounts: personalAccounts, accountID: $personalAccountID,
-            isExpanded: $personalAgentsExpanded,
+            center: personalAgents, accounts: agentsWindow.accounts, accountID: $agentsWindow.accountID,
+            isExpanded: $agentsWindow.isExpanded,
             shown: sidebarSection == .tasks && !schedulesWindow.isShowing && !isShowingArchivedTasks
                 ? model.splits.shownPersonalAgent : nil,
             actions: PersonalAgentSidebarActions(
@@ -505,16 +469,16 @@ struct MainWindow: View {
                 openInNewTab: { openInNewTab(.personalAgent($0)) },
                 openInSplitView: canOpenPersonalAgentInSplitView ? { openPersonalAgentInSplitView($0) } : nil,
                 accounts: { presentSettings(.harnesses) },
-                refresh: reconnectPersonalAgents)) })
+                refresh: agentsWindow.reconnect)) })
     }
 
     @ViewBuilder
     private func personalAgentContent(_ identity: PersonalAgentIdentity, chrome: PersonalAgentHeaderChrome) -> some View {
         TaskObservationScope {
-            PersonalAgentsContent(center: personalAgents, showing: identity, showingName: personalAgentName(identity),
-                                  accountTitle: personalAccounts.first { $0.id == personalAccountID }?.title,
-                                  showsDetails: $showsPersonalAgentDetails,
-                                  onRetry: reconnectPersonalAgents,
+            PersonalAgentsContent(center: personalAgents, showing: identity, showingName: agentsWindow.name(of: identity),
+                                  accountTitle: agentsWindow.accountTitle,
+                                  showsDetails: $agentsWindow.showsDetails,
+                                  onRetry: agentsWindow.reconnect,
                                   onAccounts: { presentSettings(.harnesses) })
         }
         .environment(\.personalAgentHeaderChrome, chrome)
@@ -543,8 +507,7 @@ struct MainWindow: View {
     }
 
     private func showEvent(_ event: CalendarEvent) {
-        if !calendarWindow.range.contains(event.start) { calendarWindow.show(event.start, as: calendarWindow.span) }
-        calendarWindow.selection = event.id
+        calendarWindow.reveal(event)
         showCalendar()
     }
 
@@ -561,7 +524,7 @@ struct MainWindow: View {
     private var mailActions: MailActions {
         MailActions(compose: { thread, message, kind in
                         guard let account = model.mailbox.account(thread.summary.id.accountID) else { return }
-                        mailWindow.write(kind, account: account, message: message, in: thread)
+                        mailWindow.write(kind, account: account, message: message, in: thread, center: model.mailbox)
                     },
                     editDraft: { thread, message in mailWindow.edit(message, in: thread, center: model.mailbox) },
                     sendDraft: { thread, message in mailWindow.sendDraft(message, in: thread, center: model.mailbox) },
@@ -779,7 +742,7 @@ struct MainWindow: View {
             case .home:
                 WindowTabTitle(title: L10n.string("New task"))
             case let .personalAgent(agent):
-                WindowTabTitle(title: personalAgentName(agent))
+                WindowTabTitle(title: agentsWindow.name(of: agent))
             case let .remoteTask(ref):
                 WindowTabTitle(title: remoteTitles.sessions[ref]?.title ?? L10n.string("Task"))
             }
@@ -966,7 +929,7 @@ struct MainWindow: View {
     }
 
     private func paneAccessibilityValue(session: SessionRecord?, agent: PersonalAgentIdentity?, isFocused: Bool) -> String {
-        var parts = [session?.title ?? agent.map(personalAgentName) ?? L10n.string("New task")]
+        var parts = [session?.title ?? agent.map(agentsWindow.name(of:)) ?? L10n.string("New task")]
         if let session { parts.append(session.status.displayName) }
         if isFocused { parts.append(L10n.string("Focused")) }
         return parts.joined(separator: ", ")
@@ -994,8 +957,9 @@ struct MainWindow: View {
         focusCurrentContent()
     }
 
+    private var hasStandIn: Bool { schedulesWindow.isShowing || archivedReading != nil }
+
     private var goBack: (() -> Void)? {
-        let hasStandIn = schedulesWindow.isShowing || archivedReading != nil
         guard sidebarSection == .tasks, hasStandIn || model.splits.canGoBack else { return nil }
         return {
             shellFocusBookmark = nil
@@ -1101,7 +1065,7 @@ struct MainWindow: View {
     private var windowTabs: [WindowTab] {
         WindowTabProjection.tabs(model.splits.tabs, sessions: model.store.sessions, splits: model.splits.splits,
                                  details: model.taskAttentionDetails, shellBusy: model.shellBusySessionIDs,
-                                 pinned: model.splits.pinnedTabs, agentNames: personalAgentNames,
+                                 pinned: model.splits.pinnedTabs, agentNames: agentsWindow.names,
                                  remoteTasks: remoteTitles.sessions)
     }
 
@@ -1323,13 +1287,14 @@ struct MainWindow: View {
         ).pinned.flatMap(\.rowsWithChildren)
     }
 
-    private var refreshFromOtherApps: (@MainActor () -> Void)? {
+    private var refreshFromOtherApps: WindowCommand? {
         guard !model.isFollowingSessionLists else { return nil }
-        return { [model] in Task { await model.followSessionListsNow() } }
+        return WindowCommand(owner: windowID) { [model] in Task { await model.followSessionListsNow() } }
     }
 
     private func splitCommands(_ lists: SidebarLists) -> YardletSplitCommandSet {
         YardletSplitCommandSet(
+            owner: windowID,
             canSplitRight: sidebarSection == .tasks && canSplit(.right),
             canSplitDown: sidebarSection == .tasks && canSplit(.down),
             canClosePane: sidebarSection == .tasks && model.splits.canClosePane,
@@ -1443,9 +1408,12 @@ struct MainWindow: View {
     }
 
     private func unarchiveShownTask(_ record: ArchivedSessionRecord) {
+        let selection = model.splits.selection
         Task {
             await model.unarchive(record)
-            guard model.store.sessions.contains(where: { $0.id == record.id }) else { return }
+            guard model.store.sessions.contains(where: { $0.id == record.id }), sidebarSection == .tasks,
+                  isShowingArchivedTasks, model.splits.selection == selection,
+                  archivedReading.map({ $0.record.id == record.id }) ?? true else { return }
             closeArchivedTasks()
             activateTask(record.id)
         }
@@ -1465,6 +1433,7 @@ struct MainWindow: View {
             )
         }
         var commands = YardletTaskCommandSet(
+            owner: windowID,
             targets: targets,
             isSidebarVisible: isSidebarVisible,
             activate: activateRow,
@@ -1532,7 +1501,7 @@ struct MainWindow: View {
 
     private func splitName(_ split: SplitGroup) -> String {
         split.customName ?? split.panes.compactMap { pane in
-            sessionRecord(pane.sessionID)?.title ?? pane.agent.map(personalAgentName)
+            sessionRecord(pane.sessionID)?.title ?? pane.agent.map(agentsWindow.name(of:))
                 ?? pane.remote.flatMap { remoteTitles.sessions[$0]?.title }
         }.joined(separator: " + ")
     }
@@ -1617,7 +1586,7 @@ struct MainWindow: View {
         .environment(\.composerConnectors, composerConnectors(for: session))
         .environment(\.sessionRail, conversationOnly ? nil : sessionRailServices(for: session))
         .environment(\.simulatorPanel, conversationOnly ? nil : simulatorPanelServices)
-        .task(id: "\(session.id)|\(model.isAttached(session.id))") {
+        .task(id: "\(session.id)|\(model.isAttached(session.id))|\(session.workspaceURL.path)") {
             await model.followDetachedConversation(for: session)
         }
         .environment(\.taskFolderMissing, model.missingTaskFolders[session.id].map { missing in
@@ -2039,7 +2008,10 @@ struct MainWindow: View {
     private var stopShownTask: (() -> Void)? {
         guard commandTaskID != nil, let session = model.store.selectedSession,
               session.status == .running || session.status == .waitingForApproval else { return nil }
-        return { Task { await model.interrupt(session) } }
+        return {
+            guard let shown = model.store.selectedSession else { return }
+            Task { await model.interrupt(shown) }
+        }
     }
 
     private var panelOwnerID: UUID? {
@@ -2190,7 +2162,7 @@ struct MainWindow: View {
                                               let mailbox = model.mailbox
                                               guard let account = mailWindow.mailbox.accountID.flatMap(mailbox.account)
                                                   ?? mailbox.accounts.first else { return }
-                                              mailWindow.write(.new, account: account)
+                                              mailWindow.write(.new, account: account, center: mailbox)
                                           },
                                           onRefresh: { Task { await model.mailbox.refresh() } },
                                           googleAccountsMissingFromMail: model.connectorCenter?.googleAccountsMissingFromMailbox
@@ -2290,7 +2262,10 @@ struct MainWindow: View {
         .onChange(of: sidebarSection, initial: true) { _, section in
             model.mailbox.setVisible(section == .mail, window: windowID)
         }
-        .onDisappear { model.mailbox.setVisible(false, window: windowID) }
+        .onDisappear {
+            model.mailbox.setVisible(false, window: windowID)
+            mailWindow.leave(model.mailbox)
+        }
         .onChange(of: model.mailReveal, initial: true) { _, thread in
             guard let thread else { return }
             model.mailReveal = nil
@@ -2319,24 +2294,12 @@ struct MainWindow: View {
     private var personalAgentHooks: some View {
         Color.clear
             .accessibilityHidden(true)
-            .task(id: personalLoadKey) {
-                if personalAgentsWanted { await connectPersonalAgents() }
-                else { await personalAgents.disconnect() }
-            }
+            .task(id: agentsWindow.loadKey) { await agentsWindow.load() }
             .task(id: model.splits.shownPersonalAgent) {
                 guard let identity = model.splits.shownPersonalAgent else { return }
-                await showPersonalAgent(identity)
+                await agentsWindow.show(identity)
             }
-            .onChange(of: personalAgentsExpanded) { _, shown in
-                UserDefaults.yardlet.set(shown, forKey: Self.personalAgentsShownKey)
-            }
-            .onAppear {
-                personalAgents.watch = model.personalAgentWatch
-                if let followed = model.personalAgentWatch.source?.accountChoiceID,
-                   personalAccounts.contains(where: { $0.id == followed }) {
-                    personalAccountID = followed
-                }
-            }
+            .onAppear { agentsWindow.follow(model.personalAgentWatch) }
             .onDisappear { Task { await personalAgents.disconnect() } }
             .onChange(of: model.personalAgentReveal, initial: true) { _, reveal in
                 guard let reveal else { return }
@@ -2365,56 +2328,6 @@ struct MainWindow: View {
         if sidebarSection == .tasks, let current = model.store.selectedSessionID {
             Task { await model.store.markRead(id: current) }
         }
-    }
-
-    private var personalAccounts: [AccountChoice] { model.connections.choices(for: [.codex]) }
-
-    private var personalLoadKey: String {
-        guard personalAgentsWanted else { return "tasks" }
-        return personalDraftKey + "|" + (model.runtimeSelections.knownURL(for: .codex)?.path() ?? "")
-            + "|" + (model.runtimeSelections.knownURL(for: .hermes)?.path() ?? "")
-    }
-
-    private var personalDraftKey: String {
-        let home = personalAccounts.first { $0.id == personalAccountID }?.connection?.homePath
-            ?? model.codexEnvironmentManager?.paths.nativeHomeURL.path()
-            ?? CodexEnvironmentPaths.live().nativeHomeURL.path()
-        return personalAccountID + "|" + home
-    }
-
-    private func connectPersonalAgents() async {
-        guard personalAgentsWanted, !Task.isCancelled else { return }
-        if let personalAgentReader {
-            await personalAgents.connect(sourceKey: personalLoadKey, makeClient: personalAgentReader)
-            if let shown = model.splits.shownPersonalAgent, !Task.isCancelled { await showPersonalAgent(shown) }
-            return
-        }
-        let codex = model.runtimeSelections.selectedURL(for: .codex)
-        let account = codex == nil ? nil : personalAccounts.first(where: { $0.id == personalAccountID })
-        if codex != nil, account == nil, let first = personalAccounts.first {
-            personalAccountID = first.id
-            return
-        }
-        let key = personalLoadKey
-        let providers = await model.personalAgentProviders(runtime: account == nil ? nil : codex,
-                                                           connection: account?.connection)
-        guard !Task.isCancelled else { return }
-        guard !providers.isEmpty else {
-            await personalAgents.disconnect()
-            guard !Task.isCancelled else { return }
-            personalAgents.showUnavailable(.runtimeUnavailable)
-            return
-        }
-        await personalAgents.connect(sourceKey: key, draftSourceKey: personalDraftKey, providers: providers)
-        guard !Task.isCancelled, personalAgents.sourceKey == key, personalAgents.hasLoaded, personalAgents.failure == nil else { return }
-        model.notePersonalAgentsRead(accountChoiceID: account?.id ?? AppModel.hermesOnlyPersonalAgents,
-                                     hasAgents: !personalAgents.agents.isEmpty)
-        if let shown = model.splits.shownPersonalAgent { await showPersonalAgent(shown) }
-    }
-
-    private func reconnectPersonalAgents() {
-        if personalAgents.failure == .accountChanged { personalAgents.forgetReadings() }
-        Task { await connectPersonalAgents() }
     }
 
     private func titleBar(for item: WindowItem?, focusedSurface: FocusState<TaskSurface?>.Binding? = nil,
@@ -2742,11 +2655,11 @@ struct MainWindow: View {
         .sheet(isPresented: $isPresentingOtherAppImport, onDismiss: finishShellModal) {
             OtherAppImportSheet(model: model, onDismiss: { isPresentingOtherAppImport = false })
         }
-        .focusedSceneValue(\.yardletSettingsPresented, modalBinding($isPresentingSettings))
+        .focusedSceneValue(\.yardletPresentSettings, modalCommand($isPresentingSettings))
         .environment(\.openSettings, { presentSettings($0) })
-        .focusedSceneValue(\.yardletCommandPalettePresented, modalBinding($isPresentingCommandPalette))
-        .focusedSceneValue(\.yardletImportPresented, modalBinding($isPresentingImport))
-        .focusedSceneValue(\.yardletOtherAppImportPresented, modalBinding($isPresentingOtherAppImport))
+        .focusedSceneValue(\.yardletPresentCommandPalette, modalCommand($isPresentingCommandPalette))
+        .focusedSceneValue(\.yardletPresentImport, modalCommand($isPresentingImport))
+        .focusedSceneValue(\.yardletPresentOtherAppImport, modalCommand($isPresentingOtherAppImport))
         .focusedSceneValue(\.yardletRefreshFromOtherApps, refreshFromOtherApps)
         .onAppear { MacShortcutPreferences.shared.readSystemAssignments(pinned: pinnedRows(lists).map(\.title), menu: NSApp.mainMenu) }
         .focusedSceneValue(\.yardletSplitCommands, splitCommands(lists))
@@ -3391,16 +3304,6 @@ struct MainWindow: View {
             }
         }
         return items
-    }
-}
-
-
-
-
-
-extension HarnessKind {
-    var shortDisplayName: String {
-        HarnessCatalog.descriptor(for: self)?.shortName ?? displayName
     }
 }
 

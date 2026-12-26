@@ -1,0 +1,198 @@
+import Foundation
+import UWP
+@preconcurrency import WindowsFoundation
+import WinUI
+
+struct PDFPagePlaces {
+    static let margin = 16.0
+    static let spacing = 12.0
+    static let longestDrawn = 8_192.0
+
+    let tops: [Double]
+    let heights: [Double]
+
+    init(aspects: [Double], width: Double) {
+        var tops: [Double] = [], heights: [Double] = [], top = Self.margin
+        for aspect in aspects {
+            let height = (width * aspect).rounded()
+            tops.append(top)
+            heights.append(height)
+            top += height + Self.spacing
+        }
+        self.tops = tops
+        self.heights = heights
+    }
+
+    static func drawnWidth(_ pixels: UInt32, aspect: Double) -> UInt32 {
+        UInt32(max(1, min(Double(pixels), (longestDrawn / max(aspect, 0.01)).rounded())))
+    }
+
+    func shown(from offset: Double, height: Double, beside: Int = 1) -> Range<Int> {
+        guard !tops.isEmpty else { return 0..<0 }
+        let first = tops.indices.first { tops[$0] + heights[$0] > offset } ?? tops.count - 1
+        let end = tops.indices.last { tops[$0] < offset + height } ?? first
+        return max(0, first - beside)..<min(tops.count, max(first, end) + beside + 1)
+    }
+}
+
+@MainActor
+final class PDFPages {
+    private struct Drawn: Equatable {
+        let page: Int
+        let width: UInt32
+    }
+
+    private nonisolated static let mostKeptInMemory = 64 * 1024 * 1024
+
+    private let document: PdfDocument
+    private let aspects: [Double]
+    private let pages: [Border]
+    private var places: PDFPagePlaces
+    private var width = 0.0
+    private var scale = 1.0
+    private var drawn: [Int: UInt32] = [:]
+    private var wanted: [Drawn] = []
+    private var isDrawing = false
+
+    static func view(_ url: URL, name: String, openPage: (@MainActor (URL) -> Void)? = nil,
+                     ready: @escaping @MainActor (WinUI.Control) -> Void = { _ in },
+                     unavailable: @escaping @MainActor () -> UIElement) -> UIElement {
+        let place = Border()
+        place.child = FilePreviews.loading()
+        Task {
+            guard let pages = await open(url) else {
+                place.child = unavailable()
+                return
+            }
+            let scroller = pages.scroller(name: name)
+            SidePanelParts.offerMenu(on: scroller) { FilePreviews.menu(for: url, openPage: openPage) }
+            place.child = scroller
+            ready(scroller)
+            QAEventLog.shared.write("files pdf: \(pages.aspects.count) pages")
+        }
+        return place
+    }
+
+    private static func open(_ url: URL) async -> PDFPages? {
+        guard let document = await document(url), document.pageCount > 0 else { return nil }
+        var aspects: [Double] = []
+        for index in 0..<document.pageCount {
+            guard let page = try? document.getPage(index) else { return nil }
+            aspects.append(page.size.width > 0 ? Double(page.size.height / page.size.width) : 1)
+            try? page.close()
+            if index % 50 == 49 { await Task.yield() }
+        }
+        return PDFPages(document, aspects: aspects)
+    }
+
+    private static func document(_ url: URL) async -> PdfDocument? {
+        if let data = await bytes(of: url), let stream = try? await WindowsStreams.stream(data) {
+            return try? await PdfDocument.loadFromStreamAsync(stream)?.get()
+        }
+        guard let file = try? await StorageFile.getFileFromPathAsync(url.nativePath)?.get() else { return nil }
+        return try? await PdfDocument.loadFromFileAsync(file)?.get()
+    }
+
+    @concurrent private nonisolated static func bytes(of url: URL) async -> Data? {
+        guard let size = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize, size > 0, size <= mostKeptInMemory
+        else { return nil }
+        return try? Data(contentsOf: url)
+    }
+
+    private init(_ document: PdfDocument, aspects: [Double]) {
+        self.document = document
+        self.aspects = aspects
+        places = PDFPagePlaces(aspects: aspects, width: 0)
+        pages = aspects.map { _ in
+            let page = Border()
+            page.background = WindowsTheme.subtleFill.brush
+            page.horizontalAlignment = .center
+            return page
+        }
+    }
+
+    private func scroller(name: String) -> ScrollViewer {
+        let stack = StackPanel()
+        stack.spacing = PDFPagePlaces.spacing
+        let margin = PDFPagePlaces.margin
+        stack.padding = Thickness(left: margin, top: margin, right: margin, bottom: margin)
+        stack.background = ConversationStyle.clear.brush
+        for page in pages { stack.children.append(page) }
+        let scroller = ScrollViewer()
+        scroller.verticalScrollBarVisibility = .auto
+        scroller.horizontalScrollBarVisibility = .disabled
+        scroller.isTabStop = true
+        scroller.content = stack
+        try? AutomationProperties.setName(scroller, name)
+        scroller.sizeChanged.addHandler { sender, _ in
+            guard let scroller = sender as? ScrollViewer else { return }
+            let scale = DisplayScale.atLeastOne(Double(scroller.xamlRoot?.rasterizationScale ?? 1))
+            self.fit(Double(scroller.viewportWidth), scale: scale)
+            self.look(at: scroller)
+        }
+        scroller.viewChanged.addHandler { sender, _ in
+            if let scroller = sender as? ScrollViewer { self.look(at: scroller) }
+        }
+        return scroller
+    }
+
+    private func fit(_ viewport: Double, scale: Double) {
+        let width = max(80, viewport - 2 * PDFPagePlaces.margin).rounded()
+        guard width != self.width || scale != self.scale else { return }
+        self.width = width
+        self.scale = scale
+        places = PDFPagePlaces(aspects: aspects, width: width)
+        for (page, height) in zip(pages, places.heights) {
+            page.width = width
+            page.height = height
+        }
+    }
+
+    private func look(at scroller: ScrollViewer) {
+        guard width > 0 else { return }
+        let offset = Double(scroller.verticalOffset), height = Double(scroller.viewportHeight)
+        let near = places.shown(from: offset, height: height)
+        let kept = places.shown(from: offset, height: height, beside: 4)
+        for index in drawn.keys.filter({ !kept.contains($0) }) {
+            drawn[index] = nil
+            pages[index].child = nil
+        }
+        let pixels = UInt32(min(4_096, (width * scale).rounded()))
+        wanted = near.filter { drawn[$0] != pixels }.map { Drawn(page: $0, width: pixels) }
+        guard !isDrawing, !wanted.isEmpty else { return }
+        isDrawing = true
+        Task { await draw() }
+    }
+
+    private func draw() async {
+        while !wanted.isEmpty {
+            let next = wanted.removeFirst(), bitmap = await render(next)
+            drawn[next.page] = next.width
+            guard let bitmap else { continue }
+            let image = Image()
+            image.source = bitmap
+            image.stretch = .fill
+            try? AutomationProperties.setName(image, "\(next.page + 1) / \(pages.count)")
+            pages[next.page].child = image
+        }
+        isDrawing = false
+    }
+
+    private func render(_ next: Drawn) async -> BitmapImage? {
+        do {
+            guard let page = try document.getPage(UInt32(next.page)) else { return nil }
+            defer { try? page.close() }
+            let options = PdfPageRenderOptions()
+            options.destinationWidth = PDFPagePlaces.drawnWidth(next.width, aspect: aspects[next.page])
+            let stream = InMemoryRandomAccessStream()
+            try await page.renderToStreamAsync(stream, options)?.get()
+            try stream.seek(0)
+            let bitmap = BitmapImage()
+            try await bitmap.setSourceAsync(stream)?.get()
+            return bitmap
+        } catch {
+            QAEventLog.shared.write("files pdf: page \(next.page + 1) not drawn: \(QAEventLog.masked(error))")
+            return nil
+        }
+    }
+}

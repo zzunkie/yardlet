@@ -155,7 +155,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             try? await store.loadArchivedSessions()
         }
         func matches() -> [(session: SessionRecord, entry: SessionToolText.TaskEntry)] {
-            let neighbors = Set(splits.split(containing: caller.hostTaskID)?.sessionIDs ?? [])
+            let neighbors = splitWindows.neighbors(of: caller.hostTaskID)
             let onScreen = sessionToolOnScreenIDs()
             var listed: [(session: SessionRecord, archived: Bool)] = sidebarSessions.map { ($0, false) }
             if let host = store.sessions.first(where: { $0.id == caller.hostTaskID }),
@@ -233,7 +233,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     func sessionToolOnScreenIDs() -> Set<UUID> {
-        var ids = Set(splits.activeSplit?.sessionIDs ?? [])
+        var ids = Set(splitWindows.onScreenSessionIDs)
         if let selected = store.selectedSessionID { ids.insert(selected) }
         return ids
     }
@@ -285,7 +285,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                             .invalidArguments, retry: .withChanges)
         }
         let isArchived = archivedRecord != nil
-        let neighbors = Set(splits.split(containing: caller.hostTaskID)?.sessionIDs ?? [])
+        let neighbors = splitWindows.neighbors(of: caller.hostTaskID)
         var details = SessionToolText.entry(
             session, projectName: project(for: session)?.name,
             detail: isArchived ? nil : taskAttentionDetails[session.id],
@@ -307,7 +307,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
                                             state: run.state.word, asks: asks.isEmpty ? nil : asks)
         }
         var head = SessionToolText.json(ReadTaskDetails(
-            task: details, folder: session.workspaceURL.path(percentEncoded: false),
+            task: details, folder: session.workspaceURL.nativePath,
             createdAt: SessionToolText.iso(session.createdAt),
             archivedAt: archivedRecord?.archivedAt.map(SessionToolText.iso),
             childTaskIds: children.isEmpty ? nil : children,
@@ -587,7 +587,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
 
     func sessionToolIsPastProject(_ target: SessionRecord, caller: SessionToolCaller) -> Bool {
         let neighbors = SessionToolPolicy.splitNeighborsShareProject
-            && splits.split(containing: caller.hostTaskID)?.sessionIDs.contains(target.id) == true
+            && splitWindows.neighbors(of: caller.hostTaskID).contains(target.id)
         let sameProject = caller.projectID != nil && project(for: target)?.id == caller.projectID
         return !sameProject && !neighbors
     }
@@ -878,7 +878,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         if !chat, sessionToolPlaceReachesPast(folder: place.folder, project: place.project, caller: caller),
            sessionToolAsksPerson(caller) {
             let detail = L10n.format("%@ → %@", caller.title,
-                                     place.project?.name ?? place.folder.path(percentEncoded: false))
+                                     place.project?.name ?? place.folder.nativePath)
                 + "\n\n" + Self.cardPreview(prompt)
             guard await askPerson(title: L10n.string("Create a task in another project"), detail: detail,
                                   caller: caller) else {
@@ -1179,7 +1179,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     }
 
     func sessionToolHasBackgroundTasks(_ taskID: UUID) -> Bool {
-        !BackgroundTasksProjection(entries: transcriptBySessionID[taskID] ?? []).rows.isEmpty
+        hasBackgroundTasks(taskID)
     }
 
     func sessionToolArchiveCheck(_ session: SessionRecord, caller: SessionToolCaller) async -> String? {
@@ -1769,10 +1769,9 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
             return .success((caller.workspaceURL, projects.project(id: caller.projectID)))
         }
         if Self.isSessionToolPath(value) {
-            guard let folder = Self.sessionToolFolder(value) else {
-                return .failure(SessionToolError(message: "no folder at \(value)."))
+            return sessionToolFolder(value, caller: caller).map { folder in
+                (folder, projects.project(containingRoot: folder).flatMap { $0.isHidden ? nil : $0 })
             }
-            return .success((folder, projects.project(containingRoot: folder).flatMap { $0.isHidden ? nil : $0 }))
         }
         let matches = projects.projects.filter { !$0.isHidden && $0.name.caseInsensitiveCompare(value) == .orderedSame }
         guard matches.count == 1, let project = matches.first else {
@@ -1787,13 +1786,19 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         PathRules.current.isAbsolute(value) || value.hasPrefix("~")
     }
 
-    static func sessionToolFolder(_ path: String) -> URL? {
-        let folder = URL(filePath: NSString(string: path).expandingTildeInPath, directoryHint: .isDirectory)
-            .standardizedFileURL
+    func sessionToolFolder(_ value: String, caller: SessionToolCaller) -> Result<URL, SessionToolError> {
+        let named = PathRules.current.url(for: NSString(string: value).expandingTildeInPath, in: caller.workspaceURL,
+                                          directoryHint: .isDirectory)
+        guard reaches(named, from: caller.workspaceURL) else {
+            return .failure(SessionToolError(message: "\(value) is on another computer and in none of the person's projects."))
+        }
+        let folder = named.standardizedFileURL
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: folder.path(percentEncoded: false), isDirectory: &isDirectory),
-              isDirectory.boolValue else { return nil }
-        return folder
+              isDirectory.boolValue else {
+            return .failure(SessionToolError(message: "no folder at \(value)."))
+        }
+        return .success(folder)
     }
 
     func sessionToolAsksPerson(_ caller: SessionToolCaller) -> Bool {
@@ -2246,7 +2251,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
     static func integer(_ value: JSONValue?) -> Int? {
         switch value {
         case let .integer(number)?: Int(clamping: number)
-        case let .number(number)? where number.isFinite: Int(number)
+        case let .number(number)?: Int(saturating: number)
         case let .string(text)?: Int(text)
         default: nil
         }

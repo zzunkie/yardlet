@@ -23,7 +23,8 @@ final class SidebarActivityList {
                     title: SidebarProjection.taskTitle(of: session, in: groups), subtitle: place.isEmpty ? nil : place,
                     mark: .harness(session.harness), isUnread: session.hasUnreadUpdate,
                     status: SidebarTaskIndicatorProjection.status(of: session, detail: details[session.id],
-                                                                  isShellBusy: shellBusy.contains(session.id))))
+                                                                  isShellBusy: shellBusy.contains(session.id)),
+                    worktree: SidebarWorktreeProjection.detail(for: session)))
             }
         }
     }
@@ -32,14 +33,15 @@ final class SidebarActivityList {
     let list = SidebarList()
     var onMarkAllRead: () -> Void = {}
     private let header = Grid()
-    private var rows: [UUID: SidebarTaskRow] = [:]
+    private let empty = SidebarStyle.label("")
+    private(set) var rows: [UUID: SidebarTaskRow] = [:]
     private var drawn: [Row] = []
 
     var unread: [UUID] { drawn.filter(\.state.isUnread).map(\.id) }
 
     init() {
         SidebarStyle.columns(header, [SidebarStyle.star, SidebarStyle.auto])
-        header.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap - 4, right: 8, bottom: 2)
+        header.margin = Thickness(left: SidebarStyle.labelLeading, top: SidebarStyle.sectionGap, right: 8, bottom: 2)
         header.children.append(SidebarStyle.label(L10n.string("Priority"), size: SidebarStyle.sectionFontSize, semibold: true))
         let title = L10n.string("Activity view options")
         let options = ComposerParts.iconButton("\u{E712}", name: title, size: 11, foreground: WindowsTheme.secondaryText,
@@ -56,6 +58,8 @@ final class SidebarActivityList {
         header.children.append(options)
         view.children.append(header)
         view.children.append(list.view)
+        empty.margin = Thickness(left: SidebarStyle.labelLeading, top: 6, right: SidebarStyle.labelLeading, bottom: 6)
+        view.children.append(empty)
         view.visibility = .collapsed
     }
 
@@ -66,9 +70,12 @@ final class SidebarActivityList {
         menu.items.append(item)
     }
 
-    func show(_ drawing: Drawing?, actions: TaskActions) {
+    func show(_ drawing: Drawing?, isSearching: Bool, actions: TaskActions) {
         view.visibility = drawing == nil ? .collapsed : .visible
         drawn = drawing?.rows ?? []
+        empty.text = L10n.string(isSearching ? "No matching tasks." : "Nothing needs attention")
+        empty.opacity = isSearching ? 1 : 0.7
+        empty.visibility = drawn.isEmpty ? .visible : .collapsed
         let items = drawn.map { shown -> (key: String, item: SidebarItem) in
             let row = rows[shown.id] ?? SidebarTaskRow(id: shown.id, actions: actions) { nil }
             rows[shown.id] = row
@@ -102,6 +109,7 @@ final class ActivityButton {
                                         foreground: WindowsTheme.text, fill: nil, radius: 15)
         view.width = 30
         view.height = 30
+        try? AutomationProperties.setHelpText(view, L10n.string("See chats that are unread, active, or awaiting a response"))
         let mark = Grid(), bell = view.content as? FrameworkElement
         view.content = nil
         if let bell { mark.children.append(bell) }
@@ -135,7 +143,7 @@ final class ActivityButton {
 
     private func showHint() {
         guard !withholdsHint else { return }
-        let toggle = ActivityViewToggle(isOn: sidebar.isShowingActivity, needsAttention: needs, toggle: {})
+        let toggle = ActivityViewToggle(isOn: sidebar.showsActivity, needsAttention: needs, toggle: {})
         try? ToolTipService.setToolTip(view, WindowsShortcut.toggleActivityView.named(toggle.help))
     }
 
@@ -149,7 +157,7 @@ final class ActivityButton {
     }
 
     private func draw() {
-        let toggle = ActivityViewToggle(isOn: sidebar.isShowingActivity, needsAttention: needs, toggle: {})
+        let toggle = ActivityViewToggle(isOn: sidebar.showsActivity, needsAttention: needs, toggle: {})
         dot.visibility = needs ? .visible : .collapsed
         view.background = toggle.isOn ? WindowsTheme.selectedFill.brush : SidebarStyle.clear
         try? AutomationProperties.setName(view, toggle.accessibilityLabel)

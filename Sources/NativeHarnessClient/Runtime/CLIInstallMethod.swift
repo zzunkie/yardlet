@@ -67,6 +67,9 @@ enum CLIInstallDetector {
     ) -> CLIInstallMethod {
         let resolved = executable.standardizedFileURL.resolvingSymlinksInPath()
         let components = resolved.pathComponents
+        if let index = components.lastIndex(of: "claude-code"), index > 0, components[index - 1] == "Claude" {
+            return .appBundled(appName: "Claude")
+        }
         if lookup.isWindows {
             return windowsNpmPackage(shim: executable.standardizedFileURL, fileManager: fileManager, lookup: lookup,
                                      searchPath: searchPath())
@@ -80,9 +83,6 @@ enum CLIInstallDetector {
             fileManager.isExecutableFile(atPath: url.path(percentEncoded: false)) ? url : nil
         }
 
-        if let index = components.lastIndex(of: "claude-code"), index > 0, components[index - 1] == "Claude" {
-            return .appBundled(appName: "Claude")
-        }
         if let app = components.firstIndex(where: { $0.hasSuffix(".app") }),
            components.indices.contains(app + 1), components[app + 1] == "Contents" {
             return .appBundled(appName: String(components[app].dropLast(4)))

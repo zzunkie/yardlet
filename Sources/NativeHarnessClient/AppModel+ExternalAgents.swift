@@ -35,7 +35,7 @@ extension AppModel: ExternalAgentHosting {
             } else {
                 switch externalAgentProject(requested) {
                 case let .success(project):
-                    fields["project"] = .string(project.primaryRoot.path(percentEncoded: false))
+                    fields["project"] = .string(project.primaryRoot.nativePath)
                 case let .failure(error):
                     return error.result("Not created")
                 }

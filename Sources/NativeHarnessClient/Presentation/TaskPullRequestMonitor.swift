@@ -313,10 +313,9 @@ final class TaskPullRequestMonitor {
 
 extension AppModel {
     func pullRequestTargets() -> [TaskPullRequestTarget] {
-        guard let split = splits.activeSplit else {
-            return store.selectedSession.map { [TaskPullRequestTarget(session: $0)] } ?? []
-        }
-        return split.sessionIDs.compactMap { id in store.sessions.first { $0.id == id } }
+        var ids = splitWindows.onScreenSessionIDs
+        if splits.activeSplit == nil, let selected = store.selectedSessionID, !ids.contains(selected) { ids.append(selected) }
+        return ids.compactMap { id in store.sessions.first { $0.id == id } }
             .map { TaskPullRequestTarget(session: $0) }
     }
 

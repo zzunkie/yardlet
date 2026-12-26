@@ -44,9 +44,19 @@ struct WindowsKeyChord: Hashable, Sendable {
 
     var isPlain: Bool { !control && !shift && !alt }
 
-    var refusal: String? {
+    var choice: Int? {
+        guard isPlain else { return nil }
+        return switch key {
+        case 0x31...0x39: Int(key - 0x30)
+        case 0x61...0x69: Int(key - 0x60)
+        default: nil
+        }
+    }
+
+    func refusal(in scope: WindowsShortcut.Scope) -> String? {
         guard Self.name(of: key) != nil else { return L10n.string("Yardlet can't use this key.") }
         if Self.system.contains(self) { return L10n.format("Windows uses %@ itself.", displayText) }
+        guard scope.hasTextBoxes else { return nil }
         if Self.editing.contains(self) { return L10n.format("Text boxes use %@.", displayText) }
         let isFunctionKey = (0x70...0x87).contains(key)
         return control || alt || isFunctionKey || (shift && key == Self.enter)
@@ -90,17 +100,20 @@ struct WindowsKeyChord: Hashable, Sendable {
 }
 
 enum WindowsShortcut: Hashable, Identifiable, Sendable {
-    case settings, palette, help, newTask, toggleSidebar, searchTasks, previousTask, nextTask, nextTaskNeedingAttention
+    case settings, palette, help, newTask, newWindow, toggleSidebar, searchTasks, previousTask, nextTask, nextTaskNeedingAttention
     case toggleActivityView, togglePinned, markUnread, rename, archive, toggleSessionRail, toggleSidePanel, toggleTerminal
     case openModelMenu, back, forward, newTab, closeTab, reopenClosedTab, nextTab, previousTab
     case splitRight, splitDown, closePane, maximizePane, focusLeft, focusRight, focusUp, focusDown
-    case conversationFind, nextResult, previousResult, surfaceChat, surfaceReview, surfaceBrowser
+    case conversationFind, nextResult, previousResult, surfaceChat, surfaceReview, surfaceTerminal, surfaceBrowser
     case actualSize, zoomIn, zoomOut
-    case composerSend, composerAlternate, composerNewline
+    case composerSend, composerAlternate, composerNewline, acceptSuggestion, complete, previousSuggestion, nextSuggestion
+    case leaveBash
     case attachSelection
     case browserNew, browserClose, browserReopen, browserNext, browserPrevious, browserFind, browserFindNext
     case browserFindPrevious, browserAddress, browserReload, browserHardReload, browserBack, browserForward
     case browserZoomIn, browserZoomOut, browserReset, browserPrint, browserDevTools
+    case imageCopy, imagePrevious, imageNext, imageZoomIn, imageZoomOut, imageFit, markupUndo
+    case sendMail, previousFindMatch, palettePrevious, paletteNext
     case pinnedRow(Int), browserTab(Int)
 
     enum Scope: String, CaseIterable, Sendable {
@@ -108,8 +121,13 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         case composer = "Composer"
         case terminal = "Terminal"
         case browser = "Browser"
+        case images = "Images"
+        case mail = "Mail"
+        case findBar = "Find bar"
+        case palette = "Command palette"
 
         var title: String { L10n.string(rawValue) }
+        var hasTextBoxes: Bool { self != .images }
     }
 
     struct Definition {
@@ -125,18 +143,22 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
     }
 
     static let all: [Self] = [
-        .settings, .palette, .help, .newTask, .toggleSidebar, .searchTasks, .previousTask, .nextTask,
+        .settings, .palette, .help, .newTask, .newWindow, .toggleSidebar, .searchTasks, .previousTask, .nextTask,
         .nextTaskNeedingAttention, .toggleActivityView, .togglePinned, .markUnread, .rename, .archive, .toggleSessionRail,
         .toggleSidePanel, .toggleTerminal, .openModelMenu, .back, .forward, .newTab, .closeTab, .reopenClosedTab, .nextTab,
         .previousTab, .splitRight, .splitDown, .closePane, .maximizePane, .focusLeft, .focusRight, .focusUp, .focusDown,
-        .conversationFind, .nextResult, .previousResult, .surfaceChat, .surfaceReview, .surfaceBrowser, .actualSize,
-        .zoomIn, .zoomOut
+        .conversationFind, .nextResult, .previousResult, .surfaceChat, .surfaceReview, .surfaceTerminal, .surfaceBrowser,
+        .actualSize, .zoomIn, .zoomOut
     ] + (1...9).map { .pinnedRow($0) } + [
-        .composerSend, .composerAlternate, .composerNewline, .attachSelection,
+        .composerSend, .composerAlternate, .composerNewline, .acceptSuggestion, .complete, .previousSuggestion, .nextSuggestion,
+        .leaveBash, .attachSelection,
         .browserNew, .browserClose, .browserReopen, .browserNext, .browserPrevious, .browserFind, .browserFindNext,
         .browserFindPrevious, .browserAddress, .browserReload, .browserHardReload, .browserBack, .browserForward,
         .browserZoomIn, .browserZoomOut, .browserReset, .browserPrint, .browserDevTools
-    ] + (1...9).map { .browserTab($0) }
+    ] + (1...9).map { .browserTab($0) } + [
+        .imageCopy, .imagePrevious, .imageNext, .imageZoomIn, .imageZoomOut, .imageFit, .markupUndo, .sendMail,
+        .previousFindMatch, .palettePrevious, .paletteNext
+    ]
 
     var id: String {
         switch self {
@@ -165,7 +187,8 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         case .palette: .init(.window, "Command palette", .letter("K"))
         case .help: .init(.window, "Yardlet Help", Chord(0x70))
         case .newTask: .init(.window, "New task", .letter("N"))
-        case .toggleSidebar: .init(.window, "Show sidebar", .letter("B"), Chord(0xDC, control: true))
+        case .newWindow: .init(.window, "New window", .letter("N", shift: true))
+        case .toggleSidebar: .init(.window, "Show sidebar", Chord(0xDC, control: true), .letter("B"))
         case .searchTasks: .init(.window, "Search tasks", .letter("F", shift: true))
         case .previousTask: .init(.window, "Previous task", Chord(0xDB, control: true, shift: true))
         case .nextTask: .init(.window, "Next task", Chord(0xDD, control: true, shift: true))
@@ -200,6 +223,7 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         case .previousResult: .init(.window, "Previous result", Chord(0x72, shift: true))
         case .surfaceChat: .init(.window, "Chat", .letter("1"))
         case .surfaceReview: .init(.window, "Review", .letter("2"))
+        case .surfaceTerminal: .init(.window, "Terminal", .letter("3"))
         case .surfaceBrowser: .init(.window, "Browser", .letter("4"))
         case .actualSize: .init(.window, "Actual Size", .letter("0"))
         case .zoomIn: .init(.window, "Zoom In", Chord(0xBB, control: true), Chord(0xBB, control: true, shift: true))
@@ -209,6 +233,11 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         case .composerSend: .init(.composer, "Send or allow once", Chord(Chord.enter))
         case .composerAlternate: .init(.composer, "Send alternate follow-up", Chord(Chord.enter, control: true))
         case .composerNewline: .init(.composer, "Insert newline", Chord(Chord.enter, shift: true))
+        case .acceptSuggestion: .init(.composer, "Accept suggestion", Chord(0x27))
+        case .complete: .init(.composer, "Complete selection", Chord(Chord.tab))
+        case .previousSuggestion: .init(.composer, "Previous suggestion", Chord(0x26))
+        case .nextSuggestion: .init(.composer, "Next suggestion", Chord(0x28))
+        case .leaveBash: .init(.composer, "Leave shell mode", Chord(0x08))
         case .attachSelection: .init(.terminal, "Attach Selection to Message", .letter("L", shift: true))
         case .browserNew: .init(.browser, "New Tab", .letter("T"))
         case .browserClose: .init(.browser, "Close Tab", .letter("W"), Chord(0x73, control: true))
@@ -233,6 +262,17 @@ enum WindowsShortcut: Hashable, Identifiable, Sendable {
         case let .browserTab(number):
             .init(.browser, number == 9 ? "Last browser tab" : L10n.format("Browser tab %lld", Int64(number)),
                   Chord(0x30 + Int32(number), control: true))
+        case .imageCopy: .init(.images, "Copy", .letter("C"))
+        case .imagePrevious: .init(.images, "Previous image", Chord(0x25))
+        case .imageNext: .init(.images, "Next image", Chord(0x27))
+        case .imageZoomIn: .init(.images, "Zoom in", Chord(0xBB, control: true), Chord(0xBB, control: true, shift: true))
+        case .imageZoomOut: .init(.images, "Zoom out", Chord(0xBD, control: true))
+        case .imageFit: .init(.images, "Fit to window", .letter("0"))
+        case .markupUndo: .init(.images, "Undo markup", .letter("Z"))
+        case .sendMail: .init(.mail, "Send mail", Chord(Chord.enter, control: true))
+        case .previousFindMatch: .init(.findBar, "Previous result", Chord(Chord.enter, shift: true))
+        case .palettePrevious: .init(.palette, "Previous command", Chord(0x26))
+        case .paletteNext: .init(.palette, "Next command", Chord(0x28))
         }
     }
 }
@@ -276,6 +316,15 @@ struct WindowsShortcutTable: Equatable, Sendable {
         commands[chord]?.filter { $0.scope == scope } ?? []
     }
 
+    func actsOnce(_ chord: WindowsKeyChord) -> Bool {
+        let once: [WindowsShortcut] = [
+            .archive, .closeTab, .closePane, .newWindow, .splitRight, .splitDown, .browserClose, .help, .newTab, .browserNew,
+            .togglePinned, .toggleSidebar, .toggleActivityView, .toggleSessionRail, .toggleSidePanel, .toggleTerminal,
+            .maximizePane, .surfaceReview, .surfaceTerminal, .surfaceBrowser, .browserPrint, .browserDevTools, .sendMail
+        ]
+        return commands[chord]?.contains(where: once.contains) == true
+    }
+
     func displayText(for command: WindowsShortcut, send: SendShortcut = .return) -> String? {
         chords(for: command, send: send).first?.displayText
     }
@@ -288,7 +337,7 @@ struct WindowsShortcutTable: Equatable, Sendable {
     func proposal(_ chord: WindowsKeyChord?, for command: WindowsShortcut, send: SendShortcut) -> Proposal {
         guard let chord else { return .ready }
         let isOwnDefault = command.defaults(send: send).contains(chord)
-        if !isOwnDefault, let refusal = chord.refusal { return .refused(refusal) }
+        if !isOwnDefault, let refusal = chord.refusal(in: command.scope) { return .refused(refusal) }
         let conflicts = WindowsShortcut.all.filter { other in
             other != command && (!isOwnDefault || isCustomized(other)) && chords(for: other, send: send).contains(chord)
         }

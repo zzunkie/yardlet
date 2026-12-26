@@ -23,6 +23,7 @@ extension RailCards {
         } else if let offered = actions.suggestions {
             let start = ConversationStyle.grayButton(L10n.string("Start")) { offered.start(suggestion) }
             Self.shrink(start)
+            KeptKeyboard.name(start, "start \(suggestion.id)")
             start.isEnabled = progress != .sending
             try? AutomationProperties.setHelpText(start, title)
             try? Grid.setColumn(start, 1)
@@ -30,14 +31,16 @@ extension RailCards {
             let dismiss = Self.iconButton(ComposerParts.Glyph.remove, name: L10n.format("Dismiss suggestion %@", title)) {
                 offered.dismiss(suggestion.id)
             }
+            KeptKeyboard.name(dismiss, "dismiss \(suggestion.id)")
             try? Grid.setColumn(dismiss, 2)
             line.children.append(dismiss)
         }
         let stack = Self.stack([line], spacing: 4)
-        func add(_ words: String, color: ThemeColor, lines: Int32) {
+        func add(_ words: String, color: ThemeColor, lines: Int32, selectable: Bool = false) {
             let block = Self.words(words, color: color)
             block.textWrapping = .wrap
             block.maxLines = lines
+            block.isTextSelectionEnabled = selectable
             block.margin = Thickness(left: Self.iconWidth + 8, top: 0, right: 0, bottom: 0)
             stack.children.append(block)
         }
@@ -45,7 +48,7 @@ extension RailCards {
             ?? TaskSuggestionStartPlace(startsInWorktree: suggestion.startsInNewWorktree)
         let summary = place.summary(tldr: suggestion.tldr)
         if !summary.isEmpty { add(summary, color: WindowsTheme.secondaryText, lines: 2) }
-        if case let .failed(reason)? = progress { add(reason, color: SidebarStyle.red, lines: 3) }
+        if case let .failed(reason)? = progress { add(reason, color: SidebarStyle.red, lines: 3, selectable: true) }
         return stack
     }
 
@@ -60,12 +63,8 @@ extension RailCards {
         if case let .childTask(id) = agent.kind { childID = id }
         let name = Self.words(agent.title, color: isUnderWay || agent.status == .idle ? WindowsTheme.text : WindowsTheme.secondaryText)
         let glyph = agent.depth > 0 ? "\u{E72A}" : childID == nil ? "\u{E77B}" : ConversationStyle.Glyph.message
-        let detail = (agent.harnessLabel ?? agent.model).map { words in
-            let label = Self.words(words, color: WindowsTheme.tertiaryText)
-            label.maxWidth = 72
-            return label
-        }
-        let title = Self.row(glyph, name, trailing: detail.map { [$0] } ?? [])
+        let model = Self.words(agent.harnessLabel ?? reading.modelNames.label(model: agent.model), color: WindowsTheme.tertiaryText)
+        let title = Self.named([Self.icon(glyph)], name, model: model)
         let line = Grid()
         line.minHeight = 24
         line.columnSpacing = 8
@@ -73,6 +72,7 @@ extension RailCards {
         SidebarStyle.columns(line, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         if let open = opening(agent) {
             let button = Self.button(title, name: agent.title, help: agent.title, action: open)
+            KeptKeyboard.name(button, "open \(agent.id)")
             try? AutomationProperties.setHelpText(button, L10n.string(childID == nil ? "Open conversation" : "Open task"))
             line.children.append(button)
         } else {
@@ -84,7 +84,10 @@ extension RailCards {
             line.children.append(status)
         }
         if agent.canStop, isUnderWay, let stop = actions.stopAgent {
-            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop agent")) { stop(agent) }
+            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop agent")) {
+                PressOnce.act { stop(agent) }
+            }
+            KeptKeyboard.name(button, "stop \(agent.id)")
             button.isEnabled = !isStopping
             try? Grid.setColumn(button, 2)
             line.children.append(button)
@@ -102,14 +105,14 @@ extension RailCards {
             let open = actions.openTask
             return { open(id) }
         }
-        guard agent.opensPanel, let open = actions.openDetail else { return nil }
+        guard agent.opensPanel else { return nil }
         let title = agent.title
-        switch agent.kind {
-        case let .harnessSubtask(activity): return { open(.subtask(activityID: activity.id, title: title)) }
-        case let .codexThread(id): return { open(.panel(.codexThread(id, title: title))) }
-        case let .antigravitySubagent(id): return { open(.panel(.antigravitySubagent(id, title: title))) }
-        case let .yardletAgent(id?, _): return { open(.panel(.agentRun(id, title: title))) }
-        case .yardletAgent(nil, _), .childTask: return nil
+        return switch agent.kind {
+        case let .harnessSubtask(activity): actions.opening(.subtask(activityID: activity.id, title: title))
+        case let .codexThread(id): actions.opening(.panel(.codexThread(id, title: title)))
+        case let .antigravitySubagent(id): actions.opening(.panel(.antigravitySubagent(id, title: title)))
+        case let .yardletAgent(id?, _): actions.opening(.panel(.agentRun(id, title: title)))
+        case .yardletAgent(nil, _), .childTask: nil
         }
     }
 
@@ -168,8 +171,8 @@ extension RailCards {
         below.textWrapping = .wrap
         below.maxLines = 2
         ticks.add(eachSecond: false) { below.text = detail() }
-        let line = ConversationStyle.row(mark.map { [$0, below] } ?? [below], spacing: 4)
-        let row = Self.row(glyph, Self.stack([Self.words(title, color: color), mark == nil ? below : line], spacing: 1))
+        let line: FrameworkElement = mark.map { ConversationStyle.line($0, below, spacing: 4) } ?? below
+        let row = Self.row(glyph, Self.stack([Self.words(title, color: color), line], spacing: 1))
         if let icon = row.children.first as? FontIcon {
             icon.verticalAlignment = .top
             icon.margin = Thickness(left: 0, top: 2, right: 0, bottom: 0)
@@ -196,7 +199,7 @@ extension RailCards {
         }
         let row = twoLines(schedule.trigger.isRecurring ? ComposerParts.Glyph.retry : ConversationStyle.Glyph.clock,
                            schedule.name, color: schedule.isEnabled ? WindowsTheme.text : WindowsTheme.secondaryText,
-                           mark: SchedulesPane.stateMark(schedule), detail: detail)
+                           mark: ScheduleListRows.stateMark(schedule), detail: detail)
         guard let open = actions.openSchedule else { return row }
         let button = Self.button(row, name: schedule.name, help: L10n.format("Open %@ in Scheduled tasks", schedule.name)) {
             open(schedule.id)
@@ -210,18 +213,21 @@ extension RailCards {
         let state = isStopping ? Self.words(L10n.string("Stopping…"), color: WindowsTheme.secondaryText) : elapsed(since: row.startedAt)
         var stopButton: Button?
         if row.canStop, let stop = actions.stopTask {
-            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) { stop(row.activity) }
+            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) {
+                PressOnce.act { stop(row.activity) }
+            }
+            KeptKeyboard.name(button, "stop \(row.id)")
             button.isEnabled = !isStopping
             stopButton = button
         }
-        let line = Self.row("\u{E9F5}", row.title, trailing: [state])
-        var open: (@MainActor () -> Void)?
-        if let openDetail = actions.openDetail {
-            let id = row.activity.id, title = row.title
-            let detail: TaskSideDetail = row.opensConversation ? .subtask(activityID: id, title: title)
-                : .panel(.claudeTaskOutput(activityID: id, title: title))
-            open = { openDetail(detail) }
-        }
+        let turn = row.depth > 0 ? ComposerParts.glyph("\u{E72A}", size: 9, color: WindowsTheme.tertiaryText) : nil
+        let icon = Self.icon(row.opensConversation ? "\u{E77B}" : "\u{E756}")
+        let model = row.showsHarnessModel ? Self.words(reading.modelNames.label(model: row.activity.subtask?.model),
+                                                       color: WindowsTheme.tertiaryText) : nil
+        let line = Self.named([turn, icon].compactMap { $0 }, Self.words(row.title), model: model, trailing: state)
+        let id = row.activity.id, title = row.title
+        let open = actions.opening(row.opensConversation ? .subtask(activityID: id, title: title)
+            : .panel(.claudeTaskOutput(activityID: id, title: title)))
         let placed = Self.opening(line, name: row.title, hint: row.opensConversation ? "Open conversation" : "View output",
                                   stop: stopButton, action: open)
         placed.margin = Thickness(left: Double(row.depth) * 16, top: 0, right: 0, bottom: 0)
@@ -256,31 +262,46 @@ extension RailCards {
         if isStopping { trailing.append(Self.words(L10n.string("Stopping…"), color: WindowsTheme.secondaryText)) }
         var stopButton: Button?
         if let stop = actions.stopTerminal {
-            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) { stop(terminal) }
+            let button = Self.iconButton(ComposerParts.Glyph.stop, name: L10n.string("Stop process")) {
+                PressOnce.act { stop(terminal) }
+            }
+            KeptKeyboard.name(button, "stop \(terminal.id)")
             button.isEnabled = !isStopping
             stopButton = button
         }
-        var open: (@MainActor () -> Void)?
-        if let openDetail = actions.openDetail {
-            let detail = TaskPanelDetail.codexTerminal(processID: terminal.processID, itemID: terminal.itemID,
-                                                       title: terminal.command)
-            open = { openDetail(.panel(detail)) }
-        }
+        let open = actions.opening(.panel(.codexTerminal(processID: terminal.processID, itemID: terminal.itemID,
+                                                         title: terminal.command)))
         return Self.opening(Self.row("\u{E756}", title, trailing: trailing), name: title.text, hint: "View output",
                             stop: stopButton, action: open)
     }
 
     func preview(_ preview: SessionRailPreview) -> UIElement? {
-        guard case let .computer(frame) = preview.source else { return nil }
+        guard case let .computer(frame) = preview.source else { return browserPreview(preview) }
         let picture = ConversationPicture(key: frame.id, name: preview.title, source: .data(frame.data))
-        let image = Border()
-        image.child = ConversationImages.tile(picture, isOneOfSeveral: true)
-        image.maxHeight = 156
+        let image = Image()
+        image.source = ConversationImages.bitmap(for: picture, upTo: 640)
+        let tile = ConversationStyle.plainButton(RailBrowserPicture.frame(image), name: preview.title) {}
+        tile.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        tile.cornerRadius = ConversationStyle.corners(6)
+        tile.horizontalAlignment = .stretch
+        tile.horizontalContentAlignment = .stretch
+        try? ToolTipService.setToolTip(tile, L10n.string("View the image"))
+        ConversationImages.opensViewer(tile, [picture], at: 0)
         let caption = ConversationStyle.row([ConversationStyle.icon(ConversationStyle.Glyph.circleFill, size: 6,
                                                                     brush: SidebarStyle.green.brush),
-                                             Self.words(preview.caption, color: WindowsTheme.secondaryText)], spacing: 8)
-        let stack = Self.stack([image, caption], spacing: 8)
+                                             Self.words(preview.caption, color: WindowsTheme.secondaryText)],
+                                            shortening: 1, spacing: 8)
+        let stack = Self.stack([tile, caption], spacing: 8)
         try? AutomationProperties.setName(stack, L10n.format("%@ preview", preview.title))
         return stack
+    }
+
+    private func browserPreview(_ preview: SessionRailPreview) -> UIElement? {
+        guard let picture = browserPicture, let tab = AppBrowser.shared.agentTab(of: reading.session.id) else { return nil }
+        ticks.add(eachSecond: true) { [weak picture] in picture?.tick() }
+        let key = tab.key
+        var open: (@MainActor () -> Void)?
+        if let openTab = actions.openBrowserTab { open = { openTab(key) } }
+        return picture.show(tab, preview: preview, open: open)
     }
 }

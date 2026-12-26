@@ -43,6 +43,14 @@ enum CodexFileChangeCardProjection {
 
         var canExpand: Bool { preview != .missing }
 
+        func location(_ handoff: CodexChangeHandoff? = nil) -> URL? {
+            guard let url = fileURL ?? handoff?.verifiedURL else { return nil }
+            let line = handoff?.line.map(Int.init) ?? (preview == .available ? previewLines.firstChangedLine : nil)
+            guard let line, var place = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url }
+            place.fragment = "L\(line)" + (handoff?.column.map { "C\($0)" } ?? "")
+            return place.url ?? url
+        }
+
         var previewLines: Preview {
             if let precomputedPreview { return precomputedPreview }
             if let deferredTextDiff { return ConversationFileChangeProjection.preview(for: deferredTextDiff) }

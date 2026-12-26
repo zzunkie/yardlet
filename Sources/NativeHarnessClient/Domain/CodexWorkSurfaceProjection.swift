@@ -69,22 +69,27 @@ struct CodexWorkSurfaceProjection: Sendable {
         let root = workspaceURL.standardizedFileURL
         return turn.items.flatMap { item -> [CodexChangeHandoff] in
             guard case let .fileChange(change) = item.content else { return [] }
-            let isApplied = CodexFileChangeCardProjection.state(for: change.status, isTurnFinished: false) == .applied
-            return change.changes.enumerated().compactMap { index, value in
-                guard let path = value["path"]?.stringValue else { return nil }
-                return CodexChangeHandoff(
-                    id: "\(turn.id):\(item.id):\(index)",
-                    turnID: turn.id,
-                    itemID: item.id,
-                    relativePath: CodexFileChangeDiff.displayPath(path, workspaceURL: root),
-                    status: value["kind"]?["type"]?.stringValue ?? value["kind"]?.stringValue ?? change.status,
-                    isApplied: isApplied,
-                    verifiedURL: verifiedURL(for: path, relativeTo: root),
-                    line: value["line"]?.integerValue ?? value["lineNumber"]?.integerValue
-                        ?? value["newLine"]?.integerValue,
-                    column: value["column"]?.integerValue
-                )
-            }
+            return changes(of: change, itemID: item.id, turnID: turn.id, root: root)
+        }
+    }
+
+    fileprivate static func changes(of change: CodexFileChangeItem, itemID: String, turnID: String, root: URL)
+        -> [CodexChangeHandoff] {
+        let isApplied = CodexFileChangeCardProjection.state(for: change.status, isTurnFinished: false) == .applied
+        return change.changes.enumerated().compactMap { index, value in
+            guard let path = value["path"]?.stringValue else { return nil }
+            return CodexChangeHandoff(
+                id: "\(turnID):\(itemID):\(index)",
+                turnID: turnID,
+                itemID: itemID,
+                relativePath: CodexFileChangeDiff.displayPath(path, workspaceURL: root),
+                status: value["kind"]?["type"]?.stringValue ?? value["kind"]?.stringValue ?? change.status,
+                isApplied: isApplied,
+                verifiedURL: verifiedURL(for: path, relativeTo: root),
+                line: value["line"]?.integerValue ?? value["lineNumber"]?.integerValue
+                    ?? value["newLine"]?.integerValue,
+                column: value["column"]?.integerValue
+            )
         }
     }
 
@@ -239,6 +244,36 @@ struct CodexWorkSurfaceProjection: Sendable {
 
     private static func verifiedURL(for path: String, relativeTo root: URL) -> URL? {
         CodexFileChangeCardProjection.fileURL(for: path, workspaceURL: root)
+    }
+}
+
+@MainActor
+final class CodexChangeList {
+    private struct Known {
+        var change: CodexFileChangeItem
+        var handoffs: [CodexChangeHandoff]
+    }
+
+    private var known: [String: Known] = [:]
+    private var root: URL?
+
+    func changes(from state: CodexTaskState, workspaceURL: URL) -> [CodexChangeHandoff] {
+        let root = workspaceURL.standardizedFileURL
+        if root != self.root { known = [:] }
+        self.root = root
+        var next: [String: Known] = [:], all: [CodexChangeHandoff] = []
+        for turn in state.thread?.turns ?? [] {
+            for item in turn.items {
+                guard case let .fileChange(change) = item.content else { continue }
+                let key = turn.id + ":" + item.id, old = known[key]
+                let handoffs = (old?.change == change ? old?.handoffs : nil)
+                    ?? CodexWorkSurfaceProjection.changes(of: change, itemID: item.id, turnID: turn.id, root: root)
+                next[key] = Known(change: change, handoffs: handoffs)
+                all += handoffs
+            }
+        }
+        known = next
+        return all
     }
 }
 

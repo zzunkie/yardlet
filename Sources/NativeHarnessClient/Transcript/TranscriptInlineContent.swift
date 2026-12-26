@@ -34,13 +34,14 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
         self = content.attributed.characters.isEmpty ? Self(plainText: line) : content
     }
 
-    func resolved(relativeTo workspace: URL?) -> AttributedString {
+    func resolved(relativeTo workspace: URL?, found files: [String: URL] = [:]) -> AttributedString {
         guard let workspace else { return attributed }
         var result = attributed
         let directory = URL(filePath: workspace.path(percentEncoded: false), directoryHint: .isDirectory)
         for run in attributed.runs {
             if run.link == nil, run.inlinePresentationIntent?.contains(.code) == true {
-                if let file = TranscriptFileReference.url(for: String(attributed[run.range].characters), in: directory) {
+                let code = String(attributed[run.range].characters)
+                if let file = files[code] ?? TranscriptFileReference.url(for: code, in: directory) {
                     result[run.range].link = file
                 }
                 continue
@@ -166,19 +167,32 @@ private extension Strikethrough {
 }
 
 enum TranscriptFileReference {
-    nonisolated(unsafe) private static let pathAndLine = /^(.+?)(?::([0-9]+)(?::[0-9]+)?|#L([0-9]+)(?:-L?[0-9]+)?)?$/
-    static func path(in code: String) -> (path: String, line: Substring?)? {
+    nonisolated(unsafe) private static let pathAndLine =
+        /^(.+?)(?::([0-9]+)(?::([0-9]+))?|#L([0-9]+)(?:C([0-9]+))?(?:-L?[0-9]+)?)?$/
+    static func path(in code: String) -> (path: String, line: Substring?, column: Substring?)? {
         let text = code.trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty, text.count <= 1_024, !text.contains("\n"), !text.contains("://"),
               let match = text.wholeMatch(of: pathAndLine)
         else { return nil }
         let path = String(match.1)
         guard path.contains("/") || path.contains(".") else { return nil }
-        return (path, match.2 ?? match.3)
+        return (path, match.2 ?? match.4, match.3 ?? match.5)
     }
 
-    static func url(for code: String, in workspace: URL) -> URL? {
-        guard let (path, line) = path(in: code), WorkspaceFileLocation.canLookQuickly(at: path, from: workspace) else { return nil }
+    static func waiting(in text: AttributedString, workspace: URL) -> [String] {
+        text.runs.compactMap { run in
+            guard run.link == nil, run.inlinePresentationIntent?.contains(.code) == true else { return nil }
+            let code = String(text[run.range].characters)
+            guard let (path, _, _) = path(in: code), WorkspaceFileLocation.mayLook(at: path, from: workspace),
+                  !WorkspaceFileLocation.canLookQuickly(at: path, from: workspace) else { return nil }
+            return code
+        }
+    }
+
+    static func url(for code: String, in workspace: URL, waiting: Bool = false) -> URL? {
+        guard let (path, line, column) = path(in: code),
+              waiting ? WorkspaceFileLocation.mayLook(at: path, from: workspace)
+                  : WorkspaceFileLocation.canLookQuickly(at: path, from: workspace) else { return nil }
         let file = path.hasPrefix("~/")
             ? FileManager.default.homeDirectoryForCurrentUser.appending(path: String(path.dropFirst(2)))
             : WorkspaceFileLocation.url(for: path, in: workspace)
@@ -189,9 +203,9 @@ enum TranscriptFileReference {
         if isDirectory.boolValue {
             return path.count > 1 && line == nil ? standardized : nil
         }
-        guard let line = line.map(String.init) else { return standardized }
+        guard let line else { return standardized }
         var components = URLComponents(url: standardized, resolvingAgainstBaseURL: false)
-        components?.fragment = "L" + line
+        components?.fragment = "L\(line)" + (column.map { "C\($0)" } ?? "")
         return components?.url ?? standardized
     }
 }

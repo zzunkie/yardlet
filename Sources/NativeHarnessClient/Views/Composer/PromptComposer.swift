@@ -360,10 +360,9 @@ struct PromptComposer: View {
                 CodexComposerCommands.isInsideGitRepository(workspaceURL)
             }.value
         }
-        .onChange(of: inputPolicy.carriesImages, initial: true) { _, carriesImages in
-            guard !carriesImages,
-                  !HarnessUserInput.projecting(currentDraft).input.images.isEmpty else { return }
-            composerDraft.notice = inputPolicy.attachmentRefusalNotice
+        .onChange(of: inputPolicy.carriesImages, initial: true) { _, _ in
+            guard let refusal = inputPolicy.imageRefusal(for: currentDraft) else { return }
+            composerDraft.notice = refusal
         }
         .onChange(of: openComposerMenu) { old, new in
             guard let old, new == nil else { return }

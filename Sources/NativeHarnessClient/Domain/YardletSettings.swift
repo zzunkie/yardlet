@@ -792,8 +792,8 @@ enum YardletSettingCatalog {
         .keepScreenUnlocked, .keepWorkingWithLidClosed,
         .shareTerminal, .terminalLocation,
     ] + PlatformAppearanceSettings.all + [
-        .personalAgentMessages, .newMail,
         .turnCompletionNotifications, .approvalNotifications, .questionNotifications, .notificationSound,
+        .personalAgentMessages, .newMail,
         .yardletInstructions, .dailyEvaluation,
         .claudeAIConnectors,
         .agentBrowserTools, .searchSuggestions, .pageSuggestions, .muteAgentTabs, .memorySaver, .memorySaverLevel,
@@ -806,13 +806,7 @@ enum YardletSettingCatalog {
     ]
 
 #if os(Windows)
-    static let withoutEffectHere = Set([
-        YardletSetting.mailbox, .calendar,
-        .agentCodeMode, .autoFixFailingCI,
-        .terminalLocation,
-        .codeFontSize,
-        .personalAgentMessages
-    ].map(\.id))
+    static let withoutEffectHere: Set<String> = [YardletSetting.agentCodeMode.id]
 #else
     static let withoutEffectHere: Set<String> = []
 #endif
@@ -824,5 +818,16 @@ enum YardletSettingCatalog {
     static func rows(in section: SettingsSection, context: YardletSettingsContext) -> [YardletSetting] {
         all.filter { $0.section == section && $0.shownWhileOn.flatMap(setting)?.section != section
             && $0.isShown(in: context) }
+    }
+
+    static func rowsWithChoices(in section: SettingsSection, context: YardletSettingsContext) -> [YardletSetting] {
+        let rows = rows(in: section, context: context)
+        return withChoices(rows) { !withoutEffectHere.contains($0.id) && $0.offered?(context) ?? true }
+    }
+
+    static func withChoices(_ rows: [YardletSetting], offers: (YardletSetting) -> Bool) -> [YardletSetting] {
+        rows.flatMap { row in
+            [row] + all.filter { $0.shownWhileOn == row.id && $0.section == row.section && offers($0) }
+        }
     }
 }

@@ -1,0 +1,74 @@
+import UWP
+import WinUI
+
+@MainActor
+final class CopyFeedback {
+    private let title: String
+    private let mark: FontIcon
+    private let glyph: String
+    private let words: TextBlock?
+    private var shown = 0
+
+    init(_ title: String, mark: FontIcon, words: TextBlock? = nil) {
+        self.title = title
+        self.mark = mark
+        self.words = words
+        glyph = mark.glyph
+    }
+
+    func show(_ copied: Bool, on button: Button?) {
+        let note = L10n.string(copied ? "Copied" : "Copy failed")
+        mark.glyph = copied ? ConversationStyle.Glyph.check : glyph
+        words?.text = note
+        let showsTip = words?.visibility != .visible
+        if let button {
+            try? AutomationProperties.setItemStatus(button, note)
+            if showsTip { try? ToolTipService.setToolTip(button, note) }
+        }
+        shown += 1
+        let current = shown
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard current == shown else { return }
+            mark.glyph = glyph
+            words?.text = title
+            guard let button else { return }
+            try? AutomationProperties.setItemStatus(button, "")
+            if showsTip { try? ToolTipService.setToolTip(button, title) }
+        }
+    }
+}
+
+@MainActor
+struct HoverCopy {
+    let title: String
+    var glyph = ConversationStyle.Glyph.copy
+    let payload: @MainActor () -> String?
+
+    static func over(_ content: FrameworkElement, _ copies: [HoverCopy]) -> Grid {
+        over(content, buttons: copies.map { $0.button() })
+    }
+
+    static func over(_ content: FrameworkElement, buttons: [UIElement]) -> Grid {
+        let area = Grid()
+        area.background = ConversationStyle.clear.brush
+        area.children.append(content)
+        let row = ConversationStyle.row(buttons, spacing: 2)
+        row.margin = Thickness(left: 3, top: 3, right: 3, bottom: 3)
+        row.horizontalAlignment = .right
+        row.verticalAlignment = .top
+        area.children.append(row)
+        ConversationStyle.revealOnHover(row, in: area)
+        return area
+    }
+
+    func button() -> Border {
+        let mark = ConversationStyle.icon(glyph, size: 11)
+        mark.horizontalAlignment = .center
+        let frame = Border()
+        frame.background = WindowsTheme.elevated.brush
+        frame.cornerRadius = ConversationStyle.corners(5)
+        frame.child = ConversationWorkLines.copyButton(mark, title: title, payload: payload)
+        return frame
+    }
+}

@@ -61,7 +61,7 @@ final class BrowserNetworkLog {
         case "Network.requestWillBeSent": willBeSent(params, mainFrame: mainFrame)
         case "Network.responseReceived":
             update(params) { request in
-                request.status = params["response"]?["status"]?.doubleValue.map { Int($0) } ?? request.status
+                request.status = params["response"]?["status"]?.doubleValue.map { Int(saturating: $0) } ?? request.status
                 if params["response"]?["fromDiskCache"]?.boolValue == true
                     || params["response"]?["fromServiceWorker"]?.boolValue == true {
                     request.fromCache = true
@@ -96,7 +96,7 @@ final class BrowserNetworkLog {
         guard let id = params["requestId"]?.stringValue, let request = params["request"] else { return }
         let timestamp = params["timestamp"]?.doubleValue
         if let redirect = params["redirectResponse"], let sequence = current[id], var hop = self.request(at: sequence) {
-            hop.status = redirect["status"]?.doubleValue.map { Int($0) }
+            hop.status = redirect["status"]?.doubleValue.map { Int(saturating: $0) }
             hop.finished = true
             if let start = hop.startedAt, let timestamp { hop.duration = max(0, (timestamp - start) * 1000) }
             store(hop, at: sequence)

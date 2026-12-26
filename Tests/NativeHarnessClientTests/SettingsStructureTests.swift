@@ -72,7 +72,7 @@ final class SettingsStructureTests: XCTestCase {
             ("slack", "item:set_up_slack:Slack"), ("import chrome", "item:import_logins:Import from Another Browser…"),
             ("context limit", "setting:claude_code_context_limit"), ("shortcut", "section:keyboardShortcuts"),
             ("terminal location", "setting:terminal_location"), ("usage", "section:usage"),
-            ("browser cookies", "item:browser_profiles:Browser profiles"), ("브라우저 쿠키", "section:browser"),
+            ("browser cookies", "item:browser_profiles:Browser profiles"), ("브라우저 쿠키", "item:browser_profiles:Browser profiles"),
             ("code mode", "setting:agent_code_mode"), ("코드 모드", "setting:agent_code_mode"),
         ] {
             XCTAssertEqual(first(query)?.id, expected, "“\(query)” finds \(expected) first")
@@ -195,10 +195,17 @@ final class SettingsStructureTests: XCTestCase {
         XCTAssertFalse(NextMessageSuggestionPreference.isOn(in: defaults))
         XCTAssertEqual(defaults.string(forKey: TerminalLocation.key), "right")
         XCTAssertEqual(defaults.string(forKey: YardletPreferenceKeys.interfaceSize), "large", "Saved under its name now")
-        XCTAssertEqual(defaults.object(forKey: "Yardlet.nextMessageSuggestions") as? Bool, false)
 
-        defaults.set(true, forKey: NextMessageSuggestionPreference.key)
+        for (earlier, _) in PreferenceKeyCarryOver.earlierKeys { defaults.set("left", forKey: earlier) }
+        for key in PreferenceKeyCarryOver.retiredKeys { defaults.set("left", forKey: key) }
         PreferenceKeyCarryOver.run(in: defaults)
-        XCTAssertTrue(NextMessageSuggestionPreference.isOn(in: defaults), "Copied once")
+        XCTAssertFalse(NextMessageSuggestionPreference.isOn(in: defaults), "A value under the key's name now is kept")
+        for key in PreferenceKeyCarryOver.earlierKeys.map(\.key) + PreferenceKeyCarryOver.retiredKeys {
+            XCTAssertNil(defaults.object(forKey: key), key)
+        }
+
+        defaults.removeObject(forKey: TerminalLocation.key)
+        PreferenceKeyCarryOver.run(in: defaults)
+        XCTAssertNil(defaults.object(forKey: TerminalLocation.key), "A setting put back to its default stays there")
     }
 }

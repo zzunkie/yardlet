@@ -70,6 +70,27 @@ final class TranscriptProseShrinkTests: XCTestCase {
         XCTAssertLessThan(shortSize.height, longSize.height / 2)
     }
 
+    func testASentTextIsLaidOutOnceForTheWidthItTakes() {
+        let view = TranscriptProseContainerView()
+        view.fitsWidth = true
+        let words = (1...8).map { String(repeating: "incomprehensibilities ", count: $0) }
+        view.update(blocks: [TranscriptProseBlock(
+            block: .paragraph(TranscriptInlineContent(plainText: words.joined(separator: "\n"))), path: [0]
+        )], style: TranscriptProseStyle())
+        let size = view.size(forWidth: 448)
+        XCTAssertLessThan(size.width, 448)
+        view.frame = CGRect(origin: .zero, size: size)
+        view.layoutSubtreeIfNeeded()
+        XCTAssertEqual(view.newWidthLayouts, 1, "The lines fit the width the text takes, so they stay as measured")
+        XCTAssertEqual(view.laidOutHeight, size.height)
+        XCTAssertEqual(view.size(forWidth: size.width).height, size.height, "Laid out anew at that width, the text is as tall")
+
+        view.frame.size = CGSize(width: size.width - 60, height: size.height)
+        view.needsLayout = true
+        view.layoutSubtreeIfNeeded()
+        XCTAssertGreaterThan(view.laidOutHeight, size.height, "A narrower width wraps the lines again")
+    }
+
     func testAShrinkWithActiveFindDoesNotLayOutAtZeroWidth() {
         let view = TranscriptProseContainerView()
         XCTAssertFalse(view.fitsWidth)

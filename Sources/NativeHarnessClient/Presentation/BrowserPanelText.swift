@@ -50,6 +50,14 @@ enum BrowserPanelText {
         }
     }
 
+    static func state(isUnresponsive: Bool, isCrashed: Bool = false, hasError: Bool, isLoading: Bool, hasTab: Bool) -> String? {
+        if isUnresponsive { return L10n.string("Not responding") }
+        if isCrashed { return L10n.string("Crashed") }
+        if hasError { return L10n.string("Unavailable") }
+        if isLoading { return L10n.string("Loading") }
+        return hasTab ? L10n.string("Ready") : nil
+    }
+
     static let statusTextLength = 2048
 
     static func status(_ text: String?, carriesFilledValue: (String) -> Bool) -> String? {

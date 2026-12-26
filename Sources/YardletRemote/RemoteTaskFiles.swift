@@ -199,7 +199,7 @@ public enum RemoteFileReader {
         guard let root = realPath(written), !holdsHome(root, home: realPath(home) ?? lexical(home)),
               let resolved = landing(path.hasPrefix("/") ? path : written + "/" + path) else { return nil }
         #else
-        func resolving(_ url: URL) -> String { rules.path(of: url.resolvingSymlinksInPath().standardizedFileURL) }
+        func resolving(_ url: URL) -> String { rules.path(of: rules.standardized(rules.resolvingLinks(url))) }
         let root = resolving(folder)
         let resolved = resolving(rules.url(for: path, in: folder))
         guard !rules.isInside(resolving(URL(filePath: home)), folder: root) else { return nil }

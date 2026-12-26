@@ -17,7 +17,8 @@ enum ProviderSignIn {
     static var nextStep: String { L10n.string("Sign in, then send your message again.") }
 
     static func asksToSignIn(_ message: String) -> Bool {
-        cliWords.contains { message.contains($0) } || message == acpAuthRequired || message == prompt
+        guard !ProxySignIn.isWanted(message) else { return false }
+        return cliWords.contains { message.contains($0) } || message == acpAuthRequired || message == prompt
     }
 
     static func needsSubscriptionPayment(_ message: String, harness: HarnessKind) -> Bool {
@@ -28,6 +29,12 @@ enum ProviderSignIn {
             || (text.contains("subscription") && text.contains("claude.ai/settings/billing")
                 && ["pay or renew", "renew your subscription", "subscription is inactive",
                     "subscription has expired"].contains(where: text.contains))
+    }
+
+    static func billingPage(in message: String, harness: HarnessKind) -> URL? {
+        let address = "https://claude.ai/settings/billing"
+        guard needsSubscriptionPayment(message, harness: harness), message.contains(address) else { return nil }
+        return URL(string: address)
     }
 
     static func neededHere(_ harness: HarnessKind) -> String {

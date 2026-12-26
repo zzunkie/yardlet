@@ -19,11 +19,12 @@ final class CommandPalettePane {
     private let card = Grid()
     private let field = TextBox()
     private let nothing = StackPanel()
-    private let rows = ComposerListRows(name: L10n.string("Command palette"), height: nil)
+    private let rows = ComposerListRows(name: L10n.string("Command palette"), height: nil, look: .palette)
     private weak var root: Grid?
     private var offer = Offer(commands: [], tasks: [])
     private var shown: [CommandPaletteItem] = []
     private var selected: Int?
+    private var query = ""
     private var returnFocus: HeldFocus?
 
     var isShown: Bool { root != nil }
@@ -33,7 +34,7 @@ final class CommandPalettePane {
         view.background = ThemeColor(light: .rgba(0, 0, 0, 0.18), dark: .rgba(0, 0, 0, 0.42)).brush
         view.tapped.addHandler { [weak self] _, _ in self?.close() }
         view.previewKeyDown.addHandler { [weak self] _, args in
-            guard let self, let args, let key = ComposerListKey(args.key), self.take(key) else { return }
+            guard let self, let args, let key = ComposerListKey.pressed(args.key, in: .palette), self.take(key) else { return }
             args.handled = true
         }
 
@@ -55,14 +56,11 @@ final class CommandPalettePane {
         field.placeholderText = L10n.string("Search tasks and commands")
         field.verticalAlignment = .center
         try? AutomationProperties.setName(field, L10n.string("Search tasks and commands"))
-        field.textChanged.addHandler { [weak self] _, _ in self?.draw() }
+        field.textChanged.addHandler { [weak self] _, _ in self?.typed() }
         try? Grid.setColumn(field, 1)
         search.children.append(field)
-        let cancel = Button()
-        cancel.content = L10n.string("Cancel")
-        cancel.fontSize = 12
+        let cancel = ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.close() }
         cancel.verticalAlignment = .center
-        cancel.click.addHandler { [weak self] _, _ in self?.close() }
         try? Grid.setColumn(cancel, 2)
         search.children.append(cancel)
 
@@ -143,7 +141,12 @@ final class CommandPalettePane {
         returnFocus = nil
     }
 
+    private func typed() {
+        if field.text != query { draw() }
+    }
+
     private func take(_ key: ComposerListKey) -> Bool {
+        typed()
         switch key {
         case .previous: move(by: -1)
         case .next: move(by: 1)
@@ -172,8 +175,9 @@ final class CommandPalettePane {
 
     private func draw() {
         guard isShown else { return }
+        query = field.text
         shown = CommandPaletteSelection.shown(commands: offer.commands, tasks: offer.tasks, settings: offer.settings,
-                                              query: field.text)
+                                              query: query)
         rows.clear(isShown: !shown.isEmpty)
         nothing.visibility = shown.isEmpty ? .visible : .collapsed
         for (index, item) in shown.enumerated() {
@@ -188,7 +192,7 @@ final class CommandPalettePane {
 
     private static func row(_ item: CommandPaletteItem) -> UIElement {
         let row = Grid()
-        row.height = rowHeight
+        SidebarStyle.least(rowHeight, of: row)
         row.columnSpacing = 10
         SidebarStyle.columns(row, [SidebarStyle.pixels(22), SidebarStyle.star, SidebarStyle.auto])
         let icon = ConversationStyle.icon(CommandPaletteGlyphs.glyph(item.systemName), size: 13)
@@ -216,19 +220,23 @@ final class CommandPalettePane {
 @MainActor
 enum CommandPaletteGlyphs {
     private static let glyphs: [String: String] = [
-        "square.and.pencil": "\u{E70F}", "sidebar.left": "\u{E89F}", "archivebox": "\u{E7B8}", "bell": "\u{EA8F}",
-        "square.and.arrow.down": "\u{E8B5}", "square.grid.2x2": "\u{E81E}", "gearshape.2": "\u{E713}",
-        "doc.text.magnifyingglass": "\u{E8A5}", "folder": "\u{E8B7}", "folder.badge.plus": "\u{E8F4}",
+        "square.and.pencil": "\u{E70F}", "sidebar.left": "\u{E89F}", "sidebar.right": "\u{E90D}", "archivebox": "\u{E7B8}", "bell": "\u{EA8F}",
+        "square.and.arrow.down": "\u{E8B5}", "square.and.arrow.down.on.square": "\u{E8B6}",
+        "square.grid.2x2": "\u{E81E}", "gearshape.2": "\u{E713}",
+        "doc.text.magnifyingglass": "\u{E8A5}", "bubble.left.and.bubble.right": "\u{E8F2}", "person.2": "\u{E716}",
+        "folder": "\u{E8B7}", "folder.badge.plus": "\u{E8F4}",
         "slider.horizontal.3": "\u{E9E9}", "stop.circle": "\u{E71A}", "play.circle": "\u{E768}",
         "checkmark.circle": "\u{E930}", "circlebadge": "\u{EA3A}", "arrow.uturn.backward": "\u{E7A7}",
         "bubble.left": "\u{E8BD}", "text.bubble": "\u{E8BD}", "desktopcomputer": "\u{E7F4}", "calendar": "\u{E787}",
         "list.bullet.rectangle": "\u{E8FD}", "rectangle.righthalf.inset.filled": "\u{E90D}",
         "rectangle.bottomhalf.inset.filled": "\u{E90E}", "rectangle.badge.xmark": "\u{E711}",
+        "macwindow.badge.plus": "\u{E78B}",
         "arrow.down.right.and.arrow.up.left": "\u{E73F}", "arrow.up.left.and.arrow.down.right": "\u{E740}",
         "arrow.left": "\u{E72B}", "arrow.right": "\u{E72A}", "arrow.up": "\u{E74A}", "arrow.down": "\u{E74B}",
         "rectangle.split.2x1": "\u{E89F}", "pencil": "\u{E70F}", "questionmark.circle": "\u{E897}",
         "plus.magnifyingglass": "\u{E8A3}", "minus.magnifyingglass": "\u{E71F}", "1.magnifyingglass": "\u{E9A6}",
-        "pin": "\u{E718}", "pin.slash": "\u{E77A}"
+        "pin": "\u{E718}", "pin.slash": "\u{E77A}", "arrow.triangle.branch": ConversationStyle.Glyph.branch, "cpu": "\u{E950}",
+        "exclamationmark.bubble": ConversationStyle.Glyph.report
     ]
 
     static func glyph(_ systemName: String) -> String {

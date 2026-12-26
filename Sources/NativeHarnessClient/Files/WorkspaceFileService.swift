@@ -29,7 +29,11 @@ struct WorkspaceFileLocation: Equatable, Sendable {
     }
 
     static func normalizedPath(of url: URL) -> String {
+        #if os(Windows)
+        let file = resolvedWhereItExists(url.standardizedFileURL)
+        #else
         let file = url.standardizedFileURL.resolvingSymlinksInPath()
+        #endif
         #if os(macOS)
         if let path = try? file.resourceValues(forKeys: [.canonicalPathKey]).canonicalPath {
             return PathRules.current.nativePath(of: URL(filePath: path).standardizedFileURL)
@@ -37,6 +41,19 @@ struct WorkspaceFileLocation: Equatable, Sendable {
         #endif
         return PathRules.current.nativePath(of: file)
     }
+
+    #if os(Windows)
+    private static func resolvedWhereItExists(_ file: URL) -> URL {
+        guard !PathRules.current.isNetworkOrDevice(PathRules.current.path(of: file)) else { return file.resolvingSymlinksInPath() }
+        var found = file, missing: [String] = []
+        while !FileManager.default.fileExists(atPath: found.path(percentEncoded: false)) {
+            guard found.pathComponents.count > 3 else { return file }
+            missing.insert(found.lastPathComponent, at: 0)
+            found.deleteLastPathComponent()
+        }
+        return missing.reduce(found.resolvingSymlinksInPath()) { $0.appending(path: $1) }
+    }
+    #endif
 
     static func folder(_ url: URL, in workspace: URL) -> URL? {
         guard let path = try? target(of: url, in: workspace).path else { return nil }
@@ -49,9 +66,8 @@ struct WorkspaceFileLocation: Equatable, Sendable {
         guard url.isFileURL || url.scheme == nil, let workspace = workspace ?? (url.scheme == nil ? nil : URL(filePath: "/")),
               let path = try? target(of: url, in: workspace).path,
               webPageExtensions.contains(URL(filePath: path).pathExtension.lowercased()) else { return nil }
-        var isDirectory: ObjCBool = false
-        if FileManager.default.fileExists(atPath: path, isDirectory: &isDirectory), isDirectory.boolValue { return nil }
-        return URL(filePath: path).standardizedFileURL
+        let page = URL(filePath: path).standardizedFileURL
+        return DiskLook.isQuick(page) && DiskLook.holdsFolder(page) ? nil : page
     }
 
     static let webPageExtensions: Set<String> = ["html", "htm", "xhtml"]
@@ -61,10 +77,11 @@ struct WorkspaceFileLocation: Equatable, Sendable {
         guard let target = url.scheme == nil ? URL(string: url.relativeString, relativeTo: directory)?.absoluteURL : url else {
             throw WorkspaceFileError.outsideWorkspace
         }
-        guard target.isFileURL, target.host == nil || target.host == "" || target.host == "localhost" else {
+        let rules = PathRules.current
+        guard target.isFileURL, rules.isWindows || target.host == nil || target.host == "" || target.host == "localhost" else {
             throw WorkspaceFileError.outsideWorkspace
         }
-        var path = target.path(percentEncoded: false)
+        var path = rules.path(of: target)
         guard names(aFileHere: path, from: workspace) else { throw WorkspaceFileError.outsideWorkspace }
         var line: Int?, column: Int?
         if let fragment = target.fragment,
@@ -72,7 +89,7 @@ struct WorkspaceFileLocation: Equatable, Sendable {
             line = Int(match.1)
             column = match.2.flatMap { Int($0) }
         }
-        if !FileManager.default.fileExists(atPath: path),
+        if rules.isWindows || !FileManager.default.fileExists(atPath: path),
            let match = path.firstMatch(of: /:([0-9]+)(?::([0-9]+))?$/) {
             line = line ?? Int(match.1)
             column = column ?? match.2.flatMap { Int($0) }
@@ -106,6 +123,18 @@ enum WorkspaceFileError: LocalizedError {
         case .notWritable: L10n.string("This file cannot be saved.")
         }
     }
+
+    static func words(for error: any Error) -> String {
+        #if os(Windows)
+        let failure = error as NSError
+        if failure.domain == NSCocoaErrorDomain {
+            let isMissing = [CocoaError.fileReadNoSuchFile, .fileNoSuchFile].contains { $0.rawValue == failure.code }
+            return isMissing ? L10n.string("This file doesn't exist.")
+                : L10n.string("This file can't be read now. Another program may have it open.")
+        }
+        #endif
+        return error.localizedDescription
+    }
 }
 
 struct WorkspaceFileDocument: Sendable {
@@ -120,6 +149,7 @@ struct WorkspaceFileDocument: Sendable {
     let text: String
     let utf16Length: Int
     let lineStarts: [Int]
+    let paragraphStarts: [Int]
     private(set) var tokens: [TranscriptCodeSyntax.Token]
     private(set) var highlightID: UUID
     let sourceDigest: String?
@@ -139,7 +169,7 @@ struct WorkspaceFileDocument: Sendable {
         self.isPartial = isPartial
         self.isLossy = isLossy
         self.isEditable = isEditable && !isPartial && !isLossy
-        (utf16Length, lineStarts) = Self.lines(in: text)
+        (utf16Length, lineStarts, paragraphStarts) = Self.lines(in: text)
         switch highlight {
         case .now:
             tokens = Self.tokens(in: text, path: path, utf16Length: utf16Length, isPartial: isPartial)
@@ -163,10 +193,12 @@ struct WorkspaceFileDocument: Sendable {
         return TranscriptCodeSyntax.tokens(in: text, language: URL(filePath: path).pathExtension)
     }
 
-    private static func lines(in text: String) -> (length: Int, starts: [Int]) {
+    private static func lines(in text: String) -> (length: Int, starts: [Int], paragraphs: [Int]) {
         let string = text as NSString
         let length = string.length
         var starts = [0]
+        var paragraphs: [Int]?
+        var previous: unichar = 0
         let block = 1 << 16
         var buffer = [unichar](repeating: 0, count: block)
         var location = 0
@@ -174,11 +206,26 @@ struct WorkspaceFileDocument: Sendable {
             let count = min(block, length - location)
             buffer.withUnsafeMutableBufferPointer { units in
                 string.getCharacters(units.baseAddress!, range: NSRange(location: location, length: count))
-                for index in 0..<count where units[index] == 10 { starts.append(location + index + 1) }
+                for index in 0..<count {
+                    let unit = units[index]
+                    if previous == 13, unit != 10 {
+                        if paragraphs == nil { paragraphs = starts }
+                        paragraphs?.append(location + index)
+                    }
+                    if unit == 10 {
+                        starts.append(location + index + 1)
+                        paragraphs?.append(location + index + 1)
+                    } else if unit == 0x2029 {
+                        if paragraphs == nil { paragraphs = starts }
+                        paragraphs?.append(location + index + 1)
+                    }
+                    previous = unit
+                }
             }
             location += count
         }
-        return (length, starts)
+        if previous == 13 { paragraphs = (paragraphs ?? starts) + [length] }
+        return (length, starts, paragraphs ?? starts)
     }
 
     func range(line: Int, column: Int? = nil) -> NSRange {
@@ -222,36 +269,40 @@ enum WorkspaceFileService {
     static let partialBytes = 2 * 1024 * 1024
     static let highlightedBytes = 2 * 1024 * 1024
     static let editableBytes = 2 * 1024 * 1024
-    private static let skippedDirectories: Set<String> = [".git", ".build", "node_modules", ".next", ".venv", "__pycache__", ".swiftpm"]
+    static let driveDirectories: Set<String> = ["$RECYCLE.BIN", "$Recycle.Bin", "System Volume Information"]
+    private static let skippedDirectories = driveDirectories.union([
+        ".git", ".build", "node_modules", ".next", ".venv", "__pycache__", ".swiftpm"
+    ])
 
     static func index(in workspace: URL, limit: Int = 20_000) throws -> WorkspaceFileIndex {
         let root = workspace.standardizedFileURL.resolvingSymlinksInPath()
-        guard (try? root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true else { throw WorkspaceFileError.notAFile }
         let bound = min(max(1, limit), 20_000)
-        guard let enumerator = FileManager.default.enumerator(at: root,
-            includingPropertiesForKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey],
-            options: [.skipsPackageDescendants]) else { throw WorkspaceFileError.notAFile }
+        guard (try? root.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true,
+              let walk = FolderWalk(root, reading: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey],
+                                    options: [.skipsPackageDescendants]) else { throw UnreachableFolder(folder: workspace) }
         var paths: [String] = []
         var visited = 0
         var limited = false
-        while let url = enumerator.nextObject() as? URL {
+        while let item = walk.next() {
             try Task.checkCancellation()
             visited += 1
             guard visited <= bound * 5 else { limited = true; break }
-            let values = try? url.resourceValues(forKeys: [.isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey])
-            if values?.isDirectory == true {
-                if skippedDirectories.contains(url.lastPathComponent) || values?.isSymbolicLink == true {
-                    enumerator.skipDescendants()
-                }
-            } else if values?.isRegularFile == true || values?.isSymbolicLink == true {
-                guard let location = try? WorkspaceFileLocation.resolve(url, in: root),
-                      (try? root.appending(path: location.relativePath).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { continue }
-                paths.append(location.relativePath)
+            if item.isFolder {
+                if skippedDirectories.contains(item.url.lastPathComponent) || item.isLink { walk.skipDescendants() }
+            } else if item.isFile || item.isLink {
+                guard let path = walk.path(of: item, in: root) ?? fileInside(root, at: item.url) else { continue }
+                paths.append(path)
                 if paths.count >= bound { limited = true; break }
             }
         }
         return WorkspaceFileIndex(paths: Array(Set(paths)).sorted { $0.localizedStandardCompare($1) == .orderedAscending },
                                   isLimited: limited)
+    }
+
+    private static func fileInside(_ root: URL, at url: URL) -> String? {
+        guard let path = try? WorkspaceFileLocation.resolve(url, in: root).relativePath,
+              (try? root.appending(path: path).resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+        return path
     }
 
     static func read(_ location: WorkspaceFileLocation, in workspace: URL) throws -> WorkspaceFileDocument {

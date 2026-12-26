@@ -2,28 +2,62 @@ import UWP
 import WinSDK
 
 @MainActor
+protocol PageInDialog: AnyObject {
+    var closeDialog: (@MainActor () -> Void)? { get }
+}
+
+@MainActor
 enum WebPageKeys {
     static weak var panel: BrowserPanel?
-    static var window: (@MainActor (TerminalKeys.Press) -> Bool)?
+    static weak var hostPane: RemoteBrowserPane?
+    static var window: (@MainActor (_ press: TerminalKeys.Press, _ window: UInt64) -> Bool)?
+    private static weak var view: AnyObject?
+
+    static func focusView(_ page: AnyObject?, was old: AnyObject?) {
+        if let page { view = page } else if view === old { view = nil }
+    }
 
     static var opensBehind: Bool { TaskKeys.isControlDown && !TaskKeys.isShiftDown }
 
     static func take(_ message: MSG) -> Bool {
-        guard let panel, panel.hasPageKeyboard, isPage(message.hwnd),
+        guard isPage(message.hwnd) else { return false }
+        if view != nil { return takeInView(message) }
+        guard let panel, panel.hasPageKeyboard,
               let press = TaskKeys.terminalPress(Int32(truncatingIfNeeded: message.wParam)) else { return false }
-        if panel.take(press, inPage: true) { return true }
-        if panel.place == .panel, !BrowserPanelCommand.staysInPage(press), window?(press) == true { return true }
+        if isRepeated(press, in: message) || panel.take(press, inPage: true) { return true }
+        if panel.place == .panel, !BrowserPanelCommand.staysInPage(press), windowTakes(press, from: message) { return true }
         if panel.holdsKey(press) { return true }
         if !BrowserPanelCommand.isModifier(press) { panel.typed() }
         return false
     }
 
-    static func takeInPanel(_ press: TerminalKeys.Press) -> Bool {
-        guard let panel, panel.hasControlKeyboard else { return false }
-        return panel.take(press, inPage: false)
+    private static func takeInView(_ message: MSG) -> Bool {
+        guard let press = TaskKeys.terminalPress(Int32(truncatingIfNeeded: message.wParam)), !BrowserPanelCommand.staysInPage(press)
+        else { return false }
+        if let close = (view as? any PageInDialog)?.closeDialog {
+            guard BrowserPanelCommand.isEscape(press) else { return false }
+            close()
+            return true
+        }
+        return isRepeated(press, in: message) || windowTakes(press, from: message)
     }
 
-    private static func isPage(_ window: HWND?) -> Bool {
+    private static func windowTakes(_ press: TerminalKeys.Press, from message: MSG) -> Bool {
+        window?(press, UInt64(UInt(bitPattern: GetAncestor(message.hwnd, UINT(GA_ROOT))))) == true
+    }
+
+    private static func isRepeated(_ press: TerminalKeys.Press, in message: MSG) -> Bool {
+        message.lParam & 0x4000_0000 != 0 && TaskKeys.actsOnce(press)
+    }
+
+    static func takeInPanel(_ press: TerminalKeys.Press, isHeld: Bool) -> Bool {
+        let isRepeated = isHeld && TaskKeys.actsOnce(press)
+        if let hostPane, hostPane.hasKeyboard { return isRepeated || hostPane.take(press) }
+        guard let panel, panel.hasControlKeyboard else { return false }
+        return isRepeated || panel.take(press, inPage: panel.place == .window)
+    }
+
+    static func isPage(_ window: HWND?) -> Bool {
         var name = [WCHAR](repeating: 0, count: 64)
         let count = GetClassNameW(window, &name, Int32(name.count))
         return String(decoding: name.prefix(Int(max(0, count))), as: UTF16.self) == "Chrome_WidgetWin_0"

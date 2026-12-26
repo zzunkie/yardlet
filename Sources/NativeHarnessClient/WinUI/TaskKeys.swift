@@ -3,6 +3,18 @@ import UWP
 import WinSDK
 import WinUI
 
+struct RecordedPress {
+    private var key: Int32?
+
+    mutating func took(_ key: Int32) { self.key = key }
+
+    mutating func ignores(_ key: Int32, isHeld: Bool) -> Bool {
+        if isHeld, key == self.key { return true }
+        self.key = nil
+        return false
+    }
+}
+
 @MainActor
 final class TaskKeys {
     var shown: () -> (selection: WindowItem, session: SessionRecord?) = { (.home, nil) }
@@ -11,6 +23,7 @@ final class TaskKeys {
     var openModelMenu: (@MainActor () -> Void)?
     var openSettings: (@MainActor () -> Void)?
     var toggleRail: (@MainActor () -> Void)?
+    var newWindow: (@MainActor () -> Void)?
     var newTab: (@MainActor () -> Void)?
     var closeTab: (@MainActor () -> Void)?
     var reopenClosedTab: (@MainActor () -> Void)?
@@ -25,6 +38,7 @@ final class TaskKeys {
     var panes: Panes?
     var panel: @MainActor () -> TaskSidePanel? = { nil }
     var focusMessage: (@MainActor () -> Void)?
+    var titleButtons: [FrameworkElement] = []
     var goBack: (@MainActor () -> Void)?
     var goForward: (@MainActor () -> Void)?
     var openPalette: (_ focused: Control?) -> Void = { _ in }
@@ -33,42 +47,72 @@ final class TaskKeys {
     var findNext: (_ backward: Bool) -> Bool = { _ in false }
 
     private let source: TaskSource
+    private let splits: SplitStore?
     private let sidebar: TaskSidebar
     private let splitter: SidebarSplitter
     private let actions: TaskActions
 
-    init(source: TaskSource, sidebar: TaskSidebar, splitter: SidebarSplitter, actions: TaskActions) {
+    init(source: TaskSource, splits: SplitStore? = nil, sidebar: TaskSidebar, splitter: SidebarSplitter, actions: TaskActions) {
         self.source = source
+        self.splits = splits
         self.sidebar = sidebar
         self.splitter = splitter
         self.actions = actions
+        splitter.onLeave = { [weak self] in self?.focusMessage?() }
     }
 
-    static var recorder: (@MainActor (WindowsKeyChord) -> Void)?
+    struct Recorder {
+        let window: UInt64?
+        let record: @MainActor (WindowsKeyChord) -> Void
+    }
+
+    static var recorders: [ObjectIdentifier: Recorder] = [:]
+    private static var recorded = RecordedPress()
 
     func install(on element: UIElement) {
         element.previewKeyDown.addHandler { [weak self] _, args in
             guard let self, let args else { return }
+            if Self.recorded.ignores(args.key.rawValue, isHeld: args.keyStatus.wasKeyDown) {
+                args.handled = true
+                return
+            }
             let press = Self.terminalPress(args.key.rawValue)
-            if let recorder = Self.recorder {
+            if let recorder = Self.recorder(for: args.originalSource as? UIElement) {
                 guard let press, !BrowserPanelCommand.isModifier(press), Self.isRecorded(press) else { return }
                 args.handled = true
-                recorder(WindowsKeyChord(press))
+                Self.recorded.took(press.key)
+                recorder.record(WindowsKeyChord(press))
                 return
             }
             guard let press, !self.isCovered() else { return }
             let focused = args.originalSource as? Control
-            if WebPageKeys.takeInPanel(press) {
+            if WebPageKeys.takeInPanel(press, isHeld: args.keyStatus.wasKeyDown) {
                 args.handled = true
                 return
             }
             if TerminalGridView.isInput(focused),
                TerminalKeys.keepsFromWindow(press, table: WindowsShortcutPreferences.shared.table) { return }
+            if focused is TextBox, ComposerMarkdownKeys.keeps(WindowsKeyChord(press)) { return }
             guard let action = self.action(for: press, typing: focused is TextBox || focused is PasswordBox,
                                            focused: focused) else { return }
             args.handled = true
-            action()
+            if !args.keyStatus.wasKeyDown || !Self.actsOnce(press) { action() }
         }
+        followStrayKeyboard(in: element)
+    }
+
+    private static func recorder(for element: UIElement?) -> Recorder? {
+        guard !recorders.isEmpty else { return nil }
+        let window = window(of: element)
+        return recorders.values.first { $0.window == window }
+    }
+
+    static func window(of element: UIElement?) -> UInt64? {
+        element?.xamlRoot?.contentIslandEnvironment?.appWindowId.value
+    }
+
+    static func actsOnce(_ press: TerminalKeys.Press) -> Bool {
+        WindowsShortcutPreferences.shared.table.actsOnce(WindowsKeyChord(press))
     }
 
     static func isRecorded(_ press: TerminalKeys.Press) -> Bool {
@@ -91,7 +135,7 @@ final class TaskKeys {
             if typing, press.key == UWP.VirtualKey.f2.rawValue, command == .rename { continue }
             if let action = action(for: command, focused: focused) { return action }
         }
-        return nil
+        return chord == .letter("S") ? panel()?.saveFile : nil
     }
 
     private func action(for command: WindowsShortcut, focused: Control?) -> (@MainActor () -> Void)? {
@@ -100,13 +144,14 @@ final class TaskKeys {
         case .palette: { [weak self] in self?.openPalette(focused) }
         case .help: { _ = WindowsBrowser.open(YardletProduct.helpURL) }
         case .newTask: { [weak self] in self?.newTask() }
+        case .newWindow: newWindow
         case .toggleSidebar: { [weak self] in self?.splitter.toggle() }
         case .searchTasks: { [weak self] in self?.searchTasks() }
         case .conversationFind: { [weak self] in
-            if let self, !self.findOnPage() { self.searchTasks() }
+            if let self, self.panel()?.openFind() != true, !self.findOnPage() { self.searchTasks() }
         }
-        case .nextResult: { [weak self] in _ = self?.findNext(false) }
-        case .previousResult: { [weak self] in _ = self?.findNext(true) }
+        case .nextResult: { [weak self] in self?.goToResult(backward: false) }
+        case .previousResult: { [weak self] in self?.goToResult(backward: true) }
         case .previousTask: { [weak self] in self?.go(\.previousRow) }
         case .nextTask: { [weak self] in self?.go(\.nextRow) }
         case .toggleActivityView: { [weak self] in
@@ -118,7 +163,7 @@ final class TaskKeys {
         case .back: goBack
         case .forward: goForward
         case .newTab: newTab
-        case .closeTab: closeTab
+        case .closeTab: panel()?.closeFile ?? closeTab
         case .reopenClosedTab: reopenClosedTab
         case .nextTab: tabAction(1)
         case .previousTab: tabAction(-1)
@@ -130,7 +175,7 @@ final class TaskKeys {
         case .surfaceChat: panelAction { $0.closeAll() }
         case .surfaceReview: panelAction { $0.toggle(.review) }
         case .surfaceBrowser: panelAction { $0.toggle(.browser) }
-        case .toggleTerminal: terminalAction()
+        case .toggleTerminal, .surfaceTerminal: terminalAction()
         default: panes.flatMap { paneAction(for: command, panes: $0) }
         }
     }
@@ -138,6 +183,10 @@ final class TaskKeys {
     private func searchTasks() {
         splitter.show()
         sidebar.focusSearch()
+    }
+
+    private func goToResult(backward: Bool) {
+        if panel()?.findNext(backward: backward) != true { _ = findNext(backward) }
     }
 
     private func tabAction(_ offset: Int) -> (@MainActor () -> Void)? {
@@ -188,6 +237,35 @@ final class TaskKeys {
         }
     }
 
+    private func followStrayKeyboard(in root: UIElement) {
+        root.gettingFocus.addHandler { [weak self] sender, args in
+            guard let self, let args, let root = sender as? UIElement, args.direction == .none,
+                  let next = args.newFocusedElement as? Control,
+                  self.getsStrays(next, isPointer: args.focusState == .pointer) else { return }
+            let before = args.oldFocusedElement
+            Task { @MainActor in
+                guard next.focusState != .unfocused, !Self.isShown(before, in: root) else { return }
+                self.focusMessage?()
+            }
+        }
+    }
+
+    private func getsStrays(_ control: Control, isPointer: Bool) -> Bool {
+        if let slider = control as? Slider { return DividerSlider.isDivider(slider) }
+        return !isPointer && titleButtons.contains { $0 == control }
+    }
+
+    private static func isShown(_ element: DependencyObject?, in root: UIElement) -> Bool {
+        guard (element as? Control)?.isEnabled != false else { return false }
+        var above = element
+        while let part = above {
+            if (part as? UIElement)?.visibility == .collapsed { return false }
+            if part == root { return true }
+            above = try? VisualTreeHelper.getParent(part)
+        }
+        return false
+    }
+
     private func panelAction(_ change: @escaping @MainActor (TaskSidePanel) -> Void) -> (@MainActor () -> Void)? {
         guard let panel = panel() else { return nil }
         return { [weak self] in
@@ -197,7 +275,7 @@ final class TaskKeys {
     }
 
     private func showPinned(_ index: Int) {
-        let lists = source.lists()
+        let lists = source.lists(splits: splits)
         let rows = SidebarProjection.layout(
             visibleGroups: lists.groups, allGroups: lists.groups, chats: lists.chats, splits: lists.splits,
             isFiltering: false, archivedParents: lists.archivedParents).pinned.flatMap(\.rowsWithChildren)
@@ -207,7 +285,7 @@ final class TaskKeys {
 
     private func targets() -> TaskCommandTargets {
         let (selection, session) = shown()
-        let lists = source.lists()
+        let lists = source.lists(splits: splits)
         return TaskCommandTargets.make(
             layout: sidebar.layout, selection: selection, shownSession: session,
             sidebarSessions: lists.groups.flatMap(\.sessions) + lists.chats, splits: lists.splits, details: lists.details,
@@ -222,6 +300,12 @@ final class TaskKeys {
     static var isControlDown: Bool { isDown(VK_CONTROL) }
     static var isShiftDown: Bool { isDown(VK_SHIFT) }
     static var isAltDown: Bool { isDown(VK_MENU) }
+
+    static func chord(_ key: UWP.VirtualKey) -> WindowsKeyChord? { terminalPress(key.rawValue).map(WindowsKeyChord.init) }
+
+    static func command(_ key: UWP.VirtualKey, in scope: WindowsShortcut.Scope) -> WindowsShortcut? {
+        chord(key).flatMap { WindowsShortcutPreferences.shared.table.commands(for: $0, in: scope).first }
+    }
 
     static func terminalPress(_ key: Int32) -> TerminalKeys.Press? {
         guard !isDown(VK_RMENU) else { return nil }

@@ -5,15 +5,17 @@ import XCTest
 
 @MainActor
 final class WindowsTerminalScreenTests: XCTestCase {
-    func testACodeBlockRunsWhenPowerShellReadsIt() {
+    func testACodeBlockRunsWhatItsShellOrPromptsSay() {
         func command(_ language: String?, _ code: String) -> String? {
             TerminalCodeBlockCommand.command(language: language, code: code)
         }
         XCTAssertEqual(command("powershell", "Get-ChildItem | Select-Object -First 3\n"), "Get-ChildItem | Select-Object -First 3")
         XCTAssertEqual(command("bash", "npm install\nnpm test\n"), "npm install\nnpm test")
         XCTAssertEqual(command("console", "$ git status\nOn branch main"), "git status")
-        XCTAssertNil(command("bash", "export NAME=1 && ./run"))
-        XCTAssertNil(command("console", "$ cat a | grep b"))
+        XCTAssertEqual(command("bash", "export NAME=1 && ./run"), "export NAME=1 && ./run")
+        XCTAssertEqual(command("console", "$ cat a | grep b\nb"), "cat a | grep b")
+        XCTAssertNil(command(nil, "npm install && npm test"))
+        XCTAssertNil(command("text", "$ cat a | grep b"))
         XCTAssertNil(command("swift", "print(1)"))
     }
 
@@ -72,6 +74,75 @@ final class WindowsTerminalScreenTests: XCTestCase {
         XCTAssertEqual(word(3), "")
     }
 
+    func testADragAfterADoubleOrTripleClickGoesByWordsOrLines() {
+        let screen = Self.screen("one two three\r\nfour five six")
+        let terminal = screen.terminal
+        func word(_ row: Int, _ column: Int) -> TerminalSelection {
+            .word(at: .init(row: row, column: column), in: terminal.getScrollInvariantLine(row: row),
+                  character: terminal.getCharacter(for:))
+        }
+        func text(_ selection: TerminalSelection) -> String { selection.text { terminal.getScrollInvariantLine(row: $0) } }
+        var words = word(0, 5)
+        XCTAssertEqual(words.unit, .word)
+        words.extend(over: word(0, 9).range)
+        XCTAssertEqual(text(words), "two three")
+        words.extend(over: word(0, 1).range)
+        XCTAssertEqual(text(words), "one two")
+        words.extend(over: word(1, 6).range)
+        XCTAssertEqual(text(words), "two three\r\nfour five")
+        XCTAssertEqual(word(0, 3).unit, .word)
+
+        var lines = TerminalSelection.line(1, width: 40)
+        XCTAssertEqual(text(lines), "four five six")
+        lines.extend(over: TerminalSelection.line(0, width: 40).range)
+        XCTAssertEqual(text(lines), "one two three\r\nfour five six")
+        XCTAssertEqual(lines.unit, .line)
+    }
+
+    func testAPointerPastTheEdgeScrollsFasterTheFartherItIs() {
+        func step(_ y: Double) -> Int { TerminalSelection.scrollStep(y: y, height: 160, cell: 16, page: 24) }
+        XCTAssertEqual([0, 80, 160].map(step), [0, 0, 0])
+        XCTAssertEqual([-1, -40, -100, -400].map(step), [-1, -3, -10, -24])
+        XCTAssertEqual([161, 200, 260, 900].map(step), [1, 3, 10, 24])
+    }
+
+    func testALinkIsUnderlinedOverAllItsCells() {
+        func spans(_ text: String, _ row: Int, _ column: Int, columns: Int = 40) -> [TerminalLinkSpan] {
+            let terminal = Self.screen(text, columns: columns).terminal
+            let position = Position(col: column, row: row)
+            guard let link = terminal.link(at: .buffer(position), mode: .explicitAndImplicit) else { return [] }
+            return TerminalLinkSpan.spans(of: link, at: .init(row: row, column: column), columns: columns,
+                                          line: terminal.getScrollInvariantLine(row:), character: terminal.getCharacter(for:))
+        }
+        let plain = "한글 https://a.test/b https://a.test/b"
+        XCTAssertEqual(spans(plain, 0, 7), [.init(row: 0, columns: 5..<21)])
+        XCTAssertEqual(spans(plain, 0, 30), [.init(row: 0, columns: 22..<38)])
+        XCTAssertEqual(spans(plain, 0, 1), [])
+        let wrapped = "see https://a.test/one/two/three."
+        XCTAssertEqual(spans(wrapped, 1, 2, columns: 20), [.init(row: 0, columns: 4..<20), .init(row: 1, columns: 0..<12)])
+        let named = "\u{1B}]8;;https://a.test/\u{1B}\\the page\u{1B}]8;;\u{1B}\\ after"
+        XCTAssertEqual(spans(named, 0, 3), [.init(row: 0, columns: 0..<8)])
+        XCTAssertEqual(spans(named, 0, 10), [])
+    }
+
+    func testTheCursorTakesTheShapeAProgramAsksFor() {
+        let screen = Self.screen("vim")
+        func look(after text: String) -> TerminalCursorLook {
+            screen.terminal.feed(text: text)
+            return TerminalCursorLook(screen.terminal.options.cursorStyle)
+        }
+        XCTAssertEqual(look(after: ""), TerminalCursorLook(.steadyBlock))
+        let bar = look(after: "\u{1B}[5 q")
+        XCTAssertEqual(bar.shape, .bar)
+        XCTAssertTrue(bar.blinks)
+        XCTAssertTrue(bar.frame(width: 16, height: 16) == (0, 2, 16))
+        let underline = look(after: "\u{1B}[4 q")
+        XCTAssertEqual(underline.shape, .underline)
+        XCTAssertFalse(underline.blinks)
+        XCTAssertTrue(underline.frame(width: 8, height: 16) == (14, 8, 2))
+        XCTAssertTrue(look(after: "\u{1B}[2 q").frame(width: 8, height: 16) == (0, 8, 16))
+    }
+
     func testKeysBecomeWhatAShellReads() {
         func bytes(_ press: TerminalKeys.Press, applicationCursor: Bool = false) -> String? {
             guard case let .send(bytes)? = TerminalKeys.action(for: press, hasSelection: false, applicationCursor: applicationCursor)
@@ -90,6 +161,28 @@ final class WindowsTerminalScreenTests: XCTestCase {
         XCTAssertEqual(bytes(.init(key: 0x42, alt: true)), "\u{1B}b")
         XCTAssertNil(bytes(.init(key: 0x41)))
         XCTAssertNil(bytes(.init(key: 0xE5)))
+    }
+
+    func testAKeyIsToldExactlyToAProgramThatAsks() {
+        func bytes(_ press: TerminalKeys.Press, _ requests: TerminalKeys.Requests) -> String? {
+            guard case let .send(bytes)? = TerminalKeys.action(for: press, hasSelection: false, applicationCursor: false,
+                                                               requests: requests) else { return nil }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        let newline = TerminalKeys.Press(key: 0x0D, shift: true)
+        let reports = TerminalKeys.Requests(keyReports: true, keyRecords: true), records = TerminalKeys.Requests(keyRecords: true)
+        XCTAssertEqual(bytes(newline, .init()), "\r")
+        XCTAssertEqual(bytes(newline, reports), "\u{1B}[13;2u")
+        XCTAssertEqual(bytes(newline, records), "\u{1B}[13;28;13;1;16;1_\u{1B}[13;28;13;0;16;1_")
+        XCTAssertEqual(bytes(.init(key: 0x0D), reports), "\r")
+        XCTAssertEqual(bytes(.init(key: 0x0D, control: true), records), "\n")
+        XCTAssertEqual(bytes(.init(key: 0x0D, control: true), reports), "\u{1B}[13;5u")
+        XCTAssertEqual(bytes(.init(key: 0x08, alt: true), reports), "\u{1B}[127;3u")
+        XCTAssertEqual(bytes(.init(key: 0x49, control: true), reports), "\u{1B}[105;5u")
+        XCTAssertNil(bytes(.init(key: 0x49, shift: true), reports))
+        XCTAssertEqual(bytes(.init(key: 0x43, control: true), reports), "\u{03}")
+        XCTAssertEqual(bytes(.init(key: 0x1B), reports), "\u{1B}")
+        XCTAssertEqual(bytes(.init(key: 0x26, shift: true), reports), "\u{1B}[1;2A")
     }
 
     func testCopyPasteAndTheWindowsOwnKeys() {

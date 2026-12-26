@@ -58,7 +58,7 @@ enum ConnectorSettingsProjection {
             parts.append(L10n.string("On this Mac"))
         case nil:
             if let program = record.program {
-                parts.append(L10n.format("On this Mac · %@", program.summary))
+                parts.append(HostWords.runsProgram(program.summary))
             } else if record.preset == nil {
                 parts.append(record.serverURL.host() ?? record.serverURL.absoluteString)
             }

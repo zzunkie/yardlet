@@ -13,25 +13,32 @@ enum CredentialText {
             self.pattern = try! NSRegularExpression(pattern: pattern)
             if let template { self.template = template }
         }
+
+        init(_ anchors: [String], prefix: String, body: String) {
+            self.init(anchors, wordStart + "(" + prefix + ")" + joiningMarks + body)
+        }
     }
 
+    private static let wordStart = "(?<![0-9A-Za-z_])(?=[0-9A-Za-z_])"
+    private static let joiningMarks = #"[\u00AD\u0300-\u036F\u0600-\u0605\u061C\u200B-\u200F\u202A-\u202E\u2060-\u2069\uFE00-\uFE0F\uFEFF]*"#
+
     private static let shapes: [Shape] = [
-        Shape(["xox"], #"\b(xox[abposre](?:\.xox[abposr])?-)(?=[A-Za-z0-9-]*[0-9])[A-Za-z0-9-]{10,}"#),
-        Shape(["xapp-"], #"\b(xapp-)[A-Za-z0-9-]{10,}"#),
+        Shape(["xox"], prefix: #"xox[abposre](?:\.xox[abposr])?-"#, body: #"(?=[A-Za-z0-9-]*[0-9])[A-Za-z0-9-]{10,}"#),
+        Shape(["xapp-"], prefix: #"xapp-"#, body: #"[A-Za-z0-9-]{10,}"#),
         Shape(["hooks.slack.com"], #"(hooks\.slack\.com(?:/|%2[Ff])(?:services|workflows|triggers)(?:/|%2[Ff]))"#
-            + #"[A-Za-z0-9]+(?:(?:/|%2[Ff])[A-Za-z0-9]+)*"#),
-        Shape(["gh"], #"\b(gh[pousr]_)[A-Za-z0-9]{30,}"#),
-        Shape(["github_pat_"], #"\b(github_pat_)[A-Za-z0-9_]{30,}"#),
-        Shape(["sk-"], #"\b(sk-(?:ant-[a-z]+[0-9]*-|proj-|svcacct-|admin-)?)(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{32,}"#),
-        Shape(["k_live_", "k_test_"], #"\b([sr]k_(?:live|test)_)[A-Za-z0-9]{16,}"#),
-        Shape(["whsec_"], #"\b(whsec_)[A-Za-z0-9+/=]{16,}"#),
-        Shape(["AKIA", "ASIA"], #"\b(AKIA|ASIA)[0-9A-Z]{16}(?![0-9A-Za-z_])"#),
-        Shape(["AIza"], #"\b(AIza)[0-9A-Za-z_-]{35}"#),
+            + joiningMarks + #"[A-Za-z0-9]+(?:(?:/|%2[Ff])[A-Za-z0-9]+)*"#),
+        Shape(["gh"], prefix: #"gh[pousr]_"#, body: #"[A-Za-z0-9]{30,}"#),
+        Shape(["github_pat_"], prefix: #"github_pat_"#, body: #"[A-Za-z0-9_]{30,}"#),
+        Shape(["sk-"], prefix: #"sk-(?:ant-[a-z]+[0-9]*-|proj-|svcacct-|admin-)?"#, body: #"(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{32,}"#),
+        Shape(["k_live_", "k_test_"], prefix: #"[sr]k_(?:live|test)_"#, body: #"[A-Za-z0-9]{16,}"#),
+        Shape(["whsec_"], prefix: #"whsec_"#, body: #"[A-Za-z0-9+/=]{16,}"#),
+        Shape(["AKIA", "ASIA"], prefix: #"AKIA|ASIA"#, body: #"[0-9A-Z]{16}(?![0-9A-Za-z_])"#),
+        Shape(["AIza"], prefix: #"AIza"#, body: #"[0-9A-Za-z_-]{35}"#),
         Shape(["PRIVATE KEY"], #"(-----BEGIN ((?:[A-Z0-9]+ )*PRIVATE KEY(?: BLOCK)?)-----)"#
-            + #"(?:[\s\S]*?(-----END \2-----)|[A-Za-z0-9+/=\s\\]*)"#, template: "$1" + marker + "$3"),
-        Shape(["eyJ"], #"\b(eyJ)[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{16,}"#),
-        Shape(["earer"], #"\b([Bb]earer\s+)(?=[A-Za-z0-9._~+/-]*[0-9])[A-Za-z0-9._~+/-]{19,}[A-Za-z0-9_~+/-]=*"#),
-        Shape(secretNames, #"\b([A-Za-z0-9_.-]{0,40}(?:"# + secretNames.joined(separator: "|")
+            + joiningMarks + #"(?:[\s\S]*?(-----END \2-----)|[A-Za-z0-9+/=\s\\]*)"#, template: "$1" + marker + "$3"),
+        Shape(["eyJ"], prefix: #"eyJ"#, body: #"[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{16,}"#),
+        Shape(["earer"], prefix: #"[Bb]earer\s+"#, body: #"(?=[A-Za-z0-9._~+/-]*[0-9])[A-Za-z0-9._~+/-]{19,}[A-Za-z0-9_~+/-]=*"#),
+        Shape(secretNames, wordStart + #"([A-Za-z0-9_.-]{0,40}(?:"# + secretNames.joined(separator: "|")
                 + #")(?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)"#
                 + #"(?![0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}(?!"#
                 + "\(valueCharacter)*\(valueEnd)))"

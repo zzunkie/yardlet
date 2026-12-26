@@ -60,6 +60,14 @@ enum SidebarRowTrailingItem: Equatable, Sendable {
     case status(SidebarTaskStatus)
 }
 
+enum SidebarCPUWords {
+    static func help(_ percent: Int) -> String {
+        L10n.format("Processes are using %lld%% CPU (10-second average)", percent)
+    }
+
+    static func spoken(_ percent: Int) -> String { L10n.format("CPU %lld%%", percent) }
+}
+
 enum SidebarTaskIndicatorProjection {
     static func status(
         of session: SessionRecord,

@@ -18,7 +18,7 @@ targets, and `YARDLET_WINDOWS_TESTS=1` for the Windows tests.
 | --- | --- | --- |
 | `NativeHarnessClient` (`Sources/NativeHarnessClient/`) | The app: its model (`AppModel*.swift`), the harness adapters (`Adapters/`), runtime and process handling (`Runtime/`), domain types (`Domain/`), projections the screens read (`Presentation/`), storage (`Store/`), connectors, the vault, the remote bridge, and the screen and platform layers | On macOS an executable, on Windows the Windows app, on Linux the headless host `yardlet` |
 | Engine | Every folder of `NativeHarnessClient` outside the screen and platform layers, plus `YardletAgentTools` outside its `Platform/` | Cross-platform Foundation Swift: no SwiftUI, AppKit, WebKit, SwiftTerm, Darwin, Security, CryptoKit or other macOS-only imports and APIs. `EnginePortabilityTests` scans for them and `YARDLET_ENGINE_ONLY=1` builds the engine alone ([PLATFORM_PORTABILITY](PLATFORM_PORTABILITY.md)) |
-| macOS layers | `Views/`, `Browser/` (the WebKit preview), `Development/` (visual fixtures and QA), `Platform/macOS/`, `NativeHarnessClientApp.swift` and `Resources/Mermaid` (`macOSLayers` in `Package.swift`) | Mac only; `Platform/POSIX/` is shared by the Mac app and the Linux host |
+| macOS layers | `Views/`, `Browser/` (the WebKit preview), `Development/` (visual fixtures and QA), `Platform/macOS/` and `NativeHarnessClientApp.swift` (`macOSLayers` in `Package.swift`) | Mac only; `Platform/POSIX/` is shared by the Mac app and the Linux host |
 | Windows layers | `WinUI/` (WinUI 3 screens) and `Platform/Windows/`, on the bindings in [Windows/](../Windows/README.md) | Built only on Windows |
 | Linux layer | `Platform/Linux/` | The headless host ([LINUX_HOST](LINUX_HOST.md)) |
 | `Platform/Portable/` | Foundation versions of what each platform layer provides under the same names | Used by the engine-only build and for what the Windows and Linux layers do not provide yet |
@@ -73,6 +73,10 @@ Yardlet reads and stores beside it.
   `Presentation/` or `Domain/` as a projection; change the projection there, not only the view, so the Windows
   app and the remote get the same result.
 - User-visible strings go in `Sources/NativeHarnessClient/Resources/en.lproj/Localizable.strings` only.
+- A preference a view reads with `@AppStorage` has a key without dots: SwiftUI reads a dot as a key path and would
+  evaluate the view again on every write to the store. At launch `PreferenceKeyCarryOver` moves a value saved under an
+  earlier, dotted key to its key now, unless that key already holds one, and removes the earlier key and the keys of
+  settings that are gone. A renamed key goes in `earlierKeys`, a removed setting's key in `retiredKeys`.
 - Render the view in light and dark with `WindowlessRender` (see `Tests/NativeHarnessClientTests/WindowlessRenderTests.swift`;
   images go to `.build/windowless-render-qa`) or check it in the running app, and attach both screenshots.
 
@@ -138,7 +142,7 @@ Yardlet reads and stores beside it.
   the relay is in `relay/`.
 - Change the protocol document in the same pull request, and keep older clients working or say why not.
 - For Windows, read [PLATFORM_PORTABILITY](PLATFORM_PORTABILITY.md), "The Windows app", and
-  [Windows/README.md](../Windows/README.md).
+  [Windows/README.md](../Windows/README.md), which has the build and test commands.
 - Remote account and Mac agent-tool observers receive preference changes on the posting thread and
   schedule model updates on the main actor. Synchronously waiting for the main thread here can deadlock
   a background preference writer against a main-thread flush.
@@ -150,7 +154,27 @@ Yardlet reads and stores beside it.
 - Work done on the main thread for every provider event, publication or timer tick must scale with what changed,
   not with the whole history. `AppModelPublicationCounts.swift` counts publications; check a change with a long
   history and count publications and redraws, not only the result.
-- Tests to extend: `StreamingPublicationTests` and the in-process benchmarks the bench document lists.
+- `TranscriptEntryList` keeps the positions of what is still open in a conversation (pending permissions, running
+  activities, running compactions) and of each activity by ID through every edit, so ending a turn or a runtime and
+  updating an activity touch only those entries. Taking a runtime off a task (`AppModel.detachRuntime`) publishes and
+  saves the conversation only when that settled something or a change was still unpublished, and a Codex thread only
+  when its state changed or its read cache is not from the state shown. The check for background work, which the memory
+  saver makes for every attached task, reads the running activities `TranscriptTurnsCache` keeps from the last
+  publication.
+- TextKit lays out a paragraph whole, however little of it is in view. The Files pane's text reader therefore folds a
+  line longer than `FoldedLines.rowUnits` UTF-16 units into rows, each a paragraph of its own
+  (`FoldedLineContentStorage`), and lays out and colors only the rows in view. The file's text, selection, copy and find
+  are unchanged, a row never starts inside a composed character, and the line's number is on its first row. The storage
+  returns the same paragraph for a row until an edit reaches it, since a new one makes TextKit lay the row out again
+  and TextKit holds paragraphs only weakly. Rows moved by an edit above them have their layout invalidated; without
+  that, scrolling to them can show nothing.
+  The read-only window for large files counts rows from `WorkspaceFileDocument.paragraphStarts`, which follows TextKit's
+  paragraph breaks (a lone carriage return and U+2029 as well as a line feed) and is found as the file is read, off the
+  main thread. The text view reaches its content storage through its layout manager and never holds it: on macOS 27
+  AppKit can keep a closed text view, and the file's text would stay with it. Closing the reader also clears the text
+  its window reads from.
+- Tests to extend: `StreamingPublicationTests`, `WorkspaceFileReaderTests` and the in-process benchmarks the bench
+  document lists.
 
 ## Checks
 
@@ -176,14 +200,37 @@ Some rules are kept by tests that read the source, so a change that breaks one f
 | `HarnessBranchLintTests` | The Mac views, the Windows app and the remote bridge compare no harnesses; what differs is decided in a projection (a file named `…Projection.swift`). |
 | `AppModelStateLintTests` | `AppModel` gains no stored properties and no dictionaries keyed by an ID; a feature's state gets an owner of its own. |
 | `TaskRuntimeLintTests` | Only `AppModel+TaskRuntime.swift` decides which CLI a task runs. |
-| `ViewSourceLintTests` | Every prominent button takes the accent, and no view makes the agent tool service while it is made or in a modifier, before the launch read of its settings ends; the browser panel's views reach the vault only through `preparedVault`; a Windows event handler in `WinUI/` holds no control but `self` weakly, since swift-winui releases the Swift wrapper of a control once the window holds it, and takes the control from the event's sender instead; no view sizes its content with a panel's width constant less an inset (`.frame(width: SessionRailPlacement.width - …)`), which runs under a legacy scroller: content takes the width its scroll view gives it. |
+| `ViewSourceLintTests` | Every prominent button takes the accent, and no view makes the agent tool service while it is made or in a modifier, before the launch read of its settings ends; the browser panel's views reach the vault only through `preparedVault`; a Windows event handler in `WinUI/` holds no control but `self` weakly, since swift-winui releases the Swift wrapper of a control once the window holds it, and takes the control from the event's sender instead; no view sizes its content with a panel's width constant less an inset (`.frame(width: SessionRailPlacement.width - …)`), which runs under a legacy scroller: content takes the width its scroll view gives it; and the Settings and diff views write no `ParitySpace` or `ParityRadius` value as a number. |
 | `SignalHandlerLintTests` | No `main.swift` passes a closure to `signal()`: top-level code runs on the main actor, and such a closure traps when the signal arrives on another thread. |
+| `WholeNumberLintTests` | A number that comes from JSON (an answer, a tool, a page, another computer, a message to the browser helper) becomes a whole one with `exactly:` or `saturating:` (`WholeNumbers.swift`; the helper has its own in `HostIO.swift`), since a plain `Int(…)` of a number that doesn't fit ends the app; and no check compares with `Double(Int64.max)` or `Double(UInt64.max)`, which are one too many. |
 | `SystemNoticeLintTests` | Words Yardlet sends a task on the person's behalf come from `YardletSystemNotice`, and no source passes literal words to `HarnessUserInput(text:)` except a slash command. |
 | `SurfaceParityLintTests` | Another computer's window draws the platform's own screens through an adapter, and the engine's desktop projections reach both the Mac's views and the Windows app (see "Desktop cross-surface parity"). |
 
 Where a rule has existing exceptions, the test lists them with a count or a limit that may only fall. A change
 that removes some lowers the number in the same change; a change that must add some raises it and says why in
 its pull request.
+
+### Views that measure or publish
+
+SwiftUI runs one `onChange` at most twice in a frame and drops later changes, logs a geometry action that goes back
+and forth between two values, and publishes a focused value again whenever it is not equal to the last. In the Mac
+views:
+
+- A frame that only places something else (a drop target, a card) is not view state. The geometry action hands it over
+  itself, as `WindowStripFrames` does for the tab strips, so the last frame of an update is the one kept. A value that
+  AppKit code reads goes through a representable's update, as in `SidebarNestingFeed`. That update changes nothing a
+  view observes: drops and menus read one current list from `SidebarNesting`, and only the notice that it changed waits
+  until the update is over. The run loop delivers that notice, not the main queue, which stands still while a job on it
+  runs a loop of its own; a menu opened before would show its old items until then.
+- A row of a lazy list measures its place only while something needs it. While the list scrolls to a row added in the
+  same update, it lays its neighbors out in two places in turn; `SidebarPointedRow` measures only the row under the
+  pointer.
+- What a window publishes to the menus is `Equatable`: `WindowCommand` and the command sets compare the window they act
+  on, what the menus show and which commands are offered, not their closures. A command therefore reads the current
+  state when it runs, not values captured while the view was drawn, and one that is not always there is an
+  `OfferedCommandAction`.
+
+`SwiftUIUpdateFaultTests` checks these and reads SwiftUI's own log for the warnings.
 
 CI workflows are in `.github/workflows/`: `ci.yml` (build, warnings, quick suite), `linux-engine.yml` (engine-only build),
 `windows-engine.yml` (engine-only build, the Windows app build and `YardletWindowsTests`), `linux-host.yml`, `windows-app.yml`, `ios.yml`, `relay.yml` and the
@@ -297,6 +344,7 @@ current.
 | [PROVIDER_CONNECTIONS](PROVIDER_CONNECTIONS.md) | Harness, model provider and account connections, and usage per account |
 | [REMOTE_PROTOCOL](REMOTE_PROTOCOL.md) | The remote protocol between hosts, the phone and Windows clients, and the relay |
 | [SIMULATOR](SIMULATOR.md) | iOS simulators, Android emulators and devices in the side panel |
-| [SLEEP_PREVENTION](SLEEP_PREVENTION.md) | Keeping the Mac awake while tasks work, including with the lid closed |
+| [SLEEP_PREVENTION](SLEEP_PREVENTION.md) | Keeping the computer awake while tasks work, and the Mac's lid-closed helper |
 | [TOKEN_USAGE](TOKEN_USAGE.md) | Token counts read from Claude Code and Codex transcripts, with plan limits |
+| [WINDOWS_APP](WINDOWS_APP.md) | The Windows app for the person who uses it: what it does, its data folders, shortcuts and differences from the Mac |
 | [YARDLET_HARNESS_PROTOCOL_V1](YARDLET_HARNESS_PROTOCOL_V1.md) | The request, response and event contract between Yardlet and a harness adapter |

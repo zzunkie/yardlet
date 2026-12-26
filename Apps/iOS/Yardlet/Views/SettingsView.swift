@@ -10,6 +10,8 @@ struct SettingsView: View {
     @State private var isScanning = false
     @State private var isPasting = false
     @State private var showsAccountMacs = false
+    @State private var isDeletingAccount = false
+    @AppStorage(AppAppearance.key) private var appearance = AppAppearance.system
     @State private var removing: RemoteSavedHost?
     @State private var notifications: UNAuthorizationStatus = .notDetermined
 
@@ -95,6 +97,7 @@ struct SettingsView: View {
                     Section {
                         LabeledContent("Signed in", value: name)
                         Button("Sign Out", role: .destructive) { Task { await model.account.signOut() } }
+                        Button("Delete Account…", role: .destructive) { isDeletingAccount = true }
                     } header: {
                         Text("Yardlet Account")
                     } footer: {
@@ -110,6 +113,13 @@ struct SettingsView: View {
                     }
                     .listRowBackground(YardletPalette.surfaceContainerLow)
                 }
+
+                Section {
+                    Picker("Appearance", selection: $appearance) {
+                        ForEach(AppAppearance.allCases, id: \.self) { Text($0.title).tag($0) }
+                    }
+                }
+                .listRowBackground(YardletPalette.surfaceContainerLow)
 
                 Section {
                     Toggle("App Lock", isOn: Binding(get: { model.lock.isEnabled },
@@ -189,6 +199,7 @@ struct SettingsView: View {
                     Task { await model.pair(link) }
                 }
             }
+            .sheet(isPresented: $isDeletingAccount) { DeleteAccountView() }
             .sheet(isPresented: $showsAccountMacs, onDismiss: { model.account.error = nil }) {
                 AccountMacsView {
                     showsAccountMacs = false

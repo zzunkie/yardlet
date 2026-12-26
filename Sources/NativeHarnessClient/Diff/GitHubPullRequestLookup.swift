@@ -30,6 +30,8 @@ struct LocalGitHubCLI: GitHubCLIRunning {
         "GIT_TERMINAL_PROMPT": "0"
     ]
 
+    private static let leftoverTime: Duration = .seconds(1)
+
     var executableURL: URL?
 
     init(executableURL: URL? = LocalGitHubCLI.locate()) {
@@ -66,15 +68,19 @@ struct LocalGitHubCLI: GitHubCLIRunning {
         #endif
     }
 
+    static func startFolder(for directory: URL) -> URL {
+        TaskFolderMissing(workspaceURL: directory) == nil ? directory : FileManager.default.homeDirectoryForCurrentUser
+    }
+
     func run(_ arguments: [String], in directory: URL, timeout: Duration) async throws -> GitHubCLIOutput {
         guard let executableURL else { throw GitHubCLIFailure.missing }
         return try await Task.detached(priority: .utility) {
             let process = Process()
-            let output = Pipe()
-            let error = Pipe()
+            let output = Pipe.childOutput()
+            let error = Pipe.childOutput()
             process.executableURL = executableURL
             process.arguments = arguments
-            process.currentDirectoryURL = directory
+            process.currentDirectoryURL = Self.startFolder(for: directory)
             process.environment = RuntimeProcessEnvironment.values(executableURL: executableURL,
                                                                     overrides: Self.environment)
             process.standardInput = FileHandle.childNullDevice()
@@ -86,22 +92,17 @@ struct LocalGitHubCLI: GitHubCLIRunning {
             } catch {
                 throw GitHubCLIFailure.couldNotStart
             }
-            let timeoutTask = Task {
-                do { try await Task.sleep(for: timeout) } catch { return false }
-                guard process.isRunning else { return false }
+            let standardOutput = PipeOutput(reading: output.fileHandleForReading)
+            let standardError = PipeOutput(reading: error.fileHandleForReading)
+            guard await exit.wait(timeout: timeout) else {
                 NativeProcessTree.terminate(process: process)
-                return true
-            }
-            let errorRead = Task.detached { error.fileHandleForReading.readDataToEndOfFile() }
-            let data = output.fileHandleForReading.readDataToEndOfFile()
-            let errorData = await errorRead.value
-            let ended = await exit.wait(timeout: timeout)
-            timeoutTask.cancel()
-            if await timeoutTask.value || !ended {
-                NativeProcessTree.terminate(process: process)
+                standardOutput.stop()
+                standardError.stop()
                 throw GitHubCLIFailure.timedOut
             }
-            return GitHubCLIOutput(status: process.terminationStatus, output: data,
+            let data = await standardOutput.finish(within: Self.leftoverTime)
+            let errorData = await standardError.finish(within: Self.leftoverTime)
+            return GitHubCLIOutput(status: exit.status, output: data,
                                    errorText: String(decoding: errorData.prefix(16 * 1024), as: UTF8.self))
         }.value
     }

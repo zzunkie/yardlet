@@ -34,10 +34,11 @@ struct ConnectorLocalBridge: Identifiable, Equatable, Sendable {
     }
 
     func draft(executable: URL, home: URL, fileManager: FileManager = .default) -> ConnectorProgramDraft {
-        let path = executable.path(percentEncoded: false)
-        let homePath = home.path(percentEncoded: false)
-        let base = homePath.hasSuffix("/") ? homePath : homePath + "/"
-        let shown = path.hasPrefix(base) ? "~/" + path.dropFirst(base.count) : path
+        let path = executable.nativePath
+        let homePath = home.nativePath
+        let separator = ExecutableLookup.current.isWindows ? "\\" : "/"
+        let base = homePath.hasSuffix(separator) ? homePath : homePath + separator
+        let shown = path.hasPrefix(base) ? "~\(separator)" + path.dropFirst(base.count) : path
         return .imported(name: name, place: shown,
                          launch: NativeMCPLaunch(command: command, arguments: arguments(home: home, fileManager: fileManager),
                                                  environment: [:]))
@@ -46,7 +47,7 @@ struct ConnectorLocalBridge: Identifiable, Equatable, Sendable {
     func isAdded(among connectors: [ConnectorRecord]) -> Bool {
         connectors.contains { record in
             guard let program = record.program, program.runtime == .command else { return false }
-            return URL(filePath: program.program).lastPathComponent == command
+            return ExecutableLookup.current.programName(of: program.program) == command
         }
     }
 

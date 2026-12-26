@@ -31,6 +31,11 @@ final class WindowsTaskbarBadge {
         icon = drawn
     }
 
+    func forgetTaskbar() {
+        if let taskbar { _ = taskbar.pointee.lpVtbl.pointee.Release(taskbar) }
+        taskbar = nil
+    }
+
     private func taskbarList() -> UnsafeMutablePointer<ITaskbarList3>? {
         if let taskbar { return taskbar }
         var classID = GUID(Data1: 0x56FD_F344, Data2: 0xFD6D, Data3: 0x11D0,

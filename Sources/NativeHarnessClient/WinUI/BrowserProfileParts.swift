@@ -43,7 +43,7 @@ enum BrowserProfileParts {
         content.children.append(field)
         if explains {
             content.children.append(SettingsGroup.text(L10n.string(
-                "A new profile starts with no sign-ins. Sign in on its tabs.")))
+                "A new profile starts with no sign-ins. Import them from another browser, or sign in on its tabs.")))
         }
         let dialog = ContentDialog()
         dialog.title = title
@@ -51,14 +51,21 @@ enum BrowserProfileParts {
         dialog.primaryButtonText = action
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary
-        dialog.xamlRoot = root
+        dialog.isPrimaryButtonEnabled = !BrowserTaskProfiles.cleanName(name).isEmpty
+        dialog.place(over: root)
+        let typing = field.textChanged.addHandler { sender, _ in
+            guard let field = sender as? TextBox else { return }
+            dialog.isPrimaryButtonEnabled = !BrowserTaskProfiles.cleanName(field.text).isEmpty
+        }
         field.loaded.addHandler { sender, _ in
             guard let field = sender as? TextBox else { return }
             try? field.selectAll()
             _ = try? field.focus(.programmatic)
         }
         Task {
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+            let result = try? await dialog.showAsync()?.get()
+            typing.dispose()
+            guard result == .primary else { return }
             let name = BrowserTaskProfiles.cleanName(field.text)
             if !name.isEmpty { save(name) }
         }
@@ -122,6 +129,15 @@ final class BrowserProfileSettings {
                 self?.browser.profiles.renameNamedProfile(id, to: $0)
             }
         })
+        menu.items.append(TaskActions.item(L10n.string("Import from Another Browser…")) { [weak self] in
+            guard let self, let profile = self.browser.profiles.namedProfile(id) else { return }
+            BrowserLoginImportDialog.open(BrowserLoginImportRequest(site: nil, scope: .named(profile.name)),
+                                          into: [BrowserTabProfile(key: id.uuidString, kind: .named)], client: self.browser.client,
+                                          over: self.view) { [weak self] notice, _ in
+                guard let self else { return }
+                AgentParts.tell(L10n.string("Import from Another Browser"), notice, over: self.view)
+            }
+        })
         menu.items.append(MenuFlyoutSeparator())
         menu.items.append(TaskActions.item(L10n.string("Delete…")) { [weak self] in self?.delete(id) })
         return menu
@@ -144,7 +160,7 @@ final class BrowserProfileSettings {
         dialog.primaryButtonText = L10n.string("Delete")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .close
-        dialog.xamlRoot = view.xamlRoot
+        dialog.place(over: view.xamlRoot)
         Task { [weak self] in
             guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
             self?.browser.removeNamedProfile(id)

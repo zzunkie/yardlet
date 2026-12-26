@@ -135,7 +135,7 @@ final class FileVaultRepository: VaultRepository {
 
     private static func readUses(from usesURL: URL) -> [VaultUse] {
         StateFileWriter.shared.flush()
-        guard let text = try? String(contentsOf: usesURL, encoding: .utf8) else { return [] }
+        guard let text = (try? StateFile.data(usesURL)).map({ String(decoding: $0, as: UTF8.self) }) else { return [] }
         return text.split(whereSeparator: \.isNewline).compactMap { try? Self.decoder.decode(VaultUse.self, from: Data($0.utf8)) }
     }
 
@@ -505,7 +505,7 @@ final class VaultCenter: ObservableObject {
                 : L10n.format("fill “%@” on %@ for “%@”", item.name, host, title)
             guard await environment.confirm(reason) else {
                 guard request.afterAgentScript else {
-                    return refuse(request, item: item, "The person at this Mac did not confirm filling “\(item.name)”, "
+                    return refuse(request, item: item, "The person at this \(HostWords.kind) did not confirm filling “\(item.name)”, "
                         + "so Yardlet did not fill it.")
                 }
                 return refuse(request, item: item, "You ran your own scripts on this page (browser_evaluate here or in a tab "
@@ -580,7 +580,7 @@ final class VaultCenter: ObservableObject {
         }
         if let saved {
             return refuse(request, item: saved, "\(Self.label(saved)) is already saved for \(host). Yardlet makes a new "
-                + "password only for a new account; changing a saved one is for the person at this Mac, so hand them the tab.")
+                + "password only for a new account; changing a saved one is for the person at this \(HostWords.kind), so hand them the tab.")
                 .map { _ in .always }
         }
         guard request.afterAgentScript else { return .success(.always) }

@@ -18,7 +18,6 @@ struct CalendarDaysView: View {
     static let gutter: CGFloat = 60
     static let hourNameRoom: CGFloat = 10
     static let hourHeight: CGFloat = 46
-    static let allDayLimit = 3
 
     var body: some View {
 #if DEBUG
@@ -63,17 +62,9 @@ struct CalendarDaysView: View {
         .frame(height: 40 * scale)
     }
 
-    private var allDayEvents: [[CalendarEvent]] {
-        days.map { day in
-            let end = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
-            return events.filter { $0.isAllDay && $0.start < end && $0.end > day }
-        }
-    }
-
     private func allDayRow(_ runs: [CalendarDayRuns]) -> some View {
-        let perDay = allDayEvents
-        let summed = runs.contains { !$0.recurring.isEmpty }
-        let rows = min(perDay.map(\.count).max() ?? 0, Self.allDayLimit) + (summed ? 1 : 0)
+        let perDay = CalendarAllDay.days(days, events: events, calendar: calendar)
+        let rows = CalendarAllDay.rows(perDay, runs: runs)
         return HStack(alignment: .top, spacing: 0) {
             Text(L10n.string("All day"))
                 .font(.system(size: 10.5 * scale))
@@ -84,11 +75,11 @@ struct CalendarDaysView: View {
                 .padding(.top, 5)
             ForEach(Array(zip(days.indices, perDay)), id: \.0) { index, list in
                 VStack(spacing: 2) {
-                    ForEach(list.prefix(list.count > Self.allDayLimit ? Self.allDayLimit - 1 : Self.allDayLimit)) { event in
+                    ForEach(list.listed) { event in
                         CalendarAllDayBlock(event: event, color: color(of: event), isSelected: selection == event.id) { onSelect(event) }
                     }
-                    if list.count > Self.allDayLimit {
-                        Text(L10n.format("%lld more", list.count - Self.allDayLimit + 1))
+                    if list.more > 0 {
+                        Text(L10n.format("%lld more", list.more))
                             .font(.system(size: 11 * scale))
                             .foregroundStyle(.secondary)
                             .frame(maxWidth: .infinity, alignment: .leading)
@@ -111,17 +102,14 @@ struct CalendarDaysView: View {
     @ViewBuilder
     private func recurringLine(_ runs: [CalendarScheduleSlot], day: Date) -> some View {
         if calendar.isDate(day, inSameDayAs: today) {
-            TimelineView(.everyMinute) { context in
-                CalendarRecurringLine(count: runs.count, left: runs.count { $0.at >= context.date }) { onShowDay(day) }
-            }
+            TimelineView(.everyMinute) { context in recurringLine(runs, day: day, now: context.date) }
         } else {
-            CalendarRecurringLine(count: runs.count, left: day > today ? runs.count : 0) { onShowDay(day) }
+            recurringLine(runs, day: day, now: today)
         }
     }
 
-    private var firstHour: Int {
-        let earliest = events.filter { !$0.isAllDay }.map { calendar.component(.hour, from: $0.start) }.min() ?? 8
-        return max(0, min(8, earliest))
+    private func recurringLine(_ runs: [CalendarScheduleSlot], day: Date, now: Date) -> some View {
+        CalendarRecurringLine(text: CalendarText.recurring(runs, on: day, today: today, now: now, calendar: calendar)) { onShowDay(day) }
     }
 
     private func hours(_ runs: [CalendarDayRuns]) -> some View {
@@ -137,7 +125,7 @@ struct CalendarDaysView: View {
             }
         }
         .scrollPosition(id: $topHour, anchor: .top)
-        .onAppear { if topHour == nil { topHour = firstHour } }
+        .onAppear { if topHour == nil { topHour = CalendarHours.first(of: events, calendar: calendar) } }
     }
 
     private func grid(width: CGFloat, runs: [CalendarDayRuns]) -> some View {
@@ -190,40 +178,26 @@ struct CalendarDaysView: View {
         }
     }
 
-    private enum ItemKey: Hashable {
-        case event(CalendarEventKey)
-        case slot(String)
-    }
-
     private func dayItems(_ day: Date, once runs: [CalendarScheduleSlot], x: CGFloat, width: CGFloat,
                           perHour: CGFloat) -> some View {
-        let end = calendar.date(byAdding: .day, value: 1, to: day) ?? day.addingTimeInterval(86_400)
-        let timed = events.filter { !$0.isAllDay && $0.start < end && $0.end > day }
-        let placements = CalendarDayLayout.place(
-            timed.map { (key: ItemKey.event($0.id), start: max($0.start, day), end: min($0.end, end)) }
-                + runs.map { (key: ItemKey.slot($0.id), start: $0.at, end: $0.at.addingTimeInterval(CalendarScheduleSlot.drawnLength)) },
-            minimumLength: 20 * 60)
-        let frame = { (key: ItemKey, start: Date, finish: Date) -> CGRect in
-            let placement = placements[key] ?? .init(column: 0, columns: 1)
-            let share = (width - 5) / CGFloat(placement.columns)
-            let top = CGFloat(start.timeIntervalSince(day) / 3_600) * perHour
-            let height = max(CGFloat(finish.timeIntervalSince(start) / 3_600) * perHour - 2, 18 * scale)
-            return CGRect(x: x + 2.5 + CGFloat(placement.column) * share, y: top + 1, width: share - 1, height: height)
+        ZStack(alignment: .topLeading) {
+            ForEach(CalendarDayItem.items(on: day, events: events, runs: runs, calendar: calendar)) { item in
+                let rect = item.frame(width: width, perHour: perHour, shortest: 18 * scale)
+                block(item, height: rect.height)
+                    .frame(width: rect.width, height: rect.height)
+                    .offset(x: x + rect.minX, y: rect.minY)
+            }
         }
-        return ZStack(alignment: .topLeading) {
-            ForEach(timed) { event in
-                let rect = frame(.event(event.id), max(event.start, day), min(event.end, end))
-                CalendarEventBlock(event: event, color: color(of: event), isSelected: selection == event.id,
-                                   showsTimes: rect.height >= 34 * scale, calendar: calendar) { onSelect(event) }
-                    .frame(width: rect.width, height: rect.height)
-                    .offset(x: rect.minX, y: rect.minY)
-            }
-            ForEach(runs) { slot in
-                let rect = frame(.slot(slot.id), slot.at, slot.at.addingTimeInterval(CalendarScheduleSlot.drawnLength))
-                CalendarRunBlock(slot: slot, calendar: calendar) { onOpenSchedule(slot.scheduleID) }
-                    .frame(width: rect.width, height: rect.height)
-                    .offset(x: rect.minX, y: rect.minY)
-            }
+    }
+
+    @ViewBuilder
+    private func block(_ item: CalendarDayItem, height: CGFloat) -> some View {
+        switch item.content {
+        case let .event(event):
+            CalendarEventBlock(event: event, color: color(of: event), isSelected: selection == event.id,
+                               showsTimes: height >= 34 * scale, calendar: calendar) { onSelect(event) }
+        case let .run(slot):
+            CalendarRunBlock(slot: slot, calendar: calendar) { onOpenSchedule(slot.scheduleID) }
         }
     }
 
@@ -240,7 +214,7 @@ private struct CalendarNowLine: View {
 
     var body: some View {
         TimelineView(.everyMinute) { context in
-            let hours = context.date.timeIntervalSince(calendar.startOfDay(for: day)) / 3_600
+            let hours = CalendarHours.hour(of: context.date, on: day, calendar: calendar)
             HStack(spacing: 0) {
                 Circle().fill(Color.red).frame(width: 7, height: 7)
                 Rectangle().fill(Color.red).frame(width: max(0, width - 3), height: 1.5)
@@ -401,15 +375,12 @@ struct CalendarRunBlock: View {
 }
 
 struct CalendarRecurringLine: View {
-    let count: Int
-    let left: Int
+    let text: String
     let action: () -> Void
     @Environment(\.yardletInterfaceScale) private var scale
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: ParityRadius.control, style: .continuous)
-        let text = left > 0 && left < count ? L10n.format("%lld recurring runs · %lld left", count, left)
-            : L10n.format("%lld recurring runs", count)
         Button(action: action) {
             HStack(spacing: 4) {
                 Image(systemName: "clock.arrow.circlepath").font(.system(size: 9 * scale, weight: .semibold))

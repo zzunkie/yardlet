@@ -8,16 +8,26 @@ extension AppModel {
         )
         do {
             let storageRootURL = try windowsStorageRootURL()
+            if !QABackground.isOn { WindowsUnfinishedSaves.removeOld(in: storageRootURL) }
+            let logs = storageRootURL.appending(path: WindowsProblemReport.logFolderName, directoryHint: .isDirectory)
+            AccountCheckLog.fileURL = logs.appending(path: "account-checks.log")
             let defaults = UserDefaults.yardlet
             let repository = try SQLiteSessionRepository(
                 databaseURL: storageRootURL.appending(path: "session-index.sqlite3")
             )
             let runtimeVersions = RuntimeVersionCache(defaults: defaults)
+            let runtimeSelections = RuntimeSelectionStore(defaults: defaults, versions: runtimeVersions)
+            let antigravitySchemaCopies: AntigravitySchemaCopies? = QABackground.isOn ? nil : .live.counting(
+                runtimeSelections.installsOnDisk(for: .antigravityCLI).flatMap {
+                    [$0, CLIRuntimeOverrides.shared.executable(for: .antigravityCLI, requested: $0)]
+                })
+            antigravitySchemaCopies?.sweep()
             let model = AppModel(
                 store: SessionStore(repository: repository),
-                runtimeSelections: RuntimeSelectionStore(defaults: defaults, versions: runtimeVersions),
+                runtimeSelections: runtimeSelections,
                 registry: HarnessRegistry(codexEnvironmentManager: codexEnvironmentManager,
-                                          runtimeOverrides: .shared, versions: runtimeVersions),
+                                          runtimeOverrides: .shared, versions: runtimeVersions,
+                                          antigravitySchemaCopies: antigravitySchemaCopies),
                 connections: ProviderConnectionStore(fileURL: storageRootURL.appending(path: "provider-connections.json"),
                     snapshotCacheURL: storageRootURL.appending(path: ProviderConnectionStore.snapshotCacheFileName),
                     defaults: defaults),
@@ -50,10 +60,19 @@ extension AppModel {
                 applicationAttention: applicationAttention,
                 browserClient: browserClient
             )
+            #if DEBUG
+            if QABackground.isOn, let folder = ProcessInfo.processInfo.environment["YARDLET_CLAUDE_DESKTOP_QA_ROOT"], !folder.isEmpty {
+                model.claudeDesktopSessionsRoot = URL(filePath: folder, directoryHint: .isDirectory)
+            }
+            #endif
+            model.coordinationLog.fileURL = logs.appending(path: "task-coordination.log")
             model.accountAssignments = AccountAssignmentLog(
                 fileURL: storageRootURL.appending(path: AccountAssignmentLog.fileName))
             model.routingEvaluation = RoutingEvaluationStore(
                 directory: storageRootURL.appending(path: "evaluation", directoryHint: .isDirectory), defaults: defaults)
+            model.mailbox.writing.restore(from: storageRootURL.appending(path: "drafts"))
+            model.personalAgentReadings = PersonalAgentReadings(cache: PersonalAgentCacheFiles.live)
+            model.personalAgentWatch.uploads = WindowsHTTPTransport.live(followsRedirects: false)
             model.tokenUsage = TokenUsageCenter(directory: storageRootURL.appending(path: "usage", directoryHint: .isDirectory))
             model.followRuntimeChoices()
             Task { await model.refreshNotificationPermission() }

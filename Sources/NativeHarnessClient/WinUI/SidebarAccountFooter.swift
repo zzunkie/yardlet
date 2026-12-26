@@ -7,6 +7,9 @@ struct SidebarAccountSource {
     var identity = SidebarAccountIdentity(fullName: NSFullUserName(), userName: NSUserName())
     var menu: () -> SidebarAccountMenu
     var checkUsage: () async -> Void = {}
+    var newWindow: (() -> Void)?
+    var sendFeedback: (() -> Void)?
+    var update: () -> MenuBarMenu.UpdateLine? = { nil }
     var onSelect: (SidebarAccountMenu.Destination) -> Void
 }
 
@@ -16,19 +19,31 @@ final class SidebarAccountFooter {
     private static let markSize: Double = 20
     private static let markFill = ThemeColor(light: .ink(0.1), dark: .paper(0.1))
 
-    let view = Grid()
+    let view = StackPanel()
+    private let row = Grid()
+    private let strip: SidebarUpdateStrip
     private let source: SidebarAccountSource
     private let account = Button()
+    private let feedback = Button()
     private let settings = Button()
     private var generation = 0
 
     init(source: SidebarAccountSource) {
         self.source = source
-        view.margin = Thickness(left: SidebarStyle.rowInset, top: 1, right: SidebarStyle.rowInset, bottom: 1)
-        view.columnSpacing = 2
-        SidebarStyle.columns(view, [SidebarStyle.star, SidebarStyle.auto])
+        strip = SidebarUpdateStrip(read: source.update, onRestart: { source.onSelect(.installUpdate) })
+        view.children.append(strip.view)
+        view.children.append(row)
+        row.margin = Thickness(left: SidebarStyle.rowInset, top: 1, right: SidebarStyle.rowInset, bottom: 1)
+        row.columnSpacing = 2
+        SidebarStyle.columns(row, [SidebarStyle.star, SidebarStyle.auto, SidebarStyle.auto])
         makeAccount()
-        makeSettings()
+        make(settings, glyph: SettingsStyle.glyph(.general), name: L10n.string("Settings"), column: 1) { [weak self] in
+            self?.source.onSelect(.settings)
+        }
+        make(feedback, glyph: ConversationStyle.Glyph.message, name: L10n.string("Send Feedback"), column: 2) { [weak self] in
+            self?.source.sendFeedback?()
+        }
+        feedback.visibility = source.sendFeedback == nil ? .collapsed : .visible
     }
 
     func choose(_ place: SidebarPlace?) {
@@ -38,29 +53,29 @@ final class SidebarAccountFooter {
 
     private func makeAccount() {
         SidebarStyle.stylePlain(account)
-        account.height = Self.height
+        SidebarStyle.least(Self.height, of: account)
         account.padding = Thickness(left: 0, top: 0, right: SidebarStyle.rowTrailingPadding, bottom: 0)
-        let row = Grid()
-        SidebarStyle.columns(row, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star, SidebarStyle.auto])
-        row.children.append(makeMark())
+        let content = Grid()
+        SidebarStyle.columns(content, [SidebarStyle.pixels(SidebarStyle.gutterWidth), SidebarStyle.star, SidebarStyle.auto])
+        content.children.append(makeMark())
         let name = SidebarStyle.label(source.identity.name, size: SidebarStyle.titleFontSize)
         name.textTrimming = .characterEllipsis
         name.verticalAlignment = .center
         try? Grid.setColumn(name, 1)
-        row.children.append(name)
+        content.children.append(name)
         let arrows = StackPanel()
         arrows.verticalAlignment = .center
         for code in ["\u{E70E}", "\u{E70D}"] {
             arrows.children.append(SidebarStyle.glyph(code, size: 6, color: WindowsTheme.tertiaryText))
         }
         try? Grid.setColumn(arrows, 2)
-        row.children.append(arrows)
-        account.content = row
+        content.children.append(arrows)
+        account.content = content
         Self.brighten(account) { name.foreground = $0.brush }
         try? ToolTipService.setToolTip(account, source.identity.name)
         try? AutomationProperties.setName(account, L10n.format("Account menu, %@", source.identity.name))
         account.click.addHandler { [weak self] _, _ in self?.open() }
-        view.children.append(account)
+        row.children.append(account)
     }
 
     private func makeMark() -> Border {
@@ -81,20 +96,24 @@ final class SidebarAccountFooter {
         return mark
     }
 
-    private func makeSettings() {
-        SidebarStyle.stylePlain(settings)
-        settings.width = 30
-        settings.height = Self.height
-        settings.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
-        settings.horizontalContentAlignment = .center
-        let gear = SidebarStyle.glyph(SettingsStyle.glyph(.general), size: 13, color: WindowsTheme.secondaryText)
-        settings.content = gear
-        Self.brighten(settings) { gear.foreground = $0.brush }
-        try? ToolTipService.setToolTip(settings, L10n.string("Settings"))
-        try? AutomationProperties.setName(settings, L10n.string("Settings"))
-        settings.click.addHandler { [weak self] _, _ in self?.source.onSelect(.settings) }
-        try? Grid.setColumn(settings, 1)
-        view.children.append(settings)
+    private func make(_ button: Button, glyph: String, name: String, column: Int32, _ action: @escaping @MainActor () -> Void) {
+        Self.dress(button, glyph: glyph, name: name, height: Self.height, action)
+        try? Grid.setColumn(button, column)
+        row.children.append(button)
+    }
+
+    static func dress(_ button: Button, glyph: String, name: String, height: Double, _ action: @escaping @MainActor () -> Void) {
+        SidebarStyle.stylePlain(button)
+        button.width = 30
+        button.height = height
+        button.padding = Thickness(left: 0, top: 0, right: 0, bottom: 0)
+        button.horizontalContentAlignment = .center
+        let mark = SidebarStyle.glyph(glyph, size: 13, color: WindowsTheme.secondaryText)
+        button.content = mark
+        brighten(button) { mark.foreground = $0.brush }
+        try? ToolTipService.setToolTip(button, name)
+        try? AutomationProperties.setName(button, name)
+        button.click.addHandler { _, _ in action() }
     }
 
     private static func brighten(_ button: Button, _ paint: @escaping @MainActor (ThemeColor) -> Void) {
@@ -127,13 +146,14 @@ final class SidebarAccountFooter {
     private func fill(_ flyout: MenuFlyout, with content: SidebarAccountMenu) -> [MenuFlyoutItem] {
         flyout.items.clear()
         var items: [MenuFlyoutItem] = []
+        if let newWindow = source.newWindow {
+            flyout.items.append(ComposerParts.menuItem(L10n.string("New window"), glyph: "\u{E78B}",
+                                                       keys: WindowsShortcut.newWindow.keys) { newWindow() })
+        }
         for section in content.sections {
             if flyout.items.size > 0 { flyout.items.append(MenuFlyoutSeparator()) }
             if let title = section.title {
-                let heading = MenuFlyoutItem()
-                heading.text = title
-                heading.isEnabled = false
-                flyout.items.append(heading)
+                flyout.items.append(Self.heading(title))
             }
             for entry in section.items {
                 let item = item(entry)
@@ -145,13 +165,25 @@ final class SidebarAccountFooter {
     }
 
     private func item(_ entry: SidebarAccountMenu.Item) -> MenuFlyoutItem {
-        let item = ComposerParts.menuItem(entry.title, glyph: Self.glyph(entry.destination),
-                                          keys: entry.destination == .settings ? WindowsShortcut.settings.keys : nil) { [weak self] in
-            self?.source.onSelect(entry.destination)
+        Self.item(entry) { [weak self] in self?.source.onSelect($0) }
+    }
+
+    static func item(_ entry: SidebarAccountMenu.Item,
+                     onSelect: @escaping @MainActor (SidebarAccountMenu.Destination) -> Void) -> MenuFlyoutItem {
+        let item = ComposerParts.menuItem(entry.title, glyph: glyph(entry.destination),
+                                          keys: entry.destination == .settings ? WindowsShortcut.settings.keys : nil) {
+            onSelect(entry.destination)
         }
         if let harness = entry.harness { item.icon = HarnessIcon.element(for: harness) }
-        Self.write(entry, to: item)
+        write(entry, to: item)
         return item
+    }
+
+    static func heading(_ title: String) -> MenuFlyoutItem {
+        let heading = MenuFlyoutItem()
+        heading.text = title
+        heading.isEnabled = false
+        return heading
     }
 
     private static func write(_ entry: SidebarAccountMenu.Item, to item: MenuFlyoutItem) {

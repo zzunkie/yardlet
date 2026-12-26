@@ -133,7 +133,7 @@ struct PullRequestDetail: Equatable, Sendable {
         case .behind: return L10n.string("Behind the base branch")
         case .dirty: return L10n.string("Merge conflicts")
         case .unstable: return L10n.string("Checks that aren't required failed")
-        case .draft: return L10n.string("Draft")
+        case .draft: return L10n.string("Pull request state draft")
         case .unknown: return nil
         }
     }

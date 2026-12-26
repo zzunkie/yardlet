@@ -1,13 +1,20 @@
 import Foundation
 import Observation
 import UWP
+import WindowsFoundation
 import WinUI
 
 @MainActor
 final class BrowserPanel {
+    private struct Reference { weak var panel: BrowserPanel? }
+
+    private static var all: [Reference] = []
+
     private enum Cover: Equatable {
-        case start(pages: [BrowserStartPageView.Site], sites: [BrowserStartPageView.Site])
+        case elsewhere
+        case start(pages: [WorkSurfaceTab], sites: [BrowserStartPageView.Site])
         case failure(title: String, message: String, action: String)
+        case noRuntime
     }
 
     private struct Bars: Equatable {
@@ -23,24 +30,30 @@ final class BrowserPanel {
 
     let view = Grid()
     let place: Place
-    var moveOut: (@MainActor () -> Void)?
+    var moveOut: (@MainActor () -> Void)? {
+        didSet { if place == .panel { head.openWindow = moveOut } }
+    }
+    var onState: @MainActor (_ words: String?, _ isAlert: Bool) -> Void = { _, _ in }
+    var headerActions: [FrameworkElement] { place == .panel ? [head.view] : [] }
     private let session: UUID
     private let workspace: TaskWorkspaceState
     private let client: BrowserHostClient
     private let log: QAEventLog
-    private let strip = BrowserTabStrip()
+    private let strip: SidePanelStrip?
+    private let head = BrowserPanelHead()
     private let address = BrowserAddressField()
     private let toolbar = Grid()
-    private let back = BrowserPanel.button("\u{E72B}", "Back")
-    private let forward = BrowserPanel.button("\u{E72A}", "Forward")
-    private let reload = BrowserPanel.button("\u{E72C}", "Reload")
-    private let popups = BrowserPanel.button("\u{E78B}", "Pop-ups were blocked on this page.")
-    private let more = BrowserPanel.button("\u{E712}", "Browser settings")
-    private let pick = BrowserPanel.button("\u{E8B0}", "Select an element")
+    private let back = BrowserPanelParts.tool("\u{E76B}", L10n.string("Back"))
+    private let forward = BrowserPanelParts.tool("\u{E76C}", L10n.string("Forward"))
+    private let reload = BrowserPanelParts.tool("\u{E72C}", L10n.string("Reload"))
+    private let popups = BrowserPanelParts.tool("\u{E78B}", L10n.string("Pop-ups were blocked on this page."))
+    private let submit = BrowserPanelParts.tool("\u{E72A}", L10n.string("Open"))
+    private let pick = BrowserPanelParts.tool("\u{E8B0}", L10n.string("Select an element"))
     private let pickFill = Border()
     private let zoom = Button()
     private let findRow = BrowserFindRow()
     private let barStack = StackPanel()
+    private let barScroller = ScrollViewer()
     private let page = Grid()
     private let stage = Grid()
     private let cover = Border()
@@ -49,14 +62,17 @@ final class BrowserPanel {
     private let bubble = Border()
     private let bubbleText = ComposerParts.label("", size: 11.5)
     private let dialogCard = BrowserDialogCard()
-    private let downloadStack = StackPanel()
+    private let downloads = BrowserDownloadList()
     private var key: UUID?
     private var tab: BrowserTab?
     private var tabsObserver: UUID?
+    private var downloadsObserver: UUID?
     private var reads = 0
     private var scaleReads = 0
     private var isStopped = false
     private var isCovered = false
+    private var rootWatch: (root: XamlRoot, watch: EventCleanup)?
+    private var isPageElsewhere = false
     private var errorMessage: String?
     private var errorAddress: String?
     private var pendingError: (address: String, message: String)?
@@ -65,35 +81,44 @@ final class BrowserPanel {
     private var noticeTask: Task<Void, Never>?
     private var alwaysAllowsApp = false
     private var statusText: String?
-    private var findResult: BrowserFindResult?
-    private var downloads: [BrowserDownload] = []
+    private var findResult: BrowserFindResult? {
+        didSet { if findResult != oldValue { findRow.show(findResult) } }
+    }
     private var drawnBars = Bars()
     private var drawnCover: Cover?
-    private var drawnDownloads: [BrowserDownload] = []
     private var drawnDialog: BrowserJavaScriptDialog?
-    private var presentedChooser: Int?
-    private let profile = Border()
-    private var drawnProfile: String?
+    private var drawnState: String?
     private var drawnStage: WebPageStage?
     private var picker: BrowserElementPicker?
-    private let attach: @MainActor (BrowserComment) -> Void
+    private lazy var pageOffers = BrowserPageOffers(client: client) { [weak self] in self?.showNotice($0) } importSignIns: {
+        [weak self] in self?.startLoginImport()
+    }
+    private let attach: (@MainActor (BrowserComment) -> Void)?
     var windowHandle: @MainActor () -> UInt64 = { 0 }
+    var isInFront: @MainActor () -> Bool = { true }
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
+    private static var presentedChoosers: [BrowserTabID: Int] = [:]
+    private var pageHere: BrowserTab? { isPageElsewhere ? nil : tab }
 
     init(session: UUID, workspace: TaskWorkspaceState, client: BrowserHostClient, log: QAEventLog, place: Place = .panel,
-         attach: @escaping @MainActor (BrowserComment) -> Void, onClose: @escaping @MainActor () -> Void) {
+         attach: (@MainActor (BrowserComment) -> Void)?, onClose: (@MainActor () -> Void)? = nil) {
         self.place = place
         self.attach = attach
         self.session = session
         self.workspace = workspace
         self.client = client
         self.log = log
-        strip.closePanel = onClose
+        strip = onClose.map { _ in SidePanelStrip(.browserWindow) }
+        if let onClose { strip?.closePanel = onClose }
         layOut()
         connect()
         tabsObserver = client.addTabsObserver(forSession: session) { [weak self] in self?.tabsChanged() }
+        downloadsObserver = client.addDownloadObserver(forSession: session) { [weak self] tab, download in
+            self?.record(download, of: tab)
+        }
         followScale()
+        Self.all = Self.all.filter { $0.panel != nil } + [Reference(panel: self)]
     }
 
     func start() {
@@ -110,9 +135,49 @@ final class BrowserPanel {
         isStopped = true
         if let tabsObserver { client.removeTabsObserver(tabsObserver, forSession: session) }
         tabsObserver = nil
+        if let downloadsObserver { client.removeDownloadObserver(downloadsObserver, forSession: session) }
+        downloadsObserver = nil
         noticeTask?.cancel()
+        leaveRoot()
         if let tab { release(tab) }
         if WebPageKeys.panel === self { WebPageKeys.panel = nil }
+        Self.all.removeAll { $0.panel === self }
+    }
+
+    func takePage() {
+        guard !isStopped, let tab, tab.panel !== self else { return }
+        take(tab)
+        showPage(of: tab)
+        if let url = tab.currentURL {
+            address.show(url)
+            isBlankPage = BrowserTabAddress.isBlank(url)
+        }
+        draw()
+    }
+
+    private func losePage(of tab: BrowserTab) {
+        guard !isStopped, self.tab === tab else { return }
+        isPageElsewhere = true
+        stopPicking()
+        hold.show(false)
+        pointer.hide()
+        if hasPageKeyboard { client.setPanelKeyboard(false, on: tab) }
+        hasPageKeyboard = false
+        draw()
+    }
+
+    private func followRoot() {
+        leaveRoot()
+        guard !isStopped, let root = view.xamlRoot else { return }
+        let watch = root.changed.addHandler { [weak self] root, _ in
+            if let root { self?.setCovered(!root.isHostVisible) }
+        }
+        rootWatch = (root, watch)
+    }
+
+    private func leaveRoot() {
+        rootWatch?.watch.dispose()
+        rootWatch = nil
     }
 
     private func setCovered(_ covered: Bool) {
@@ -134,7 +199,7 @@ final class BrowserPanel {
                 self.follow()
             }
         }
-        strip.show(items)
+        strip?.show(items)
         if let shown, shown != key { show(shown) }
         draw()
     }
@@ -146,15 +211,11 @@ final class BrowserPanel {
             inTab: TaskSurfaceNavigationProjection.latestBrowserTab(in: workspace.panels))
     }
 
-    private func stripItems() -> [BrowserTabStrip.Item] {
+    private func stripItems() -> [SidePanelStrip.Item] {
+        guard strip != nil else { return [] }
         let shown = shownKey
-        return TaskSurfaceNavigationProjection.browserKeys(in: workspace.panels).map { key in
-            let tab = workspace.browserTabs.tab(key)
-            return BrowserTabStrip.Item(
-                key: key, title: BrowserTabTitle.make(pageTitle: tab?.title ?? "", address: tab?.address),
-                address: tab?.address, favicon: tab?.favicon, isLoading: tab?.isLoading ?? false, isShown: key == shown,
-                isOpen: workspace.isBrowserTabOpen(key), isMuted: tab?.isMuted ?? false,
-                isPlaying: tab?.audio == .playing, isWaiting: tab?.wait != nil)
+        return keys.compactMap {
+            BrowserTabCommands.item(TaskSurfaceNavigationProjection.browserTabID($0), isShown: $0 == shown, in: workspace)
         }
     }
 
@@ -173,7 +234,8 @@ final class BrowserPanel {
         guard page.actualWidth > 0, page.actualHeight > 0 else { return .offscreenDefault }
         let scale = InterfaceScale.shared.value
         return BrowserViewport(width: (page.actualWidth * scale).rounded(.up),
-                               height: (page.actualHeight * scale).rounded(.up), scale: 1)
+                               height: (page.actualHeight * scale).rounded(.up),
+                               scale: DisplayScale.atLeastOne(Double(page.xamlRoot?.rasterizationScale ?? 1)))
     }
 
     private func open() {
@@ -196,13 +258,15 @@ final class BrowserPanel {
     }
 
     private func tabsChanged() {
-        guard !isStopped, let key else { return }
+        guard !isStopped else { return }
+        downloads.endRunning(outside: Set(client.tabs(forSession: session).map(\.id)))
+        guard let key else { return }
         let current = client.tab(key: key, forSession: session)
         if current !== tab {
             if let tab { release(tab) }
             if let current { adopt(current) }
         }
-        strip.show(stripItems())
+        strip?.show(stripItems())
         draw()
     }
 
@@ -211,7 +275,22 @@ final class BrowserPanel {
         clearError()
         findResult = nil
         alwaysAllowsApp = false
+        let takes = tab.panel == nil || isInFront()
+        if takes { take(tab) } else { isPageElsewhere = true }
+        client.attachPanel(to: tab, occluded: isCovered)
+        head.agent.follow(tab)
+        if takes { showPage(of: tab) }
+        let shown = tab.currentURL ?? key.flatMap { workspace.browserTabs.tab($0)?.address } ?? ""
+        address.show(shown)
+        isBlankPage = BrowserTabAddress.isBlank(shown)
+        log.write("browser: showing tab \(tab.id)")
+    }
+
+    private func take(_ tab: BrowserTab) {
+        let former = tab.panel as? BrowserPanel
         tab.panel = self
+        isPageElsewhere = false
+        if let former, former !== self, former.place == place { former.losePage(of: tab) }
         if let failure = tab.openFailure { errorMessage = BrowserPanelText.message(for: failure) }
         tab.eventHandler = { [weak self, weak tab] event in
             guard let self, let tab, self.tab === tab else { return }
@@ -230,18 +309,16 @@ final class BrowserPanel {
             self.point(cue, on: tab)
         }
         hold.show(tab.isAgentHolding)
-        client.attachPanel(to: tab, occluded: isCovered)
-        showPage(of: tab)
-        let shown = tab.currentURL ?? key.flatMap { workspace.browserTabs.tab($0)?.address } ?? ""
-        address.show(shown)
-        isBlankPage = BrowserTabAddress.isBlank(shown)
-        log.write("browser: showing tab \(tab.id)")
     }
 
     private func showPage(of tab: BrowserTab) {
         AppBrowser.shared.host?.show(tab.id, in: stage) { [weak self, weak tab] use in
             guard let self, let tab, self.tab === tab else { return }
             self.used(use, on: tab)
+        }
+        AppBrowser.shared.host?.menu(of: tab.id)?.offers = { [weak self, weak tab] menu in
+            guard let self, let tab, self.tab === tab else { return [] }
+            return self.pageOffers.offers(on: menu, of: tab)
         }
     }
 
@@ -257,14 +334,16 @@ final class BrowserPanel {
             tab.onAgentCue = nil
         }
         client.detachPanel(from: tab, occluded: isCovered)
+        head.agent.follow(nil)
         AppBrowser.shared.host?.park(tab.id, from: stage)
         self.tab = nil
+        isPageElsewhere = false
         fitStage()
         hold.show(false)
         pointer.hide()
         hasPageKeyboard = false
         statusText = nil
-        downloads = []
+        if tab.panel == nil { Self.all.lazy.compactMap(\.panel).first { $0.tab === tab }?.takePage() }
     }
 
     private func used(_ use: WebPage.Use, on tab: BrowserTab) {
@@ -367,14 +446,14 @@ final class BrowserPanel {
         case .loadEnd(_, let url, let status):
             if status > 0 || errorAddress.map({ !BrowserURLPolicy.sameAddress(url, $0) }) ?? false { clearError() }
         case .navigationBlocked(_, let url):
-            showNotice(L10n.format("Blocked %@: only http, https, file, about and data addresses open here.", url))
+            showNotice(WebPageRules.share(of: url) == nil
+                ? L10n.format("Blocked %@: only http, https, file, about and data addresses open here.", url)
+                : L10n.format("Blocked %@: a page can't open another computer's files by itself. Enter the address to open it.", url))
         case .pageCrashed:
             statusText = nil
             clearError()
         case .externalAppHandled, .newDocument:
             alwaysAllowsApp = false
-        case .download(_, let download):
-            record(download)
         case .remoteDownloadStopped(_, let name):
             showNotice(L10n.format("%@ was not downloaded: it started after this tab was used from another device. Download it here to keep it.", name))
         case .findResult(_, let result):
@@ -391,13 +470,14 @@ final class BrowserPanel {
         }
     }
 
-    private func record(_ download: BrowserDownload) {
-        if let index = downloads.firstIndex(where: { $0.id == download.id }) {
-            downloads[index] = download
-        } else {
-            downloads.append(download)
-            if downloads.count > 3 { downloads.removeFirst(downloads.count - 3) }
-        }
+    private func record(_ download: BrowserDownload, of tab: BrowserTab) {
+        guard downloads.note(download, of: tab.id, isShown: showsDownloads(of: tab)), download.state == .completed else { return }
+        AppBrowser.shared.downloadFinished(download)
+    }
+
+    private func showsDownloads(of tab: BrowserTab) -> Bool {
+        guard let shown = self.tab, shown.panel === self else { return false }
+        return shown === tab || shown.openedTabs.contains(tab.id) || tab.openedTabs.contains(shown.id)
     }
 }
 
@@ -431,7 +511,7 @@ extension BrowserPanel {
             guard let tab, tab.openFailure == nil, tab.pendingAddress == nil else { return }
             tab.send(.showDevTools(tab: tab.id, inspect: nil, over: nil))
         case .newTab: newTab(after: nil)
-        case .closeTab: if let key { close([key]) }
+        case .closeTab: if let key { close([TaskSurfaceNavigationProjection.browserTabID(key)]) }
         case .reopenClosedTab: reopenClosedTab()
         case .nextTab: showAdjacentTab(1)
         case .previousTab: showAdjacentTab(-1)
@@ -461,13 +541,13 @@ extension BrowserPanel {
 
     private func newTab(after key: UUID?) {
         guard workspace.openBrowserTab(after: key.map(TaskSurfaceNavigationProjection.browserTabID)) != nil else {
-            return showNotice(L10n.string("Tab limit reached. Close a tab to open a new one."))
+            return refuseTab()
         }
         follow()
     }
 
-    private func close(_ keys: [UUID]) {
-        workspace.closeSidePanelTabs(keys.map(TaskSurfaceNavigationProjection.browserTabID))
+    private func close(_ tabs: [String]) {
+        workspace.closeSidePanelTabs(tabs)
         follow()
     }
 
@@ -482,29 +562,22 @@ extension BrowserPanel {
         }
     }
 
-    private func perform(_ action: BrowserTabStrip.Action, on key: UUID) {
-        let keys = keys
+    private func perform(_ action: SidePanelStrip.Action, on id: String) {
+        let ids = keys.map(TaskSurfaceNavigationProjection.browserTabID)
         switch action {
-        case .show: choose(key)
-        case .close: close([key])
-        case .closeOthers: close(keys.filter { $0 != key })
-        case .closeToTheRight: close(keys.firstIndex(of: key).map { Array(keys[($0 + 1)...]) } ?? [])
-        case .newToTheRight: newTab(after: key)
-        case .reload: workspace.reloadBrowserTab(key)
-        case .duplicate:
-            guard workspace.duplicateBrowserTab(key) != nil else {
-                return showNotice(L10n.string("Tab limit reached. Close a tab to open a new one."))
-            }
-        case .copyAddress:
-            if let address = BrowserTabAddress.copiable(workspace.browserTabAddress(key)) { _ = ConversationStyle.copy(address) }
-        case .openOutside: openOutside(key)
-        case .mute(let isMuted): workspace.setBrowserTabMuted(key, isMuted)
+        case .show: if let key = TaskSurfaceNavigationProjection.browserKey(inTab: id) { choose(key) }
+        case .close: close([id])
+        case .closeOthers: close(ids.filter { $0 != id })
+        case .closeToTheRight: close(ids.firstIndex(of: id).map { Array(ids[($0 + 1)...]) } ?? [])
+        case let .page(action, key):
+            guard BrowserTabCommands.perform(action, on: key, in: workspace) else { return refuseTab() }
+            follow()
+        case .rename, .restart: break
         }
     }
 
-    private func openOutside(_ key: UUID?) {
-        guard let url = BrowserTabAddress.external(key.flatMap(workspace.browserTabAddress)) else { return }
-        WindowsBrowser.openLink(url)
+    func refuseTab() {
+        showNotice(L10n.string("Tab limit reached. Close a tab to open a new one."))
     }
 
     private func navigate(_ action: BrowserNavigationAction) {
@@ -612,11 +685,6 @@ extension BrowserPanel {
 }
 
 extension BrowserPanel {
-    private static func button(_ glyph: String, _ name: String) -> Button {
-        ComposerParts.iconButton(glyph, name: L10n.string(name), size: 12, foreground: WindowsTheme.secondaryText, fill: nil,
-                                 radius: 7)
-    }
-
     private func layOut() {
         for height in [SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto] {
             let row = RowDefinition()
@@ -624,6 +692,7 @@ extension BrowserPanel {
             view.rowDefinitions.append(row)
         }
         placeToolbar()
+        strip?.show(actions: [head.view])
         page.children.append(stage)
         cover.visibility = .collapsed
         page.children.append(cover)
@@ -642,24 +711,32 @@ extension BrowserPanel {
         page.children.append(hold.view)
         page.children.append(bubble)
         page.children.append(dialogCard.view)
-        address.list.margin = Thickness(left: 100, top: 0, right: 10, bottom: 0)
+        address.list.margin = Thickness(left: 110, top: 0, right: 10, bottom: 0)
         page.children.append(address.list)
-        downloadStack.borderBrush = WindowsTheme.separator.brush
-        downloadStack.borderThickness = Thickness(left: 0, top: 1, right: 0, bottom: 0)
-        downloadStack.visibility = .collapsed
-        let rows: [FrameworkElement] = [strip.view, toolbar, findRow.view, barStack, page, downloadStack]
+        barScroller.content = barStack
+        barScroller.horizontalScrollBarVisibility = .disabled
+        barScroller.verticalScrollBarVisibility = .auto
+        let rows: [FrameworkElement] = [strip?.view ?? Border(), toolbar, findRow.view, barScroller, page, downloads.view]
         for (index, element) in rows.enumerated() {
             try? Grid.setRow(element, Int32(index))
             view.children.append(element)
         }
-        page.sizeChanged.addHandler { [weak self] _, _ in self?.fitStage() }
+        page.sizeChanged.addHandler { [weak self] _, _ in
+            self?.fitBars()
+            self?.fitStage()
+        }
         try? AutomationProperties.setName(view, L10n.string("Browser"))
     }
 
+    private func fitBars() {
+        let most = ((barScroller.actualHeight + page.actualHeight) / 2).rounded(.down)
+        if most > 0, barScroller.maxHeight != most { barScroller.maxHeight = most }
+    }
+
     private func placeToolbar() {
-        toolbar.height = 40
+        toolbar.minHeight = 40
         toolbar.columnSpacing = 6
-        toolbar.padding = Thickness(left: 8, top: 0, right: 8, bottom: 0)
+        toolbar.padding = Thickness(left: 10, top: 0, right: 10, bottom: 0)
         toolbar.borderBrush = WindowsTheme.separator.brush
         toolbar.borderThickness = Thickness(left: 0, top: 0, right: 0, bottom: 1)
         SidebarStyle.columns(toolbar, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
@@ -671,49 +748,58 @@ extension BrowserPanel {
         toolbar.children.append(arrows)
         let box = Grid()
         box.children.append(address.field)
-        ComposerParts.styleFlat(zoom, rest: WindowsTheme.selectedFill.brush)
-        zoom.height = 22
+        ComposerParts.styleFlat(zoom, rest: WindowsTheme.canvasShade.brush)
+        zoom.minHeight = 22
         zoom.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
         zoom.margin = Thickness(left: 0, top: 0, right: 4, bottom: 0)
         zoom.horizontalAlignment = .right
         zoom.verticalAlignment = .center
-        zoom.fontSize = 11.5
+        zoom.fontSize = 11
         zoom.visibility = .collapsed
         box.children.append(zoom)
         try? Grid.setColumn(box, 1)
         toolbar.children.append(box)
         let trailing = StackPanel()
         trailing.orientation = .horizontal
+        trailing.spacing = 6
         trailing.verticalAlignment = .center
+        toolbar.sizeChanged.addHandler { [weak self] _, args in self?.head.fit(Double(args?.newSize.width ?? 0)) }
         popups.visibility = .collapsed
         trailing.children.append(popups)
+        submit.allowFocusOnInteraction = false
+        trailing.children.append(submit)
         pickFill.child = pick
-        pickFill.cornerRadius = ComposerParts.corners(7)
+        pickFill.cornerRadius = ComposerParts.corners(BrowserPanelParts.toolSize / 2)
+        pickFill.visibility = attach == nil ? .collapsed : .visible
         trailing.children.append(pickFill)
-        trailing.children.append(profile)
-        trailing.children.append(more)
         try? Grid.setColumn(trailing, 2)
         toolbar.children.append(trailing)
     }
 
     private func connect() {
-        strip.addTab = { [weak self] in self?.newTab(after: nil) }
-        strip.perform = { [weak self] action, key in self?.perform(action, on: key) }
+        strip?.addTab = { [weak self] in self?.newTab(after: nil) }
+        strip?.perform = { [weak self] action, id in self?.perform(action, on: id) }
+        WindowsShortcutPreferences.follow { [weak self] in
+            guard let self else { return false }
+            self.strip?.describeAdd(WindowsShortcut.browserNew.named(L10n.string("New Tab")))
+            return true
+        }
         back.click.addHandler { [weak self] _, _ in self?.navigate(.back) }
         forward.click.addHandler { [weak self] _, _ in self?.navigate(.forward) }
         reload.click.addHandler { [weak self] _, _ in self?.navigate(self?.tab?.isLoading == true ? .stop : .reload) }
         zoom.click.addHandler { [weak self] _, _ in self?.perform(.zoom(.reset)) }
         pick.click.addHandler { [weak self] _, _ in self?.togglePicking() }
-        more.click.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            try? self.menu().showAt(self.more)
-        }
+        head.menu = { [weak self] in self?.menu() ?? MenuFlyout() }
+        head.profileItems = { [weak self] in self?.profileItems() ?? [] }
+        head.openOutside = { [weak self] in self?.openOutside() }
         popups.click.addHandler { [weak self] _, _ in
             guard let self else { return }
             try? self.popupMenu().showAt(self.popups)
         }
         address.open = { [weak self] destination, text in self?.go(to: destination, typed: text) }
         address.leave = { [weak self] in self?.focusPage() }
+        address.onChange = { [weak self] in self?.drawSubmit() }
+        submit.click.addHandler { [weak self] _, _ in self?.address.submit() }
         address.currentAddress = { [weak self] in
             guard let self else { return "" }
             return self.tab?.currentURL ?? self.key.flatMap { self.workspace.browserTabs.tab($0)?.address } ?? ""
@@ -721,23 +807,23 @@ extension BrowserPanel {
         findRow.search = { [weak self] text, matchCase in self?.find(text, matchCase: matchCase) }
         findRow.step = { [weak self] backward in self?.findAgain(backward: backward) }
         findRow.close = { [weak self] in self?.closeFind() }
+        downloads.cancel = { [client] in client.send(.cancelDownload(tab: $1, download: $0)) }
+        downloads.onLeave = { [weak self] in self?.focusPage() }
         hold.takeControl = { [weak self] in
             guard let self, let tab = self.tab, tab.isAgentHolding else { return }
             tab.takeControl()
             self.focusPage()
         }
         dialogCard.answer = { [weak self] accept, text in self?.answerDialog(accept, text) }
-        view.gotFocus.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.hasControlKeyboard = true
-            WebPageKeys.panel = self
-        }
-        view.lostFocus.addHandler { [weak self] _, _ in self?.hasControlKeyboard = false }
-        view.loaded.addHandler { [weak self] _, _ in
-            self?.view.xamlRoot?.changed.addHandler { [weak self] root, _ in
-                if let root { self?.setCovered(!root.isHostVisible) }
+        for part in [view as FrameworkElement] + headerActions {
+            part.gotFocus.addHandler { [weak self] _, _ in
+                guard let self else { return }
+                self.hasControlKeyboard = true
+                WebPageKeys.panel = self
             }
+            part.lostFocus.addHandler { [weak self] _, _ in self?.hasControlKeyboard = false }
         }
+        view.loaded.addHandler { [weak self] _, _ in self?.followRoot() }
     }
 
     private func menu() -> MenuFlyout {
@@ -766,11 +852,32 @@ extension BrowserPanel {
             profileItems().forEach { choices.items.append($0) }
             menu.items.append(choices)
         }
-        let address = key.flatMap(workspace.browserTabAddress)
-        add("Open in External Browser", enabled: BrowserTabAddress.external(address) != nil) { [weak self] in
-            self?.openOutside(self?.key)
+        add("Import from Another Browser…", enabled: isOpen || client.profileSummary?(session).kind != .ephemeral) { [weak self] in
+            self?.startLoginImport()
+        }
+        add("Open in External Browser", enabled: opensOutside) { [weak self] in self?.openOutside() }
+        if let openSettings = AppBrowser.shared.openSettings {
+            menu.items.append(MenuFlyoutSeparator())
+            add("All Browser Settings…") { openSettings(SettingsDestination(.browser)) }
         }
         return menu
+    }
+
+    private var opensOutside: Bool { BrowserTabAddress.external(key.flatMap(workspace.browserTabAddress)) != nil }
+
+    private func openOutside() {
+        BrowserTabCommands.openOutside(key, in: workspace)
+    }
+
+    private func startLoginImport() {
+        let request = client.loginImportRequest(forSession: session, page: tab?.currentURL, suffixes: .bundled)
+        BrowserLoginImportDialog.open(request, into: client.loginImportProfiles(forSession: session), client: client,
+                                      over: view) { [weak self] notice, sites in
+            guard let self else { return }
+            self.showNotice(notice)
+            let host = self.tab?.currentURL.flatMap { URL(string: $0)?.host(percentEncoded: false) }
+            if let host, sites.contains(where: { BrowserLoginImport.covers($0, host) }) { self.navigate(.reload) }
+        }
     }
 
     private func viewportMenu(isOpen: Bool) -> MenuFlyoutSubItem {
@@ -856,31 +963,35 @@ extension BrowserPanel {
 
     private func draw() {
         guard !isStopped else { return }
-        let isLoading = tab?.isLoading ?? false
-        back.isEnabled = tab?.canGoBack ?? false
-        forward.isEnabled = tab?.canGoForward ?? false
-        reload.isEnabled = tab != nil
+        let isLoading = pageHere?.isLoading ?? false
+        BrowserPanelParts.enable(back, tab?.canGoBack ?? false)
+        BrowserPanelParts.enable(forward, tab?.canGoForward ?? false)
+        BrowserPanelParts.enable(reload, tab != nil)
+        drawSubmit()
         drawPick()
         let word = L10n.string(isLoading ? "Stop" : "Reload")
         (reload.content as? FontIcon)?.glyph = isLoading ? "\u{E711}" : "\u{E72C}"
         try? AutomationProperties.setName(reload, word)
         try? ToolTipService.setToolTip(reload, word)
         drawPopups()
-        drawProfile()
+        drawState(isLoading: isLoading)
+        head.show(profile: profile, opensOutside: opensOutside)
         drawZoom()
         drawBars()
         drawCover()
-        findRow.show(findResult)
         let status = drawnCover == nil ? statusText : nil
         bubble.visibility = status == nil ? .collapsed : .visible
         if let status { bubbleText.text = status }
-        drawDownloads()
         drawDialog()
-        if tab?.fileDialog != nil, tab?.fileDialogByAgent == false { chooseFile() }
+        if pageHere?.fileDialog != nil, tab?.fileDialogByAgent == false { chooseFile() }
+    }
+
+    private func drawSubmit() {
+        BrowserPanelParts.enable(submit, !address.isEmpty)
     }
 
     private func drawPick() {
-        pick.isEnabled = tab != nil && tab?.openFailure == nil
+        BrowserPanelParts.enable(pick, tab != nil && tab?.openFailure == nil)
         pickFill.background = picker == nil ? nil : WindowsTheme.selectedFill.brush
         try? ToolTipService.setToolTip(pick, L10n.string(picker == nil ? "Select an element to attach to your message"
             : "Stop selecting (Esc)"))
@@ -937,10 +1048,10 @@ extension BrowserPanel {
                         try? ComposerAttachmentIntake.storePastedImage(png)
                     }.value
                 }
-                attach(comment)
-                log.write("browser: picked \(comment.target) with\(comment.image == nil ? "out" : "") a picture")
+                attach?(comment)
+                log.write("browser: picked \(QAEventLog.masked(comment.target)) with\(comment.image == nil ? "out" : "") a picture")
             } catch {
-                log.write("browser: element not attached: \(error)")
+                log.write("browser: element not attached: \(QAEventLog.masked(error))")
                 self?.showNotice(L10n.string("The element could not be attached."))
                 self?.draw()
             }
@@ -951,21 +1062,20 @@ extension BrowserPanel {
         BrowserTaskProfiles.isTaskless(session) ? nil : AppBrowser.shared.profiles
     }
 
-    private func drawProfile() {
-        guard let profiles, profiles.isPillShown(for: session) else { return profile.child = nil }
-        let choice = profiles.choice(for: session), title = choice.title(in: profiles)
-        guard profile.child == nil || drawnProfile != title else { return }
-        drawnProfile = title
-        let pill = ComposerParts.control(title: title, glyph: BrowserProfileParts.glyph(of: choice), chevron: true,
-                                         name: L10n.format("Browser profile: %@", title))
-        try? ToolTipService.setToolTip(pill, choice.help(in: profiles))
-        pill.click.addHandler { [weak self] sender, _ in
-            guard let self, let button = sender as? Button else { return }
-            let menu = MenuFlyout()
-            self.profileItems().forEach { menu.items.append($0) }
-            try? menu.showAt(button)
-        }
-        profile.child = pill
+    private var profile: BrowserPanelHead.Profile? {
+        guard let profiles, profiles.isPillShown(for: session) else { return nil }
+        let choice = profiles.choice(for: session)
+        return .init(title: choice.title(in: profiles), glyph: BrowserProfileParts.glyph(of: choice), help: choice.help(in: profiles))
+    }
+
+    private func drawState(isLoading: Bool) {
+        let page = pageHere, isAlert = page?.unresponsive != nil || page?.crash != nil || errorMessage != nil
+        let state = BrowserPanelText.state(isUnresponsive: page?.unresponsive != nil, isCrashed: page?.crash != nil,
+                                           hasError: errorMessage != nil, isLoading: isLoading, hasTab: tab != nil)
+        guard state != drawnState else { return }
+        drawnState = state
+        strip?.show(status: state, isAlert: isAlert)
+        onState(state, isAlert)
     }
 
     private func profileItems() -> [MenuFlyoutItemBase] {
@@ -991,14 +1101,16 @@ extension BrowserPanel {
     }
 
     private func drawZoom() {
-        let percent = tab?.zoomPercent ?? 100
-        zoom.visibility = percent == 100 || isBlankPage ? .collapsed : .visible
+        let percent = tab?.zoomPercent ?? 100, isShown = percent != 100 && !isBlankPage
+        zoom.visibility = isShown ? .visible : .collapsed
+        address.leaveRoom(isShown ? 56 : 10)
         zoom.content = "\(percent)%"
         try? AutomationProperties.setName(zoom, L10n.string("Reset zoom") + ", \(percent)%")
         try? ToolTipService.setToolTip(zoom, WindowsShortcut.browserReset.named(L10n.string("Reset zoom")))
     }
 
     private func drawBars() {
+        let tab = pageHere
         let next = Bars(isUnresponsive: tab?.unresponsive != nil, permission: tab?.permissionPrompt,
                         app: tab?.externalAppQuestion, chooser: tab?.fileDialogByAgent == true ? tab?.fileDialog : nil,
                         handoff: tab?.handoff.flatMap { $0.answer == nil ? $0 : nil }, notice: notice)
@@ -1006,7 +1118,7 @@ extension BrowserPanel {
         drawnBars = next
         barStack.children.clear()
         if next.isUnresponsive {
-            barStack.children.append(BrowserPanelParts.bar("\u{E823}", L10n.string("Page Unresponsive"), actions: [
+            barStack.children.append(BrowserPanelParts.bar("\u{E823}", title: L10n.string("Page Unresponsive"), actions: [
                 ConversationStyle.grayButton(L10n.string("Wait")) { [weak self] in
                     if let tab = self?.tab { self?.client.waitForPage(tab) }
                 },
@@ -1016,34 +1128,27 @@ extension BrowserPanel {
             ]))
         }
         if let prompt = next.permission {
-            let answer: @MainActor (BrowserPermissionResult) -> Void = { [weak self] result in
+            barStack.children.append(BrowserPanelParts.permission(BrowserPanelText.question(prompt)) { [weak self] result in
                 self?.tab?.answerPermission(result)
                 self?.draw()
-            }
-            barStack.children.append(BrowserPanelParts.bar("\u{E8D7}", BrowserPanelText.question(prompt), actions: [
-                ConversationStyle.grayButton(L10n.string("Block")) { answer(.block) },
-                ConversationStyle.grayButton(L10n.string("Allow")) { answer(.allow) },
-                BrowserPanelParts.closeButton { answer(.dismiss) }
-            ]))
+            })
         }
         if let question = next.app { barStack.children.append(appBar(question)) }
         if next.chooser != nil {
             barStack.children.append(BrowserPanelParts.bar(
                 "\u{E8A5}", title: L10n.string("The page asks for a file"),
-                L10n.string("The agent's action opened it. The agent can answer it, or you can choose."), actions: [
+                L10n.string("The agent's action opened it. The agent can answer it, or you can choose."), tone: .secondary, actions: [
                     ConversationStyle.grayButton(L10n.string("Cancel")) { [weak self] in self?.answerFileChooser(nil) },
                     ConversationStyle.grayButton(L10n.string("Choose File…")) { [weak self] in self?.chooseFile() }
                 ]))
         }
         if let handoff = next.handoff {
-            barStack.children.append(BrowserPanelParts.bar(
-                "\u{E7C9}", title: L10n.string("The agent handed this tab to you"), handoff.reason, actions: [
-                    ConversationStyle.grayButton(L10n.string("Decline")) { [weak self] in self?.answerHandoff(.declined) },
-                    ConversationStyle.prominentButton(L10n.string("I'm done")) { [weak self] in self?.answerHandoff(.done) }
-                ]))
+            barStack.children.append(BrowserPanelParts.handoff(handoff.reason, decline: { [weak self] in
+                self?.answerHandoff(.declined)
+            }, done: { [weak self] in self?.answerHandoff(.done) }))
         }
         if let notice = next.notice {
-            barStack.children.append(BrowserPanelParts.bar("\u{E946}", notice, actions: [
+            barStack.children.append(BrowserPanelParts.bar("\u{E946}", notice, tone: .secondary, actions: [
                 BrowserPanelParts.closeButton { [weak self] in self?.closeNotice() }
             ]))
         }
@@ -1051,17 +1156,20 @@ extension BrowserPanel {
     }
 
     private func chooseFile() {
-        guard let tab, let dialog = tab.fileDialog, presentedChooser != dialog.id, !isCovered else { return }
-        presentedChooser = dialog.id
+        guard let tab = pageHere, let dialog = tab.fileDialog, !isCovered, Self.presentedChoosers[tab.id] != dialog.id else {
+            return
+        }
+        Self.presentedChoosers[tab.id] = dialog.id
         Task { [weak self] in
+            defer { Self.presentedChoosers[tab.id] = nil }
             guard let self else { return }
-            let title = L10n.string("The page asks for a file"), window = self.windowHandle()
+            let title = L10n.string("The page asks for a file"), window = self.windowHandle(), kinds = dialog.extensions
             let chosen = switch dialog.mode {
             case .openFolder: WindowsFolderPicker.chooseFolder(window: window, title: title).map { [$0] }
-            case .openMultiple: WindowsFolderPicker.chooseItems(window: window, title: title, folders: false)
-            default: WindowsFolderPicker.chooseFile(window: window, title: title).map { [$0] }
+            case .openMultiple:
+                WindowsFolderPicker.chooseItems(window: window, title: title, folders: false, kinds: kinds, offersAll: true)
+            default: WindowsFolderPicker.chooseFile(window: window, title: title, kinds: kinds, offersAll: true).map { [$0] }
             }
-            self.presentedChooser = nil
             guard self.tab?.fileDialog?.id == dialog.id else { return }
             self.answerFileChooser(chosen?.map { $0.path(percentEncoded: false) })
         }
@@ -1096,6 +1204,7 @@ extension BrowserPanel {
     }
 
     private func nextCover() -> Cover? {
+        if isPageElsewhere { return .elsewhere }
         if tab?.unresponsive != nil { return nil }
         if let crash = tab?.crash {
             return .failure(title: L10n.string("This page crashed"),
@@ -1103,15 +1212,13 @@ extension BrowserPanel {
                                                  BrowserTabAddress.short(tab?.currentURL ?? ""), crash.errorCode),
                             action: L10n.string("Reload"))
         }
+        if errorMessage != nil, !AppBrowser.isAvailable { return .noRuntime }
         if let errorMessage {
             return .failure(title: L10n.string("Page unavailable"), message: errorMessage, action: L10n.string("Try again"))
         }
         guard isBlankPage else { return nil }
         let history = client.addressHistory
-        let pages = workspace.browserTabs.suggestedPages(limit: BrowserStartPageView.pageCount).map { page in
-            BrowserStartPageView.Site(address: page.address, title: BrowserTabTitle.make(pageTitle: page.title, address: page.address),
-                                      icon: history?.icon(of: page.address))
-        }
+        let pages = TaskSidePanelTabs.visitedPageTabs(workspace.browserTabs, icons: history, limit: BrowserStartPageView.pageCount)
         let sites = BrowserPageSuggestionPreference.isOn() ? (history?.topSites(limit: BrowserStartPageView.siteCount) ?? []) : []
         return .start(pages: pages, sites: sites.map { page in
             BrowserStartPageView.Site(address: page.url, title: BrowserTabTitle.make(pageTitle: page.title, address: page.url),
@@ -1124,6 +1231,9 @@ extension BrowserPanel {
         guard next != drawnCover else { return }
         drawnCover = next
         switch next {
+        case .elsewhere?:
+            cover.child = BrowserPanelParts.elsewhere { [weak self] in self?.takePage() }
+            log.write("browser cover: page in another window")
         case let .start(pages, sites)?:
             cover.child = BrowserStartPageView.make(pages: pages, sites: sites, BrowserStartPageView.Actions(
                 open: { [weak self] in self?.load($0, typed: false) },
@@ -1139,6 +1249,9 @@ extension BrowserPanel {
         case let .failure(title, message, action)?:
             cover.child = BrowserPanelParts.error(title: title, message: message, action: action) { [weak self] in self?.retry() }
             log.write("browser cover: \(title)")
+        case .noRuntime?:
+            cover.child = BrowserPanelParts.covering(BrowserPanelParts.missingRuntime { [weak self] in self?.retry() })
+            log.write("browser cover: no WebView2 Runtime")
         case nil:
             cover.child = nil
             log.write("browser cover: none")
@@ -1148,29 +1261,8 @@ extension BrowserPanel {
         stage.isHitTestVisible = next == nil
     }
 
-    private func drawDownloads() {
-        guard downloads != drawnDownloads else { return }
-        drawnDownloads = downloads
-        downloadStack.children.clear()
-        for download in downloads {
-            let id = download.id, file = URL(filePath: download.path)
-            downloadStack.children.append(BrowserPanelParts.download(
-                download,
-                cancel: { [weak self] in
-                    guard let tab = self?.tab else { return }
-                    tab.send(.cancelDownload(tab: tab.id, download: id))
-                },
-                reveal: { WindowsFileExplorer.reveal(file) },
-                dismiss: { [weak self] in
-                    self?.downloads.removeAll { $0.id == id }
-                    self?.draw()
-                }))
-        }
-        downloadStack.visibility = downloads.isEmpty ? .collapsed : .visible
-    }
-
     private func drawDialog() {
-        let next = tab?.javaScriptDialog
+        let next = pageHere?.javaScriptDialog
         guard next != drawnDialog else { return }
         drawnDialog = next
         dialogCard.show(next, takesKeyboard: hasPageKeyboard || hasControlKeyboard)

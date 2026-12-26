@@ -20,7 +20,7 @@ final class AppleConnectorsRenderingTests: XCTestCase {
             repository: InMemoryConnectorRepository(records: records), credentials: credentials, http: apple,
             userAgent: nil, sha256: MacOAuthUserAgent.sha256, clientVersion: "9.9")
         environment.appStoreConnect = FakeAppStoreConnect.base
-        environment.es256 = MacES256Signer()
+        environment.es256 = AppStoreConnectSigner()
         environment.macData = macData
         if let bridge {
             environment.xcodeBridge = { FakeStdioServer.path }

@@ -4,72 +4,72 @@ import WinUI
 
 @MainActor
 final class NewTaskHostPicker {
-    let view = ScrollViewer()
+    let view = Button()
     var onPick: (DesktopHostID) -> Void = { _ in }
-    private let row = StackPanel()
+    private let mark = ComposerParts.glyph("", size: 12)
+    private let words = ComposerParts.label("", weight: 400)
+    private var title: NewTaskTitle?
     private var drawn: [MultiHostSidebarProjection.HostChoice] = []
     private var chosen: DesktopHostID?
 
     init() {
-        row.orientation = .horizontal
-        row.spacing = 6
-        row.horizontalAlignment = .center
-        row.padding = Thickness(left: 24, top: 14, right: 24, bottom: 0)
-        view.horizontalScrollBarVisibility = .hidden
-        view.horizontalScrollMode = .enabled
-        view.verticalScrollBarVisibility = .disabled
-        view.verticalScrollMode = .disabled
-        view.horizontalAlignment = .center
+        ComposerParts.styleFlat(view)
+        SidebarStyle.least(24, of: view)
+        view.padding = Thickness(left: 6, top: 0, right: 6, bottom: 0)
+        view.margin = Thickness(left: 0, top: 5, right: 0, bottom: 0)
+        view.visibility = .collapsed
+        let row = Grid()
+        row.columnSpacing = 4
+        SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
+        let chevron = ComposerParts.glyph(ComposerParts.Glyph.chevronDown, size: 9)
+        for (column, part) in ([mark, words, chevron] as [FrameworkElement]).enumerated() {
+            try? Grid.setColumn(part, Int32(column))
+            row.children.append(part)
+        }
         view.content = row
-        try? AutomationProperties.setName(row, L10n.string("Start on"))
+        try? AutomationProperties.setName(view, L10n.string("Computer"))
+    }
+
+    func place(under title: NewTaskTitle?) {
+        guard title !== self.title else { return }
+        self.title?.computer.child = nil
+        title?.computer.child = view
+        self.title = title
     }
 
     func show(_ hosts: [MultiHostSidebarProjection.HostChoice], chosen: DesktopHostID) {
+        view.visibility = hosts.count > 1 ? .visible : .collapsed
         guard hosts != drawn || chosen != self.chosen else { return }
         drawn = hosts
         self.chosen = chosen
-        row.children.clear()
-        let label = SidebarStyle.label(L10n.string("Start on"), size: SidebarStyle.labelFontSize,
-                                       color: WindowsTheme.tertiaryText)
-        label.margin = Thickness(left: 0, top: 0, right: 4, bottom: 0)
-        row.children.append(label)
-        for host in hosts { row.children.append(button(host, isChosen: host.host == chosen)) }
+        let host = hosts.first { $0.host == chosen }
+        let name = host.map(Self.name) ?? L10n.string("This PC")
+        mark.glyph = SidebarHostStyle.glyph(chosen, os: host?.os ?? .unknown)
+        words.text = L10n.format("On %@", name)
+        try? AutomationProperties.setItemStatus(view, name)
+        try? ToolTipService.setToolTip(view, words.text)
+        let menu = MenuFlyout()
+        for host in hosts { menu.items.append(item(host, isChosen: host.host == chosen)) }
+        view.flyout = menu
     }
 
-    private func button(_ host: MultiHostSidebarProjection.HostChoice, isChosen: Bool) -> Button {
-        let button = Button()
-        SidebarStyle.stylePlain(button)
-        button.horizontalAlignment = .center
-        button.height = 28
-        button.padding = Thickness(left: 10, top: 0, right: 12, bottom: 0)
-        button.cornerRadius = CornerRadius(topLeft: 14, topRight: 14, bottomRight: 14, bottomLeft: 14)
-        button.borderThickness = Thickness(left: 1, top: 1, right: 1, bottom: 1)
-        button.borderBrush = (isChosen ? WindowsTheme.strongSeparator : WindowsTheme.separator).brush
-        if isChosen { button.background = WindowsTheme.selectedFill.brush }
-        let line = StackPanel()
-        line.orientation = .horizontal
-        line.spacing = 6
-        let mark = SidebarStyle.glyph(SidebarHostStyle.glyph(host.host, os: host.os), size: 12,
-                                      color: WindowsTheme.secondaryText)
-        mark.verticalAlignment = .center
-        line.children.append(mark)
-        let title = host.host == .local ? L10n.string("This PC") : host.name
-        let name = SidebarStyle.label(title, size: SidebarStyle.titleFontSize, color: WindowsTheme.text,
-                                      semibold: isChosen)
-        name.maxWidth = 160
-        line.children.append(name)
-        var spoken = title
-        if let reason = host.unavailable {
-            let words = SidebarHostStyle.unavailable(reason)
-            line.children.append(SidebarStyle.label("· " + words, size: SidebarStyle.labelFontSize,
-                                                    color: WindowsTheme.tertiaryText))
-            spoken = L10n.format("%@, %@", title, words)
-            button.isEnabled = false
+    func hide() {
+        view.visibility = .collapsed
+    }
+
+    private static func name(_ host: MultiHostSidebarProjection.HostChoice) -> String {
+        host.host == .local ? L10n.string("This PC") : host.name
+    }
+
+    private func item(_ host: MultiHostSidebarProjection.HostChoice, isChosen: Bool) -> RadioMenuFlyoutItem {
+        let item = RadioMenuFlyoutItem(), name = Self.name(host), id = host.host
+        item.text = host.unavailable.map { L10n.format("%@, %@", name, SidebarHostStyle.unavailable($0)) } ?? name
+        item.groupName = "computer"
+        item.isChecked = isChosen
+        item.isEnabled = host.unavailable == nil
+        item.click.addHandler { [weak self] _, _ in
+            Task { @MainActor in self?.onPick(id) }
         }
-        button.content = line
-        try? AutomationProperties.setName(button, spoken)
-        let id = host.host
-        button.click.addHandler { [weak self] _, _ in self?.onPick(id) }
-        return button
+        return item
     }
 }

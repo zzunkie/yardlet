@@ -32,7 +32,7 @@ struct CodexTurnRail: View, Equatable {
     }
 
     static func marks(for turns: [ConversationTurn]) -> [Turn] {
-        turns.map { Turn(id: $0.id, status: status($0.status)) }
+        turns.map { Turn(id: $0.id, status: $0.status.words) }
     }
 
     init(
@@ -162,16 +162,6 @@ struct CodexTurnRail: View, Equatable {
     private static func status(_ status: CodexTurnStatus) -> String {
         switch status {
         case .inProgress: L10n.string("Running")
-        case .completed: L10n.string("Completed")
-        case .interrupted: L10n.string("Interrupted")
-        case .failed: L10n.string("Failed")
-        case .unknown: L10n.string("Unknown")
-        }
-    }
-
-    private static func status(_ status: ConversationTurnStatus) -> String {
-        switch status {
-        case .running: L10n.string("Running")
         case .completed: L10n.string("Completed")
         case .interrupted: L10n.string("Interrupted")
         case .failed: L10n.string("Failed")

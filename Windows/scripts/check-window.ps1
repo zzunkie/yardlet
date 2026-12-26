@@ -98,6 +98,7 @@ Set-TimeZone -Id 'Korea Standard Time'
 
 $eventLog = Join-Path $OutDirectory "$Name-events.log"
 $env:YARDLET_QA_EVENT_LOG = $eventLog
+$env:YARDLET_QA_LOG_CONTENTS = '1'
 $started = Get-Date
 $standardError = Join-Path $OutDirectory "$Name-stderr.txt"
 $process = Start-Process -FilePath $Executable -WorkingDirectory (Split-Path $Executable) -PassThru `
@@ -193,14 +194,29 @@ try {
 $summary.showing = @(Read-Events | Where-Object { $_ -like 'showing: *' }) -join ' / '
 Save-Screen 'selected'
 
+function Find-Composer {
+    [System.Windows.Automation.AutomationElement]::FromHandle($window).FindFirst([System.Windows.Automation.TreeScope]::Descendants,
+        (New-Object System.Windows.Automation.AndCondition(
+            (New-Object System.Windows.Automation.PropertyCondition(
+                [System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)),
+            (New-Object System.Windows.Automation.NotCondition((New-Object System.Windows.Automation.PropertyCondition(
+                [System.Windows.Automation.AutomationElement]::NameProperty, 'Search tasks')))))))
+}
+
 $processId = 0
 $thread = [Desktop]::GetWindowThreadProcessId($window, [ref] $processId)
 $korean = [Desktop]::LoadKeyboardLayout('00000412', 1)
 for ($attempt = 1; $attempt -le 2; $attempt++) {
     if ($attempt -gt 1) { [void][Desktop]::BringForward($window) }
-    $rect = New-Object Desktop+Rect
-    [void][Desktop]::GetWindowRect($window, [ref] $rect)
-    [Desktop]::Click([int](($rect.Left + 260 + $rect.Right) / 2), $rect.Bottom - 50)
+    # The composer's text; its row of buttons stands below it.
+    $box = try { (Find-Composer).Current.BoundingRectangle } catch { $null }
+    if ($box -and $box.Width -gt 0 -and $box.Height -gt 0) {
+        [Desktop]::Click([int]($box.Left + $box.Width / 2), [int]($box.Top + $box.Height / 2))
+    } else {
+        $rect = New-Object Desktop+Rect
+        [void][Desktop]::GetWindowRect($window, [ref] $rect)
+        [Desktop]::Click([int](($rect.Left + 260 + $rect.Right) / 2), $rect.Bottom - 50)
+    }
     Start-Sleep -Milliseconds 500
     [void][Desktop]::PostMessage($window, 0x0050, [IntPtr]::Zero, $korean)
     Start-Sleep -Seconds 1
@@ -228,10 +244,7 @@ $summary.korean = if ($sent -contains $expected) { 'sent as typed' } elseif ($se
 try {
     $automation = [System.Windows.Automation.AutomationElement]::FromHandle($window)
     $type = [System.Windows.Automation.AutomationElement]::ControlTypeProperty
-    $edit = $automation.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.AndCondition(
-        (New-Object System.Windows.Automation.PropertyCondition($type, [System.Windows.Automation.ControlType]::Edit)),
-        (New-Object System.Windows.Automation.NotCondition((New-Object System.Windows.Automation.PropertyCondition(
-            [System.Windows.Automation.AutomationElement]::NameProperty, 'Search tasks')))))))
+    $edit = Find-Composer
     $send = $automation.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.AndCondition(
         (New-Object System.Windows.Automation.PropertyCondition($type, [System.Windows.Automation.ControlType]::Button)),
         (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, 'Send')))))
@@ -255,6 +268,12 @@ function Find-Exact($root, [string] $text, $type) {
     $root.FindFirst([System.Windows.Automation.TreeScope]::Descendants, (New-Object System.Windows.Automation.AndCondition(
         (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, $text)),
         (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $type)))))
+}
+
+function Find-Starting([string] $text, $type) {
+    @($automation.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, $type)))) |
+        Where-Object { try { $_.Current.Name.StartsWith($text) } catch { $false } } | Select-Object -First 1
 }
 
 function Select-Exact($root, [string] $text) {
@@ -310,25 +329,33 @@ try {
     Start-Sleep -Milliseconds 800
     Save-Screen 'archived'
     if ($archivedTitle) {
-        $row = $null
-        [void](Wait-For {
-            $script:row = @($automation.FindAll([System.Windows.Automation.TreeScope]::Descendants,
-                (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-                    [System.Windows.Automation.ControlType]::ListItem))) |
-                Where-Object { $_.Current.Name.StartsWith("$archivedTitle, ") }) | Select-Object -Last 1
-            [bool]$script:row } 10)
-        if (-not $row) { throw "no archived row for $archivedTitle" }
-        $row.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select()
-        if (-not (Wait-For { Seen "archived task shown: $archivedTitle" } 10)) { throw 'the archived task was not shown' }
+        $opened = Wait-For { $row = Find-Starting "$archivedTitle, " $button
+            if ($row) { $row.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $true } } 10
+        if (-not $opened) { throw "no archived row for $archivedTitle" }
+        if (-not (Wait-For { Seen 'archived task shown' } 10)) { throw 'the archived task was not shown' }
+        if (-not (Wait-For { try { (Find-Starting "$archivedTitle, " $button).Current.ItemStatus -eq 'Selected' } catch { $false } } 10)) {
+            throw 'another archived task was shown'
+        }
         Start-Sleep -Seconds 2
         Save-Screen 'archived-preview'
-        if (-not (Wait-For { Invoke-Exact $automation "Unarchive $archivedTitle" $button } 10)) { throw 'no Unarchive button' }
-        if (-not (Wait-For { Seen "unarchived: $archivedTitle" } 20)) { throw 'the task was not unarchived' }
+        # The row in the list has a button of the same name; the one below the conversation, further right, also opens the task.
+        $restored = Wait-For { $found = @($automation.FindAll([System.Windows.Automation.TreeScope]::Descendants,
+                (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::NameProperty, "Unarchive $archivedTitle")))) |
+                Sort-Object { $_.Current.BoundingRectangle.Left } | Select-Object -Last 1
+            if ($found) { $found.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke(); $true } } 10
+        if (-not $restored) { throw 'no Unarchive button' }
+        if (-not (Wait-For { Seen 'unarchived' } 20)) { throw 'the task was not unarchived' }
+        if (-not (Wait-For { Find-Starting "$archivedTitle, " ([System.Windows.Automation.ControlType]::ListItem) } 10)) { throw 'the unarchived task is not in the sidebar' }
         $summary.archiveRoundTrip = 'restored'
         Start-Sleep -Seconds 1
         Save-Screen 'unarchived'
     }
 
+    # Archived tasks stand in the sidebar's place, its foot with Settings included.
+    if (Find-Exact $automation 'Back to tasks' $button) {
+        [void](Wait-For { Invoke-Exact $automation 'Back to tasks' $button } 5)
+        $summary.backToTasks = [bool](Wait-For { -not (Find-Exact $automation 'Back to tasks' $button) } 5)
+    }
     if (-not (Wait-For { Invoke-Exact $automation 'Settings' $button } 10)) { throw 'no Settings item' }
     if (-not (Wait-For { Seen 'showing settings' } 10)) { throw 'settings not shown' }
     foreach ($section in @(@('General', 'general'), @('Appearance', 'appearance'), @('Harness Accounts', 'accounts'), @('Remote', 'remote'))) {
@@ -338,12 +365,11 @@ try {
         Save-Screen "settings-$($section[1])"
         $sections += $section[1]
         if ($section[1] -eq 'appearance') {
-            if ((Wait-For { Invoke-Exact $automation 'Theme' $button } 10) -and (Wait-For { Invoke-Exact $automation 'Dark' $menuItem } 10) -and
-                (Wait-For { Seen 'theme preference: dark' } 10)) {
+            if ((Wait-For { Invoke-Exact $automation 'Dark' $button } 10) -and (Wait-For { Seen 'theme preference: dark' } 10)) {
                 Start-Sleep -Milliseconds 1200
                 Save-Screen 'settings-appearance-dark'
                 $summary.darkTheme = if (Seen 'theme: dark') { 'dark' } else { 'not applied' }
-                [void]((Wait-For { Invoke-Exact $automation 'Theme' $button } 10) -and (Wait-For { Invoke-Exact $automation 'System' $menuItem } 10))
+                [void](Wait-For { Invoke-Exact $automation 'System' $button } 10)
                 [void](Wait-For { Seen 'theme preference: system' } 10)
                 Start-Sleep -Milliseconds 800
             } else {

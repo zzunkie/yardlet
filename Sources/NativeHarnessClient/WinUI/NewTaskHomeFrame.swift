@@ -18,10 +18,17 @@ final class NewTaskHomeFrame {
     private let pullRequests: TaskPullRequestMonitor?
     private let log: QAEventLog
     private let page = Grid()
+    private let mainArea = Grid()
+    private let mainRow = RowDefinition()
+    private let finishedRow = RowDefinition()
     private let mainScroll = ScrollViewer()
+    private let finishedScroll = ScrollViewer()
     private let sideScroll = ScrollViewer()
+    private lazy var finishedArea = Self.fading(finishedScroll)
+    private lazy var sideArea = Self.fading(sideScroll)
     private let listed = Grid()
     private let sideColumn = ColumnDefinition()
+    private let dayColumn = ColumnDefinition()
     private var size = Size()
     private var form = Form.projects(columns: 1, hasHeader: false)
 
@@ -29,13 +36,19 @@ final class NewTaskHomeFrame {
         var columns = 1
         var rowLimit = 3
         var desk = DeskLayout.one
+        var deskWithCalendar = DeskLayout.one
     }
 
     enum Form: Equatable {
         case projects(columns: Int, hasHeader: Bool)
         case desk(DeskReading.Placement)
 
-        var isTwo: Bool { self == .desk(.two) }
+        var isWide: Bool {
+            if case let .desk(placement) = self { return placement.hasSide }
+            return false
+        }
+
+        var isZones: Bool { self == .desk(.zones) }
     }
 
     struct Reading {
@@ -66,11 +79,12 @@ final class NewTaskHomeFrame {
         }
         let mainColumn = ColumnDefinition()
         mainColumn.width = SidebarStyle.star
-        page.columnDefinitions.append(mainColumn)
-        page.columnDefinitions.append(sideColumn)
+        for column in [mainColumn, sideColumn, dayColumn] { page.columnDefinitions.append(column) }
+        ListKeys.moveToNearest(in: page)
+        bottom.xyFocusKeyboardNavigation = .disabled
         view.children.append(page)
 
-        try? Grid.setColumnSpan(header.view, 2)
+        try? Grid.setColumnSpan(header.view, 3)
         page.children.append(header.view)
         header.onChoose = { [weak self] chosen in self?.choose(chosen) }
 
@@ -81,8 +95,18 @@ final class NewTaskHomeFrame {
         listed.children.append(desk.main)
         mainScroll.content = listed
         mainScroll.sizeChanged.addHandler { [weak self] _, _ in self?.fitListed() }
-        try? Grid.setRow(mainScroll, 1)
-        page.children.append(mainScroll)
+        mainArea.rowDefinitions.append(mainRow)
+        mainArea.rowDefinitions.append(finishedRow)
+        mainArea.children.append(Self.fading(mainScroll))
+        desk.finished.margin = Thickness(left: 0, top: 8, right: 0, bottom: 16)
+        finishedScroll.content = desk.finished
+        try? Grid.setRow(finishedArea, 1)
+        mainArea.children.append(finishedArea)
+        for part in [mainArea, desk.main, desk.finished] as [FrameworkElement] {
+            part.sizeChanged.addHandler { [weak self] _, _ in self?.fitFinished() }
+        }
+        try? Grid.setRow(mainArea, 1)
+        page.children.append(mainArea)
 
         bottom.horizontalAlignment = .stretch
         bottom.children.append(notices.view)
@@ -92,10 +116,12 @@ final class NewTaskHomeFrame {
 
         desk.side.margin = Thickness(left: 0, top: 0, right: 0, bottom: 16)
         sideScroll.content = desk.side
-        try? Grid.setRow(sideScroll, 1)
-        try? Grid.setRowSpan(sideScroll, 2)
-        try? Grid.setColumn(sideScroll, 1)
-        page.children.append(sideScroll)
+        try? Grid.setRow(sideArea, 1)
+        try? Grid.setColumn(sideArea, 1)
+        page.children.append(sideArea)
+        try? Grid.setRow(desk.day, 1)
+        try? Grid.setColumn(desk.day, 2)
+        page.children.append(desk.day)
 
         lists.onAction = { [weak self] action in self?.onAction(action) }
         lists.onRedraw = { [weak self] in self?.onRedraw() }
@@ -136,7 +162,8 @@ final class NewTaskHomeFrame {
         let width = CGFloat(view.actualWidth)
         let now = Size(columns: NewTaskHomeLayout.columns(width: width),
                        rowLimit: NewTaskHomeListsProjection.rowLimit(windowHeight: CGFloat(height)),
-                       desk: DeskLayout.choose(width: width, calendarOn: false))
+                       desk: DeskLayout.choose(width: width, calendarOn: false),
+                       deskWithCalendar: DeskLayout.choose(width: width, calendarOn: true))
         guard now != size else { return false }
         size = now
         return true
@@ -147,17 +174,20 @@ final class NewTaskHomeFrame {
         var git = NewTaskFolderGitState.none
         var projectID: UUID?
         var startsChat = false
+        var isInRepository = false
+        var startsInNewWorktree = false
     }
 
     func read(_ activity: NewTaskHomeActivity, hasProjects: Bool, place: Place, replyTaskID: UUID?,
-              conditions: [NewTaskHomeNotice] = []) -> Reading {
+              conditions: [NewTaskHomeNotice] = [], mail: [MailThreadSummary] = [], calendar: DeskCalendar? = nil) -> Reading {
         let isFirstRun = !hasProjects && activity.sessions.isEmpty
         let showsDesk = !isFirstRun && chosen == .now
         var reading = Reading(openUsage: activity.onOpenUsage)
         reading.notices.notices = activity.notices(besides: conditions, showsUsage: activity.usage == nil || showsDesk)
         if replyTaskID == nil { reading.notices.folderRows = folderRows(activity, place) }
         if showsDesk {
-            let read = desk.read(activity, folder: place.folder, layout: size.desk, replyTaskID: replyTaskID)
+            let read = desk.read(activity, folder: place.folder, layout: calendar == nil ? size.desk : size.deskWithCalendar,
+                                 replyTaskID: replyTaskID, mail: mail, calendar: calendar)
             reading.desk = read
             reading.header = .init(date: activity.now, summary: read.summary, chosen: .now)
             return reading
@@ -174,7 +204,8 @@ final class NewTaskHomeFrame {
     private func folderRows(_ activity: NewTaskHomeActivity, _ place: Place) -> [NewTaskFolderRow] {
         let pullRequests = pullRequests
         return NewTaskHomeListsProjection.folderRows(
-            folder: place.folder, startsChat: place.startsChat, isInRepository: false, startsInNewWorktree: false,
+            folder: place.folder, startsChat: place.startsChat,
+            isInRepository: place.isInRepository, startsInNewWorktree: place.startsInNewWorktree,
             git: place.git, sessions: activity.sessions, details: activity.details, shellBusy: activity.shellBusy,
             pullRequest: activity.pullRequest ?? { pullRequests?.pullRequest(for: $0) })
             .filter(\.isOfferedOnHome).prefix(NewTaskHomeListsLayout.folderLines).map { $0 }
@@ -196,6 +227,10 @@ final class NewTaskHomeFrame {
         }
     }
 
+    private static func fading(_ scroller: ScrollViewer) -> Grid {
+        EdgeFade.area(scroller, [.bottom], length: 22)
+    }
+
     private func place(_ form: Form) {
         guard form != self.form else { return }
         let changesView = form.isDesk != self.form.isDesk
@@ -207,16 +242,23 @@ final class NewTaskHomeFrame {
     private func place() {
         let composer = Double(NewTaskHomeLayout.composerWidth), grid = Double(NewTaskHomeLayout.gridWidth)
         let inset = Double(NewTaskHomeLayout.inset), margin = 30.0
-        let isTwo = form.isTwo, isDesk = form.isDesk
+        let isWide = form.isWide, isZones = form.isZones, isDesk = form.isDesk
         projects.visibility = isDesk ? .collapsed : .visible
         desk.main.visibility = isDesk ? .visible : .collapsed
-        sideScroll.visibility = isTwo ? .visible : .collapsed
+        sideArea.visibility = isWide ? .visible : .collapsed
+        desk.day.visibility = isZones ? .visible : .collapsed
 
-        let pageWidth = grid + 2 * margin
-        page.maxWidth = isTwo ? pageWidth : .infinity
-        page.padding = Thickness(left: isTwo ? margin : 0, top: 0, right: isTwo ? margin : 0, bottom: 0)
-        page.columnSpacing = isTwo ? 36 : 0
-        sideColumn.width = SidebarStyle.pixels(isTwo ? max(300, (min(view.actualWidth, pageWidth) * 0.27).rounded()) : 0)
+        let pageWidth = grid + 2 * margin, room = min(view.actualWidth, pageWidth)
+        page.maxWidth = isWide ? pageWidth : .infinity
+        page.padding = Thickness(left: isWide ? margin : 0, top: 0, right: isWide ? margin : 0, bottom: 0)
+        let gap: Double = isZones ? 28 : 36
+        let side = isZones ? max(280, (room * 0.26).rounded()) : max(300, (room * 0.27).rounded())
+        sideColumn.width = SidebarStyle.pixels(isWide ? side + gap : 0)
+        dayColumn.width = SidebarStyle.pixels(isZones ? max(280, (room * 0.24).rounded()) + gap : 0)
+        sideArea.margin = Thickness(left: gap, top: 0, right: 0, bottom: 0)
+        desk.day.margin = sideArea.margin
+        try? Grid.setRowSpan(sideArea, isZones ? 1 : 2)
+        try? Grid.setColumnSpan(bottom, isZones ? 3 : 1)
 
         var top = 14.0, below = 10.0
         if form == .desk(.quiet) {
@@ -224,22 +266,40 @@ final class NewTaskHomeFrame {
             below = 16
         }
         let isNarrow = isDesk || view.actualWidth < Double(DeskLayout.twoColumnWidth)
-        let side = isTwo ? 0 : isNarrow ? inset : margin
-        header.view.maxWidth = isTwo ? .infinity : isNarrow ? composer + 2 * inset : pageWidth
+        let edge = isWide ? 0 : isNarrow ? inset : margin
+        header.view.maxWidth = isWide ? .infinity : isNarrow ? composer + 2 * inset : pageWidth
         header.view.margin = Thickness(left: 0, top: top, right: 0, bottom: below)
-        header.view.padding = Thickness(left: side + 10, top: 0, right: side + 10, bottom: 0)
+        header.view.padding = Thickness(left: edge + 10, top: 0, right: edge + 10, bottom: 0)
 
-        bottom.maxWidth = isTwo ? composer : composer + 2 * inset
-        bottom.padding = Thickness(left: isTwo ? 0 : inset, top: isDesk ? 12 : 14, right: isTwo ? 0 : inset, bottom: 20)
+        bottom.maxWidth = isWide ? composer : composer + 2 * inset
+        bottom.padding = Thickness(left: isWide ? 0 : inset, top: isDesk ? 12 : 14, right: isWide ? 0 : inset, bottom: 20)
         switch form {
         case let .projects(columns, hasHeader):
             listed.maxWidth = columns > 1 ? grid : composer
-            listed.margin = Thickness(left: inset, top: hasHeader ? 4 : 28, right: inset, bottom: 16)
+            listed.margin = Thickness(left: inset, top: hasHeader ? 4 : 28, right: inset, bottom: 24)
         case .desk:
-            listed.maxWidth = isTwo ? .infinity : composer
-            listed.margin = Thickness(left: isTwo ? 0 : inset, top: 0, right: isTwo ? 0 : inset, bottom: 12)
+            listed.maxWidth = isWide ? .infinity : composer
+            listed.margin = Thickness(left: isWide ? 0 : inset, top: 0, right: isWide ? 0 : inset, bottom: isZones ? 16 : 12)
         }
         fitListed()
+        fitFinished()
+    }
+
+    private func fitFinished() {
+        let done = desk.finished.actualHeight, room = mainArea.actualHeight
+        guard form.isZones, done > 0, room > 0 else {
+            finishedArea.visibility = form.isZones ? .visible : .collapsed
+            mainRow.height = SidebarStyle.star
+            finishedRow.height = SidebarStyle.auto
+            return
+        }
+        finishedArea.visibility = .visible
+        let waiting = desk.main.actualHeight + listed.margin.bottom
+        let below = min(done + desk.finished.margin.top + desk.finished.margin.bottom, max(room - waiting, room / 2))
+        let height = min(waiting, room - below)
+        guard mainRow.height.gridUnitType != .pixel || abs(mainRow.height.value - height) > 0.5 else { return }
+        mainRow.height = SidebarStyle.pixels(height)
+        finishedRow.height = SidebarStyle.star
     }
 
     private func fitListed() {
@@ -247,7 +307,7 @@ final class NewTaskHomeFrame {
     }
 
     var composerWidth: Double {
-        form.isTwo ? bottom.actualWidth + 2 * Double(NewTaskHomeLayout.inset) : view.actualWidth
+        form.isWide ? bottom.actualWidth + 2 * Double(NewTaskHomeLayout.inset) : view.actualWidth
     }
 }
 
@@ -265,7 +325,8 @@ final class NewTaskHomeHeader {
 
     private let date = ComposerParts.label("", size: 18, color: WindowsTheme.text, weight: 600)
     private let summary = ComposerParts.label("", size: 13, weight: 400)
-    private let choices = StackPanel()
+    private let choices = Border()
+    private var choice: NewTaskHomeView?
     private var titles: [(words: String, width: Double)] = []
     private var choicesWidth: Double = 0
     private var shown: Shown?
@@ -286,51 +347,37 @@ final class NewTaskHomeHeader {
         summary.margin = Thickness(left: 0, top: 3, right: 0, bottom: 0)
         try? Grid.setColumn(summary, 1)
         view.children.append(summary)
-        choices.orientation = .horizontal
-        choices.spacing = 2
-        let frame = Border()
-        frame.background = WindowsTheme.subtleFill.brush
-        frame.cornerRadius = ComposerParts.corners(8)
-        frame.padding = Thickness(left: 2, top: 2, right: 2, bottom: 2)
-        frame.verticalAlignment = .center
-        frame.child = choices
-        try? AutomationProperties.setName(choices, L10n.string("Home view"))
-        try? Grid.setColumn(frame, 2)
-        view.children.append(frame)
+        choices.verticalAlignment = .center
+        try? Grid.setColumn(choices, 2)
+        view.children.append(choices)
         view.sizeChanged.addHandler { [weak self] _, _ in self?.fit() }
     }
 
     func show(_ reading: Shown?) {
         guard reading != shown else { return }
-        let old = shown
         shown = reading
         view.visibility = reading == nil ? .collapsed : .visible
         guard let reading else { return }
         summary.text = reading.summary ?? ""
-        if reading.chosen != old?.chosen { showChoices(reading.chosen) }
+        if reading.chosen != choice { showChoices(reading.chosen) }
         let words = DeskDay.titles.map(reading.date.formatted)
         if words != titles.map(\.words) {
-            titles = words.map { ($0, Self.width(ComposerParts.label($0, size: 18, weight: 600))) }
+            titles = words.map { ($0, HomeRows.width(ComposerParts.label($0, size: 18, weight: 600))) }
         }
         fit()
     }
 
     private func showChoices(_ chosen: NewTaskHomeView) {
-        var focused = FocusState.unfocused
-        for index in 0..<choices.children.size {
-            if let button = choices.children.getAt(index) as? Button, button.focusState != .unfocused {
-                focused = button.focusState
-            }
+        choice = chosen
+        let options = NewTaskHomeView.allCases.map { (value: $0.rawValue, title: L10n.string($0 == .now ? "Now" : "Projects")) }
+        let segments = ChoiceSegments.make(named: L10n.string("Home view"), options: options, selected: chosen.rawValue) {
+            [weak self] value in
+            guard let self, let chosen = NewTaskHomeView(rawValue: value) else { return }
+            self.choice = chosen
+            self.onChoose(chosen)
         }
-        choices.children.clear()
-        for choice in NewTaskHomeView.allCases {
-            let title = choice == .now ? L10n.string("Now") : L10n.string("Projects")
-            let button = SidePanelParts.segment(title, isOn: choice == chosen) { [weak self] in self?.onChoose(choice) }
-            try? AutomationProperties.setItemStatus(button, choice == chosen ? L10n.string("Selected") : "")
-            choices.children.append(button)
-            if choice == chosen, focused != .unfocused { _ = try? button.focus(focused) }
-        }
-        choicesWidth = Self.width(choices) + 4
+        choices.child = segments
+        choicesWidth = HomeRows.width(segments)
     }
 
     private func fit() {
@@ -338,10 +385,5 @@ final class NewTaskHomeHeader {
         let room = view.actualWidth - view.padding.left - view.padding.right - choicesWidth - 2 * view.columnSpacing
         let words = (titles.first { $0.width <= room } ?? last).words
         if date.text != words { date.text = words }
-    }
-
-    private static func width(_ element: UIElement) -> Double {
-        try? element.measure(.init(width: .infinity, height: .infinity))
-        return Double(element.desiredSize.width)
     }
 }

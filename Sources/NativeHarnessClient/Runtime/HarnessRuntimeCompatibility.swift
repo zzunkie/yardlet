@@ -67,7 +67,7 @@ extension HarnessRuntimeCompatibility {
 enum HarnessRuntimeVersionProbe {
     static func output(executableURL: URL, inheritsAppEnvironment: Bool = false) throws -> String {
         let process = Process()
-        let pipe = Pipe()
+        let pipe = Pipe.childOutput()
         process.executableURL = executableURL
         process.arguments = ["--version"]
         if !inheritsAppEnvironment {
@@ -76,15 +76,16 @@ enum HarnessRuntimeVersionProbe {
         process.standardOutput = pipe
         process.standardError = pipe
         let exit = try ProcessExit(running: process, asAgent: true)
-        let output = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        let data = PipeOutput(reading: pipe.fileHandleForReading, until: exit).wholeBlockingThread()
+        let output = String(decoding: data, as: UTF8.self)
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard exit.waitBlockingThread(timeout: .seconds(10)) else {
             NativeProcessTree.terminate(process: process)
             throw HarnessAdapterError.processExited(code: -1, message: output)
         }
-        guard process.terminationStatus == 0 else {
+        guard exit.status == 0 else {
             throw HarnessAdapterError.processExited(
-                code: process.terminationStatus,
+                code: exit.status,
                 message: output
             )
         }

@@ -1,7 +1,7 @@
 import Foundation
 
 enum ConversationActivityProjection {
-    static let claudeShellTools: Set<String> = ["Bash"]
+    static let claudeShellTools: Set<String> = ["Bash", "PowerShell"]
 
     static func kind(
         _ activity: HarnessActivity,
@@ -78,7 +78,8 @@ enum ConversationActivityProjection {
             description: isShellCall
                 ? ClaudeToolArguments(tool: activity.kind, input: activity.input, lead: activity.detail)["description"]
                 : activity.title,
-            task: activity.subtask.map { ConversationCommandTask(activityID: activity.id, reference: $0) }
+            task: activity.subtask.map { ConversationCommandTask(activityID: activity.id, reference: $0) },
+            shell: activity.kind == "PowerShell" ? .powerShell : .bash
         )
     }
 

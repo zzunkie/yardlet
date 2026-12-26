@@ -187,10 +187,16 @@ final class BrowserMainThreadEvents: @unchecked Sendable {
     private let lock = NSLock()
     private var pending: [BrowserHostEvent] = []
     private var isScheduled = false
+    private let decoding = DispatchQueue(label: "yardlet.browser-host.devtools-decoding", qos: .userInitiated)
     private let deliver: @MainActor ([BrowserHostEvent]) -> Void
 
     init(deliver: @escaping @MainActor ([BrowserHostEvent]) -> Void) {
         self.deliver = deliver
+    }
+
+    func decodeAndEnqueue(_ events: [BrowserHostEvent]) {
+        guard !events.isEmpty else { return }
+        decoding.async { self.enqueue(events.map(\.withDecodedDevToolsMessage)) }
     }
 
     func enqueue(_ events: [BrowserHostEvent]) {

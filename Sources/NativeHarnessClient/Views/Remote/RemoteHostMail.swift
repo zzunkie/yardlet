@@ -21,7 +21,7 @@ extension RemoteHostView {
                     let mailbox = model.mailbox
                     guard let account = shell.mailWindow.mailbox.accountID.flatMap(mailbox.account)
                         ?? mailbox.accounts.first else { return }
-                    shell.mailWindow.write(.new, account: account)
+                    shell.mailWindow.write(.new, account: account, center: mailbox)
                 },
                 onRefresh: { Task { await model.mailbox.refresh() } }
             )
@@ -46,7 +46,7 @@ extension RemoteHostView {
         return MailActions(
             compose: { thread, message, kind in
                 guard let account = mailbox.account(thread.summary.id.accountID) else { return }
-                window.write(kind, account: account, message: message, in: thread)
+                window.write(kind, account: account, message: message, in: thread, center: mailbox)
             },
             editDraft: { thread, message in window.edit(message, in: thread, center: mailbox) },
             sendDraft: { thread, message in window.sendDraft(message, in: thread, center: mailbox) },

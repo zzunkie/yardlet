@@ -55,6 +55,11 @@ extension AppModel {
                 Task { await removeMailNotifications(accounts: removed) }
             }
         }
+        defer {
+            if !connectorCenter.cannotReadSavedSettings {
+                mailbox.writing.forgetAccounts(except: Set(connectorCenter.connectors.flatMap { [$0.id, $0.credentialID] }))
+            }
+        }
         guard isOn else { return }
         defer { mailbox.startWatching() }
         guard firstSnapshot || entries.map(\.0) != mailbox.accounts else { return }

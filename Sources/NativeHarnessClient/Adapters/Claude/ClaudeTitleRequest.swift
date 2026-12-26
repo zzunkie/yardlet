@@ -18,8 +18,8 @@ enum ClaudeTitleRequest {
 
             let process = Process()
             let input = Pipe.childInput()
-            let output = Pipe()
-            let errors = Pipe()
+            let output = Pipe.childOutput()
+            let errors = Pipe.childOutput()
             process.executableURL = executableURL
             process.arguments = arguments(model: model)
             process.currentDirectoryURL = folder
@@ -33,8 +33,8 @@ enum ClaudeTitleRequest {
 
             let timeoutTask = Task {
                 try? await Task.sleep(for: timeout)
-                guard process.isRunning else { return false }
-                if !(await exit.wait(timeout: exitGrace)), process.isRunning {
+                guard !exit.hasEnded else { return false }
+                if !(await exit.wait(timeout: exitGrace)) {
                     NativeProcessTree.terminate(process: process)
                 }
                 return true
@@ -42,8 +42,8 @@ enum ClaudeTitleRequest {
             return try await withTaskCancellationHandler {
                 try? input.fileHandleForWriting.write(contentsOf: Data(prompt.utf8))
                 try? input.fileHandleForWriting.close()
-                let stderr = Task.detached { errors.fileHandleForReading.readDataToEndOfFile() }
-                let stdout = output.fileHandleForReading.readDataToEndOfFile()
+                let standardError = PipeOutput(reading: errors.fileHandleForReading, until: exit)
+                let stdout = await PipeOutput(reading: output.fileHandleForReading, until: exit).whole()
                 let ended = await exit.wait(timeout: timeout)
                 timeoutTask.cancel()
                 let timedOut = await timeoutTask.value
@@ -52,8 +52,8 @@ enum ClaudeTitleRequest {
                     throw HarnessAdapterError.capabilityUnavailable(
                         L10n.format("%@ did not answer in time.", HarnessKind.claudeCode.displayName))
                 }
-                return try title(fromOutput: stdout, exitCode: process.terminationStatus,
-                                 errorOutput: await stderr.value)
+                return try title(fromOutput: stdout, exitCode: exit.status,
+                                 errorOutput: await standardError.whole())
             } onCancel: {
                 timeoutTask.cancel()
             }

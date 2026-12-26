@@ -8,12 +8,20 @@ extension RemoteHostModel {
         showsSettings = true
         hostSummaryRead?.cancel()
         hostSummaryRead = nil
-        Task { await readHostSettings(watching: true) }
+        Task { await readHostSettings() }
     }
 
     func closeSettings() {
         instructionsSaveTask?.cancel()
         instructionsSaveTask = nil
+        if let changedHostInstructions {
+            self.changedHostInstructions = nil
+            unsavedInstructions = nil
+            hostSettings?.instructions?.text = changedHostInstructions
+            if commandError == changedInstructionsNotice { commandError = nil }
+        } else if let unsavedInstructions, isConnected, !checksHostInstructions {
+            Task { await saveHostInstructions(unsavedInstructions) }
+        }
         showsSettings = false
         requestedSettingsSection = nil
         if offersHostSettings, isConnected, hostSummaryFollowers == 0 {
@@ -30,7 +38,7 @@ extension RemoteHostModel {
         hostSummaryFollowTask = Task { [weak self] in
             await self?.loadHostAccounts()
             guard let self, !Task.isCancelled, hostSummaryFollowers > 0 else { return }
-            await readHostSettings(watching: true)
+            await readHostSettings()
         }
     }
 
@@ -58,7 +66,7 @@ extension RemoteHostModel {
             try? await Task.sleep(for: Self.hostSummaryReadDelay)
             guard let self, !Task.isCancelled, hostSummaryFollowers > 0 else { return }
             hostSummaryRead = nil
-            await readHostSettings(watching: true)
+            await readHostSettings()
         }
     }
 
@@ -70,12 +78,22 @@ extension RemoteHostModel {
         hostUsageOverview?.days.last.map { TokenUsageFormat.today($0.amount) }
     }
 
+    var hostUsageItems: [SidebarAccountMenu.Item] {
+        SidebarAccountMenu.make(settingsSections: hostSettingsSections, usage: remoteConnections.usageLines(),
+                                usageToday: hostUsageToday).items.filter {
+            switch $0.destination {
+            case .usage, .accountUsage, .settingsSection(.usage): true
+            default: false
+            }
+        }
+    }
+
     var hostSettingsSections: [SettingsSection] {
         guard offersHostSettings else { return [] }
         return RemoteHostSettingsProjection.availableSections(hostSettings, offersAccounts: offersHostAccounts)
     }
 
-    func readHostSettings(watching: Bool = true) async {
+    func readHostSettings() async {
         guard offersHostSettings, isConnected else { return }
         guard !readingHostSettings else {
             dirtyHostSettings = true
@@ -86,15 +104,18 @@ extension RemoteHostModel {
         repeat {
             dirtyHostSettings = false
             let answer: RemoteResponse = await withCheckedContinuation { continuation in
-                requestInOrder(.hostSettings(watching: watching)) { continuation.resume(returning: $0) }
+                requestInOrder(.hostSettings(watching: true)) { continuation.resume(returning: $0) }
             }
             guard offersHostSettings else { return }
-            if answer.ok, let page = answer.settingsPage, hostSettings != page {
-                hostSettings = page
-            } else if !answer.ok {
+            if answer.ok, let page = answer.settingsPage {
+                take(page)
+            } else if !answer.ok, answer.error != Self.notConnected {
                 commandError = Self.message(for: answer.error, host: name)
             }
         } while dirtyHostSettings && isConnected
+        if !showsSettings, hostSummaryFollowers == 0, isConnected {
+            requestInOrder(.hostSettings(watching: false))
+        }
     }
 
     @discardableResult
@@ -105,35 +126,89 @@ extension RemoteHostModel {
             }
         }
         if answer.ok, let page = answer.settingsPage {
-            hostSettings = page
+            take(page)
             return true
         }
         commandError = Self.message(for: answer.error, host: name)
         return false
     }
 
+    private func take(_ page: RemoteHostSettings) {
+        var page = page
+        if let unsavedInstructions, let onHost = page.instructions?.text {
+            checkHostInstructions(onHost, unsaved: unsavedInstructions)
+            page.instructions?.text = unsavedInstructions
+        }
+        if hostSettings != page { hostSettings = page }
+    }
+
+    private var changedInstructionsNotice: String {
+        L10n.format(
+            "The instructions on %@ were changed while it was away. Edit the text here to save yours, or close settings to keep the others.",
+            name)
+    }
+
+    private func checkHostInstructions(_ onHost: String, unsaved: String) {
+        let isKnown = changedHostInstructions != nil
+        if checksHostInstructions {
+            checksHostInstructions = false
+            if instructionsOnHost.isEmpty || onHost == unsaved || instructionsOnHost.contains(onHost) {
+                scheduleHostInstructionsSave(unsaved)
+            } else {
+                changedHostInstructions = onHost
+            }
+        } else if changedHostInstructions != nil {
+            changedHostInstructions = onHost
+        }
+        guard changedHostInstructions != nil, showsSettings || !isKnown else { return }
+        commandError = changedInstructionsNotice
+    }
+
     @discardableResult
     func saveHostInstructions(_ text: String) async -> Bool {
+        if unsavedInstructions != nil { instructionsOnHost.insert(text) }
         let answer: RemoteResponse = await withCheckedContinuation { continuation in
             requestInOrder(.saveHostInstructions(text: text)) {
                 continuation.resume(returning: $0)
             }
         }
+        if unsavedInstructions == text, !Self.mayTakeLater(answer) { unsavedInstructions = nil }
         if answer.ok, let page = answer.settingsPage {
-            hostSettings = page
+            take(page)
             return true
         }
         commandError = Self.message(for: answer.error, host: name)
         return false
     }
 
+    private static func mayTakeLater(_ answer: RemoteResponse) -> Bool {
+        guard let code = answer.error?.code else { return false }
+        return [.unavailable, .busy, .rateLimited].contains(code)
+    }
+
+    func resumeHostInstructionsSave() {
+        guard offersHostSettings, unsavedInstructions != nil, changedHostInstructions == nil else { return }
+        checksHostInstructions = true
+        Task { await readHostSettings() }
+    }
+
     func scheduleHostInstructionsSave(_ text: String) {
+        if let changedHostInstructions {
+            instructionsOnHost = [changedHostInstructions]
+            self.changedHostInstructions = nil
+            commandError = nil
+        } else if unsavedInstructions == nil, let shown = hostSettings?.instructions?.text {
+            instructionsOnHost = [shown]
+        }
+        if !isConnected { checksHostInstructions = true }
+        unsavedInstructions = text
         hostSettings?.instructions?.text = text
         instructionsSaveTask?.cancel()
         instructionsSaveTask = Task { @MainActor [weak self] in
             try? await Task.sleep(for: .milliseconds(250))
             guard !Task.isCancelled, let self else { return }
-            _ = await self.saveHostInstructions(text)
+            guard self.checksHostInstructions else { return _ = await self.saveHostInstructions(text) }
+            await self.readHostSettings()
         }
     }
 
@@ -145,7 +220,7 @@ extension RemoteHostModel {
             }
         }
         if answer.ok, let page = answer.settingsPage {
-            hostSettings = page
+            take(page)
             return true
         }
         commandError = Self.message(for: answer.error, host: name)

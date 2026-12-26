@@ -1,0 +1,93 @@
+import Foundation
+import Observation
+import UWP
+import WinUI
+
+@MainActor
+final class RemoteHostArchivePane {
+    let list = ArchivedTaskList()
+    private let model: RemoteHostModel
+    private let log: QAEventLog
+    private var more = Button()
+    private var listedTasks: Set<String>?
+    private var wasConnected = false
+    private var needsReading = false
+    private var isShown = false
+    private var generation = 0
+
+    init(model: RemoteHostModel, log: QAEventLog) {
+        self.model = model
+        self.log = log
+        list.onUnarchive = { [weak self] in self?.restore($0) }
+        more = ConversationStyle.grayButton(L10n.string("Load more")) { [weak self] in self?.readMore() }
+        more.horizontalAlignment = .center
+        list.page.show(foot: more, underLine: false)
+        list.page.foot.visibility = .collapsed
+    }
+
+    func show() {
+        guard !isShown else { return }
+        isShown = true
+        model.commandError = nil
+        listedTasks = nil
+        wasConnected = false
+        needsReading = false
+        follow()
+    }
+
+    func hide() {
+        guard isShown else { return }
+        isShown = false
+        generation += 1
+        list.clearSearch()
+    }
+
+    private func follow() {
+        generation += 1
+        let current = generation
+        let (state, hasMore, isConnected, tasks, isOffered, isReading) = withObservationTracking {
+            (ArchivedTaskList.State(
+                records: model.archivedTasks,
+                projects: Dictionary((model.archivedTasks ?? []).map {
+                    ($0.id, model.archiveProjectNames[$0.id] ?? L10n.string("Chats"))
+                }, uniquingKeysWith: { first, _ in first }),
+                problem: model.commandError, restoring: model.restoringArchived, canRestore: model.isConnected),
+             model.archiveCursor != nil, model.isConnected, Set(model.tasks.map(\.id)), model.taskActions, model.readingArchive)
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.isShown, self.generation == current else { return }
+                self.follow()
+            }
+        }
+        guard isOffered else { return list.page.onBack() }
+        list.show(state)
+        list.page.foot.visibility = hasMore ? .visible : .collapsed
+        more.isEnabled = isConnected
+
+        if isConnected, !wasConnected || listedTasks != tasks { needsReading = true }
+        wasConnected = isConnected
+        listedTasks = tasks
+        if needsReading, isConnected, !isReading {
+            needsReading = false
+            read()
+        }
+    }
+
+    private func read(reset: Bool = true) {
+        Task { [weak self, model, log] in
+            await model.loadArchivedTasks(reset: reset)
+            guard self?.isShown == true else { return }
+            log.write("host archived tasks: \(model.archivedTasks?.count ?? 0)\(model.archiveCursor == nil ? "" : ", more")")
+        }
+    }
+
+    private func readMore() {
+        if !model.readingArchive { read(reset: false) }
+    }
+
+    private func restore(_ record: ArchivedSessionRecord) {
+        log.write("host unarchive")
+        model.commandError = nil
+        Task { [model] in await model.restoreTask(record) }
+    }
+}

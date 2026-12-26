@@ -25,14 +25,17 @@ How the Windows app runs the browser, for people and for agents ([PLATFORM_PORTA
 | `WebPage.swift` | One tab: turns the control's events into the protocol's and carries out its commands |
 | `WebPageParking.swift` | The window that holds the pages no panel shows |
 | `WebPageMemory.swift` | What keeps a page from being let go by the memory saver |
+| `WebPageCookies.swift`, `BrowserLoginImportDialog.swift` | Taking in another browser's sign-ins, and the window that asks which |
+| `WebPageWheel.swift` | Ctrl+wheel: the page first, then the zoom |
+| `WebPageMenu.swift`, `BrowserPageOffers.swift` | Yardlet's entries in a page's context menu: open in a new tab, search the web, import sign-ins |
 | `WebPageRules.swift` | The names, codes and rules the page uses, as plain functions |
 | `WebPageSiteChoices.swift` | What each site may do, by profile: open windows and other apps, and use the location, camera and the like |
 | `BrowserPanel.swift` | The panel beside a conversation: shows the tab the task's workspace names, and turns its events into the bars, covers and rows around the page |
-| `BrowserTabStrip.swift`, `BrowserAddressField.swift`, `BrowserStartPageView.swift`, `BrowserPanelParts.swift` | The panel's tabs, address field with its suggestions, start page, and its bars, dialog, find and download rows |
+| `SidePanelStrip.swift`, `BrowserPanelHead.swift`, `BrowserAddressField.swift`, `BrowserStartPageView.swift`, `BrowserPanelParts.swift` | The pages' tabs among the side panel's, the panel's row of buttons, address field with its suggestions, start page, and its bars, dialog, find and download rows |
 | `BrowserPanelCommand.swift`, `WebPageKeys.swift` | Which keys are the browser's, and how they are taken before the page |
 | `BrowserProfileParts.swift` | The profile menu, its button in the panel and the profiles in Settings |
 | `BrowserAgentParts.swift` | What the panel shows while an agent works in a page: the cover with "Take control", and the agent's pointer |
-| `QABrowserCheck.swift`, `QABrowserAgentCheck.swift` | Open real pages, use them as a person and as an agent would, and check what comes back (`Windows/scripts/check-browser.ps1`) |
+| `QABrowserCheck.swift`, `QABrowserAgentCheck.swift`, `QABrowserMemoryCheck.swift`, `QABrowserWheelCheck.swift`, `QABrowserCookieCheck.swift` | Open real pages, use them as a person and as an agent would, and check what comes back (`Windows/scripts/check-browser.ps1`) |
 
 **Pages no panel shows** still have to run: an agent uses them, and a video goes on. A control that is in no window, or
 collapsed, tells its page that it is hidden, and frames stop. So such a page sits in a second window of the app that is
@@ -49,7 +52,11 @@ of the app's own thread, though, so the message loop (`XamlApplication.keyDown`)
 shortcuts are carried out, then the window's, and the rest goes to the page.
 
 **Picking an element.** The toolbar's button turns on DevTools' own picker (`BrowserElementPicker`, as on the Mac), and the
-element clicked goes to the task's draft with a picture of it. Esc ends it; the panel takes that key before the page.
+element clicked goes to the task's draft with a picture of it. Esc ends it; the panel takes that key before the page. A click
+on the picture in the message box opens it, and "Mark Up" there, or in its menu, draws on a copy that takes its place.
+
+**A page's context menu** is WebView2's. Yardlet adds what the Mac's has and WebView2's lacks, and its own "Open Link in New Tab",
+which opens behind the page, replaces the one for a new window.
 
 **A window of its own.** The panel's menu moves a task's browser into a window (`BrowserWindow`), and the panel shows where it
 went. Only one of the two shows the task's tabs: `TaskWorkspaceState.isBrowserPoppedOut` says which. Closing the window, or its
@@ -60,7 +67,10 @@ Ctrl+C. A click on the cover or a key names the way to take the page back. A fil
 the agent answers it, or the person chooses.
 
 **Zoom.** A page is laid out at the size of the panel, not at the interface's zoom: the panel undoes that zoom around
-the page. Ctrl+wheel and the zoom keys set the site's own zoom through DevTools, since WinUI's control has no zoom.
+the page. The zoom keys and Ctrl+wheel set the site's own zoom through DevTools, since WinUI's control has no zoom. Ctrl+wheel
+goes to the page first, as in a browser: a listener in every document keeps the last turns, Yardlet asks the page and its frames
+what became of them (`WebPageWheel`), and zooms by the notches no page cancelled. A page that says nothing for a third of a second,
+such as one with an error, is zoomed too. A PDF's viewer zooms by itself.
 
 **Viewport.** A page given a size of its own, by the person in the panel's menu or by an agent, is laid out at that size:
 the control takes the size, and the panel shrinks it to fit and centers it (`WebPageStage`). DevTools gives the page the size,
@@ -96,6 +106,7 @@ stays. When the last page is closed, the runtime ends its browser process too.
 | `requestClose` | DevTools' `Page.close`, which runs the page's `beforeunload` first; the page is closed at `WindowCloseRequested` |
 | `openBlockedPopup` | A page of its own with the address that was held back |
 | `popupPermission`, `allowExternalApp` | Written to `SiteChoices.json` in the browser's folder |
+| `importCookies` | The profile's `CoreWebView2CookieManager`, from a page of that profile or one opened for it off screen, which stays 40 seconds so that Chromium has written the cookies to disk. The chosen sites' cookies are deleted, the others set, and what is there then is counted |
 | `drivenByAgent` | DevTools' `Page.setInterceptFileChooserDialog`, so that a chooser an agent opens is told instead of shown; a kept Allow asks again |
 | `fileDialogResult` | DevTools' `DOM.setFileInputFiles` on the field the chooser is for |
 | `prepareDemotion`, `releaseBrowser` | The memory saver ([BROWSER_HOST](../BROWSER_HOST.md) section 3): the page says whether it can go, then its control is closed |
@@ -135,6 +146,9 @@ frame of another site or with `showOpenFilePicker`, which DevTools does not hold
   (`BrowserProfileParts.swift`). A task's tabs open again at their addresses when its profile changes.
 - A deleted profile is deleted by WebView2 with the pages that use it. WebView2 keeps a folder for each profile, also for
   a temporary one, so the folders no profile is named for go when the browser starts (`AppBrowser.removeLeftProfiles`).
+- Passkeys are Windows', not a profile's: Windows keeps them for the person's Windows account, and every profile can use
+  them, each time with Windows Hello. WebView2 has no setting that keeps them from one profile, so a named profile has no
+  passkey switch here. (The Mac's decides whether a profile gets the key Chromium finds its own Touch ID passkeys with.)
 - Tracking prevention is off, since the macOS browser has none and pages should behave the same on both.
 
 ## 5. The bindings and the library
@@ -152,7 +166,3 @@ frame of another site or with `showOpenFilePicker`, which DevTools does not hold
   (`AppBrowser.isAvailable`). A runtime older than the package the bindings come from counts as none, since a call it
   does not know would end the app (`WebPageRules.oldestRuntimeBuild`). Bundling a fixed version in the app is not used,
   because of its size.
-
-## 7. Not built yet
-
-- Turning passkeys off for a named profile, and bringing sign-ins from another browser into one.
