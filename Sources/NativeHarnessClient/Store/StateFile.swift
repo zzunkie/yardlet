@@ -39,7 +39,7 @@ enum StateFile {
 
     static func waitUntilReadable(_ file: URL, first: Duration = .seconds(5), longest: Duration = .seconds(60)) async {
         var delay = first
-        while !(await Task.detached { !exists(file) || (try? Data(contentsOf: file)) != nil }.value) {
+        while await Task.detached(operation: { isHeld(file) }).value {
             do { try await Task.sleep(for: delay) } catch { return }
             delay = min(delay * 2, longest)
         }
@@ -55,6 +55,8 @@ enum StateFile {
     static func data(_ file: URL) throws -> Data? { try KeptFile.read(file) }
 
     static func exists(_ file: URL) -> Bool { KeptFile.exists(file) }
+
+    static func isHeld(_ file: URL) -> Bool { exists(file) && (try? Data(contentsOf: file)) == nil }
 
     static func remove(_ file: URL) throws { try KeptFile.remove(file) }
 

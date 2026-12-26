@@ -49,7 +49,7 @@ final class AccountAssignmentLog {
 
     private func save() {
         guard let fileURL else { return }
-        if isUnread { takeSaved() }
+        if isUnread, !StateFile.isHeld(fileURL) { takeSaved() }
         guard !isUnread else { return }
         let values = Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.uuidString, $0.value) })
         StateFileWriter.shared.write(fileURL) {

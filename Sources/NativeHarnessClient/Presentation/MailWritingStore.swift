@@ -99,7 +99,7 @@ final class MailWritingStore {
 
     private func save() {
         guard let file else { return }
-        if isUnread { takeSaved() }
+        if isUnread, !StateFile.isHeld(file) { takeSaved() }
         guard !isUnread else { return StateFile.report(file, saved: false) }
         let kept = kept
         StateFile.save(file, isPrivate: true) { kept.isEmpty ? nil : try JSONEncoder().encode(kept) }
