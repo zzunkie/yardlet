@@ -136,6 +136,37 @@ final class WindowsTaskShellTests: XCTestCase {
         XCTAssertTrue(missing.launchError?.contains(folder.lastPathComponent) == true, missing.launchError ?? "")
     }
 
+    func testAShellOnASlowDiskStartsAwayFromTheWindow() async {
+        for (name, launch) in Self.shells() {
+            let shell = shell(launch)
+            shell.isQuick = { _ in false }
+            let stopped = shell.command("'never'", note: nil)
+            var results: [ShellCommandResult] = []
+            stopped.onFinish = { results.append($0) }
+            stopped.start()
+            while !shell.hasStarted { await Task.yield() }
+            XCTAssertEqual(shell.processID, 0, name)
+            stopped.stop()
+            XCTAssertEqual(results.map(\.wasStopped), [true], name)
+            let next = await run("'here'", in: shell)
+            XCTAssertNil(next.launchError, name)
+            XCTAssertEqual(next.output, "here", name)
+        }
+    }
+
+    func testAShellClosedWhileItStartsOnASlowDiskStaysClosed() async throws {
+        for (name, launch) in Self.shells() {
+            let shell = shell(launch)
+            shell.isQuick = { _ in false }
+            shell.command("'never'", note: nil).start()
+            while !shell.hasStarted { await Task.yield() }
+            shell.close()
+            try await Task.sleep(for: .milliseconds(500))
+            XCTAssertFalse(shell.isAlive, name)
+            XCTAssertEqual(shell.processID, 0, name)
+        }
+    }
+
     func testTheNoteOfANewShellWritesFoldersAsWindowsDoes() {
         let shells = TaskShells(launch: .userLoginShell()) { TaskShellProcess(workingDirectory: $0, launch: $1) }
         let task = UUID()
