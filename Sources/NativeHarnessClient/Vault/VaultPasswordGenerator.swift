@@ -89,6 +89,7 @@ enum VaultPasswordGenerator {
     }
 
     static let defaultLength = 15
+    static let maximumLength = 256
     static let lower = Set("abcdefghijkmnpqrstuvwxyz")
     static let upper = Set("ABCDEFGHJKLMNPQRSTUVWXYZ")
     static let digits = Set("23456789")
@@ -109,7 +110,7 @@ enum VaultPasswordGenerator {
         let alphabet = withoutLookAlikes(rules.required.reduce(rules.allowed) { $0.union($1) })
         let longest = [rules.maxLength, fieldMaxLength > 0 ? fieldMaxLength : nil].compactMap { $0 }.min()
         let shortest = max(rules.minLength ?? 0, fieldMinLength)
-        var length = max(defaultLength, shortest)
+        var length = min(max(defaultLength, shortest), maximumLength)
         if let longest { length = min(length, longest) }
         length = max(length, 1)
 

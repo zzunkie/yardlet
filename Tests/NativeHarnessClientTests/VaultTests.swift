@@ -705,6 +705,9 @@ final class VaultTests: XCTestCase {
             XCTAssertTrue(password.allSatisfy { $0.isLowercase || $0.isNumber || "!@".contains($0) }, password)
         }
         XCTAssertEqual(VaultPasswordGenerator.generate(rules: nil, fieldMaxLength: 8, random: random)?.count, 8)
+        let longest = VaultPasswordGenerator.maximumLength
+        XCTAssertEqual(VaultPasswordGenerator.generate(rules: nil, fieldMinLength: .max, random: random)?.count, longest)
+        XCTAssertEqual(VaultPasswordGenerator.generate(rules: PasswordRules("minlength: 999999999"), random: random)?.count, longest)
         XCTAssertNil(PasswordRules("not a rule"))
         XCTAssertNil(VaultPasswordGenerator.generate(rules: nil, random: { _ in nil }))
 

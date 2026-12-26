@@ -50,8 +50,10 @@ enum MinimalTOML {
     }
 
     private struct Reader {
+        static let deepestValue = 64
         let scalars: [Unicode.Scalar]
         var index = 0
+        var depth = 0
 
         init(_ scalars: [Unicode.Scalar]) { self.scalars = scalars }
 
@@ -122,7 +124,9 @@ enum MinimalTOML {
         }
 
         mutating func value() throws -> Value {
-            guard let scalar = peek else { throw ParseError(offset: index) }
+            guard let scalar = peek, depth < Self.deepestValue else { throw ParseError(offset: index) }
+            depth += 1
+            defer { depth -= 1 }
             switch scalar {
             case "\"":
                 if peek(1) == "\"", peek(2) == "\"" {

@@ -17,4 +17,18 @@ final class WindowsProjectSaveTests: XCTestCase {
         store.persistChanges()
         XCTAssertNil(repository.snapshot)
     }
+
+    func testAFolderIsTheMainFolderOfOneProjectOnly() {
+        let repository = InMemoryProjectRepository()
+        let store = ProjectStore(repository: repository)
+        let first = URL(filePath: "C:/work/first", directoryHint: .isDirectory)
+        let second = URL(filePath: "C:/work/second", directoryHint: .isDirectory)
+        let one = store.ensureProject(forRoot: first), two = store.ensureProject(forRoot: second)
+        XCTAssertTrue(store.addRoot(second, to: one.id))
+        XCTAssertFalse(store.setPrimaryRoot(URL(filePath: "c:/WORK/second", directoryHint: .isDirectory), for: one.id))
+        XCTAssertTrue(store.canMakePrimary(first, of: one.id))
+        repository.save(ProjectSnapshot(projects: [Project(name: "One", primaryRoot: two.primaryRoot), two]))
+        let saved = ProjectStore(repository: repository)
+        XCTAssertEqual(saved.projectNames(for: saved.visibleGroups(sessions: [])).count, 1)
+    }
 }

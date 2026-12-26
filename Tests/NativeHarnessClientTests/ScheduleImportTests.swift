@@ -259,6 +259,7 @@ final class ScheduleImportTests: XCTestCase {
         XCTAssertEqual(values["section.l"], .string("raw \"text\""))
         XCTAssertThrowsError(try MinimalTOML.parse("a = \"unterminated"))
         XCTAssertThrowsError(try MinimalTOML.parse("a = what"))
+        XCTAssertThrowsError(try MinimalTOML.parse("a = " + String(repeating: "[", count: 100_000)))
     }
 
     func testEachKindMapsToAYardletSchedule() throws {

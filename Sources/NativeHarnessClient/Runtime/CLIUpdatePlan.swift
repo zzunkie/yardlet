@@ -44,7 +44,7 @@ enum CLIVersion {
     static func isNewer(_ candidate: String, than current: String) -> Bool {
         func split(_ text: String) -> ([Int], String?) {
             let parts = text.split(separator: "-", maxSplits: 1).map(String.init)
-            return (parts[0].split(separator: ".").map { Int($0) ?? 0 }, parts.count > 1 ? parts[1] : nil)
+            return ((parts.first ?? "").split(separator: ".").map { Int($0) ?? 0 }, parts.count > 1 ? parts[1] : nil)
         }
         let (a, aTag) = split(candidate)
         let (b, bTag) = split(current)
@@ -175,7 +175,7 @@ struct CLIUpdatePlan: Equatable, Sendable {
             guard result.succeeded else { return .failed(result.failureSummary) }
             guard let value = try? JSONDecoder().decode(JSONValue.self, from: Data(output.utf8)) else { return .unknown }
             if let error = value["error"]?.stringValue, !error.isEmpty { return .failed(error) }
-            guard let newest = value["latestVersion"]?.stringValue else { return .unknown }
+            guard let newest = value["latestVersion"]?.stringValue.flatMap(CLIVersion.parse) else { return .unknown }
             if value["updateAvailable"]?.boolValue == false { return .upToDate }
             if let installed, !CLIVersion.isNewer(newest, than: installed) { return .upToDate }
             return .available(newest)

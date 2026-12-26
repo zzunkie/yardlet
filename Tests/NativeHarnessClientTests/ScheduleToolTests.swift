@@ -936,6 +936,7 @@ final class ScheduleToolTests: XCTestCase {
                                                        body: "**Schedule:** every day at 09:00")
         XCTAssertEqual(ScheduleToolCatalog.created(inResult: answer)?.name, "Morning \"check\"", "One line, quotes kept")
         XCTAssertEqual(ScheduleToolCatalog.created(inResult: answer)?.scheduleID, id.uuidString)
+        XCTAssertNil(ScheduleToolCatalog.created(inResult: "Scheduled task \" created in Yardlet (scheduleId: \(id.uuidString))."))
 
         let claude = HarnessActivity(id: "toolu_1", kind: "mcp__yardlet__create_scheduled_task",
                                      title: "mcp__yardlet__create_scheduled_task",

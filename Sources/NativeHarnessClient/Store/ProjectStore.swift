@@ -222,7 +222,7 @@ final class ProjectStore {
     var chatRoot: URL { ChatWorkspaces.yardletRoot(home: chatWorkspaceHome) }
 
     func projectNames(for groups: [WorkspaceGroup]) -> [URL: String] {
-        Dictionary(uniqueKeysWithValues: groups.map { ($0.workspaceURL, $0.displayName) })
+        Dictionary(groups.map { ($0.workspaceURL, $0.displayName) }, uniquingKeysWith: { first, _ in first })
     }
 
     func importFolderPreferences(
@@ -308,8 +308,13 @@ final class ProjectStore {
         return didChange
     }
 
+    func canMakePrimary(_ url: URL, of id: UUID) -> Bool {
+        !projects.contains { $0.id != id && Project.isSamePath($0.primaryRoot, url) }
+    }
+
     @discardableResult
     func setPrimaryRoot(_ url: URL, for id: UUID) -> Bool {
+        guard canMakePrimary(url, of: id) else { return false }
         var didChange = false
         update(id) { didChange = $0.setPrimaryRoot(url) }
         return didChange
