@@ -80,7 +80,7 @@ final class WindowsSettingsTests: XCTestCase {
         ] {
             XCTAssertEqual(first(query), expected, query)
         }
-        for query in ["notification sound", "code mode", "menu bar icon size"] { XCTAssertNil(first(query), query) }
+        for query in ["notification sound", "MCP code mode", "menu bar icon size"] { XCTAssertNil(first(query), query) }
     }
 
     func testSettingsSearchListsSettingsFirstAndAFewCommandsAfterThem() {
