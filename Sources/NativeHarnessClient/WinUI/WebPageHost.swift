@@ -183,6 +183,7 @@ final class WebPageHost: BrowserHostConnection {
         } catch {
             guard pages[page.tab] === page else { return false }
             let message = environmentFailure ?? (error as? WebPageHostError)?.localizedDescription ?? "\(error)"
+            pages.removeValue(forKey: page.tab)?.close()
             received(.failed(message: message, tab: page.tab))
             return false
         }
