@@ -310,26 +310,64 @@ final class ClaudeMissingSessionResumeTests: XCTestCase {
 
     func testClaudeAdapterTranslatesStartupMissingSessionFrameDirectlyAndThroughYHP() async throws {
         for routed in [false, true] {
-            let missingID = UUID().uuidString.lowercased()
-            let transport = FrameOnlyMissingTransport(sessionID: missingID)
-            let direct = ClaudeAdapter(executableURL: URL(filePath: "/tmp/claude"), transportFactory: { _ in transport })
-            let adapter: any HarnessAdapter = routed
-                ? YHPProviderCompatibilityAdapter(adapter: direct, manifest: HarnessProtocolCompatibilityManifest.claude())
-                : direct
-            do {
-                _ = try await adapter.resumeSession(
-                    providerSessionID: missingID,
-                    localSessionID: UUID(),
-                    workspaceURL: URL(filePath: "/tmp")
-                )
-                XCTFail("Expected missing session resume to fail")
-            } catch {
-                XCTAssertTrue(ClaudeSessionNotFound.explains(error), error.localizedDescription)
-                XCTAssertTrue(error.localizedDescription.contains(L10n.string(
-                    "Claude Code could not find this saved conversation, so it cannot continue here. Start a new task to continue."
-                )), error.localizedDescription)
+            for errors in [["No conversation found with session ID: missing"], []] {
+                let missingID = UUID().uuidString.lowercased()
+                let transport = FrameOnlyMissingTransport(errors: errors)
+                let direct = ClaudeAdapter(executableURL: URL(filePath: "/tmp/claude"), transportFactory: { _ in transport })
+                let adapter: any HarnessAdapter = routed
+                    ? YHPProviderCompatibilityAdapter(adapter: direct, manifest: HarnessProtocolCompatibilityManifest.claude())
+                    : direct
+                do {
+                    _ = try await adapter.resumeSession(
+                        providerSessionID: missingID,
+                        localSessionID: UUID(),
+                        workspaceURL: URL(filePath: "/tmp")
+                    )
+                    XCTFail("Expected missing session resume to fail")
+                } catch {
+                    XCTAssertTrue(ClaudeSessionNotFound.explains(error), error.localizedDescription)
+                    XCTAssertTrue(error.localizedDescription.contains(ClaudeSessionNotFound.notice), error.localizedDescription)
+                }
             }
         }
+    }
+
+    func testFailedNewSessionAttachClearsPlannedIdentityBeforeLaterForkAttach() async throws {
+        let localID = UUID()
+        let firstID = UUID().uuidString.lowercased()
+        let forkID = UUID().uuidString.lowercased()
+        let source = HarnessSessionForkSource(
+            providerSessionID: UUID().uuidString.lowercased(),
+            throughMessageID: UUID().uuidString.lowercased()
+        )
+        let failing = FailingInitializeTransport()
+        let succeeding = FakeClaudeTransport()
+        let factory = SequencedTransportFactory(transports: [failing, succeeding])
+        let adapter = ClaudeAdapter(
+            executableURL: URL(filePath: "/tmp/claude"),
+            transportFactory: { _ in factory.next() }
+        )
+        try await adapter.setNewSessionID(firstID, for: localID)
+        do {
+            _ = try await adapter.resumeSession(
+                providerSessionID: firstID,
+                localSessionID: localID,
+                workspaceURL: URL(filePath: "/tmp")
+            )
+            XCTFail("Expected failed initialize")
+        } catch {}
+
+        try await adapter.setSessionForkSource(source, for: localID)
+        let handle = try await adapter.resumeSession(
+            providerSessionID: forkID,
+            localSessionID: localID,
+            workspaceURL: URL(filePath: "/tmp")
+        )
+        XCTAssertEqual(handle.providerSessionID, forkID)
+        let rawConfig = await succeeding.configuration
+        let config = try XCTUnwrap(rawConfig)
+        XCTAssertEqual(config.forkSource, source)
+        await adapter.close(handle)
     }
 
     private struct Fixture {
@@ -393,7 +431,7 @@ final class ClaudeMissingSessionResumeTests: XCTestCase {
             let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("ClaudeMissingSessionResumeTests")))
             let transcriptRepository = UserDefaultsTranscriptRepository(defaults: defaults)
             for (id, entries) in cachedTranscript {
-                try transcriptRepository.save(entries, for: id)
+                transcriptRepository.save(entries, for: id)
             }
             let transports = self.transports
             let model = AppModel(
@@ -519,12 +557,12 @@ private actor StrictClaudeTransport: ClaudeTransport {
 }
 
 private actor FrameOnlyMissingTransport: ClaudeTransport {
-    private let sessionID: String
+    private let errors: [String]
     private let stream: AsyncStream<ClaudeRawFrame>
     private let continuation: AsyncStream<ClaudeRawFrame>.Continuation
 
-    init(sessionID: String) {
-        self.sessionID = sessionID
+    init(errors: [String]) {
+        self.errors = errors
         let pair = AsyncStream<ClaudeRawFrame>.makeStream()
         self.stream = pair.stream
         self.continuation = pair.continuation
@@ -533,17 +571,55 @@ private actor FrameOnlyMissingTransport: ClaudeTransport {
     func start(_ configuration: ClaudeLaunchConfiguration) async throws {}
 
     func request(_ value: JSONValue, id: String) async throws -> JSONValue {
-        let message = "No conversation found with session ID: \(sessionID)"
         let frame: JSONValue = .object([
             "type": .string("result"),
             "subtype": .string("error_during_execution"),
             "is_error": .bool(true),
             "startup_failure_reason": .string("resume_target_not_found"),
-            "errors": .array([.string(message)])
+            "errors": .array(errors.map(JSONValue.string))
         ])
         continuation.yield(ClaudeRawFrame(value: frame, data: Data()))
-        try? await Task.sleep(for: .milliseconds(20))
         throw HarnessAdapterError.processExited(code: 1, message: "")
+    }
+
+    func send(_ value: JSONValue) async throws {}
+
+    func messages() async -> AsyncStream<ClaudeRawFrame> {
+        stream
+    }
+
+    func stop() async {
+        continuation.finish()
+    }
+}
+
+private final class SequencedTransportFactory: @unchecked Sendable {
+    private let lock = NSLock()
+    private var remaining: [any ClaudeTransport]
+
+    init(transports: [any ClaudeTransport]) {
+        self.remaining = transports
+    }
+
+    func next() -> any ClaudeTransport {
+        lock.withLock { remaining.removeFirst() }
+    }
+}
+
+private actor FailingInitializeTransport: ClaudeTransport {
+    private let stream: AsyncStream<ClaudeRawFrame>
+    private let continuation: AsyncStream<ClaudeRawFrame>.Continuation
+
+    init() {
+        let pair = AsyncStream<ClaudeRawFrame>.makeStream()
+        self.stream = pair.stream
+        self.continuation = pair.continuation
+    }
+
+    func start(_ configuration: ClaudeLaunchConfiguration) async throws {}
+
+    func request(_ value: JSONValue, id: String) async throws -> JSONValue {
+        throw HarnessAdapterError.processExited(code: 1, message: "startup failure")
     }
 
     func send(_ value: JSONValue) async throws {}

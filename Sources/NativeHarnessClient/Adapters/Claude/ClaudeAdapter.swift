@@ -980,16 +980,23 @@ actor ClaudeAdapter:
             }
             startupResumeMissing.removeValue(forKey: handle.localSessionID)
         } catch {
-            let startupMissing = startupResumeMissing.removeValue(forKey: handle.localSessionID)
+            let drainsStartupFrames = resumingExisting && forkSources[handle.localSessionID] == nil
             handles.removeValue(forKey: handle.localSessionID)
             transports.removeValue(forKey: handle.localSessionID)
+            let messageTask = messageTasks.removeValue(forKey: handle.localSessionID)
+            await transport.stop()
+            if drainsStartupFrames {
+                await messageTask?.value
+            } else {
+                messageTask?.cancel()
+            }
+            let startupMissing = startupResumeMissing.removeValue(forKey: handle.localSessionID)
             projections.removeValue(forKey: handle.localSessionID)
             earlyPermissionModeByLocalSessionID.removeValue(forKey: handle.localSessionID)
             earlyCommandInitByLocalSessionID.removeValue(forKey: handle.localSessionID)
-            messageTasks.removeValue(forKey: handle.localSessionID)?.cancel()
+            newSessionIDs.removeValue(forKey: handle.localSessionID)
             eventChannel.close(handle.localSessionID)
-            await transport.stop()
-            if resumingExisting, forkSources[handle.localSessionID] == nil {
+            if drainsStartupFrames {
                 if case let HarnessAdapterError.processExited(_, message) = error,
                    ClaudeSessionNotFound.explains(message) {
                     throw ClaudeSessionNotFound(

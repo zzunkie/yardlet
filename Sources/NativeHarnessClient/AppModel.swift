@@ -6414,6 +6414,11 @@ final class AppModel {
                     && session.inheritedContext?.nativeConversationOrigin == nil
                     && ClaudeSessionNotFound.explains(error)
                     && (store.isTemporary(session.id) || !hasPriorClaudeConversation(for: session)) {
+                    guard matchingSession(session) != nil else {
+                        throw HarnessAdapterError.invalidProviderEvent(
+                            L10n.string("Task was deleted during harness attach")
+                        )
+                    }
                     if let configurable = adapter as? any HarnessNewSessionConfiguring {
                         try await configurable.setNewSessionID(nil, for: session.id)
                     }
