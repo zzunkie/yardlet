@@ -33,6 +33,13 @@ final class WebPageSiteChoices {
     init(file: URL) {
         self.file = file
         takeSaved()
+        guard isUnread else { return }
+        Task { [weak self] in
+            while self?.isUnread == true {
+                await StateFile.waitUntilReadable(file)
+                self?.save()
+            }
+        }
     }
 
     private func takeSaved() {

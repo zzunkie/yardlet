@@ -405,6 +405,24 @@ final class WindowsLockedFileTests: XCTestCase {
     }
 
     @MainActor
+    func testClosingAWindowLeavesTabsThatAreHeldAsTheyAre() throws {
+        let file = folder.appending(path: "splits.json"), repository = FileSplitRepository(fileURL: file)
+        repository.save(SplitSnapshot(tabs: [.session(Foundation.UUID())]))
+        repository.window(2).save(SplitSnapshot(tabs: [.session(Foundation.UUID())]))
+        StateFileWriter.shared.flush()
+        let files = [file, folder.appending(path: "splits-2.json")], written = try files.map { try Data(contentsOf: $0) }
+        let holder = try hold(files[1]), windows = SplitWindows(repository: repository)
+        windows.openSaved()
+        XCTAssertEqual(windows.stores.count, 2)
+        CloseHandle(holder.handle)
+        windows.close(windows.stores[0])
+        _ = windows.open()
+        windows.persistNow()
+        StateFileWriter.shared.finish()
+        XCTAssertEqual(try files.map { try Data(contentsOf: $0) }, written)
+    }
+
+    @MainActor
     func testMailHeldAtTheStartIsJoinedWithWhatIsWrittenNow() async throws {
         let account = Foundation.UUID(), file = folder.appending(path: MailWritingStore.fileName)
         let earlier = MailComposition(accountID: account, subject: "하나"), later = MailComposition(accountID: account, subject: "둘")
@@ -524,6 +542,46 @@ final class WindowsLockedFileTests: XCTestCase {
         let again = RemoteComposerDrafts()
         again.restore(from: folder)
         XCTAssertEqual(["a", "b"].map { again.draft(for: $0).text }, ["하나", "둘"])
+        XCTAssertFalse(names.contains { $0.contains("unreadable") }, "a file that was read in the end is not set aside")
+    }
+
+    @MainActor
+    func testVisitsJoinedLaterKeepTheNewestDay() throws {
+        let addresses = folder.appending(path: "addresses.json"), today = Date(), site = "https://one.test/"
+        let earlier = BrowserAddressHistory(file: addresses, now: { today })
+        earlier.noteVisit(site, typed: true)
+        earlier.save(waiting: true)
+        let holder = try hold(addresses), old = today.addingTimeInterval(-30 * 86_400)
+        let history = BrowserAddressHistory(file: addresses, now: { old })
+        history.noteVisit(site, typed: false)
+        CloseHandle(holder.handle)
+        history.save(waiting: true)
+        let page = try XCTUnwrap(history.pages[site])
+        XCTAssertEqual(page.lastVisit.timeIntervalSince(today), 0, accuracy: 1)
+        XCTAssertEqual(page.visits.map(\.typed), [true, false])
+    }
+
+    @MainActor
+    func testFileDraftsForAnotherComputerSurviveAPanelOpenedWhileTheyWereHeld() throws {
+        func draft(_ text: String) -> WorkspaceFileDraft {
+            WorkspaceFileDraft(text: text, originalText: "", digest: "", encoding: .utf8)
+        }
+        func files() -> RemoteHostFiles { RemoteHostFiles(hostID: "mac", temporaryFolder: folder, hostFolder: folder) }
+        let earlier = files()
+        earlier.keep(WorkspaceFilePreferences(drafts: ["a.txt": draft("하나")]), for: "task")
+        earlier.savePanels()
+        StateFileWriter.shared.flush()
+        let holder = try hold(folder.appending(path: "files.json")), later = files()
+        later.keep(WorkspaceFilePreferences(selectedPath: "b.txt"), for: "task")
+        CloseHandle(holder.handle)
+        later.keep(WorkspaceFilePreferences(drafts: ["c.txt": draft("셋")]), for: "other")
+        later.savePanels()
+        later.keep(WorkspaceFilePreferences(selectedPath: "b.txt", drafts: ["b.txt": draft("둘")]), for: "task")
+        later.savePanels()
+        StateFileWriter.shared.flush()
+        let again = files()
+        XCTAssertEqual(again.panel(for: "task").drafts?.mapValues(\.text), ["a.txt": "하나", "b.txt": "둘"])
+        XCTAssertEqual(again.panel(for: "other").drafts?.mapValues(\.text), ["c.txt": "셋"])
     }
 
     func testTheLastSettingsAreWrittenWhenTheirFileIsFreeAgain() throws {

@@ -31,7 +31,11 @@ enum StateFile {
 
     static func readUnlessHeld<Value>(_ file: URL, _ decode: (Data) throws -> Value) throws -> Value? {
         StateFileWriter.shared.flush()
-        do { return try readOrSetAside(file, decode) } catch {
+        do {
+            let value = try readOrSetAside(file, decode)
+            if value != nil { reportReadable(file) }
+            return value
+        } catch {
             reportUnreadable(file)
             throw error
         }
@@ -121,6 +125,12 @@ enum StateFile {
     static func report(_ file: URL, saved: Bool) {
         DispatchQueue.main.async {
             MainActor.assumeIsolated { StateFileFailures.shared.note(file, saved: saved) }
+        }
+    }
+
+    private static func reportReadable(_ file: URL) {
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated { StateFileFailures.shared.noteReadable(file) }
         }
     }
 

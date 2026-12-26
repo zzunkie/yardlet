@@ -231,7 +231,7 @@ final class SplitStore {
     @ObservationIgnored private var publishedSessionID: UUID?
     @ObservationIgnored private var hasSavedSelection: Bool
     @ObservationIgnored private var isReady = false
-    @ObservationIgnored private var isUnread = false
+    @ObservationIgnored private(set) var isUnread = false
     @ObservationIgnored var onFocusedSessionChange: ((UUID?) -> Void)?
     @ObservationIgnored private var activeSlotID: UUID?
     @ObservationIgnored private var visitedSlotID: UUID?
@@ -877,7 +877,6 @@ final class SplitStore {
 
     func save(to repository: any SplitRepository) {
         self.repository = repository
-        isUnread = false
         persistNow()
     }
 

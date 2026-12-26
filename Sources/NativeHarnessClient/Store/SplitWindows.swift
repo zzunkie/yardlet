@@ -9,6 +9,7 @@ final class SplitWindows {
     @ObservationIgnored var onFocusedSessionChange: (_ id: UUID?, _ isInFront: Bool) -> Void = { _, _ in }
     @ObservationIgnored private let repository: any SplitRepository
     @ObservationIgnored private var isRestored = false
+    @ObservationIgnored private var leavesSaved = false
     @ObservationIgnored private var used: [UUID] = []
 
     init(repository: any SplitRepository) {
@@ -16,6 +17,7 @@ final class SplitWindows {
         let first = SplitStore(repository: repository)
         front = first
         stores = [first]
+        leavesSaved = first.isUnread
         follow(first)
     }
 
@@ -43,7 +45,9 @@ final class SplitWindows {
 
     func openSaved() {
         while hasSaved(stores.count + 1) {
-            add(SplitStore(repository: repository.window(stores.count + 1)))
+            let splits = SplitStore(repository: repository.window(stores.count + 1))
+            if splits.isUnread { leavesSaved = true }
+            add(splits)
         }
     }
 
@@ -52,15 +56,19 @@ final class SplitWindows {
     }
 
     func open() -> SplitStore {
-        let number = stores.count + 1
-        repository.window(number).remove()
-        repository.window(number + 1).remove()
-        let splits = SplitStore(repository: repository.window(number))
+        let splits = SplitStore(repository: leavesSaved ? InMemorySplitRepository() : emptiedWindow())
         add(splits)
         if isRestored { splits.adopt(selection: nil, knownSessionIDs: [], isFinal: true) }
         splits.persistNow()
         use(splits)
         return splits
+    }
+
+    private func emptiedWindow() -> any SplitRepository {
+        let number = stores.count + 1
+        repository.window(number).remove()
+        repository.window(number + 1).remove()
+        return repository.window(number)
     }
 
     private func add(_ splits: SplitStore) {
@@ -74,8 +82,10 @@ final class SplitWindows {
         splits.onFocusedSessionChange = nil
         splits.stopSaving()
         used.removeAll { $0 == splits.id }
-        for number in index..<stores.count { stores[number].save(to: repository.window(number + 1)) }
-        repository.window(stores.count + 1).remove()
+        if !leavesSaved {
+            for number in index..<stores.count { stores[number].save(to: repository.window(number + 1)) }
+            repository.window(stores.count + 1).remove()
+        }
         guard front === splits else { return }
         use(used.reversed().lazy.compactMap { id in self.stores.first { $0.id == id } }.first ?? stores[0])
     }

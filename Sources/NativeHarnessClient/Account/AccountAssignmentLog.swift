@@ -13,6 +13,17 @@ final class AccountAssignmentLog {
     init(fileURL: URL? = nil) {
         self.fileURL = fileURL
         takeSaved()
+        saveWhenReadable()
+    }
+
+    private func saveWhenReadable() {
+        guard isUnread, let fileURL else { return }
+        Task { [weak self] in
+            while self?.isUnread == true {
+                await StateFile.waitUntilReadable(fileURL)
+                self?.save()
+            }
+        }
     }
 
     private func takeSaved() {

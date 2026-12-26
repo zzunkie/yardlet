@@ -68,17 +68,20 @@ final class BrowserAddressHistory {
             }
             known.visitCount += page.visitCount
             known.typedCount += page.typedCount
-            known.visits = Array((known.visits + page.visits).prefix(Self.maxVisitsToScore))
+            known.lastVisit = max(known.lastVisit, page.lastVisit)
+            known.visits = Array((known.visits + page.visits).sorted { $0.date > $1.date }.prefix(Self.maxVisitsToScore))
             if known.title.isEmpty { known.title = page.title }
             pages[page.url] = known
         }
         for search in saved.searches where search.lastVisit >= oldest {
             let key = search.terms.lowercased()
-            guard searches[key] == nil else {
-                searches[key]?.count += search.count
+            guard var known = searches[key] else {
+                searches[key] = search
                 continue
             }
-            searches[key] = search
+            known.count += search.count
+            known.lastVisit = max(known.lastVisit, search.lastVisit)
+            searches[key] = known
         }
         imports.merge(saved.imports ?? [:]) { max($0, $1) }
     }
