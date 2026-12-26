@@ -44,7 +44,8 @@ struct GoogleWorkspaceForm {
         }
         guard !actions.isEmpty else { return nil }
         self.field = field
-        card = .init(title: "\(title) · \(account)", detail: Self.text(Document(parsing: message)), actions: actions)
+        let detail = TranscriptNesting.read(message, plain: message) { Self.text(Document(parsing: message)) }
+        card = .init(title: "\(title) · \(account)", detail: detail, actions: actions)
     }
 
     private static func text(_ node: any Markup) -> String {

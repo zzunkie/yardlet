@@ -3,6 +3,7 @@ import Foundation
 enum TranscriptNesting {
     static let ownStackDepth = 100
     static let deepestBlocks = 10_000
+    static let deepestInlines = 50_000
     private static let stackSize = 256 << 20
 
     private final class Reading<Value>: @unchecked Sendable {
@@ -20,7 +21,7 @@ enum TranscriptNesting {
 
     static func read<Value>(_ source: String, plain: @autoclosure () -> Value, _ read: @escaping () -> Value) -> Value {
         let depth = depth(of: source)
-        guard depth.blocks <= deepestBlocks else { return plain() }
+        guard depth.blocks <= deepestBlocks, depth.inlines <= deepestInlines else { return plain() }
         guard max(depth.blocks, depth.inlines) > ownStackDepth else { return read() }
         let reading = Reading(read)
 #if os(Windows)
