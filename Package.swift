@@ -110,6 +110,7 @@ let appTarget: Target = windowsApp
             .unsafeFlags(["-static"], .when(platforms: [.windows]))
         ],
         linkerSettings: windowsTests ? [] : [
+            .unsafeFlags(["-Xlinker", "/STACK:8388608"], .when(platforms: [.windows])),
             .unsafeFlags(["-Xlinker", "/SUBSYSTEM:WINDOWS", "-Xlinker", "/ENTRY:mainCRTStartup"],
                          .when(platforms: [.windows], configuration: .release))
         ]

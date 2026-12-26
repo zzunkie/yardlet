@@ -52,12 +52,11 @@ package enum ScheduleToolCatalog {
 
     package static func created(inResult text: String?) -> (scheduleID: String, name: String)? {
         guard let text, text.hasPrefix(createdLead) else { return nil }
-        let firstLine = text.prefix { $0 != "\n" }
-        guard let marker = firstLine.range(of: createdMarker, options: .backwards) else { return nil }
-        let id = String(firstLine[marker.upperBound...].prefix(36))
+        let named = text.prefix { $0 != "\n" }.dropFirst(createdLead.count)
+        guard let marker = named.range(of: createdMarker, options: .backwards) else { return nil }
+        let id = String(named[marker.upperBound...].prefix(36))
         guard UUID(uuidString: id) != nil else { return nil }
-        let name = String(firstLine[firstLine.index(firstLine.startIndex, offsetBy: createdLead.count)..<marker.lowerBound])
-        return (id, name)
+        return (id, String(named[..<marker.lowerBound]))
     }
 
     package static func oneLine(_ text: String) -> String {

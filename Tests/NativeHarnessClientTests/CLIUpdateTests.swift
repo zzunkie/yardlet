@@ -127,6 +127,8 @@ final class CLIUpdateTests: XCTestCase {
         XCTAssertTrue(CLIVersion.isNewer("1.0.0", than: "1.0.0-alpha.2"))
         XCTAssertTrue(CLIVersion.isNewer("1.0.0-alpha.10", than: "1.0.0-alpha.2"))
         XCTAssertFalse(CLIVersion.isNewer("1.0.0", than: "1.0.0"))
+        XCTAssertFalse(CLIVersion.isNewer("", than: "1.0.0"))
+        XCTAssertTrue(CLIVersion.isNewer("1.0.0", than: "-"))
 
         try executable("opt/homebrew/bin/brew")
         try executable("opt/homebrew/Caskroom/codex/0.157.1/bin/codex")
@@ -156,6 +158,7 @@ final class CLIUpdateTests: XCTestCase {
                                    installed: "1.0.30"), .available("1.0.60"))
         XCTAssertEqual(grok.latest(from: ok(#"{"currentVersion":"1.0.60","latestVersion":"1.0.60","updateAvailable":false,"error":null}"#),
                                    installed: "1.0.60"), .upToDate)
+        XCTAssertEqual(grok.latest(from: ok(#"{"latestVersion":"","updateAvailable":true}"#), installed: "1.0.60"), .unknown)
     }
 
     func testRunningTasksAndMissingSafeguardsBlockAnUpdate() throws {

@@ -120,11 +120,13 @@ struct ProjectEditSheet: View {
                     .padding(.vertical, 2)
                     .background(ParityTheme.selectedFill, in: Capsule())
             } else {
-                Button(L10n.string("Make primary")) {
-                    projects.setPrimaryRoot(root, for: projectID)
+                if projects.canMakePrimary(root, of: projectID) {
+                    Button(L10n.string("Make primary")) {
+                        projects.setPrimaryRoot(root, for: projectID)
+                    }
+                    .buttonStyle(.borderless)
+                    .parityPointer()
                 }
-                .buttonStyle(.borderless)
-                .parityPointer()
                 Button {
                     projects.removeRoot(root, from: projectID)
                 } label: {

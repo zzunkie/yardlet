@@ -167,6 +167,13 @@ struct TranscriptMarkdownDocument: Equatable, Sendable {
 
     private static func blocks(_ source: String, reading: Reading?, locations: CopyLocations? = nil,
                                lineOffset: Int = 0) -> [TranscriptMarkdownBlock] {
+        TranscriptNesting.read(source, plain: [.paragraph(TranscriptInlineContent(plainText: source))]) {
+            parsedBlocks(source, reading: reading, locations: locations, lineOffset: lineOffset)
+        }
+    }
+
+    private static func parsedBlocks(_ source: String, reading: Reading?, locations: CopyLocations?,
+                                     lineOffset: Int) -> [TranscriptMarkdownBlock] {
         let (source, isMarked) = TranscriptCJKEmphasis.prepare(source)
         let document = Document(parsing: source, options: [.disableSmartOpts])
         let context = SourceContext(source, isMarked: isMarked, locations: locations, lineOffset: lineOffset)

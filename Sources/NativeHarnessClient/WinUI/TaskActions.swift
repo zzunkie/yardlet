@@ -706,10 +706,11 @@ final class TaskActions {
     }
 
     private func showFolders(of id: UUID) {
-        guard let project = model?.projects.project(id: id) else { return }
+        guard let projects = model?.projects, let project = projects.project(id: id) else { return }
         editedFolders?.show(project.roots.map { root in
             let isPrimary = Project.isSamePath(root, project.primaryRoot)
-            return .init(folder: root, isPrimary: isPrimary, canMakePrimary: !isPrimary, canRemove: !isPrimary)
+            return .init(folder: root, isPrimary: isPrimary, canMakePrimary: !isPrimary && projects.canMakePrimary(root, of: id),
+                         canRemove: !isPrimary)
         })
     }
 

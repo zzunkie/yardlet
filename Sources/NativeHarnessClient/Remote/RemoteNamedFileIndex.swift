@@ -118,6 +118,10 @@ enum RemoteConversationFileNames {
     }
 
     private static func markdownLinks(in text: String) -> [String] {
+        TranscriptNesting.read(text, plain: []) { parsedLinks(in: text) }
+    }
+
+    private static func parsedLinks(in text: String) -> [String] {
         var named: [String] = []
         func visit(_ markup: any Markup, depth: Int) {
             guard depth < 64 else { return }

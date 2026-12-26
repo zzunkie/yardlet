@@ -10,7 +10,9 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
     }
 
     init(stringLiteral value: String) {
-        self.init(markup: Document(parsing: value, options: [.disableSmartOpts]))
+        self = TranscriptNesting.read(value, plain: Self(plainText: value)) {
+            Self(markup: Document(parsing: value, options: [.disableSmartOpts]))
+        }
     }
 
     init(markup: any Markup, removingEmphasisMarks: Bool = false) {
@@ -30,7 +32,9 @@ struct TranscriptInlineContent: Equatable, Sendable, ExpressibleByStringLiteral 
 
     init(line: String) {
         let (marked, isMarked) = TranscriptCJKEmphasis.prepare(line)
-        let content = Self(markup: Document(parsing: marked, options: [.disableSmartOpts]), removingEmphasisMarks: isMarked)
+        let content = TranscriptNesting.read(marked, plain: Self(plainText: line)) {
+            Self(markup: Document(parsing: marked, options: [.disableSmartOpts]), removingEmphasisMarks: isMarked)
+        }
         self = content.attributed.characters.isEmpty ? Self(plainText: line) : content
     }
 

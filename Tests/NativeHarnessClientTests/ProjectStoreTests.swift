@@ -55,6 +55,24 @@ final class ProjectStoreTests: XCTestCase {
         XCTAssertTrue(store.didImportFolderPreferences)
     }
 
+    func testTwoProjectsNeverHaveTheSameMainFolder() {
+        let first = URL(filePath: "/tmp/repo-a"), second = URL(filePath: "/tmp/repo-b")
+        let repository = InMemoryProjectRepository()
+        let store = ProjectStore(repository: repository)
+        let one = store.ensureProject(forRoot: first), two = store.ensureProject(forRoot: second)
+        XCTAssertTrue(store.addRoot(second, to: one.id))
+        XCTAssertFalse(store.canMakePrimary(second, of: one.id))
+        XCTAssertFalse(store.setPrimaryRoot(second, for: one.id))
+        XCTAssertEqual(store.project(id: one.id)?.primaryRoot, first)
+        XCTAssertTrue(store.canMakePrimary(first, of: one.id))
+
+        repository.save(ProjectSnapshot(projects: [Project(name: "One", primaryRoot: second), two]))
+        let saved = ProjectStore(repository: repository)
+        let groups = saved.visibleGroups(sessions: [])
+        XCTAssertEqual(groups.count, 2)
+        XCTAssertEqual(saved.projectNames(for: groups), [groups[0].workspaceURL: groups[0].displayName])
+    }
+
     func testConversionKeepsAFolderAlreadyCoveredByAMultiRootProject() {
         let primary = URL(filePath: "/tmp/repo-a")
         let secondary = URL(filePath: "/tmp/repo-b")
