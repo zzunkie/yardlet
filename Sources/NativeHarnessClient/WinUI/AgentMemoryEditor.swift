@@ -16,7 +16,12 @@ final class AgentMemoryEditor {
     private var order: [PersonalAgentMemoryFile.Kind] = []
     private var opened: PersonalAgentMemoryFile.Kind?
 
-    init(center: PersonalAgentCenter) { self.center = center }
+    private let agent: PersonalAgentIdentity
+
+    init(center: PersonalAgentCenter, agent: PersonalAgentIdentity) {
+        self.center = center
+        self.agent = agent
+    }
 
     func show(_ reading: Reading) {
         for file in reading.files {
@@ -32,7 +37,7 @@ final class AgentMemoryEditor {
 
     private func make(_ file: PersonalAgentMemoryFile) -> AgentMemoryRow {
         let kind = file.kind
-        let row = AgentMemoryRow(file, center: center) { [weak self] in
+        let row = AgentMemoryRow(file, center: center, agent: agent) { [weak self] in
             guard let self else { return }
             self.opened = self.opened == kind ? nil : kind
             for (kind, row) in self.rows { row.isOpen = kind == self.opened }
@@ -40,6 +45,16 @@ final class AgentMemoryEditor {
         rows[kind] = row
         return row
     }
+}
+
+@MainActor
+private enum AgentMemoryDrafts {
+    struct Key: Hashable {
+        let agent: PersonalAgentIdentity
+        let kind: PersonalAgentMemoryFile.Kind
+    }
+
+    static var kept: [Key: String] = [:]
 }
 
 @MainActor
@@ -63,10 +78,14 @@ private final class AgentMemoryRow {
     private let revert: Button
     private let save: Button
     private var file: PersonalAgentMemoryFile
-    private var draft: String?
+    private let place: AgentMemoryDrafts.Key
+    private var draft: String? { didSet { AgentMemoryDrafts.kept[place] = draft } }
     private var isSaving = false
 
-    init(_ file: PersonalAgentMemoryFile, center: PersonalAgentCenter, toggle: @escaping @MainActor () -> Void) {
+    init(_ file: PersonalAgentMemoryFile, center: PersonalAgentCenter, agent: PersonalAgentIdentity,
+         toggle: @escaping @MainActor () -> Void) {
+        place = .init(agent: agent, kind: file.kind)
+        draft = AgentMemoryDrafts.kept[place]
         self.file = file
         self.center = center
         let line = Grid()

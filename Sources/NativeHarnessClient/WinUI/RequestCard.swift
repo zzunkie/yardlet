@@ -14,6 +14,7 @@ final class RequestCard {
     private let workspaceURL: URL?
     private let links: ConversationLinks
     private var input = ConversationRequestFormInput()
+    private var untouched = ConversationRequestFormInput()
     private var questionIndex = 0
     private var sent: ConversationRequestFormInput?
     private var customChosen: Set<String> = []
@@ -40,6 +41,7 @@ final class RequestCard {
         self.links = links
         self.composerKeys = composerKeys
         if request.state == .pending, let form = request.form { input.preselect(form.questionSteps) }
+        untouched = input
         view.child = content
         draw()
     }
@@ -66,6 +68,21 @@ final class RequestCard {
     }
 
     var heldFocus: HeldFocus? { HeldFocus(fields) }
+
+    var openAnswer: OpenAnswers.Draft? {
+        guard request.state == .pending else { return nil }
+        typing.take()
+        mcpFields?.takeTyped()
+        guard input != untouched || questionIndex > 0 || !customChosen.isEmpty else { return nil }
+        return .init(input: input, index: questionIndex, customChosen: customChosen)
+    }
+
+    func takeBack(_ draft: OpenAnswers.Draft) {
+        input = draft.input
+        questionIndex = draft.index
+        customChosen = draft.customChosen
+        draw()
+    }
 
     private var responses: [ConversationRequestResponse] {
         respond != nil && request.state == .pending ? request.responses : []
@@ -882,6 +899,7 @@ final class CodexQuestionCard {
     private var answers: [String: ConversationQuestionAnswer]?
     private var onAnswer: (@MainActor (String) -> Void)?
     private var input = ConversationRequestFormInput()
+    private var untouched = ConversationRequestFormInput()
     private var questionIndex = 0
     private var sent: ConversationRequestFormInput?
     private var customChosen: Set<String> = []
@@ -897,6 +915,7 @@ final class CodexQuestionCard {
         self.answers = answers
         self.onAnswer = onAnswer
         if answers == nil { input.preselect(questions.map(ConversationQuestionStep.init)) }
+        untouched = input
         view.child = content
         draw()
     }
@@ -913,6 +932,7 @@ final class CodexQuestionCard {
             customChosen = []
             input = ConversationRequestFormInput()
             if answers == nil { input.preselect(questions.map(ConversationQuestionStep.init)) }
+            untouched = input
         }
         self.answers = answers
         draw()
@@ -928,6 +948,20 @@ final class CodexQuestionCard {
     }
 
     var heldFocus: HeldFocus? { HeldFocus(fields) }
+
+    var openAnswer: OpenAnswers.Draft? {
+        guard answers == nil, sent == nil else { return nil }
+        typing.take()
+        guard input != untouched || questionIndex > 0 || !customChosen.isEmpty else { return nil }
+        return .init(input: input, index: questionIndex, customChosen: customChosen)
+    }
+
+    func takeBack(_ draft: OpenAnswers.Draft) {
+        input = draft.input
+        questionIndex = draft.index
+        customChosen = draft.customChosen
+        draw()
+    }
 
     private var steps: [ConversationQuestionStep] { questions.map(ConversationQuestionStep.init) }
 

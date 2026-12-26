@@ -9,6 +9,9 @@ final class WalletDialogFrame {
     let form = StackPanel()
     var canSave: @MainActor () -> Bool = { false }
     private let dialog = ContentDialog()
+    private lazy var leaving = DialogLeaving(dialog)
+    private let deleting = Border()
+    private var keepButton: Button?
     private let fields = ContentControl()
     private let problem = ConnectorSetupParts.problem()
     private var isBusy = false
@@ -45,7 +48,13 @@ final class WalletDialogFrame {
 
     func take(_ typed: @escaping @MainActor () -> Void) { typing.append(typed) }
 
-    func open(_ title: String, over owner: FrameworkElement, save: @escaping @MainActor () async throws -> Void,
+    func takeTyped() {
+        for take in typing { take() }
+    }
+
+    func open(_ title: String, over owner: FrameworkElement, named name: String? = nil,
+              isWritten: @escaping @MainActor () -> Bool,
+              save: @escaping @MainActor () async throws -> Void,
               delete: (@MainActor () async throws -> Void)?, closed: @escaping @MainActor () -> Void) {
         guard let root = owner.xamlRoot else { return }
         let scroller = ScrollViewer()
@@ -53,30 +62,41 @@ final class WalletDialogFrame {
         scroller.horizontalScrollBarVisibility = .disabled
         scroller.maxHeight = max(220, Double(root.size.height) - 300)
         scroller.content = fields
-        let content = ConnectorSetupParts.column(spacing: 12, [scroller, problem])
+        let content = ConnectorSetupParts.column(spacing: 12, [scroller, deleting, problem])
         content.width = Self.width
         _ = dialog.resources?.insert("ContentDialogMaxWidth", Self.width + 80)
         dialog.title = title
         dialog.content = content
         dialog.primaryButtonText = L10n.string("Save")
-        if delete != nil { dialog.secondaryButtonText = L10n.string("Delete") }
+        ConnectorSetupParts.show(deleting, when: false)
+        if let delete {
+            dialog.secondaryButtonText = L10n.string("Delete…")
+            deleting.child = question(deleting: name ?? title, delete)
+        }
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.defaultButton = .primary
         dialog.place(over: root)
         dialog.primaryButtonClick.addHandler { [weak self] _, args in
+            if self?.leaving.discards() == true { return }
             args?.cancel = true
             guard let self else { return }
-            for take in self.typing { take() }
+            self.takeTyped()
             self.changed()
             guard self.dialog.isPrimaryButtonEnabled else { return }
             self.submit(save)
         }
         dialog.secondaryButtonClick.addHandler { [weak self] _, args in
             args?.cancel = true
-            if let delete { self?.submit(delete) }
+            self?.askToDelete()
         }
+        leaving.hasTyped = { [weak self] in
+            self?.takeTyped()
+            return isWritten()
+        }
+        leaving.goBack = { [weak self] in self?.changed() }
         dialog.closing.addHandler { [weak self] _, args in
-            if self?.isBusy == true { args?.cancel = true }
+            guard let self else { return }
+            if self.isBusy || !self.leaving.mayClose() { args?.cancel = true }
         }
         changed()
         Task {
@@ -90,8 +110,27 @@ final class WalletDialogFrame {
         return { try await vault.deleteWalletEntry(entry) }
     }
 
+    private func question(deleting title: String, _ delete: @escaping @MainActor () async throws -> Void) -> Border {
+        let words = SettingsGroup.text(L10n.format("Delete “%@”?", title), isTitle: true)
+        words.verticalAlignment = .center
+        let confirm = SettingsGroup.button(L10n.string("Delete")) { [weak self] in self?.submit(delete) }
+        let keep = SettingsGroup.button(L10n.string("Cancel")) { [weak self] in
+            guard let self else { return }
+            ConnectorSetupParts.show(self.deleting, when: false)
+        }
+        keepButton = keep
+        return SettingsGroup([ConnectorSetupParts.ending(words, [confirm, keep])]).view
+    }
+
+    private func askToDelete() {
+        guard !isBusy else { return }
+        ConnectorSetupParts.show(deleting, when: true)
+        try? deleting.updateLayout()
+        _ = try? keepButton?.focus(.programmatic)
+    }
+
     func changed() {
-        dialog.isPrimaryButtonEnabled = !isBusy && canSave()
+        if !leaving.isAsking { dialog.isPrimaryButtonEnabled = !isBusy && canSave() }
         dialog.isSecondaryButtonEnabled = !isBusy
         if fields.isEnabled == isBusy { fields.isEnabled = !isBusy }
     }
@@ -110,10 +149,10 @@ final class WalletDialogFrame {
             }
             isBusy = false
             if let failure {
-                ConnectorSetupParts.show(failure, in: problem)
+                ConnectorSetupParts.tell(failure, in: problem)
                 changed()
             } else {
-                try? dialog.hide()
+                leaving.finish()
             }
         }
     }
@@ -159,7 +198,11 @@ final class WalletAddressDialog {
             guard let self else { return }
             try await draft.save(in: vault)
         }
-        frame.open(draft.title, over: owner, save: save, delete: frame.deletion(of: draft.original?.id, in: vault)) {
+        frame.takeTyped()
+        let start = draft
+        let isWritten: @MainActor () -> Bool = { [weak self] in self?.draft.isWritten(over: start) ?? false }
+        frame.open(draft.title, over: owner, named: draft.original?.title, isWritten: isWritten, save: save,
+                   delete: frame.deletion(of: draft.original?.id, in: vault)) {
             withExtendedLifetime(self) { closed() }
         }
     }
@@ -215,7 +258,11 @@ final class WalletCardDialog {
             guard let self else { return }
             try await draft.save(in: vault)
         }
-        frame.open(draft.title, over: owner, save: save, delete: frame.deletion(of: draft.original?.id, in: vault)) {
+        frame.takeTyped()
+        let start = draft
+        let isWritten: @MainActor () -> Bool = { [weak self] in self?.draft.isWritten(over: start) ?? false }
+        frame.open(draft.title, over: owner, isWritten: isWritten, save: save,
+                   delete: frame.deletion(of: draft.original?.id, in: vault)) {
             withExtendedLifetime(self) { closed() }
         }
     }

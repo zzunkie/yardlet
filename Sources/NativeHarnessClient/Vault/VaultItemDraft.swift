@@ -41,6 +41,13 @@ struct VaultItemDraft {
         policy = item?.policy ?? .always
     }
 
+    func isWritten(over start: VaultItemDraft) -> Bool {
+        name != start.name || sitesText != start.sitesText || username != start.username || formFields != start.formFields
+            || password != start.password || setupKey != start.setupKey || policy != start.policy
+            || removesCode != start.removesCode || secretFields.map(\.saved) != start.secretFields.map(\.saved)
+            || secretFields.map(\.field) != start.secretFields.map(\.field)
+    }
+
     mutating func read(_ secret: VaultSecret) {
         savedCode = secret.oneTimeCode
         previousCount = secret.previousPasswords?.count ?? 0

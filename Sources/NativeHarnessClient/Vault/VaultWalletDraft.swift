@@ -11,6 +11,8 @@ struct VaultAddressDraft {
 
     var title: String { L10n.string(original == nil ? "New address" : "Address") }
 
+    func isWritten(over start: VaultAddressDraft) -> Bool { address != start.address }
+
     var canSave: Bool { !address.street.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     @MainActor
@@ -37,6 +39,10 @@ struct VaultCardDraft {
     }
 
     var title: String { original?.label ?? L10n.string("New card") }
+
+    func isWritten(over start: VaultCardDraft) -> Bool {
+        [name, number, month, year, nickname] != [start.name, start.number, start.month, start.year, start.nickname]
+    }
 
     var isNumberWrong: Bool { !number.isEmpty && !VaultCard.isCardNumber(number) }
 

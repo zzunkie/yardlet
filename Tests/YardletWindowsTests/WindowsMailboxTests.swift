@@ -259,6 +259,40 @@ final class WindowsMailboxTests: XCTestCase {
         return MailThread(summary: thread("t1", senders: [me]), messages: [draft], webURL: nil)
     }
 
+    func testLeavingMailWritesTheMessageToDiskWithoutAskingTheServer() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-mail-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let transport = WritingMailbox()
+        let center = await center([(first, transport)])
+        center.writing.restore(from: folder)
+        let window = MailWindowState()
+        window.write(.new, account: first, center: center)
+        window.rest(in: center)
+        XCTAssertTrue(center.writing.kept.isEmpty)
+        window.composition?.subject = "Offer"
+        window.rest(in: center)
+        XCTAssertEqual(window.composition?.subject, "Offer")
+        StateFileWriter.shared.flush()
+        let next = MailWritingStore()
+        next.restore(from: folder)
+        XCTAssertEqual(next.kept.map(\.composition.subject), ["Offer"])
+        let drafts = await transport.drafts
+        XCTAssertTrue(drafts.isEmpty)
+        let other = MailWindowState()
+        other.resume(in: center)
+        XCTAssertNil(other.composition)
+
+        window.resume(in: center)
+        XCTAssertTrue(window.losesByDiscarding)
+        await window.save(in: center)
+        XCTAssertTrue(center.writing.kept.isEmpty)
+        window.composition?.subject = "Better offer"
+        window.rest(in: center)
+        window.composition?.subject = "Offer"
+        window.rest(in: center)
+        XCTAssertTrue(center.writing.kept.isEmpty)
+    }
+
     func testANewMessageKeepsTheOneBeingWritten() async throws {
         let transport = WritingMailbox()
         let center = await center([(first, transport)])

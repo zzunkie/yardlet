@@ -46,6 +46,18 @@ struct ScheduleDraft: Equatable {
     var parentTaskID: UUID?
     var browserProfile: String?
 
+    func isWritten(over start: ScheduleDraft) -> Bool {
+        var typed = self
+        typed.harness = start.harness
+        typed.accountID = start.accountID
+        typed.modelChoice = start.modelChoice
+        typed.startsInNewWorktree = start.startsInNewWorktree
+        typed.browserProfile = start.browserProfile
+        if timeRows.map(\.time) == start.timeRows.map(\.time) { typed.timeRows = start.timeRows }
+        typed.nextTimeRowID = start.nextTimeRowID
+        return typed != start
+    }
+
     init(now: Date, calendar: Calendar = .autoupdatingCurrent, place: Place = .chat, harness: HarnessKind? = nil,
          accountID: String? = nil, modelChoice: NewTaskModelChoice? = nil, startsInNewWorktree: Bool = false) {
         let nextHour = calendar.nextDate(after: now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? now

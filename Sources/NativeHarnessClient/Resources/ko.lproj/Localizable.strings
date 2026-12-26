@@ -686,6 +686,7 @@
 "This file changed on disk. Your edits are preserved." = "파일이 외부에서 변경되었습니다. 편집 내용은 유지됩니다.";
 "This file cannot be saved." = "이 파일을 저장할 수 없습니다.";
 "Discard unsaved changes?" = "저장하지 않은 편집 내용을 버릴까요?";
+"What you typed here is not saved yet." = "여기에 입력한 내용은 아직 저장되지 않았습니다.";
 "Discard changes" = "변경 버리기";
 "Stage all" = "모두 스테이지";
 "Unstage all" = "모두 스테이지 해제";
@@ -1581,6 +1582,7 @@
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "‘지금 보내기’는 진행 중인 턴을 멈추지 않고 메시지를 전달합니다. ‘턴이 끝난 뒤’는 턴이 끝날 때까지 기다렸다가 보냅니다.";
 "After the turn" = "턴이 끝난 뒤";
 "Send or clear the current draft before editing a queued message." = "대기열 메시지를 편집하려면 지금 입력 중인 내용을 먼저 보내거나 지우세요.";
+"Send or clear the current draft before editing this message." = "이 메시지를 편집하려면 지금 입력 중인 내용을 먼저 보내거나 지우세요.";
 "Session limit reached" = "세션 한도에 도달했습니다";
 "Weekly limit reached" = "주간 한도에 도달했습니다";
 "%@ limit reached" = "%@ 한도에 도달했습니다";
@@ -3886,6 +3888,8 @@
 "Saved to Drafts" = "임시보관함에 저장됨";
 "Attach files…" = "파일 첨부…";
 "Discard message" = "메일 지우기";
+"Discard this message?" = "이 메일을 지울까요?";
+"What you wrote is deleted, also from Drafts." = "작성한 내용이 임시보관함에서도 삭제됩니다.";
 "Close and keep as draft" = "닫고 임시보관함에 두기";
 "This message has not been sent yet. Check it and send it again." = "이 메일은 아직 보내지 않았습니다. 확인한 뒤 다시 보내세요.";
 "This message may already have been sent. Check your sent mail before you send it again." = "이 메일은 이미 보내졌을 수 있습니다. 다시 보내기 전에 보낸 메일함을 확인하세요.";

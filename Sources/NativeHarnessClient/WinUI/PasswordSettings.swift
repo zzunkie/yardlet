@@ -161,7 +161,7 @@ final class PasswordSettings {
             log.write("passwords: all deleted")
             PasswordParts.tellPasskeySites(sites, over: view)
         } catch {
-            ConnectorSetupParts.show(error.localizedDescription, in: problem)
+            ConnectorSetupParts.tell(error.localizedDescription, in: problem)
         }
     }
 }
@@ -357,7 +357,7 @@ private final class PasswordCodeLinks {
             for item in items {
                 guard let site = site(for: item) else { continue }
                 if await vault.link(item.id, to: site) == nil {
-                    ConnectorSetupParts.show(HostWords.passwordUnreadable, in: problem)
+                    ConnectorSetupParts.tell(HostWords.passwordUnreadable, in: problem)
                     return
                 }
                 sites[item.id] = nil

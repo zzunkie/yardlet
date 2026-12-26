@@ -686,6 +686,7 @@
 "This file changed on disk. Your edits are preserved." = "此文件已在磁盘上更改，你的编辑已保留。";
 "This file cannot be saved." = "无法保存此文件。";
 "Discard unsaved changes?" = "要放弃未保存的更改吗？";
+"What you typed here is not saved yet." = "此处输入的内容尚未保存。";
 "Discard changes" = "放弃更改";
 "Stage all" = "全部暂存";
 "Unstage all" = "全部取消暂存";
@@ -1581,6 +1582,7 @@
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "“立即发送”会在不停止当前轮次的情况下送达消息。“轮次结束后”会等到轮次结束再发送。";
 "After the turn" = "轮次结束后";
 "Send or clear the current draft before editing a queued message." = "请先发送或清空当前草稿，再编辑排队的消息。";
+"Send or clear the current draft before editing this message." = "请先发送或清除当前草稿，再编辑此消息。";
 "Session limit reached" = "已达到会话限额";
 "Weekly limit reached" = "已达到每周限额";
 "%@ limit reached" = "已达到%@限额";
@@ -3886,6 +3888,8 @@
 "Saved to Drafts" = "已保存到草稿";
 "Attach files…" = "添加附件…";
 "Discard message" = "舍弃邮件";
+"Discard this message?" = "要舍弃此邮件吗？";
+"What you wrote is deleted, also from Drafts." = "您撰写的内容将被删除，草稿中的也会一并删除。";
 "Close and keep as draft" = "关闭并保留为草稿";
 "This message has not been sent yet. Check it and send it again." = "这封邮件尚未发送。请检查后重新发送。";
 "This message may already have been sent. Check your sent mail before you send it again." = "这封邮件可能已经发送。再次发送前，请先查看已发送邮件。";
