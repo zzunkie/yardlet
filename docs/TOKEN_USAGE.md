@@ -141,10 +141,11 @@ the folder goes when counting is turned off.
 
 ## Work on the main thread
 
-The reading, counting and summing run off the main thread. The app gets a summary of the last 30 days after a read that
-counted something, and publishes it only when it differs; only the Home band, the usage page and a schedule's details
-read it, so a new count redraws them and nothing else (`TokenUsageLedgerTests`: 60,000 responses read once, then each new
-response one read of its own bytes and one publication).
+The reading, counting, summing and change check run off the main thread, and any replaced or discarded summary is
+released off the main thread too. The app gets a summary of the last 30 days after a read that counted something, and
+publishes it only when it differs; only the Home band, the usage page and a schedule's details read it, so a new count
+redraws them and nothing else (`TokenUsageLedgerTests`: 60,000 responses read once, then each new response one read of
+its own bytes and one publication).
 
 A window on another Mac carries every range grouped every way, and its Settings page is built again for any change of a
 setting or the vault while it watches. The Mac keeps those rows until the counts, the projects or what a row shows of a

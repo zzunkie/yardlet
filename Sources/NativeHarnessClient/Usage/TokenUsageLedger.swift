@@ -93,7 +93,9 @@ actor TokenUsageLedger {
     private var store: TokenUsageStore?
     private var files: [String: TokenUsageStore.FileState] = [:]
     private var seen: [Int64: Int64] = [:]
-    private var publish: (@Sendable (TokenUsageSummary) -> Void)?
+    private var publish: (@Sendable (TokenUsageSummary, UInt64) -> Void)?
+    private var lastPublished: TokenUsageSummary?
+    private var publishedRevision: UInt64 = 0
     private var prunedDay: Int?
     private(set) var bytesRead: UInt64 = 0
     private(set) var databaseReads = 0
@@ -110,7 +112,14 @@ actor TokenUsageLedger {
     var databaseURL: URL { directory.appending(path: "usage.sqlite3") }
 
     func start(publish: @escaping @Sendable (TokenUsageSummary) -> Void) async {
+        await start(publishRevisioned: { summary, _ in publish(summary) })
+    }
+
+    func start(publishRevisioned publish: @escaping @Sendable (TokenUsageSummary, UInt64) -> Void) async {
         self.publish = publish
+        lastPublished = nil
+        summarized = nil
+        publishedRevision = 0
         do {
             do { try open() } catch where TokenUsageStore.isDamage(error) {
                 StateFile.setAside(databaseURL)
@@ -135,6 +144,9 @@ actor TokenUsageLedger {
     func stop() {
         store = nil
         publish = nil
+        lastPublished = nil
+        summarized = nil
+        publishedRevision = 0
         files = [:]
         seen = [:]
     }
@@ -411,7 +423,11 @@ actor TokenUsageLedger {
         guard let store, let publish, let rows = try? store.rows(since: since),
               let scheduleRows = try? store.scheduleRows(since: since) else { return }
         summarized = day(daysBefore: 0)
-        publish(TokenUsageSummary(rows: rows, scheduleRows: scheduleRows, calendar: calendar, now: now()))
+        let summary = TokenUsageSummary(rows: rows, scheduleRows: scheduleRows, calendar: calendar, now: now())
+        if let lastPublished, summary.hasSameCounts(as: lastPublished) { return }
+        lastPublished = summary
+        publishedRevision &+= 1
+        publish(summary, publishedRevision)
     }
 }
 
@@ -426,6 +442,10 @@ struct TokenUsageSummary: Equatable, Sendable {
     var groups: [TokenUsageRange: [TokenUsageGrouping: [Key: TokenUsageAmount]]]
     var schedules: [TokenUsageRange: [String: TokenUsageAmount]]
     var updatedAt: Date
+
+    func hasSameCounts(as other: TokenUsageSummary) -> Bool {
+        days == other.days && groups == other.groups && schedules == other.schedules
+    }
 
     init(days: [TokenUsageDay], groups: [TokenUsageRange: [TokenUsageGrouping: [Key: TokenUsageAmount]]],
          schedules: [TokenUsageRange: [String: TokenUsageAmount]] = [:], updatedAt: Date) {
