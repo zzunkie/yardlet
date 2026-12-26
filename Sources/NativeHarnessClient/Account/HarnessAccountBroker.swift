@@ -790,7 +790,7 @@ actor HarnessAccountBroker {
         if let configuredHome = environment["GROK_HOME"], !configuredHome.isEmpty {
             return URL(filePath: configuredHome, directoryHint: .isDirectory)
         }
-        guard let userHome = environment["HOME"], !userHome.isEmpty else { return nil }
+        guard let userHome = ExecutableLookup.current.homePath(in: environment) else { return nil }
         return URL(filePath: userHome, directoryHint: .isDirectory).appending(path: ".grok", directoryHint: .isDirectory)
     }
 

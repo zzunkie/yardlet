@@ -123,7 +123,7 @@ extension HarnessAdapterError: LocalizedError {
         case let .runtimeNotFound(url):
             return L10n.format(
                 "Runtime executable was not found: %@",
-                url?.path(percentEncoded: false) ?? L10n.string("Unknown path")
+                url?.programPath ?? L10n.string("Unknown path")
             )
         case let .unsupportedRuntime(version):
             return L10n.format(
@@ -138,7 +138,7 @@ extension HarnessAdapterError: LocalizedError {
         case let .attachmentUnreadable(url):
             return L10n.format(
                 "Attachment could not be read: %@",
-                url.path(percentEncoded: false)
+                url.programPath
             )
         }
     }

@@ -134,7 +134,7 @@ actor ClaudeProcessTransport: ClaudeTransport {
             arguments.append("--session-id=\(configuration.providerSessionID)")
         }
         let additionalRoots = configuration.additionalRoots
-            .map { $0.standardizedFileURL.path(percentEncoded: false) }
+            .map { $0.standardizedFileURL.programPath }
         if !additionalRoots.isEmpty {
             arguments.append("--add-dir")
             arguments.append(contentsOf: additionalRoots)

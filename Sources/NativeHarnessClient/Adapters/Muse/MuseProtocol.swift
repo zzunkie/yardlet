@@ -28,9 +28,7 @@ enum MuseProtocol {
             method: "session/start",
             params: .object([
                 "commandId": .string(commandID),
-                "workspaceRoot": .string(
-                    workspaceURL.standardizedFileURL.path(percentEncoded: false)
-                )
+                "workspaceRoot": .string(workspaceURL.standardizedFileURL.programPath)
             ])
         )
     }

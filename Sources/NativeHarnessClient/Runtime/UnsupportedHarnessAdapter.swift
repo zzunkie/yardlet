@@ -17,7 +17,7 @@ actor UnsupportedHarnessAdapter: HarnessAdapter {
             L10n.format(
                 "%@ adapter is not implemented yet for %@",
                 kind.displayName,
-                executableURL.path(percentEncoded: false)
+                executableURL.programPath
             )
         )
     }

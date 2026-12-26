@@ -75,7 +75,7 @@ enum YardletInstructionsLaunch {
         } else {
             agentDirectory = homeURL.appending(path: ".pi/agent", directoryHint: .isDirectory)
         }
-        let global = agentDirectory.appending(path: "APPEND_SYSTEM.md").standardizedFileURL.path(percentEncoded: false)
+        let global = agentDirectory.appending(path: "APPEND_SYSTEM.md").standardizedFileURL.programPath
         var arguments: [String] = []
         if fileExists(global) { arguments += ["--append-system-prompt", global] }
         return arguments + ["--append-system-prompt", text]

@@ -245,7 +245,7 @@ struct RailCards {
         list.margin = Thickness(left: 0, top: 4, right: 0, bottom: 4)
         for path in sources.paths.prefix(Self.instructionSourceLimit) {
             let label = Self.words(actions.isOnHost ? path : ProjectSidebarPresentation.displayPath(for: URL(filePath: path)))
-            try? ToolTipService.setToolTip(label, path)
+            try? ToolTipService.setToolTip(label, actions.isOnHost ? path : PathRules.current.nativePath(path))
             list.children.append(label)
         }
         if sources.paths.count > Self.instructionSourceLimit {

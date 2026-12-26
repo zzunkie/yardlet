@@ -28,8 +28,9 @@ final class WindowsSignInConsole {
         var launch = try NPMCommandShim.launch(command.executableURL, arguments: command.arguments,
                                                searchPath: lookup.searchPath(in: environment), lookup: lookup)
             ?? (command.executableURL, command.arguments)
-        if let input = command.initialInput, command.initialInputTrigger == nil,
-           let typed = WindowsTypedCommand.launch(launch.executable, arguments: launch.arguments, typing: input, lookup: lookup) {
+        if let input = command.initialInput,
+           let typed = WindowsTypedCommand.launch(launch.executable, arguments: launch.arguments, typing: input,
+                                                  after: command.initialInputTrigger, lookup: lookup) {
             launch = typed
         }
         let program = lookup.nativePath(launch.executable)
