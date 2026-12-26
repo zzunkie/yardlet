@@ -59,7 +59,8 @@ final class WindowsHostLinkTests: XCTestCase {
     @MainActor
     func testOnlyFilesInTheTasksFolderAreSavable() {
         XCTAssertTrue(RemoteWorkspaceFiles.isSavable("Sources/A.swift"))
-        for path in [#"D:\notes.txt"#, "D:/notes.txt", "/Users/dana/notes.txt", "~/notes.txt", "../notes.txt"] {
+        for path in [#"D:\notes.txt"#, "D:/notes.txt", "D:notes.txt", #"..\notes.txt"#, #"\\host\share\notes.txt"#,
+                     "/Users/dana/notes.txt", "~/notes.txt", "../notes.txt"] {
             XCTAssertFalse(RemoteWorkspaceFiles.isSavable(path), path)
         }
     }

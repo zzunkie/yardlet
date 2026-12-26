@@ -154,6 +154,7 @@ enum ConversationLinks {
             }
             guard let decoded = text.removingPercentEncoding else { return nil }
             text = decoded
+            if text.hasPrefix("/"), isOnADrive(String(text.dropFirst())) { text.removeFirst() }
         }
         guard !text.isEmpty, text.count <= 1_024, text.firstMatch(of: /^[A-Za-z][A-Za-z0-9+.\-]*:\/\//) == nil else {
             return nil

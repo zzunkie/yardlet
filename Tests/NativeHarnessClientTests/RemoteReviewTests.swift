@@ -60,7 +60,9 @@ extension RemoteBridgeTests {
         }
         let target = try await RemoteReviewFileTarget.read(path: "Sources/A.swift", reader: reader)
         XCTAssertEqual(target, RemoteReviewFileTarget(repository: "/C:/Work/App", path: "Sources/A.swift"))
-        XCTAssertFalse(RemoteWorkspaceFiles.isSavable(#"D:\notes.txt"#))
+        for path in [#"D:\notes.txt"#, "D:notes.txt", #"..\notes.txt"#, #"\\host\share\notes.txt"#] {
+            XCTAssertFalse(RemoteWorkspaceFiles.isSavable(path), path)
+        }
     }
 
     func testReviewLastTurnUsesTheHostsProviderProjection() async throws {
