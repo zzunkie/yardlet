@@ -171,7 +171,7 @@ final class WindowsTerminalSessionTests: XCTestCase {
     }
 }
 
-private final class SeenOutput: @unchecked Sendable {
+final class SeenOutput: @unchecked Sendable {
     private let lock = NSLock()
     private var bytes: [UInt8] = []
 
