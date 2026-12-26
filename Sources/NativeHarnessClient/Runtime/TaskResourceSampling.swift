@@ -66,6 +66,7 @@ struct ProcessUsageReading: Equatable, Sendable {
 }
 
 protocol ProcessTableReading: Sendable {
+    var mayHoldLeftBehind: Bool { get }
     func entries() -> [ProcessTableEntry]
     func usage(of processID: Int32) -> ProcessUsageReading?
     func listeningPorts(of processID: Int32) -> [Int]
@@ -74,6 +75,7 @@ protocol ProcessTableReading: Sendable {
 }
 
 extension ProcessTableReading {
+    var mayHoldLeftBehind: Bool { true }
     func listeningPorts(of processID: Int32) -> [Int] { [] }
     func environment(_ names: Set<String>, of processID: Int32) -> [String: String] { [:] }
     func name(of processID: Int32) -> String? { nil }
@@ -387,7 +389,8 @@ struct TaskResourceAverager {
         let usages = measurements.map { measurement -> TaskResourceUsage in
             var intervals = history[measurement.owner] ?? []
             if let cpu = measurement.cpuNanoseconds, let length = measurement.intervalNanoseconds, length > 0 {
-                intervals.append(Interval(cpu: cpu, length: length))
+                let share = min(1, Double(Self.window) / Double(length))
+                intervals.append(Interval(cpu: UInt64(Double(cpu) * share), length: min(length, Self.window)))
             }
             var covered: UInt64 = 0
             var kept = 0
@@ -533,8 +536,9 @@ actor TaskResourceEngine {
                                           environments: &serverFinder.environments)
         var sample = TaskResourceSample(usages: averager.update(measurements))
         if request.findsServers {
+            let entries = !roots.isEmpty ? sampler.lastEntries : table.mayHoldLeftBehind ? table.entries() : []
             sample.servers = serverFinder.servers(
-                descendants: sampler.yardletDescendants, entries: roots.isEmpty ? table.entries() : sampler.lastEntries,
+                descendants: sampler.yardletDescendants, entries: entries,
                 claimed: sampler.claimedProcessIDs, table: table,
                 claudeSessions: attribution.claudeSessions, codexThreads: attribution.codexThreads,
                 antigravityConversations: attribution.antigravityConversations)

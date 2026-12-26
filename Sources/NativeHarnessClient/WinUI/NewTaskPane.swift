@@ -64,6 +64,7 @@ final class NewTaskPane {
     private var repository: (folder: URL?, contains: Bool) = (nil, false)
     private var shownRecent: [String]?
     private var shownRecentRows: Bool?
+    private var isShown = false
     private var ticking: Task<Void, Never>?
     private var folderGit: (folder: URL?, state: NewTaskFolderGitState) = (nil, .none)
     private var conditions: [NewTaskHomeNotice] = []
@@ -72,13 +73,15 @@ final class NewTaskPane {
     private var readDay: DateInterval?
     var isInTray = false {
         didSet {
-            guard isInTray != oldValue, ticking != nil else { return }
+            guard isInTray != oldValue, isShown else { return }
             if isInTray { readToday(nil) } else { follow() }
         }
     }
     var isUnseen = false {
         didSet {
-            if !isUnseen, missedChange, ticking != nil { follow() }
+            guard isUnseen != oldValue, isShown else { return }
+            tick()
+            if isUnseen { readToday(nil) } else { catchUp() }
         }
     }
     private var replyTaskID: SessionRecord.ID?
@@ -150,7 +153,7 @@ final class NewTaskPane {
         view.children.append(home.view)
         WindowsTheme.followColors(self) { [weak self] in
             Task { @MainActor in
-                guard let self, self.ticking != nil else { return }
+                guard let self, self.isShown else { return }
                 self.redrawLists()
             }
         }
@@ -247,6 +250,7 @@ final class NewTaskPane {
     }
 
     func show() {
+        isShown = true
         keepTyped()
         let descriptors = model.runtimeSelections.newTaskDescriptors
         harnesses = descriptors.map(\.id)
@@ -285,6 +289,7 @@ final class NewTaskPane {
         followGeneration += 1
         textReads += 1
         missedChange = false
+        isShown = false
         ticking?.cancel()
         ticking = nil
         home.hide()
@@ -300,17 +305,21 @@ final class NewTaskPane {
 
     private func tick() {
         ticking?.cancel()
-        ticking = Task { [weak self] in
+        ticking = isUnseen ? nil : Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(60))
                 guard !Task.isCancelled else { return }
                 guard let self else { return }
-                self.redrawLists()
-                self.readConditions()
-                if self.model.tokenUsage.isEnabled, Date().timeIntervalSince(self.usageCheckedAt) >= TokenUsagePace.span {
-                    self.checkUsage(.ifOlderThan(TokenUsagePace.span))
-                }
+                self.catchUp()
             }
+        }
+    }
+
+    private func catchUp() {
+        redrawLists()
+        readConditions()
+        if model.tokenUsage.isEnabled, Date().timeIntervalSince(usageCheckedAt) >= TokenUsagePace.span {
+            checkUsage(.ifOlderThan(TokenUsagePace.span))
         }
     }
 
@@ -322,7 +331,7 @@ final class NewTaskPane {
     private func readConditions() {
         Task { [weak self] in
             let conditions = await MacConditionReader.notices()
-            guard let self, self.ticking != nil, conditions != self.conditions else { return }
+            guard let self, self.isShown, conditions != self.conditions else { return }
             self.conditions = conditions
             self.redrawLists()
         }
@@ -334,7 +343,7 @@ final class NewTaskPane {
         guard let folder else { return }
         Task { [weak self] in
             let state = await NewTaskFolderGitState.read(folder)
-            guard let self, self.ticking != nil, self.folderGit.folder == folder, self.folderGit.state != state else { return }
+            guard let self, self.isShown, self.folderGit.folder == folder, self.folderGit.state != state else { return }
             self.folderGit.state = state
             self.redrawLists()
         }
@@ -396,7 +405,7 @@ final class NewTaskPane {
             Task { @MainActor in self?.followSoon(current) }
         }
         home.show(reading)
-        readToday(isInTray ? nil : day)
+        readToday(isInTray || isUnseen ? nil : day)
         readFolderGit(draft.startsChat ? nil : draft.workspaceURL)
         if let id = replyTaskID, !sessions.contains(where: { $0.id == id }) {
             Task { @MainActor [weak self] in self?.showReply(nil, markingRead: false) }

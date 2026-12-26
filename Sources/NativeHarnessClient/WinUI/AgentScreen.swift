@@ -32,8 +32,9 @@ final class AgentScreen {
         close: { [weak self] in self?.dismiss() }, openWeb: doors.openWeb), log: log)
     private var activity: AgentActivityPane?
     private var showing: PersonalAgentIdentity?
-    private var isShown = false
-    private var isHidden = false
+    private var isShown = false { didSet { activity?.isPaused = isUnseen } }
+    private var isHidden = false { didSet { activity?.isPaused = isUnseen } }
+    private var isUnseen: Bool { isHidden || !isShown }
     private var hasAgent = false
     private var raises = false
     private var place = Place.hidden
@@ -131,6 +132,7 @@ final class AgentScreen {
         if let reading, let agent {
             let next = AgentActivityPane(reading, of: agent, in: center, doors: .init(
                 close: { [center] in center.closeActivity() }, toggleDetails: { [weak self] in self?.toggleDetails() }))
+            next.isPaused = isUnseen
             activity = next
             front.children.append(next.view)
             next.showDetails(isOn: place != .hidden)

@@ -70,9 +70,11 @@ final class TaskConversationPane {
         guard !paused else {
             composer.keepTyped()
             composer.isPaused = true
+            timeline.isPaused = true
             return follow(nil)
         }
         if missedDrawing { read() } else { follow(session) }
+        timeline.isPaused = false
         composer.isPaused = false
         onResume()
     }

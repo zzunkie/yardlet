@@ -57,6 +57,12 @@ final class WindowsProcessTableTests: XCTestCase {
                        [100: 0, 200: 100, 210: 200, 300: 0, 400: LiveProcessTable.ended, 500: 0])
     }
 
+    func testOnlyAProcessWhoseStarterEndedIsWorthLookingFor() {
+        XCTAssertFalse(LiveProcessTable.holdsLeftBehind([:]))
+        XCTAssertFalse(LiveProcessTable.holdsLeftBehind([100: [100, 200], 90: []]))
+        XCTAssertTrue(LiveProcessTable.holdsLeftBehind([100: [100, 200], 90: [400]]))
+    }
+
     func testTheVariablesOfAProcessAreRead() throws {
         let process = try child("ping -n 20 127.0.0.1", environment: ["YARDLET_TOOLS_SESSION": "작업=1", "Codex_Thread_Id": "abc"])
         try NativeProcessTree.run(process, asAgent: true)

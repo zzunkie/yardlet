@@ -77,7 +77,7 @@ final class NewTaskHomeReplyPane {
     }
 
     func setPaused(_ paused: Bool) {
-        conversation.setPaused(paused)
+        beside.setPaused(paused)
     }
 
     func end() {

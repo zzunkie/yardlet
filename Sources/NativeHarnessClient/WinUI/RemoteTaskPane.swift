@@ -153,6 +153,7 @@ final class RemoteTaskPane {
         guard paused != isPaused else { return }
         isPaused = paused
         if !paused, missedDrawing { follow() }
+        timeline.isPaused = paused
         composer.isPaused = paused
     }
 

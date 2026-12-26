@@ -176,6 +176,7 @@ final class WebPage {
     }
 
     func prepare(in environment: CoreWebView2Environment) async throws {
+        defer { if isClosed { try? view.close() } }
         let options = try WebViewCalls.options(profile: WebPageRules.profileName(of: profile),
                                                isPrivate: profile?.kind == .ephemeral, in: environment)
         try await view.ensureCoreWebView2Async(environment, options)?.get()
