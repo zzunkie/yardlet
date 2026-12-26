@@ -55,6 +55,11 @@ final class AgentActivityPane {
         follow()
     }
 
+    var isPaused: Bool {
+        get { timeline.isPaused }
+        set { timeline.isPaused = newValue }
+    }
+
     func stop() { reads += 1 }
 
     func showDetails(isOn: Bool) { AgentParts.mark(details, isOn: isOn) }

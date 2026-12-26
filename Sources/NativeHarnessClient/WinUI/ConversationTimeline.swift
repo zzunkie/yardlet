@@ -22,6 +22,12 @@ final class ConversationTimeline {
     private var hidesRows = false
     private var releasesRows = false
     private var drawn: [String: ConversationTurnElement] = [:]
+    var isPaused = false {
+        didSet {
+            guard isPaused != oldValue else { return }
+            for element in drawn.values { element.isPaused = isPaused }
+        }
+    }
     private var order: [String] = []
     private var placeholder: String?
     private var opensAtEnd = false
@@ -604,6 +610,7 @@ final class ConversationTimeline {
             } else {
                 let element = ConversationTurnElement(turn: turn, part: part, memory: memory(of: rows.turnID(of: turn.id)),
                                                       context: context)
+                element.isPaused = isPaused
                 if let query = find.result?.query { element.mark(query, active: find.activeMatch) }
                 next[turn.id] = element
             }
