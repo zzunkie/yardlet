@@ -86,6 +86,9 @@ final class RemoteControlService {
     @ObservationIgnored private let isOnPower: @MainActor () -> Bool
     @ObservationIgnored private var releaseAwake: (() -> Void)?
     @ObservationIgnored private var powerCheck: Timer?
+    @ObservationIgnored private var reachCheck: Task<Void, Never>?
+    @ObservationIgnored private var reachNotices = 0
+    private static let reachSettling: Duration = .milliseconds(500)
 
     init(
         bridge: any RemoteBridge,
@@ -446,7 +449,7 @@ final class RemoteControlService {
 
     var isKeepingAwake: Bool { releaseAwake != nil }
 
-    private func refreshAwake() {
+    func refreshAwake() {
         let wanted = started && isEnabled && keepsAwakeOnPower
         let holds = wanted && isOnPower()
         if holds, releaseAwake == nil {
@@ -717,11 +720,36 @@ final class RemoteControlService {
         }
         guard stopWatchingNetwork == nil else { return }
         stopWatchingNetwork = platform.watchNetwork { [weak self] in
-            Task { @MainActor in
-                self?.refreshAddresses()
-                self?.relayClient?.reconnectSoon()
-            }
+            Task { @MainActor in self?.networkChanged() }
         }
+    }
+
+    private func networkChanged() {
+        guard !platform.asksOpenRelay else { return checkReach() }
+        refreshAddresses()
+        relayClient?.reconnectSoon()
+    }
+
+    func checkReach() {
+        reachNotices += 1
+        guard reachCheck == nil else { return }
+        reachCheck = Task { [weak self] in
+            for _ in 0..<6 {
+                let known = self?.reachNotices
+                try? await Task.sleep(for: Self.reachSettling)
+                if self?.reachNotices == known { break }
+            }
+            guard let self else { return }
+            reachCheck = nil
+            guard started, isEnabled else { return }
+            refreshAddresses()
+            relayClient?.reconnectSoon(asksOpenRoom: true)
+        }
+    }
+
+    func computerWoke() {
+        refreshAwake()
+        checkReach()
     }
 
     private func forgetPairedDevice() {
@@ -886,6 +914,7 @@ struct RemoteHostPlatform {
     var computerName: () -> String
     var builtInRelay: () -> (url: String, alternate: String?)?
     var advertisesPublicAddresses = false
+    var asksOpenRelay = false
     var loadAccount: RemoteAccountClient.Load?
 }
 

@@ -155,10 +155,15 @@ final class YardletApp: XamlApplication {
                         AppBrowser.shared.saveAddresses()
                         tray?.remove()
                     },
-                    onSleep: { asleep in
-                        if asleep { directory.pauseAutoConnect() } else { directory.wakeAutoConnect() }
+                    onSleep: { [weak model] asleep in
+                        if asleep { return directory.pauseAutoConnect() }
+                        directory.wakeAutoConnect()
+                        model?.remoteControl?.computerWoke()
                     },
-                    onPowerChange: { [weak workActivity] in workActivity?.refresh() },
+                    onPowerChange: { [weak workActivity, weak model] in
+                        workActivity?.refresh()
+                        model?.remoteControl?.refreshAwake()
+                    },
                     onColorsChange: { WindowsTheme.readContrastSoon() },
                     onTaskbarButton: { [weak attention] in attention?.taskbarButtonCreated() })
                 if !IsWindowVisible(handle) { window.goneToTray() }
