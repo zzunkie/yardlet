@@ -46,7 +46,7 @@ final class NewProjectDialog {
 
     private func change(_ change: ProjectFolderList.Change) {
         switch change {
-        case .add: addFolder()
+        case .add: return addFolder()
         case let .remove(folder): otherRoots.removeAll { Project.isSamePath($0, folder) }
         case .makePrimary: return
         }
@@ -54,11 +54,14 @@ final class NewProjectDialog {
     }
 
     private func addFolder() {
-        guard let chosen = WindowsFolderPicker.chooseItems(window: windowHandle(), title: L10n.string("Add folder"), folders: true)
-        else { return }
-        for folder in chosen.map(\.standardizedFileURL)
-        where !Project.isSamePath(folder, request.primaryRoot) && !otherRoots.contains(where: { Project.isSamePath($0, folder) }) {
-            otherRoots.append(folder)
+        Task {
+            guard let chosen = await WindowsFolderPicker.chooseItems(window: windowHandle(), title: L10n.string("Add folder"),
+                                                                     folders: true) else { return }
+            for folder in chosen.map(\.standardizedFileURL)
+            where !Project.isSamePath(folder, request.primaryRoot) && !otherRoots.contains(where: { Project.isSamePath($0, folder) }) {
+                otherRoots.append(folder)
+            }
+            draw()
         }
     }
 

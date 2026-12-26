@@ -101,6 +101,7 @@ final class BrowserPanel {
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
     private static var presentedChoosers: [BrowserTabID: Int] = [:]
+    private static let chooserPause: Duration = .milliseconds(300)
     private var pageHere: BrowserTab? { isPageElsewhere ? nil : tab }
 
     init(session: UUID, workspace: TaskWorkspaceState, client: BrowserHostClient, log: QAEventLog, place: Place = .panel,
@@ -1206,18 +1207,30 @@ extension BrowserPanel {
             return
         }
         Self.presentedChoosers[tab.id] = dialog.id
+        let window = windowHandle()
         Task { [weak self] in
-            defer { Self.presentedChoosers[tab.id] = nil }
-            guard let self else { return }
-            let title = L10n.string("The page asks for a file"), window = self.windowHandle(), kinds = dialog.extensions
-            let chosen = switch dialog.mode {
-            case .openFolder: WindowsFolderPicker.chooseFolder(window: window, title: title).map { [$0] }
-            case .openMultiple:
-                WindowsFolderPicker.chooseItems(window: window, title: title, folders: false, kinds: kinds, offersAll: true)
-            default: WindowsFolderPicker.chooseFile(window: window, title: title, kinds: kinds, offersAll: true).map { [$0] }
+            let chosen = await Self.files(for: dialog, of: tab, over: window)
+            if Self.presentedChoosers[tab.id] == dialog.id { Self.presentedChoosers[tab.id] = nil }
+            guard !tab.isClosed, tab.fileDialog?.id == dialog.id else { return }
+            tab.send(.fileDialogResult(tab: tab.id, dialog: dialog.id, paths: chosen?.map { $0.path(percentEncoded: false) }))
+            self?.draw()
+        }
+    }
+
+    private static func files(for dialog: BrowserFileDialog, of tab: BrowserTab, over window: UInt64) async -> [URL]? {
+        let watch = Task {
+            while !tab.isClosed, tab.fileDialog?.id == dialog.id {
+                guard (try? await Task.sleep(for: chooserPause)) != nil else { return }
             }
-            guard self.tab?.fileDialog?.id == dialog.id else { return }
-            self.answerFileChooser(chosen?.map { $0.path(percentEncoded: false) })
+            if !Task.isCancelled { WindowsDialogThread.cancel(over: window) }
+        }
+        defer { watch.cancel() }
+        let title = L10n.string("The page asks for a file"), kinds = dialog.extensions
+        return switch dialog.mode {
+        case .openFolder: await WindowsFolderPicker.chooseFolder(window: window, title: title).map { [$0] }
+        case .openMultiple:
+            await WindowsFolderPicker.chooseItems(window: window, title: title, folders: false, kinds: kinds, offersAll: true)
+        default: await WindowsFolderPicker.chooseFile(window: window, title: title, kinds: kinds, offersAll: true).map { [$0] }
         }
     }
 

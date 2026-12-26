@@ -112,8 +112,8 @@ final class PasswordFiles {
     }
 
     private func chooseFile() {
-        guard !isBusy, let file = WindowsVaultFiles.chooseImport(window: windowHandle()) else { return }
         run { files in
+            guard let file = await WindowsVaultFiles.chooseImport(window: files.windowHandle()) else { return nil }
             let vault = files.vault, suffixes = vault.suffixes
             let data = try await Task.detached { try Data(contentsOf: file) }.value
             if VaultBackup.isBackup(data) { return await files.restore(data, named: file.lastPathComponent) }
@@ -137,10 +137,9 @@ final class PasswordFiles {
     }
 
     private func chooseCodes() {
-        guard !isBusy else { return }
-        let pictures = WindowsVaultFiles.choosePictures(window: windowHandle())
-        guard !pictures.isEmpty else { return }
         run { files in
+            let pictures = await WindowsVaultFiles.choosePictures(window: files.windowHandle())
+            guard !pictures.isEmpty else { return nil }
             var messages: [String] = []
             for picture in pictures { messages += await VaultQRCodeReader.messages(in: picture) }
             let found = OneTimeCodeSetup.setups(in: messages)
@@ -158,7 +157,7 @@ final class PasswordFiles {
                 let words = L10n.string("Passkeys are not included. Anyone who can open the file can read the passwords in it.")
                 guard await files.agrees(L10n.string("Export passwords to a CSV file"), words, action: L10n.string("Export"))
                 else { return nil }
-                return files.savePlace(L10n.string("Export"), L10n.string("Yardlet Passwords.csv"))
+                return await files.savePlace(L10n.string("Export"), L10n.string("Yardlet Passwords.csv"))
             }
             guard let export else { return nil }
             files.log.write("passwords: exported \(export.count) sign-ins")
@@ -178,7 +177,7 @@ final class PasswordFiles {
                 let name = L10n.string("Yardlet Passwords Backup") + "." + VaultBackup.fileExtension
                 guard await files.agrees(L10n.string("Back up passwords to an encrypted file"), words,
                                          option: offersWallet ? wallet : nil, action: L10n.string("Back Up")),
-                      let file = files.savePlace(L10n.string("Back Up"), name) else { return nil }
+                      let file = await files.savePlace(L10n.string("Back Up"), name) else { return nil }
                 return (file, includesWallet)
             }
             guard let export else { return nil }
@@ -188,8 +187,8 @@ final class PasswordFiles {
         }
     }
 
-    private func savePlace(_ title: String, _ name: String) -> URL? {
-        WindowsVaultFiles.chooseSavePlace(window: windowHandle(), title: title, name: name)
+    private func savePlace(_ title: String, _ name: String) async -> URL? {
+        await WindowsVaultFiles.chooseSavePlace(window: windowHandle(), title: title, name: name)
     }
 
     private func agrees(_ title: String, _ words: String, option: CheckBox? = nil, action: String) async -> Bool {

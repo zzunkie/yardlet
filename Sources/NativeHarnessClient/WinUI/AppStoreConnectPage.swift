@@ -87,13 +87,15 @@ final class AppStoreConnectPage: ConnectorServicePage {
     }
 
     private func chooseFile() {
-        guard let file = WindowsFolderPicker.chooseFile(window: windowHandle(),
-                                                        title: L10n.string("Choose the App Store Connect key"),
-                                                        kinds: ["p8"], inDownloads: true) else { return }
-        keyFile = file
-        work.show(nil)
-        if let id = AppStoreConnectKey.keyID(fromFileName: file.lastPathComponent) { keyID.text = id }
-        refresh()
+        Task {
+            guard let file = await WindowsFolderPicker.chooseFile(window: windowHandle(),
+                                                                  title: L10n.string("Choose the App Store Connect key"),
+                                                                  kinds: ["p8"], inDownloads: true), !work.isBusy else { return }
+            keyFile = file
+            work.show(nil)
+            if let id = AppStoreConnectKey.keyID(fromFileName: file.lastPathComponent) { keyID.text = id }
+            refresh()
+        }
     }
 
     private func addKey() {

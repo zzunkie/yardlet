@@ -7,26 +7,26 @@ enum WindowsVaultFiles {
     static let importKinds = ["csv", VaultBackup.fileExtension]
     static let pictureKinds = ["png", "jpg", "jpeg", "webp", "heic", "bmp", "gif", "tif", "tiff"]
 
-    static func chooseImport(window: UInt64) -> URL? {
+    static func chooseImport(window: UInt64) async -> URL? {
 #if DEBUG
         if let given { return given.first }
 #endif
-        return WindowsFolderPicker.chooseFiles(window: window, title: L10n.string("Import"), kinds: importKinds)?.first
+        return await WindowsFolderPicker.chooseFiles(window: window, title: L10n.string("Import"), kinds: importKinds)?.first
     }
 
-    static func choosePictures(window: UInt64) -> [URL] {
+    static func choosePictures(window: UInt64) async -> [URL] {
 #if DEBUG
         if let given { return given }
 #endif
-        return WindowsFolderPicker.chooseFiles(window: window, title: L10n.string("Import"), kinds: pictureKinds,
-                                               multiple: true) ?? []
+        return await WindowsFolderPicker.chooseFiles(window: window, title: L10n.string("Import"), kinds: pictureKinds,
+                                                     multiple: true) ?? []
     }
 
-    static func chooseSavePlace(window: UInt64, title: String, name: String) -> URL? {
+    static func chooseSavePlace(window: UInt64, title: String, name: String) async -> URL? {
 #if DEBUG
         if let given { return given.first }
 #endif
-        return WindowsFolderPicker.chooseSavePlace(window: window, title: title, name: name)
+        return await WindowsFolderPicker.chooseSavePlace(window: window, title: title, name: name)
     }
 
 #if DEBUG

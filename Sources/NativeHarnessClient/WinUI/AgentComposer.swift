@@ -278,10 +278,12 @@ final class AgentComposer {
     }
 
     private func chooseFiles() {
-        guard let target = center.fileTarget(),
-              let urls = WindowsFolderPicker.chooseItems(window: windowHandle(), title: L10n.string("Add files or photos"),
-                                                         folders: false) else { return }
-        attach(urls, to: target)
+        guard let target = center.fileTarget() else { return }
+        Task {
+            guard let urls = await WindowsFolderPicker.chooseItems(window: windowHandle(), title: L10n.string("Add files or photos"),
+                                                                   folders: false) else { return }
+            attach(urls, to: target)
+        }
     }
 
     private func attach(_ urls: [URL], to target: PersonalAgentFileTarget) {

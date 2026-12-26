@@ -235,16 +235,14 @@ final class ComposerAttachments {
     }
 
     private func choose(folders: Bool) {
-        Task { @MainActor [weak self] in
-            guard let self else { return }
-            let title = folders ? L10n.string("Add folder") : L10n.string("Add files")
-            guard let urls = WindowsFolderPicker.chooseItems(window: self.windowHandle(), title: title,
-                                                             folders: folders),
-                  let target = self.target() else { return }
+        guard let target = target() else { return }
+        let window = windowHandle(), title = folders ? L10n.string("Add folder") : L10n.string("Add files")
+        Task { [log] in
+            guard let urls = await WindowsFolderPicker.chooseItems(window: window, title: title, folders: folders) else { return }
             target.draft.add(chosen: folders ? ComposerAttachmentIntake.chosenFolders(urls)
                 : ComposerAttachmentIntake.chosenInputs(urls, policy: target.policy))
             let names = QAEventLog.masked(urls.map(\.lastPathComponent).joined(separator: ", "))
-            self.log.write("added \(folders ? "folders" : "files"): \(names)")
+            log.write("added \(folders ? "folders" : "files"): \(names)")
         }
     }
 

@@ -205,6 +205,7 @@ final class RemoteHostWindow {
     }
 
     private func prepareToClose() {
+        if windowHandle != 0 { WindowsDialogThread.cancel(over: windowHandle) }
         placement.save()
         chrome?.returnTitleBar()
     }

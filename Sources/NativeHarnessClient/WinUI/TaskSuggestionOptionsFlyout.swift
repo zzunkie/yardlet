@@ -250,13 +250,13 @@ final class TaskSuggestionOptionsFlyout {
     private func chooseFolder() {
         isAsking = true
         try? flyout.hide()
-        source.menus().chooseFolder?()
-        reopen()
+        guard let choose = source.menus().chooseFolder else { return reopen() }
+        choose { [weak self] in self?.reopen() }
     }
 
     private func reopen() {
         isAsking = false
-        guard card.xamlRoot != nil else { return finish() }
+        guard card.isLoaded, card.xamlRoot != nil else { return finish() }
         show()
     }
 

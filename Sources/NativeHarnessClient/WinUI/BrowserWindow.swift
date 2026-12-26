@@ -106,6 +106,7 @@ final class BrowserWindow {
     private func end() {
         guard !isEnded else { return }
         isEnded = true
+        if let handle = window.appWindow?.id.value { WindowsDialogThread.cancel(over: handle) }
         panel?.stop()
         panel = nil
         request.workspace.isBrowserPoppedOut = false

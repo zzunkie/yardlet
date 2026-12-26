@@ -29,7 +29,7 @@ final class MissingFolderContinuationTests: XCTestCase {
         var example = TaskFolderMissing(path: "~/Projects/parser-worktree", worktreeBranch: missing.worktreeBranch)
         example.canRecreateEmptyFolder = missing.canRecreateEmptyFolder
         example.availableOrigin = missing.availableOrigin
-        let notice = TaskFolderMissingNotice.local(example, for: source, model: model, pickFolder: { nil })
+        let notice = TaskFolderMissingNotice.local(example, for: source, model: model, pickFolder: { _ in })
         let captureFolder = try WindowlessRender.directory("task-folder-qa")
         for (width, appearance): (CGFloat, WindowlessRender.Appearance) in [(400, .light), (720, .dark), (720, .light)] {
             let size = NSSize(width: width, height: width == 400 ? 175 : 106)

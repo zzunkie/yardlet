@@ -216,6 +216,7 @@ final class MainWindows {
     }
 
     func hideForQuit() {
+        WindowsDialogThread.cancelAll()
         saveBeforeQuit()
         for hostWindow in Array(hostWindows.values) { hostWindow.close() }
         TaskResourceWindow.close()

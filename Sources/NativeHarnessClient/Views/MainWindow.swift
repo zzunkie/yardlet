@@ -1589,8 +1589,8 @@ struct MainWindow: View {
             await model.followDetachedConversation(for: session)
         }
         .environment(\.taskFolderMissing, model.missingTaskFolders[session.id].map { missing in
-            TaskFolderMissingNotice.local(missing, for: session, model: model) {
-                NewTaskDestination.askForFolder(prompt: L10n.string("Continue"))
+            TaskFolderMissingNotice.local(missing, for: session, model: model) { use in
+                if let folder = NewTaskDestination.askForFolder(prompt: L10n.string("Continue")) { use(folder) }
             }
         })
         .environment(\.taskAccountMove, model.accountMoveNotice(for: session))
@@ -1622,7 +1622,7 @@ struct MainWindow: View {
         }))
         .environment(\.startSuggestedTask, { prompt in startSuggestedTask(prompt, from: session) })
         .environment(\.taskSuggestionActions, model.taskSuggestionActions(
-            for: session, askForFolder: { NewTaskDestination.askForFolder() }, openTask: { activateTask($0) }))
+            for: session, askForFolder: { $0(NewTaskDestination.askForFolder()) }, openTask: { activateTask($0) }))
         .environment(\.scheduledTaskRowActions, scheduledTaskRowActions)
         .environment(\.openSettings, { presentSettings($0) })
         .environment(\.agentRunActions, agentRunActions(for: session, opensInPanel: !conversationOnly))

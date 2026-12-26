@@ -434,7 +434,11 @@ final class ImageViewer {
 
     private func save() {
         guard let data else { return }
-        note.text = ImageActions.save(data, name: items[index].name, over: root)?.localizedDescription ?? ""
+        let index = index
+        Task {
+            let problem = await ImageActions.save(data, name: items[index].name, over: root)
+            if index == self.index { note.text = problem?.localizedDescription ?? "" }
+        }
     }
 
     private func take(_ command: WindowsShortcut?) -> Bool {
