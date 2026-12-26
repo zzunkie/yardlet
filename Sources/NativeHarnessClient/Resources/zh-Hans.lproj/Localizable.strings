@@ -1312,6 +1312,7 @@
 "Web content" = "网页内容";
 "Download finished" = "下载已完成";
 "Chromium could not start: %@" = "无法启动 Chromium：%@";
+"The browser could not start: %@" = "无法启动浏览器：%@";
 "Getting Windows ready for Yardlet. This happens once and can take a few minutes." = "正在为 Yardlet 做准备。只需进行一次，可能需要几分钟。";
 "Get WebView2 Runtime" = "获取 WebView2 运行时";
 "Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC." = "Yardlet 的浏览器需要 Microsoft 的 WebView2 运行时，但这台电脑上没有安装，或其版本过旧。";

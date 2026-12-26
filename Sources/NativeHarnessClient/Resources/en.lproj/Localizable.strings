@@ -1363,6 +1363,7 @@
 "Web content" = "Web content";
 "Download finished" = "Download finished";
 "Chromium could not start: %@" = "Chromium could not start: %@";
+"The browser could not start: %@" = "The browser could not start: %@";
 "Getting Windows ready for Yardlet. This happens once and can take a few minutes." = "Getting Windows ready for Yardlet. This happens once and can take a few minutes.";
 "Get WebView2 Runtime" = "Get WebView2 Runtime";
 "Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC." = "Yardlet's browser needs Microsoft's WebView2 Runtime, which is missing or too old on this PC.";

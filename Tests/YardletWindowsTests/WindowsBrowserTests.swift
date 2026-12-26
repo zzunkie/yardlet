@@ -124,6 +124,32 @@ final class WindowsBrowserTests: XCTestCase {
         XCTAssertEqual(WebPageRules.loadError(.unknown, httpStatus: 0).code, -2)
     }
 
+    func testAServersSignInNamesItsSite() {
+        XCTAssertEqual(WebPageRules.signInRealm(#"Basic realm="Staff only", charset="UTF-8""#), "Staff only")
+        XCTAssertEqual(WebPageRules.signInRealm(#"Digest nonce="a1", Realm="Files""#), "Files")
+        XCTAssertEqual(WebPageRules.signInRealm("NTLM"), "")
+        XCTAssertEqual(WebPageRules.signInSite("https://example.com/a?b"), "example.com")
+        XCTAssertEqual(WebPageRules.signInSite("https://name@example.com:8443/a"), "example.com:8443")
+        XCTAssertEqual(WebPageRules.signInSite("http://127.0.0.1:8080/a"), "http://127.0.0.1:8080")
+    }
+
+    func testAPageWithABadCertificateSaysWhy() {
+        for status in [CoreWebView2WebErrorStatus.certificateCommonNameIsIncorrect, .certificateExpired, .certificateRevoked,
+                       .certificateIsInvalid] {
+            XCTAssertTrue(WebPageRules.isCertificateError(status))
+        }
+        XCTAssertFalse(WebPageRules.isCertificateError(.operationCanceled))
+        XCTAssertFalse(WebPageRules.isCertificateError(.hostNameNotResolved))
+
+        let address = "https://127.0.0.1:8443/"
+        XCTAssertEqual(WebPageRules.errorText("ERR_CERT_DATE_INVALID", code: -201, url: address),
+                       L10n.string("The server's certificate has expired, or the date and time of this PC are wrong.")
+                           + "\nERR_CERT_DATE_INVALID (-201)\n\(address)")
+        XCTAssertEqual(WebPageRules.errorText("ERR_CERT_INVALID", code: -207, url: address),
+                       L10n.string("A secure connection to the server couldn't be made.") + "\nERR_CERT_INVALID (-207)\n\(address)")
+        XCTAssertEqual(WebPageRules.errorText("ERR_TIMED_OUT", code: -118, url: address), "ERR_TIMED_OUT (-118)\n\(address)")
+    }
+
     func testTheHeadSaysHowThePageIsDoing() {
         func words(unresponsive: Bool = false, crashed: Bool = false, error: Bool = false, loading: Bool = false,
                    tab: Bool = true) -> String? {
@@ -354,6 +380,14 @@ final class WindowsBrowserTests: XCTestCase {
         for all in ["*/*", ".png,application/x-unheard-of"] { XCTAssertEqual(field(",\"accept\",\"\(all)\"").extensions, []) }
         XCTAssertEqual(field(#","webkitdirectory","","multiple","""#).mode, .openFolder)
         XCTAssertEqual(WebPageRules.fileChooser(3, node: "").mode, .open)
+    }
+
+    func testOnlyAFramesOwnSessionHoldsItsFileChooser() {
+        XCTAssertEqual(WebPageRules.frameSession(#"{"sessionId":"S1","targetInfo":{"type":"iframe","targetId":"F"}}"#), "S1")
+        XCTAssertNil(WebPageRules.frameSession(#"{"sessionId":"S2","targetInfo":{"type":"worker","targetId":"W"}}"#))
+        XCTAssertNil(WebPageRules.frameSession(""))
+        XCTAssertEqual(WebPageRules.session(#"{"sessionId":"S1","targetId":"F"}"#), "S1")
+        XCTAssertNil(WebPageRules.session("{}"))
     }
 
     func testTheFileChooserOffersTheKindsThePageAccepts() {

@@ -632,6 +632,11 @@ final class BrowserHostClient {
         connection?.send(command)
     }
 
+    fileprivate func tookFiles(_ dialog: Int, in tab: BrowserTab) -> Bool? {
+        guard let connection else { return false }
+        return connection.tookFiles(dialog, in: tab.id)
+    }
+
     func chromiumWindows(forSession session: UUID) -> [BrowserChromiumWindow] {
         chromiumWindows.filter { window in window.tab.flatMap { tabs[$0] }?.session == session }
     }
@@ -2297,6 +2302,11 @@ final class BrowserTab {
         deliver(event)
         for dialog in closedDialogs { deliver(.dialogClosed(tab: id, dialog: dialog)) }
         if waitMark != mark { client?.personWaitChanged(self) }
+    }
+
+    func tookFiles(_ dialog: Int) -> Bool? {
+        guard let client else { return false }
+        return client.tookFiles(dialog, in: self)
     }
 
     private func deliver(_ event: BrowserHostEvent) {

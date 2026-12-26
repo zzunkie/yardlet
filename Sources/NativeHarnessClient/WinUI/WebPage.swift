@@ -17,6 +17,7 @@ protocol WebPageOwner: AnyObject {
     func page(for download: String, startedIn page: WebPage) -> WebPage
     func zoomPercent(of address: String, profile: BrowserTabProfile?) -> Int
     func setZoom(_ percent: Int, of address: String, profile: BrowserTabProfile?)
+    func signInsChanged()
     func browserEnded(_ reason: String)
 }
 
@@ -56,8 +57,13 @@ final class WebPage {
     private var dialog: (id: Int, args: CoreWebView2ScriptDialogOpeningEventArgs, deferral: Deferral?)?
     private var permissions: [(prompt: BrowserPermissionPrompt, args: CoreWebView2PermissionRequestedEventArgs, deferral: Deferral?,
                                isAgents: Bool)] = []
+    private var signIns: [(question: WebPageSignIn, place: String, args: CoreWebView2BasicAuthenticationRequestedEventArgs,
+                           deferral: Deferral)] = []
+    var signIn: WebPageSignIn? { signIns.first?.question }
     private var isDrivenByAgent = false
     private var chooser: (id: Int, node: Int64, session: String?)?
+    private var givenFiles: (id: Int, took: Bool?)?
+    private var frameSessions: Set<String> = []
     private var downloads: [Int: CoreWebView2DownloadOperation] = [:]
     private var downloadsTold: [Int: ContinuousClock.Instant] = [:]
     private var blockedPopups: [BrowserTabID: String] = [:]
@@ -215,7 +221,9 @@ final class WebPage {
         case .navigation(_, let action): navigate(core, action)
         case .resize(_, let viewport):
             parkedSize = (viewport.width, viewport.height)
-            if isParked { applyParkedSize() }
+            guard isParked else { return }
+            applyParkedSize()
+            if zoomPercent != 100 { applyZoom() }
         case .visibility(_, let isHidden):
             setHidden(isHidden)
             if !isHidden, releaseQuestion != nil { refuseRelease("shown") }
@@ -318,6 +326,7 @@ final class WebPage {
         let page: WebViewABI.ICoreWebView2 = try WebViewCalls.interface(of: core)
         let page4: WebViewABI.ICoreWebView2_4 = try WebViewCalls.interface(of: core)
         let page8: WebViewABI.ICoreWebView2_8 = try WebViewCalls.interface(of: core)
+        let page10: WebViewABI.ICoreWebView2_10 = try WebViewCalls.interface(of: core)
         let page11: WebViewABI.ICoreWebView2_11 = try WebViewCalls.interface(of: core)
         let page12: WebViewABI.ICoreWebView2_12 = try WebViewCalls.interface(of: core)
         let page15: WebViewABI.ICoreWebView2_15 = try WebViewCalls.interface(of: core)
@@ -389,6 +398,9 @@ final class WebPage {
         _ = try page.add_PermissionRequested { [weak self] _, args in
             if let args { self?.permissionRequested(args) }
         }
+        _ = try page10.add_BasicAuthenticationRequested { [weak self] _, args in
+            if let args { self?.signInRequested(args) }
+        }
         _ = try page4.add_DownloadStarting { [weak self] _, args in
             if let args { self?.downloadStarting(args) }
         }
@@ -400,6 +412,7 @@ extension WebPage {
     private func navigate(_ core: CoreWebView2, to address: String) {
         guard BrowserURLPolicy.isAllowed(address) else { return tell(.navigationBlocked(tab: tab, url: address)) }
         dismissDialog()
+        forgetSignIns()
         noteOpened(address)
         do {
             try core.navigate(address)
@@ -410,6 +423,7 @@ extension WebPage {
 
     private func navigate(_ core: CoreWebView2, _ action: BrowserNavigationAction) {
         dismissDialog()
+        forgetSignIns()
         switch action {
         case .back: try? core.goBack()
         case .forward: try? core.goForward()
@@ -449,6 +463,7 @@ extension WebPage {
         }
         switch destination(of: address) {
         case .page:
+            if args.navigationId != navigation { forgetSignIns() }
             navigation = args.navigationId
             navigationAddress = address
             startsWithPost = !args.isRedirected && (try? args.requestHeaders?.contains("Content-Type")) == true
@@ -479,8 +494,8 @@ extension WebPage {
         if !isErrorPage { showDocument() }
     }
 
-    private func showDocument() {
-        forgetQuestions()
+    private func showDocument(keepingSignIns: Bool = false) {
+        forgetQuestions(exceptSignIns: keepingSignIns)
         signals = WebPageSignals(isPosted: startsWithPost)
         blockedPopups = [:]
         filledValues = WebPageFilledValues()
@@ -503,12 +518,18 @@ extension WebPage {
         let status = Int(args.httpStatusCode)
         if args.isSuccess || (status > 0 && !isErrorPage) {
             tell(.loadEnd(tab: tab, url: address, status: status))
-        } else if !isErrorPage {
+        } else if !isErrorPage, !WebPageRules.isCertificateError(args.webErrorStatus) {
             tell(.loadError(tab: tab, url: navigationAddress, code: -3, message: "ERR_ABORTED"))
         } else {
-            let error = WebPageRules.loadError(args.webErrorStatus, httpStatus: status)
-            tell(.loadError(tab: tab, url: navigationAddress, code: error.code, message: error.name))
-            showDocument()
+            let waitsForSignIn = !signIns.isEmpty
+            if !isErrorPage { heldAddress = navigationAddress }
+            if waitsForSignIn {
+                tell(.loadEnd(tab: tab, url: navigationAddress, status: 401))
+            } else {
+                let error = WebPageRules.loadError(args.webErrorStatus, httpStatus: status)
+                tell(.loadError(tab: tab, url: navigationAddress, code: error.code, message: error.name))
+            }
+            showDocument(keepingSignIns: waitsForSignIn)
         }
         isLoading = false
         tellLoading()
@@ -587,8 +608,43 @@ extension WebPage {
         tell(.javaScriptDialogReset(tab: tab))
     }
 
-    private func forgetQuestions() {
+    private func signInRequested(_ args: CoreWebView2BasicAuthenticationRequestedEventArgs) {
+        guard !isClosed, let owner, let deferral = try? args.getDeferral() else {
+            try? WebViewCalls.cancel(args)
+            return
+        }
+        let address = args.uri
+        let place = (WebPageSiteChoices.origin(of: address) ?? address) + " " + WebPageRules.signInRealm(args.challenge)
+        signIns.append((WebPageSignIn(id: owner.nextID(), address: address), place, args, deferral))
+        QAEventLog.shared.write("browser: a server asks for a sign-in")
+        if signIns.count == 1 { owner.signInsChanged() }
+    }
+
+    func answerSignIn(_ id: Int, name: String, password: String) {
+        guard let first = signIns.first, first.question.id == id else { return }
+        let answered = signIns.filter { $0.place == first.place }
+        signIns.removeAll { $0.place == first.place }
+        for asked in answered {
+            try? WebViewCalls.answer(asked.args, name: name, password: password)
+            try? asked.deferral.complete()
+        }
+        owner?.signInsChanged()
+    }
+
+    func forgetSignIns() {
+        guard !signIns.isEmpty else { return }
+        let asked = signIns
+        signIns = []
+        for question in asked {
+            try? WebViewCalls.cancel(question.args)
+            try? question.deferral.complete()
+        }
+        owner?.signInsChanged()
+    }
+
+    private func forgetQuestions(exceptSignIns: Bool = false) {
         dismissDialog()
+        if !exceptSignIns { forgetSignIns() }
         let asked = permissions
         permissions = []
         for (index, permission) in asked.enumerated() {
@@ -704,7 +760,7 @@ extension WebPage {
     private func processFailed(_ args: CoreWebView2ProcessFailedEventArgs) {
         switch args.processFailedKind {
         case .browserProcessExited:
-            owner?.browserEnded("exit status \(args.exitCode)")
+            owner?.browserEnded("0x" + String(UInt32(bitPattern: args.exitCode), radix: 16, uppercase: true))
         case .renderProcessExited:
             forgetQuestions()
             isUnresponsive = false
@@ -788,6 +844,7 @@ extension WebPage {
         "Network.requestWillBeSent", "Network.responseReceived", "Network.requestServedFromCache",
         "Network.loadingFinished", "Network.loadingFailed",
         "Target.attachedToTarget", "Target.detachedFromTarget",
+        "WebAuthn.credentialAdded", "WebAuthn.credentialAsserted",
         "Overlay.inspectNodeRequested", "Overlay.inspectModeCanceled", WebPageWatch.paintEvent
     ]
 
@@ -804,6 +861,7 @@ extension WebPage {
                 if name == "Page.fileChooserOpened" {
                     self.fileChooserOpened(args.parameterObjectAsJson, session: args.sessionId)
                 }
+                if name.hasPrefix("Target.") { self.followFrame(name, args.parameterObjectAsJson) }
             }
             receivers.append(receiver)
         }
@@ -840,6 +898,24 @@ extension WebPage {
             try? core.callDevToolsProtocolMethodAsync("Page.setInterceptFileChooserDialog", "{\"enabled\":\(isDriven)}")
         ]
         Task { for call in calls { _ = try? await call?.get() } }
+        for session in frameSessions { holdFileChoosers(isDriven, inFrame: session, core) }
+    }
+
+    private func holdFileChoosers(_ holds: Bool, inFrame session: String, _ core: CoreWebView2) {
+        let calls = [
+            try? core.callDevToolsProtocolMethodForSessionAsync(session, "Page.enable", "{}"),
+            try? core.callDevToolsProtocolMethodForSessionAsync(session, "Page.setInterceptFileChooserDialog", "{\"enabled\":\(holds)}")
+        ]
+        Task { for call in calls { _ = try? await call?.get() } }
+    }
+
+    private func followFrame(_ event: String, _ params: String) {
+        if event == "Target.detachedFromTarget" {
+            if let session = WebPageRules.session(params) { frameSessions.remove(session) }
+        } else if let session = WebPageRules.frameSession(params) {
+            frameSessions.insert(session)
+            if isDrivenByAgent, let core { holdFileChoosers(true, inFrame: session, core) }
+        }
     }
 
     private func fileChooserOpened(_ params: String, session: String) {
@@ -870,7 +946,17 @@ extension WebPage {
         } else {
             try? core.callDevToolsProtocolMethodAsync("DOM.setFileInputFiles", request)
         }
-        Task { _ = try? await answer?.get() }
+        givenFiles = (id, nil)
+        Task { [weak self] in
+            let took = (try? await answer?.get()) != nil
+            guard let self, self.givenFiles?.id == id else { return }
+            self.givenFiles = (id, took)
+        }
+    }
+
+    func tookFiles(_ dialog: Int) -> Bool? {
+        guard let givenFiles, givenFiles.id == dialog else { return false }
+        return givenFiles.took
     }
 
     private func answered(_ message: String) {
@@ -921,10 +1007,11 @@ extension WebPage {
 
     private func applyZoom() {
         guard let core, !isEmulated else { return }
+        let size = viewport
         let call = zoomPercent == 100
             ? try? core.callDevToolsProtocolMethodAsync("Emulation.clearDeviceMetricsOverride", "{}")
             : try? core.callDevToolsProtocolMethodAsync("Emulation.setDeviceMetricsOverride", WebPageZoom.metrics(
-                width: view.actualWidth, height: view.actualHeight, percent: zoomPercent))
+                width: size.width, height: size.height, percent: zoomPercent))
         Task { _ = try? await call?.get() }
     }
 
