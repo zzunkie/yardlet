@@ -33,7 +33,7 @@ enum ImageActions {
         guard let file = await WindowsFolderPicker.chooseSavePlace(window: window, title: saveTitle,
                                                                    name: ImageFileKind.fileName(for: name, data: data)) else { return nil }
         do {
-            try data.write(to: file, options: .atomic)
+            try await Task.detached(priority: .userInitiated) { try data.write(to: file, options: .atomic) }.value
             QAEventLog.shared.write("image saved: \(data.count) bytes")
             return nil
         } catch {

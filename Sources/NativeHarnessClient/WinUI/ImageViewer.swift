@@ -56,6 +56,7 @@ final class ImageViewer {
     private let percent = ConversationStyle.text("", size: 12, selectable: false, wraps: false)
     private let zoomBar = Border()
     private var data: Data?
+    private var isSaving = false
     private var size: CGSize?
     private var zoom: ImageZoom?
     private var fitsWindow = true
@@ -433,11 +434,13 @@ final class ImageViewer {
     }
 
     private func save() {
-        guard let data else { return }
-        let index = index
+        guard let data, !isSaving else { return }
+        isSaving = true
+        let index = index, name = items[index].name
         Task {
-            let problem = await ImageActions.save(data, name: items[index].name, over: root)
-            if index == self.index { note.text = problem?.localizedDescription ?? "" }
+            let problem = await ImageActions.save(data, name: name, over: root)
+            isSaving = false
+            if problem != nil || index == self.index { note.text = problem?.localizedDescription ?? "" }
         }
     }
 

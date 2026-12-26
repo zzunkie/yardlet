@@ -12,6 +12,7 @@ final class AgentFileDialog {
     private let slot = Border()
     private let problem = ConnectorSetupParts.problem()
     private var lines: FileLinesView?
+    private var isSaving = false
 
     static func open(_ file: PersonalAgentPreviewFile, over owner: FrameworkElement,
                      windowHandle: @escaping @MainActor () -> UInt64) async {
@@ -53,11 +54,17 @@ final class AgentFileDialog {
     }
 
     private func save() async {
+        guard !isSaving else { return }
+        isSaving = true
+        defer { isSaving = false }
+        let source = file.url
         guard let place = await WindowsFolderPicker.chooseSavePlace(window: windowHandle(), title: L10n.string("Save"),
-                                                                    name: file.url.lastPathComponent) else { return }
+                                                                    name: source.lastPathComponent) else { return }
         do {
-            try Data(contentsOf: file.url).write(to: place, options: .atomic)
-            DownloadMark.set(on: place)
+            try await Task.detached(priority: .userInitiated) {
+                try Data(contentsOf: source).write(to: place, options: .atomic)
+                DownloadMark.set(on: place)
+            }.value
             ConnectorSetupParts.show(nil, in: problem)
         } catch {
             ConnectorSetupParts.show(L10n.string("The attachment could not be saved."), in: problem)
