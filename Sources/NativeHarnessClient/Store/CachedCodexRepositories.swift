@@ -31,6 +31,10 @@ final class CachedCodexTimelineItemRepository: CodexTimelineItemRepository {
     func flushed() async {
         await writer.flushed()
     }
+
+    func flush() {
+        writer.flush()
+    }
 }
 
 private final class CodexCardWriter: @unchecked Sendable {
@@ -61,6 +65,10 @@ private final class CodexCardWriter: @unchecked Sendable {
             case .remove: base.remove(for: sessionID)
             }
         }
+    }
+
+    func flush() {
+        queue.sync {}
     }
 
     func flushed() async {

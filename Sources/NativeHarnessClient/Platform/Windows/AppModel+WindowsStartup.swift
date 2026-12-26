@@ -56,14 +56,14 @@ extension AppModel {
     }
 
     func finishSavesBeforeQuit() {
-        transcriptSnapshots.flush()
         StateFileWriter.shared.finish()
-        sessionTools.keptRunWriter.finish()
-        connectorCenter?.finishSaving()
         if let preferences = preferences as? WindowsPreferences {
             preferences.writeNow()
         } else {
             preferences.synchronize()
         }
+        connectorCenter?.finishSaving()
+        sessionTools.keptRunWriter.finish()
+        finishStreamedAnswers()
     }
 }

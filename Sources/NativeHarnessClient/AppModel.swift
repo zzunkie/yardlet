@@ -5496,6 +5496,7 @@ final class AppModel {
         scheduledTasks.stop()
         stopFollowingAccountMoves()
         interruptAgentRunsForQuit()
+        keepStreamedAnswers()
         await sessionTools.keptRunWriter.flushed()
         await endSideChatsForQuit()
         sessionJobReads.values.forEach { $0.cancel() }
@@ -5528,7 +5529,7 @@ final class AppModel {
         codexSnapshotCheckpointTasks.removeAll()
         modelRestoreErrors.removeAll()
         eventTasksBySessionID.values.forEach { $0.cancel() }
-        transcriptPublicationTasks.values.forEach { $0.cancel() }
+        publishWaitingTranscripts()
         codexPresentationTasks.values.forEach { $0.cancel() }
         followUpDrainTasks.values.forEach { $0.cancel() }
         for sessionID in Set(runningShellCommandBySessionID.keys).union(pendingShellDeliveries.keys) {
@@ -5537,8 +5538,6 @@ final class AppModel {
         taskShells.closeAll()
         sessionTitleResolutionTasks.values.forEach { $0.cancel() }
         eventTasksBySessionID.removeAll()
-        pendingTranscriptDeltas.removeAll()
-        transcriptPublicationTasks.removeAll()
         codexPresentationTasks.removeAll()
         followUpDrainTasks.removeAll()
         pendingStopAndSendItemBySessionID.removeAll()
@@ -7097,6 +7096,24 @@ final class AppModel {
         }
         applyRun()
         transcriptBuilders[sessionID] = builder
+    }
+
+    private func publishWaitingTranscripts() {
+        for id in Set(pendingTranscriptDeltas.keys).union(transcriptPublicationTasks.keys) { publishTranscript(for: id) }
+    }
+
+    func keepStreamedAnswers() {
+        publishWaitingTranscripts()
+        for (id, state) in codexPresentations.dictionary {
+            if codexItemSaveTasks[id] != nil { persistCodexTimelineItems(state, for: id) }
+            if codexSnapshotCheckpointTasks[id] != nil { checkpointCodexTranscript(state, for: id, immediately: true) }
+        }
+    }
+
+    func finishStreamedAnswers() {
+        keepStreamedAnswers()
+        codexTimelineItemRepository.flush()
+        transcriptSnapshots.flush()
     }
 
     static let transcriptPublicationInterval: Duration = .milliseconds(100)
