@@ -31,6 +31,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Name the toolchain
+        id: toolchain
+        run: echo "id=$({ xcodebuild -version; swift --version; } 2>&1 | shasum -a 256 | cut -c1-16)" >> "$GITHUB_OUTPUT"
+      # As in ci.yml: start from the build ci.yml keeps for main, and date the sources by their content so
+      # that only what changed since then compiles. With no build kept, the run builds from scratch.
+      - name: Start from main's build
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build
+          key: macos-debug-${{ steps.toolchain.outputs.id }}-${{ github.sha }}
+          restore-keys: macos-debug-${{ steps.toolchain.outputs.id }}-
+      # How long each of these tests took last time, which xctest-batches.py plans its batches by. Kept
+      # apart from ci.yml's times, which are for the other tests.
+      - name: Restore test timing hints
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/xctest-times.tsv
+          key: full-tests-times-${{ github.run_id }}
+          restore-keys: full-tests-times-
+      - name: Date the sources by their content
+        run: python3 -I scripts/source-times.py
       # Launch Services knows the app's own types, such as a dragged task's, only from a registered
       # bundle that declares them, as an installed Yardlet does; without one a drop cannot read the
       # task it carries. The runner has no Yardlet, so register a bundle holding only those declarations.
@@ -53,6 +74,12 @@ jobs:
           mkdir -p .build/ci
           ./scripts/test-fast.sh --excluded -v 2>&1 | python3 -I scripts/test-report.py \
             --log .build/ci/test-output.log --times .build/ci/test-times.tsv --summary "$GITHUB_STEP_SUMMARY"
+      - name: Save test timing hints
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/xctest-times.tsv
+          key: full-tests-times-${{ github.run_id }}
       - name: Keep the test output and times
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

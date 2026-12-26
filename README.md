@@ -353,6 +353,11 @@ the bench run at low priority while they hold it (`scripts/heavy-lock.sh`). CI d
 with them, run a build of your own the same way:
 `nice -n 10 /usr/bin/lockf -t 21600 ~/Library/Caches/yardlet-heavy-build.lock swift build --build-system native`.
 
+A new worktree builds everything once. Copying another checkout's `.build` into it does not help: the build
+records absolute paths, so the copy fails or compiles everything again. Switching branches in a worktree that
+has already been built compiles only what differs. Leave `-j` off: SwiftPM writes its value into every
+module's compile command, so a build that uses another one can emit every module again.
+
 `./scripts/perf-bench/run.sh --build` runs the performance bench: fixed scenes of the whole app (launch,
 idle, streaming, a long Codex history, a long sidebar, browser tabs) in a QA copy off the screen, and the
 test suite's benchmarks, compared with the previous run on the same Mac. See
