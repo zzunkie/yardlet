@@ -843,4 +843,206 @@ final class ContextBundleTests: XCTestCase {
         XCTAssertEqual(bundle.manifest.excludedReasoningCount, 1)
         XCTAssertEqual(bundle.manifest.excludedToolCallCount, 3)
     }
+
+    func testOversizedInitialRequestOmitsInitialRequestWhilePreservingFollowUpTurnsAndChangedFiles() throws {
+        let oversizedInitial = String(repeating: "Oversized initial specification block for context bundle testing. ", count: 1_200)
+        let entries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: oversizedInitial)),
+            TranscriptEntry(content: .assistant(
+                text: "First reply summary.\n\nChoose Option A or Option B for storage?",
+                isStreaming: false
+            )),
+            TranscriptEntry(content: .user(text: "A로 하자")),
+            TranscriptEntry(content: .activity(
+                HarnessActivity(
+                    id: "edit-1",
+                    kind: "Edit",
+                    title: "Edit",
+                    diff: HarnessActivityDiff(path: "Sources/Storage.swift", oldText: "old", newText: "new")
+                ),
+                state: .completed
+            )),
+            TranscriptEntry(content: .assistant(text: "Implemented Option A in Sources/Storage.swift.", isStreaming: false))
+        ]
+
+        let bundle = ContextBundleBuilder.build(from: entries)
+
+        XCTAssertLessThanOrEqual(bundle.manifest.estimatedTokens, 16_000)
+        XCTAssertTrue(bundle.sections[0].body.contains("Initial request omitted"))
+        XCTAssertEqual(bundle.sections[0].includedItemCount, 0)
+        XCTAssertEqual(bundle.sections[0].omittedItemCount, 1)
+        XCTAssertEqual(bundle.manifest.totalUserMessages, 2)
+        XCTAssertEqual(bundle.manifest.includedUserMessages, 1)
+        XCTAssertEqual(bundle.manifest.omittedUserMessages, 1)
+        XCTAssertEqual(bundle.manifest.totalAgentReplies, 2)
+        XCTAssertEqual(bundle.manifest.includedAgentReplies, 2)
+        XCTAssertEqual(bundle.manifest.omittedAgentReplies, 0)
+        XCTAssertTrue(bundle.renderedText.contains("> Choose Option A or Option B for storage?\nA로 하자"))
+        XCTAssertTrue(bundle.renderedText.contains("Implemented Option A in Sources/Storage.swift."))
+        XCTAssertEqual(bundle.changedFiles, ["Sources/Storage.swift"])
+        XCTAssertTrue(bundle.manifest.omissions.contains { $0.category == .initialRequest && $0.count == 1 })
+
+        let source = SessionRecord(
+            harness: .claudeCode,
+            workspaceURL: URL(filePath: "/tmp/oversized-initial"),
+            runtimeExecutableURL: URL(filePath: "/tmp/claude"),
+            title: "Oversized Initial"
+        )
+        let context = SideChatContext(source: source, entries: entries)
+        XCTAssertFalse(context.messages.isEmpty)
+        XCTAssertTrue(context.isPartial)
+        XCTAssertEqual(context.messages.map(\.text), [
+            "First reply summary.\n\nChoose Option A or Option B for storage?",
+            "A로 하자",
+            "Implemented Option A in Sources/Storage.swift."
+        ])
+    }
+
+    func testAdditionalSectionsWithSamePlacementPreserveInsertionOrderInSectionsAndManifest() {
+        let entries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: "Initial request.")),
+            TranscriptEntry(content: .assistant(text: "Done.", isStreaming: false))
+        ]
+        let extraSections: [ContextBundleAdditionalSection] = [
+            ContextBundleAdditionalSection(
+                id: "z-notes",
+                title: "Z Notes",
+                content: "Inserted first at the shared placement.",
+                placement: .after(.initialRequest),
+                priority: 50,
+                itemCount: 1
+            ),
+            ContextBundleAdditionalSection(
+                id: "a-summary",
+                title: "A Summary",
+                content: "Inserted second at the shared placement.",
+                placement: .after(.initialRequest),
+                priority: 50,
+                itemCount: 1
+            )
+        ]
+
+        let bundle = ContextBundleBuilder.build(from: entries, additionalSections: extraSections)
+
+        let expectedOrder = [
+            "initial-request",
+            "z-notes",
+            "a-summary",
+            "user-instructions",
+            "recent-conversation",
+            "changed-files",
+            "local-archive-note"
+        ]
+        XCTAssertEqual(bundle.sections.map(\.id), expectedOrder)
+        XCTAssertEqual(bundle.manifest.sections.map(\.id), expectedOrder)
+    }
+
+    func testMultiFileHarnessActivityDiffsPreserveAllPathsAcrossTranscriptAndArchive() {
+        let multiFileEdit = HarnessActivity(
+            id: "multi-edit-1",
+            kind: "edit",
+            title: "Apply batch edits",
+            diff: HarnessActivityDiff(path: "Sources/First.swift", oldText: "1", newText: "2"),
+            additionalDiffs: [
+                HarnessActivityDiff(path: "Sources/Second.swift", oldText: "a", newText: "b"),
+                HarnessActivityDiff(path: "Sources/Third.swift", oldText: "x", newText: "y")
+            ]
+        )
+        let claudeFormattedEdit = HarnessActivity(
+            id: "claude-edit-1",
+            kind: "Edit",
+            title: "Edit",
+            input: "Sources/Fourth.swift\nold_string: Sources/NotThisOne.swift\nnew_string: Sources/NorThis.swift",
+            diff: HarnessActivityDiff(path: "Sources/Fourth.swift", oldText: "Sources/NotThisOne.swift", newText: "Sources/NorThis.swift")
+        )
+        let entries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: "Update the files.")),
+            TranscriptEntry(content: .activity(multiFileEdit, state: .completed)),
+            TranscriptEntry(content: .activity(claudeFormattedEdit, state: .completed)),
+            TranscriptEntry(content: .assistant(text: "Updated all four files.", isStreaming: false))
+        ]
+
+        let taskID = UUID()
+        let archiveRecords = ConversationArchiveProjection.records(from: entries)
+        let archiveItems = archiveRecords.enumerated().map { idx, record in
+            ConversationArchiveItem(
+                sequence: Int64(idx + 1),
+                taskID: taskID,
+                itemKey: record.itemKey,
+                version: 1,
+                orderKey: Double(idx + 1),
+                position: idx,
+                kind: record.kind,
+                timestamp: record.timestamp,
+                isFinal: record.isFinal,
+                payload: record.payload
+            )
+        }
+
+        let fromTranscript = ContextBundleBuilder.build(from: entries)
+        let fromArchive = ContextBundleBuilder.build(from: archiveItems)
+        let expectedFiles = [
+            "Sources/First.swift",
+            "Sources/Second.swift",
+            "Sources/Third.swift",
+            "Sources/Fourth.swift"
+        ]
+
+        XCTAssertEqual(fromTranscript.changedFiles, expectedFiles)
+        XCTAssertEqual(fromArchive.changedFiles, expectedFiles)
+        XCTAssertFalse(fromArchive.changedFiles.contains("Sources/NotThisOne.swift"))
+        XCTAssertFalse(fromArchive.changedFiles.contains("Sources/NorThis.swift"))
+    }
+
+    func testSideChatContextResolvedBundleHonorsCustomConfigurationAndPreservesChangedFiles() {
+        let source = SessionRecord(
+            harness: .claudeCode,
+            workspaceURL: URL(filePath: "/tmp/resolved-bundle"),
+            runtimeExecutableURL: URL(filePath: "/tmp/claude"),
+            title: "Resolved Bundle"
+        )
+        let entries: [TranscriptEntry] = [
+            TranscriptEntry(content: .user(text: "Start task.")),
+            TranscriptEntry(content: .assistant(
+                text: "Background.\n\nConfirm this 25-char reply threshold check?",
+                isStreaming: false
+            )),
+            TranscriptEntry(content: .user(text: "Yes, go ahead with option A")),
+            TranscriptEntry(content: .activity(
+                HarnessActivity(
+                    id: "edit-keep",
+                    kind: "Edit",
+                    title: "Edit",
+                    diff: HarnessActivityDiff(path: "Sources/Preserved.swift", oldText: "1", newText: "2")
+                ),
+                state: .completed
+            )),
+            TranscriptEntry(content: .assistant(text: "Done.", isStreaming: false))
+        ]
+
+        let context = SideChatContext(source: source, entries: entries)
+        XCTAssertEqual(context.contextBundle?.manifest.shortUserMessagesWithAttachedContext, 0)
+        XCTAssertEqual(context.contextBundle?.changedFiles, ["Sources/Preserved.swift"])
+
+        let customConfig = ContextBundleConfiguration(
+            tokenBudget: ContextBundleConfiguration.defaultTokenBudget,
+            shortUserMessageCharacterLimit: 30,
+            localArchiveSearchNote: "Custom archive search note."
+        )
+        let rebuilt = context.resolvedBundle(configuration: customConfig)
+        XCTAssertEqual(rebuilt.manifest.shortUserMessagesWithAttachedContext, 1)
+        XCTAssertTrue(rebuilt.renderedText.contains("> Confirm this 25-char reply threshold check?\nYes, go ahead with option A"))
+        XCTAssertTrue(rebuilt.renderedText.contains("Custom archive search note."))
+        XCTAssertEqual(rebuilt.changedFiles, ["Sources/Preserved.swift"])
+
+        let extraSection = ContextBundleAdditionalSection(
+            id: "extra-slot",
+            title: "Extra Slot",
+            content: "Injected section content.",
+            placement: .after(.changedFiles)
+        )
+        let withExtra = context.resolvedBundle(additionalSections: [extraSection])
+        XCTAssertTrue(withExtra.renderedText.contains("## Extra Slot\nInjected section content."))
+        XCTAssertEqual(withExtra.changedFiles, ["Sources/Preserved.swift"])
+    }
 }

@@ -410,10 +410,14 @@ enum ContextBundleBuilder {
 
     static func build(
         fromLegacyMessages messages: [SideChatContext.Message],
+        changedFiles: [String] = [],
         configuration: ContextBundleConfiguration = .default,
         additionalSections: [ContextBundleAdditionalSection] = []
     ) -> ContextBundle {
-        let normalized = normalizeLegacyMessages(messages)
+        var normalized = normalizeLegacyMessages(messages)
+        for path in changedFiles {
+            normalized.addChangedFile(path)
+        }
         return assemble(
             from: normalized,
             configuration: configuration,
@@ -653,12 +657,13 @@ enum ContextBundleBuilder {
                     result.addChangedFile(diff.path)
                 }
                 if isFileModifyingTool(activity.title) || isFileModifyingTool(activity.kind) {
+                    let toolName = activity.title.isEmpty ? activity.kind : activity.title
                     if let input = activity.input {
-                        for path in extractFilePaths(fromArguments: input, toolName: activity.title.isEmpty ? activity.kind : activity.title) {
+                        for path in extractFilePaths(fromArguments: input, toolName: toolName, activityKind: activity.kind) {
                             result.addChangedFile(path)
                         }
                     } else if activity.diffs.isEmpty, let detail = activity.detail {
-                        for path in extractFilePaths(fromArguments: detail, toolName: activity.title.isEmpty ? activity.kind : activity.title) {
+                        for path in extractFilePaths(fromArguments: detail, toolName: toolName, activityKind: activity.kind) {
                             result.addChangedFile(path)
                         }
                     }
@@ -731,10 +736,14 @@ enum ContextBundleBuilder {
 
         var paths: [String] = []
         if let arguments = toolCall.arguments, !arguments.isEmpty {
-            paths.append(contentsOf: extractFilePaths(fromArguments: arguments, toolName: toolCall.toolName))
+            paths.append(contentsOf: extractFilePaths(
+                fromArguments: arguments,
+                toolName: toolCall.toolName,
+                activityKind: activityKind
+            ))
         }
         if paths.isEmpty,
-           toolCall.toolName.lowercased() == "filechange",
+           toolCall.toolName.lowercased() == "filechange" || activityKind.lowercased() == "filechange",
            let output = toolCall.output,
            output.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("["),
            let data = output.data(using: .utf8),
@@ -751,7 +760,11 @@ enum ContextBundleBuilder {
         return paths
     }
 
-    private static func extractFilePaths(fromArguments arguments: String, toolName: String) -> [String] {
+    private static func extractFilePaths(
+        fromArguments arguments: String,
+        toolName: String,
+        activityKind: String = ""
+    ) -> [String] {
         let trimmed = arguments.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return [] }
 
@@ -777,11 +790,18 @@ enum ContextBundleBuilder {
         }
 
         let normalizedTool = toolName.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let normalizedKind = activityKind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let lines = trimmed.split(separator: "\n", omittingEmptySubsequences: true)
             .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
-        if normalizedTool == "filechange" || normalizedTool == "file_change" {
+        if normalizedTool == "filechange"
+            || normalizedTool == "file_change"
+            || normalizedKind == "filechange"
+            || normalizedKind == "file_change" {
             return lines.filter(looksLikeFilePath)
+        }
+        if !lines.isEmpty, lines.allSatisfy(looksLikeFilePath) {
+            return lines
         }
         if let first = lines.first, looksLikeFilePath(first) {
             return [first]
@@ -795,6 +815,12 @@ enum ContextBundleBuilder {
             return false
         }
         if candidate.hasPrefix("- ") || candidate.hasPrefix("+ ") {
+            return false
+        }
+        if candidate.hasPrefix("http://") || candidate.hasPrefix("https://") {
+            return false
+        }
+        if candidate.contains(": ") || candidate.contains(" = ") || candidate.contains(" -> ") {
             return false
         }
         if candidate.contains("/") || candidate.contains("\\") {
@@ -912,13 +938,17 @@ enum ContextBundleBuilder {
             recentPrefixTokens[i + 1] = recentPrefixTokens[i] + ContextBundleTokenEstimator.estimate(recentFormattedMessages[i]) + 1
         }
 
-        let recentStartIndexForKeptAgents: (Int) -> Int = { keptAgents in
+        let initialMessageIndex = initialUser?.messageIndex
+        let recentStartIndexForKeptAgents: (Int, Bool) -> Int = { keptAgents, includeInitialUser in
             guard keptAgents > 0, !agentIndices.isEmpty else { return normalized.messages.count }
             let clamped = min(keptAgents, agentIndices.count)
             let firstAgentPos = agentIndices[agentIndices.count - clamped]
             let prevAgentPos = (agentIndices.count - clamped > 0) ? agentIndices[agentIndices.count - clamped - 1] : -1
             var start = firstAgentPos
             while start - 1 > prevAgentPos && normalized.messages[start - 1].isUser {
+                if !includeInitialUser, let initialMessageIndex, start - 1 == initialMessageIndex {
+                    break
+                }
                 start -= 1
             }
             return start
@@ -980,7 +1010,7 @@ enum ContextBundleBuilder {
                 total += 22
             }
             if plan.keptAgentReplyCount > 0 {
-                let startIdx = recentStartIndexForKeptAgents(plan.keptAgentReplyCount)
+                let startIdx = recentStartIndexForKeptAgents(plan.keptAgentReplyCount, plan.keepInitialRequest)
                 total += recentPrefixTokens[recentFormattedMessages.count] - recentPrefixTokens[startIdx]
             } else if agentIndices.isEmpty {
                 total += 8
@@ -1003,49 +1033,53 @@ enum ContextBundleBuilder {
             return total
         }
 
-        var plan = LayoutPlan(
-            keepInitialRequest: initialUser != nil,
-            keptFollowUpUserCount: followUpUsers.count,
-            keptAgentReplyCount: agentIndices.count,
-            keptChangedFileCount: fileLines.count,
-            keptAdditionalIndices: allAdditionalSet
-        )
+        func fitPlan(keepInitialRequest: Bool) -> LayoutPlan {
+            var candidatePlan = LayoutPlan(
+                keepInitialRequest: keepInitialRequest && initialUser != nil,
+                keptFollowUpUserCount: followUpUsers.count,
+                keptAgentReplyCount: agentIndices.count,
+                keptChangedFileCount: fileLines.count,
+                keptAdditionalIndices: allAdditionalSet
+            )
 
-        if estimatePlanTokens(plan) > budget {
+            guard estimatePlanTokens(candidatePlan) > budget else {
+                return candidatePlan
+            }
+
             if !agentIndices.isEmpty {
                 var low = 0
                 var high = agentIndices.count
                 while low < high {
                     let mid = (low + high + 1) / 2
-                    var candidate = plan
-                    candidate.keptAgentReplyCount = mid
-                    if estimatePlanTokens(candidate) <= budget {
+                    var probe = candidatePlan
+                    probe.keptAgentReplyCount = mid
+                    if estimatePlanTokens(probe) <= budget {
                         low = mid
                     } else {
                         high = mid - 1
                     }
                 }
-                plan.keptAgentReplyCount = low
+                candidatePlan.keptAgentReplyCount = low
             }
 
-            if estimatePlanTokens(plan) > budget, !followUpUsers.isEmpty {
-                plan.keptAgentReplyCount = 0
+            if estimatePlanTokens(candidatePlan) > budget, !followUpUsers.isEmpty {
+                candidatePlan.keptAgentReplyCount = 0
                 var low = 0
                 var high = followUpUsers.count
                 while low < high {
                     let mid = (low + high + 1) / 2
-                    var candidate = plan
-                    candidate.keptFollowUpUserCount = mid
-                    if estimatePlanTokens(candidate) <= budget {
+                    var probe = candidatePlan
+                    probe.keptFollowUpUserCount = mid
+                    if estimatePlanTokens(probe) <= budget {
                         low = mid
                     } else {
                         high = mid - 1
                     }
                 }
-                plan.keptFollowUpUserCount = low
+                candidatePlan.keptFollowUpUserCount = low
             }
 
-            if estimatePlanTokens(plan) > budget, !preparedAdditional.isEmpty {
+            if estimatePlanTokens(candidatePlan) > budget, !preparedAdditional.isEmpty {
                 let evictionOrder = preparedAdditional.indices.sorted { lhs, rhs in
                     let a = preparedAdditional[lhs]
                     let b = preparedAdditional[rhs]
@@ -1054,31 +1088,39 @@ enum ContextBundleBuilder {
                     }
                     return a.insertionIndex > b.insertionIndex
                 }
-                for idx in evictionOrder where estimatePlanTokens(plan) > budget {
-                    plan.keptAdditionalIndices.remove(idx)
+                for idx in evictionOrder where estimatePlanTokens(candidatePlan) > budget {
+                    candidatePlan.keptAdditionalIndices.remove(idx)
                 }
             }
 
-            if estimatePlanTokens(plan) > budget, !fileLines.isEmpty {
+            if estimatePlanTokens(candidatePlan) > budget, !fileLines.isEmpty {
                 var low = 0
                 var high = fileLines.count
                 while low < high {
                     let mid = (low + high + 1) / 2
-                    var candidate = plan
-                    candidate.keptChangedFileCount = mid
-                    if estimatePlanTokens(candidate) <= budget {
+                    var probe = candidatePlan
+                    probe.keptChangedFileCount = mid
+                    if estimatePlanTokens(probe) <= budget {
                         low = mid
                     } else {
                         high = mid - 1
                     }
                 }
-                plan.keptChangedFileCount = low
+                candidatePlan.keptChangedFileCount = low
             }
 
-            if estimatePlanTokens(plan) > budget, plan.keepInitialRequest {
-                plan.keepInitialRequest = false
-            }
+            return candidatePlan
         }
+
+        let minimalWithInitial = LayoutPlan(
+            keepInitialRequest: initialUser != nil,
+            keptFollowUpUserCount: 0,
+            keptAgentReplyCount: 0,
+            keptChangedFileCount: 0,
+            keptAdditionalIndices: []
+        )
+        let initialFitsBudget = initialUser != nil && estimatePlanTokens(minimalWithInitial) <= budget
+        var plan = fitPlan(keepInitialRequest: initialFitsBudget)
 
         func renderForPlan(_ currentPlan: LayoutPlan) -> (bundle: ContextBundle, includedMessages: [SideChatContext.Message]) {
             let keptFollowUps = currentPlan.keptFollowUpUserCount > 0
@@ -1089,7 +1131,7 @@ enum ContextBundleBuilder {
 
             let omittedAgentsCount = agentIndices.count - currentPlan.keptAgentReplyCount
             let omittedAgentIndices = agentIndices.prefix(omittedAgentsCount)
-            let recentStart = recentStartIndexForKeptAgents(currentPlan.keptAgentReplyCount)
+            let recentStart = recentStartIndexForKeptAgents(currentPlan.keptAgentReplyCount, currentPlan.keepInitialRequest)
             let recentRange = recentStart..<normalized.messages.count
 
             let keptFiles = currentPlan.keptChangedFileCount > 0
@@ -1282,35 +1324,48 @@ enum ContextBundleBuilder {
                 .joined(separator: "\n\n")
             let totalEstimatedTokens = ContextBundleTokenEstimator.estimate(renderedText)
 
-            var sectionManifests = sections.map { section in
-                ContextBundleSectionManifest(
-                    id: section.id,
-                    kind: section.kind,
-                    title: section.title,
-                    order: section.order,
-                    includedItemCount: section.includedItemCount,
-                    omittedItemCount: section.omittedItemCount,
-                    estimatedTokens: section.estimatedTokens,
-                    isPresent: true
+            struct OrderedManifestDraft {
+                let manifest: ContextBundleSectionManifest
+                let insertionIndex: Int
+            }
+
+            var manifestDrafts = drafts.map { draft in
+                OrderedManifestDraft(
+                    manifest: ContextBundleSectionManifest(
+                        id: draft.section.id,
+                        kind: draft.section.kind,
+                        title: draft.section.title,
+                        order: draft.section.order,
+                        includedItemCount: draft.section.includedItemCount,
+                        omittedItemCount: draft.section.omittedItemCount,
+                        estimatedTokens: draft.section.estimatedTokens,
+                        isPresent: true
+                    ),
+                    insertionIndex: draft.insertionIndex
                 )
             }
             for idx in preparedAdditional.indices where !currentPlan.keptAdditionalIndices.contains(idx) {
                 let item = preparedAdditional[idx]
-                sectionManifests.append(ContextBundleSectionManifest(
-                    id: item.section.id,
-                    kind: .custom,
-                    title: item.section.title,
-                    order: item.resolvedOrder,
-                    includedItemCount: 0,
-                    omittedItemCount: item.section.itemCount,
-                    estimatedTokens: 0,
-                    isPresent: false
+                manifestDrafts.append(OrderedManifestDraft(
+                    manifest: ContextBundleSectionManifest(
+                        id: item.section.id,
+                        kind: .custom,
+                        title: item.section.title,
+                        order: item.resolvedOrder,
+                        includedItemCount: 0,
+                        omittedItemCount: item.section.itemCount,
+                        estimatedTokens: 0,
+                        isPresent: false
+                    ),
+                    insertionIndex: item.insertionIndex
                 ))
             }
-            sectionManifests.sort { lhs, rhs in
-                if lhs.order != rhs.order { return lhs.order < rhs.order }
-                return lhs.id < rhs.id
+            manifestDrafts.sort { lhs, rhs in
+                if lhs.manifest.order != rhs.manifest.order { return lhs.manifest.order < rhs.manifest.order }
+                if lhs.insertionIndex != rhs.insertionIndex { return lhs.insertionIndex < rhs.insertionIndex }
+                return lhs.manifest.id < rhs.manifest.id
             }
+            let sectionManifests = manifestDrafts.map(\.manifest)
 
             var omissions: [ContextBundleOmissionRecord] = []
             if omittedAgentsCount > 0 {
@@ -1434,7 +1489,7 @@ enum ContextBundleBuilder {
             } else if plan.keptChangedFileCount > 0 {
                 plan.keptChangedFileCount -= 1
             } else if plan.keepInitialRequest {
-                plan.keepInitialRequest = false
+                plan = fitPlan(keepInitialRequest: false)
             } else {
                 break
             }

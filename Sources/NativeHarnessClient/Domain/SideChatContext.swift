@@ -85,11 +85,12 @@ struct SideChatContext: Codable, Hashable, Sendable {
     ) -> ContextBundle {
         if additionalSections.isEmpty,
            let contextBundle,
-           contextBundle.manifest.tokenBudget == configuration.tokenBudget {
+           configuration == ContextBundleConfiguration(tokenBudget: contextBundle.manifest.tokenBudget) {
             return contextBundle
         }
         return ContextBundleBuilder.build(
             fromLegacyMessages: messages,
+            changedFiles: contextBundle?.changedFiles ?? [],
             configuration: configuration,
             additionalSections: additionalSections
         )
