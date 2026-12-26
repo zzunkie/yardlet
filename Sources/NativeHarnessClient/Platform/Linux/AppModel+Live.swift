@@ -33,6 +33,9 @@ extension AppModel {
                 transcriptRepository: FileTranscriptRepository(
                     directoryURL: storageRootURL.appending(path: "transcripts")
                 ),
+                conversationArchiveStore: SQLiteConversationArchiveStore(
+                    databaseURL: storageRootURL.appending(path: "conversation-archive.sqlite3")
+                ),
                 composerDraftRepository: FileComposerDraftRepository(
                     directoryURL: storageRootURL.appending(path: "drafts")
                 ),

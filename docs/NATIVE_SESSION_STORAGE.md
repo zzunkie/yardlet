@@ -200,6 +200,19 @@ read nothing in it, whatever mode the files inside have.
   unfinished line on. The `.json` is written whole again, and the `.jsonl` removed, once the `.jsonl` is as large
   (at least 64 KiB), or when entries other than the oldest are removed or reordered (a rewound conversation).
   Deleting the task deletes both files.
+- **Conversation archive:** `~/.yardlet/conversation-archive.sqlite3` (on Windows
+  `%LOCALAPPDATA%\Yardlet\conversation-archive.sqlite3`, WAL mode, separate from the 500-item read cache and provider
+  files) stores full local conversation history for tasks started in Yardlet and tasks explicitly opened in Yardlet
+  (`SQLiteConversationArchiveStore`, `ConversationArchiveCoordinator`). Tasks that only appear in a task list, import
+  catalog, hover prefetch, or search result are not archived, and startup performs no bulk backfill. User messages and
+  agent replies are stored verbatim after secret redaction (`CredentialText.scrub`); tool calls store the tool name,
+  key arguments, and outputs truncated to 16 KiB keeping head and tail; attachments store only file locations and
+  metadata without copying bytes or inline data URLs. Edits and rewinds append revision records rather than silently
+  overwriting or removing prior archived items. Writes run off the main thread in proportion to changed entries.
+  Deleting a task removes its archive records, while removal of a provider's native transcript leaves Yardlet's archive
+  intact. Local keyword search uses a portable SQLite B-tree bigram index with exact verification and surrounding
+  snippets, scoped to a single task or a caller-specified set of allowed task IDs, supporting 1-2 character and longer
+  Korean, CJK, and Latin queries identically across macOS, Linux, and Windows.
 - **Codex read cache entries:** Entry IDs are name-based
   UUIDs (v5) made from the thread, turn and item IDs, so they are the same at every checkpoint; the message that opened a
   turn is named from the turn ID alone. A reading position saved while the task was detached therefore connects to the

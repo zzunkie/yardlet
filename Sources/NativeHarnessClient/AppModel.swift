@@ -288,6 +288,7 @@ final class AppModel {
         fileTaskIndex: FileTaskIndex? = nil,
         codexHistorySelectionRepository: any CodexHistorySelectionRepository = UserDefaultsCodexHistorySelectionRepository(),
         transcriptRepository: any TranscriptRepository = UserDefaultsTranscriptRepository(),
+        conversationArchiveStore: (any ConversationArchiveStore)? = nil,
         composerDraftRepository: any ComposerDraftRepository = InMemoryComposerDraftRepository(),
         taskWorkspaceRepository: any TaskWorkspaceRepository = InMemoryTaskWorkspaceRepository(),
         taskSuggestionRepository: any TaskSuggestionRepository = InMemoryTaskSuggestionRepository(),
@@ -343,7 +344,10 @@ final class AppModel {
         self.fileTaskIndex = fileTaskIndex
         self.codexHistorySelectionRepository = codexHistorySelectionRepository
         self.transcriptRepository = transcriptRepository
-        self.transcriptSnapshots = TranscriptSnapshotWriter(repository: transcriptRepository)
+        self.transcriptSnapshots = TranscriptSnapshotWriter(
+            repository: transcriptRepository,
+            conversationArchiveStore: conversationArchiveStore
+        )
         self.sessionTitleResolver = sessionTitleResolver
         self.sessionTitleRetryCount = max(0, sessionTitleRetryCount)
         self.sessionTitleRetryInterval = sessionTitleRetryInterval
@@ -429,11 +433,13 @@ final class AppModel {
                 store?.selectedSessionID = id
                 return
             }
+            if let id, let self, !self.isRestoringIndex { self.noteConversationOpened(id) }
             self?.continuations.taskOpened(id)
             self?.noteMemorySaverScreen()
         }
         store.onSelectionChange = { [weak splitWindows, weak self] id in
             splitWindows?.front.focusSession(id)
+            if let id, let self, !self.isRestoringIndex { self.noteConversationOpened(id) }
             self?.continuations.taskOpened(id)
             self?.noteMemorySaverScreen()
         }
@@ -708,6 +714,7 @@ final class AppModel {
                 parentTaskID: parentTaskID
             )
             createdSessionID = session.id
+            noteConversationStarted(session)
             if selectsSession, !splitWindows.takes(session.id, startedIn: windowID) { store.selectedSessionID = session.id }
             let marked = sentByPerson && startsAskingForSuggestions.insert(session.id).inserted
             defer { if marked { startsAskingForSuggestions.remove(session.id) } }
@@ -972,6 +979,7 @@ final class AppModel {
     func resume(_ session: SessionRecord) async {
         guard !isHeld(session, by: TaskBlocker.holdingOffRuntimeUse),
               let session = store.sessions.first(where: { $0.id == session.id }) else { return }
+        noteConversationOpened(session.id)
         if let refusal = sendRefusal(for: session) {
             composerDrafts.tasks.draft(for: session.id).notice = refusal.message
             return
@@ -1050,6 +1058,7 @@ final class AppModel {
 
     func sendPersonsMessage(_ input: HarnessUserInput, action: CodexComposerAction = .automatic,
                             to session: SessionRecord, allowing approval: PlanLimit? = nil, fromRemote: Bool = false) async {
+        noteConversationOpened(session.id)
         if action != .queue || fromRemote, let limit = planLimit(for: session, action: action), limit != approval {
             if fromRemote {
                 reportTaskError(limit.message, in: session.id)
@@ -1073,6 +1082,7 @@ final class AppModel {
 
     func sendPersonsCodexDraft(_ draft: CodexComposerDraft, action: CodexComposerAction, to session: SessionRecord,
                                allowing approval: PlanLimit? = nil) async {
+        noteConversationOpened(session.id)
         if action != .queue, let limit = planLimit(for: session, action: action), limit != approval {
             restoreBlocked(draft, action: action, for: session)
             return
@@ -3162,6 +3172,7 @@ final class AppModel {
     func discardSession(id: UUID) async throws {
         try await store.discardSession(id: id)
         taskWorkspaces.remove(for: id)
+        conversationArchive.deleteTask(id)
     }
 
     private func removeSessionState(for session: SessionRecord, removal: SessionRemoval) async {
@@ -3234,6 +3245,7 @@ final class AppModel {
             if case .discard = removal {
                 taskSuggestions.remove(for: session.id)
                 accountAssignments.remove(for: session.id)
+                conversationArchive.deleteTask(session.id)
             }
             if case .discard = removal, let fileTaskIndex { await fileTaskIndex.remove(session.id) }
             await stopSessionToolWork(for: session.id)
@@ -3607,6 +3619,7 @@ final class AppModel {
                 try? await discardSession(id: child.id)
                 return nil
             }
+            if selectsSession { noteConversationStarted(child) }
             transcriptBuilders[child.id] = TranscriptBuilder(entries: snapshot.transcript.entries)
             publishTranscript(for: child.id)
             if selectsSession, !inBackground, store.selectedSessionID == selectedAtStart { store.selectedSessionID = child.id }
@@ -3672,6 +3685,7 @@ final class AppModel {
             }
             flushTranscriptDeltas(for: source.id)
             flushTranscriptDeltas(for: child.id)
+            if selectsSession { noteConversationStarted(started) }
             let inherited = transcriptBuilders[source.id]?.entries ?? transcriptBySessionID[source.id] ?? []
             transcriptBuilders[child.id] = TranscriptBuilder(entries: inherited + (transcriptBuilders[child.id]?.entries ?? []))
             publishTranscript(for: child.id)
@@ -3713,6 +3727,7 @@ final class AppModel {
                 try? await discardSession(id: next.id)
                 return nil
             }
+            noteConversationStarted(next)
             if selects, store.selectedSessionID == selectedAtStart { store.selectedSessionID = next.id }
             return next
         } catch {
@@ -4039,6 +4054,7 @@ final class AppModel {
         settleDetachedCodexState(&state, for: session.id)
         guard codexPresentationBySessionID[session.id] != state else { return }
         codexPresentations[session.id] = state
+        syncCodexStateToArchive(state, for: session.id, force: true)
     }
 
     private func loadEarlierDetachedCodexTurns(for source: SessionRecord, before cursor: String) async {
@@ -4053,6 +4069,7 @@ final class AppModel {
             CodexTaskReducer().mergeTurnPage(page, prepending: true, into: &state)
             settleDetachedCodexState(&state, for: session.id)
             codexPresentations[session.id] = state
+            syncCodexStateToArchive(state, for: session.id, force: true)
         } catch {
             guard store.sessions.contains(where: { $0.id == session.id }) else { return }
             updateCodexActionError(error, for: session.id)
@@ -4127,6 +4144,7 @@ final class AppModel {
                 try? await discardSession(id: original.id)
                 return nil
             }
+            if selectsSession { noteConversationStarted(original) }
             transcriptBuilders[original.id] = TranscriptBuilder(entries: snapshot.entries)
             publishTranscript(for: original.id)
             if selectsSession && store.selectedSessionID == selectedAtStart { store.selectedSessionID = original.id }
@@ -4236,6 +4254,9 @@ final class AppModel {
                 }
                 guard matchingSession(session) != nil,
                       store.sessions.contains(where: { $0.id == forkedSession.id }) else { return nil }
+                if selectsSession, let forkedRecord = store.sessions.first(where: { $0.id == forkedSession.id }) {
+                    noteConversationStarted(forkedRecord)
+                }
                 if selectsSession, !inBackground, store.selectedSessionID == selectedAtStart {
                     store.selectedSessionID = forkedSession.id
                 }
@@ -7278,7 +7299,7 @@ final class AppModel {
         }
     }
 
-    private func publishTranscript(for sessionID: UUID) {
+    private func publishTranscript(for sessionID: UUID, archivesChange: Bool = true) {
 #if DEBUG
         let eventStart = EventCostLog.start()
         defer { EventCostLog.record(.transcriptPublication, since: eventStart) }
@@ -7287,9 +7308,11 @@ final class AppModel {
         flushTranscriptDeltas(for: sessionID)
         let entries = transcriptBuilders[sessionID]?.entries ?? []
         let hasLiveCodex = codexPresentationBySessionID[sessionID]?.activeTurnID != nil
+        var takenChange: TranscriptChange?
         if !hasLiveCodex {
             let running = transcriptBuilders[sessionID]?.runningActivityEntries
             if let change = transcriptBuilders[sessionID]?.takeChange() {
+                takenChange = change
                 transcriptTurns.willPublish(change, runningActivities: running, for: sessionID)
             }
             transcripts[sessionID] = entries
@@ -7303,6 +7326,9 @@ final class AppModel {
         }
         guard !store.isTemporary(sessionID) else { return }
         transcriptSnapshots.scheduleSave(entries, for: sessionID)
+        if archivesChange {
+            syncTranscriptToArchive(entries, change: takenChange, for: sessionID)
+        }
     }
 
     func conversationSearch() -> ConversationSearchMemo {
@@ -7641,6 +7667,7 @@ final class AppModel {
     private func persistCodexTranscriptSnapshot(_ state: CodexTaskState, for sessionID: UUID) {
         guard state.thread != nil, !store.isTemporary(sessionID) else { return }
         transcriptSnapshots.saveSoon(for: sessionID) { CodexTranscriptSnapshotProjection.entries(from: state) }
+        syncCodexStateToArchive(state, for: sessionID)
     }
 
     private func loadPersistedFollowUps() {
@@ -8032,7 +8059,7 @@ extension AppModel {
                         setProviderSessionID: true, inheritedContext: context, setInheritedContext: true)
                     await detachRuntime(of: session.id, reason: .conversationEdit)?.value
                     transcriptBuilders[session.id] = TranscriptBuilder(entries: point.precedingEntries)
-                    publishTranscript(for: session.id)
+                    publishTranscript(for: session.id, archivesChange: false)
                     edit.preparedProviderSessionID = newID
                     guard let fresh = store.sessions.first(where: { $0.id == session.id }) else { return }
                     session = fresh
@@ -8052,6 +8079,15 @@ extension AppModel {
             let retained = edit.originalEntries
             let boundary = retained.lastIndex { if case .user = $0.content { true } else { false } }
             let preceding = boundary.map { Array(retained[..<$0]) } ?? []
+            let droppedCount = max(0, retained.count - preceding.count)
+            recordConversationArchiveRevision(
+                for: session.id,
+                kind: .edit,
+                affectedItemKey: boundary.map { retained[$0].id.uuidString } ?? edit.targetID,
+                droppedCount: droppedCount > 0 ? droppedCount : nil,
+                detail: "Edited message",
+                rewoundToKey: preceding.last?.id.uuidString ?? ""
+            )
             transcriptBuilders[session.id] = TranscriptBuilder(entries: preceding)
             let projected = HarnessUserInput.projecting(input).input
             let isClaude = session.harness == .claudeCode
