@@ -365,6 +365,16 @@ final class WindowsReviewTests: XCTestCase {
         XCTAssertEqual(gone.snapshot, latest.snapshot)
     }
 
+    func testTheScopesAreOfferedOnlyWhereOneOfThemCanBeShown() {
+        func shows(_ isConnected: Bool, _ isNotRepository: Bool, _ offersLastTurn: Bool) -> Bool {
+            DiffReviewPane.showsBar(isConnected: isConnected, isNotRepository: isNotRepository, offersLastTurn: offersLastTurn)
+        }
+        XCTAssertTrue(shows(true, false, false))
+        XCTAssertFalse(shows(true, true, false))
+        XCTAssertTrue(shows(true, true, true))
+        XCTAssertFalse(shows(false, false, true))
+    }
+
     func testTheLastTurn() async {
         let none = await DiffReviewReading.lastTurn(nil)
         XCTAssertEqual(none.emptyTitle, L10n.string("No turns yet"))

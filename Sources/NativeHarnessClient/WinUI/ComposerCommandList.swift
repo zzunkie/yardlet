@@ -20,17 +20,21 @@ final class ComposerCommandList {
     private var matches: [ProviderComposerCommand] = []
     private var highlight = 0
 
+    func search(_ query: String?, source: Source?) {
+        guard query != self.query || (query != nil && source != self.source) else { return }
+        if query != self.query { highlight = 0 }
+        self.query = query
+        self.source = source
+        draw()
+    }
+
     func show(_ text: String, source: Source?, isFocused: Bool) {
         self.text = text
         if dismissedText != text { dismissedText = nil }
         let query = ComposerTypedLists.commandQuery(
             in: text, offersCommands: source != nil, isFocused: isFocused, isCommandMenuOpen: false, isBashMode: false,
             dismissedText: dismissedText)
-        guard query != self.query || (query != nil && source != self.source) else { return }
-        if query != self.query { highlight = 0 }
-        self.query = query
-        self.source = source
-        draw()
+        search(query, source: source)
     }
 
     func take(_ key: ComposerListKey) -> Bool {

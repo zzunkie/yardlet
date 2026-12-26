@@ -44,6 +44,7 @@ final class TaskConversations {
             presentation.limitCardEntryID = presentation.latestLimitCard(in: model.transcriptBySessionID[session.id] ?? [])
         }
         if model.hasEarlierClaudeHistory(session) { presentation.earlier = .providerFile }
+        presentation.showProviderRetry(model.providerRetryBySessionID[session.id])
         presentation.appendHeldRequests(model.heldRequests(in: session.id))
         return presentation
     }

@@ -359,7 +359,7 @@ enum WindowsSettingsSearch {
     static let pageItems = SettingsSearch.pageItems + [
         .pageItem(appVersion, in: .general, title: "Check for Updates", keywords: YardletSetting.checkForUpdates.keywords),
         .pageItem(connectToMac, in: .remote, title: "Connect to another computer",
-                  keywords: "another computer, connection link, paired Macs"),
+                  keywords: "another computer, connection link, paired computers"),
         .pageItem(windowsNotifications, in: .notifications, title: "Windows notifications",
                   keywords: "allow notifications, notification permission, Windows Settings"),
         .pageItem(externalAgents, in: .connectors, title: "Let agents on this PC use Yardlet",

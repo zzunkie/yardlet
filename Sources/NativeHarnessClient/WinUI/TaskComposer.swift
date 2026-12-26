@@ -146,10 +146,10 @@ final class TaskComposer {
             guard let self, let task = self.sessionID else { return }
             self.model.composerDrafts.tasks.draft(for: task).diffComments = []
         }
-        attachments.canStartCommand = { [weak self] in
-            guard let self, self.commandSource != nil else { return nil }
-            return !ComposerKeys.canSend(self.card.field.text)
-        }
+        attachments.hasDraft = { [weak self] in self.map { ComposerKeys.canSend($0.card.field.text) } ?? false }
+        attachments.commandSearch.source = { [weak self] in self?.commandSource }
+        attachments.commandSearch.prepare = { [weak self] in self?.prepareListedCommands() }
+        attachments.commandSearch.choose = { [weak self] in self?.insert($0) }
         attachments.onStartCommand = { [weak self] in self?.startCommand() }
         field.paste.addHandler { [weak self] _, args in self?.attachments.paste(args) }
         attachments.takeDrops(on: card)
@@ -233,6 +233,7 @@ final class TaskComposer {
         shown = nil
         shownDraftNotice = nil
         isPreparingCommands = false
+        attachments.leaveCommands()
         chips.leaveTask()
         status.show(place == .home ? nil : id)
         card.showNotice(nil)
@@ -242,6 +243,7 @@ final class TaskComposer {
     }
 
     func leaveTask() {
+        attachments.leaveCommands()
         if chips.leaveTask() { redrawControls() }
     }
 
@@ -635,10 +637,16 @@ final class TaskComposer {
     private func showCommands() {
         let before = commandList.query
         commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
-        guard let query = commandList.query, query != before, let commands = shown?.options.commands else { return }
+        attachments.commandSearch.refresh()
+        guard let query = commandList.query, query != before else { return }
         if before == nil { log.write("commands: open") }
-        if (before == nil && commands.preparesWhenListOpens)
-            || (commands.readsCatalogWhenTypedDetached && shown?.isAttached == false && (before == nil || listsNoCommands)) {
+        prepareListedCommands(isOpening: before == nil)
+    }
+
+    private func prepareListedCommands(isOpening: Bool = true) {
+        guard let commands = shown?.options.commands else { return }
+        if (isOpening && commands.preparesWhenListOpens)
+            || (commands.readsCatalogWhenTypedDetached && shown?.isAttached == false && (isOpening || listsNoCommands)) {
             prepareCommands()
         }
     }
@@ -693,7 +701,8 @@ final class TaskComposer {
             run(codexCommand, in: session)
             return
         }
-        write(ComposerCommands.inserting(command, in: card.field.text))
+        card.insert(command)
+        textChanged()
         focus()
     }
 

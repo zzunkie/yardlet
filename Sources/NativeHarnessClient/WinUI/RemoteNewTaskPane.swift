@@ -144,12 +144,14 @@ final class RemoteNewTaskPane {
         commandList.choose = { [weak self] command in
             guard let self else { return }
             self.log.write("command: \(QAEventLog.masked(command.name))")
-            self.write(ComposerCommands.inserting(command, in: self.card.field.text))
+            self.card.insert(command)
+            self.textChanged()
+            _ = try? self.card.field.focus(.programmatic)
         }
-        attachments.canStartCommand = { [weak self] in
-            guard let self, self.commandSource != nil else { return nil }
-            return !ComposerKeys.canSend(self.card.field.text)
-        }
+        attachments.hasDraft = { [weak self] in self.map { ComposerKeys.canSend($0.card.field.text) } ?? false }
+        attachments.commandSearch.source = { [weak self] in self?.commandSource }
+        attachments.commandSearch.prepare = { [weak self] in self?.readListedCommands() }
+        attachments.commandSearch.choose = commandList.choose
         attachments.onStartCommand = { [weak self] in
             guard let self, !ComposerKeys.canSend(self.card.field.text) else { return }
             self.write("/")
@@ -237,6 +239,7 @@ final class RemoteNewTaskPane {
 
     func hide() {
         keepTyped()
+        attachments.leaveCommands()
         generation += 1
         ticking?.cancel()
         ticking = nil
@@ -521,7 +524,12 @@ final class RemoteNewTaskPane {
     private func showCommands() {
         let wasOpen = commandList.query != nil
         commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
-        guard !wasOpen, commandList.query != nil, !isReadingCommands, let form else { return }
+        attachments.commandSearch.refresh()
+        if !wasOpen, commandList.query != nil { readListedCommands() }
+    }
+
+    private func readListedCommands() {
+        guard !isReadingCommands, let form else { return }
         isReadingCommands = true
         showCommands()
         Task { [weak self] in

@@ -123,10 +123,9 @@ final class RemoteComposer {
             guard let self, let taskID = self.taskID else { return }
             self.drafts.draft(for: taskID).hostMentions.removeAll { $0.id == match.id }
         }
-        attachments.canStartCommand = { [weak self] in
-            guard let self, self.commands?.isEmpty == false else { return nil }
-            return !ComposerKeys.canSend(self.card.field.text)
-        }
+        attachments.hasDraft = { [weak self] in self.map { ComposerKeys.canSend($0.card.field.text) } ?? false }
+        attachments.commandSearch.source = { [weak self] in self?.commandSource }
+        attachments.commandSearch.choose = { [weak self] in self?.insert($0) }
         attachments.onStartCommand = { [weak self] in
             guard let self, !ComposerKeys.canSend(self.card.field.text) else { return }
             self.write("/")
@@ -194,6 +193,7 @@ final class RemoteComposer {
 
     func leaveTask() {
         keepTyped()
+        attachments.leaveCommands()
         if queuedEdit != nil { cancelQueueEdit() }
         if let taskID, textInDraft != nil { card.rememberSelection(in: drafts.draft(for: taskID)) }
         drafts.save()
@@ -658,6 +658,7 @@ final class RemoteComposer {
 
     private func showCommands() {
         commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
+        attachments.commandSearch.refresh()
     }
 
     private func write(_ text: String) {
@@ -669,7 +670,8 @@ final class RemoteComposer {
     private func insert(_ command: ProviderComposerCommand) {
         guard let remote = commands?.first(where: { $0.name == command.name }) else { return }
         guard remote.runs == true else {
-            write(ComposerCommands.inserting(command, in: card.field.text))
+            card.insert(command)
+            textChanged()
             focus()
             return
         }

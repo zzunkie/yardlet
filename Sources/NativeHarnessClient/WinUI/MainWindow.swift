@@ -1656,7 +1656,7 @@ final class MainWindow {
             let accepted = model.remoteControl?.receiveSignInCallback(link) ?? false
             log.write("yardlet account callback: \(accepted ? "accepted" : "ignored")")
             showSettings()
-            settings?.show(.yardletAccount)
+            if settings?.section != .remote { settings?.show(.yardletAccount) }
         } else if link.host?.lowercased() == "pair" {
             showSettings()
             settings?.connect(link: link)
