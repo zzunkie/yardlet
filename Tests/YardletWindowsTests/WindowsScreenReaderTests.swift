@@ -50,6 +50,15 @@ final class WindowsScreenReaderTests: XCTestCase {
         XCTAssertEqual(speech.words(for: moment(.failed, outcome: failure("No room"))).count, 1)
     }
 
+    func testAnErrorThatWentAndCameBackIsToldAgain() {
+        var speech = ConversationSpeech()
+        _ = speech.words(for: moment(.completed))
+        XCTAssertEqual(speech.words(for: moment(.completed, notice: "No room")).count, 1)
+        XCTAssertEqual(speech.words(for: moment(.completed, notice: "No room")), [])
+        XCTAssertEqual(speech.words(for: moment(.completed)), [])
+        XCTAssertEqual(speech.words(for: moment(.completed, notice: "No room")).count, 1)
+    }
+
     func testAWaitingRequestIsToldOnceWithItsTitle() {
         var speech = ConversationSpeech()
         _ = speech.words(for: moment(.running))

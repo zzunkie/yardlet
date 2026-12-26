@@ -324,8 +324,8 @@ final class MailComposePane {
     }
 
     private func showBcc() {
-        let isShown = showsBcc || drawn?.composition.bcc.isEmpty == false
-        ConnectorSetupParts.show(bccRow, when: isShown)
+        if drawn?.composition.bcc.isEmpty == false { showsBcc = true }
+        ConnectorSetupParts.show(bccRow, when: showsBcc)
         ConnectorSetupParts.show(addBcc, when: !showsBcc)
     }
 

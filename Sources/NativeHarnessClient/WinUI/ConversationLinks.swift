@@ -155,7 +155,8 @@ struct ConversationLinks {
     @MainActor
     private func perform(_ item: ConversationLinkMenu.Item, url: URL, text: String, places: ConversationLinkPlaces) {
         switch item {
-        case .open: open(url)
+        case .open:
+            if ConversationLinkKind(url) == .web, let openInPanel { openInPanel(url) } else { open(url) }
         case .openInNewTab: place(url, .newTab)
         case .openInSplitView: place(url, .splitView)
         case .openInSidePanel: place(url, .sidePanel)

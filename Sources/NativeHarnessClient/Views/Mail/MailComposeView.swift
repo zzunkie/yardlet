@@ -30,7 +30,7 @@ struct MailComposeView: View {
                                 .font(.system(size: 12 * scale))
                         }
                     }
-                    if showsBcc || !composition.bcc.isEmpty {
+                    if showsBcc {
                         field(L10n.string("Mail field bcc"), text: binding(\.bcc))
                     }
                     field(L10n.string("Mail field subject"), text: binding(\.subject))
@@ -47,6 +47,9 @@ struct MailComposeView: View {
                 .padding(.top, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 .disabled(window.sendsAt != nil || window.isSending)
+            }
+            .onChange(of: composition.bcc.isEmpty, initial: true) { _, isEmpty in
+                if !isEmpty { showsBcc = true }
             }
             .task(id: composition.content) {
                 try? await Task.sleep(for: .seconds(10))

@@ -60,6 +60,11 @@ final class ConnectToMacSection {
         linkField.placeholderText = "yardlet-remote://pair?…"
         try? AutomationProperties.setName(linkField, L10n.string("Connection link"))
         linkField.textChanged.addHandler { [weak self] _, _ in self?.showButton() }
+        linkField.keyDown.addHandler { [weak self] _, args in
+            guard let self, let args, args.key == .enter else { return }
+            args.handled = true
+            self.connect()
+        }
         entry.children.append(linkField)
         connectButton.verticalAlignment = .stretch
         try? Grid.setColumn(connectButton, 1)

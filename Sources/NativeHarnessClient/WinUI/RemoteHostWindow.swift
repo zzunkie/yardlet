@@ -69,6 +69,11 @@ final class RemoteHostWindow {
                                   windowHandle: windowHandle)
         actions.manageAccounts = { [weak self] in self?.showAccounts(of: $0) }
         actions.openInNewTab = { [weak self] in self?.tabs.open(.session($0)) }
+        actions.onOpenRemoteTask = { [weak self] in self?.show(.task(RemoteSidebarMirror.sessionID(for: $0))) }
+        actions.onBackToConversation = { [weak self] in
+            self?.show(.task($0))
+            self?.detail?.returnToConversation()
+        }
         actions.drag = drag
         footer.onRemove = { [weak self] in
             guard let self else { return }
@@ -252,7 +257,7 @@ final class RemoteHostWindow {
                                               showTask: { [weak self] id in self?.show(.task(id)) })
         commands.shown = detail?.openSession
         commands.panel = detail?.openPanel
-        commands.rail = detail?.railFrame
+        commands.rail = detail?.openRail
         if model.newTask != nil { commands.newTask = { [weak self] in self?.startNewTask() } }
         if model.offersHostSettings { commands.showSettings = { [weak self] in self?.showSettings($0) } }
         if model.taskActions { commands.showArchived = { [weak self] in self?.showArchived() } }

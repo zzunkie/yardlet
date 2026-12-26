@@ -41,6 +41,7 @@ struct ConversationTurnContext {
     var connectorViews: ConnectorViewHost?
     var surface = PrivateFeedbackContext.Surface.localTask
     var codeFont = CodeFont.shared.value
+    var textScale = TextScale.shared.value
 }
 
 private extension ConversationTurnContext {
@@ -48,11 +49,12 @@ private extension ConversationTurnContext {
         let harness: HarnessKind
         let workspaceURL: URL?
         let codeFont: WindowsCodeFont
+        let textScale: WindowsTextScale
         let doors: ConversationLinks.Doors
     }
 
     var surroundings: Surroundings {
-        Surroundings(harness: harness, workspaceURL: workspaceURL, codeFont: codeFont, doors: links.doors)
+        Surroundings(harness: harness, workspaceURL: workspaceURL, codeFont: codeFont, textScale: textScale, doors: links.doors)
     }
 }
 

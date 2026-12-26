@@ -178,7 +178,7 @@ final class MainWindow {
         actions.onBackToConversation = { [weak self] id in
             guard let self else { return }
             self.show(.task(id))
-            self.surface.sidePanel.close()
+            self.surface.sidePanel.returnToConversation()
             self.surface.composer.focus()
         }
         sidebar.onNewTaskInProject = { [weak self] folder in self?.showNewTask(in: folder) }
@@ -327,13 +327,13 @@ final class MainWindow {
 
     func follow() {
         followRevealRequests()
-        followArchiveRequests()
         followReviewRequests()
         followMail()
         followCalendar()
         followAgents()
         followTabs()
         if shown != .other { showItem(splits.selection) }
+        followArchiveRequests()
     }
 
     private func comeToFront() {
@@ -811,6 +811,7 @@ final class MainWindow {
 
     private func startNewTask() {
         showHome()
+        newTask?.closeReply()
         newTask?.focus()
     }
 
@@ -911,8 +912,8 @@ final class MainWindow {
                                               sidebar: sidebar,
                                               showTask: { [weak self] id in self?.show(.task(id)) })
         commands.shown = shown == .task ? selectedSession : nil
-        commands.panel = shownPanel
-        commands.rail = shown == .task ? surface.rail : nil
+        commands.panel = shown == .remote ? shownDetail?.openPanel : shownPanel
+        commands.rail = commands.shown == nil ? shownDetail?.openRail : surface.rail
         commands.splits = splitCommands()
         commands.newTask = { [weak self] in self?.startNewTask() }
         commands.newWindow = { [weak self] in self?.windows.openWindow() }
@@ -1341,6 +1342,13 @@ final class MainWindow {
         actions.canOpenInSplitView = { [weak self] in
             self?.canOpenInSplitView(RemoteTaskRef(hostID: hostID, taskID: $0)) ?? false
         }
+        actions.onOpenRemoteTask = { [weak self] in
+            self?.show(.remoteTask(hostID, RemoteSidebarMirror.sessionID(for: $0)))
+        }
+        actions.onBackToConversation = { [weak self] in
+            self?.show(.remoteTask(hostID, $0))
+            self?.shownDetail?.returnToConversation()
+        }
         hostActions[hostID] = actions
         return actions
     }
@@ -1383,7 +1391,7 @@ final class MainWindow {
     private func showNewTask(in folder: URL) {
         guard let project = model.projects.project(containingRoot: folder) else { return }
         model.composerDrafts.home.choose(project)
-        showHome()
+        startNewTask()
     }
 
     private func askForTaskFolder(_ use: @escaping (URL?) -> Void) {
@@ -1652,15 +1660,13 @@ final class MainWindow {
     }
 
     private func followArchiveRequests() {
-        _ = withObservationTracking { model.archivedTasksRevealRequest } onChange: { [weak self] in
-            Task { @MainActor in self?.archiveRequested() }
-        }
-    }
-
-    private func archiveRequested() {
         guard !isEnded else { return }
-        followArchiveRequests()
-        if isFront { showArchived() }
+        let request = withObservationTracking { model.archivedTasksRevealRequest } onChange: { [weak self] in
+            Task { @MainActor in self?.followArchiveRequests() }
+        }
+        guard isFront, request != windows.shownArchiveRequest else { return }
+        windows.shownArchiveRequest = request
+        showArchived()
     }
 
     func receive(_ link: URL) {

@@ -4,6 +4,7 @@ import Foundation
 final class HostPictures {
     private let read: @MainActor (String) async -> URL?
     private var asked: [String: Task<URL?, Never>] = [:]
+    private var copies: [String: URL] = [:]
     private var last: Task<URL?, Never>?
 
     init(_ read: @escaping @MainActor (String) async -> URL?) { self.read = read }
@@ -17,14 +18,18 @@ final class HostPictures {
     func copy(of link: URL) async -> URL? {
         guard let path = Self.path(link) else { return nil }
         if let known = asked[path] { return await known.value }
-        let task = Task { [read, last] in
+        let task = Task { [weak self, read, last] in
             _ = await last?.value
-            return await read(path)
+            let copy = await read(path)
+            self?.copies[path] = copy
+            return copy
         }
         asked[path] = task
         last = task
         return await task.value
     }
+
+    func loaded(_ link: URL) -> URL? { Self.path(link).flatMap { copies[$0] } }
 }
 
 extension ConversationLinks {

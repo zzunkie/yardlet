@@ -298,7 +298,7 @@ final class TerminalGridView {
 
     private func sayOutput() {
         isWaitingForQuiet = false
-        guard !terminal.isCurrentBufferAlternate else { return }
+        guard ScreenReader.isListening, !terminal.isCurrentBufferAlternate else { return speech.stop() }
         let cursor = cursorRow
         guard let rows = speech.rows(upTo: cursor, isBlank: text(in: cursor...cursor).isEmpty),
               isFocused, !isPaused, ScreenReader.isInFront(input) else { return }

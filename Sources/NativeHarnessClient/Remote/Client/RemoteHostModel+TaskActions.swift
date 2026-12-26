@@ -18,12 +18,16 @@ extension RemoteHostModel {
     }
 
     func openOriginalConversation(of session: SessionRecord) async {
+        if let id = await originalConversation(of: session) { select(.task(id)) }
+    }
+
+    func originalConversation(of session: SessionRecord) async -> String? {
         let answer = await response(to: .openOriginalConversation(taskID: session.id.uuidString))
-        if answer.ok, let id = answer.taskId {
-            select(.task(id))
-        } else {
+        guard answer.ok, let id = answer.taskId else {
             commandError = Self.message(for: answer.error, host: name)
+            return nil
         }
+        return id
     }
 
     func projectMoveOptions(_ session: SessionRecord) -> TaskProjectMove.Options {

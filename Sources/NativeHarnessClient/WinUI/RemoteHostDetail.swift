@@ -125,6 +125,7 @@ final class RemoteHostDetail {
         newTask.onOpenSchedule = { [weak self] in self?.showSchedule($0) }
         newTask.onOpenEvent = { [weak self] in self?.showEvent($0) }
         newTask.onManageAccounts = { [weak self] in self?.showAccounts(of: $0) }
+        newTask.onOpenUsage = { [weak self] in self?.openHostSettings(.usage) }
         newTask.onOpenTask = { [weak self] taskID in self?.go(to: .task(taskID)) }
         pane.openTask = { [weak self] taskID in self?.go(to: .task(taskID)) }
         pane.openDetail = { [weak self] in self?.panel.open($0) }
@@ -203,6 +204,8 @@ final class RemoteHostDetail {
 
     var openPanel: TaskSidePanel? { openSession == nil ? nil : panel }
 
+    var openRail: RailFrame? { openSession == nil ? nil : rail.frame }
+
     func choose(_ selection: RemoteHostModel.Selection) {
         let leavesPlace = over != nil
         over = nil
@@ -228,6 +231,12 @@ final class RemoteHostDetail {
 
     private func go(to next: RemoteHostModel.Selection) {
         if let openElsewhere, next != selection { openElsewhere(next) } else { choose(next) }
+    }
+
+    func returnToConversation() {
+        if isShown { follow() }
+        panel.returnToConversation()
+        focus()
     }
 
     func followsBrowser() {
@@ -268,6 +277,11 @@ final class RemoteHostDetail {
         if let section { settingsPane.open(section) }
         show(.settings)
         if showing == .place(.settings) { settings?.focusSearch() }
+    }
+
+    private func openHostSettings(_ section: SettingsSection) {
+        guard let openHostWindow else { return showSettings(section) }
+        openHostWindow()?.showSettings(section)
     }
 
     func showAccounts(of harness: HarnessKind?) {
@@ -579,10 +593,7 @@ final class RemoteHostDetail {
 
     private var connectorsDoor: (@MainActor () -> Void)? {
         guard offers(.settings) else { return nil }
-        return { [weak self] in
-            guard let openHostWindow = self?.openHostWindow else { return self?.showSettings(.connectors) ?? () }
-            openHostWindow()?.showSettings(.connectors)
-        }
+        return { [weak self] in self?.openHostSettings(.connectors) }
     }
 
     private func ask(_ reference: String) {

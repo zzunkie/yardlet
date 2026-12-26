@@ -365,8 +365,7 @@ struct RailCards {
         let named = ConnectorIcon.leading(ConnectorIcon.element(row.name, presetID: row.presetID, sources: row.icons, size: 20),
                                           words, spacing: 8)
         var trailing: [FrameworkElement] = []
-        if row.canReconnect, let id = row.connectorID {
-            let signIn = actions.signInConnector
+        if row.canReconnect, let id = row.connectorID, let signIn = actions.signInConnector {
             let button = ConversationStyle.grayButton(row.reconnectTitle) { signIn(id) }
             KeptKeyboard.name(button, "sign in \(id)")
             Self.shrink(button)

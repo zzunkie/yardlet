@@ -141,7 +141,7 @@ final class HarnessAccountSettings {
     }
 
     func reveal(_ harness: HarnessKind?, adding: Bool) {
-        if let harness { choose(.harness(harness)) }
+        if let harness { choose(.harness(harness)) } else if adding { choose(.inUse) }
         guard adding else { return }
         if view.isLoaded { return addAccount() }
         addsOnAppearance = true
