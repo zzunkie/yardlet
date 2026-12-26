@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking
+#endif
 import WinSDK
 import XCTest
 @testable import NativeHarnessClient
@@ -399,6 +402,42 @@ final class WindowsLockedFileTests: XCTestCase {
         store.persistNow()
         StateFileWriter.shared.flush()
         XCTAssertEqual(try Data(contentsOf: file), written)
+    }
+
+    private struct Unreachable: ConnectorHTTPTransport {
+        func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) }
+    }
+
+    @MainActor
+    func testConnectorsHeldAtTheStartAreJoinedWithNewOnes() async throws {
+        let file = folder.appending(path: "connectors.json")
+        func record(_ name: String) throws -> ConnectorRecord {
+            ConnectorRecord(name: name, slug: name, serverURL: try XCTUnwrap(URL(string: "https://example.test/\(name)")),
+                            authorization: .oauth, status: .connected)
+        }
+        let first = try record("first"), task = Foundation.UUID()
+        let repository = FileConnectorRepository(fileURL: file)
+        repository.save([first])
+        repository.saveTaskChoices([task: [first.id]])
+        repository.saveGoogleAppClientID("client")
+        repository.finishSaving()
+        let written = try Data(contentsOf: file), holder = try hold(file)
+        let center = ConnectorCenter(environment: ConnectorCenter.Environment(
+            repository: repository, credentials: InMemoryConnectorCredentialStore(), http: Unreachable(), userAgent: nil,
+            sha256: WindowsOAuthUserAgent.sha256, clientVersion: "1"))
+        XCTAssertTrue(center.cannotReadSavedSettings)
+        let second = try await center.add(name: "first", serverURL: try XCTUnwrap(URL(string: "https://example.test/second")))
+        center.finishSaving()
+        CloseHandle(holder.handle)
+        XCTAssertEqual(try Data(contentsOf: file), written)
+        let isBack = try await comes { center.connectors.map(\.id) == [first.id, second.id] }
+        XCTAssertTrue(isBack)
+        XCTAssertFalse(center.cannotReadSavedSettings)
+        XCTAssertEqual(Set(center.connectors.map(\.slug)).count, 2)
+        center.finishSaving()
+        XCTAssertEqual(repository.load().map(\.id), [first.id, second.id])
+        XCTAssertEqual(repository.loadTaskChoices(), [task: [first.id]])
+        XCTAssertEqual(repository.loadGoogleAppClientID(), "client")
     }
 
     func testTheLastSettingsAreWrittenWhenTheirFileIsFreeAgain() throws {
