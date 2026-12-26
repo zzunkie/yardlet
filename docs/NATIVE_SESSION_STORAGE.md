@@ -222,13 +222,23 @@ read nothing in it, whatever mode the files inside have.
   instructions and decisions in chronological order, recent conversation turns, modified file paths extracted from
   successful file-modifying tool calls, and a short note pointing to local archive search. Additional ordered sections
   can be plugged into the bundle through `ContextBundleAdditionalSection` placement slots. Person messages stay
-  verbatim after `CredentialText.scrub` and are never shortened or truncated; whenever a trimmed user message is at
-  most 20 characters, the last paragraph of the immediately preceding agent reply is attached above it so short
-  confirmations keep their referent. Reasoning blocks, raw tool outputs, and approval/permission state are excluded.
-  When a bundle exceeds its token budget (default 16,000 tokens via the portable UTF-8/scalar estimator), oldest agent
-  replies are dropped first and oldest follow-up person messages are dropped only if the bundle is still over budget,
-  preserving the initial request and recording omissions both in the rendered text and in the structured
-  `ContextBundleManifest` (section breakdown, included/omitted counts, omission records, and token estimates).
+  verbatim after `CredentialText.scrub` and are never shortened or truncated; whenever a trimmed direct person message
+  is at most 20 characters, the last paragraph of the immediately preceding turn's final reply is attached above it so
+  short confirmations keep their referent. Only messages written directly by the person and Yardlet-verified
+  `person_quotes` embedded in `TaskMessage` envelopes count as the person's own words for `Person's Instructions and
+  Decisions` and person-priority retention; delegated instructions from a caller task are labeled with the sender task
+  name (and may serve as `Initial Request` in a child task without being classified as direct person decisions), while
+  child-task, peer-task, scheduled-task, background-notification, and external-agent messages are placed in `Recent
+  Conversation` and evicted alongside agent replies before any of the person's own words. Within every completed turn,
+  only the final assistant reply is kept and earlier intermediate turn narration is dropped (with the dropped count
+  recorded in `ContextBundleManifest.excludedIntermediateAgentReplyCount` and `omissions`); intermediate assistant
+  replies are preserved only for an unfinished final turn. Reasoning blocks, raw tool outputs, system notices, and
+  approval/permission state are excluded. When a bundle exceeds its token budget (default 16,000 tokens via the
+  portable UTF-8/scalar estimator), oldest agent replies and non-person task reports are dropped first and oldest
+  follow-up person messages are dropped only if the bundle is still over budget, preserving the initial request and
+  recording omissions both in the rendered text and in the structured `ContextBundleManifest` (section breakdown,
+  included/omitted counts, omission records, and token estimates). Older serialized `ContextBundleManifest` payloads
+  without `excludedIntermediateAgentReplyCount` decode with zero for backwards compatibility.
 - **Codex read cache entries:** Entry IDs are name-based
   UUIDs (v5) made from the thread, turn and item IDs, so they are the same at every checkpoint; the message that opened a
   turn is named from the turn ID alone. A reading position saved while the task was detached therefore connects to the

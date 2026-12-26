@@ -1,4 +1,5 @@
 import Foundation
+import YardletAgentTools
 
 enum ContextBundleSectionKind: String, Codable, Equatable, Hashable, Sendable {
     case initialRequest
@@ -140,6 +141,7 @@ struct ContextBundleOmissionRecord: Codable, Equatable, Hashable, Sendable {
         case initialRequest
         case changedFiles
         case additionalSection
+        case intermediateAgentReplies
         case reasoning
         case toolOutputs
         case permissions
@@ -186,6 +188,7 @@ struct ContextBundleManifest: Codable, Equatable, Hashable, Sendable {
     let includedChangedFiles: Int
     let omittedChangedFiles: Int
 
+    let excludedIntermediateAgentReplyCount: Int
     let excludedReasoningCount: Int
     let excludedToolCallCount: Int
     let excludedPermissionCount: Int
@@ -195,11 +198,84 @@ struct ContextBundleManifest: Codable, Equatable, Hashable, Sendable {
     let omissions: [ContextBundleOmissionRecord]
     let sections: [ContextBundleSectionManifest]
 
+    init(
+        tokenBudget: Int,
+        estimatedTokens: Int,
+        sourceItemCount: Int,
+        totalUserMessages: Int,
+        includedUserMessages: Int,
+        omittedUserMessages: Int,
+        totalAgentReplies: Int,
+        includedAgentReplies: Int,
+        omittedAgentReplies: Int,
+        shortUserMessagesWithAttachedContext: Int,
+        totalChangedFiles: Int,
+        includedChangedFiles: Int,
+        omittedChangedFiles: Int,
+        excludedIntermediateAgentReplyCount: Int = 0,
+        excludedReasoningCount: Int,
+        excludedToolCallCount: Int,
+        excludedPermissionCount: Int,
+        excludedOtherCount: Int,
+        omittedAdditionalSectionIDs: [String],
+        omissions: [ContextBundleOmissionRecord],
+        sections: [ContextBundleSectionManifest]
+    ) {
+        self.tokenBudget = tokenBudget
+        self.estimatedTokens = estimatedTokens
+        self.sourceItemCount = sourceItemCount
+        self.totalUserMessages = totalUserMessages
+        self.includedUserMessages = includedUserMessages
+        self.omittedUserMessages = omittedUserMessages
+        self.totalAgentReplies = totalAgentReplies
+        self.includedAgentReplies = includedAgentReplies
+        self.omittedAgentReplies = omittedAgentReplies
+        self.shortUserMessagesWithAttachedContext = shortUserMessagesWithAttachedContext
+        self.totalChangedFiles = totalChangedFiles
+        self.includedChangedFiles = includedChangedFiles
+        self.omittedChangedFiles = omittedChangedFiles
+        self.excludedIntermediateAgentReplyCount = excludedIntermediateAgentReplyCount
+        self.excludedReasoningCount = excludedReasoningCount
+        self.excludedToolCallCount = excludedToolCallCount
+        self.excludedPermissionCount = excludedPermissionCount
+        self.excludedOtherCount = excludedOtherCount
+        self.omittedAdditionalSectionIDs = omittedAdditionalSectionIDs
+        self.omissions = omissions
+        self.sections = sections
+    }
+
+    init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        tokenBudget = try container.decode(Int.self, forKey: .tokenBudget)
+        estimatedTokens = try container.decode(Int.self, forKey: .estimatedTokens)
+        sourceItemCount = try container.decode(Int.self, forKey: .sourceItemCount)
+        totalUserMessages = try container.decode(Int.self, forKey: .totalUserMessages)
+        includedUserMessages = try container.decode(Int.self, forKey: .includedUserMessages)
+        omittedUserMessages = try container.decode(Int.self, forKey: .omittedUserMessages)
+        totalAgentReplies = try container.decode(Int.self, forKey: .totalAgentReplies)
+        includedAgentReplies = try container.decode(Int.self, forKey: .includedAgentReplies)
+        omittedAgentReplies = try container.decode(Int.self, forKey: .omittedAgentReplies)
+        shortUserMessagesWithAttachedContext = try container.decode(Int.self, forKey: .shortUserMessagesWithAttachedContext)
+        totalChangedFiles = try container.decode(Int.self, forKey: .totalChangedFiles)
+        includedChangedFiles = try container.decode(Int.self, forKey: .includedChangedFiles)
+        omittedChangedFiles = try container.decode(Int.self, forKey: .omittedChangedFiles)
+        excludedIntermediateAgentReplyCount =
+            try container.decodeIfPresent(Int.self, forKey: .excludedIntermediateAgentReplyCount) ?? 0
+        excludedReasoningCount = try container.decode(Int.self, forKey: .excludedReasoningCount)
+        excludedToolCallCount = try container.decode(Int.self, forKey: .excludedToolCallCount)
+        excludedPermissionCount = try container.decode(Int.self, forKey: .excludedPermissionCount)
+        excludedOtherCount = try container.decode(Int.self, forKey: .excludedOtherCount)
+        omittedAdditionalSectionIDs = try container.decode([String].self, forKey: .omittedAdditionalSectionIDs)
+        omissions = try container.decode([ContextBundleOmissionRecord].self, forKey: .omissions)
+        sections = try container.decode([ContextBundleSectionManifest].self, forKey: .sections)
+    }
+
     var hasOmissions: Bool {
         omittedUserMessages > 0
             || omittedAgentReplies > 0
             || omittedChangedFiles > 0
             || !omittedAdditionalSectionIDs.isEmpty
+            || omissions.contains { $0.category == .initialRequest }
     }
 }
 
@@ -240,25 +316,24 @@ enum ContextBundleBuilder {
 
     private struct NormalizedMessage {
         enum Kind: Equatable {
-            case user
+            case person
+            case quotedPerson(senderName: String?, isAnswer: Bool)
+            case delegatedParent(senderID: String, senderName: String?)
+            case taskReport(senderName: String?)
+            case externalAgent(senderName: String?)
+            case scheduledTask(name: String?)
+            case taskNotification(status: String?)
             case agent(role: String)
         }
 
         let itemKey: String
         let kind: Kind
         let text: String
-
-        var role: String {
-            switch kind {
-            case .user: return "user"
-            case let .agent(role): return role
-            }
-        }
-
-        var isUser: Bool {
-            if case .user = kind { return true }
-            return false
-        }
+        let sideChatRole: String
+        let sideChatText: String
+        let turnIndex: Int
+        let precedingAgentTextForShortReply: String?
+        let sourceMessageIndex: Int?
     }
 
     private struct NormalizedConversation {
@@ -266,6 +341,9 @@ enum ContextBundleBuilder {
         var messages: [NormalizedMessage] = []
         var changedFiles: [String] = []
         var seenChangedFiles: Set<String> = []
+        var excludedIntermediateAgentReplyCount: Int = 0
+        var firstExcludedIntermediateKey: String? = nil
+        var lastExcludedIntermediateKey: String? = nil
         var excludedReasoningCount: Int = 0
         var excludedToolCallCount: Int = 0
         var excludedPermissionCount: Int = 0
@@ -278,6 +356,14 @@ enum ContextBundleBuilder {
         }
     }
 
+    private struct PreparedInitialRequest {
+        let messageIndex: Int
+        let itemKey: String
+        let isDirectPerson: Bool
+        let renderedBlock: String
+        let tokenCost: Int
+    }
+
     private struct PreparedUserInstruction {
         let messageIndex: Int
         let userNumber: Int
@@ -285,6 +371,14 @@ enum ContextBundleBuilder {
         let text: String
         let attachedPrecedingParagraph: String?
         let renderedBlock: String
+        let tokenCost: Int
+    }
+
+    private struct RecentTimelineEntry {
+        let normalizedIndex: Int
+        let isDirectPerson: Bool
+        let isInitialDirectPerson: Bool
+        let formatted: String
         let tokenCost: Int
     }
 
@@ -385,27 +479,12 @@ enum ContextBundleBuilder {
         configuration: ContextBundleConfiguration = .default,
         additionalSections: [ContextBundleAdditionalSection] = []
     ) -> ContextBundle {
-        let records = ConversationArchiveProjection.records(from: state)
-        let syntheticTaskID = UUID(uuidString: "00000000-0000-0000-0000-000000000000") ?? UUID()
-        let items = records.enumerated().map { index, record in
-            ConversationArchiveItem(
-                sequence: Int64(index + 1),
-                taskID: syntheticTaskID,
-                itemKey: record.itemKey,
-                version: 1,
-                orderKey: Double(index + 1),
-                position: index,
-                kind: record.kind,
-                timestamp: record.timestamp,
-                isFinal: record.isFinal,
-                payload: record.payload
-            )
-        }
-        return build(
-            from: items,
+        let normalized = normalizeCodexTaskState(state)
+        return assemble(
+            from: normalized,
             configuration: configuration,
             additionalSections: additionalSections
-        )
+        ).bundle
     }
 
     static func build(
@@ -569,88 +648,304 @@ enum ContextBundleBuilder {
         return activeKeys.compactMap { latestByKey[$0] }
     }
 
+    private static func normalizeCodexTaskState(_ state: CodexTaskState) -> NormalizedConversation {
+        guard let thread = state.thread else {
+            return NormalizedConversation(sourceItemCount: 0)
+        }
+        let syntheticTaskID = UUID(uuidString: "00000000-0000-0000-0000-000000000000") ?? UUID()
+        var result = NormalizedConversation(sourceItemCount: 0)
+        var rawMessages: [NormalizedMessage] = []
+        var lastAgentOrReportText: String? = nil
+        var sequence: Int64 = 0
+        var position = 0
+        var lastTurnIndex: Int? = nil
+        var lastTurnUnfinished = false
+
+        for (turnIdx, turn) in thread.turns.enumerated() {
+            var singleTurnState = CodexTaskState.empty
+            singleTurnState.thread = CodexThreadState(
+                id: thread.id,
+                preview: thread.preview,
+                status: thread.status,
+                turns: [turn],
+                raw: thread.raw
+            )
+            let records = ConversationArchiveProjection.records(from: singleTurnState)
+            var turnHasUnfinishedItem = false
+            var turnCompactionOpen = false
+
+            for record in records {
+                sequence += 1
+                let item = ConversationArchiveItem(
+                    sequence: sequence,
+                    taskID: syntheticTaskID,
+                    itemKey: record.itemKey,
+                    version: 1,
+                    orderKey: Double(sequence),
+                    position: position,
+                    kind: record.kind,
+                    timestamp: record.timestamp,
+                    isFinal: record.isFinal,
+                    payload: record.payload
+                )
+                position += 1
+                result.sourceItemCount += 1
+                updateArchiveTurnUnfinishedFlags(
+                    for: item,
+                    hasUnfinished: &turnHasUnfinishedItem,
+                    compactionOpen: &turnCompactionOpen
+                )
+                appendNormalizedArchiveItem(
+                    item,
+                    turnIndex: turnIdx,
+                    into: &result,
+                    rawMessages: &rawMessages,
+                    lastAgentOrReportText: &lastAgentOrReportText
+                )
+            }
+
+            lastTurnIndex = turnIdx
+            lastTurnUnfinished = (turn.status == .inProgress) || turnHasUnfinishedItem || turnCompactionOpen
+        }
+
+        let unfinishedTurnIndex = lastTurnUnfinished ? lastTurnIndex : nil
+        applyCollapsedMessages(
+            rawMessages,
+            unfinishedTurnIndex: unfinishedTurnIndex,
+            into: &result
+        )
+        return result
+    }
+
     private static func normalizeArchiveItems(_ items: [ConversationArchiveItem], rawCount: Int) -> NormalizedConversation {
         var result = NormalizedConversation(sourceItemCount: rawCount)
+        var rawMessages: [NormalizedMessage] = []
+        var lastAgentOrReportText: String? = nil
+        var currentTurnIndex = 0
+        var hasStartedAnyTurn = false
+        var turnHasUnfinished: [Int: Bool] = [:]
+        var turnCompactionOpen: [Int: Bool] = [:]
+
         for item in items {
-            switch item.kind {
-            case .userMessage:
-                let rawText = item.payload.text ?? ""
-                let readable = ClaudeBashMessage.readableText(of: rawText) ?? rawText
-                let scrubbed = CredentialText.scrub(readable)
-                let attachmentNames = (item.payload.attachments ?? []).compactMap { attachment -> String? in
-                    let candidate = attachment.name ?? attachment.location
-                    guard let candidate, !candidate.isEmpty else { return nil }
-                    return CredentialText.scrub(candidate)
-                }
-                let combined: String
-                if attachmentNames.isEmpty {
-                    combined = scrubbed
+            let opensTurn = item.kind == .userMessage && item.payload.metadata?["joinsRunningTurn"] != "true"
+            if opensTurn {
+                if hasStartedAnyTurn {
+                    currentTurnIndex += 1
                 } else {
-                    combined = ([scrubbed].filter { !$0.isEmpty } + attachmentNames).joined(separator: "\n")
+                    hasStartedAnyTurn = true
                 }
-                guard !combined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                result.messages.append(NormalizedMessage(itemKey: item.itemKey, kind: .user, text: combined))
-
-            case .assistantMessage:
-                let scrubbed = CredentialText.scrub(item.payload.text ?? "")
-                guard !scrubbed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                result.messages.append(NormalizedMessage(itemKey: item.itemKey, kind: .agent(role: "assistant"), text: scrubbed))
-
-            case .plan:
-                let scrubbed = CredentialText.scrub(item.payload.text ?? "")
-                guard !scrubbed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                result.messages.append(NormalizedMessage(itemKey: item.itemKey, kind: .agent(role: "assistant-plan"), text: scrubbed))
-
-            case .toolCall:
-                result.excludedToolCallCount += 1
-                if let toolCall = item.payload.toolCall {
-                    for path in extractChangedFiles(from: toolCall, metadata: item.payload.metadata) {
-                        result.addChangedFile(path)
-                    }
-                }
-
-            case .reasoning:
-                result.excludedReasoningCount += 1
-
-            case .permission:
-                result.excludedPermissionCount += 1
-
-            case .error, .compaction, .usageLimit, .revision:
-                result.excludedOtherCount += 1
+            } else if !hasStartedAnyTurn {
+                hasStartedAnyTurn = true
             }
+
+            var hasUnfinished = turnHasUnfinished[currentTurnIndex] ?? false
+            var compactionOpen = turnCompactionOpen[currentTurnIndex] ?? false
+            updateArchiveTurnUnfinishedFlags(
+                for: item,
+                hasUnfinished: &hasUnfinished,
+                compactionOpen: &compactionOpen
+            )
+            turnHasUnfinished[currentTurnIndex] = hasUnfinished
+            turnCompactionOpen[currentTurnIndex] = compactionOpen
+
+            appendNormalizedArchiveItem(
+                item,
+                turnIndex: currentTurnIndex,
+                into: &result,
+                rawMessages: &rawMessages,
+                lastAgentOrReportText: &lastAgentOrReportText
+            )
         }
+
+        let lastTurnUnfinished = hasStartedAnyTurn
+            && ((turnHasUnfinished[currentTurnIndex] ?? false) || (turnCompactionOpen[currentTurnIndex] ?? false))
+        let unfinishedTurnIndex = lastTurnUnfinished ? currentTurnIndex : nil
+        applyCollapsedMessages(
+            rawMessages,
+            unfinishedTurnIndex: unfinishedTurnIndex,
+            into: &result
+        )
         return result
+    }
+
+    private static func updateArchiveTurnUnfinishedFlags(
+        for item: ConversationArchiveItem,
+        hasUnfinished: inout Bool,
+        compactionOpen: inout Bool
+    ) {
+        if item.kind == .compaction {
+            let phase = item.payload.metadata?["phase"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            if !item.isFinal || phase == "started" {
+                compactionOpen = true
+            } else {
+                compactionOpen = false
+            }
+            return
+        }
+        if !item.isFinal {
+            hasUnfinished = true
+            return
+        }
+        if item.kind == .toolCall,
+           let status = item.payload.toolCall?.status?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+           status == "running" || status == "inprogress" || status == "in_progress" {
+            hasUnfinished = true
+            return
+        }
+        if item.kind == .permission,
+           item.payload.metadata?["state"]?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == "pending" {
+            hasUnfinished = true
+        }
+    }
+
+    private static func appendNormalizedArchiveItem(
+        _ item: ConversationArchiveItem,
+        turnIndex: Int,
+        into result: inout NormalizedConversation,
+        rawMessages: inout [NormalizedMessage],
+        lastAgentOrReportText: inout String?
+    ) {
+        switch item.kind {
+        case .userMessage:
+            let rawText = item.payload.text ?? ""
+            let origin = item.payload.metadata?["origin"].flatMap(TranscriptRequestOrigin.init(rawValue:))
+            let attachmentNames = (item.payload.attachments ?? []).compactMap { attachment -> String? in
+                let candidate = attachment.name ?? attachment.location
+                guard let candidate, !candidate.isEmpty else { return nil }
+                return CredentialText.scrub(candidate)
+            }
+            appendClassifiedUserInput(
+                rawText: rawText,
+                origin: origin,
+                attachmentNames: attachmentNames,
+                itemKey: item.itemKey,
+                turnIndex: turnIndex,
+                into: &result,
+                rawMessages: &rawMessages,
+                lastAgentOrReportText: &lastAgentOrReportText
+            )
+
+        case .assistantMessage:
+            let scrubbed = CredentialText.scrub(item.payload.text ?? "")
+            guard !scrubbed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            rawMessages.append(NormalizedMessage(
+                itemKey: item.itemKey,
+                kind: .agent(role: "assistant"),
+                text: scrubbed,
+                sideChatRole: "assistant",
+                sideChatText: scrubbed,
+                turnIndex: turnIndex,
+                precedingAgentTextForShortReply: nil,
+                sourceMessageIndex: nil
+            ))
+            lastAgentOrReportText = scrubbed
+
+        case .plan:
+            let scrubbed = CredentialText.scrub(item.payload.text ?? "")
+            guard !scrubbed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            rawMessages.append(NormalizedMessage(
+                itemKey: item.itemKey,
+                kind: .agent(role: "assistant-plan"),
+                text: scrubbed,
+                sideChatRole: "assistant-plan",
+                sideChatText: scrubbed,
+                turnIndex: turnIndex,
+                precedingAgentTextForShortReply: nil,
+                sourceMessageIndex: nil
+            ))
+            lastAgentOrReportText = scrubbed
+
+        case .toolCall:
+            result.excludedToolCallCount += 1
+            if let toolCall = item.payload.toolCall {
+                for path in extractChangedFiles(from: toolCall, metadata: item.payload.metadata) {
+                    result.addChangedFile(path)
+                }
+            }
+
+        case .reasoning:
+            result.excludedReasoningCount += 1
+
+        case .permission:
+            result.excludedPermissionCount += 1
+
+        case .error, .compaction, .usageLimit, .revision:
+            result.excludedOtherCount += 1
+        }
     }
 
     private static func normalizeTranscriptEntries(_ entries: [TranscriptEntry]) -> NormalizedConversation {
         var result = NormalizedConversation(sourceItemCount: entries.count)
+        var rawMessages: [NormalizedMessage] = []
+        var lastAgentOrReportText: String? = nil
+        var currentTurnIndex = 0
+        var hasStartedAnyTurn = false
+        var turnHasUnfinished: [Int: Bool] = [:]
+        var turnCompactionOpen: [Int: Bool] = [:]
+
         for entry in entries {
+            if entry.opensTurn {
+                if hasStartedAnyTurn {
+                    currentTurnIndex += 1
+                } else {
+                    hasStartedAnyTurn = true
+                }
+            } else if !hasStartedAnyTurn {
+                hasStartedAnyTurn = true
+            }
+
             let key = entry.id.uuidString
             switch entry.content {
             case let .user(text, images):
-                let readable = ClaudeBashMessage.readableText(of: text) ?? text
-                let scrubbed = CredentialText.scrub(readable)
                 let names = (images ?? []).map { CredentialText.scrub($0.name ?? "Image") }
-                let combined: String
-                if names.isEmpty {
-                    combined = scrubbed
-                } else {
-                    combined = ([scrubbed].filter { !$0.isEmpty } + names).joined(separator: "\n")
-                }
-                guard !combined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                result.messages.append(NormalizedMessage(itemKey: key, kind: .user, text: combined))
+                appendClassifiedUserInput(
+                    rawText: text,
+                    origin: entry.origin,
+                    attachmentNames: names,
+                    itemKey: key,
+                    turnIndex: currentTurnIndex,
+                    into: &result,
+                    rawMessages: &rawMessages,
+                    lastAgentOrReportText: &lastAgentOrReportText
+                )
 
-            case let .assistant(text, _):
+            case let .assistant(text, isStreaming):
+                if isStreaming {
+                    turnHasUnfinished[currentTurnIndex] = true
+                }
                 let scrubbed = CredentialText.scrub(text)
                 guard !scrubbed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                result.messages.append(NormalizedMessage(itemKey: key, kind: .agent(role: "assistant"), text: scrubbed))
+                rawMessages.append(NormalizedMessage(
+                    itemKey: key,
+                    kind: .agent(role: "assistant"),
+                    text: scrubbed,
+                    sideChatRole: "assistant",
+                    sideChatText: scrubbed,
+                    turnIndex: currentTurnIndex,
+                    precedingAgentTextForShortReply: nil,
+                    sourceMessageIndex: nil
+                ))
+                lastAgentOrReportText = scrubbed
 
             case let .plan(text):
                 let scrubbed = CredentialText.scrub(text)
                 guard !scrubbed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                result.messages.append(NormalizedMessage(itemKey: key, kind: .agent(role: "assistant-plan"), text: scrubbed))
+                rawMessages.append(NormalizedMessage(
+                    itemKey: key,
+                    kind: .agent(role: "assistant-plan"),
+                    text: scrubbed,
+                    sideChatRole: "assistant-plan",
+                    sideChatText: scrubbed,
+                    turnIndex: currentTurnIndex,
+                    precedingAgentTextForShortReply: nil,
+                    sourceMessageIndex: nil
+                ))
+                lastAgentOrReportText = scrubbed
 
             case let .activity(activity, state):
+                if state == .running {
+                    turnHasUnfinished[currentTurnIndex] = true
+                }
                 result.excludedToolCallCount += 1
                 guard state != .failed, state != .stopped, activity.outcome == nil else { continue }
                 for diff in activity.diffs {
@@ -669,38 +964,355 @@ enum ContextBundleBuilder {
                     }
                 }
 
-            case .reasoning:
+            case let .reasoning(_, isStreaming):
+                if isStreaming {
+                    turnHasUnfinished[currentTurnIndex] = true
+                }
                 result.excludedReasoningCount += 1
 
-            case .permission:
+            case let .permission(_, state):
+                if state == .pending {
+                    turnHasUnfinished[currentTurnIndex] = true
+                }
                 result.excludedPermissionCount += 1
 
-            case .error, .compaction, .usageLimit:
+            case let .compaction(compaction):
+                turnCompactionOpen[currentTurnIndex] = compaction.phase == .started
+                result.excludedOtherCount += 1
+
+            case .error, .usageLimit:
                 result.excludedOtherCount += 1
             }
         }
+
+        let lastTurnUnfinished = hasStartedAnyTurn
+            && ((turnHasUnfinished[currentTurnIndex] ?? false) || (turnCompactionOpen[currentTurnIndex] ?? false))
+        let unfinishedTurnIndex = lastTurnUnfinished ? currentTurnIndex : nil
+        applyCollapsedMessages(
+            rawMessages,
+            unfinishedTurnIndex: unfinishedTurnIndex,
+            into: &result
+        )
         return result
     }
 
     private static func normalizeLegacyMessages(_ messages: [SideChatContext.Message]) -> NormalizedConversation {
         var result = NormalizedConversation(sourceItemCount: messages.count)
+        var rawMessages: [NormalizedMessage] = []
+        var lastAgentOrReportText: String? = nil
+        var currentTurnIndex = 0
+        var hasStartedAnyTurn = false
+
         for (index, message) in messages.enumerated() {
             let key = "legacy-\(index)"
-            let scrubbed = CredentialText.scrub(message.text)
             switch message.role {
             case "user":
-                guard !scrubbed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                result.messages.append(NormalizedMessage(itemKey: key, kind: .user, text: scrubbed))
+                if hasStartedAnyTurn {
+                    currentTurnIndex += 1
+                } else {
+                    hasStartedAnyTurn = true
+                }
+                appendClassifiedUserInput(
+                    rawText: message.text,
+                    origin: nil,
+                    attachmentNames: [],
+                    itemKey: key,
+                    turnIndex: currentTurnIndex,
+                    into: &result,
+                    rawMessages: &rawMessages,
+                    lastAgentOrReportText: &lastAgentOrReportText
+                )
+
             case "assistant", "assistant-plan":
+                if !hasStartedAnyTurn {
+                    hasStartedAnyTurn = true
+                }
+                let scrubbed = CredentialText.scrub(message.text)
                 guard !scrubbed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
-                result.messages.append(NormalizedMessage(itemKey: key, kind: .agent(role: message.role), text: scrubbed))
+                rawMessages.append(NormalizedMessage(
+                    itemKey: key,
+                    kind: .agent(role: message.role),
+                    text: scrubbed,
+                    sideChatRole: message.role,
+                    sideChatText: scrubbed,
+                    turnIndex: currentTurnIndex,
+                    precedingAgentTextForShortReply: nil,
+                    sourceMessageIndex: nil
+                ))
+                lastAgentOrReportText = scrubbed
+
             case "tool-summary":
                 result.excludedToolCallCount += 1
+
             default:
                 result.excludedOtherCount += 1
             }
         }
+
+        applyCollapsedMessages(
+            rawMessages,
+            unfinishedTurnIndex: nil,
+            into: &result
+        )
         return result
+    }
+
+    private static func appendClassifiedUserInput(
+        rawText: String,
+        origin: TranscriptRequestOrigin?,
+        attachmentNames: [String],
+        itemKey: String,
+        turnIndex: Int,
+        into result: inout NormalizedConversation,
+        rawMessages: inout [NormalizedMessage],
+        lastAgentOrReportText: inout String?
+    ) {
+        if origin == .provider || CodexAsyncQuestionReply.isSkip(rawText) {
+            result.excludedOtherCount += 1
+            return
+        }
+
+        if let taskMessage = TaskMessage.parse(rawText) {
+            let cleanName = taskMessage.senderName
+                .map { CredentialText.scrub($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .flatMap { $0.isEmpty ? nil : $0 }
+            let cleanSenderID = CredentialText.scrub(taskMessage.senderID)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            let scrubbedBody = CredentialText.scrub(taskMessage.body)
+            let combinedBody = combineText(scrubbedBody, attachmentNames: attachmentNames)
+            let scrubbedRaw = combineText(CredentialText.scrub(rawText), attachmentNames: attachmentNames)
+
+            let primaryKind: NormalizedMessage.Kind
+            if taskMessage.relation == .external
+                || taskMessage.senderID.hasPrefix(ExternalAgentToolCatalog.sessionPrefix) {
+                primaryKind = .externalAgent(senderName: cleanName)
+            } else {
+                switch taskMessage.relation {
+                case .parent:
+                    primaryKind = .delegatedParent(senderID: cleanSenderID, senderName: cleanName)
+                case .task:
+                    primaryKind = .taskReport(senderName: cleanName)
+                case .itself:
+                    primaryKind = .scheduledTask(name: cleanName)
+                case .external:
+                    primaryKind = .externalAgent(senderName: cleanName)
+                }
+            }
+
+            var primaryMessageIndex: Int? = nil
+            if !combinedBody.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                primaryMessageIndex = rawMessages.count
+                rawMessages.append(NormalizedMessage(
+                    itemKey: itemKey,
+                    kind: primaryKind,
+                    text: combinedBody,
+                    sideChatRole: "user",
+                    sideChatText: scrubbedRaw,
+                    turnIndex: turnIndex,
+                    precedingAgentTextForShortReply: nil,
+                    sourceMessageIndex: nil
+                ))
+                if case .delegatedParent = primaryKind {
+                } else {
+                    lastAgentOrReportText = combinedBody
+                }
+            }
+
+            for (quoteIndex, quote) in taskMessage.quotes.enumerated() {
+                let scrubbedQuote = CredentialText.scrub(quote.text)
+                guard !scrubbedQuote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
+                rawMessages.append(NormalizedMessage(
+                    itemKey: "\(itemKey)#quote-\(quoteIndex + 1)",
+                    kind: .quotedPerson(senderName: cleanName, isAnswer: quote.isAnswer),
+                    text: scrubbedQuote,
+                    sideChatRole: "user",
+                    sideChatText: scrubbedQuote,
+                    turnIndex: turnIndex,
+                    precedingAgentTextForShortReply: nil,
+                    sourceMessageIndex: primaryMessageIndex
+                ))
+            }
+            return
+        }
+
+        if let notification = ClaudeTaskNotification.parse(rawText) {
+            let scrubbedSummary = CredentialText.scrub(notification.summary)
+            let combined = combineText(scrubbedSummary, attachmentNames: attachmentNames)
+            guard !combined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let scrubbedStatus = notification.status
+                .map { CredentialText.scrub($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .flatMap { $0.isEmpty ? nil : $0 }
+            rawMessages.append(NormalizedMessage(
+                itemKey: itemKey,
+                kind: .taskNotification(status: scrubbedStatus),
+                text: combined,
+                sideChatRole: "user",
+                sideChatText: combineText(CredentialText.scrub(rawText), attachmentNames: attachmentNames),
+                turnIndex: turnIndex,
+                precedingAgentTextForShortReply: nil,
+                sourceMessageIndex: nil
+            ))
+            lastAgentOrReportText = combined
+            return
+        }
+
+        if origin == .scheduled {
+            let schedule = ClaudeScheduledPrompt.reading(rawText)
+            let name: String? = switch schedule.kind {
+            case .checkIn: nil
+            case let .task(taskName):
+                CredentialText.scrub(taskName).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            let scrubbed = CredentialText.scrub(schedule.instructions)
+            let combined = combineText(scrubbed, attachmentNames: attachmentNames)
+            guard !combined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            rawMessages.append(NormalizedMessage(
+                itemKey: itemKey,
+                kind: .scheduledTask(name: name?.isEmpty == false ? name : nil),
+                text: combined,
+                sideChatRole: "user",
+                sideChatText: combineText(CredentialText.scrub(rawText), attachmentNames: attachmentNames),
+                turnIndex: turnIndex,
+                precedingAgentTextForShortReply: nil,
+                sourceMessageIndex: nil
+            ))
+            lastAgentOrReportText = combined
+            return
+        }
+
+        if let heartbeat = ConversationScheduledTaskMessage.parse(rawText) {
+            let scrubbed = CredentialText.scrub(heartbeat.instructions)
+            let combined = combineText(scrubbed, attachmentNames: attachmentNames)
+            guard !combined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let name = heartbeat.automationID
+                .map { CredentialText.scrub($0).trimmingCharacters(in: .whitespacesAndNewlines) }
+                .flatMap { $0.isEmpty ? nil : $0 }
+            rawMessages.append(NormalizedMessage(
+                itemKey: itemKey,
+                kind: .scheduledTask(name: name),
+                text: combined,
+                sideChatRole: "user",
+                sideChatText: combineText(CredentialText.scrub(rawText), attachmentNames: attachmentNames),
+                turnIndex: turnIndex,
+                precedingAgentTextForShortReply: nil,
+                sourceMessageIndex: nil
+            ))
+            lastAgentOrReportText = combined
+            return
+        }
+
+        let claudeScheduled = ClaudeScheduledPrompt.reading(rawText)
+        if case let .task(taskName) = claudeScheduled.kind {
+            let scrubbed = CredentialText.scrub(claudeScheduled.instructions)
+            let combined = combineText(scrubbed, attachmentNames: attachmentNames)
+            guard !combined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+            let cleanName = CredentialText.scrub(taskName).trimmingCharacters(in: .whitespacesAndNewlines)
+            rawMessages.append(NormalizedMessage(
+                itemKey: itemKey,
+                kind: .scheduledTask(name: cleanName.isEmpty ? nil : cleanName),
+                text: combined,
+                sideChatRole: "user",
+                sideChatText: combineText(CredentialText.scrub(rawText), attachmentNames: attachmentNames),
+                turnIndex: turnIndex,
+                precedingAgentTextForShortReply: nil,
+                sourceMessageIndex: nil
+            ))
+            lastAgentOrReportText = combined
+            return
+        }
+
+        if YardletSystemNotice.parse(rawText) != nil {
+            result.excludedOtherCount += 1
+            return
+        }
+
+        let readable = ClaudeBashMessage.readableText(of: rawText) ?? rawText
+        let scrubbed = CredentialText.scrub(readable)
+        let combined = combineText(scrubbed, attachmentNames: attachmentNames)
+        guard !combined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        rawMessages.append(NormalizedMessage(
+            itemKey: itemKey,
+            kind: .person,
+            text: combined,
+            sideChatRole: "user",
+            sideChatText: combined,
+            turnIndex: turnIndex,
+            precedingAgentTextForShortReply: lastAgentOrReportText,
+            sourceMessageIndex: nil
+        ))
+    }
+
+    private static func combineText(_ text: String, attachmentNames: [String]) -> String {
+        guard !attachmentNames.isEmpty else { return text }
+        return ([text].filter { !$0.isEmpty } + attachmentNames).joined(separator: "\n")
+    }
+
+    private static func applyCollapsedMessages(
+        _ rawMessages: [NormalizedMessage],
+        unfinishedTurnIndex: Int?,
+        into result: inout NormalizedConversation
+    ) {
+        var lastAssistantIndexByTurn: [Int: Int] = [:]
+        var lastPlanIndexByTurn: [Int: Int] = [:]
+        for (index, message) in rawMessages.enumerated() {
+            switch message.kind {
+            case .agent(role: "assistant"):
+                lastAssistantIndexByTurn[message.turnIndex] = index
+            case .agent(role: "assistant-plan"):
+                lastPlanIndexByTurn[message.turnIndex] = index
+            default:
+                break
+            }
+        }
+
+        var remappedIndices: [Int: Int] = [:]
+        var kept: [NormalizedMessage] = []
+        kept.reserveCapacity(rawMessages.count)
+        var droppedCount = 0
+        var firstDroppedKey: String? = nil
+        var lastDroppedKey: String? = nil
+
+        for (index, message) in rawMessages.enumerated() {
+            let isUnfinishedTurn = unfinishedTurnIndex == message.turnIndex
+            if !isUnfinishedTurn {
+                switch message.kind {
+                case .agent(role: "assistant"):
+                    if lastAssistantIndexByTurn[message.turnIndex] != index {
+                        droppedCount += 1
+                        if firstDroppedKey == nil { firstDroppedKey = message.itemKey }
+                        lastDroppedKey = message.itemKey
+                        continue
+                    }
+                case .agent(role: "assistant-plan"):
+                    if lastPlanIndexByTurn[message.turnIndex] != index {
+                        droppedCount += 1
+                        if firstDroppedKey == nil { firstDroppedKey = message.itemKey }
+                        lastDroppedKey = message.itemKey
+                        continue
+                    }
+                default:
+                    break
+                }
+            }
+            let newIndex = kept.count
+            remappedIndices[index] = newIndex
+            let remappedSource = message.sourceMessageIndex.flatMap { remappedIndices[$0] }
+            kept.append(NormalizedMessage(
+                itemKey: message.itemKey,
+                kind: message.kind,
+                text: message.text,
+                sideChatRole: message.sideChatRole,
+                sideChatText: message.sideChatText,
+                turnIndex: message.turnIndex,
+                precedingAgentTextForShortReply: message.precedingAgentTextForShortReply,
+                sourceMessageIndex: remappedSource
+            ))
+        }
+
+        result.messages = kept
+        result.excludedIntermediateAgentReplyCount = droppedCount
+        result.firstExcludedIntermediateKey = firstDroppedKey
+        result.lastExcludedIntermediateKey = lastDroppedKey
     }
 
     private static func isFileModifyingTool(_ rawName: String) -> Bool {
@@ -838,8 +1450,11 @@ enum ContextBundleBuilder {
         configuration: ContextBundleConfiguration,
         additionalSections: [ContextBundleAdditionalSection]
     ) -> BuildOutput {
-        let allNormalizedMessages = normalized.messages.map {
-            SideChatContext.Message(role: $0.role, text: $0.text)
+        let allNormalizedMessages: [SideChatContext.Message] = normalized.messages.compactMap { message in
+            if case .quotedPerson = message.kind, message.sourceMessageIndex != nil {
+                return nil
+            }
+            return SideChatContext.Message(role: message.sideChatRole, text: message.sideChatText)
         }
 
         let preparedAdditional: [PreparedAdditionalSection] = additionalSections.enumerated().compactMap { index, section in
@@ -870,6 +1485,7 @@ enum ContextBundleBuilder {
                 totalChangedFiles: 0,
                 includedChangedFiles: 0,
                 omittedChangedFiles: 0,
+                excludedIntermediateAgentReplyCount: normalized.excludedIntermediateAgentReplyCount,
                 excludedReasoningCount: normalized.excludedReasoningCount,
                 excludedToolCallCount: normalized.excludedToolCallCount,
                 excludedPermissionCount: normalized.excludedPermissionCount,
@@ -887,66 +1503,136 @@ enum ContextBundleBuilder {
             return BuildOutput(bundle: emptyBundle, includedMessages: [], allNormalizedMessages: [])
         }
 
-        var initialUser: PreparedUserInstruction? = nil
+        var initialRequest: PreparedInitialRequest? = nil
         var followUpUsers: [PreparedUserInstruction] = []
-        var agentIndices: [Int] = []
-        var lastAgentText: String? = nil
+        var recentTimeline: [RecentTimelineEntry] = []
+        var agentPositionsInTimeline: [Int] = []
         var userCounter = 0
 
         for (index, message) in normalized.messages.enumerated() {
             switch message.kind {
-            case .user:
+            case .person:
                 userCounter += 1
-                let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
-                let isShort = !trimmed.isEmpty && trimmed.count <= configuration.shortUserMessageCharacterLimit
-                let attached: String? = isShort
-                    ? lastAgentText.flatMap {
-                        lastParagraph(of: $0, maxCharacters: configuration.maxAttachedAgentExcerptCharacters)
-                    }
-                    : nil
-                let isFirst = (initialUser == nil)
-                let renderedBlock = formatUserInstruction(
+                if initialRequest == nil {
+                    initialRequest = PreparedInitialRequest(
+                        messageIndex: index,
+                        itemKey: message.itemKey,
+                        isDirectPerson: true,
+                        renderedBlock: message.text,
+                        tokenCost: ContextBundleTokenEstimator.estimate(message.text) + 1
+                    )
+                    let formatted = formatRecentMessage(message)
+                    recentTimeline.append(RecentTimelineEntry(
+                        normalizedIndex: index,
+                        isDirectPerson: true,
+                        isInitialDirectPerson: true,
+                        formatted: formatted,
+                        tokenCost: ContextBundleTokenEstimator.estimate(formatted) + 1
+                    ))
+                } else {
+                    let trimmed = message.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let isShort = !trimmed.isEmpty && trimmed.count <= configuration.shortUserMessageCharacterLimit
+                    let attached: String? = isShort
+                        ? message.precedingAgentTextForShortReply.flatMap {
+                            lastParagraph(of: $0, maxCharacters: configuration.maxAttachedAgentExcerptCharacters)
+                        }
+                        : nil
+                    let renderedBlock = formatUserInstruction(
+                        userNumber: userCounter,
+                        text: message.text,
+                        attachedPrecedingParagraph: attached
+                    )
+                    followUpUsers.append(PreparedUserInstruction(
+                        messageIndex: index,
+                        userNumber: userCounter,
+                        itemKey: message.itemKey,
+                        text: message.text,
+                        attachedPrecedingParagraph: attached,
+                        renderedBlock: renderedBlock,
+                        tokenCost: ContextBundleTokenEstimator.estimate(renderedBlock) + 1
+                    ))
+                    let formatted = formatRecentMessage(message)
+                    recentTimeline.append(RecentTimelineEntry(
+                        normalizedIndex: index,
+                        isDirectPerson: true,
+                        isInitialDirectPerson: false,
+                        formatted: formatted,
+                        tokenCost: ContextBundleTokenEstimator.estimate(formatted) + 1
+                    ))
+                }
+
+            case let .quotedPerson(senderName, isAnswer):
+                userCounter += 1
+                let renderedBlock = formatQuotedPersonInstruction(
                     userNumber: userCounter,
-                    text: message.text,
-                    attachedPrecedingParagraph: attached,
-                    includeLabel: !isFirst
+                    senderName: senderName,
+                    isAnswer: isAnswer,
+                    text: message.text
                 )
-                let prepared = PreparedUserInstruction(
+                followUpUsers.append(PreparedUserInstruction(
                     messageIndex: index,
                     userNumber: userCounter,
                     itemKey: message.itemKey,
                     text: message.text,
-                    attachedPrecedingParagraph: attached,
+                    attachedPrecedingParagraph: nil,
                     renderedBlock: renderedBlock,
                     tokenCost: ContextBundleTokenEstimator.estimate(renderedBlock) + 1
-                )
-                if isFirst {
-                    initialUser = prepared
+                ))
+
+            case let .delegatedParent(senderID, senderName):
+                if initialRequest == nil {
+                    let renderedBlock = formatDelegatedInitialRequest(
+                        senderID: senderID,
+                        senderName: senderName,
+                        text: message.text
+                    )
+                    initialRequest = PreparedInitialRequest(
+                        messageIndex: index,
+                        itemKey: message.itemKey,
+                        isDirectPerson: false,
+                        renderedBlock: renderedBlock,
+                        tokenCost: ContextBundleTokenEstimator.estimate(renderedBlock) + 1
+                    )
                 } else {
-                    followUpUsers.append(prepared)
+                    let formatted = formatRecentMessage(message)
+                    agentPositionsInTimeline.append(recentTimeline.count)
+                    recentTimeline.append(RecentTimelineEntry(
+                        normalizedIndex: index,
+                        isDirectPerson: false,
+                        isInitialDirectPerson: false,
+                        formatted: formatted,
+                        tokenCost: ContextBundleTokenEstimator.estimate(formatted) + 1
+                    ))
                 }
 
-            case .agent:
-                agentIndices.append(index)
-                lastAgentText = message.text
+            case .taskReport, .externalAgent, .scheduledTask, .taskNotification, .agent:
+                let formatted = formatRecentMessage(message)
+                agentPositionsInTimeline.append(recentTimeline.count)
+                recentTimeline.append(RecentTimelineEntry(
+                    normalizedIndex: index,
+                    isDirectPerson: false,
+                    isInitialDirectPerson: false,
+                    formatted: formatted,
+                    tokenCost: ContextBundleTokenEstimator.estimate(formatted) + 1
+                ))
             }
         }
 
-        let recentFormattedMessages = normalized.messages.map { formatRecentMessage($0) }
-        var recentPrefixTokens = Array(repeating: 0, count: recentFormattedMessages.count + 1)
-        for i in 0..<recentFormattedMessages.count {
-            recentPrefixTokens[i + 1] = recentPrefixTokens[i] + ContextBundleTokenEstimator.estimate(recentFormattedMessages[i]) + 1
+        var recentPrefixTokens = Array(repeating: 0, count: recentTimeline.count + 1)
+        for i in 0..<recentTimeline.count {
+            recentPrefixTokens[i + 1] = recentPrefixTokens[i] + recentTimeline[i].tokenCost
         }
 
-        let initialMessageIndex = initialUser?.messageIndex
         let recentStartIndexForKeptAgents: (Int, Bool) -> Int = { keptAgents, includeInitialUser in
-            guard keptAgents > 0, !agentIndices.isEmpty else { return normalized.messages.count }
-            let clamped = min(keptAgents, agentIndices.count)
-            let firstAgentPos = agentIndices[agentIndices.count - clamped]
-            let prevAgentPos = (agentIndices.count - clamped > 0) ? agentIndices[agentIndices.count - clamped - 1] : -1
+            guard keptAgents > 0, !agentPositionsInTimeline.isEmpty else { return recentTimeline.count }
+            let clamped = min(keptAgents, agentPositionsInTimeline.count)
+            let firstAgentPos = agentPositionsInTimeline[agentPositionsInTimeline.count - clamped]
+            let prevAgentPos = (agentPositionsInTimeline.count - clamped > 0)
+                ? agentPositionsInTimeline[agentPositionsInTimeline.count - clamped - 1]
+                : -1
             var start = firstAgentPos
-            while start - 1 > prevAgentPos && normalized.messages[start - 1].isUser {
-                if !includeInitialUser, let initialMessageIndex, start - 1 == initialMessageIndex {
+            while start - 1 > prevAgentPos && recentTimeline[start - 1].isDirectPerson {
+                if !includeInitialUser && recentTimeline[start - 1].isInitialDirectPerson {
                     break
                 }
                 start -= 1
@@ -984,7 +1670,7 @@ enum ContextBundleBuilder {
         func estimatePlanTokens(_ plan: LayoutPlan) -> Int {
             var total = baseFramingOverhead
 
-            if let initial = initialUser {
+            if let initial = initialRequest {
                 if plan.keepInitialRequest {
                     total += initial.tokenCost
                 } else {
@@ -1005,14 +1691,14 @@ enum ContextBundleBuilder {
                 total += 12
             }
 
-            let omittedAgents = agentIndices.count - plan.keptAgentReplyCount
+            let omittedAgents = agentPositionsInTimeline.count - plan.keptAgentReplyCount
             if omittedAgents > 0 {
                 total += 22
             }
             if plan.keptAgentReplyCount > 0 {
                 let startIdx = recentStartIndexForKeptAgents(plan.keptAgentReplyCount, plan.keepInitialRequest)
-                total += recentPrefixTokens[recentFormattedMessages.count] - recentPrefixTokens[startIdx]
-            } else if agentIndices.isEmpty {
+                total += recentPrefixTokens[recentTimeline.count] - recentPrefixTokens[startIdx]
+            } else if agentPositionsInTimeline.isEmpty {
                 total += 8
             }
 
@@ -1035,9 +1721,9 @@ enum ContextBundleBuilder {
 
         func fitPlan(keepInitialRequest: Bool) -> LayoutPlan {
             var candidatePlan = LayoutPlan(
-                keepInitialRequest: keepInitialRequest && initialUser != nil,
+                keepInitialRequest: keepInitialRequest && initialRequest != nil,
                 keptFollowUpUserCount: followUpUsers.count,
-                keptAgentReplyCount: agentIndices.count,
+                keptAgentReplyCount: agentPositionsInTimeline.count,
                 keptChangedFileCount: fileLines.count,
                 keptAdditionalIndices: allAdditionalSet
             )
@@ -1046,9 +1732,9 @@ enum ContextBundleBuilder {
                 return candidatePlan
             }
 
-            if !agentIndices.isEmpty {
+            if !agentPositionsInTimeline.isEmpty {
                 var low = 0
-                var high = agentIndices.count
+                var high = agentPositionsInTimeline.count
                 while low < high {
                     let mid = (low + high + 1) / 2
                     var probe = candidatePlan
@@ -1060,6 +1746,14 @@ enum ContextBundleBuilder {
                     }
                 }
                 candidatePlan.keptAgentReplyCount = low
+            }
+
+            if estimatePlanTokens(candidatePlan) > budget,
+               candidatePlan.keepInitialRequest,
+               initialRequest?.isDirectPerson == false,
+               !followUpUsers.isEmpty {
+                candidatePlan.keptAgentReplyCount = 0
+                candidatePlan.keepInitialRequest = false
             }
 
             if estimatePlanTokens(candidatePlan) > budget, !followUpUsers.isEmpty {
@@ -1113,13 +1807,13 @@ enum ContextBundleBuilder {
         }
 
         let minimalWithInitial = LayoutPlan(
-            keepInitialRequest: initialUser != nil,
+            keepInitialRequest: initialRequest != nil,
             keptFollowUpUserCount: 0,
             keptAgentReplyCount: 0,
             keptChangedFileCount: 0,
             keptAdditionalIndices: []
         )
-        let initialFitsBudget = initialUser != nil && estimatePlanTokens(minimalWithInitial) <= budget
+        let initialFitsBudget = initialRequest != nil && estimatePlanTokens(minimalWithInitial) <= budget
         var plan = fitPlan(keepInitialRequest: initialFitsBudget)
 
         func renderForPlan(_ currentPlan: LayoutPlan) -> (bundle: ContextBundle, includedMessages: [SideChatContext.Message]) {
@@ -1129,10 +1823,10 @@ enum ContextBundleBuilder {
             let omittedFollowUpsCount = followUpUsers.count - keptFollowUps.count
             let omittedFollowUpSlice = followUpUsers.prefix(omittedFollowUpsCount)
 
-            let omittedAgentsCount = agentIndices.count - currentPlan.keptAgentReplyCount
-            let omittedAgentIndices = agentIndices.prefix(omittedAgentsCount)
+            let omittedAgentsCount = agentPositionsInTimeline.count - currentPlan.keptAgentReplyCount
+            let omittedAgentTimelinePositions = agentPositionsInTimeline.prefix(omittedAgentsCount)
             let recentStart = recentStartIndexForKeptAgents(currentPlan.keptAgentReplyCount, currentPlan.keepInitialRequest)
-            let recentRange = recentStart..<normalized.messages.count
+            let recentRange = recentStart..<recentTimeline.count
 
             let keptFiles = currentPlan.keptChangedFileCount > 0
                 ? Array(normalized.changedFiles[(normalized.changedFiles.count - currentPlan.keptChangedFileCount)...])
@@ -1142,7 +1836,7 @@ enum ContextBundleBuilder {
             let initialBody: String
             let initialIncludedCount: Int
             let initialOmittedCount: Int
-            if let initial = initialUser {
+            if let initial = initialRequest {
                 if currentPlan.keepInitialRequest {
                     initialBody = initial.renderedBlock
                     initialIncludedCount = 1
@@ -1160,7 +1854,11 @@ enum ContextBundleBuilder {
 
             let instructionsBody: String
             if followUpUsers.isEmpty {
-                instructionsBody = "(No additional instructions beyond the initial request.)"
+                if initialRequest?.isDirectPerson == true {
+                    instructionsBody = "(No additional instructions beyond the initial request.)"
+                } else {
+                    instructionsBody = "(No direct person instructions recorded.)"
+                }
             } else {
                 var parts: [String] = []
                 if omittedFollowUpsCount > 0 {
@@ -1172,7 +1870,7 @@ enum ContextBundleBuilder {
             }
 
             let recentBody: String
-            if agentIndices.isEmpty {
+            if agentPositionsInTimeline.isEmpty {
                 recentBody = "(No agent replies yet.)"
             } else {
                 var parts: [String] = []
@@ -1181,7 +1879,7 @@ enum ContextBundleBuilder {
                     parts.append("[Earlier agent replies omitted: \(omittedAgentsCount) earlier agent \(noun) omitted to stay within the \(budget)-token budget.]")
                 }
                 if currentPlan.keptAgentReplyCount > 0 {
-                    parts.append(contentsOf: recentFormattedMessages[recentRange])
+                    parts.append(contentsOf: recentTimeline[recentRange].map(\.formatted))
                 }
                 recentBody = parts.joined(separator: "\n\n")
             }
@@ -1373,8 +2071,12 @@ enum ContextBundleBuilder {
                     category: .agentReplies,
                     count: omittedAgentsCount,
                     reason: "token_budget",
-                    firstOmittedItemKey: omittedAgentIndices.first.map { normalized.messages[$0].itemKey },
-                    lastOmittedItemKey: omittedAgentIndices.last.map { normalized.messages[$0].itemKey }
+                    firstOmittedItemKey: omittedAgentTimelinePositions.first.map {
+                        normalized.messages[recentTimeline[$0].normalizedIndex].itemKey
+                    },
+                    lastOmittedItemKey: omittedAgentTimelinePositions.last.map {
+                        normalized.messages[recentTimeline[$0].normalizedIndex].itemKey
+                    }
                 ))
             }
             if omittedFollowUpsCount > 0 {
@@ -1386,7 +2088,7 @@ enum ContextBundleBuilder {
                     lastOmittedItemKey: omittedFollowUpSlice.last?.itemKey
                 ))
             }
-            if initialOmittedCount > 0, let initial = initialUser {
+            if initialOmittedCount > 0, let initial = initialRequest {
                 omissions.append(ContextBundleOmissionRecord(
                     category: .initialRequest,
                     count: 1,
@@ -1411,12 +2113,11 @@ enum ContextBundleBuilder {
             }
             omissions.append(contentsOf: buildPolicyExclusionRecords(normalized: normalized))
 
-            let totalUsers = (initialUser != nil ? 1 : 0) + followUpUsers.count
-            let includedUsers = initialIncludedCount + keptFollowUps.count
+            let initialCountsAsPerson = initialRequest?.isDirectPerson == true
+            let totalUsers = (initialCountsAsPerson ? 1 : 0) + followUpUsers.count
+            let includedUsers = (initialCountsAsPerson && currentPlan.keepInitialRequest ? 1 : 0) + keptFollowUps.count
             let omittedUsers = totalUsers - includedUsers
-            let shortWithContext =
-                (currentPlan.keepInitialRequest && initialUser?.attachedPrecedingParagraph != nil ? 1 : 0)
-                + keptFollowUps.count { $0.attachedPrecedingParagraph != nil }
+            let shortWithContext = keptFollowUps.count { $0.attachedPrecedingParagraph != nil }
 
             let manifest = ContextBundleManifest(
                 tokenBudget: budget,
@@ -1425,13 +2126,14 @@ enum ContextBundleBuilder {
                 totalUserMessages: totalUsers,
                 includedUserMessages: includedUsers,
                 omittedUserMessages: omittedUsers,
-                totalAgentReplies: agentIndices.count,
+                totalAgentReplies: agentPositionsInTimeline.count,
                 includedAgentReplies: currentPlan.keptAgentReplyCount,
                 omittedAgentReplies: omittedAgentsCount,
                 shortUserMessagesWithAttachedContext: shortWithContext,
                 totalChangedFiles: normalized.changedFiles.count,
                 includedChangedFiles: keptFiles.count,
                 omittedChangedFiles: omittedFilesCount,
+                excludedIntermediateAgentReplyCount: normalized.excludedIntermediateAgentReplyCount,
                 excludedReasoningCount: normalized.excludedReasoningCount,
                 excludedToolCallCount: normalized.excludedToolCallCount,
                 excludedPermissionCount: normalized.excludedPermissionCount,
@@ -1442,19 +2144,25 @@ enum ContextBundleBuilder {
             )
 
             var includedMessageIndices = Set<Int>()
-            if currentPlan.keepInitialRequest, let initial = initialUser {
+            if currentPlan.keepInitialRequest, let initial = initialRequest {
                 includedMessageIndices.insert(initial.messageIndex)
             }
             for item in keptFollowUps {
                 includedMessageIndices.insert(item.messageIndex)
             }
             if currentPlan.keptAgentReplyCount > 0 {
-                for idx in recentRange {
-                    includedMessageIndices.insert(idx)
+                for entry in recentTimeline[recentRange] {
+                    includedMessageIndices.insert(entry.normalizedIndex)
                 }
             }
-            let includedMessages = includedMessageIndices.sorted().map { idx in
-                SideChatContext.Message(role: normalized.messages[idx].role, text: normalized.messages[idx].text)
+            let includedMessages: [SideChatContext.Message] = includedMessageIndices.sorted().compactMap { idx in
+                let message = normalized.messages[idx]
+                if case .quotedPerson = message.kind,
+                   let sourceIdx = message.sourceMessageIndex,
+                   includedMessageIndices.contains(sourceIdx) {
+                    return nil
+                }
+                return SideChatContext.Message(role: message.sideChatRole, text: message.sideChatText)
             }
 
             let bundle = ContextBundle(
@@ -1470,6 +2178,8 @@ enum ContextBundleBuilder {
         while result.bundle.manifest.estimatedTokens > budget {
             if plan.keptAgentReplyCount > 0 {
                 plan.keptAgentReplyCount -= 1
+            } else if plan.keepInitialRequest, initialRequest?.isDirectPerson == false, !followUpUsers.isEmpty {
+                plan.keepInitialRequest = false
             } else if plan.keptFollowUpUserCount > 0 {
                 plan.keptFollowUpUserCount -= 1
             } else if !plan.keptAdditionalIndices.isEmpty {
@@ -1505,6 +2215,15 @@ enum ContextBundleBuilder {
 
     private static func buildPolicyExclusionRecords(normalized: NormalizedConversation) -> [ContextBundleOmissionRecord] {
         var records: [ContextBundleOmissionRecord] = []
+        if normalized.excludedIntermediateAgentReplyCount > 0 {
+            records.append(ContextBundleOmissionRecord(
+                category: .intermediateAgentReplies,
+                count: normalized.excludedIntermediateAgentReplyCount,
+                reason: "excluded_by_policy",
+                firstOmittedItemKey: normalized.firstExcludedIntermediateKey,
+                lastOmittedItemKey: normalized.lastExcludedIntermediateKey
+            ))
+        }
         if normalized.excludedReasoningCount > 0 {
             records.append(ContextBundleOmissionRecord(
                 category: .reasoning,
@@ -1536,16 +2255,28 @@ enum ContextBundleBuilder {
         return records
     }
 
+    private static func formatDelegatedInitialRequest(
+        senderID: String,
+        senderName: String?,
+        text: String
+    ) -> String {
+        let header: String
+        if let senderName, !senderName.isEmpty {
+            header = "[Delegated from task \"\(senderName)\"]"
+        } else if !senderID.isEmpty {
+            header = "[Delegated from parent task (\(senderID))]"
+        } else {
+            header = "[Delegated from parent task]"
+        }
+        return "\(header)\n\(text)"
+    }
+
     private static func formatUserInstruction(
         userNumber: Int,
         text: String,
-        attachedPrecedingParagraph: String?,
-        includeLabel: Bool
+        attachedPrecedingParagraph: String?
     ) -> String {
-        var lines: [String] = []
-        if includeLabel {
-            lines.append("[User #\(userNumber)]")
-        }
+        var lines: [String] = ["[User #\(userNumber)]"]
         if let paragraph = attachedPrecedingParagraph {
             lines.append("> Preceding agent reply:")
             for line in paragraph.split(separator: "\n", omittingEmptySubsequences: false) {
@@ -1556,10 +2287,44 @@ enum ContextBundleBuilder {
         return lines.joined(separator: "\n")
     }
 
+    private static func formatQuotedPersonInstruction(
+        userNumber: Int,
+        senderName: String?,
+        isAnswer: Bool,
+        text: String
+    ) -> String {
+        let qualifier: String
+        if let senderName, !senderName.isEmpty {
+            qualifier = isAnswer
+                ? "Quoted person answer via \"\(senderName)\""
+                : "Quoted via \"\(senderName)\""
+        } else {
+            qualifier = isAnswer ? "Quoted person answer" : "Quoted"
+        }
+        return "[User #\(userNumber) (\(qualifier))]\n\(text)"
+    }
+
     private static func formatRecentMessage(_ message: NormalizedMessage) -> String {
         switch message.kind {
-        case .user:
+        case .person:
             return "**User:**\n\(message.text)"
+        case .quotedPerson:
+            return "**User:**\n\(message.text)"
+        case let .delegatedParent(_, senderName):
+            let label = senderName.map { "**Delegated from \"\($0)\":**" } ?? "**Delegated from parent task:**"
+            return "\(label)\n\(message.text)"
+        case let .taskReport(senderName):
+            let label = senderName.map { "**Task Message (\"\($0)\"):**" } ?? "**Task Message:**"
+            return "\(label)\n\(message.text)"
+        case let .externalAgent(senderName):
+            let label = senderName.map { "**External Agent (\"\($0)\"):**" } ?? "**External Agent:**"
+            return "\(label)\n\(message.text)"
+        case let .scheduledTask(name):
+            let label = name.map { "**Scheduled Task (\"\($0)\"):**" } ?? "**Scheduled Task:**"
+            return "\(label)\n\(message.text)"
+        case let .taskNotification(status):
+            let label = status.map { "**Task Notification (\($0)):**" } ?? "**Task Notification:**"
+            return "\(label)\n\(message.text)"
         case let .agent(role):
             let label = role == "assistant-plan" ? "**Assistant (Plan):**" : "**Assistant:**"
             return "\(label)\n\(message.text)"
