@@ -37,8 +37,8 @@ struct SessionRailChangesCard: View {
             }
             ForEach(changes.otherPullRequests, id: \.pullRequest.url) { other in
                 Divider()
-                if other.isSettled {
-                    SessionRailSettledPullRequestRow(pullRequest: other.state?.detail?.summary ?? other.pullRequest,
+                if let settled = other.settled {
+                    SessionRailSettledPullRequestRow(pullRequest: settled,
                                                      title: other.state?.detail?.title ?? other.pullRequest.title,
                                                      onOpen: actions.openURL)
                 } else {

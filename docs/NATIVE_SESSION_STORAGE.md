@@ -950,6 +950,12 @@ below it, `ClaudeSubagentTranscriptReader.pullRequestLinkScan`).
   not the current one shows its badge and title only. Auto-fix for any of them writes to the task, and the choice stays
   with its pull request when another one becomes current: a new pull request starts with no choice. The question about
   auto-fix is asked for the current one only.
+- Auto-fix acts only for the current pull request and for the others the task lists, because only those have a switch to
+  turn it off. A pull request that is neither keeps its choice, but Yardlet doesn't ask `gh` about it or send turns for
+  it until the task lists it or it is current again (`PullRequestAutoFixRecord.isActive`). `isListed` is saved with the
+  choice, so auto-fix for a listed pull request goes on after a restart.
+- A pull request that either `gh` answer reports as merged or closed shows as such, also when the card's own details
+  were read while it was open.
 - `gh` runs in the task's folder, or in the home folder when that one is gone (`LocalGitHubCLI.startFolder`), so a pull
   request known by its link still updates.
 

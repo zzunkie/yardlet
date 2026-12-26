@@ -158,7 +158,10 @@ struct SessionRailHost: View {
             .onChange(of: services.otherPullRequests.map { OtherLook(url: $0.url, state: $0.state) }, initial: true) { _, _ in
                 followOtherPullRequests()
             }
-            .onChange(of: session.workspaceURL) { followPullRequest() }
+            .onChange(of: session.workspaceURL) {
+                followPullRequest()
+                followOtherPullRequests()
+            }
             .onDisappear { services.details?.hide(taskID: session.id) }
     }
 

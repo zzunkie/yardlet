@@ -40,6 +40,7 @@ final class PullRequestDetailCenter {
     @ObservationIgnored private var shown: Set<UUID> = []
     @ObservationIgnored private var remoteShown: Set<UUID> = []
     @ObservationIgnored private var others: [UUID: Set<UUID>] = [:]
+    @ObservationIgnored private var listed: [UUID: Set<UUID>] = [:]
     @ObservationIgnored private var asking: Set<UUID> = []
     @ObservationIgnored private var delivering: Set<UUID> = []
     @ObservationIgnored private var loop: Task<Void, Never>?
@@ -76,11 +77,13 @@ final class PullRequestDetailCenter {
     }
 
     func showOthers(_ pullRequests: [TaskPullRequest], of taskID: UUID, folder: URL) {
-        let listed = Dictionary(pullRequests.filter { $0.state == .open || $0.state == .draft }
+        listed[taskID] = Set(pullRequests.map { Self.key(taskID: taskID, other: $0.url) })
+        autoFix.setListed(listed[taskID] ?? [], of: taskID)
+        let followed = Dictionary(pullRequests.filter { $0.state == .open || $0.state == .draft }
             .map { (Self.key(taskID: taskID, other: $0.url), $0) }) { first, _ in first }
-        for key in others[taskID] ?? [] where listed[key] == nil { shown.remove(key) }
-        others[taskID] = (others[taskID] ?? []).union(listed.keys)
-        for (key, pullRequest) in listed { follow(pullRequest, as: key, folder: folder) }
+        for key in others[taskID] ?? [] where followed[key] == nil { shown.remove(key) }
+        others[taskID] = (others[taskID] ?? []).union(followed.keys)
+        for (key, pullRequest) in followed { follow(pullRequest, as: key, folder: folder) }
         updateLoop()
     }
 
@@ -88,6 +91,7 @@ final class PullRequestDetailCenter {
         if let previous = autoFix.record(for: taskID)?.pullRequestURL {
             guard TaskPullRequest.canonical(previous) != TaskPullRequest.canonical(url) else { return }
             autoFix.move(taskID, to: Self.key(taskID: taskID, other: previous), owner: taskID)
+            autoFix.setListed(listed[taskID] ?? [], of: taskID)
         }
         autoFix.move(Self.key(taskID: taskID, other: url), to: taskID, owner: nil)
     }
@@ -242,6 +246,7 @@ final class PullRequestDetailCenter {
         let owner = owner(of: taskID)
         autoFix.setChoice(on ? .on : .off, for: taskID, pullRequestURL: state?.url, folder: state?.folder,
                           owner: owner == taskID ? nil : owner)
+        autoFix.setListed(listed[owner] ?? [], of: owner)
         updateLoop()
         if on { Task { await evaluateAutoFix(taskID) } }
     }
@@ -257,6 +262,7 @@ final class PullRequestDetailCenter {
             shown.remove(key)
             if states[key] != nil { states[key] = nil }
         }
+        listed[taskID] = nil
         autoFix.forget(taskID)
         updateLoop()
     }
@@ -277,7 +283,7 @@ final class PullRequestDetailCenter {
     }
 
     private func autoFixState(_ taskID: UUID) -> TaskState? {
-        guard let record = autoFix.record(for: taskID), record.isOn, let url = record.pullRequestURL,
+        guard let record = autoFix.record(for: taskID), record.isActive, let url = record.pullRequestURL,
               let path = record.folderPath else { return nil }
         let state = TaskState(url: url, folder: URL(filePath: path, directoryHint: .isDirectory),
                               repository: TaskPullRequest.repository(in: url))
@@ -294,7 +300,7 @@ final class PullRequestDetailCenter {
             let interval = state?.detail?.count(.pending) ?? 0 > 0 ? runningChecksInterval : shownInterval
             if elapsed >= interval { return true }
         }
-        return autoFix.record(for: taskID)?.isOn == true && elapsed >= autoFixInterval
+        return autoFix.record(for: taskID)?.isActive == true && elapsed >= autoFixInterval
     }
 
     func tick() async {

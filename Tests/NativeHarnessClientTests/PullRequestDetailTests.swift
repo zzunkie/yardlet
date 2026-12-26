@@ -385,6 +385,85 @@ final class PullRequestDetailTests: XCTestCase {
         }
     }
 
+    func testAutoFixRestsForAnEarlierPullRequestTheTaskDoesNotList() async throws {
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("PullRequestDetailTests")))
+        let failing = Self.output(Self.viewJSON(lintStatus: "COMPLETED", lintConclusion: "SUCCESS"))
+        let fake = FakeGitHubCLI { _, _ in failing }
+        let task = UUID()
+        func pullRequest(_ number: Int) -> TaskPullRequest {
+            TaskPullRequest(number: number, url: URL(string: "https://github.com/o/r/pull/\(number)")!, repository: "o/r", state: .open)
+        }
+        let (first, second) = (pullRequest(1), pullRequest(2))
+        let key = PullRequestDetailCenter.key(taskID: task, other: first.url)
+        func asksAboutTheFirst() async -> Int {
+            await fake.calls.filter { $0.arguments.contains(first.url.absoluteString) }.count
+        }
+        var sent = 0
+        func center() -> PullRequestDetailCenter {
+            let center = PullRequestDetailCenter(autoFix: PullRequestAutoFixStore(defaults: defaults))
+            center.deliver = { _, _ in
+                sent += 1
+                return true
+            }
+            center.start(GitHubPullRequestDetailClient(cli: fake), looking: false)
+            return center
+        }
+
+        let before = center()
+        before.show(taskID: task, pullRequest: first, folder: Self.folder)
+        before.setAutoFix(true, taskID: task)
+        try await waitUntil { before.state(for: task)?.detail != nil }
+        let asked = await asksAboutTheFirst()
+        before.show(taskID: task, pullRequest: second, folder: Self.folder)
+        before.showOthers([], of: task, folder: Self.folder)
+        before.isTaskIdle = { _ in true }
+        XCTAssertEqual(before.autoFix.enabledTaskIDs, [])
+        before.taskBecameIdle(task)
+        await before.tick()
+        await before.refresh(key)
+        await before.evaluateAutoFix(key)
+        XCTAssertEqual(sent, 0)
+        let askedSince = await asksAboutTheFirst()
+        XCTAssertEqual(askedSince, asked)
+        XCTAssertEqual(before.autoFix.record(for: key)?.isOn, true, "the choice waits until it is listed again")
+
+        before.isTaskIdle = { _ in false }
+        before.showOthers([first], of: task, folder: Self.folder)
+        XCTAssertEqual(before.autoFix.enabledTaskIDs, [key])
+        before.show(taskID: task, pullRequest: first, folder: Self.folder)
+        XCTAssertEqual(before.autoFix.enabledTaskIDs, [task])
+        before.show(taskID: task, pullRequest: second, folder: Self.folder)
+        XCTAssertEqual(before.autoFix.enabledTaskIDs, [key], "it was listed before the other one became current")
+
+        let reopened = center()
+        reopened.isTaskIdle = { _ in true }
+        await reopened.tick()
+        XCTAssertEqual(sent, 1, "a listed one goes on after a restart")
+        reopened.showOthers([], of: task, folder: Self.folder)
+        XCTAssertEqual(reopened.autoFix.enabledTaskIDs, [])
+        reopened.forget(task)
+    }
+
+    func testAnotherPullRequestIsSettledOnceEitherAnswerSaysSo() async throws {
+        let client = GitHubPullRequestDetailClient(cli: FakeGitHubCLI { arguments, _ in
+            Self.output(Self.viewJSON(state: arguments.contains { $0.hasSuffix("/1") } ? "OPEN" : "MERGED"))
+        })
+        let details = try [1, 2].map { try XCTUnwrap(URL(string: "https://github.com/o/r/pull/\($0)")) }
+        let open = try await client.detail(of: details[0], in: Self.folder).get()
+        let merged = try await client.detail(of: details[1], in: Self.folder).get()
+        func other(_ state: TaskPullRequest.State?, _ detail: PullRequestDetail?) -> SessionRailContent.OtherPullRequest {
+            var look = PullRequestDetailCenter.TaskState(url: Self.url, folder: Self.folder)
+            look.detail = detail
+            return .init(pullRequest: TaskPullRequest(number: 341, url: Self.url, repository: "o/r", state: state), state: look)
+        }
+        XCTAssertEqual(other(.merged, open).settled?.state, .merged)
+        XCTAssertEqual(other(.closed, open).settled?.state, .closed)
+        XCTAssertEqual(other(.open, merged).settled?.state, .merged)
+        XCTAssertEqual(other(.merged, nil).settled?.state, .merged)
+        XCTAssertNil(other(.open, open).settled)
+        XCTAssertNil(other(nil, nil).settled)
+    }
+
     func testAnAutoFixTaskOffScreenIsLookedAtFromItsRecord() async throws {
         let answers = AnswerBox(Self.output(Self.viewJSON(lintStatus: "COMPLETED", lintConclusion: "SUCCESS")))
         var fake: FakeGitHubCLI?

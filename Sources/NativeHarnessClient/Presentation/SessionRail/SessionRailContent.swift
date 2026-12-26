@@ -92,9 +92,9 @@ struct SessionRailContent: Equatable {
         var state: PullRequestDetailCenter.TaskState?
         var autoFix: PullRequestAutoFixRecord?
 
-        var isSettled: Bool {
-            let state = state?.detail?.state ?? pullRequest.state
-            return state == .merged || state == .closed
+        var settled: TaskPullRequest? {
+            [state?.detail?.summary, pullRequest].compactMap(\.self)
+                .first { $0.state == .merged || $0.state == .closed }
         }
     }
 

@@ -29,12 +29,15 @@ struct PullRequestAutoFixRecord: Codable, Equatable, Sendable {
     var pullRequestURL: URL?
     var folderPath: String?
     var taskID: UUID?
+    var isListed: Bool?
     var sentEvents: [String] = []
     var lastSentAt: Date?
 
     static let sentEventLimit = 20
 
     var isOn: Bool { choice == .on }
+
+    var isActive: Bool { isOn && (taskID == nil || isListed == true) }
 
     mutating func recordSent(_ key: String, at date: Date) {
         sentEvents.removeAll { $0 == key }
@@ -65,7 +68,7 @@ enum PullRequestAutoFixPolicy {
 
     static func decide(record: PullRequestAutoFixRecord?, detail: PullRequestDetail?,
                        taskIsIdle: Bool) -> PullRequestAutoFixDecision {
-        guard let record, record.isOn, let detail, let key = eventKey(detail),
+        guard let record, record.isActive, let detail, let key = eventKey(detail),
               !record.sentEvents.contains(key) else { return .none }
         guard taskIsIdle else { return .wait(eventKey: key) }
         return .send(eventKey: key, message: message(for: detail))
@@ -145,8 +148,17 @@ final class PullRequestAutoFixStore {
     func move(_ source: UUID, to target: UUID, owner: UUID?) {
         guard var record = records.removeValue(forKey: source) else { return }
         record.taskID = owner
+        record.isListed = nil
         records[target] = record
         write()
+    }
+
+    func setListed(_ listed: Set<UUID>, of owner: UUID) {
+        for (key, record) in records where record.taskID == owner && record.isListed != listed.contains(key) {
+            var record = record
+            record.isListed = listed.contains(key)
+            save(record, for: key)
+        }
     }
 
     func forget(_ taskID: UUID) {
@@ -156,7 +168,7 @@ final class PullRequestAutoFixStore {
         write()
     }
 
-    var enabledTaskIDs: [UUID] { records.filter { $0.value.isOn }.map(\.key) }
+    var enabledTaskIDs: [UUID] { records.filter { $0.value.isActive }.map(\.key) }
 
     private func save(_ record: PullRequestAutoFixRecord, for taskID: UUID) {
         guard records[taskID] != record else { return }
