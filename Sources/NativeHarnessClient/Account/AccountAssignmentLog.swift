@@ -8,16 +8,26 @@ final class AccountAssignmentLog {
 
     private(set) var assignments: [UUID: AccountAssignment] = [:]
     @ObservationIgnored private let fileURL: URL?
+    @ObservationIgnored private var isUnread = false
 
     init(fileURL: URL? = nil) {
         self.fileURL = fileURL
+        takeSaved()
+    }
+
+    private func takeSaved() {
         guard let fileURL else { return }
-        StateFileWriter.shared.flush()
-        guard let data = try? StateFile.data(fileURL),
-              let saved = try? Self.decoder.decode([String: AccountAssignment].self, from: data) else { return }
-        assignments = Dictionary(uniqueKeysWithValues: saved.compactMap { key, value in
-            UUID(uuidString: key).map { ($0, value) }
-        })
+        do {
+            let saved = try StateFile.readUnlessHeld(fileURL) {
+                try Self.decoder.decode([String: AccountAssignment].self, from: $0)
+            } ?? [:]
+            isUnread = false
+            for (key, value) in saved {
+                if let id = UUID(uuidString: key), assignments[id] == nil { assignments[id] = value }
+            }
+        } catch {
+            isUnread = true
+        }
     }
 
     func assignment(for taskID: UUID) -> AccountAssignment? { assignments[taskID] }
@@ -39,6 +49,8 @@ final class AccountAssignmentLog {
 
     private func save() {
         guard let fileURL else { return }
+        if isUnread { takeSaved() }
+        guard !isUnread else { return }
         let values = Dictionary(uniqueKeysWithValues: assignments.map { ($0.key.uuidString, $0.value) })
         StateFileWriter.shared.write(fileURL) {
             let encoder = JSONEncoder()

@@ -14,13 +14,32 @@ final class MailWritingStore {
     private(set) var kept: [MailWriting] = []
     private var holds: [UUID: Hold] = [:]
     private var file: URL?
+    private var isUnread = false
 
     func restore(from folder: URL?) {
         guard file == nil, let folder else { return }
         let file = folder.appending(path: Self.fileName)
         self.file = file
-        let read = try? StateFile.read(file) { try JSONDecoder().decode([MailWriting].self, from: $0) }
-        kept = (read ?? []) + kept
+        takeSaved()
+        guard isUnread else { return }
+        Task { [weak self] in
+            while let self, self.isUnread, self.file != nil {
+                await StateFile.waitUntilReadable(file)
+                self.save()
+            }
+        }
+    }
+
+    private func takeSaved() {
+        guard let file else { return }
+        do {
+            let read = try StateFile.readUnlessHeld(file) { try JSONDecoder().decode([MailWriting].self, from: $0) } ?? []
+            isUnread = false
+            let known = Set(kept.map(\.composition.id))
+            kept = read.filter { !known.contains($0.composition.id) } + kept
+        } catch {
+            isUnread = true
+        }
     }
 
     func stopSaving() {
@@ -80,6 +99,8 @@ final class MailWritingStore {
 
     private func save() {
         guard let file else { return }
+        if isUnread { takeSaved() }
+        guard !isUnread else { return StateFile.report(file, saved: false) }
         let kept = kept
         StateFile.save(file, isPrivate: true) { kept.isEmpty ? nil : try JSONEncoder().encode(kept) }
     }

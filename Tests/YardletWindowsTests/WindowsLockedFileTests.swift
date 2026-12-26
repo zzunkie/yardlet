@@ -404,6 +404,24 @@ final class WindowsLockedFileTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: file), written)
     }
 
+    @MainActor
+    func testMailHeldAtTheStartIsJoinedWithWhatIsWrittenNow() async throws {
+        let account = Foundation.UUID(), file = folder.appending(path: MailWritingStore.fileName)
+        let earlier = MailComposition(accountID: account, subject: "하나"), later = MailComposition(accountID: account, subject: "둘")
+        try JSONEncoder().encode([MailWriting(composition: earlier)]).write(to: file)
+        let holder = try hold(file), store = MailWritingStore()
+        store.restore(from: folder)
+        store.keep(later)
+        XCTAssertEqual(store.kept.map(\.composition), [later])
+        CloseHandle(holder.handle)
+        let isBack = try await comes { store.kept.map(\.composition) == [earlier, later] }
+        XCTAssertTrue(isBack)
+        StateFileWriter.shared.flush()
+        let again = MailWritingStore()
+        again.restore(from: folder)
+        XCTAssertEqual(again.kept.map(\.composition), [earlier, later])
+    }
+
     private struct Unreachable: ConnectorHTTPTransport {
         func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) { throw URLError(.notConnectedToInternet) }
     }
