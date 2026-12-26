@@ -22,6 +22,25 @@ enum WindowsInstallConsole {
         ].joined(separator: "; ")
     }
 
+    static func keepingFailures(_ program: URL, arguments: [String],
+                                lookup: ExecutableLookup = .current) -> (executable: URL, arguments: [String])? {
+        CLIInstallCatalog.localTool(named: "powershell").map { shell in
+            let command = ([lookup.nativePath(program)] + arguments).map(quoted).joined(separator: " ")
+            return (shell, CLIInstallRecipe.powerShellArguments("& \(command); \(waitingAfterFailure())"))
+        }
+    }
+
+    static func waitingAfterFailure(_ first: [String] = []) -> String {
+        ([
+            "$code = if ($null -eq $LASTEXITCODE) { 1 } else { $LASTEXITCODE }",
+            "if ($code -eq 0) { exit 0 }"
+        ] + first + [
+            "Write-Host",
+            "[void](Read-Host \(quoted(L10n.string("Press Enter to close this window"))))",
+            "exit $code"
+        ]).joined(separator: "; ")
+    }
+
     static func quoted(_ words: String) -> String {
         PowerShellText.literal(words)
     }

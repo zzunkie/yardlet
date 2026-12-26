@@ -1,0 +1,48 @@
+import Foundation
+import XCTest
+@testable import NativeHarnessClient
+
+final class WindowsMovedDocumentsTests: XCTestCase {
+    private let home = URL(filePath: "C:/Users/someone", directoryHint: .isDirectory)
+    private let cloud = URL(filePath: "C:/Users/someone/OneDrive/문서", directoryHint: .isDirectory)
+
+    private func paths(_ urls: [URL]) -> [String] { urls.map(\.nativePath) }
+
+    func testNewChatsGoWhereWindowsKeepsDocuments() {
+        let cloud = cloud
+        let moved: PersonalFolder.Places = { folder, _ in folder == .documents ? cloud : nil }
+        XCTAssertEqual(ChatWorkspaces.yardletRoot(home: home, moved: moved).nativePath,
+                       "C:\\Users\\someone\\OneDrive\\문서\\Yardlet")
+        XCTAssertEqual(Array(paths(ChatWorkspaces.roots(home: home, moved: moved)).prefix(4)), [
+            "C:\\Users\\someone\\OneDrive\\문서\\Yardlet", "C:\\Users\\someone\\OneDrive\\문서\\Codex",
+            "C:\\Users\\someone\\Documents\\Yardlet", "C:\\Users\\someone\\Documents\\Codex"
+        ])
+        XCTAssertEqual(paths(PersonalFolder.desktop.places(home: home, moved: moved)), ["C:\\Users\\someone\\Desktop"])
+    }
+
+    func testAnUnmovedOrUnknownFolderIsNamedOnce() {
+        let usual = home.appending(path: "documents", directoryHint: .isDirectory)
+        for moved in [{ _, _ in nil }, { _, _ in usual }] as [PersonalFolder.Places] {
+            XCTAssertEqual(paths(PersonalFolder.documents.places(home: home, moved: moved)), ["C:\\Users\\someone\\Documents"])
+            XCTAssertEqual(ChatWorkspaces.yardletRoot(home: home, moved: moved).nativePath,
+                           "C:\\Users\\someone\\Documents\\Yardlet")
+        }
+    }
+
+    func testAnotherHomeNeverGetsThePersonsFolders() {
+        for folder in PersonalFolder.allCases {
+            XCTAssertNil(WindowsKnownFolders.place(of: folder, home: home.appending(path: "nobody")))
+        }
+    }
+
+    func testAChatStaysAChatWhereverDocumentsWas() {
+        for path in ["D:/Papers/Yardlet/2026-12-17/new-chat", "C:/Users/someone/OneDrive/문서/Yardlet/2026-12-17/new-chat-2",
+                     "D:/Papers/Codex/2026-10-09/new-chat/notes", "C:/Users/someone/Documents/Yardlet/2026-12-17/plan"] {
+            XCTAssertTrue(ChatWorkspaces.isChat(URL(filePath: path), home: home), path)
+        }
+        for path in ["D:/Papers/Yardlet/2026-12-17", "D:/Papers/Yardlet/2026-12-17/new-chatter", "D:/Papers/Yardlet/app/new-chat",
+                     "D:/Papers/Notes/2026-12-17/new-chat", "C:/src/yardlet"] {
+            XCTAssertFalse(ChatWorkspaces.isChat(URL(filePath: path), home: home), path)
+        }
+    }
+}

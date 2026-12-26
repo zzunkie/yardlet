@@ -46,8 +46,10 @@ enum WindowsLocale {
 
     private static func identifier(computer: String, shown: String?) -> String {
         let locale = Locale(identifier: computer)
-        guard let shown, let language = Locale(identifier: shown).language.languageCode,
-              language != locale.language.languageCode else { return computer }
+        guard let shown else { return computer }
+        let own = locale.language, language = Locale(identifier: shown).language
+        guard language.languageCode != nil, language.languageCode != own.languageCode || language.script != own.script
+        else { return computer }
         return ([shown] + (locale.region.map { [$0.identifier] } ?? [])).joined(separator: "-")
     }
 

@@ -372,6 +372,7 @@ final class RuntimeSelectionStore {
             return claudeDesktopCandidates(home: home) + installedPrograms(named: "claude", home: home)
         } else if harness == .museCode {
             return [home.appending(path: ".local/bin/muse")] + museInstallerFolders().map { $0.appending(path: "muse") }
+                + (ExecutableLookup.current.isWindows ? installedPrograms(named: "muse", home: home) : [])
         } else if let descriptor = HarnessCatalog.descriptor(for: harness) {
             return descriptor.relativeExecutablePaths.map {
                 append(relativePath: $0, to: home)

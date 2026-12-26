@@ -39,6 +39,15 @@ final class WindowsHarnessPageTests: XCTestCase {
         XCTAssertFalse(HarnessSignIn.Phase.notSignedOut.isRunning)
     }
 
+    func testASignInThatWentWellIsNotCalledFailedWhenTheAccountCannotBeRead() {
+        for state in [nil, .unknown] as [AccountAuthState?] {
+            XCTAssertNil(HarnessSignIn.phase(afterConsole: 0, wasTyped: false, state: state))
+            XCTAssertEqual(HarnessSignIn.phase(afterConsole: 1, wasTyped: false, state: state), .notSignedIn(nil))
+            XCTAssertEqual(HarnessSignIn.phase(afterConsole: 0, wasTyped: true, state: state), .notSignedIn(nil))
+        }
+        XCTAssertEqual(HarnessSignIn.phase(afterConsole: 0, wasTyped: false, state: .signedOut), .notSignedIn(nil))
+    }
+
     func testARunOutLimitSaysWhenItRunsOutAndResets() {
         let out = Date(timeIntervalSince1970: 1_800_000_000), reset = out.addingTimeInterval(3_600)
         let paced = L10n.format("At the last hour's pace this limit runs out %@.", ProviderNoticeText.resetTime(out))

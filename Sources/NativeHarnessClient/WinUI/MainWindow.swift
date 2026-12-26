@@ -1389,7 +1389,10 @@ final class MainWindow {
         Task { @MainActor in
             guard let folder = WindowsFolderPicker.chooseFolder(window: windowHandle, title: L10n.string("Add project"))
             else { return }
-            showNewTask(in: folder.standardizedFileURL)
+            let root = folder.standardizedFileURL, draft = model.composerDrafts.home
+            draft.choose(model.projects.ensureProject(forRoot: root))
+            draft.workspaceURL = root
+            startNewTask()
         }
     }
 

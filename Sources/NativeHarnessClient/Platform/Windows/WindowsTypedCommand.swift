@@ -43,7 +43,9 @@ enum WindowsTypedCommand {
         return [
             "try { Add-Type -TypeDefinition \(quoted(typing)); [YardletTyping]::Later(\(quoted(input)), \(delay), \(quoted(words ?? "")), \(patience)) } catch { }",
             "& " + command.map(quoted).joined(separator: " "),
-            "exit $LASTEXITCODE"
+            WindowsInstallConsole.waitingAfterFailure([
+                "Start-Sleep -Milliseconds \(delay + 500)", "try { $Host.UI.RawUI.FlushInputBuffer() } catch { }"
+            ])
         ].joined(separator: "; ")
     }
 }
