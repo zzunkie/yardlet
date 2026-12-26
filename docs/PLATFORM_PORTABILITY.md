@@ -1139,11 +1139,11 @@ keep the engine in Swift, which needs a layer that carries the engine's state an
 **What the Windows app does not have yet:** a signature, unless a release is packed with a certificate ("Installing and
 updating the Windows app" below). Connectors: a Windows task gets Yardlet's MCP server
 (`yardlet-mcp.exe` beside the app, reached over a named pipe, docs/AGENT_BROWSER_TOOLS.md, "Local connection (IPC)")
-with its browser, session, schedule, task suggestion, widget and connector tools, and `read_terminal`, but no vault or code mode tools,
-since the Windows app has no vault yet and no JavaScript engine for code mode. Its connectors keep their credentials sealed with
+with its browser, session, schedule, task suggestion, widget, connector and vault tools, and `read_terminal`, but no code mode tools,
+since the Windows app has no JavaScript engine for code mode. Its connectors keep their credentials sealed with
 DPAPI and sign in through the default browser (docs/CONNECTORS.md, "8. Storage"), and Settings › Connectors lists,
-adds, sets up, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). The vault also needs a Windows layer for its
-credential storage, which `Platform/Portable/` stands in for. A build that was not packed shows its notifications under
+adds, sets up, turns off, signs in again and removes them (docs/CONNECTORS.md, "7. UI"). The vault keeps passwords
+behind Windows Hello (docs/BROWSER_VAULT_DESIGN.md, "4.4 On Windows"). A build that was not packed shows its notifications under
 the executable's name. Computer Use, the simulator and Android panel and keeping tasks working with the lid closed are
 the Mac's alone.
 

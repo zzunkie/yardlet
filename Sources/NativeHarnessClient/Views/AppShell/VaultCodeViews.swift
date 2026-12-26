@@ -9,9 +9,9 @@ struct VaultLiveCode: View {
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             let code = vault.code(for: secret, at: context.date)
-            let remaining = secret.period - Int(context.date.timeIntervalSince1970) % secret.period
+            let remaining = OneTimeCode.secondsLeft(of: secret, at: context.date)
             HStack(spacing: 8) {
-                Text(verbatim: Self.grouped(code))
+                Text(verbatim: OneTimeCode.grouped(code))
                     .font(.system(.body, design: .monospaced).weight(.medium)).fontDesign(nil)
                 VaultCodeTimer(remaining: remaining, period: secret.period)
                 Button {
@@ -26,14 +26,8 @@ struct VaultLiveCode: View {
                 .accessibilityLabel(L10n.string("Copy Code"))
             }
             .accessibilityElement(children: .contain)
-            .accessibilityLabel(L10n.format("Code %@, %lld seconds left", Self.grouped(code), Int64(remaining)))
+            .accessibilityLabel(L10n.format("Code %@, %lld seconds left", OneTimeCode.grouped(code), Int64(remaining)))
         }
-    }
-
-    static func grouped(_ code: String) -> String {
-        guard code.count >= 6 else { return code }
-        let middle = code.index(code.startIndex, offsetBy: code.count / 2)
-        return String(code[..<middle]) + " " + String(code[middle...])
     }
 
     static func copy(_ code: String) {

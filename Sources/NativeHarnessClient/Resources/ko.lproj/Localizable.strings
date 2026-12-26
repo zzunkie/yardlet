@@ -1306,6 +1306,7 @@
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "에이전트가 읽는 내용에서 API 키, 토큰, 개인 키처럼 보이는 값을 가립니다. 끄면 이 값이 작업 기록에도 남습니다.";
 "turn off hiding keys and tokens from agents" = "키와 토큰 가리기 끄기";
 "Always on in a build that is not team-signed." = "팀 서명이 없는 빌드에서는 항상 켜져 있습니다.";
+"Always on until Windows Hello is set up." = "Windows Hello를 설정하기 전에는 항상 켜져 있습니다.";
 "Web content" = "웹 콘텐츠";
 "Download finished" = "다운로드 완료";
 "Chromium could not start: %@" = "Chromium을 시작하지 못했습니다: %@";
@@ -2977,11 +2978,15 @@
 "Passwords" = "비밀번호";
 "Password manager for agents" = "에이전트용 비밀번호 관리자";
 "Available in team-signed builds of Yardlet." = "팀 서명으로 빌드한 Yardlet에서 쓸 수 있습니다.";
+"Set up Windows Hello in Windows' settings to save passwords." = "비밀번호를 저장하려면 Windows 설정에서 Windows Hello를 설정하세요.";
 "Import File…" = "파일 가져오기…";
 "Add sign-in" = "로그인 정보 추가";
 "Imported %lld sign-ins." = "로그인 정보 %lld개를 가져왔습니다.";
 "Encrypted Backup…" = "암호화된 백업…";
 "CSV for Another Password Manager…" = "다른 비밀번호 관리자용 CSV…";
+"Yardlet couldn't write the file: %@" = "파일을 저장하지 못했습니다: %@";
+"Back up passwords to an encrypted file" = "비밀번호를 암호화된 파일로 백업하기";
+"Export passwords to a CSV file" = "비밀번호를 CSV 파일로 내보내기";
 "export all saved passwords to a file" = "저장한 비밀번호를 모두 파일로 내보내기";
 "Yardlet Passwords.csv" = "Yardlet 비밀번호.csv";
 "Passkeys are not included. Anyone who can open the file can read the passwords in it." = "패스키는 포함되지 않습니다. 파일을 열 수 있는 사람은 누구나 그 안의 비밀번호를 읽을 수 있습니다.";
@@ -2996,11 +3001,13 @@
 "Imported %lld items from the backup." = "백업에서 항목 %lld개를 가져왔습니다.";
 "%lld addresses and cards were added." = "주소와 카드 %lld개를 추가했습니다.";
 "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:" = "패스키는 만든 Mac에만 남습니다. 다음 사이트마다 새 Yardlet 패스키를 만드세요:";
+"Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:" = "패스키는 만든 컴퓨터에만 남습니다. 다음 사이트마다 새 Yardlet 패스키를 만드세요:";
 "Save the recovery key" = "복구 키를 저장하세요";
 "The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file." = "백업은 이 키로만 열 수 있고, Yardlet은 키를 보관하지 않습니다. 지금 백업 파일과 다른 곳에 저장하세요.";
 "Recovery key" = "복구 키";
 "Copied. It will be cleared from the clipboard in 90 seconds." = "복사했습니다. 90초 후 클립보드에서 지워집니다.";
 "Backed up %lld items. Passkeys stay on this Mac." = "항목 %lld개를 백업했습니다. 패스키는 이 Mac에 남습니다.";
+"Backed up %lld items. Passkeys stay on this PC." = "항목 %lld개를 백업했습니다. 패스키는 이 PC에 남습니다.";
 "%lld could not be read and were left out." = "%lld개는 읽지 못해 제외했습니다.";
 "Import “%@”" = "“%@” 가져오기";
 "Enter the recovery key Yardlet showed when it made this backup." = "이 백업을 만들 때 Yardlet이 보여 준 복구 키를 입력하세요.";
@@ -3009,10 +3016,12 @@
 "This recovery key does not open the backup." = "이 복구 키로는 백업을 열 수 없습니다.";
 "Yardlet could not make a recovery key. Try again." = "Yardlet이 복구 키를 만들지 못했습니다. 다시 시도하세요.";
 "Move the file to the Trash" = "파일을 휴지통으로 옮기기";
+"Move the file to the Recycle Bin" = "파일을 휴지통으로 옮기기";
 "Keep" = "그대로 두기";
 "Delete all passwords…" = "비밀번호 모두 지우기…";
 "Delete all saved passwords?" = "저장한 비밀번호를 모두 지울까요?";
 "Every saved sign-in and its history is deleted from this Mac." = "저장한 로그인 정보와 사용 기록을 이 Mac에서 모두 지웁니다.";
+"Every saved sign-in and its history is deleted from this PC." = "저장한 로그인 정보와 사용 기록을 이 PC에서 모두 지웁니다.";
 "Delete All" = "모두 지우기";
 "Remove Yardlet's passkey on these sites too" = "이 사이트에서도 Yardlet 패스키를 지우세요";
 "New sign-in" = "새 로그인 정보";
@@ -3023,6 +3032,8 @@
 "show the saved password" = "저장한 비밀번호 보기";
 "Add Secret Field" = "비밀 칸 추가";
 "Field name" = "칸 이름";
+"Separate sites with commas, such as example.com, mail.example.com." = "사이트는 example.com, mail.example.com처럼 쉼표로 구분하세요.";
+"Secret field" = "비밀 칸";
 "show a saved secret field" = "저장한 비밀 칸 보기";
 "Two-factor setup key" = "2단계 인증 설정 키";
 "Setup key or otpauth:// address" = "설정 키 또는 otpauth:// 주소";
@@ -3040,6 +3051,10 @@
 "Refused" = "거절";
 "Delete “%@”?" = "“%@” 항목을 삭제할까요?";
 "Yardlet could not read this sign-in from the keychain." = "키체인에서 이 로그인 정보를 읽지 못했습니다.";
+"Yardlet could not read this saved password." = "저장한 이 비밀번호를 읽지 못했습니다.";
+"Windows Hello was set up again, so the saved passwords can't be opened. Delete all passwords to start over." = "Windows Hello를 다시 설정해서 저장한 비밀번호를 열 수 없습니다. 비밀번호를 모두 지우고 새로 시작하세요.";
+"Windows Hello didn't confirm, so your passwords stay locked." = "Windows Hello로 확인되지 않아 비밀번호를 열지 않았습니다.";
+"Yardlet could not open this sign-in. Try again and confirm with Windows Hello." = "이 로그인 정보를 열지 못했습니다. 다시 시도해 Windows Hello로 확인하세요.";
 "Update" = "바꾸기";
 "Yardlet's password manager filled a sign-in for the agent" = "Yardlet 비밀번호 관리자가 에이전트 대신 로그인 정보를 채웠습니다";
 "Fill a saved sign-in" = "저장한 로그인 정보 채우기";
@@ -3054,6 +3069,7 @@
 "The next passkey this site makes is saved in the password manager." = "이 사이트에서 다음에 만드는 패스키를 비밀번호 관리자에 저장합니다.";
 "Saved the passkey in “%@”." = "“%@”에 패스키를 저장했습니다.";
 "No passkey was made, so none was saved." = "만든 패스키가 없어 저장하지 않았습니다.";
+"Yardlet can't sign in with saved passkeys on Windows yet." = "Windows에서는 아직 저장한 패스키로 로그인할 수 없습니다.";
 "Passkeys can be made only on https sites." = "패스키는 https 사이트에서만 만들 수 있습니다.";
 "The browser did not make an authenticator for the passkey." = "브라우저가 패스키 인증기를 만들지 못했습니다.";
 "The browser did not hand over the new passkey." = "브라우저가 새 패스키를 넘겨주지 않았습니다.";
@@ -3124,6 +3140,11 @@
 "Other passwords" = "다른 비밀번호";
 "No matching passwords" = "일치하는 비밀번호가 없습니다";
 "No saved passwords" = "저장한 비밀번호가 없습니다";
+"Saved passwords are locked" = "저장한 비밀번호가 잠겨 있습니다";
+"Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over." = "Windows Hello를 다시 설정해서 저장한 주소와 카드를 열 수 없습니다. 모두 지우고 새로 시작하세요.";
+"Saved addresses and cards are locked" = "저장한 주소와 카드가 잠겨 있습니다";
+"Unlock" = "잠금 해제";
+"Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Yardlet을 시작한 뒤 Windows Hello로 한 번 열면 Yardlet을 종료할 때까지 열려 있습니다.";
 "No site" = "사이트 없음";
 "Passwords for %@" = "%@의 비밀번호";
 "Two-factor codes for %@" = "%@의 인증 코드";
@@ -3720,6 +3741,7 @@
 "Add Card…" = "카드 추가…";
 "Delete all saved addresses and cards?" = "저장한 주소와 카드를 모두 지울까요?";
 "They are deleted from this Mac's keychain." = "이 Mac의 키체인에서 지웁니다.";
+"They are deleted from this PC." = "이 PC에서 지웁니다.";
 "New address" = "새 주소";
 "Address" = "주소";
 "Organization" = "회사";
@@ -3733,6 +3755,7 @@
 "New card" = "새 카드";
 "Name on card" = "카드 소유자 이름";
 "Card number" = "카드 번호";
+"This isn't a card number." = "카드 번호가 아닙니다.";
 "Expires" = "만료";
 "Month" = "월";
 "Year" = "연도";

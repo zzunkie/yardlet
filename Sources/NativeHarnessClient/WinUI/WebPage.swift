@@ -73,6 +73,8 @@ final class WebPage {
     private var isEmulated = false
     private var isUnresponsive = false
     private var isMiddlePress = false
+    private var filledValues = WebPageFilledValues()
+    private var holdsDocuments = false
     private let frames = WebPageFrames()
     private lazy var messages = WebPageMessages { [weak self] message in
         guard let self else { return }
@@ -235,6 +237,9 @@ final class WebPage {
         case .allowExternalApp(_, let origin, let scheme):
             owner?.choices.allowApp(scheme: scheme, from: origin, profile: profile)
         case .cancelDownload(_, let download): try? downloads[download]?.cancel()
+        case .guardFilledValues(_, let values):
+            filledValues.add(values)
+            holdDocuments(core)
         case .refuseDownloads(_, let isRefused): refusesDownloads = isRefused
         case .drivenByAgent(_, let isDriven): setDrivenByAgent(isDriven, core)
         case .fileDialogResult(_, let id, let paths): answerFileChooser(id, paths, core)
@@ -256,7 +261,24 @@ final class WebPage {
     }
 
     func blockedAddress(_ popup: BrowserTabID) -> String? {
-        blockedPopups.removeValue(forKey: popup)
+        blockedPopups.removeValue(forKey: popup).flatMap { refusesFilledValue(in: $0) ? nil : $0 }
+    }
+
+    private func holdDocuments(_ core: CoreWebView2) {
+        guard !holdsDocuments, !filledValues.isEmpty else { return }
+        holdsDocuments = (try? core.addWebResourceRequestedFilter("*", .document, .all)) != nil
+    }
+
+    private func letDocumentsGo() {
+        guard holdsDocuments else { return }
+        holdsDocuments = false
+        try? core?.removeWebResourceRequestedFilter("*", .document, .all)
+    }
+
+    private func refusesFilledValue(in address: String) -> Bool {
+        guard filledValues.areCarried(by: address) else { return false }
+        tell(.filledValueBlocked(tab: tab))
+        return true
     }
 
     func close() {
@@ -284,6 +306,9 @@ final class WebPage {
         let settings = try WebViewCalls.restrict(core)
         try settings.put_IsBuiltInErrorPageEnabled(false)
         try settings.put_IsWebMessageEnabled(false)
+        let saving: WebViewABI.ICoreWebView2Settings4 = try settings.QueryInterface()
+        try saving.put_IsGeneralAutofillEnabled(false)
+        try saving.put_IsPasswordAutosaveEnabled(false)
         try WebViewCalls.setDark(owner?.isDark == true, core)
         if let folder = owner?.downloadFolder { try WebViewCalls.setDownloadFolder(folder, core) }
     }
@@ -314,6 +339,13 @@ final class WebPage {
             QAEventLog.shared.write("browser: \(isKept ? "kept a page from another computer's file" : "a page read a file"), "
                 + "kind \(args.resourceContext.rawValue)")
             if isKept { args.response = try? environment.createWebResourceResponse(nil, 403, "Blocked", "") }
+        }
+        _ = try page.add_WebResourceRequested { [weak self] _, args in
+            guard let args, let address = args.request?.uri, self?.refusesFilledValue(in: address) == true else { return }
+            args.response = try? environment.createWebResourceResponse(nil, 403, "Blocked", "")
+        }
+        _ = try page.add_FrameNavigationStarting { [weak self] _, args in
+            if let args, self?.refusesFilledValue(in: args.uri) == true { args.cancel = true }
         }
         _ = try page.add_SourceChanged { [weak self] _, args in
             if let args { self?.sourceChanged(args) }
@@ -409,6 +441,11 @@ extension WebPage {
 
     private func navigationStarting(_ args: CoreWebView2NavigationStartingEventArgs) {
         let address = args.uri
+        if refusesFilledValue(in: address) {
+            if args.navigationId != navigation { otherNavigations.insert(args.navigationId) }
+            args.cancel = true
+            return
+        }
         switch destination(of: address) {
         case .page:
             navigation = args.navigationId
@@ -445,6 +482,8 @@ extension WebPage {
         forgetQuestions()
         signals = WebPageSignals(isPosted: startsWithPost)
         blockedPopups = [:]
+        filledValues = WebPageFilledValues()
+        letDocumentsGo()
         if let heldAddress { tell(.address(tab: tab, url: heldAddress)) }
         heldAddress = nil
         tell(.newDocument(tab: tab, url: address))
@@ -505,6 +544,10 @@ extension WebPage {
 
     private func newWindowRequested(_ args: CoreWebView2NewWindowRequestedEventArgs) {
         let address = args.uri
+        if refusesFilledValue(in: address) {
+            args.handled = true
+            return
+        }
         switch destination(of: address) {
         case .app:
             args.handled = true

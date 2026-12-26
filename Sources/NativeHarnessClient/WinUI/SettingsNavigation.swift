@@ -46,6 +46,7 @@ enum SettingsStyle {
         case .browser: "\u{E774}"
         case .instructions: "\u{E8E4}"
         case .remote: "\u{E703}"
+        case .vault: "\u{E8D7}"
         default: "\u{E713}"
         }
     }

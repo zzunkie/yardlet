@@ -5,6 +5,7 @@ import WinUI
 @MainActor
 enum BrowserPanelParts {
     static let toolSize: Double = 30
+    static let narrowBar: Double = 420
 
     static func tool(_ glyph: String, _ name: String) -> Button {
         let button = ComposerParts.iconButton(glyph, name: name, size: 13, foreground: WindowsTheme.text, fill: nil,
@@ -26,11 +27,12 @@ enum BrowserPanelParts {
     }
 
     static func bar(_ glyph: String, color: ThemeColor = WindowsTheme.secondaryText, title: String? = nil, _ message: String? = nil,
-                    tone: ConversationStyle.Tone = .primary, below: UIElement? = nil, actions: [UIElement]) -> Border {
+                    tone: ConversationStyle.Tone = .primary, below: UIElement? = nil, isNarrow: Bool = false,
+                    actions: [UIElement]) -> Border {
         let row = Grid()
         row.columnSpacing = 10
         SidebarStyle.columns(row, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
-        let icon = ComposerParts.glyph(glyph, size: 13, color: color)
+        let icon = PasswordParts.mark(glyph, size: 13, color: color)
         icon.verticalAlignment = below == nil && (title == nil || message == nil) ? .center : .top
         row.children.append(icon)
         let words = StackPanel()
@@ -46,7 +48,19 @@ enum BrowserPanelParts {
         buttons.spacing = 6
         buttons.verticalAlignment = .center
         for action in actions { buttons.children.append(action) }
-        try? Grid.setColumn(buttons, 2)
+        if isNarrow {
+            row.rowSpacing = 6
+            for _ in 0..<2 {
+                let line = RowDefinition()
+                line.height = SidebarStyle.auto
+                row.rowDefinitions.append(line)
+            }
+            buttons.horizontalAlignment = .right
+            try? Grid.setRow(buttons, 1)
+            try? Grid.setColumnSpan(buttons, 3)
+        } else {
+            try? Grid.setColumn(buttons, 2)
+        }
         row.children.append(buttons)
         let bar = Border()
         bar.child = row

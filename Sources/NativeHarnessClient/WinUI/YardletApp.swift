@@ -108,6 +108,7 @@ final class YardletApp: XamlApplication {
             attention.front = { [weak windows] in windows?.front?.windowHandle }
             attention.windows = { [weak windows] in windows?.all.map(\.windowHandle) ?? [] }
             attention.onBringForward = { [weak windows] in windows?.front?.cameForward() }
+            WindowsHelloQuestion.mainWindow = { [weak windows] in windows?.front?.windowHandle }
             let quit = AppQuit(model: model, updater: updater, owner: { [weak windows] in windows?.front?.dialogOwner })
             let tray = WindowsTrayIcon.live(model: model, update: { [weak updater] in updater?.line },
                                             installUpdate: { [weak quit] in quit?.offerUpdate() },
@@ -160,6 +161,7 @@ final class YardletApp: XamlApplication {
                         directory.wakeAutoConnect()
                         model?.remoteControl?.computerWoke()
                     },
+                    onLock: { WindowsAgentToolService.shared.vault?.lock() },
                     onPowerChange: { [weak workActivity, weak model] in
                         workActivity?.refresh()
                         model?.remoteControl?.refreshAwake()

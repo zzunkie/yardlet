@@ -1355,6 +1355,7 @@
 "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history." = "Hides values that look like API keys, tokens or private keys in what agents read. Turned off, they also stay in the task's history.";
 "turn off hiding keys and tokens from agents" = "turn off hiding keys and tokens from agents";
 "Always on in a build that is not team-signed." = "Always on in a build that is not team-signed.";
+"Always on until Windows Hello is set up." = "Always on until Windows Hello is set up.";
 
 /* In-window browser */
 "Web content" = "Web content";
@@ -3078,11 +3079,15 @@
 "Passwords" = "Passwords";
 "Password manager for agents" = "Password manager for agents";
 "Available in team-signed builds of Yardlet." = "Available in team-signed builds of Yardlet.";
+"Set up Windows Hello in Windows' settings to save passwords." = "Set up Windows Hello in Windows' settings to save passwords.";
 "Import File…" = "Import File…";
 "Add sign-in" = "Add sign-in";
 "Imported %lld sign-ins." = "Imported %lld sign-ins.";
 "Encrypted Backup…" = "Encrypted Backup…";
 "CSV for Another Password Manager…" = "CSV for Another Password Manager…";
+"Yardlet couldn't write the file: %@" = "Yardlet couldn't write the file: %@";
+"Back up passwords to an encrypted file" = "Back up passwords to an encrypted file";
+"Export passwords to a CSV file" = "Export passwords to a CSV file";
 "export all saved passwords to a file" = "export all saved passwords to a file";
 "Yardlet Passwords.csv" = "Yardlet Passwords.csv";
 "Passkeys are not included. Anyone who can open the file can read the passwords in it." = "Passkeys are not included. Anyone who can open the file can read the passwords in it.";
@@ -3097,11 +3102,13 @@
 "Imported %lld items from the backup." = "Imported %lld items from the backup.";
 "%lld addresses and cards were added." = "%lld addresses and cards were added.";
 "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:" = "Passkeys stay on the Mac that made them. Make a new Yardlet passkey on each of these sites:";
+"Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:" = "Passkeys stay on the computer that made them. Make a new Yardlet passkey on each of these sites:";
 "Save the recovery key" = "Save the recovery key";
 "The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file." = "The backup opens only with this key, and Yardlet does not keep it. Save it now, somewhere other than the backup file.";
 "Recovery key" = "Recovery key";
 "Copied. It will be cleared from the clipboard in 90 seconds." = "Copied. It will be cleared from the clipboard in 90 seconds.";
 "Backed up %lld items. Passkeys stay on this Mac." = "Backed up %lld items. Passkeys stay on this Mac.";
+"Backed up %lld items. Passkeys stay on this PC." = "Backed up %lld items. Passkeys stay on this PC.";
 "%lld could not be read and were left out." = "%lld could not be read and were left out.";
 "Import “%@”" = "Import “%@”";
 "Enter the recovery key Yardlet showed when it made this backup." = "Enter the recovery key Yardlet showed when it made this backup.";
@@ -3110,10 +3117,12 @@
 "This recovery key does not open the backup." = "This recovery key does not open the backup.";
 "Yardlet could not make a recovery key. Try again." = "Yardlet could not make a recovery key. Try again.";
 "Move the file to the Trash" = "Move the file to the Trash";
+"Move the file to the Recycle Bin" = "Move the file to the Recycle Bin";
 "Keep" = "Keep";
 "Delete all passwords…" = "Delete all passwords…";
 "Delete all saved passwords?" = "Delete all saved passwords?";
 "Every saved sign-in and its history is deleted from this Mac." = "Every saved sign-in and its history is deleted from this Mac.";
+"Every saved sign-in and its history is deleted from this PC." = "Every saved sign-in and its history is deleted from this PC.";
 "Delete All" = "Delete All";
 "Remove Yardlet's passkey on these sites too" = "Remove Yardlet's passkey on these sites too";
 "New sign-in" = "New sign-in";
@@ -3124,6 +3133,8 @@
 "show the saved password" = "show the saved password";
 "Add Secret Field" = "Add Secret Field";
 "Field name" = "Field name";
+"Separate sites with commas, such as example.com, mail.example.com." = "Separate sites with commas, such as example.com, mail.example.com.";
+"Secret field" = "Secret field";
 "show a saved secret field" = "show a saved secret field";
 "Two-factor setup key" = "Two-factor setup key";
 "Setup key or otpauth:// address" = "Setup key or otpauth:// address";
@@ -3141,6 +3152,10 @@
 "Refused" = "Refused";
 "Delete “%@”?" = "Delete “%@”?";
 "Yardlet could not read this sign-in from the keychain." = "Yardlet could not read this sign-in from the keychain.";
+"Yardlet could not read this saved password." = "Yardlet could not read this saved password.";
+"Windows Hello was set up again, so the saved passwords can't be opened. Delete all passwords to start over." = "Windows Hello was set up again, so the saved passwords can't be opened. Delete all passwords to start over.";
+"Windows Hello didn't confirm, so your passwords stay locked." = "Windows Hello didn't confirm, so your passwords stay locked.";
+"Yardlet could not open this sign-in. Try again and confirm with Windows Hello." = "Yardlet could not open this sign-in. Try again and confirm with Windows Hello.";
 
 /* Vault in the browser panel */
 "Update" = "Update";
@@ -3157,6 +3172,7 @@
 "The next passkey this site makes is saved in the password manager." = "The next passkey this site makes is saved in the password manager.";
 "Saved the passkey in “%@”." = "Saved the passkey in “%@”.";
 "No passkey was made, so none was saved." = "No passkey was made, so none was saved.";
+"Yardlet can't sign in with saved passkeys on Windows yet." = "Yardlet can't sign in with saved passkeys on Windows yet.";
 "Passkeys can be made only on https sites." = "Passkeys can be made only on https sites.";
 "The browser did not make an authenticator for the passkey." = "The browser did not make an authenticator for the passkey.";
 "The browser did not hand over the new passkey." = "The browser did not hand over the new passkey.";
@@ -3233,6 +3249,11 @@
 "Other passwords" = "Other passwords";
 "No matching passwords" = "No matching passwords";
 "No saved passwords" = "No saved passwords";
+"Saved passwords are locked" = "Saved passwords are locked";
+"Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over." = "Windows Hello was set up again, so the saved addresses and cards can't be opened. Delete all of them to start over.";
+"Saved addresses and cards are locked" = "Saved addresses and cards are locked";
+"Unlock" = "Unlock";
+"Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits." = "Windows Hello opens them once after Yardlet starts. They stay open until Yardlet quits.";
 "No site" = "No site";
 "Passwords for %@" = "Passwords for %@";
 "Two-factor codes for %@" = "Two-factor codes for %@";
@@ -3863,6 +3884,7 @@
 "Add Card…" = "Add Card…";
 "Delete all saved addresses and cards?" = "Delete all saved addresses and cards?";
 "They are deleted from this Mac's keychain." = "They are deleted from this Mac's keychain.";
+"They are deleted from this PC." = "They are deleted from this PC.";
 "New address" = "New address";
 "Address" = "Address";
 "Organization" = "Organization";
@@ -3876,6 +3898,7 @@
 "New card" = "New card";
 "Name on card" = "Name on card";
 "Card number" = "Card number";
+"This isn't a card number." = "This isn't a card number.";
 "Expires" = "Expires";
 "Month" = "Month";
 "Year" = "Year";
