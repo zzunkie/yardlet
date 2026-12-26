@@ -197,6 +197,8 @@ final class ConversationTimeline {
     }
 
     private func useFind(of conversationID: String?) {
+        find.letSourceGo()
+        finds = finds.filter { $0.value.isPresented }
         find = conversationID.map { id in
             let find = finds[id] ?? ConversationFindModel()
             finds[id] = find
