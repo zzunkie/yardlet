@@ -463,7 +463,10 @@ extension TranscriptMarkdownPicture {
 
     func target(in workspace: URL?) -> URL? {
         guard let link else { return nil }
-        let content = TranscriptInlineContent(markup: Document(parsing: "[link](<\(link)>)"))
-        return content.resolved(relativeTo: workspace).runs.compactMap(\.link).first
+        let source = "[link](<\(link)>)"
+        return TranscriptNesting.read(source, plain: nil) {
+            let content = TranscriptInlineContent(markup: Document(parsing: source))
+            return content.resolved(relativeTo: workspace).runs.compactMap(\.link).first
+        }
     }
 }

@@ -15,6 +15,20 @@ final class WindowsDeepTextTests: XCTestCase {
         XCTAssertLessThan(ContinuousClock.now - started, .seconds(10))
     }
 
+    func testMarksThatNestWithoutEndAreShownAsWritten() {
+        let marks = String(repeating: "*a ", count: 120_000) + String(repeating: "b* ", count: 120_000)
+        XCTAssertEqual(TranscriptMarkdownDocument(marks).blocks.count, 1)
+        XCTAssertEqual(TranscriptInlineContent(line: marks).plainText.count, marks.count)
+    }
+
+    func testAPictureThatLeadsToAVeryDeepPlaceIsRead() {
+        let place = "a>" + String(repeating: "![", count: 3_000) + "x" + String(repeating: "](y)", count: 3_000)
+        let picture = TranscriptMarkdownPicture(source: "picture.png", alt: "", title: nil, link: place)
+        XCTAssertNotEqual(picture.target(in: nil)?.absoluteString, place)
+        let plain = TranscriptMarkdownPicture(source: "picture.png", alt: "", title: nil, link: "https://example.com/a")
+        XCTAssertEqual(plain.target(in: nil)?.absoluteString, "https://example.com/a")
+    }
+
     func testAThreadGetsTheStackItAskedFor() {
         let isDone = expectation(description: "deep")
         WindowsThread.start("deep", stackSize: 64 << 20) {
