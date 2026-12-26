@@ -98,13 +98,13 @@ jobs:
         run: python3 -I scripts/source-times.py
       # A compiler warning in a product target fails the run. This build compiles the product files
       # that changed since main's build, and those that depend on them, and prints their warnings: the
-      # rest compiled without one when they reached main. The test target is built by the step after
-      # this one, and its warnings are not counted.
+      # rest compiled without one when they reached main. The tests build here too, in one build rather
+      # than a second one that plans the package again; product-warnings.sh leaves their warnings out.
       - name: Build
         run: |
           set -o pipefail
           mkdir -p .build/ci
-          swift build --build-system native 2>&1 | tee .build/ci/build.log
+          swift build --build-system native --build-tests 2>&1 | tee .build/ci/build.log
           ./scripts/product-warnings.sh .build/ci/build.log
       # `-v` keeps every test's XCTest output: its time and, when skipped, why. test-report.py shows
       # only the failed tests' output here and writes the rest to the run's summary and an artifact.
@@ -112,7 +112,7 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p .build/ci
-          ./scripts/test-fast.sh -v 2>&1 | python3 -I scripts/test-report.py --log .build/ci/test-output.log \
+          ./scripts/test-fast.sh --skip-build -v 2>&1 | python3 -I scripts/test-report.py --log .build/ci/test-output.log \
             --times .build/ci/test-times.tsv --summary "$GITHUB_STEP_SUMMARY"
       - name: Save test timing hints
         if: ${{ !cancelled() && github.event_name != 'pull_request' }}
@@ -169,9 +169,7 @@ jobs:
       - name: Date the sources by their content
         run: python3 -I scripts/source-times.py
       - name: Build
-        run: |
-          swift build --build-system native
-          swift build --build-system native --build-tests
+        run: swift build --build-system native --build-tests
       - name: Keep the build
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
