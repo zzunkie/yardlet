@@ -25,7 +25,7 @@ final class FileRestoreDialog {
     private var isAsking = false
 
     struct Files {
-        var host: String?
+        var host: (@MainActor () -> String)?
         let points: @MainActor () async throws -> [ClaudeConversationPoint]
         let preview: @MainActor (String) async throws -> FileRewindPreview
         let restore: @MainActor (FileRewindPreview) async throws -> HarnessFileRewindResult
@@ -37,7 +37,7 @@ final class FileRestoreDialog {
         }
 
         @MainActor static func onHost(_ model: RemoteHostModel, taskID: String, session: SessionRecord) -> Files {
-            Files(host: model.name, points: { try await model.filePoints(in: taskID) },
+            Files(host: { model.name }, points: { try await model.filePoints(in: taskID) },
                   preview: { try await model.previewFiles($0, in: taskID, session: session) },
                   restore: { try await model.restoreFiles($0, in: taskID) })
         }
@@ -64,7 +64,6 @@ final class FileRestoreDialog {
         scroller.content = details
         restoreButton.content = L10n.string("Restore these files")
         restoreButton.click.addHandler { [weak self] _, _ in self?.askToRestore() }
-        question.text = files.host.map { L10n.format("This changes files on %@.", $0) } ?? ""
         cancel.content = L10n.string("Cancel")
         cancel.click.addHandler { [weak self] _, _ in self?.ask(false) }
         let buttons = ConversationStyle.row([restoreButton, cancel], spacing: 8)
@@ -142,6 +141,7 @@ final class FileRestoreDialog {
 
     private func ask(_ asks: Bool) {
         isAsking = asks
+        question.text = files.host.map { L10n.format("This changes files on %@.", $0()) } ?? ""
         draw()
         if asks { _ = try? cancel.focus(.programmatic) }
     }

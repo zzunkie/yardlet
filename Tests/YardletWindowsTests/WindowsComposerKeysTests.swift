@@ -124,5 +124,8 @@ final class WindowsComposerKeysTests: XCTestCase {
         XCTAssertEqual(ComposerSendKeys.Choice.current(in: defaults).keys, .return)
         defaults.set(SendShortcut.commandReturn.rawValue, forKey: SendShortcut.preferenceKey)
         XCTAssertEqual(ComposerSendKeys.Choice.current(in: defaults).keys, .commandReturn)
+        let steers = ComposerSendKeys.Choice.current(in: defaults)
+        defaults.set(FollowUpMode.queue.rawValue, forKey: FollowUpMode.preferenceKey)
+        XCTAssertNotEqual(ComposerSendKeys.Choice.current(in: defaults), steers)
     }
 }

@@ -109,8 +109,11 @@ final class ArchivedTasksPane {
     private func follow() {
         listGeneration += 1
         let current = listGeneration
-        let (archived, error, restoring) = withObservationTracking {
-            (model.store.archivedSessions, model.archivedTaskError, model.unarchivingSessionIDs)
+        let (archived, projects, error, restoring) = withObservationTracking {
+            let archived = model.store.archivedSessions
+            let projects = Dictionary((archived ?? []).map { ($0.id, model.projects.displayName(for: $0.session)) },
+                                      uniquingKeysWith: { first, _ in first })
+            return (archived, projects, model.archivedTaskError, model.unarchivingSessionIDs)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.isShown, self.listGeneration == current else { return }
@@ -124,8 +127,6 @@ final class ArchivedTasksPane {
             ring.visibility = isRestoring ? .visible : .collapsed
             if archived?.contains(where: { $0.id == record.id }) == false, !isRestoring, opening != record.id { return onGone() }
         }
-        let projects = Dictionary((archived ?? []).map { ($0.id, model.projects.displayName(for: $0.session)) },
-                                  uniquingKeysWith: { first, _ in first })
         list.show(.init(records: archived, projects: projects, problem: error, restoring: restoring, shown: reading?.record.id))
     }
 

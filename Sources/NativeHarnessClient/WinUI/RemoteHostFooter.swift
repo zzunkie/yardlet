@@ -22,6 +22,7 @@ final class RemoteHostFooter {
     private let name = TextBlock()
     private let line = TextBlock()
     private let menu = MenuFlyout()
+    private var removal: ContentDialog?
 
     init(model: RemoteHostModel, directory: RemoteHostDirectory, log: QAEventLog) {
         self.model = model
@@ -47,7 +48,6 @@ final class RemoteHostFooter {
         row.children.append(mark)
         let words = StackPanel()
         words.verticalAlignment = .center
-        name.text = model.name
         name.fontSize = SidebarStyle.titleFontSize
         name.foreground = WindowsTheme.secondaryText.brush
         name.textTrimming = .characterEllipsis
@@ -108,15 +108,17 @@ final class RemoteHostFooter {
     }
 
     private func follow() {
-        let connection = withObservationTracking {
-            model.connection
+        let (connection, title) = withObservationTracking {
+            (model.connection, model.name)
         } onChange: { [weak self] in
             Task { @MainActor in self?.follow() }
         }
         let words = RemoteConnectionText.line(connection)
+        name.text = title
+        removal?.title = L10n.format("Remove %@?", title)
         line.text = words
         line.visibility = words.isEmpty ? .collapsed : .visible
-        try? AutomationProperties.setName(host, L10n.format("%@, %@", model.name, words))
+        try? AutomationProperties.setName(host, L10n.format("%@, %@", title, words))
     }
 
     private func sendFeedback() {
@@ -135,9 +137,12 @@ final class RemoteHostFooter {
         dialog.primaryButtonText = L10n.string("Remove")
         dialog.closeButtonText = L10n.string("Cancel")
         dialog.place(over: view.xamlRoot)
+        removal = dialog
         let directory = directory, id = model.id, name = model.name, log = log
         Task { [weak self] in
-            guard let result = try? await dialog.showAsync()?.get(), result == .primary else { return }
+            let result = try? await dialog.showAsync()?.get()
+            self?.removal = nil
+            guard result == .primary else { return }
             log.write("remote host removed: \(QAEventLog.masked(name))")
             self?.onRemove()
             await directory.forget(id)

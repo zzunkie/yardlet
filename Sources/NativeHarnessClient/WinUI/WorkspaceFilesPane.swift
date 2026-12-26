@@ -25,6 +25,7 @@ final class WorkspaceFilesPane {
     private var editor: FileEditor?
     private var wantsKeyboard = false
     private var wanted: WorkspaceFileLocation?
+    private var navigated: Foundation.UUID?
     private var hasIndexed = false
     private var returnsToSearch = false
     private lazy var list = FileListView(open: { [weak self] in self?.open($0) }, menu: { [weak self] in self?.fileMenu($0) })
@@ -280,11 +281,11 @@ final class WorkspaceFilesPane {
     private func follow() {
         generation += 1
         let current = generation
-        let (place, isConnected, edits): (Drawn.Place, Bool, Edits) = withObservationTracking {
+        let (place, isConnected, edits, asked): (Drawn.Place, Bool, Edits, Foundation.UUID) = withObservationTracking {
             if case let .remote(model, _) = source, !model.isConnected {
-                return (.unavailable(L10n.string("Available when reconnected")), false, Edits())
+                return (.unavailable(L10n.string("Available when reconnected")), false, Edits(), state.navigationID)
             }
-            return (currentPlace(), true, currentEdits())
+            return (currentPlace(), true, currentEdits(), state.navigationID)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -295,6 +296,7 @@ final class WorkspaceFilesPane {
         connected = isConnected
         if reconnected { load(force: true) }
         draw(Drawn(place: place))
+        if asked != navigated { showRequestedLine() }
         show(edits)
         if let document = state.document, editor?.color(document) == false { fileSlot.child = source(document) }
     }
@@ -533,6 +535,7 @@ final class WorkspaceFilesPane {
 
     private func showRequestedLine() {
         guard !state.isLoading else { return }
+        navigated = state.navigationID
         defer { giveKeyboard() }
         guard let shown, let wanted = state.requestedLocation else { return }
         Task { [state, asked = state.navigationID] in state.didNavigate(asked) }

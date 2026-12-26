@@ -200,7 +200,8 @@ final class RemoteTaskPane {
             return
         }
         let shown = withObservationTracking {
-            model.conversations[taskID].map { conversation in
+            _ = CodexQuestionSkips.shared.itemIDs
+            return model.conversations[taskID].map { conversation in
                 Shown(conversation: conversation, presentation: conversation.presentation, task: model.task(taskID),
                       error: model.commandError,
                       reading: model.files.reading.map { L10n.format("Reading %@ from %@…", $0, model.name) },

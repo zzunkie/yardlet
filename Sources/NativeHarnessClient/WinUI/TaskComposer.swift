@@ -282,9 +282,10 @@ final class TaskComposer {
             return
         }
         let draft = model.composerDrafts.tasks.draft(for: id)
-        let (state, text, notice, carried, comments, reviewed, edit, limit) = withObservationTracking {
-            (read(id), draft.text, draft.notice, draft.attachments, draft.browserComments, draft.diffComments, draft.editState,
-             draft.blockedAction == nil ? nil : session.flatMap { model.planLimit(for: $0, action: draft.blockedAction) })
+        let (state, text, notice, carried, comments, reviewed, edit, limit, offersAccount) = withObservationTracking {
+            let limit = draft.blockedAction.flatMap { action in session.flatMap { model.planLimit(for: $0, action: action) } }
+            return (read(id), draft.text, draft.notice, draft.attachments, draft.browserComments, draft.diffComments,
+                    draft.editState, limit, limit != nil && session.flatMap { model.alternativeAccount(for: $0) } != nil)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
@@ -298,7 +299,7 @@ final class TaskComposer {
         }
         if let session, let action = draft.blockedAction, let limit, !draft.submission.isEmpty, state?.isShellMode != true {
             var switchAccount: (@MainActor () -> Void)?
-            if model.alternativeAccount(for: session) != nil {
+            if offersAccount {
                 switchAccount = { [weak self] in self?.onChooseAccount?(session.id) }
             }
             card.showLimit(limit, switchAccount: switchAccount) { [weak self] in self?.submit(action, allowing: limit) }

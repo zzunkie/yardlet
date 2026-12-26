@@ -41,13 +41,13 @@ final class TokenUsageSettings {
     }
 
     struct Source {
-        var countingWords: String
+        var countingWords: @MainActor () -> String
         var state: @MainActor () -> State
         var overview: @MainActor () -> TokenUsageOverview
     }
 
     convenience init(model: AppModel, log: QAEventLog, context: @escaping @MainActor () -> YardletSettingsContext) {
-        self.init(source: Source(countingWords: L10n.string("Counting this computer's transcripts…"), state: {
+        self.init(source: Source(countingWords: { L10n.string("Counting this computer's transcripts…") }, state: {
             let summary = model.tokenUsage.isEnabled ? model.tokenUsage.summary : nil
             return State(isCounting: model.tokenUsage.isEnabled, days: summary?.days ?? [],
                          limits: model.tokenUsageLimitLines(), limitsCheckedAt: model.tokenUsageLimitsCheckedAt,
@@ -58,7 +58,7 @@ final class TokenUsageSettings {
     init(source: Source, rows: SettingRowSource, log: QAEventLog) {
         self.source = source
         self.log = log
-        counting = SettingsGroup.text(source.countingWords)
+        counting = SettingsGroup.text(source.countingWords())
         setting = CatalogSettingRows([.tokenUsage], log: log, group: SettingsGroup(isCard: false), source: rows)
         view.spacing = SettingsStyle.groupSpacing
         limits.spacing = 12
@@ -103,12 +103,15 @@ final class TokenUsageSettings {
         guard isShown else { return }
         generation += 1
         let current = generation
-        let state = withObservationTracking { source.state() } onChange: { [weak self] in
+        let (state, countingWords) = withObservationTracking {
+            (source.state(), source.countingWords())
+        } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.generation == current else { return }
                 self.follow()
             }
         }
+        counting.text = countingWords
         guard state != shown else { return }
         let before = shown
         shown = state

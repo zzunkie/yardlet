@@ -15,6 +15,8 @@ final class RemoteConnectorDialog {
     private let search = TextBox()
     private let services = ConnectorSetupParts.column(spacing: 2)
     private let page = Border()
+    private let heading = SettingsGroup.text("")
+    private var limits: TextBlock?
     private let back: Button
     private let progress = StackPanel()
     private let ring = ConnectorSetupParts.ring()
@@ -68,9 +70,7 @@ final class RemoteConnectorDialog {
         scroller.maxHeight = Self.height
         scroller.verticalScrollBarVisibility = .auto
         scroller.horizontalScrollBarVisibility = .disabled
-        let head = ConnectorSetupParts.column(spacing: 10, [
-            back, SettingsGroup.text(L10n.format("Connect a service on %@.", model.name))
-        ])
+        let head = ConnectorSetupParts.column(spacing: 10, [back, heading])
         let stage = Grid()
         stage.rowSpacing = 10
         MailParts.rows(stage, [SidebarStyle.auto, SidebarStyle.star, SidebarStyle.auto])
@@ -125,6 +125,8 @@ final class RemoteConnectorDialog {
         let isRunning = client.isRunning, isFinished = isFinished
         draw(Shape(service: form.selectedID, auth: form.auth, isKept: existingID != nil))
         dialog.title = form.title
+        heading.text = L10n.format("Connect a service on %@.", model.name)
+        limits?.text = limitsText
         let choosesService = form.reconnecting == nil
         ConnectorSetupParts.show(back, when: choosesService && form.selectedID != nil && !isRunning)
         for field in fields { field.isEnabled = !isRunning && !isFinished }
@@ -197,6 +199,10 @@ extension RemoteConnectorDialog {
         ]))
     }
 
+    private var limitsText: String {
+        L10n.format("Connect local apps, that computer's own data, mail passwords, and App Store Connect keys on %@.", model.name)
+    }
+
     private func draw(_ shape: Shape) {
         guard shape != drawn else { return }
         drawn = shape
@@ -204,13 +210,12 @@ extension RemoteConnectorDialog {
         choice = nil
         guard shape.service != nil else {
             drawServices()
-            page.child = ConnectorSetupParts.column(spacing: 10, [
-                search, services,
-                SettingsGroup.text(L10n.format(
-                    "Connect local apps, that computer's own data, mail passwords, and App Store Connect keys on %@.", model.name))
-            ])
+            let limits = SettingsGroup.text(limitsText)
+            self.limits = limits
+            page.child = ConnectorSetupParts.column(spacing: 10, [search, services, limits])
             return
         }
+        limits = nil
         page.child = ConnectorSetupParts.column(spacing: 12, setup(isKept: shape.isKept))
         guard fields.isEmpty else { return }
         choice?.loaded.addHandler { sender, _ in _ = try? (sender as? Button)?.focus(.programmatic) }

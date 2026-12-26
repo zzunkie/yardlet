@@ -304,11 +304,12 @@ final class RemoteHostWindow {
     }
 
     private func followConnection() {
-        let connection = withObservationTracking {
-            model.connection
+        let (connection, name) = withObservationTracking {
+            (model.connection, model.name)
         } onChange: { [weak self] in
             Task { @MainActor in self?.followConnection() }
         }
+        chrome?.rename(name)
         let line = RemoteConnectionText.line(connection)
         connectionLine.text = line
         log.write("remote connection: \(line)")

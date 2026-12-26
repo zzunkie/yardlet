@@ -655,7 +655,8 @@ final class TaskActions {
             self.log.write("removed project: \(QAEventLog.masked(group.displayName))")
             model.projects.hide(id)
             let draft = model.composerDrafts.home
-            if draft.workspaceURL?.standardizedFileURL == group.workspaceURL.standardizedFileURL {
+            if let folder = draft.workspaceURL,
+               draft.projectID.map({ $0 == id }) ?? (group.project?.contains(root: folder) == true) {
                 draft.workspaceURL = nil
             }
             if model.store.selectedSession?.workspaceURL == group.workspaceURL {
