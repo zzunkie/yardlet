@@ -210,7 +210,8 @@ struct RailCards {
             let row = Self.row(Glyph.moreFolders, L10n.string("Additional folders"), trailing: [
                 Self.words(String(environment.additionalRoots.count), color: WindowsTheme.secondaryText)
             ])
-            try? ToolTipService.setToolTip(row, environment.additionalRoots.joined(separator: "\n"))
+            let folders = environment.additionalRoots.map { actions.isOnHost ? $0 : PathRules.current.nativePath($0) }
+            try? ToolTipService.setToolTip(row, folders.joined(separator: "\n"))
             list.children.append(row)
         }
         if let branch = environment.branch { list.children.append(self.branch(branch, environment.branchURL)) }

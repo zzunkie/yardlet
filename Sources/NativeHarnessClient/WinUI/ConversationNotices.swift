@@ -2,6 +2,16 @@ import Foundation
 import UWP
 import WinUI
 
+struct LimitCardCheck {
+    private var checked: UUID?
+
+    mutating func isDue(card: UUID?, offersActions: Bool) -> Bool {
+        let shown = offersActions ? card : nil
+        defer { checked = shown }
+        return shown != nil && shown != checked
+    }
+}
+
 @MainActor
 enum ConversationNotices {
 
@@ -128,7 +138,7 @@ enum ConversationNotices {
             }
             var actions: [FrameworkElement] = resets.map(\.view)
             if let chooseAccount, notices.accounts()?.others.isEmpty == false {
-                actions.append(accountButton(notices, choose: chooseAccount))
+                actions.append(otherAccountButton(action: chooseAccount))
             } else if let hostAccounts = notices.hostAccounts {
                 actions.append(hostAccountMenu(load: hostAccounts, choose: notices.continueWithHostAccount))
             }
@@ -156,11 +166,6 @@ enum ConversationNotices {
         frame.child = stack
         try? AutomationProperties.setName(frame, ProviderNoticeText.limitHeadline(limit))
         return (frame, waitsForReset, resets)
-    }
-
-    private static func accountButton(_ notices: TaskProviderNotices, choose: @escaping @MainActor () -> Void) -> Button {
-        Task { await notices.refreshAccounts() }
-        return otherAccountButton(action: choose)
     }
 
     private static func otherAccountButton(action: @escaping @MainActor () -> Void) -> Button {

@@ -2507,7 +2507,7 @@
 "Changes requested by %@" = "%@ が変更をリクエスト";
 "autoFix.prompt.ask" = "確認する";
 "autoFix.prompt.never" = "確認しない";
-"Open in its app" = "元のアプリで開く";
+"Open in its app" = "既定のアプリで開く";
 "Scheduled tasks" = "スケジュールタスク";
 "New scheduled task" = "新規スケジュールタスク";
 "Edit scheduled task" = "スケジュールタスクを編集";
@@ -2588,7 +2588,7 @@
 "Create" = "作成";
 "Delete scheduled task?" = "スケジュールタスクを削除しますか？";
 "“%@” will not run again. The tasks its runs started stay in the sidebar." = "「%@」は今後実行されません。これまでの実行で開始されたタスクはサイドバーに残ります。";
-"Every %@" = "%@ごと";
+"Every %@" = "毎週 %@";
 "Ran %@" = "%@に実行";
 "No scheduled task will run." = "実行されるスケジュールタスクはありません。";
 "Off scheduled tasks group" = "オフ";
@@ -2627,7 +2627,7 @@
 "%@ is not available in Yardlet." = "%@ は Yardlet で利用できません。";
 "The schedule's account is no longer in Yardlet." = "このスケジュールのアカウントは Yardlet に存在しません。";
 "The folder %@ is no longer there." = "フォルダ「%@」が存在しません。";
-"The folder %@ can't be reached now." = "フォルダ「%@」に今は接続できません。";
+"The folder %@ can't be reached now." = "フォルダ「%@」に今はアクセスできません。";
 "Scheduled task “%@” missed at %@. Running now." = "スケジュールタスク「%@」は %@ の予定時刻に実行されませんでした。今すぐ実行します。";
 "%lld scheduled tasks do not run while Yardlet is closed." = "Yardlet の終了中は %lld 件のスケジュールタスクが実行されません。";
 "Weekly schedule" = "毎週";
@@ -3247,7 +3247,7 @@
 "Import visit history" = "閲覧履歴を読み込む";
 "The profile's whole history from the last %lld days, up to %lld pages, not only the sites above. The address field suggests pages from it." = "上記のサイトだけでなく、過去 %lld 日間（最大 %lld ページ）のプロファイル全体の履歴です。アドレス欄にこの履歴から候補が表示されます。";
 "Imported 1 page of visit history from %@." = "%@ から 1 ページの閲覧履歴を読み込みました。";
-"Imported %lld pages of visit history from %@." = "%2$@ から %1$lld ページの閲覧履歴をインポートしました。";
+"Imported %lld pages of visit history from %@." = "%2$@ から %1$lld ページの閲覧履歴を読み込みました。";
 "%@ had no new visit history." = "%@ に新しい閲覧履歴はありませんでした。";
 "The browser's visit history could not be read. Try again in a moment." = "ブラウザの閲覧履歴を読み取れませんでした。しばらくしてからもう一度お試しください。";
 "App Store Connect refused the key." = "App Store Connect がキーを拒否しました。";
@@ -4448,7 +4448,7 @@
 "new password, save password" = "新しいパスワード, パスワードを保存";
 "2FA, OTP, verification code, authenticator" = "2FA, OTP, 確認コード, 認証アプリ";
 "QR code, phone, pairing link" = "QR コード, スマートフォン, ペアリングリンク";
-"another computer, connection link, paired Macs" = "別のコンピュータ, 接続リンク, ペアリング済みの Mac";
+"another computer, connection link, paired computers" = "別のコンピュータ, 接続リンク, ペアリング済みのコンピュータ";
 "remove device, device permissions" = "デバイスを削除, デバイス権限";
 "sign in, log in, another account" = "サインイン, ログイン, 別のアカウント";
 "CLI version, update now, use newest version" = "CLI バージョン, 今すぐアップデート, 最新バージョンを使用";
@@ -4486,6 +4486,7 @@
 "Client ID" = "クライアント ID";
 "Connect a service on %@." = "%@ でサービスを接続します。";
 "Connect local apps, Mac data, mail passwords, and App Store Connect keys on %@." = "%@ でローカルアプリ、Mac のデータ、メールのパスワード、App Store Connect キーを接続します。";
+"Connect local apps, that computer's own data, mail passwords, and App Store Connect keys on %@." = "%@ でローカルアプリ、そのコンピュータのデータ、メールのパスワード、App Store Connect キーを接続します。";
 "Connect services on %@ and sign in with this computer's browser." = "%@ でサービスを接続し、このコンピュータのブラウザでサインインします。";
 "Connector name" = "コネクタ名";
 "Could not complete sign-in in this computer's browser. Try connecting again." = "このコンピュータのブラウザでサインインを完了できませんでした。もう一度接続をお試しください。";

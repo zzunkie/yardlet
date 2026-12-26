@@ -222,10 +222,8 @@ struct ConversationTimeline: View {
     }
 
     private func withProviderRetry(_ presentation: ConversationPresentation) -> ConversationPresentation {
-        guard let retry = actions.providerNotices?.retry, let last = presentation.turns.indices.last,
-              presentation.turns[last].status == .running else { return presentation }
         var retrying = presentation
-        retrying.turns[last].progress = .reconnecting(ProviderNoticeText.retry(retry))
+        retrying.showProviderRetry(actions.providerNotices?.retry)
         return retrying
     }
 

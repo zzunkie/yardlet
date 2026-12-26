@@ -77,7 +77,7 @@ final class SettingsPane {
         instructions = model.yardletInstructions.map { YardletInstructionsSettings(store: $0, evaluation: model.routingEvaluation) }
         let service = model.remoteControl
         remote = service.map { RemoteSettingsPane(service: $0) }
-        connect = ConnectToMacSection(directory: directory, log: log)
+        connect = ConnectToMacSection(directory: directory, service: service, log: log)
         yardletAccount = service.map { YardletAccountSettings(service: $0, directory: directory, log: log) }
         sections = Self.sections(model: model)
         section = SettingsSection.initial(UserDefaults.yardlet.string(forKey: Self.sectionKey), available: sections)
@@ -196,7 +196,7 @@ final class SettingsPane {
     func revealConnect() {
         show(.remote)
         try? view.updateLayout()
-        connect.focusLink()
+        connect.focus()
     }
 
     func connect(link: URL) {

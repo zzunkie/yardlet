@@ -4633,7 +4633,7 @@
 "new password, save password" = "new password, save password";
 "2FA, OTP, verification code, authenticator" = "2FA, OTP, verification code, authenticator";
 "QR code, phone, pairing link" = "QR code, phone, pairing link";
-"another computer, connection link, paired Macs" = "another computer, connection link, paired Macs";
+"another computer, connection link, paired computers" = "another computer, connection link, paired computers";
 "remove device, device permissions" = "remove device, device permissions";
 "sign in, log in, another account" = "sign in, log in, another account";
 "CLI version, update now, use newest version" = "CLI version, update now, use newest version";
@@ -4673,6 +4673,7 @@
 "Client ID" = "Client ID";
 "Connect a service on %@." = "Connect a service on %@.";
 "Connect local apps, Mac data, mail passwords, and App Store Connect keys on %@." = "Connect local apps, Mac data, mail passwords, and App Store Connect keys on %@.";
+"Connect local apps, that computer's own data, mail passwords, and App Store Connect keys on %@." = "Connect local apps, that computer's own data, mail passwords, and App Store Connect keys on %@.";
 "Connect services on %@ and sign in with this computer's browser." = "Connect services on %@ and sign in with this computer's browser.";
 "Connector name" = "Connector name";
 "Could not complete sign-in in this computer's browser. Try connecting again." = "Could not complete sign-in in this computer's browser. Try connecting again.";

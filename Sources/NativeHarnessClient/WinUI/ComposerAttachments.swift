@@ -9,7 +9,8 @@ final class ComposerAttachments {
     var windowHandle: () -> UInt64 = { 0 }
     var target: () -> (draft: any ComposerDraftEditing, policy: HarnessComposerInputPolicy)? = { nil }
     var offersFolders = true
-    var canStartCommand: () -> Bool? = { nil }
+    let commandSearch: ComposerCommandSearch
+    var hasDraft: () -> Bool = { false }
     var onStartCommand: () -> Void = {}
     var removeMention: (WorkspaceFileMatch) -> Void = { _ in }
     var removeComment: (BrowserComment.ID) -> Void = { _ in }
@@ -28,6 +29,7 @@ final class ComposerAttachments {
     private var shownComments: [BrowserComment] = []
     private var shownReviewComments: [DiffComment] = []
     private var menuCarriesImages: Bool?
+    private var searchesCommands = false
     private var listedConnectors: ComposerConnectorList?
 
     private static let thumbnailSide: Double = 48
@@ -35,6 +37,7 @@ final class ComposerAttachments {
 
     init(log: QAEventLog) {
         self.log = log
+        commandSearch = ComposerCommandSearch(log: log)
         plusButton = ComposerParts.iconButton(ComposerParts.Glyph.plus, name: L10n.string("Add files and more"),
                                               foreground: WindowsTheme.secondaryText, fill: nil, radius: 6)
         try? ToolTipService.setToolTip(plusButton, L10n.string("Add files and more"))
@@ -69,7 +72,7 @@ final class ComposerAttachments {
             })
         }
         let commandItem = ComposerParts.menuItem(L10n.string("Slash commands"), glyph: "\u{E756}", keys: "/") { [weak self] in
-            self?.onStartCommand()
+            self?.startCommand()
         }
         menu.items.append(commandItem)
         let connectorItem = MenuFlyoutSubItem()
@@ -80,13 +83,32 @@ final class ComposerAttachments {
         menu.items.append(connectorItem)
         menu.opening.addHandler { [weak self] _, _ in
             fileItem.isEnabled = self?.target() != nil
-            let canStart = self?.canStartCommand()
-            commandItem.visibility = canStart == nil ? .collapsed : .visible
-            commandItem.isEnabled = canStart == true
+            self?.searchesCommands = false
+            commandItem.visibility = self?.commandSearch.source() == nil ? .collapsed : .visible
             self?.fillConnectors(connectorItem)
             self?.readConnectorsAgain(connectorItem)
         }
+        menu.closed.addHandler { [weak self] _, _ in
+            Task { @MainActor in self?.searchCommands() }
+        }
         plusButton.flyout = menu
+    }
+
+    func leaveCommands() {
+        searchesCommands = false
+        commandSearch.close()
+    }
+
+    private func startCommand() {
+        guard hasDraft() else { return onStartCommand() }
+        searchesCommands = true
+        if plusButton.flyout?.isOpen != true { searchCommands() }
+    }
+
+    private func searchCommands() {
+        guard searchesCommands, plusButton.flyout?.isOpen != true else { return }
+        searchesCommands = false
+        commandSearch.open(over: plusButton)
     }
 
     private func readConnectorsAgain(_ item: MenuFlyoutSubItem) {

@@ -30,6 +30,19 @@ final class WindowsLimitCardTests: XCTestCase {
         XCTAssertEqual(waits, [.seconds(60), .seconds(60), .seconds(30)])
     }
 
+    func testAShownCardReadsTheLimitOnceAndAgainWhenItsActionsComeBack() {
+        let first = UUID(), second = UUID()
+        var check = LimitCardCheck()
+        XCTAssertFalse(check.isDue(card: nil, offersActions: true))
+        XCTAssertFalse(check.isDue(card: first, offersActions: false))
+        XCTAssertTrue(check.isDue(card: first, offersActions: true))
+        XCTAssertFalse(check.isDue(card: first, offersActions: true))
+        XCTAssertFalse(check.isDue(card: first, offersActions: false))
+        XCTAssertTrue(check.isDue(card: first, offersActions: true))
+        XCTAssertTrue(check.isDue(card: second, offersActions: true))
+        XCTAssertFalse(check.isDue(card: nil, offersActions: true))
+    }
+
     func testAConversationWithoutEntriesGoesByItsOwnCard() {
         let card = UUID()
         var presentation = ConversationPresentation(harness: .codex, turns: [])

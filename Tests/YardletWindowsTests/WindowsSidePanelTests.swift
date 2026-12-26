@@ -192,6 +192,19 @@ final class WindowsSidePanelTests: XCTestCase {
         XCTAssertEqual(SidePanelLauncherList.shown(tabs, query: " task 3 ").map(\.title), ["Task 3"])
     }
 
+    func testATaskBesideAnotherUsesItsPanelOnlyInTheSameFolder() {
+        func task(_ folder: String) -> SessionRecord {
+            SessionRecord(harness: .codex, workspaceURL: URL(filePath: folder, directoryHint: .isDirectory),
+                          runtimeExecutableURL: URL(filePath: "C:/codex.exe"), title: "")
+        }
+        let owner = task("C:/work/app")
+        XCTAssertTrue(TaskSurfacePane.sharesPanel(owner, with: owner))
+        XCTAssertTrue(TaskSurfacePane.sharesPanel(task("C:/work/app"), with: owner))
+        XCTAssertTrue(TaskSurfacePane.sharesPanel(task("c:/Work/App/"), with: owner))
+        XCTAssertFalse(TaskSurfacePane.sharesPanel(task("C:/work/other"), with: owner))
+        XCTAssertFalse(TaskSurfacePane.sharesPanel(owner, with: nil))
+    }
+
     @MainActor
     func testTheTabOfATaskThatIsGoneIsNotKeptOpen() {
         let task = SessionRecord(harness: .codex, workspaceURL: URL(filePath: "C:/work/app"),

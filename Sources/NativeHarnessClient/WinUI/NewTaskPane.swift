@@ -180,12 +180,14 @@ final class NewTaskPane {
         commandList.choose = { [weak self] command in
             guard let self else { return }
             self.log.write("command: \(QAEventLog.masked(command.name))")
-            self.write(ComposerCommands.inserting(command, in: self.card.field.text))
+            self.card.insert(command)
+            self.textChanged()
+            _ = try? self.card.field.focus(.programmatic)
         }
-        attachments.canStartCommand = { [weak self] in
-            guard let self, self.commandSource != nil else { return nil }
-            return !ComposerKeys.canSend(self.card.field.text)
-        }
+        attachments.hasDraft = { [weak self] in self.map { ComposerKeys.canSend($0.card.field.text) } ?? false }
+        attachments.commandSearch.source = { [weak self] in self?.commandSource }
+        attachments.commandSearch.prepare = { [weak self] in self?.readListedCommands(isOpening: true) }
+        attachments.commandSearch.choose = commandList.choose
         attachments.onStartCommand = { [weak self] in
             guard let self, !ComposerKeys.canSend(self.card.field.text) else { return }
             self.write("/")
@@ -279,6 +281,7 @@ final class NewTaskPane {
 
     func hide() {
         keepTyped()
+        attachments.leaveCommands()
         followGeneration += 1
         textReads += 1
         missedChange = false
@@ -828,8 +831,13 @@ final class NewTaskPane {
     private func showCommands() {
         let wasOpen = commandList.query != nil
         commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
-        guard commandList.query != nil, let place = commandPlace,
-              readCommands?.place != place || (!wasOpen && readCommands?.source.error != nil) else { return }
+        attachments.commandSearch.refresh()
+        if commandList.query != nil { readListedCommands(isOpening: !wasOpen) }
+    }
+
+    private func readListedCommands(isOpening: Bool) {
+        guard let place = commandPlace,
+              readCommands?.place != place || (isOpening && readCommands?.source.error != nil) else { return }
         log.write("commands: read")
         finishReading(ComposerCommandList.Source(commands: [], isLoading: true), at: place)
         Task {
@@ -847,6 +855,7 @@ final class NewTaskPane {
         guard source.isLoading || readCommands?.place == place else { return }
         readCommands = (place, source)
         commandList.show(card.field.text, source: commandSource, isFocused: card.field.focusState != .unfocused)
+        attachments.commandSearch.refresh()
     }
 
     private var mentionRoots: [URL] {

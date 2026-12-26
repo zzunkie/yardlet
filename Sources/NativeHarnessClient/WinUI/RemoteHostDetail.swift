@@ -199,6 +199,10 @@ final class RemoteHostDetail {
         return model.sidebar.sessions.first { $0.id == id }
     }
 
+    var openSession: SessionRecord? { showing == .task ? shownSession : nil }
+
+    var openPanel: TaskSidePanel? { openSession == nil ? nil : panel }
+
     func choose(_ selection: RemoteHostModel.Selection) {
         let leavesPlace = over != nil
         over = nil

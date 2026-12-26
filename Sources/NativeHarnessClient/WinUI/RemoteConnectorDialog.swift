@@ -207,7 +207,7 @@ extension RemoteConnectorDialog {
             page.child = ConnectorSetupParts.column(spacing: 10, [
                 search, services,
                 SettingsGroup.text(L10n.format(
-                    "Connect local apps, Mac data, mail passwords, and App Store Connect keys on %@.", model.name))
+                    "Connect local apps, that computer's own data, mail passwords, and App Store Connect keys on %@.", model.name))
             ])
             return
         }

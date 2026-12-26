@@ -216,7 +216,7 @@ final class RemoteHostWindow {
     private func installKeys(sidebar: TaskSidebar, splitter: SidebarSplitter, actions: TaskActions) {
         let keys = TaskKeys(source: .remote(model), sidebar: sidebar, splitter: splitter, actions: actions)
         keys.shown = { [weak self] in
-            guard let self, let session = self.detail?.shownSession else { return (.home, nil) }
+            guard let self, let session = self.detail?.openSession else { return (.home, nil) }
             return (.session(session.id), session)
         }
         keys.activate = { [weak self] in self?.show($0) }
@@ -232,10 +232,10 @@ final class RemoteHostWindow {
         keys.goForward = { [tabs] in tabs.goForward() }
         keys.openSettings = { [weak self] in self?.showSettings() }
         keys.openPalette = { [weak self] focused in self?.showPalette(actions: actions, splitter: splitter, from: focused) }
-        keys.panel = { [weak self] in self?.detail?.panel }
+        keys.panel = { [weak self] in self?.detail?.openPanel }
         keys.focusMessage = { [weak self] in self?.detail?.focus() }
         keys.toggleRail = { [weak self] in
-            if self?.detail?.shownSession != nil { self?.detail?.railFrame.toggle() }
+            if self?.detail?.openSession != nil { self?.detail?.railFrame.toggle() }
         }
         keys.isCovered = { [weak self] in self?.palette.isShown == true }
         keys.findOnPage = { [weak self] in self?.detail?.openFind() ?? false }
@@ -244,12 +244,12 @@ final class RemoteHostWindow {
     }
 
     private func showPalette(actions: TaskActions, splitter: SidebarSplitter, from focused: Control?) {
-        guard let sidebar else { return }
+        guard let sidebar, directory.host(model.id) != nil else { return }
         var commands = CommandPaletteCommands(source: .remote(model), actions: actions, splitter: splitter,
                                               sidebar: sidebar,
                                               showTask: { [weak self] id in self?.show(.task(id)) })
-        commands.shown = detail?.shownSession
-        commands.panel = detail?.panel
+        commands.shown = detail?.openSession
+        commands.panel = detail?.openPanel
         commands.rail = detail?.railFrame
         if model.newTask != nil { commands.newTask = { [weak self] in self?.startNewTask() } }
         if model.offersHostSettings { commands.showSettings = { [weak self] in self?.showSettings($0) } }
