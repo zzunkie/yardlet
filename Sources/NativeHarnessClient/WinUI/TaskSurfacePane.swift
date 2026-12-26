@@ -24,6 +24,14 @@ final class TaskSurfacePane {
             links.openSettings = openSettings
             links.schedules = ConversationScheduleDoors(center: model.scheduledTasks, open: openSchedule)
         }
+
+        @MainActor
+        func openChanges(of task: SessionRecord, in workspaces: TaskWorkspaceStore) {
+            openTask(task.id)
+            let workspace = workspaces.state(for: task.id)
+            workspace.setPanels(TaskSurfaceNavigationProjection.showing("diff", in: workspace.panels))
+            if workspace.sideDetail != nil { workspace.closePanelDetail() }
+        }
     }
 
     private let conversation: TaskConversationPane
@@ -357,14 +365,12 @@ final class TaskSurfacePane {
 
     private func openChanges(of task: SessionRecord) {
         guard !Self.sharesPanel(task, with: session) else { return openChanges() }
-        window.openTask(task.id)
-        let workspace = model.taskWorkspaces.state(for: task.id)
-        workspace.setPanels(TaskSurfaceNavigationProjection.showing("diff", in: workspace.panels))
-        if workspace.sideDetail != nil { workspace.closePanelDetail() }
+        window.openChanges(of: task, in: model.taskWorkspaces)
     }
 
     nonisolated static func sharesPanel(_ task: SessionRecord, with owner: SessionRecord?) -> Bool {
-        task.id == owner?.id || task.workspaceURL == owner?.workspaceURL
+        guard let owner else { return false }
+        return task.id == owner.id || Project.isSamePath(task.workspaceURL, owner.workspaceURL)
     }
 
     private func railAnswers(_ session: SessionRecord) -> RailAnswers {

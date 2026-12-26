@@ -200,6 +200,7 @@ final class WindowsSidePanelTests: XCTestCase {
         let owner = task("C:/work/app")
         XCTAssertTrue(TaskSurfacePane.sharesPanel(owner, with: owner))
         XCTAssertTrue(TaskSurfacePane.sharesPanel(task("C:/work/app"), with: owner))
+        XCTAssertTrue(TaskSurfacePane.sharesPanel(task("c:/Work/App/"), with: owner))
         XCTAssertFalse(TaskSurfacePane.sharesPanel(task("C:/work/other"), with: owner))
         XCTAssertFalse(TaskSurfacePane.sharesPanel(owner, with: nil))
     }
