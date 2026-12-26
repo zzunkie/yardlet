@@ -286,6 +286,36 @@ final class WindowsVaultTests: XCTestCase {
     }
 
     @MainActor
+    func testOpeningTheVaultIsTheAnswerToWhatThePersonAskedFor() async throws {
+        let keys = FakeKeys(), item = VaultItem(name: "Example", sites: ["example.com"], username: "dana")
+        try WindowsVaultSecretStore(directory: directory, keys: keys).save(VaultSecret(password: "swordfish"), for: item.id)
+        let closed = WindowsVaultSecretStore(directory: directory, keys: keys), reasons = Reasons()
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "yardlet-vault-\(UUID().uuidString)"))
+        var saved = item
+        saved.hasPassword = true
+        let center = VaultCenter(environment: VaultCenter.Environment(
+            secrets: closed, repository: InMemoryVaultRepository(items: [saved]), hmac: WindowsVault.hmac, isAllowedBuild: true,
+            confirm: { reason in
+                reasons.asked.append(reason)
+                return true
+            }, defaults: defaults, isClosed: { !closed.isOpen }))
+        keys.asked = []
+        keys.refuses = true
+        let refused = await center.passwordForCopy(of: item.id)
+        XCTAssertNil(refused)
+        XCTAssertTrue(center.isClosed)
+        keys.refuses = false
+        let first = await center.passwordForCopy(of: item.id)
+        XCTAssertEqual(first, "swordfish")
+        XCTAssertEqual(keys.asked, [false, false])
+        XCTAssertEqual(reasons.asked, [])
+        let second = await center.passwordForCopy(of: item.id)
+        XCTAssertEqual(second, "swordfish")
+        XCTAssertEqual(reasons.asked.count, 1)
+        XCTAssertEqual(keys.asked.count, 2)
+    }
+
+    @MainActor
     func testAPageWithATwoFactorSetupTellsThePersonBeforeWindowsHelloAsks() async throws {
         let keys = FakeKeys(), item = VaultItem(name: "Example", sites: ["example.com"], username: "dana")
         try WindowsVaultSecretStore(directory: directory, keys: keys).save(VaultSecret(password: "one"), for: item.id)
@@ -326,6 +356,11 @@ private actor Hello {
         asked += 1
         return isSetUp
     }
+}
+
+@MainActor
+private final class Reasons {
+    var asked: [String] = []
 }
 
 private final class FakeKeys: WindowsVaultKeySource, @unchecked Sendable {

@@ -1003,7 +1003,8 @@ final class VaultCenter: ObservableObject {
     }
 
     func confirmPerson(_ reason: String) async -> Bool {
-        await environment.confirm(reason)
+        guard isClosed else { return await environment.confirm(reason) }
+        return (try? await open()) != nil && !isClosed
     }
 
     var offersWallet: Bool { environment.isAllowedBuild && isWalletEnabled }

@@ -58,11 +58,33 @@ enum WindowsVault {
         }
     }
 
-    static func confirm(_ reason: String) async -> Bool {
+    private static let questions = WindowsHelloQueue(ask: ask)
+
+    static func confirm(_ reason: String) async -> Bool { await questions.confirm(reason) }
+
+    private static func ask(_ reason: String) async -> Bool {
         let words = "\(YardletProduct.name): \(reason)", window = WindowsHelloQuestion.asker
         return (try? await WindowsHelloKey.within(WindowsHelloKey.patience) {
             await WindowsHelloQuestion.isConfirmed(words, over: window)
         }.get()) ?? false
+    }
+}
+
+@MainActor
+final class WindowsHelloQueue {
+    private let ask: @MainActor (String) async -> Bool
+    private var last: Task<Bool, Never>?
+
+    init(ask: @escaping @MainActor (String) async -> Bool) { self.ask = ask }
+
+    func confirm(_ reason: String) async -> Bool {
+        let earlier = last, ask = ask
+        let question = Task { @MainActor in
+            _ = await earlier?.value
+            return Task.isCancelled ? false : await ask(reason)
+        }
+        last = question
+        return await withTaskCancellationHandler { await question.value } onCancel: { question.cancel() }
     }
 }
 

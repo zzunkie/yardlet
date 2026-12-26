@@ -141,12 +141,15 @@ only the person can bring back.
   projection doesn't have them). Earlier Windows takes no window for it, so there it may open behind Yardlet.
 - "Every time" and showing a saved password ask with Windows Hello's own question (`UserConsentVerifier`), which names the
   reason. It belongs to the Yardlet window in front, or else to the main window. Yardlet lets it come to the front only
-  while Yardlet is there itself. "While unlocked" ends when the PC locks or sleeps.
+  while Yardlet is there itself. "While unlocked" ends when the PC locks or sleeps. Two such questions come one after the
+  other. When the vault is still closed and the person shows, copies or exports something, opening it is the answer to
+  that too; an agent's "Every time" asks both, since only its own question names what will be filled.
 - Where Windows Hello isn't set up, the vault stays off and Settings says so. The Passwords page asks again when it is
   shown and when the person comes back to it.
 - Setting Windows Hello up again (a new PIN after a reset) makes a new key: the saved passwords can't be opened any more,
   and Settings says that they have to be deleted. An encrypted backup is the way back. Once no sign-in is left, the next
-  thing that is saved starts over with a new key.
+  thing that is saved starts over with a new key. Yardlet notices it at its next start: what is saved between the reset
+  and then goes with the rest.
 - The addresses and cards are one more sealed file, `wallet.sealed`, under the same key: "Delete all passwords…" leaves it
   (section 18.2), except when Windows Hello was set up again: then nothing can open it any more, and it goes too.
 - A copied password is left out of the clipboard's history and of its sync, and is cleared after 90 seconds. Agents' keys
