@@ -18,11 +18,21 @@ final class WindowsPiSignInTests: XCTestCase {
         for code in [0, 4] as [Int32] {
             let launch = try XCTUnwrap(WindowsInstallConsole.keepingFailures(
                 shell, arguments: ["-NoProfile", "-Command", "Write-Output 'no network'; exit \(code)"]))
-            let result = try run(launch, typing: "\n")
-            XCTAssertEqual(result.code, code, result.words)
-            XCTAssertTrue(result.words.hasPrefix("no network"), result.words)
-            let rest = result.words.dropFirst("no network".count).trimmingCharacters(in: .whitespacesAndNewlines)
-            XCTAssertEqual(rest.isEmpty, code == 0, result.words)
+            let (process, output, keys) = try start(launch)
+            var words = Data()
+            while !String(decoding: words, as: UTF8.self).contains("no network") {
+                let more = output.fileHandleForReading.availableData
+                guard !more.isEmpty else { break }
+                words.append(more)
+            }
+            XCTAssertTrue(String(decoding: words, as: UTF8.self).hasPrefix("no network"))
+            let end = Date(timeIntervalSinceNow: code == 0 ? 60 : 3)
+            while process.isRunning, Date() < end { Thread.sleep(forTimeInterval: 0.05) }
+            XCTAssertEqual(process.isRunning, code != 0)
+            if code != 0 { try keys.fileHandleForWriting.write(contentsOf: Data("\n".utf8)) }
+            try keys.fileHandleForWriting.close()
+            process.waitUntilExit()
+            XCTAssertEqual(process.terminationStatus, code)
         }
     }
 
@@ -34,6 +44,15 @@ final class WindowsPiSignInTests: XCTestCase {
     }
 
     private func run(_ launch: (executable: URL, arguments: [String]), typing input: String) throws -> (code: Int32, words: String) {
+        let (process, output, keys) = try start(launch)
+        keys.fileHandleForWriting.write(Data(input.utf8))
+        try keys.fileHandleForWriting.close()
+        let words = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        process.waitUntilExit()
+        return (process.terminationStatus, words)
+    }
+
+    private func start(_ launch: (executable: URL, arguments: [String])) throws -> (Process, output: Pipe, keys: Pipe) {
         let process = Process(), output = Pipe(), keys = Pipe()
         process.executableURL = launch.executable
         process.arguments = launch.arguments
@@ -41,11 +60,7 @@ final class WindowsPiSignInTests: XCTestCase {
         process.standardError = output
         process.standardInput = keys
         try process.run()
-        keys.fileHandleForWriting.write(Data(input.utf8))
-        try keys.fileHandleForWriting.close()
-        let words = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-        process.waitUntilExit()
-        return (process.terminationStatus, words)
+        return (process, output, keys)
     }
 
     func testATypedCommandWaitsForTheWordsItAnswers() async throws {
