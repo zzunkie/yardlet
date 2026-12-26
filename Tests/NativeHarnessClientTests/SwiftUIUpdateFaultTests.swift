@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import Synchronization
 import XCTest
 @testable import NativeHarnessClient
 
@@ -93,18 +94,55 @@ final class SwiftUIUpdateFaultTests: XCTestCase {
         runFrames()
         let start = Date()
         width.first = 340
-        runFrames(until: { nesting.menuLayout == list(SettlingWidth.settled(from: 340)) })
+        runFrames(until: { nesting.layout == list(SettlingWidth.settled(from: 340)) })
         XCTAssertEqual(nesting.layout, list(SettlingWidth.settled(from: 340)))
-        XCTAssertEqual(nesting.menuLayout, nesting.layout)
+        runFrames()
         XCTAssertEqual(try SwiftUIUpdateFaults.messages(since: start), [])
 
-        let shown = nesting.menuLayout
+        let changes = Mutex(0)
+        withObservationTracking { _ = nesting.layout } onChange: { changes.withLock { $0 += 1 } }
         nesting.list(list(1))
         nesting.list(list(2))
-        XCTAssertEqual(nesting.layout, list(2), "a drop reads the list at once")
-        XCTAssertEqual(nesting.menuLayout, shown, "the menus do not change while a view updates")
-        runFrames(until: { nesting.menuLayout != shown })
-        XCTAssertEqual(nesting.menuLayout, list(2))
+        XCTAssertEqual(nesting.layout, list(2), "a drop and a menu read the list at once")
+        XCTAssertEqual(changes.withLock { $0 }, 0, "nothing a view observes changes while a view updates")
+        runFrames(until: { changes.withLock { $0 } > 0 })
+        XCTAssertEqual(changes.withLock { $0 }, 1)
+    }
+
+    func testARowsMenuOffersTheTasksListedWhenItOpens() async throws {
+        let folder = URL(filePath: "/tmp/update-faults-nesting", directoryHint: .isDirectory)
+        func task(_ title: String) -> SessionRecord {
+            SessionRecord(harness: .codex, workspaceURL: folder, runtimeExecutableURL: URL(filePath: "/usr/bin/true"),
+                          title: title)
+        }
+        let row = task("Row"), one = task("One"), two = task("Two")
+        let nesting = SidebarNesting()
+        func view(_ tasks: [SessionRecord]) -> some View {
+            let groups = [WorkspaceGroup(workspaceURL: folder, sessions: tasks)]
+            let layout = SidebarProjection.layout(visibleGroups: groups, allGroups: groups, splits: [], isFiltering: false)
+            return Button("Row") {}.frame(width: 200, height: 30).contentShape(Rectangle())
+                .contextMenu { SidebarNestMenuItems(taskID: row.id, nesting: nesting) }
+                .background(SidebarNestingFeed(nesting: nesting, layout: layout, nest: { _, _ in }))
+        }
+        let host = WindowlessRender.Host(view([row, one]), size: NSSize(width: 200, height: 30), alpha: 0)
+        defer { host.close() }
+        putBehindEverything(host)
+        func offered() throws -> [String] {
+            let items = try host.contextMenu(forAccessibilityLabel: "Row").items
+            return items.first { $0.title == L10n.string("Move under task") }?.submenu?.items.map(\.title).sorted() ?? []
+        }
+        let start = Date()
+        host.settle()
+        XCTAssertEqual(try offered(), ["One"], "a menu that opens before the main queue runs")
+        host.hosting.rootView = view([row, one, two])
+        host.settle()
+        try await Task.sleep(for: .milliseconds(50))
+        host.settle()
+        XCTAssertEqual(try offered(), ["One", "Two"], "a menu that was open before")
+        host.hosting.rootView = view([row, two])
+        host.settle()
+        XCTAssertEqual(try offered(), ["Two"], "the list changed and the main queue has not run")
+        XCTAssertEqual(try SwiftUIUpdateFaults.messages(since: start), [])
     }
 
     func testOnlyThePointedSidebarRowIsMeasured() throws {
