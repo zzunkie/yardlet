@@ -74,6 +74,14 @@ final class WindowsWebSocketTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(cancelled), 4)
     }
 
+    func testAPeerThatOnlyPingsIsLetGoAtTheUnsentLimit() {
+        let channel = RemoteWinsockChannel(socket: INVALID_SOCKET, host: "192.0.2.1", path: .local, poke: {})
+        channel.queue(Data(count: RemoteProtocol.maxUnsentBytes))
+        XCTAssertFalse(channel.isClosing)
+        channel.queue(Data([0]))
+        XCTAssertTrue(channel.isClosing)
+    }
+
     func testAMessageInFragmentsAroundAPingIsOneMessage() async throws {
         let server = try LoopbackWebSocketServer { event, reply in
             guard case .binary = event else { return }

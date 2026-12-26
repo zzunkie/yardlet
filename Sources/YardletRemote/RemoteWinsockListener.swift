@@ -431,7 +431,9 @@ final class RemoteWinsockChannel: RemoteFrameChannel, @unchecked Sendable {
 
     func queue(_ bytes: Data) {
         lock.withLock {
-            if ending == nil { append(bytes) }
+            guard ending == nil else { return }
+            guard unsent + bytes.count <= RemoteProtocol.maxUnsentBytes else { return ending = .now }
+            append(bytes)
         }
     }
 
