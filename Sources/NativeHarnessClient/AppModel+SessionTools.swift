@@ -734,17 +734,19 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         }
         let requested = Self.integer(arguments["timeout_seconds"]).map { Duration.seconds(max(0, $0)) }
             ?? SessionToolPolicy.waitDefault
-        let runs = ids.compactMap { sessionTools.run($0) }
+        var activeWaitedRuns = ids.compactMap { sessionTools.run($0) }
         var activeWaitedTaskIDs = caller.externalClient == nil && caller.id == caller.hostTaskID
             ? Set(ids.filter { sessionTools.run($0) == nil }) : []
-        for run in runs { run.waitingCalls += 1 }
+        for run in activeWaitedRuns { run.waitingCalls += 1 }
         for id in activeWaitedTaskIDs { sessionTools.beginWaiting(callerTaskID: caller.hostTaskID, for: id) }
         defer {
-            for run in runs { run.waitingCalls -= 1 }
+            for run in activeWaitedRuns { run.waitingCalls -= 1 }
             for id in activeWaitedTaskIDs { sessionTools.endWaiting(callerTaskID: caller.hostTaskID, for: id) }
         }
         _ = await waitForAny(ids, timeout: min(requested, caller.remaining))
         let states = ids.map { sessionToolOutcome(of: $0) }
+        for run in activeWaitedRuns { run.waitingCalls -= 1 }
+        activeWaitedRuns.removeAll()
         for (id, state) in zip(ids, states) where !state.ended && activeWaitedTaskIDs.remove(id) != nil {
             sessionTools.endWaiting(callerTaskID: caller.hostTaskID, for: id)
         }

@@ -1630,7 +1630,14 @@ final class AppModel {
         guard let item = followUps.item(itemID, in: sessionID) else { return }
         do {
             try await target.delivery.steer(item, into: target.turn, priority: priority)
-            guard !holds, store.sessions.contains(where: { $0.id == sessionID }) else { return }
+            guard store.sessions.contains(where: { $0.id == sessionID }) else { return }
+            if !item.isNotFromPerson {
+                if sessionTools.pendingTurnReport(for: sessionID)?.awaitsNewTurn != true {
+                    sessionTools.clearPendingTurnReport(for: sessionID)
+                }
+                sessionTools.activePersonTurnSessionIDs.insert(sessionID)
+            }
+            guard !holds else { return }
             followUps.remove(itemID, from: sessionID)
         } catch is HarnessFollowUpNotNow {
             guard store.sessions.contains(where: { $0.id == sessionID }) else { return }
