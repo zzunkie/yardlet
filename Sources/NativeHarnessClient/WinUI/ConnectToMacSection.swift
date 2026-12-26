@@ -129,7 +129,11 @@ final class ConnectToMacSection {
 
     private func followHosts() {
         let hosts = withObservationTracking {
-            directory.hosts
+            directory.hosts.map { saved in
+                var host = saved
+                if let name = directory.liveModel(saved.id)?.name { host.name = name }
+                return host
+            }
         } onChange: { [weak self] in
             Task { @MainActor in self?.followHosts() }
         }

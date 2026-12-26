@@ -60,7 +60,7 @@ final class RemoteHostDetail {
         var openLink: @MainActor (URL, String) -> Void = { _, _ in }
     }
 
-    private enum Showing: Equatable { case task, newTask, placeholder, unpaired, place(Place), refused(Place) }
+    private enum Showing: Equatable { case task, newTask, placeholder, unpaired, place(Place), refused(Place, host: String) }
 
     enum Place: Equatable {
         case mail
@@ -83,6 +83,7 @@ final class RemoteHostDetail {
     struct Shown {
         var selection: RemoteHostModel.Selection
         var session: SessionRecord?
+        var hostName: String
         var connection: DesktopHostConnectionState
         var place: Place?
     }
@@ -423,7 +424,7 @@ final class RemoteHostDetail {
             let taskID = selectedTaskID.flatMap { model.conversations[$0] == nil ? nil : $0 }
             return (taskID, selection == .newTask, directory.host(model.id) != nil, taskID == nil ? waitingLine : "",
                     model.hasSnapshot && model.newTask != nil, model.commandError,
-                    Shown(selection: selection, session: place == nil ? shownSession : nil,
+                    Shown(selection: selection, session: place == nil ? shownSession : nil, hostName: model.name,
                           connection: DesktopHostConnectionState(model.connection), place: place),
                     !model.needsMailCalendarPermission, model.offersTerminals)
         } onChange: { [weak self] in
@@ -450,7 +451,7 @@ final class RemoteHostDetail {
         if let place = shown.place {
             pane.show(nil)
             showPanels(of: nil)
-            show(place, allowed: isAllowed || !place.needsMailAndCalendar)
+            show(place, allowed: isAllowed || !place.needsMailAndCalendar, host: shown.hostName)
             return
         }
         over = nil
@@ -513,15 +514,15 @@ final class RemoteHostDetail {
         }
     }
 
-    private func show(_ place: Place, allowed: Bool) {
-        let next: Showing = allowed ? .place(place) : .refused(place)
+    private func show(_ place: Place, allowed: Bool, host: String) {
+        let next: Showing = allowed ? .place(place) : .refused(place, host: host)
         guard showing != next else { return }
         leave()
         showing = next
         guard allowed else {
             refusal.child = MailParts.placeholder(
                 glyph: "\u{E72E}", title: place.title,
-                detail: RemoteHostModel.message(for: RemoteError(.notAllowed, reason: .mailCalendar), host: model.name))
+                detail: RemoteHostModel.message(for: RemoteError(.notAllowed, reason: .mailCalendar), host: host))
             body.child = refusal
             return
         }

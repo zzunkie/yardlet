@@ -129,6 +129,10 @@ final class ActivityButton {
         }
         sidebar.onActivityChange = { [weak self] in self?.draw() }
         follow()
+        WindowsShortcutPreferences.follow { [weak self] in
+            self?.showHint()
+            return self != nil
+        }
     }
 
     private func withholdHint() {

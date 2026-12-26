@@ -55,6 +55,7 @@ final class ConversationTimeline {
     var startsTurns = true
     var offersRetry = true
     private var drawnOffers = [true, true]
+    private var drawnSkips: Set<String> = []
     var showHarnessSettings: (@MainActor () -> Void)?
     var links = ConversationLinks() { didSet { if links.doors != oldValue.doors { actionsChanged = true } } }
     private var placedLinks: ConversationLinks {
@@ -594,6 +595,8 @@ final class ConversationTimeline {
         let offers = [startsTurns, offersRetry]
         let latestChanged = limitChanged || offers != drawnOffers
         drawnOffers = offers
+        let skips = CodexQuestionSkips.shared.itemIDs, skipped = skips == drawnSkips ? [] : skips.subtracting(drawnSkips)
+        drawnSkips = skips
         if !followsEnd { hold.take() }
         let line = hold.line
         let focus = ids == order ? nil : MovedFocus(focused)
@@ -614,7 +617,8 @@ final class ConversationTimeline {
             if let element = drawn[turn.id] {
                 let latestRedraws = latestChanged && turn.id == presentation.turns.last?.id
                 let isSame = turn.isUnchanged(from: element.turn) || turn == element.turn
-                if redrawsAll || latestRedraws || undocked.contains(turn.id) || element.part != part || !isSame {
+                let losesQuestion = !skipped.isEmpty && turn.actions.questionsToAnswer.contains { skipped.contains($0.itemID) }
+                if redrawsAll || latestRedraws || losesQuestion || undocked.contains(turn.id) || element.part != part || !isSame {
                     element.update(turn, part: part, context: context)
                 }
                 next[turn.id] = element

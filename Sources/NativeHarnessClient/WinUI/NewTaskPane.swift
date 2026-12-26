@@ -113,6 +113,7 @@ final class NewTaskPane {
         var failure: String?
         var notice: String?
         var limit: PlanLimit?
+        var offersAccount: Bool
         var hasRuntime: Bool
         var send: ComposerSendKeys.Choice
         var folders: Folders?
@@ -394,8 +395,17 @@ final class NewTaskPane {
         refreshSettings()
     }
 
+    private func leaveUnavailableProject() {
+        let folder = draft.workspaceURL
+        draft.dropUnavailableProject(visible: visibleProjects)
+        guard draft.workspaceURL != folder else { return }
+        log.write("new task place: its project is gone")
+        refreshSettings()
+    }
+
     private func drawFollowed() {
         takeInstalledHarnesses()
+        leaveUnavailableProject()
         followGeneration += 1
         let current = followGeneration
         let (recent, heading, controls, carried, (reading, sessions, day)) = withObservationTracking {
@@ -484,6 +494,8 @@ final class NewTaskPane {
         let connections = model.connections
         let choices = harness.map { connections.choices(for: [$0]) } ?? []
         let project = draft.startsChat ? nil : selectedProject
+        let limit = draft.planLimit(in: connections)
+        let other = harness.flatMap { harness in limit.flatMap { connections.alternative(to: $0, for: harness) } }
         return Controls(harnesses: harnesses, harness: harness, options: optionsNow(),
                         accounts: choices.map { "\($0.title) \($0.canSelect)" },
                         account: harness.flatMap { connections.selection[$0] },
@@ -493,7 +505,7 @@ final class NewTaskPane {
                         } ?? false,
                         canStart: harness.map { connections.canStartNewTask(on: $0) } ?? true,
                         isCreating: draft.isCreating, failure: draft.creationFailed ? draft.creationError ?? "" : nil,
-                        notice: draft.notice, limit: draft.planLimit(in: connections), hasRuntime: runtimeURL != nil,
+                        notice: draft.notice, limit: limit, offersAccount: other != nil, hasRuntime: runtimeURL != nil,
                         send: ComposerSendKeys.shared.choice, folders: folders(of: project),
                         worktree: worktreeChoice(in: project), accountLine: automaticAccountLine)
     }

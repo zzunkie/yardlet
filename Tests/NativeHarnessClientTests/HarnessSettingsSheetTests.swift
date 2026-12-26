@@ -273,6 +273,23 @@ final class HarnessSettingsSheetTests: XCTestCase {
         await model.shutdown()
     }
 
+    func testAnOpenSheetKnowsTheTaskAsItIsNow() async throws {
+        let session = SessionRecord(
+            harness: .codex, workspaceURL: URL(filePath: "/fixture/harness-settings-renamed"),
+            runtimeExecutableURL: URL(filePath: "/fixture/codex"), title: "Before"
+        )
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: testDefaultsSuite("NativeHarnessClientTests")))
+        let model = AppModel(
+            store: SessionStore(sessions: [session], repository: InMemorySessionRepository(sessions: [session])),
+            runtimeSelections: RuntimeSelectionStore(defaults: defaults),
+            registry: HarnessRegistry { _, _ in FakeHarnessAdapter(kind: .codex) },
+            restoresIndexOnLaunch: false
+        )
+        try await model.store.renameSession(id: session.id, title: "After")
+        XCTAssertEqual(model.current(session).title, "After")
+        await model.shutdown()
+    }
+
     func testProviderSheetActionsReachTheAppModelAndFailClosed() async throws {
         let session = SessionRecord(
             harness: .cursorAgent, workspaceURL: URL(filePath: "/fixture/harness-settings-provider"),

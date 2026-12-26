@@ -432,8 +432,12 @@ struct RailCards {
 
     private func outputs(_ outputs: [SessionRailContent.Output]) -> UIElement {
         limited(outputs, to: 5) { output in
-            let date = output.writtenAt.map {
-                Self.words(RelativeTime.ago($0, relativeTo: Date(), named: true), color: WindowsTheme.tertiaryText)
+            let date = output.writtenAt.map { writtenAt in
+                let label = Self.words("", color: WindowsTheme.tertiaryText)
+                let update = { label.text = RelativeTime.ago(writtenAt, relativeTo: Date(), named: true) }
+                update()
+                ticks.add(eachSecond: false, update)
+                return label
             }
             let openFile = actions.openFile, reveal = actions.reveal
             let path = actions.isOnHost ? RemoteFileReference.location(output.url)?.relativePath ?? "" : output.url.nativePath

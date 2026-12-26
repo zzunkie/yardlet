@@ -43,6 +43,7 @@ final class WindowChrome {
     private var isPlacing = false
     private var isClosed = false
     private var brand: Grid?
+    private let name = TextBlock()
     private var buttons: SidebarTitleButtons?
     private var place = SidebarTitlePlace()
     private var layerPlace: LayerPlace?
@@ -137,7 +138,8 @@ final class WindowChrome {
         keys?.titleButtons = buttons.interactive
         keys?.install(on: root)
         root.children.append(content)
-        let (bar, brand) = Self.titleBar(title, subtitle: subtitle)
+        name.text = title
+        let (bar, brand) = Self.titleBar(name, subtitle: subtitle)
         self.brand = brand
         root.children.append(bar)
         self.buttons = buttons
@@ -159,6 +161,12 @@ final class WindowChrome {
         WindowsTheme.follow(scaled.view)
         followTheme(of: root)
         QAEventLog.shared.write("window chrome: mica, title bar \(title)")
+    }
+
+    func rename(_ title: String) {
+        guard !isClosed, let window, window.title != title else { return }
+        window.title = title
+        name.text = title
     }
 
     func returnTitleBar() {
@@ -265,7 +273,7 @@ final class WindowChrome {
     }
 
     static let layerStroke = ThemeColor(light: .ink(0.06), dark: .ink(0.10))
-    private static func titleBar(_ title: String, subtitle: TextBlock?) -> (bar: Grid, brand: Grid) {
+    private static func titleBar(_ text: TextBlock, subtitle: TextBlock?) -> (bar: Grid, brand: Grid) {
         let bar = Grid()
         bar.height = titleBarHeight
         bar.verticalAlignment = .top
@@ -282,8 +290,6 @@ final class WindowChrome {
             icon.verticalAlignment = .center
             row.children.append(icon)
         }
-        let text = TextBlock()
-        text.text = title
         text.fontSize = 12
         text.foreground = WindowsTheme.text.brush
         text.textWrapping = .noWrap

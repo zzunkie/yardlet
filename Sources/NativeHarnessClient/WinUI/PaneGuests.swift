@@ -110,9 +110,9 @@ final class RemotePaneGuest: PaneGuest {
     private func updated(_ shown: RemoteHostDetail.Shown) {
         guard let frame else { return }
         frame.header.show(shown.session, actions: actions(),
-                          host: TaskHeader.Host(name: detail.model.name, connection: shown.connection),
+                          host: TaskHeader.Host(name: shown.hostName, connection: shown.connection),
                           panel: detail.panel, rail: detail.railFrame, find: detail.findDoor)
-        waiting.text = shown.place?.title ?? detail.model.name
+        waiting.text = shown.place?.title ?? shown.hostName
         frame.showHeading(shown.session == nil ? waiting : nil)
     }
 }

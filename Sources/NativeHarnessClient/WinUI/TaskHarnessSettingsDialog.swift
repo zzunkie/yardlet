@@ -21,10 +21,12 @@ final class TaskHarnessSettingsDialog {
     private let page = StackPanel()
     private let question = Border()
     private let messages = StackPanel()
+    private let place = SettingsGroup.text("")
     private var section: HarnessSettingsSection
     private var content = HarnessSettingsSheetContent()
     private var drawn: Page?
     private var drawnSections: Sections?
+    private var drawnMessages: [String] = []
     private var selectors: [String: (button: Button, title: TextBlock)] = [:]
     private var switches: [HarnessSwitchRow] = []
     private var isOpen = true
@@ -108,7 +110,6 @@ final class TaskHarnessSettingsDialog {
         words.spacing = 2
         words.verticalAlignment = .center
         words.children.append(SettingsGroup.text(task.harness.displayName, isTitle: true))
-        let place = SettingsGroup.text("\(task.title) · \(task.workspaceURL.lastPathComponent)")
         place.textWrapping = .noWrap
         place.textTrimming = .characterEllipsis
         words.children.append(place)
@@ -128,13 +129,17 @@ final class TaskHarnessSettingsDialog {
     private func follow() {
         guard isOpen else { return }
         generation += 1
-        let current = generation
-        content = withObservationTracking { model.harnessSettings(for: task) } onChange: { [weak self] in
+        let reading = generation
+        let current: SessionRecord
+        (content, current) = withObservationTracking {
+            (model.harnessSettings(for: task), model.current(task))
+        } onChange: { [weak self] in
             Task { @MainActor in
-                guard let self, self.generation == current else { return }
+                guard let self, self.generation == reading else { return }
                 self.follow()
             }
         }
+        place.text = "\(current.title) · \(current.workspaceURL.lastPathComponent)"
         draw()
     }
 
@@ -351,6 +356,9 @@ final class TaskHarnessSettingsDialog {
     }
 
     private func drawMessages() {
+        let shown = content.errors + [content.actionMessage ?? ""]
+        guard shown != drawnMessages else { return }
+        drawnMessages = shown
         messages.children.clear()
         for error in content.errors {
             messages.children.append(Self.note(error, glyph: ConversationStyle.Glyph.warning, isWarning: true))

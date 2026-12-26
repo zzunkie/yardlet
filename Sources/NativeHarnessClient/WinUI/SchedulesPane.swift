@@ -128,7 +128,7 @@ final class SchedulesPane {
         }
         let signature = "\(schedules)|\(state.starting)|\(state.now.timeIntervalSince1970)|\(state.jobs.map(\.id))"
             + "|\(selection?.uuidString ?? "")|\(expanded.map { "\($0)" }.sorted())|\(state.marks)"
-            + "|\(state.note ?? "")|\(state.problem ?? "")|\(state.canEdit)"
+            + "|\(state.note ?? "")|\(state.problem ?? "")|\(state.canEdit)|\(state.elsewhere ?? "")"
         guard signature != shown else { return }
         shown = signature
         create.visibility = canEdit ? .visible : .collapsed

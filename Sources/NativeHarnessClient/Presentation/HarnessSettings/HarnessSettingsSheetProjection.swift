@@ -335,15 +335,15 @@ struct HarnessSettingsActions {
 extension HarnessSettingsActions {
     init(model: AppModel, session: SessionRecord, dismiss: @escaping () -> Void) {
         self.init(
-            loadCodex: { await model.loadCodexCapabilities(for: session) },
-            loadProvider: { await model.loadProviderCapabilities(for: session) },
-            selectCodexMode: { await model.selectCodexMode($0, for: session) },
-            setProviderOption: { await model.setProviderOption($0, value: $1, for: session) },
-            performProviderAction: { await model.performProviderAction($0, for: session) },
-            fork: { _ = await model.branch(session) },
-            reviewCodexWorkingTree: { await model.reviewCodexWorkingTree(session) },
-            loadSwitches: { await model.loadHarnessSwitches(for: session) },
-            setSwitch: { await model.setHarnessSwitch($0, enabled: $1, for: session) },
+            loadCodex: { await model.loadCodexCapabilities(for: model.current(session)) },
+            loadProvider: { await model.loadProviderCapabilities(for: model.current(session)) },
+            selectCodexMode: { await model.selectCodexMode($0, for: model.current(session)) },
+            setProviderOption: { await model.setProviderOption($0, value: $1, for: model.current(session)) },
+            performProviderAction: { await model.performProviderAction($0, for: model.current(session)) },
+            fork: { _ = await model.branch(model.current(session)) },
+            reviewCodexWorkingTree: { await model.reviewCodexWorkingTree(model.current(session)) },
+            loadSwitches: { await model.loadHarnessSwitches(for: model.current(session)) },
+            setSwitch: { await model.setHarnessSwitch($0, enabled: $1, for: model.current(session)) },
             dismiss: dismiss
         )
     }
@@ -356,8 +356,12 @@ extension AppModel {
             codex: codexCapabilitiesBySessionID[session.id] ?? .empty,
             provider: providerCapabilitiesBySessionID[session.id] ?? .empty,
             switches: harnessSwitchesBySessionID[session.id] ?? HarnessSwitchState(),
-            canBranch: canBranch(session)
+            canBranch: canBranch(current(session))
         )
+    }
+
+    func current(_ session: SessionRecord) -> SessionRecord {
+        store.sessions.first { $0.id == session.id } ?? session
     }
 
     func hasLoadedHarnessSettings(for session: SessionRecord) -> Bool {

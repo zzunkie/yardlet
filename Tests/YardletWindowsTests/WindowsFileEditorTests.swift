@@ -275,4 +275,39 @@ final class WindowsFileEditorTests: XCTestCase {
         XCTAssertTrue(state.isDirty)
         XCTAssertEqual(try Data(contentsOf: file), Data("theirs\r\n".utf8))
     }
+
+    @MainActor
+    func testALineAskedForInTheOpenFileIsANewPlaceInTheSameDocument() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "yardlet-line-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appending(path: "notes.txt")
+        try Data("one\ntwo\nthree\n".utf8).write(to: file)
+        let state = WorkspaceFilesState()
+        state.open(file, in: folder)
+        for _ in 0..<1_500 where state.isLoading { try await Task.sleep(for: .milliseconds(20)) }
+        let document = try XCTUnwrap(state.document), first = state.navigationID
+        state.didNavigate(first)
+        state.open(WorkspaceFileLocation(relativePath: document.path, line: 3), in: folder)
+        XCTAssertFalse(state.isLoading)
+        XCTAssertEqual(state.document?.id, document.id)
+        XCTAssertNotEqual(state.navigationID, first)
+        XCTAssertEqual(state.requestedLocation?.line, 3)
+    }
+
+    @MainActor
+    func testANewTaskLeavesAHiddenProjectAndKeepsItsWords() {
+        let shown = Project(name: "Shown", primaryRoot: URL(filePath: "C:/Shown"))
+        let hidden = Project(name: "Hidden", primaryRoot: URL(filePath: "C:/Hidden"), isHidden: true)
+        let draft = NewTaskDraft()
+        draft.choose(hidden)
+        draft.text = "Typed"
+        draft.dropUnavailableProject(visible: [shown])
+        XCTAssertEqual(draft.projectID, shown.id)
+        XCTAssertEqual(draft.text, "Typed")
+        draft.dropUnavailableProject(visible: [])
+        XCTAssertNil(draft.workspaceURL)
+        XCTAssertNil(draft.projectID)
+        XCTAssertEqual(draft.text, "Typed")
+    }
 }

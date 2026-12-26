@@ -61,6 +61,9 @@ final class ColorThemeEditor {
         view.actualThemeChanged.addHandler { [weak self] _, _ in
             Task { @MainActor in self?.draw() }
         }
+        WindowsTheme.followColors(self) { [weak self] in
+            Task { @MainActor in self?.draw() }
+        }
         follow()
     }
 

@@ -803,7 +803,7 @@ final class MainWindow {
         homeWorkspace.show()
         header?.showHome(homeWorkspace.sidePanel)
         setBody(homeWorkspace.view)
-        if directory.hosts.isEmpty { stopPicker() } else { followPicker(chosen: .local) }
+        followPicker(chosen: .local)
         shown = .newTask
         sidebar?.choose(.home)
         newTask.show()
@@ -1283,9 +1283,9 @@ final class MainWindow {
     }
 
     private func remoteUpdated(_ hostID: String, _ shown: RemoteHostDetail.Shown) {
-        guard shownHost == hostID, let hostModel = hostDetails[hostID]?.model else { return }
+        guard shownHost == hostID, hostDetails[hostID] != nil else { return }
         header?.show(shown.session, actions: hostTaskActions(hostID),
-                     host: TaskHeader.Host(name: hostModel.name, connection: shown.connection),
+                     host: TaskHeader.Host(name: shown.hostName, connection: shown.connection),
                      panel: hostDetails[hostID]?.panel, rail: hostDetails[hostID]?.railFrame,
                      find: hostDetails[hostID]?.findDoor)
         if shown.selection == .newTask {

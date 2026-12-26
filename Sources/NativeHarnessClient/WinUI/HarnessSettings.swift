@@ -32,6 +32,7 @@ final class HarnessSettings {
     private var opened: HarnessKind?
     private var withTasks: Set<HarnessKind> = []
     private var versions: [URL: HarnessRuntimeVersionNote] = [:]
+    private var readRuntime: URL?
     private var isRefreshing = false
     private var isShown = false
     private var generation = 0
@@ -129,6 +130,7 @@ final class HarnessSettings {
         isShown = false
         generation += 1
         opened = nil
+        readRuntime = nil
         drawn = nil
         detail.close()
     }
@@ -156,6 +158,7 @@ final class HarnessSettings {
                 self.follow()
             }
         }
+        readVersion()
         guard state != drawn else { return }
         drawn = state
         draw(state)
@@ -269,7 +272,6 @@ final class HarnessSettings {
         log.write("settings harness: \(harness?.rawValue ?? "list")")
         follow()
         scrollToTop()
-        if let harness { readVersion(harness) }
     }
 
     private func scrollToTop() {
@@ -278,14 +280,15 @@ final class HarnessSettings {
         _ = try? (place as? ScrollViewer)?.changeView(nil, 0, nil, true)
     }
 
-    private func readVersion(_ harness: HarnessKind) {
-        guard host == nil, let runtime = runtimeSelections.knownURL(for: harness), versions[runtime] == nil,
-              let compatibility = HarnessRuntimeVersionNote.compatibility(for: harness) else { return }
+    private func readVersion() {
+        let runtime = host == nil ? opened.flatMap { runtimeSelections.knownURL(for: $0) } : nil
+        guard runtime != readRuntime else { return }
+        readRuntime = runtime
+        guard let runtime, let compatibility = opened.flatMap(HarnessRuntimeVersionNote.compatibility) else { return }
         Task {
             let note = await Task.detached(priority: .utility) {
                 HarnessRuntimeVersionNote.read(executableURL: runtime, compatibility: compatibility)
             }.value
-            guard let note else { return }
             versions[runtime] = note
             follow()
         }
@@ -480,7 +483,6 @@ final class HarnessSettings {
                                                                  title: L10n.string("Select runtime")) else { return }
             runtimeSelections.select(url, for: harness)
             log.write("settings harness runtime chosen: \(harness.rawValue)")
-            readVersion(harness)
             await connections.check(defaultsOf: [harness], savedOf: [harness], policy: .restart,
                                     runtimeSelections: runtimeSelections)
         }
