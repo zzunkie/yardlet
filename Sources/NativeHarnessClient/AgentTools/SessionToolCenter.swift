@@ -359,6 +359,7 @@ final class SessionToolCenter {
 
     @ObservationIgnored private(set) var archivingSelf: Set<UUID> = []
     @ObservationIgnored var reportedToParent: Set<UUID> = []
+    @ObservationIgnored var activePersonTurnSessionIDs: Set<UUID> = []
     @ObservationIgnored private(set) var pendingTurnReports: [UUID: PendingTurnReport] = [:]
     @ObservationIgnored private(set) var deliveredTurnIDs: [UUID: String] = [:]
     @ObservationIgnored private var turnEndWatchers: [UUID: (token: UUID, task: Task<Void, Never>)] = [:]

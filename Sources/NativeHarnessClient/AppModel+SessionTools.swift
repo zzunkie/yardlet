@@ -679,7 +679,7 @@ extension AppModel: SessionToolHandling, AgentToolApprovalHandling {
         if let limit = planLimit(for: target) { return .undelivered(limit.message) }
         let previousError = errorBySessionID[target.id]
         let steers = FollowUpPolicy(harness: target.harness)?.steers == true
-        if !isRunning { activePersonTurnSessionIDs.remove(target.id) }
+        if !isRunning { sessionTools.activePersonTurnSessionIDs.remove(target.id) }
         if target.harness == .codex {
             await submitCodex(CodexComposerDraft(inputs: [.text(text)]), action: isRunning ? .steer : .automatic,
                               to: target)
