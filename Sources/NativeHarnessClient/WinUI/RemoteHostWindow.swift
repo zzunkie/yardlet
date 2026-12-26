@@ -49,9 +49,11 @@ final class RemoteHostWindow {
 
     func open() {
         placement.restore()
+        if let appWindow = window.appWindow {
+            appWindow.closing.addHandler { [weak self] _, _ in self?.prepareToClose() }
+        }
         window.closed.addHandler { [weak self] _, _ in
             guard let self else { return }
-            placement.save()
             drafts.save()
             detail?.leaveMail()
             detail?.forget()
@@ -198,7 +200,13 @@ final class RemoteHostWindow {
     }
 
     func close() {
+        prepareToClose()
         try? window.close()
+    }
+
+    private func prepareToClose() {
+        placement.save()
+        chrome?.returnTitleBar()
     }
 
     var windowHandle: UInt64 { window.appWindow?.id.value ?? 0 }

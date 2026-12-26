@@ -1524,7 +1524,10 @@ final class MainWindow {
 
     func hide() { try? window.appWindow?.hide() }
 
-    func close() { try? window.close() }
+    func close() {
+        chrome?.returnTitleBar()
+        try? window.close()
+    }
 
     private func closed() {
         if !isEnded { windows.saveBeforeQuit() }

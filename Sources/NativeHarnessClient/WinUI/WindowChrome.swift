@@ -160,6 +160,15 @@ final class WindowChrome {
         QAEventLog.shared.write("window chrome: mica, title bar \(title)")
     }
 
+    func returnTitleBar() {
+        guard !isClosed, let window, let appWindow = window.appWindow else { return }
+        isClosed = true
+        try? appWindow.hide()
+        try? window.setTitleBar(nil)
+        window.extendsContentIntoTitleBar = false
+        try? appWindow.titleBar.resetToDefault()
+    }
+
     private func follow(zoom: Double) {
         self.zoom = zoom
         guard !isClosed else { return }
@@ -176,7 +185,7 @@ final class WindowChrome {
     }
 
     private func drawButtons(dark: Bool) {
-        guard let window else { return }
+        guard !isClosed, let window else { return }
         window.appWindow.titleBar.preferredTheme = dark ? .dark : .light
     }
 
