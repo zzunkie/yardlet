@@ -7,6 +7,7 @@ final class TranscriptSnapshotWriter {
     }
 
     private let repository: Repository
+    let conversationArchive: ConversationArchiveCoordinator
     private let queue = DispatchQueue(label: "Yardlet.TranscriptSnapshots", qos: .utility)
     private let delay: Duration
     private let retryDelay: Duration
@@ -40,8 +41,16 @@ final class TranscriptSnapshotWriter {
         }
     }
 
-    init(repository: any TranscriptRepository, delay: Duration = .seconds(1), retryDelay: Duration = .seconds(5)) {
+    init(
+        repository: any TranscriptRepository,
+        conversationArchiveStore: (any ConversationArchiveStore)? = nil,
+        delay: Duration = .seconds(1),
+        retryDelay: Duration = .seconds(5)
+    ) {
         self.repository = Repository(base: repository)
+        self.conversationArchive = ConversationArchiveCoordinator(
+            store: conversationArchiveStore ?? SQLiteConversationArchiveStore(inMemory: true)
+        )
         self.delay = delay
         self.retryDelay = retryDelay
     }
@@ -135,6 +144,7 @@ final class TranscriptSnapshotWriter {
     func flush() {
         for id in Array(pending.keys) { writePending(for: id) }
         queue.sync {}
+        conversationArchive.flush()
     }
 
     func flushed() async {
@@ -143,6 +153,7 @@ final class TranscriptSnapshotWriter {
         await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
             queue.async { done.resume() }
         }
+        await conversationArchive.flushed()
     }
 
     private func writePending(for sessionID: UUID) {

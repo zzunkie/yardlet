@@ -64,6 +64,9 @@ extension AppModel {
                 fileTaskIndex: FileTaskIndex(repository: FileTouchRepository(
                     directoryURL: storageRootURL.appending(path: "file-activity"))),
                 transcriptRepository: transcriptRepository,
+                conversationArchiveStore: SQLiteConversationArchiveStore(
+                    databaseURL: storageRootURL.appending(path: "conversation-archive.sqlite3")
+                ),
                 composerDraftRepository: composerDraftRepository,
                 taskWorkspaceRepository: UserDefaultsTaskWorkspaceRepository(defaults: defaults),
                 taskSuggestionRepository: UserDefaultsTaskSuggestionRepository(defaults: defaults),
