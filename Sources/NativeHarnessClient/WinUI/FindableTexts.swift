@@ -26,6 +26,7 @@ final class FindableTexts {
     private var entries: [ConversationFindSegmentKey: Entry] = [:]
     private var selected: [ConversationFindSegmentKey: NSRange] = [:]
     private var marked: Set<ConversationFindSegmentKey> = []
+    private var marks = FoundMarks()
     private var query: String?
     private var active: ConversationFindLocation?
     var menu: MessageTextMenu?
@@ -46,6 +47,7 @@ final class FindableTexts {
         for key in entries.keys where key.block.map({ $0 >= index }) == true {
             entries[key] = nil
             marked.remove(key)
+            marks.forget(key)
         }
     }
 
@@ -71,13 +73,14 @@ final class FindableTexts {
 
     func mark(_ query: String?, active: ConversationFindLocation?) {
         guard query != self.query || active != self.active else { return }
-        let changed = query == self.query ? [self.active?.key, active?.key].compactMap { $0 } : Array(entries.keys)
+        let isSameQuery = query == self.query
+        let last = self.active?.key, changed = isSameQuery ? Set([last, active?.key].compactMap { $0 }) : Set(entries.keys)
         self.query = query
         self.active = active
-        for key in Set(changed) {
-            entries[key]?.here?(Self.isHere(key, query: query, active: active))
-            draw(key)
-        }
+        for key in changed { entries[key]?.here?(Self.isHere(key, query: query, active: active)) }
+        guard isSameQuery else { return redraw() }
+        if let last, last != active?.key { draw(last) }
+        if let active { draw(active.key) }
     }
 
     static func isHere(_ key: ConversationFindSegmentKey, query: String?, active: ConversationFindLocation?) -> Bool {
@@ -85,7 +88,9 @@ final class FindableTexts {
     }
 
     func redraw() {
-        for key in entries.keys { draw(key) }
+        marks = FoundMarks()
+        guard query?.isEmpty == false else { return entries.keys.forEach(draw) }
+        for (key, _) in entries.keys.map({ ($0, $0.order) }).sorted(by: { $0.1.lexicographicallyPrecedes($1.1) }) { draw(key) }
     }
 
     func place(of location: ConversationFindLocation) -> (block: TextBlock, fraction: Double)? {
@@ -121,13 +126,13 @@ final class FindableTexts {
 
     private func markFound(_ key: ConversationFindSegmentKey, in entry: Entry) {
         guard let query, !query.isEmpty else { return }
-        var others = ConversationFindEngine.occurrences(of: query, in: entry.shown())
-        guard !others.isEmpty else { return }
-        marked.insert(key)
-        if active?.key == key, let occurrence = active?.occurrence, others.indices.contains(occurrence) {
-            Self.highlight([others.remove(at: occurrence)], in: entry.block, background: Self.activeMatch.brush)
+        let found = marks.take(key, active: active?.key == key ? active?.occurrence : nil) {
+            ConversationFindEngine.occurrences(of: query, in: entry.shown(), limit: $0)
         }
-        Self.highlight(others, in: entry.block, background: Self.match.brush)
+        guard found.active != nil || !found.others.isEmpty else { return }
+        marked.insert(key)
+        if let active = found.active { Self.highlight([active], in: entry.block, background: Self.activeMatch.brush) }
+        Self.highlight(found.others, in: entry.block, background: Self.match.brush)
     }
 
     private static func highlight(_ ranges: [NSRange], in block: TextBlock, background: SolidColorBrush?,
