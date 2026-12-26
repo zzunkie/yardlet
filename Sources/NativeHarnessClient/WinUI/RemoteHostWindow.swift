@@ -135,6 +135,7 @@ final class RemoteHostWindow {
             log.write("remote window: \(isSeen ? "seen" : "not seen")")
             activity.note(isSeen: isSeen)
         }
+        WindowsHeldTitleBar.follow(handle)
         QABackground.open(window)
         placement.finishOpening()
 

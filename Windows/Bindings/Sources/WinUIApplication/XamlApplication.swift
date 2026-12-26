@@ -18,8 +18,13 @@ open class XamlApplication: Application, IXamlMetadataProvider {
     @MainActor public static var keyDown: (@MainActor (MSG) -> Bool)?
     @MainActor public static var turned: (@MainActor (_ busy: Bool) -> Void)?
 
+    @MainActor private static var isRunningMainQueue = false
+
     @MainActor
     public static func runMainQueue() {
+        guard !isRunningMainQueue else { return }
+        isRunningMainQueue = true
+        defer { isRunningMainQueue = false }
         _dispatch_main_queue_callback_4CF(nil)
     }
 
@@ -120,7 +125,7 @@ open class XamlApplication: Application, IXamlMetadataProvider {
                     DispatchMessageW(&message)
                 }
                 guard let mainQueue, GetTickCount64() - mainQueueRan >= longestMessageRun else { continue }
-                if WaitForSingleObject(mainQueue, 0) == 0 { _dispatch_main_queue_callback_4CF(nil) }
+                if WaitForSingleObject(mainQueue, 0) == 0 { runMainQueue() }
                 mainQueueRan = GetTickCount64()
             }
             let next = RunLoop.main.limitDate(forMode: .default)
@@ -130,7 +135,7 @@ open class XamlApplication: Application, IXamlMetadataProvider {
                                                     DWORD(MWMO_INPUTAVAILABLE))
             turned?(true)
             if mainQueue != nil, woken == 0 {
-                _dispatch_main_queue_callback_4CF(nil)
+                runMainQueue()
             }
         }
     }

@@ -88,6 +88,7 @@ final class BrowserWindow {
             Task { @MainActor in withExtendedLifetime(self) {} }
         }
         WindowPlacement.place(window, size: Self.size, minimum: Self.minimumSize, over: request.source)
+        WindowsHeldTitleBar.follow(handle)
         QABackground.open(window)
         panel.start()
         followTabs()
