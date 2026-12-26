@@ -15,6 +15,7 @@ final class TaskActions {
     var onMovedToProject: (Project) -> Void = { _ in }
     var onNewNestedTask: (SessionRecord) -> Void = { _ in }
     var onBackToConversation: (UUID) -> Void = { _ in }
+    var onOpenRemoteTask: @MainActor (String) -> Void = { _ in }
     var manageAccounts: (@MainActor (HarnessKind) -> Void)?
     var openInNewTab: (@MainActor (UUID) -> Void)?
     var openSplitInNewTab: (@MainActor (UUID) -> Void)?
@@ -203,7 +204,7 @@ final class TaskActions {
                 let folder = session.workspaceURL
                 menu.items.append(Self.item(L10n.string("Show in File Explorer")) { WindowsFileExplorer.reveal(folder) })
             }
-            menu.items.append(Self.item(L10n.string("Back to conversation")) { [weak self] in self?.returnToConversation(id) })
+            menu.items.append(Self.item(L10n.string("Back to conversation")) { [weak self] in self?.onBackToConversation(id) })
             if let title = self.source.resumeTitle(of: session) {
                 menu.items.append(MenuFlyoutSeparator())
                 menu.items.append(Self.item(title) { [weak self] in self?.resume(id) })
@@ -299,13 +300,6 @@ final class TaskActions {
         }
     }
 
-    private func returnToConversation(_ id: UUID) {
-        switch source {
-        case .local: onBackToConversation(id)
-        case let .remote(model): model.select(.task(id.uuidString))
-        }
-    }
-
     func stop(_ id: UUID) {
         guard let session = session(id), session.status == .running || session.status == .waitingForApproval else { return }
         log.write("stop: \(QAEventLog.masked(session.title))")
@@ -333,7 +327,10 @@ final class TaskActions {
                 guard let original = await model.openOriginalClaudeConversation(from: session) else { return }
                 show(original.id, startedFrom: id, in: model)
             }
-        case let .remote(model): Task { await model.openOriginalConversation(of: session) }
+        case let .remote(model):
+            Task {
+                if let original = await model.originalConversation(of: session) { onOpenRemoteTask(original) }
+            }
         }
     }
 
@@ -559,7 +556,8 @@ final class TaskActions {
         }
     }
 
-    func projectMenu(for group: @escaping @MainActor () -> WorkspaceGroup?, newTask: @escaping @MainActor () -> Void) -> MenuFlyout {
+    func projectMenu(for group: @escaping @MainActor () -> WorkspaceGroup?,
+                     newTask: @escaping @MainActor () -> (@MainActor () -> Void)?) -> MenuFlyout {
         menu { [weak self] menu in
             guard let self, let group = group() else { return }
             let isPinned = group.project?.isPinned ?? false
@@ -572,7 +570,9 @@ final class TaskActions {
             let edit = Self.item(L10n.string("Edit project")) { [weak self] in self?.edit(group) }
             edit.isEnabled = group.project != nil && ownsProjects
             menu.items.append(edit)
-            menu.items.append(Self.item(L10n.string("New task in project"), action: newTask))
+            if let newTask = newTask() {
+                menu.items.append(Self.item(L10n.string("New task in project"), action: newTask))
+            }
             menu.items.append(MenuFlyoutSeparator())
             let folder = group.workspaceURL
             let reveal = Self.item(L10n.string("Show in File Explorer")) { WindowsFileExplorer.reveal(folder) }

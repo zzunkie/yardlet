@@ -544,14 +544,14 @@ final class NewTaskPane {
             guard let reply, splits.activeSplit?.pane(hosting: id) == nil else { return perform(.openTask(id)) }
             if replyTaskID == id { reply.focus() } else { showReply(id) }
         case let .chooseProject(id):
-            if replyTaskID != nil { showReply(nil) }
+            closeReply()
             guard let project = visibleProjects.first(where: { $0.id == id }) else { return }
             draft.choose(project)
             log.write("new task place: \(QAEventLog.masked(project.name))")
             refreshSettings()
             _ = try? card.field.focus(.programmatic)
         case .chooseChat:
-            if replyTaskID != nil { showReply(nil) }
+            closeReply()
             draft.chooseChat()
             log.write("new task place: chat")
             refreshSettings()
@@ -592,6 +592,10 @@ final class NewTaskPane {
         placeReply(id)
         if id == nil { _ = try? card.field.focus(.programmatic) } else { reply?.focus() }
         redrawLists()
+    }
+
+    func closeReply() {
+        if replyTaskID != nil { showReply(nil) }
     }
 
     private func placeReply(_ id: SessionRecord.ID?) {

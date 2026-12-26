@@ -516,6 +516,11 @@ final class TaskSidePanel {
         closeTabs([TaskPanelDetail.surfaceID])
     }
 
+    func returnToConversation() {
+        if terminal?.isShown == true { terminal?.toggle() }
+        closeAll()
+    }
+
     private func endDetail() {
         if layout?.sideDetail != nil { layout?.closePanelDetail() }
     }

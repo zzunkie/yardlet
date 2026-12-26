@@ -297,6 +297,7 @@ final class AnswerPictures {
             let url: URL? = switch Self.shown(picture.source, links: links) {
             case let .image(url): url
             case let .web(url): links.webImages?.loaded(url)
+            case let .file(link): links.hostPictures?.loaded(link)
             default: nil
             }
             guard let url, !AnswerPictureReading.hasFailed(url, in: links.workspace) else { return nil }

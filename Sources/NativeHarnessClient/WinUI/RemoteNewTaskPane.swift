@@ -13,6 +13,7 @@ final class RemoteNewTaskPane {
     var onOpenSchedule: ((UUID) -> Void)?
     var onOpenEvent: ((CalendarEvent) -> Void)?
     var onManageAccounts: ((HarnessKind) -> Void)?
+    var onOpenUsage: @MainActor () -> Void = {}
     private let model: RemoteHostModel
     private let drafts: RemoteComposerDrafts
     private let log: QAEventLog
@@ -323,7 +324,8 @@ final class RemoteNewTaskPane {
         let projects = form.projects
         let title = Title(kind: form.heroKind, isChat: form.isChat, projectID: form.projectID,
                           projects: projects.map { "\($0.id) \($0.kind) \($0.name)" })
-        let activity = model.newTaskHomeActivity()
+        var activity = model.newTaskHomeActivity()
+        activity.onOpenUsage = { [weak self] in self?.onOpenUsage() }
         let listed = home.read(activity, hasProjects: projects.contains { $0.kind != .chats },
                                place: .init(projectID: form.isChat ? nil : form.projectID.flatMap(UUID.init(uuidString:)),
                                             startsChat: form.isChat), replyTaskID: nil)

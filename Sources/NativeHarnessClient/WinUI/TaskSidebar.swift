@@ -742,6 +742,7 @@ final class TaskSidebar {
         localHeader.isFirst = pinnedItems.isEmpty
         local.followsHeader = drawing.showsHosts
         local.followsPinned = !pinnedItems.isEmpty
+        local.offersNewTask = drawing.showsHome
         local.draw(drawing.local, filtering: isSearching)
         drawHosts(drawing, isSearching: isSearching)
 
@@ -1331,8 +1332,11 @@ final class SidebarTaskBody {
         }
         section.onNewTask = newTask
         if let actions {
-            section.header.contextFlyout = actions.projectMenu(for: group, newTask: newTask)
-            section.options.flyout = actions.projectMenu(for: group, newTask: newTask)
+            let offered: @MainActor () -> (@MainActor () -> Void)? = { [weak self] in
+                self?.offersNewTask == true ? newTask : nil
+            }
+            section.header.contextFlyout = actions.projectMenu(for: group, newTask: offered)
+            section.options.flyout = actions.projectMenu(for: group, newTask: offered)
         } else {
             section.options.visibility = .collapsed
         }

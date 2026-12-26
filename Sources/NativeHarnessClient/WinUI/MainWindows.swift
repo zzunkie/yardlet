@@ -27,6 +27,7 @@ final class MainWindows {
     private var linkNotices: LinkRequestNotices?
     private var isFollowing = false
     private var hasSavedForQuit = false
+    var shownArchiveRequest = 0
     var onRestored: @MainActor () -> Void = {}
     var onOpen: @MainActor (MainWindow) -> Void = { _ in }
     var onChange: @MainActor () -> Void = {}

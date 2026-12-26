@@ -25,6 +25,8 @@ struct ConversationSpeech {
         if now.isRunning {
             if before?.isRunning != true { told = nil }
             hasRun = true
+        } else if now.failure == nil, now.notice == nil {
+            told = nil
         }
         var words: [String] = []
         if let before {
