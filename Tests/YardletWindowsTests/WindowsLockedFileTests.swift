@@ -217,6 +217,66 @@ final class WindowsLockedFileTests: XCTestCase {
         XCTAssertEqual(preferences.string(forKey: "theme"), "dark")
     }
 
+    private func settings(_ values: [String: Any], in names: [String]) throws -> [URL] {
+        let data = try PropertyListSerialization.data(fromPropertyList: values, format: .xml, options: 0)
+        return try names.map {
+            let file = folder.appending(path: "\($0).plist")
+            try data.write(to: file)
+            return file
+        }
+    }
+
+    private func openedSettings() throws -> WindowsPreferences {
+        let earlier = try XCTUnwrap(UserDefaults(suiteName: folder.appending(path: "earlier").nativePath))
+        return try XCTUnwrap(WindowsPreferences.open(in: folder, movingFrom: earlier) as? WindowsPreferences)
+    }
+
+    private func saved(_ file: URL) throws -> NSDictionary? {
+        try PropertyListSerialization.propertyList(from: Data(contentsOf: file), format: nil) as? NSDictionary
+    }
+
+    func testHeldSettingsAreTakenFromTheirCopyAndKeepEveryValue() throws {
+        let files = try settings(["theme": "dark", "size": 240, "zoom": 1.25],
+                                 in: [WindowsPreferences.fileName, WindowsPreferences.copyName])
+        let holder = try hold(files[0])
+        let preferences = try openedSettings()
+        XCTAssertEqual(preferences.string(forKey: "theme"), "dark")
+        XCTAssertEqual(preferences.integer(forKey: "size"), 240)
+        preferences.set("light", forKey: "theme")
+        preferences.removeObject(forKey: "size")
+        XCTAssertFalse(preferences.writeNow())
+        XCTAssertNil(preferences.object(forKey: "size"))
+        CloseHandle(holder.handle)
+        XCTAssertTrue(preferences.writeNow())
+        XCTAssertNil(preferences.object(forKey: "size"))
+        for file in files { XCTAssertEqual(try saved(file), ["theme": "light", "zoom": 1.25]) }
+    }
+
+    func testSettingsNobodyCanReadAreLeftAsTheyAre() throws {
+        let files = try settings(["theme": "dark"], in: [WindowsPreferences.fileName, WindowsPreferences.copyName])
+        let holders = try files.map { try hold($0) }
+        let preferences = try openedSettings()
+        preferences.set("light", forKey: "theme")
+        for holder in holders { CloseHandle(holder.handle) }
+        XCTAssertFalse(preferences.writeNow())
+        XCTAssertFalse(preferences.synchronize())
+        for file in files { XCTAssertEqual(try saved(file), ["theme": "dark"]) }
+    }
+
+    func testSettingsStayKnownWhileTheirFileIsHeldLater() throws {
+        let files = try settings(["theme": "dark", "size": 240], in: [WindowsPreferences.fileName])
+        let preferences = try openedSettings()
+        for sharing in [Int32(0), FILE_SHARE_WRITE | FILE_SHARE_DELETE] {
+            let holder = try hold(files[0], sharing: sharing)
+            preferences.set(Int(sharing), forKey: "size")
+            XCTAssertFalse(preferences.writeNow())
+            XCTAssertEqual(preferences.string(forKey: "theme"), "dark")
+            CloseHandle(holder.handle)
+            XCTAssertTrue(preferences.writeNow())
+            XCTAssertEqual(try saved(files[0]), ["theme": "dark", "size": Int(sharing)])
+        }
+    }
+
     func testTheCopyOfTheSettingsStaysWhileTheyCannotBeRead() throws {
         let whole = try PropertyListSerialization.data(fromPropertyList: ["size": 1], format: .xml, options: 0)
         let file = folder.appending(path: "a.plist"), kept = folder.appending(path: "b.plist")

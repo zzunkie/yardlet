@@ -20,8 +20,12 @@ final class WindowsPreferences: UserDefaults {
     static let retryDelay: TimeInterval = 5
     private static let writes = DispatchQueue(label: "yardlet.preferences", qos: .utility)
     private let lock = NSLock()
+    private let saving = NSLock()
     private var willWrite = false
+    private var known: [String: Any] = [:]
+    private var removed: Set<String> = []
     private var copy: PreferencesCopy?
+    private var isUnread = false
 
     static func live() -> UserDefaults {
         (try? WindowsDataFolder.url()).flatMap { open(in: $0, movingFrom: .standard) } ?? .standard
@@ -33,36 +37,81 @@ final class WindowsPreferences: UserDefaults {
         let isNew = !StateFile.exists(plist)
         let copy = PreferencesCopy(file: plist,
                                    copy: folder.appending(path: copyName).appendingPathExtension("plist"))
-        copy.restore()
-        copy.keep()
+        let saved = try? copy.restore()
+        if saved != nil { copy.keep() }
         guard let preferences = WindowsPreferences(suiteName: file.nativePath) else { return nil }
         preferences.copy = copy
+        if let values = saved ?? copy.kept() {
+            preferences.known = values
+        } else {
+            preferences.isUnread = true
+            StateFile.reportUnreadable(plist)
+        }
         if isNew {
             for (key, value) in earlier.dictionaryRepresentation() { preferences.set(value, forKey: key) }
         }
         return preferences
     }
 
+    override func object(forKey defaultName: String) -> Any? {
+        let (kept, isRemoved) = lock.withLock { (known[defaultName], removed.contains(defaultName)) }
+        return isRemoved ? nil : super.object(forKey: defaultName) ?? kept
+    }
+
+    override func dictionaryRepresentation() -> [String: Any] {
+        let (known, removed) = lock.withLock { (known, removed) }
+        return known.merging(super.dictionaryRepresentation()) { _, current in current }.filter { !removed.contains($0.key) }
+    }
+
     override func set(_ value: Any?, forKey defaultName: String) {
         guard let value else { return removeObject(forKey: defaultName) }
         super.set(value, forKey: defaultName)
+        remember(defaultName)
         changed()
     }
 
     override func set(_ url: URL?, forKey defaultName: String) {
         guard let url else { return removeObject(forKey: defaultName) }
         super.set(url, forKey: defaultName)
+        remember(defaultName)
         changed()
     }
 
     override func removeObject(forKey defaultName: String) {
+        lock.withLock {
+            known[defaultName] = nil
+            removed.insert(defaultName)
+        }
         super.removeObject(forKey: defaultName)
-        if object(forKey: defaultName) != nil { _ = synchronize() }
+        if super.object(forKey: defaultName) != nil { _ = synchronize() }
         changed()
+    }
+
+    override func synchronize() -> Bool {
+        saving.withLock {
+            guard !isUnread, copy?.isReadable != false else { return false }
+            let isWritten = super.synchronize()
+            let left = lock.withLock { removed }.filter { super.object(forKey: $0) != nil }
+            guard !left.isEmpty else { return isWritten }
+            for name in left { super.removeObject(forKey: name) }
+            return super.synchronize()
+        }
+    }
+
+    private func remember(_ defaultName: String) {
+        let value = super.object(forKey: defaultName)
+        lock.withLock {
+            known[defaultName] = value
+            removed.remove(defaultName)
+        }
     }
 
     private func changed() {
         NotificationCenter.default.post(name: UserDefaults.didChangeNotification, object: self)
+        if isUnread {
+            if let copy { StateFile.report(copy.file, saved: false) }
+            return
+        }
         writeSoon()
     }
 
@@ -81,11 +130,13 @@ final class WindowsPreferences: UserDefaults {
 
     @discardableResult
     func writeNow() -> Bool {
+        guard !isUnread else { return false }
         let isWritten = (try? StateFile.patiently { () throws -> Void in
             let earlier = copy?.saved
             guard synchronize() || copy?.saved != earlier else { throw CocoaError(.fileWriteNoPermission) }
         }) != nil
-        copy?.keep()
+        if let copy { StateFile.report(copy.file, saved: isWritten) }
+        if isWritten { copy?.keep() }
         return isWritten
     }
 }
@@ -107,15 +158,30 @@ struct PreferencesCopy {
         try? StateFile.write(saved, to: copy)
     }
 
-    func restore() {
-        guard let saved = try? StateFile.data(file), !Self.isWhole(saved) else { return }
-        if !saved.isEmpty { KeptFile.keepAside(file) }
-        guard let kept = try? StateFile.data(copy), Self.isWhole(kept) else { return }
-        try? StateFile.write(kept, to: file)
+    var isReadable: Bool {
+        guard StateFile.exists(file) else { return true }
+        guard let saved = try? Data(contentsOf: file) else { return false }
+        return Self.isWhole(saved) || (try? restore()) != nil
     }
 
-    private static func isWhole(_ data: Data) -> Bool {
-        (try? PropertyListSerialization.propertyList(from: data, format: nil)) is [String: Any]
+    func kept() -> [String: Any]? {
+        (try? StateFile.data(copy)).flatMap(Self.values)
+    }
+
+    @discardableResult
+    func restore() throws -> [String: Any] {
+        guard let saved = try StateFile.data(file) else { return [:] }
+        if let values = Self.values(saved) { return values }
+        if !saved.isEmpty { KeptFile.keepAside(file) }
+        guard let kept = try StateFile.data(copy), let values = Self.values(kept) else { return [:] }
+        try StateFile.write(kept, to: file)
+        return values
+    }
+
+    private static func isWhole(_ data: Data) -> Bool { values(data) != nil }
+
+    private static func values(_ data: Data) -> [String: Any]? {
+        (try? PropertyListSerialization.propertyList(from: data, format: nil)) as? [String: Any]
     }
 }
 #endif
