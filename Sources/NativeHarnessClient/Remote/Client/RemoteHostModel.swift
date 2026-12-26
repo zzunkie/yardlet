@@ -69,6 +69,7 @@ final class RemoteHostModel: Identifiable {
     var archiveProjectNames: [UUID: String] = [:]
     var archiveCursor: String?
     var readingArchive = false
+    @ObservationIgnored var dirtyArchive = false
     var restoringArchived: Set<UUID> = []
     var showsArchive = false
     var renameTask: SessionRecord?
@@ -113,6 +114,7 @@ final class RemoteHostModel: Identifiable {
     @ObservationIgnored lazy var remoteAccountCenterModel: AccountCenterModel = AccountCenterModel(connections: remoteConnections)
     private(set) var offersHostCalendar = false
     var mailCalendarState: RemoteMailCalendarState?
+    @ObservationIgnored var mailCalendarReads = 0
     let calendar = CalendarCenter(defaults: nil)
     private(set) var offersHostMail = false
     let mailbox = MailboxCenter(defaults: nil)
@@ -235,6 +237,7 @@ final class RemoteHostModel: Identifiable {
         connection = .stopped
         files.savePanels()
         files.removeAll()
+        mailCalendarReads += 1
         mailCalendarState = nil
         calendar.setEnabled(false)
         mailbox.setEnabled(false)

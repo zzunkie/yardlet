@@ -1895,6 +1895,12 @@ struct MainWindow: View {
             onCreate: { submission in
                 var submission = submission
                 submission.takesDraftWorkspace = takesDraftWorkspace
+                let store = model.store, splits = model.splits
+                let selectedAtStart = store.selectedSessionID, shownAtStart = splits.selection, paneAtStart = splits.activeSplit?.focusedPane
+                submission.isStillShown = {
+                    store.selectedSessionID == selectedAtStart && splits.selection == shownAtStart
+                        && splits.activeSplit?.focusedPane == paneAtStart
+                }
                 return try await model.createTask(submission)
             },
             onReadCommands: { workspace, runtime, connection in

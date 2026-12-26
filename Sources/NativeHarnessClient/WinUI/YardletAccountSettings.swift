@@ -25,7 +25,8 @@ final class YardletAccountSettings {
     private let notes = StackPanel()
     private let macsPanel = StackPanel()
     private var macs: [RemoteAccountClient.Mac] = []
-    private var loadingMacs = false
+    private var isLoadingMacs = false
+    private var macLoads = 0
     private var macError: String?
     private var number: String?
     private var connectingRoom: String? {
@@ -112,6 +113,8 @@ final class YardletAccountSettings {
         if state.accountID != loadedAccountID {
             loadedAccountID = state.accountID
             attempt?.cancel()
+            macLoads += 1
+            isLoadingMacs = false
             macs = []
             macError = nil
             if state.accountID != nil, !isPart || view.isLoaded { Task { await loadMacs() } }
@@ -225,8 +228,10 @@ final class YardletAccountSettings {
     }
 
     private func loadMacs() async {
-        guard !loadingMacs, let account = service.account?.id else { return }
-        loadingMacs = true
+        guard let account = service.account?.id, !isLoadingMacs else { return }
+        macLoads += 1
+        let load = macLoads
+        isLoadingMacs = true
         macError = nil
         drawMacs()
         let found: [RemoteAccountClient.Mac]?
@@ -235,7 +240,8 @@ final class YardletAccountSettings {
         } catch {
             found = nil
         }
-        loadingMacs = false
+        guard load == macLoads else { return }
+        isLoadingMacs = false
         guard service.account?.id == account, loadedAccountID == account else {
             drawMacs()
             return
@@ -264,13 +270,13 @@ final class YardletAccountSettings {
         let refresh = ComposerParts.iconButton(ComposerParts.Glyph.retry, name: L10n.string("Refresh"), size: 13,
                                                foreground: WindowsTheme.text, fill: nil, radius: 6)
         refresh.click.addHandler { [weak self] _, _ in Task { await self?.loadMacs() } }
-        refresh.isEnabled = !loadingMacs && connectingRoom == nil
+        refresh.isEnabled = !isLoadingMacs && connectingRoom == nil
         try? Grid.setColumn(refresh, 1)
         header.children.append(refresh)
         macsPanel.children.append(header)
         let paired = Set(directory.hosts.map(\.hostKey))
         let available = macs.filter { !paired.contains($0.macKey) }
-        if loadingMacs {
+        if isLoadingMacs {
             let spinner = ConversationStyle.spinner(size: 16)
             spinner.horizontalAlignment = .left
             try? AutomationProperties.setName(spinner, L10n.string("Loading…"))

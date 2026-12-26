@@ -75,6 +75,7 @@ final class BrowserPanel {
     private var isStopped = false
     private var isCovered = false
     private var rootWatch: (root: XamlRoot, watch: EventCleanup)?
+    private var focusWatch: (content: UIElement, watch: EventCleanup)?
     private var isPageElsewhere = false
     private var errorMessage: String?
     private var errorAddress: String?
@@ -102,6 +103,7 @@ final class BrowserPanel {
     var isInFront: @MainActor () -> Bool = { true }
     private(set) var hasPageKeyboard = false
     private(set) var hasControlKeyboard = false
+    private var isKeyboardElsewhere = false
     private static var presentedChoosers: [BrowserTabID: Int] = [:]
     private static let chooserPause: Duration = .milliseconds(300)
     private var pageHere: BrowserTab? { isPageElsewhere ? nil : tab }
@@ -188,11 +190,19 @@ final class BrowserPanel {
             if let root { self?.setCovered(!root.isHostVisible) }
         }
         rootWatch = (root, watch)
+        guard let content = root.content else { return }
+        let focus = content.gotFocus.addHandler { [weak self] _, _ in
+            guard let self else { return }
+            self.isKeyboardElsewhere = !self.hasControlKeyboard
+        }
+        focusWatch = (content, focus)
     }
 
     private func leaveRoot() {
         rootWatch?.watch.dispose()
         rootWatch = nil
+        focusWatch?.watch.dispose()
+        focusWatch = nil
     }
 
     private func setCovered(_ covered: Bool) {
@@ -375,7 +385,10 @@ final class BrowserPanel {
             tab.notePersonInput()
         case .focus(let isFocused):
             hasPageKeyboard = isFocused
-            if isFocused { WebPageKeys.panel = self }
+            if isFocused {
+                WebPageKeys.panel = self
+                isKeyboardElsewhere = false
+            }
             client.setPanelKeyboard(isFocused, on: tab)
         }
     }
@@ -864,7 +877,11 @@ extension BrowserPanel {
         passwords?.showNotice = { [weak self] in self?.showNotice($0, for: $1) }
         passwords?.focusPage = { [weak self] in self?.focusPage() }
         wallet?.tell = { [weak self] in self?.showNotice($0) }
-        wallet?.focusPage = { [weak self] in self?.focusPage() }
+        wallet?.holdKeyboard = { [weak self] in self?.head.takeKeyboard() }
+        wallet?.focusPage = { [weak self] in
+            guard let self, !self.isKeyboardElsewhere else { return }
+            self.focusPage()
+        }
         if let wallet {
             passwords?.wallet = BrowserPanelWallet(said: { [weak wallet] fields, _ in _ = wallet?.take(fields) },
                                                    isOffered: { [weak wallet] in wallet?.isOfferingFill == true },

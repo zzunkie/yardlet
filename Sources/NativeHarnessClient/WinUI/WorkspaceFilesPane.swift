@@ -40,6 +40,7 @@ final class WorkspaceFilesPane {
     private var shown: (any FileTextView)?
     private var find: FileFind?
     private var preview: WinUI.Control?
+    private var previewsAsked = 0
     private var heldPage: HeldPage?
     private var kept: KeptEditor?
     private var fileHasKeyboard = false
@@ -427,7 +428,11 @@ final class WorkspaceFilesPane {
         guard let media = state.media else { return noPreview(words, of: path) }
         let name = PathRules.current.names(path).last ?? path
         let unavailable: @MainActor () -> UIElement = { [weak self] in self?.noPreview(words, of: path) ?? Border() }
-        let ready: @MainActor (WinUI.Control) -> Void = { [weak self] in self?.offerKeyboard(to: $0) }
+        previewsAsked += 1
+        let ready: @MainActor (WinUI.Control) -> Void = { [weak self, asked = previewsAsked] control in
+            guard let self, self.previewsAsked == asked, self.drawn?.place == .media(path) else { return }
+            self.offerKeyboard(to: control)
+        }
         return switch media.kind {
         case .image: FilePreviews.image(media.url, in: workspace, name: name, ready: ready, unavailable: unavailable)
         case .pdf: PDFPages.view(media.url, name: name, openPage: localFile(path) == nil ? nil : openPage, ready: ready,

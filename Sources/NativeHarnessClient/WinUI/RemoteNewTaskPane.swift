@@ -246,6 +246,7 @@ final class RemoteNewTaskPane {
         ticking = nil
         home.hide()
         form = nil
+        isReadingCommands = false
         accountPicker = nil
         autosave?.cancel()
         autosave = nil
@@ -536,8 +537,9 @@ final class RemoteNewTaskPane {
         showCommands()
         Task { [weak self] in
             await form.loadCommands()
-            self?.isReadingCommands = false
-            self?.showCommands()
+            guard let self, self.form === form else { return }
+            self.isReadingCommands = false
+            self.showCommands()
         }
     }
 

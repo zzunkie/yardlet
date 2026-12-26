@@ -637,7 +637,7 @@ final class TaskWorkspaceStore {
     func hasFolderBoundState(for id: UUID) -> Bool {
         let files: WorkspaceFilePreferences?
         if let state = states[id] {
-            if !state.terminals.isEmpty || state.sideChatSessionID != nil || state.files.isSaving { return true }
+            if !state.terminals.isEmpty || state.sideChatSessionID != nil || state.files.hasSaves { return true }
             files = state.files.preferences
         } else {
             files = repository.load(for: id)?.files
@@ -646,7 +646,7 @@ final class TaskWorkspaceStore {
     }
 
     func hasUnsavedFiles(for id: UUID) -> Bool {
-        if let state = states[id] { return state.files.isSaving || state.files.preferences.drafts?.isEmpty == false }
+        if let state = states[id] { return state.files.hasSaves || state.files.preferences.drafts?.isEmpty == false }
         return repository.load(for: id)?.files?.drafts?.isEmpty == false
     }
 

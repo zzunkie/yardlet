@@ -22,6 +22,7 @@ final class UsageResetButton {
     private var generation = 0
     private var isOpen = false
     private var hostReset: RemoteUsageReset?
+    private var hostReads = 0
     private var isPending = false
     private var hasFailed = false
 
@@ -72,8 +73,12 @@ final class UsageResetButton {
 
     private func loadFromHost() {
         guard case let .host(load, _) = source else { return }
+        hostReads += 1
+        let current = hostReads
         Task {
-            hostReset = await load()
+            let answer = await load()
+            guard current == hostReads else { return }
+            hostReset = answer
             hasFailed = false
             follow()
         }
@@ -180,6 +185,7 @@ final class UsageResetButton {
             Task { await context.store.useUsageReset(choice, runtimeSelections: context.runtimeSelections) }
         case let .host(_, use):
             guard let token = hostReset?.token, !isPending else { return }
+            hostReads += 1
             isPending = true
             hasFailed = false
             follow()

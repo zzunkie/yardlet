@@ -118,9 +118,11 @@ final class ConnectorRegistryList {
     private func load() {
         let registry = center.registry
         let query = query
-        Task {
+        search?.cancel()
+        search = Task {
             await registry.loadIfNeeded()
-            if !query.isEmpty { await registry.search(query) }
+            guard !Task.isCancelled, !query.isEmpty else { return }
+            await registry.search(query)
         }
     }
 

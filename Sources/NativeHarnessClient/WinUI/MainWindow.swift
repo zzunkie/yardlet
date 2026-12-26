@@ -111,7 +111,7 @@ final class MainWindow {
         window.closed.addHandler { [weak self] _, _ in self?.closed() }
 
         let newTask = NewTaskPane(model: model, splits: splits, log: log, signIn: signIn) { [weak self] in self?.windowHandle ?? 0 }
-        newTask.onStarted = { [weak self] in self?.showSelectedTask() }
+        newTask.onStarted = { [weak self] in self?.showStartedTask($0) }
         newTask.onOpenTask = { [weak self] id in self?.show(.task(id)) }
         newTask.onOpenSchedule = { [weak self] id in self?.showSchedule(id) }
         newTask.onOpenEvent = { [weak self] event in self?.showEvent(event) }
@@ -1488,6 +1488,11 @@ final class MainWindow {
     }
 
     private(set) lazy var windowHandle: UInt64 = window.appWindow.id.value
+
+    private func showStartedTask(_ id: SessionRecord.ID) {
+        guard shown == .task || shown == .newTask, splits.focusedSessionID == id else { return }
+        show(.task(id))
+    }
 
     func showSelectedTask() {
         guard let id = splits.focusedSessionID else { return showHome() }

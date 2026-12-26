@@ -81,6 +81,7 @@ final class DiffReviewPane {
     private var remoteLastTurn: ReviewLastTurn?
     private var isLoading = false
     private var isMutating = false
+    private var missedProblem: (scope: GitDiffScope, repository: String?, words: String)?
     private var isStopped = false
     var isBeside: Bool?
     private var loadTask: Task<Void, Never>?
@@ -493,8 +494,10 @@ final class DiffReviewPane {
         let expected = frozen?.snapshot ?? snapshot
         if hadKeyboard || changeHasKeyboard { _ = try? refresh.focus(.programmatic) }
         isMutating = true
+        missedProblem = nil
         showProblem(nil)
         drawBar()
+        let scope = review.scope, repository = review.repositoryPath
         Task { [reading, log] in
             var words: String?
             do {
@@ -504,12 +507,18 @@ final class DiffReviewPane {
             }
             log.write("review: \(action) \(words.map { QAEventLog.masked($0) } ?? "done")")
             isMutating = false
+            guard !isStopped else { return }
+            let isSameRepository = review.repositoryPath == repository
             if let words {
-                showProblem(words)
-                drawBar()
-            } else {
-                load()
+                if isSameRepository, review.scope == scope, !isLoading {
+                    showProblem(words)
+                } else {
+                    missedProblem = (scope, repository, words)
+                }
+            } else if isSameRepository, review.scope != .commit, review.scope != .lastTurn {
+                return load()
             }
+            drawBar()
         }
     }
 
@@ -570,6 +579,10 @@ final class DiffReviewPane {
         self.shown = shown
         snapshot = read.snapshot
         isLoading = false
+        if let missed = missedProblem, missed.scope == review.scope, missed.repository == review.repositoryPath {
+            missedProblem = nil
+            showProblem(missed.words)
+        }
         log.write("review: \(snapshot.fileCount) files, \(shown.scope.rawValue)")
         drawBar()
         guard !snapshot.isEmpty else {

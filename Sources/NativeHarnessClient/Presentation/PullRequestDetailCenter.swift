@@ -104,16 +104,25 @@ final class PullRequestDetailCenter {
     }
 
     func refresh(_ taskID: UUID) async {
-        guard let client, var state = states[taskID] ?? autoFixState(taskID), asking.insert(taskID).inserted else {
-            return
-        }
+        guard asking.insert(taskID).inserted else { return }
         defer { asking.remove(taskID) }
+        while let asked = await ask(taskID), let current = states[taskID], current.url != asked {}
+    }
+
+    private func ask(_ taskID: UUID) async -> URL? {
+        guard let client, var state = states[taskID] ?? autoFixState(taskID) else { return nil }
         state.isLoading = true
         state.lastAsked = now()
         states[taskID] = state
         record(["pr", "view", state.url.absoluteString])
         let answer = await client.detail(of: state.url, in: state.folder)
-        guard var current = states[taskID], current.url == state.url else { return }
+        guard let asked = states[taskID], asked.url == state.url else { return state.url }
+        var methods = asked.mergeMethods
+        if methods == nil, ((try? answer.get()) ?? asked.detail)?.isOpen == true {
+            record(["repo", "view"])
+            methods = await client.mergeMethods(repository: asked.repository, in: asked.folder) ?? .all
+        }
+        guard var current = states[taskID], current.url == state.url else { return state.url }
         current.isLoading = false
         current.lastAsked = state.lastAsked
         switch answer {
@@ -123,13 +132,10 @@ final class PullRequestDetailCenter {
         case let .failure(problem):
             current.problem = problem
         }
-        if current.mergeMethods == nil, current.detail?.isOpen == true {
-            record(["repo", "view"])
-            current.mergeMethods = await client.mergeMethods(repository: current.repository, in: current.folder)
-                ?? .all
-        }
+        current.mergeMethods = methods
         if states[taskID] != current { states[taskID] = current }
         await evaluateAutoFix(taskID)
+        return state.url
     }
 
     func loadLog(taskID: UUID, check: PullRequestDetail.Check) async {
@@ -138,7 +144,7 @@ final class PullRequestDetailCenter {
         states[taskID] = state
         record(["run", "view", runID, "--log-failed"])
         let result = await client.failedLog(runID: runID, in: state.folder)
-        guard var current = states[taskID] else { return }
+        guard var current = states[taskID], current.url == state.url, current.logs[check.id] == .loading else { return }
         switch result {
         case let .success(text): current.logs[check.id] = .loaded(text)
         case let .failure(problem): current.logs[check.id] = .failed(problem.message)
@@ -166,7 +172,7 @@ final class PullRequestDetailCenter {
                 error = problem.message
             }
         }
-        if var current = states[taskID] {
+        if var current = states[taskID], current.url == state.url {
             current.runningAction = nil
             current.actionError = error
             states[taskID] = current
@@ -197,7 +203,7 @@ final class PullRequestDetailCenter {
         let request = PullRequestMergeRequest(url: detail.url, kind: kind, headSHA: detail.headSHA)
         record(request.arguments)
         let result = await client.merge(request, in: state.folder)
-        if var current = states[taskID] {
+        if var current = states[taskID], current.url == state.url {
             current.runningAction = nil
             if case let .failure(problem) = result { current.actionError = problem.message }
             states[taskID] = current

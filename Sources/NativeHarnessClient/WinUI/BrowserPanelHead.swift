@@ -42,6 +42,8 @@ final class BrowserPanelHead {
         fit()
     }
 
+    func takeKeyboard() { _ = try? more.focus(.programmatic) }
+
     func fit(_ width: Double) {
         guard width != self.width else { return }
         self.width = width
