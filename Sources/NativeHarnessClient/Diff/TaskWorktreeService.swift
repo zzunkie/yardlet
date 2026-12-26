@@ -192,7 +192,7 @@ actor TaskWorktreeService {
         }
         guard let repositoryURL,
               FileManager.default.fileExists(atPath: repositoryURL.path(percentEncoded: false)) else {
-            return .repositoryMissing(repositoryURL?.path(percentEncoded: false) ?? "")
+            return .repositoryMissing(repositoryURL?.programPath ?? "")
         }
         var leftovers: URL?
         do {

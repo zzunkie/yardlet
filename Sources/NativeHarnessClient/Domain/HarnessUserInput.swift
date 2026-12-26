@@ -69,7 +69,7 @@ struct HarnessUserInput: Equatable, Sendable {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         let files = mentions + media.map(\.url)
         guard !files.isEmpty else { return trimmed }
-        let lines = files.map { "@\($0.path(percentEncoded: false))" }
+        let lines = files.map { "@\($0.programPath)" }
         return ([trimmed].filter { !$0.isEmpty } + lines).joined(separator: "\n")
     }
 

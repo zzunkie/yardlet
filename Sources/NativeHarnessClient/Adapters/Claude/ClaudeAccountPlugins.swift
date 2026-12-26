@@ -18,7 +18,7 @@ enum ClaudeAccountPlugins {
         fromListOutput output: String,
         description: (_ installPath: String) -> String? = manifestDescription
     ) throws -> [HarnessAccountPlugin] {
-        let lines = output.split(separator: "\n", omittingEmptySubsequences: false)
+        let lines = output.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
         guard let start = lines.firstIndex(where: { $0.hasPrefix("[") }),
               let end = lines[start...].lastIndex(where: { $0.hasPrefix("]") }) ?? (lines[start].hasSuffix("]") ? start : nil),
               let listed = try? JSONDecoder().decode([Listed].self, from: Data(lines[start...end].joined(separator: "\n").utf8))

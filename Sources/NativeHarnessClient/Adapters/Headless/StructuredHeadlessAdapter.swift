@@ -459,7 +459,7 @@ actor StructuredHeadlessAdapter: HarnessAdapter, ProviderCapabilityProviding {
             title: L10n.string("Trust this folder in Cursor?"),
             detail: L10n.format(
                 "Cursor Agent can run code and access files in %@. It runs there only once you trust the folder's contents, and remembers your answer for the folder.",
-                folder.path(percentEncoded: false)),
+                folder.programPath),
             command: nil,
             actions: [
                 PermissionRequestAction(id: "trust", text: LocalizedText("Trust this folder"), decision: .allow, kind: "allow_always"),

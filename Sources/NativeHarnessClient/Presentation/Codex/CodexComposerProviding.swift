@@ -44,26 +44,33 @@ enum CodexUserInput: Codable, Equatable, Sendable {
             )
         case "localImage":
             self = .localImage(
-                try Self.decode(URL.self, from: object["path"]),
+                try Self.decodePlace(from: object["path"]),
                 detail: try Self.decodeIfPresent(CodexImageDetail.self, from: object["detail"])
             )
         case "audio":
             self = .audio(try Self.decode(URL.self, from: object["url"]))
         case "localAudio":
-            self = .localAudio(try Self.decode(URL.self, from: object["path"]))
+            self = .localAudio(try Self.decodePlace(from: object["path"]))
         case "skill":
             self = .skill(
                 name: try Self.decode(String.self, from: object["name"]),
-                path: try Self.decode(URL.self, from: object["path"])
+                path: try Self.decodePlace(from: object["path"])
             )
         case "mention":
             self = .mention(
                 name: try Self.decode(String.self, from: object["name"]),
-                path: try Self.decode(URL.self, from: object["path"])
+                path: try Self.decodePlace(from: object["path"])
             )
         default:
             self = .unknown(raw)
         }
+    }
+
+    private static func decodePlace(from value: JSONValue?) throws -> URL {
+        if PathRules.current.isWindows, let path = value?.stringValue, PathRules.current.isAbsolute(path) {
+            return URL(filePath: path)
+        }
+        return try decode(URL.self, from: value)
     }
 
     private static func decode<T: Decodable>(_ type: T.Type, from value: JSONValue?) throws -> T {
@@ -144,18 +151,18 @@ enum CodexUserInput: Codable, Equatable, Sendable {
         case let .audio(url):
             return .object(["type": .string("audio"), "url": .string(url.absoluteString)])
         case let .localAudio(url):
-            return .object(["type": .string("localAudio"), "path": .string(url.path(percentEncoded: false))])
+            return .object(["type": .string("localAudio"), "path": .string(url.programPath)])
         case let .skill(name, path):
             return .object([
                 "type": .string("skill"),
                 "name": .string(name),
-                "path": .string(path.path(percentEncoded: false))
+                "path": .string(path.programPath)
             ])
         case let .mention(name, path):
             return .object([
                 "type": .string("mention"),
                 "name": .string(name),
-                "path": .string(path.path(percentEncoded: false))
+                "path": .string(path.programPath)
             ])
         case let .unknown(raw):
             return raw
@@ -172,7 +179,7 @@ enum CodexUserInput: Codable, Equatable, Sendable {
             "type": .string(type),
             urlKey: .string(
                 type == "localImage"
-                    ? url.path(percentEncoded: false)
+                    ? url.programPath
                     : url.absoluteString
             )
         ]
@@ -278,7 +285,7 @@ extension CodexUserInput {
         let standardizedURL = url.standardizedFileURL
         guard standardizedURL.isFileURL else { return nil }
         let name = standardizedURL.lastPathComponent.isEmpty
-            ? standardizedURL.path(percentEncoded: false)
+            ? standardizedURL.programPath
             : standardizedURL.lastPathComponent
         guard !name.isEmpty else { return nil }
         return .mention(name: name, path: standardizedURL)

@@ -37,17 +37,17 @@ struct AntigravityConversationStore: Sendable {
 
     func conversations(in folder: URL, startedByYardlet: [String: URL] = [:],
                        limit: Int = 50) throws -> [ImportableConversation] {
-        let target = Self.path(folder)
+        let target = Self.place(folder)
         let lastByFolder = lastConversationFolders()
         return Array(try continuableSummaries().filter { summary in
             if let own = Self.ownFolder(of: summary,
                                         startedIn: startedByYardlet[summary.conversationID.lowercased()],
                                         lastContinuedIn: lastByFolder[summary.conversationID]) {
-                return Self.path(own) == target
+                return Self.place(own) == target
             }
-            return summary.workspaceURLs.contains { Self.path($0) == target }
+            return summary.workspaceURLs.contains { Self.place($0) == target }
         }
-        .map { Self.importable($0, in: URL(filePath: target, directoryHint: .isDirectory)) }
+        .map { Self.importable($0, in: URL(filePath: Self.path(folder), directoryHint: .isDirectory)) }
         .sorted { $0.updatedAt > $1.updatedAt }
         .prefix(limit))
     }
@@ -208,9 +208,10 @@ struct AntigravityConversationStore: Sendable {
         guard let data = workspaceURIs.data(using: .utf8),
               let values = try? JSONSerialization.jsonObject(with: data) as? [String] else { return [] }
         return values.compactMap { value in
-            guard let url = URL(string: value), url.isFileURL,
-                  PathRules.current.isAbsolute(url.path(percentEncoded: false)) else { return nil }
-            return URL(filePath: url.path(percentEncoded: false), directoryHint: .isDirectory).standardizedFileURL
+            guard let url = URL(string: value), url.isFileURL else { return nil }
+            let path = PathRules.current.path(of: url)
+            guard PathRules.current.isAbsolute(path) else { return nil }
+            return URL(filePath: path, directoryHint: .isDirectory).standardizedFileURL
         }
     }
 
@@ -376,7 +377,7 @@ struct AntigravityConversationStore: Sendable {
             guard let log = transcriptURL(conversationID: conversation),
                   let lines = try? Self.newestLines(of: log) else { continue }
             images += AntigravityTranscriptParser.generatedImages(jsonl: lines).filter {
-                Self.path($0.url.deletingLastPathComponent()) == Self.path(folder)
+                Self.place($0.url.deletingLastPathComponent()) == Self.place(folder)
             }
         }
         return images.sorted { ($0.createdAt ?? .distantPast) < ($1.createdAt ?? .distantPast) }
@@ -394,8 +395,12 @@ struct AntigravityConversationStore: Sendable {
     }
 
     private static func path(_ url: URL) -> String {
-        let value = url.standardizedFileURL.path(percentEncoded: false)
+        let value = PathRules.current.path(of: url.standardizedFileURL)
         return value.hasSuffix("/") ? String(value.dropLast()) : value
+    }
+
+    private static func place(_ url: URL) -> String {
+        PathRules.current.key(path(url))
     }
 }
 
@@ -538,7 +543,7 @@ enum AntigravityTranscriptParser {
                 guard resultSteps.remove(step) != nil, record["status"]?.stringValue?.uppercased() == "DONE" else { continue }
                 for media in record["media"]?.arrayValue ?? [] {
                     guard let uri = media["uri"]?.stringValue.flatMap(URL.init(string:)), uri.isFileURL else { continue }
-                    images.append(.init(url: URL(filePath: uri.path(percentEncoded: false)),
+                    images.append(.init(url: URL(filePath: PathRules.current.path(of: uri)),
                                         createdAt: record["created_at"]?.stringValue.flatMap(isoDate)))
                 }
             default:

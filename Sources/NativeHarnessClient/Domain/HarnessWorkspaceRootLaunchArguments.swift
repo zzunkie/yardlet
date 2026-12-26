@@ -12,7 +12,7 @@ enum HarnessWorkspaceRootLaunchArguments {
 
     static func arguments(for roots: [URL], flag: String) -> [String] {
         roots.flatMap { root in
-            [flag, root.standardizedFileURL.path(percentEncoded: false)]
+            [flag, root.standardizedFileURL.programPath]
         }
     }
 
