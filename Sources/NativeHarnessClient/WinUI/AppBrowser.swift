@@ -16,8 +16,11 @@ final class AppBrowser {
     private var started: BrowserHostClient?
     private var preferences: (any NSObjectProtocol)?
     private var tidying: Task<Void, Never>?
+    private var leaving: Set<String> = []
+    private var leavingChecks: Task<Void, Never>?
     private var toldDownload: String?
     private static let tidyInterval: Duration = .seconds(6 * 3600)
+    private static let leavingDelays: [Duration] = [.seconds(1), .seconds(10), .seconds(60), .seconds(300), .seconds(1800)]
 
     private init() {
         let data = (try? WindowsDataFolder.url()) ?? FileManager.default.temporaryDirectory
@@ -39,7 +42,10 @@ final class AppBrowser {
         client.openingProfileForSession = { [unowned self] in self.profiles.opening(for: $0) }
         client.profileSummary = { [unowned self] in self.profiles.summary(for: $0) }
         client.onSessionClosed = { [unowned self] in self.profiles.forgetChoice(of: $0) }
-        client.onHostEnded = { [unowned self] in self.tidy(atStart: false) }
+        client.onHostEnded = { [unowned self] in
+            self.tidy(atStart: false)
+            self.removeOnceLetGo([])
+        }
         client.externalApps = WindowsExternalApps()
         client.addressHistory = addressHistory
         client.carriesFilledValue = { WindowsAgentToolService.shared.broker.carriesVaultValue($0) }
@@ -75,7 +81,30 @@ final class AppBrowser {
         let name = BrowserTaskProfiles.namedFolderPrefix + id.uuidString
         host?.deleteProfile(name)
         for session in profiles.removeNamedProfile(id) { client.reopenTabs(forSession: session, cause: .profileChanged) }
+        host?.forgetZoom(of: name)
         choices.forget(profile: name)
+        removeOnceLetGo([name])
+    }
+
+    private func removeOnceLetGo(_ profiles: Set<String>) {
+        leaving.formUnion(profiles)
+        guard !leaving.isEmpty else { return }
+        leavingChecks?.cancel()
+        let folder = WebPageRules.dataFolder(in: root)
+        leavingChecks = Task { [weak self] in
+            var tries = 0
+            while let names = self?.leaving {
+                let left = await Task.detached(priority: .utility) { WebPageRules.removeFolders(of: names, in: folder) }.value
+                guard !Task.isCancelled else { return }
+                if tries > 0 {
+                    self?.leaving = left
+                    if left.isEmpty { return QAEventLog.shared.write("browser: no folder of a deleted profile is left") }
+                }
+                let delay = Self.leavingDelays[min(tries, Self.leavingDelays.count - 1)]
+                do { try await Task.sleep(for: delay) } catch { return }
+                tries += 1
+            }
+        }
     }
 
     private func keepTidying() {
@@ -98,10 +127,14 @@ final class AppBrowser {
         let kept = Set(profiles.namedProfiles.map { BrowserTaskProfiles.namedFolderPrefix + $0.id.uuidString })
         let removes = atStart && !profiles.cannotReadList
         let folder = WebPageRules.dataFolder(in: root), open = openProfiles
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .utility) { [weak self] in
             let names = BrowserTaskProfiles.contents(of: folder)
             let left = Set(WebPageRules.leftProfileFolders(names, keeping: kept))
-            if removes { for name in left { try? FileManager.default.removeItem(at: folder.appending(path: name)) } }
+            if removes {
+                for name in left { try? FileManager.default.removeItem(at: folder.appending(path: name)) }
+                let stuck = WebPageRules.namedProfiles(of: left.intersection(BrowserTaskProfiles.contents(of: folder)))
+                await self?.removeOnceLetGo(stuck)
+            }
             let uses = BrowserTaskProfiles.cacheUse(in: folder, folders: WebPageRules.cacheFolders(names, openProfiles: open)
                 .filter { !left.contains($0) })
             BrowserTaskProfiles.pruneCaches(of: BrowserTaskProfiles.cachesToPrune(uses, now: Date()), in: folder)

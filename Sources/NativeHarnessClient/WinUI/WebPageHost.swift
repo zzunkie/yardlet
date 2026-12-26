@@ -68,7 +68,25 @@ final class WebPageHost: BrowserHostConnection {
     }
 
     func deleteProfile(_ name: String) {
-        pages.values.first { WebPageRules.profileName(of: $0.profile) == name }?.deleteProfile()
+        pages.values.first { $0.core != nil && WebPageRules.profileName(of: $0.profile) == name }?.deleteProfile()
+    }
+
+    func forgetZoom(of profile: String) {
+        zooms = zooms.filter { !$0.key.hasPrefix(profile + " ") }
+    }
+
+    private func remove(_ tab: BrowserTabID) {
+        guard let page = pages.removeValue(forKey: tab) else { return }
+        page.close()
+        forgetTemporary(of: page)
+    }
+
+    private func forgetTemporary(of page: WebPage) {
+        let name = WebPageRules.profileName(of: page.profile)
+        guard page.profile?.kind == .ephemeral,
+              !pages.values.contains(where: { WebPageRules.profileName(of: $0.profile) == name }) else { return }
+        choices.forget(profile: name)
+        forgetZoom(of: name)
     }
 
     func park(_ tab: BrowserTabID, from panel: WinUI.Panel) {
@@ -95,7 +113,7 @@ final class WebPageHost: BrowserHostConnection {
                 received(.cookiesImported(request: request, count: count ?? -1))
             }
         case .close(let tab), .releaseBrowser(let tab):
-            pages.removeValue(forKey: tab)?.close()
+            remove(tab)
             opening.removeAll { $0.page.tab == tab }
             if case .releaseBrowser = command { received(.browserReleased(tab: tab)) }
         case .closeChromiumWindows(let tabs):
@@ -129,6 +147,7 @@ final class WebPageHost: BrowserHostConnection {
         let closing = pages.values
         pages = [:]
         closing.forEach { $0.close() }
+        closing.forEach(forgetTemporary)
         parking.close()
         environment = nil
         eventHandler?(.terminated(reason: reason))
@@ -200,7 +219,7 @@ final class WebPageHost: BrowserHostConnection {
         } catch {
             guard pages[page.tab] === page else { return false }
             let message = environmentFailure ?? Self.words(error)
-            pages.removeValue(forKey: page.tab)?.close()
+            remove(page.tab)
             received(.failed(message: message, tab: page.tab))
             return false
         }
@@ -224,12 +243,12 @@ final class WebPageHost: BrowserHostConnection {
         do {
             try await page.prepare(in: environment)
         } catch {
-            pages.removeValue(forKey: tab)?.close()
+            remove(tab)
             throw error
         }
         Task { [weak self] in
             try? await Task.sleep(for: Self.cookieWriteTime)
-            self?.pages.removeValue(forKey: tab)?.close()
+            self?.remove(tab)
         }
         return page
     }

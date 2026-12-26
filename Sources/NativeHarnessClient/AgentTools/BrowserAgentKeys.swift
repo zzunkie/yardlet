@@ -89,7 +89,7 @@ struct BrowserAgentKeyPress: Equatable {
         ")": ("Digit0", 48, true)
     ]
 
-    static func parse(_ text: String) -> BrowserAgentKeyPress? {
+    static func parse(_ text: String, usesMacEditingCommands: Bool = true) -> BrowserAgentKeyPress? {
         guard !text.isEmpty else { return nil }
         var parts = text.count > 1 && text.hasSuffix("++")
             ? text.dropLast(2).split(separator: "+", omittingEmptySubsequences: false).map(String.init) + ["+"]
@@ -98,7 +98,7 @@ struct BrowserAgentKeyPress: Equatable {
         guard let keyName = parts.popLast(), !keyName.isEmpty else { return nil }
         var modifiers: [Modifier] = []
         for part in parts {
-            let name = part.lowercased() == "controlormeta" ? "meta" : part.lowercased()
+            let name = part.lowercased() == "controlormeta" ? (usesMacEditingCommands ? "meta" : "control") : part.lowercased()
             guard let modifier = modifierNames[name] else { return nil }
             if !modifiers.contains(modifier) { modifiers.append(modifier) }
         }

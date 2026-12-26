@@ -89,6 +89,29 @@ enum WebPageRules {
         }
     }
 
+    static func namedProfiles(of folders: Set<String>) -> Set<String> {
+        let prefix = folderPrefix + BrowserTaskProfiles.namedFolderPrefix.lowercased()
+        return Set(folders.filter { $0.lowercased().hasPrefix(prefix) }.map { String($0.dropFirst(folderPrefix.count)) })
+    }
+
+    private static let deletedSuffix = ".deleted"
+
+    static func removeFolders(of profiles: Set<String>, in folder: URL) -> Set<String> {
+        func folders(of profile: String) -> [String] {
+            BrowserTaskProfiles.contents(of: folder).filter { $0.lowercased().hasPrefix((folderPrefix + profile).lowercased()) }
+        }
+        return profiles.filter { profile in
+            for name in folders(of: profile) {
+                let isMoved = name.hasSuffix(deletedSuffix), moved = folder.appending(path: isMoved ? name : name + deletedSuffix)
+                if !isMoved {
+                    guard (try? FileManager.default.moveItem(at: folder.appending(path: name), to: moved)) != nil else { continue }
+                }
+                try? FileManager.default.removeItem(at: moved)
+            }
+            return !folders(of: profile).isEmpty
+        }
+    }
+
     static func keptProfileFolders(_ names: [String]) -> [String] {
         names.filter { name in
             name == BrowserTaskProfiles.defaultFolderName
