@@ -89,7 +89,7 @@ final class MainWindow {
     }
     private var windowID: UUID { splits.id }
     private let activity = WindowActivity()
-    private var isSeen = true
+    private(set) var isSeen = true
     private(set) var isInTray = false
     private(set) var isEnded = false
     private var isFront: Bool { splits === model.splits }
@@ -1035,9 +1035,14 @@ final class MainWindow {
     }
 
     private func showCalendar(_ shows: Bool) {
-        guard shows != isShowingCalendar, let calendar else { return }
+        guard shows != isShowingCalendar, calendar != nil else { return }
         isShowingCalendar = shows
-        if shows, !isInTray { calendar.show() } else { calendar.hide() }
+        runCalendar()
+    }
+
+    private func runCalendar() {
+        guard let calendar else { return }
+        if isShowingCalendar, isSeen, !isInTray, !isEnded { calendar.show() } else { calendar.hide() }
     }
 
     private func showSchedules(_ shows: Bool) {
@@ -1491,7 +1496,7 @@ final class MainWindow {
         isInTray = true
         model.setShowsTasks(false, inWindow: windowID)
         model.mailbox.setVisible(false, window: windowID)
-        if isShowingCalendar { calendar?.hide() }
+        runCalendar()
         newTask?.isInTray = true
     }
 
@@ -1501,6 +1506,7 @@ final class MainWindow {
         self.isSeen = isSeen
         activity.note(isSeen: isSeen)
         if isSeen, isInTray { cameForward() }
+        if isSeen { model.resourceMonitor.lookNow() }
         pauseUnseen()
     }
 
@@ -1510,6 +1516,7 @@ final class MainWindow {
         homeWorkspace?.setPaused(!isSeen || !showsHomeWorkspace)
         newTask?.reply?.setPaused(!isSeen)
         newTask?.isUnseen = !isSeen
+        runCalendar()
     }
 
     var dialogOwner: FrameworkElement { root }
@@ -1616,7 +1623,7 @@ final class MainWindow {
         isInTray = false
         model.setShowsTasks(showsTasks, inWindow: windowID)
         if isShowingMail { model.mailbox.setVisible(true, window: windowID) }
-        if isShowingCalendar { calendar?.show() }
+        runCalendar()
         newTask?.isInTray = false
     }
 

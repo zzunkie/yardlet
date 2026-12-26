@@ -22,6 +22,7 @@ final class PasswordSettings {
     private let deleteButton = ConversationStyle.compactButton()
     private let problem = ConnectorSetupParts.problem()
     private var drawn: Drawn?
+    private nonisolated(unsafe) var changes: [any NSObjectProtocol] = []
 
     private struct Drawn: Equatable {
         var items: [VaultItem]
@@ -69,8 +70,8 @@ final class PasswordSettings {
                      ConnectorSetupParts.column([items.view, files.view]), ending, wallet.view] as [UIElement] {
             view.children.append(part)
         }
-        for name in [VaultCenter.itemsDidChangeNotification, VaultCenter.didChangeNotification] {
-            _ = NotificationCenter.default.addObserver(forName: name, object: vault, queue: nil) { [weak self] _ in
+        changes = [VaultCenter.itemsDidChangeNotification, VaultCenter.didChangeNotification].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: vault, queue: nil) { [weak self] _ in
                 Task { @MainActor in
                     guard let self, self.view.isLoaded else { return }
                     self.refresh()
@@ -82,6 +83,10 @@ final class PasswordSettings {
             self?.checkAgain()
         }
         refresh()
+    }
+
+    deinit {
+        for change in changes { NotificationCenter.default.removeObserver(change) }
     }
 
     var places: [String: FrameworkElement] {

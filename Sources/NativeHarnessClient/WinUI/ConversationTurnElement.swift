@@ -97,6 +97,16 @@ final class ConversationTurnElement {
     private var liveDetail: (text: TextBlock, steps: Int)?
     private var liveShimmer: TextShimmer?
     private var ticker: Task<Void, Never>?
+    var isPaused = false {
+        didSet {
+            guard isPaused != oldValue else { return }
+            ticker?.cancel()
+            ticker = nil
+            guard !isPaused else { return }
+            showLiveDetail()
+            followTime()
+        }
+    }
     private var limitReset: Task<Void, Never>?
     private var usageResets: [UsageResetButton] = []
     private var signInRow: SignInRow?
@@ -685,15 +695,15 @@ final class ConversationTurnElement {
     }
 
     private func followTime() {
-        guard liveDetail != nil, ticker == nil else { return }
+        guard !isPaused, liveDetail != nil, ticker == nil else { return }
         ticker = Task { [weak self] in
-            while !Task.isCancelled {
+            while true {
                 try? await Task.sleep(for: .seconds(1))
-                guard let self, self.liveDetail != nil else { break }
+                guard !Task.isCancelled, let self else { return }
+                guard self.liveDetail != nil else { return self.ticker = nil }
                 self.showLiveDetail()
                 self.liveShimmer?.tick()
             }
-            self?.ticker = nil
         }
     }
 

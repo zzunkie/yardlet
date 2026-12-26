@@ -246,6 +246,7 @@ final class TaskResourceWindow {
     static let size = (width: 720.0, height: 360.0)
     static let minimumSize = (width: 560.0, height: 220.0)
     private static var opened: TaskResourceWindow?
+    static var isOpen: Bool { opened != nil }
 
     private let window = Window()
     private let root = Grid()

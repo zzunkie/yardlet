@@ -10,6 +10,12 @@ struct LiveProcessTable: ProcessTableReading {
 
     static let ended: Int32 = 1
 
+    var mayHoldLeftBehind: Bool { Self.holdsLeftBehind(NativeProcessTree.contained) }
+
+    static func holdsLeftBehind(_ contained: [Int32: [Int32]]) -> Bool {
+        contained.contains { root, members in !members.isEmpty && !members.contains(root) }
+    }
+
     func entries() -> [ProcessTableEntry] {
         guard let snapshot = CreateToolhelp32Snapshot(DWORD(TH32CS_SNAPPROCESS), 0), snapshot != INVALID_HANDLE_VALUE else {
             return []
