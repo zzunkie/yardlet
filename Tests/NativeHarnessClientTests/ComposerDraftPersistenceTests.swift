@@ -200,7 +200,7 @@ final class ComposerDraftPersistenceTests: XCTestCase {
         let owner = session()
         let seed = ComposerDrafts(repository: repository)
         seed.tasks.draft(for: owner.id).text = "Still belongs to this task"
-        seed.tasks.draft(for: UUID()).text = "An archived task"
+        seed.tasks.draft(for: UUID()).text = "A task that is gone"
         seed.persistNow()
         let app = model(repository: repository, sessions: InMemorySessionRepository(sessions: [owner]))
         XCTAssertTrue(app.store.sessions.isEmpty)
@@ -230,6 +230,25 @@ final class ComposerDraftPersistenceTests: XCTestCase {
         await app.archive(owner)
         XCTAssertTrue(app.store.sessions.contains { $0.id == owner.id })
         XCTAssertEqual(app.composerDrafts.tasks.draft(for: owner.id).text, "Keep on index failure")
+    }
+
+    func testAnArchivedTaskKeepsItsDraftAcrossARestartUntilItIsUnarchived() async throws {
+        let repository = try fileRepository()
+        let owner = session()
+        let sessions = InMemorySessionRepository(sessions: [owner])
+        let app = model(repository: repository, sessions: sessions)
+        await app.restoreIndex()
+        app.composerDrafts.tasks.draft(for: owner.id).text = "Half a thought"
+        await app.archive(owner)
+        XCTAssertTrue(app.store.sessions.isEmpty)
+        await app.shutdown()
+        let restarted = model(repository: repository, sessions: sessions)
+        await restarted.restoreIndex()
+        XCTAssertEqual(restarted.composerDrafts.tasks.draft(for: owner.id).text, "Half a thought")
+        await restarted.unarchive(try XCTUnwrap(restarted.store.archivedSessions?.first))
+        XCTAssertEqual(restarted.store.sessions.map(\.id), [owner.id])
+        XCTAssertEqual(restarted.composerDrafts.tasks.draft(for: owner.id).text, "Half a thought")
+        await restarted.shutdown()
     }
 
     func testConfirmedRemovalClearsOnlyItsTaskOnDisk() async throws {
@@ -364,16 +383,16 @@ final class ComposerDraftPersistenceTests: XCTestCase {
         ))
         await app.restoreIndex()
         app.composerDrafts.tasks.draft(for: failed.id).text = "Keep failed draft"
-        app.composerDrafts.tasks.draft(for: removed.id).text = "Remove successful draft"
+        app.composerDrafts.tasks.draft(for: removed.id).text = "Keep archived draft"
         await app.archive([failed, removed])
         XCTAssertEqual(app.store.sessions.map(\.id), [failed.id])
         XCTAssertEqual(app.composerDrafts.tasks.draft(for: failed.id).text, "Keep failed draft")
-        XCTAssertNil(app.composerDrafts.tasks.snapshot[removed.id])
+        XCTAssertEqual(app.composerDrafts.tasks.snapshot[removed.id]?.text, "Keep archived draft")
         XCTAssertNotNil(app.bootstrapError)
 
         await app.archive(failed)
         XCTAssertTrue(app.store.sessions.isEmpty)
-        XCTAssertNil(app.composerDrafts.tasks.snapshot[failed.id])
+        XCTAssertEqual(app.composerDrafts.tasks.snapshot[failed.id]?.text, "Keep failed draft")
         XCTAssertNil(app.bootstrapError)
     }
 }

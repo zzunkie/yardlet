@@ -312,6 +312,23 @@ final class FollowUpQueueStoreTests: XCTestCase {
         XCTAssertTrue(after.isNotFromPerson)
     }
 
+    func testAnArchivedTasksMessagesComeBackHeldAndWithoutThoseOfOtherTasks() {
+        let (store, repository, _) = makeStore()
+        queue(TaskMessage(senderID: UUID().uuidString, senderName: "Child", body: "Done").text(in: .yardlet), in: store)
+        let sent = queue("sent", in: store)
+        queue("waiting", in: store)
+        store.markSent(sent, messageID: "m-1", first: true, in: task)
+        store.setAside(task)
+        XCTAssertTrue(store.queue(for: task).isEmpty)
+        XCTAssertFalse(store.isPaused(task))
+
+        let restarted = FollowUpQueueStore(repository: repository)
+        restarted.takeBack(task)
+        XCTAssertEqual(texts(restarted), ["sent", "waiting"])
+        XCTAssertTrue(restarted.queue(for: task).allSatisfy { $0.state == .pending && !$0.waitsToBeSteered })
+        XCTAssertTrue(restarted.isPaused(task))
+    }
+
     func testCustomEquatableDistinguishesByField() {
         let a = QueuedFollowUp(draft: CodexComposerDraft(inputs: [.text("A")]))
         var b = QueuedFollowUp(id: a.id, draft: CodexComposerDraft(inputs: [.text("A")]),

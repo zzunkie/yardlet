@@ -571,6 +571,7 @@ final class MailWindowState {
     @ObservationIgnored private var saves: [UUID: (accountID: UUID, task: Task<Void, Never>)] = [:]
     @ObservationIgnored private var sendingAccount: UUID?
     @ObservationIgnored private var isAway = false
+    @ObservationIgnored private var isResting = false
     @ObservationIgnored private var unsentNote: String?
     private struct DraftState {
         var openedContent: [String]?
@@ -609,6 +610,7 @@ final class MailWindowState {
 
     func resume(in center: MailboxCenter) {
         isAway = false
+        isResting = false
         guard composition == nil, !isLeaving, let kept = center.writing.take(for: Set(center.accounts.map(\.id))) else { return }
         let started = kept.composition
         drafts[started.accountID, default: [:]][started.id] = DraftState(draftID: started.draftID)
@@ -623,13 +625,20 @@ final class MailWindowState {
         if !isLeaving, let composition, isChanged(composition) { putAside(in: center) }
     }
 
+    func rest(in center: MailboxCenter) {
+        isResting = true
+        guard !isLeaving, let composition else { return }
+        guard isChanged(composition) else { return center.writing.forget(composition.id) }
+        center.writing.keep(composition, failure: unsentNote, wasLeaving: unsentNote != nil, isOpen: true)
+    }
+
     func putAside(in center: MailboxCenter, exceptFor staying: Set<UUID> = []) {
         guard let current = composition, !staying.contains(current.accountID) else { return }
         let waits = sendsAt != nil
         undoSend()
         composition = nil
         writingFailure = nil
-        guard waits || isChanged(current) else { return }
+        guard waits || isChanged(current) else { return center.writing.forget(current.id) }
         let doubt = L10n.string("This message may already have been sent. Check your sent mail before you send it again.")
         center.writing.keep(current, failure: isSending ? doubt : unsentNote, wasLeaving: waits || isSending || unsentNote != nil)
     }
@@ -638,11 +647,16 @@ final class MailWindowState {
         let isOpen = composition?.id == written.id
         if isOpen, !isAway {
             writingFailure = error.localizedDescription
+            if isResting { rest(in: center) }
             return
         }
         if isOpen { composition = nil }
         center.writing.keep(written, failure: error.localizedDescription)
         if !isAway { resume(in: center) } else if !center.isShown { center.noteNewMail() }
+    }
+
+    var losesByDiscarding: Bool {
+        composition.map { $0.draftID != nil || isChanged($0) } ?? false
     }
 
     func isChanged(_ composition: MailComposition) -> Bool {
@@ -708,6 +722,7 @@ final class MailWindowState {
                    self.composition?.draftID != saved.draftID {
                     self.composition?.draftID = saved.draftID
                 }
+                if self.isResting { self.rest(in: center) }
                 if self.composition?.id == snapshot.id, self.unsentNote == nil { self.writingFailure = nil }
                 await center.afterWriting(saved)
                 if let thread = saved.threadID, self.selection == MailThreadKey(accountID: saved.accountID, threadID: thread) {
@@ -734,7 +749,7 @@ final class MailWindowState {
         guard let current = composition else { return }
         composition = nil
         writingFailure = nil
-        guard isChanged(current) else { return }
+        guard isChanged(current) else { return center.writing.forget(current.id) }
         center.writing.keep(current, isClosing: true)
         enqueueSave(current, in: center, closes: true)
     }

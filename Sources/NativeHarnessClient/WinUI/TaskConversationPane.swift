@@ -129,6 +129,11 @@ final class TaskConversationPane {
         timeline.docksPlan = true
         timeline.shellRun = { [model] in model.shellCommandRun(entryID: $0) }
         timeline.respond = { [weak self] request, response in self?.answer(request, response) }
+        timeline.stillAsks = { [model] id, byRequest in
+            guard let id = UUID(uuidString: id) else { return false }
+            return byRequest ? model.taskAttentionDetails[id]?.pendingRequest != nil
+                : model.store.sessions.contains { $0.id == id }
+        }
         timeline.retry = { [weak self] turnID in self?.retry(turnID) }
         timeline.restoreRequest = { [weak self] draft in self?.restoreRequest(draft) }
         timeline.editMessage = { [weak self] turn in self?.editMessage(turn) }
@@ -320,8 +325,15 @@ final class TaskConversationPane {
 
     private func restoreRequest(_ draft: CodexComposerDraft) {
         guard let session = session else { return }
+        composer.keepTyped()
+        let current = model.composerDrafts.tasks.draft(for: session.id)
+        guard current.editState == nil, current.isMessageEmpty else {
+            guard current.editState != nil || current.text != draft.text else { return composer.focus() }
+            current.notice = L10n.string("Send or clear the current draft before editing this message.")
+            return
+        }
         log.write("edit request")
-        model.composerDrafts.tasks.draft(for: session.id).restore(draft)
+        current.restore(draft)
         model.composerDrafts.persistNow()
     }
 

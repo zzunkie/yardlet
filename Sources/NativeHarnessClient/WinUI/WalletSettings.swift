@@ -153,7 +153,7 @@ final class WalletSettings {
             log.write("wallet: all deleted")
             refresh()
         } catch {
-            ConnectorSetupParts.show(error.localizedDescription, in: problem)
+            ConnectorSetupParts.tell(error.localizedDescription, in: problem)
         }
     }
 }

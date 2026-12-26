@@ -119,7 +119,7 @@ final class PasswordBackupKeyDialog {
             do {
                 restored = try await restore(key.password)
             } catch {
-                ConnectorSetupParts.show(error.localizedDescription, in: problem)
+                ConnectorSetupParts.tell(error.localizedDescription, in: problem)
             }
             mark(busy: false)
             if restored != nil {

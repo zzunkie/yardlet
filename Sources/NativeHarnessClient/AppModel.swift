@@ -513,7 +513,9 @@ final class AppModel {
                 knownSessionIDs: Set(store.sessions.map(\.id)),
                 fallbackSessionID: store.selectedSessionID
             )
-            composerDrafts.retainSessions(Set(store.sessions.map(\.id)))
+            if let archived = store.archivedSessions {
+                composerDrafts.retainSessions(Set(store.sessions.map(\.id)).union(archived.map(\.id)))
+            }
             await loadPersistedTranscripts()
             await loadSavedContextUsage()
             await loadPersistedGrokSessionMetadata()
@@ -2907,6 +2909,7 @@ final class AppModel {
             }
             await restoreWorktree(for: session)
             guard let restored = try await store.unarchiveSession(id: session.id) else { return }
+            if FollowUpPolicy(harness: restored.harness) != nil { followUps.takeBack(restored.id) }
             if [.claudeCode, .codex].contains(restored.harness), restored.providerSessionID != nil {
                 keepListedWhileSourceArchives(restored.id)
             }
@@ -3194,13 +3197,15 @@ final class AppModel {
         splitWindows.removeSession(session.id)
         do {
             switch removal {
-            case let .archive(providerArchived):
+            case let .archive(providerArchived) where !store.isTemporary(session.id):
                 try await store.archiveSession(id: session.id, providerArchived: providerArchived)
-                taskWorkspaces.remove(for: session.id)
-            case .discard:
+                taskWorkspaces.setAside(session.id)
+                followUps.setAside(session.id)
+            case .archive, .discard:
                 try await discardSession(id: session.id)
+                composerDrafts.remove(for: session.id)
+                followUps.discard(session.id)
             }
-            composerDrafts.remove(for: session.id)
             simulators.taskRemoved(session.id)
             simulatorTools.taskRemoved(session.id)
             pullRequestDetails.forget(session.id)
@@ -3238,7 +3243,6 @@ final class AppModel {
             missingTaskFolders.removeValue(forKey: session.id)
             providerRetryBySessionID.removeValue(forKey: session.id)
             rateLimitWarningBySessionID.removeValue(forKey: session.id)
-            followUps.discard(session.id)
             codexPendingRequestRepository.remove(for: session.id)
             codexTimelineItemRepository.remove(for: session.id)
             codexHistorySelectionRepository.remove(for: session.id)

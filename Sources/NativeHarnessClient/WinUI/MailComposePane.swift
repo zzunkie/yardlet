@@ -208,8 +208,7 @@ final class MailComposePane {
         for entry in entries.dropLast() { entry.takeLists(window: windowHandle) }
         attach.click.addHandler { [weak self] _, _ in self?.chooseFiles() }
         discard.click.addHandler { [weak self] _, _ in
-            guard let self else { return }
-            self.window.discard(in: self.center)
+            self?.askToDiscard()
         }
         close.click.addHandler { [weak self] _, _ in
             guard let self else { return }
@@ -247,7 +246,17 @@ final class MailComposePane {
         window.send(in: center)
     }
 
-    private func takeTyped() {
+    private func askToDiscard() {
+        takeTyped()
+        guard let id = window.composition?.id else { return }
+        guard window.losesByDiscarding else { return window.discard(in: center) }
+        AgentParts.confirm(L10n.string("Discard this message?"), L10n.string("What you wrote is deleted, also from Drafts."),
+                           action: L10n.string("Discard message"), over: view) { [window, center] in
+            if window.composition?.id == id { window.discard(in: center) }
+        }
+    }
+
+    func takeTyped() {
         for field in entries + [body] { field.typed() }
     }
 

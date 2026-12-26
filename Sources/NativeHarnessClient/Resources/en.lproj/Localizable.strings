@@ -686,6 +686,7 @@
 "This file changed on disk. Your edits are preserved." = "This file changed on disk. Your edits are preserved.";
 "This file cannot be saved." = "This file cannot be saved.";
 "Discard unsaved changes?" = "Discard unsaved changes?";
+"What you typed here is not saved yet." = "What you typed here is not saved yet.";
 "Discard changes" = "Discard changes";
 "Stage all" = "Stage all";
 "Unstage all" = "Unstage all";
@@ -1646,6 +1647,7 @@
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "Send now reaches the running turn without stopping it. After the turn waits until it ends.";
 "After the turn" = "After the turn";
 "Send or clear the current draft before editing a queued message." = "Send or clear the current draft before editing a queued message.";
+"Send or clear the current draft before editing this message." = "Send or clear the current draft before editing this message.";
 "Session limit reached" = "Session limit reached";
 "Weekly limit reached" = "Weekly limit reached";
 "%@ limit reached" = "%@ limit reached";
@@ -4028,6 +4030,8 @@
 "Saved to Drafts" = "Saved to Drafts";
 "Attach files…" = "Attach files…";
 "Discard message" = "Discard message";
+"Discard this message?" = "Discard this message?";
+"What you wrote is deleted, also from Drafts." = "What you wrote is deleted, also from Drafts.";
 "Close and keep as draft" = "Close and keep as draft";
 "This message has not been sent yet. Check it and send it again." = "This message has not been sent yet. Check it and send it again.";
 "This message may already have been sent. Check your sent mail before you send it again." = "This message may already have been sent. Check your sent mail before you send it again.";

@@ -82,7 +82,7 @@ final class PasswordFiles {
             do {
                 result = try await work(self)
             } catch {
-                ConnectorSetupParts.show(error.localizedDescription, in: problem)
+                ConnectorSetupParts.tell(error.localizedDescription, in: problem)
             }
             mark(busy: false)
             onEnd()
@@ -108,7 +108,7 @@ final class PasswordFiles {
             do {
                 try await Task.detached(priority: .userInitiated) { try Trash.move(file) }.value
             } catch {
-                ConnectorSetupParts.show(L10n.format("Yardlet couldn't move the file to the Recycle Bin: %@",
+                ConnectorSetupParts.tell(L10n.format("Yardlet couldn't move the file to the Recycle Bin: %@",
                                                      error.localizedDescription), in: problem)
             }
         }

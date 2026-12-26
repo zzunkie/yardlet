@@ -686,6 +686,7 @@
 "This file changed on disk. Your edits are preserved." = "このファイルはディスク上で変更されました。編集内容は保持されています。";
 "This file cannot be saved." = "このファイルは保存できません。";
 "Discard unsaved changes?" = "保存されていない変更を破棄しますか？";
+"What you typed here is not saved yet." = "ここに入力した内容はまだ保存されていません。";
 "Discard changes" = "変更を破棄";
 "Stage all" = "すべてステージ";
 "Unstage all" = "すべてアンステージ";
@@ -1581,6 +1582,7 @@
 "Send now reaches the running turn without stopping it. After the turn waits until it ends." = "「今すぐ送信」は実行中のターンを止めずにメッセージを届けます。「ターンの終了後」はターンが終わるまで待ってから送信します。";
 "After the turn" = "ターンの終了後";
 "Send or clear the current draft before editing a queued message." = "キュー内のメッセージを編集する前に、現在の下書きを送信または消去してください。";
+"Send or clear the current draft before editing this message." = "このメッセージを編集する前に、現在の下書きを送信するか消去してください。";
 "Session limit reached" = "セッションの上限に達しました";
 "Weekly limit reached" = "週間の上限に達しました";
 "%@ limit reached" = "%@ の上限に達しました";
@@ -3886,6 +3888,8 @@
 "Saved to Drafts" = "下書きに保存済み";
 "Attach files…" = "ファイルを添付…";
 "Discard message" = "メッセージを破棄";
+"Discard this message?" = "このメッセージを破棄しますか？";
+"What you wrote is deleted, also from Drafts." = "書いた内容は下書きからも削除されます。";
 "Close and keep as draft" = "閉じて下書きとして保存";
 "This message has not been sent yet. Check it and send it again." = "このメールはまだ送信されていません。内容を確認して、もう一度送信してください。";
 "This message may already have been sent. Check your sent mail before you send it again." = "このメールはすでに送信されている可能性があります。もう一度送信する前に送信済みメールを確認してください。";

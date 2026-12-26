@@ -706,6 +706,12 @@ final class TaskWorkspaceStore {
         }
     }
 
+    func setAside(_ id: UUID) {
+        let kept = hasUnsavedFiles(for: id) ? states[id]?.snapshot ?? repository.load(for: id) : nil
+        remove(for: id)
+        if let kept { repository.save(kept, for: id) }
+    }
+
     func remove(for id: UUID) {
         if let state = states.removeValue(forKey: id) {
             state.onChange = nil

@@ -13,6 +13,7 @@ final class PasswordItemDialog {
     private let vault: VaultCenter
     private let uses: [VaultUse]
     private var draft: VaultItemDraft
+    private var start: VaultItemDraft
     private var reading: Reading
     private var isBusy = false
     private var isAsking = false
@@ -22,6 +23,7 @@ final class PasswordItemDialog {
     private var liveCode: PasswordLiveCode?
 
     private let dialog = ContentDialog()
+    private lazy var leaving = DialogLeaving(dialog)
     private let fields = ContentControl()
     private let form = StackPanel()
     private let name = TextBox()
@@ -43,6 +45,7 @@ final class PasswordItemDialog {
     init(vault: VaultCenter, item: VaultItem?, sites: [String] = [], username: String = "") {
         self.vault = vault
         draft = VaultItemDraft(item, sites: sites, username: username)
+        start = draft
         uses = item.map { vault.uses(of: $0.id, limit: 20) } ?? []
         reading = item == nil ? .ready : .reading
     }
@@ -70,6 +73,7 @@ final class PasswordItemDialog {
         dialog.defaultButton = .primary
         dialog.place(over: root)
         dialog.primaryButtonClick.addHandler { [weak self] _, args in
+            if self?.leaving.discards() == true { return }
             args?.cancel = true
             guard let self else { return }
             self.typed()
@@ -80,8 +84,15 @@ final class PasswordItemDialog {
             args?.cancel = true
             self?.askToDelete()
         }
+        leaving.hasTyped = { [weak self] in
+            guard let self else { return false }
+            self.typed()
+            return self.draft.isWritten(over: self.start)
+        }
+        leaving.goBack = { [weak self] in self?.changed() }
         dialog.closing.addHandler { [weak self] _, args in
-            if self?.isBusy == true { args?.cancel = true }
+            guard let self else { return }
+            if self.isBusy || !self.leaving.mayClose() { args?.cancel = true }
         }
         changed()
         Task {
@@ -95,10 +106,11 @@ final class PasswordItemDialog {
         guard let id = original?.id else { return }
         if let secret = await vault.secret(of: id) {
             draft.read(secret)
+            start = draft
             reading = .ready
         } else {
             reading = .failed
-            ConnectorSetupParts.show(HostWords.passwordUnreadable, in: problem)
+            ConnectorSetupParts.tell(HostWords.passwordUnreadable, in: problem)
         }
         drawSecretRows()
         drawPrevious()
@@ -204,7 +216,7 @@ final class PasswordItemDialog {
         let sites = draft.sites(suffixes: vault.suffixes)
         ConnectorSetupParts.show(sitesProblem, when: sites == nil)
         ConnectorSetupParts.show(keyProblem, when: draft.oneTimeCode == nil)
-        dialog.isPrimaryButtonEnabled = reading == .ready && !isBusy && draft.canSave(suffixes: vault.suffixes)
+        if !leaving.isAsking { dialog.isPrimaryButtonEnabled = reading == .ready && !isBusy && draft.canSave(suffixes: vault.suffixes) }
         dialog.isSecondaryButtonEnabled = !isBusy
         let isEditable = reading == .ready && !isBusy
         if fields.isEnabled != isEditable { fields.isEnabled = isEditable }
@@ -478,10 +490,10 @@ final class PasswordItemDialog {
             }
             isBusy = false
             if let failure {
-                ConnectorSetupParts.show(failure, in: problem)
+                ConnectorSetupParts.tell(failure, in: problem)
                 changed()
             } else {
-                try? dialog.hide()
+                leaving.finish()
             }
         }
     }

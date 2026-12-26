@@ -46,10 +46,11 @@ final class MailWritingStore {
         file = nil
     }
 
-    func keep(_ composition: MailComposition, failure: String? = nil, wasLeaving: Bool = false, isClosing: Bool = false) {
+    func keep(_ composition: MailComposition, failure: String? = nil, wasLeaving: Bool = false, isClosing: Bool = false,
+              isOpen: Bool = false) {
         kept.removeAll { $0.composition.id == composition.id }
         kept.append(MailWriting(composition: composition, failure: failure, wasLeaving: wasLeaving))
-        holds[composition.id] = isClosing ? .closing : nil
+        holds[composition.id] = isClosing ? .closing : isOpen ? .open : nil
         save()
     }
 

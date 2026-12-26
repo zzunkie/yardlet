@@ -417,8 +417,9 @@ final class AgentDetailsPane {
     }
 
     private func rows(of reading: Memory) -> UIElement? {
-        part(reading.files) { files in
-            let editor = editor ?? AgentMemoryEditor(center: center)
+        guard let showing else { return nil }
+        return part(reading.files) { files in
+            let editor = editor ?? AgentMemoryEditor(center: center, agent: showing)
             self.editor = editor
             editor.show(.init(files: files, saving: reading.saving, failures: reading.failures))
             return editor.view
