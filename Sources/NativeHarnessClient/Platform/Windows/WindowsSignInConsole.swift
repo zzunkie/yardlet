@@ -21,6 +21,11 @@ final class WindowsSignInConsole {
         WaitForSingleObject(process, 0) == 0
     }
 
+    var exitCode: DWORD? {
+        var code: DWORD = 0
+        return hasEnded && GetExitCodeProcess(process, &code) ? code : nil
+    }
+
     static func open(_ command: AccountInteractiveCommand) throws -> WindowsSignInConsole {
         let lookup = ExecutableLookup.current
         let environment = lookup.normalized(RuntimeProcessEnvironment.values(

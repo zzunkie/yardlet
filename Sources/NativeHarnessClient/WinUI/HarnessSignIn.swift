@@ -160,6 +160,10 @@ final class HarnessSignIn {
         return snapshot.state == .signedIn
     }
 
+    static func phase(afterConsole exitCode: UInt32?, wasTyped: Bool, state: AccountAuthState?) -> Phase? {
+        exitCode == 0 && !wasTyped && [nil, .unknown].contains(state) ? nil : .notSignedIn(nil)
+    }
+
     private func run(_ choice: AccountChoice, as connection: ProviderConnection?, email: String?) async {
         let harness = choice.harness, id = choice.id
         guard let executable = model.runtimeSelections.selectedURL(for: harness) else {
@@ -212,7 +216,10 @@ final class HarnessSignIn {
             guard ended || staysOpen else { continue }
             if await hasSignedIn(choice, as: connection) { return await finish(choice) }
             if ended {
-                phases[id] = .notSignedIn(nil)
+                let state = model.connections.snapshot(for: harness, connection: choice.connection)?.state
+                phases[id] = Self.phase(afterConsole: console.exitCode, wasTyped: command.initialInput != nil, state: state)
+                let code = console.exitCode.map(String.init) ?? "none"
+                log.write("sign-in window ended: code \(code), account \(state?.rawValue ?? "not read")")
                 return
             }
         }
